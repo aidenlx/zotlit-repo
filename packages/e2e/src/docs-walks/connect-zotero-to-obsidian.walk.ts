@@ -1,7 +1,4 @@
-import { cli, obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import type { PagePdfReaderView } from "@e2e/page-notes-types.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
-import { reloadWindow } from "@e2e/window-reload.ts";
+import type { PagePdfReaderView } from "#page-notes-types.ts";
 import { execFile } from "node:child_process";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -20,13 +17,13 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import type { Rect } from "./camera.ts";
 import { clipSettings } from "./clip-settings.ts";
 import { openDocsBrowser } from "./docs-browser.ts";
+import type { DocsWalk } from "./docs-walk.ts";
 import {
   openDocsWalk,
   readNotices,
   recordRequested,
   watchNotices,
 } from "./docs-walk.ts";
-import type { DocsWalk } from "./docs-walk.ts";
 import {
   bringToFront,
   DesktopShotSpoiled,
@@ -35,6 +32,10 @@ import {
   setAppVisible,
   typeKeys,
 } from "./macos-desktop.ts";
+
+import { cli, obRun, obRunUntil } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
+import { reloadWindow } from "#window-reload.ts";
 
 declare module "../page-helpers.ts" {
   interface PageScratch {
@@ -56,7 +57,7 @@ const PAPER = {
   venue: "PLOS Computational Biology",
   annotations: 5,
 };
-const LIBRARY_ITEMS = 5;
+const LIBRARY_ITEMS = 6;
 const SEARCH = "reproducible computational";
 const NOTE = `literatures/${PAPER.citekey}.md`;
 const HEADING = "## My thoughts";
@@ -90,13 +91,8 @@ interface ReaderPlugins {
   plugins: Record<string, unknown>;
 }
 interface ReaderSettings {
-  open(): void;
-  close(): void;
   lastTabId: string;
-  modalEl: HTMLElement;
-  activeTab: { id: string; containerEl: HTMLElement } | null;
   settingTabs: { id: string; navEl: HTMLElement }[];
-  openTab(tab: { id: string }): void;
 }
 
 const STEP = { timeoutMs: 60000 };
@@ -149,7 +145,7 @@ describe.skipIf(!reachable)(
           async ({ app, page }, { backup, dir }) => {
             const fs = require("node:fs") as typeof import("node:fs");
             const path = require("node:path") as typeof import("node:path");
-            const plugins = app.plugins as unknown as ReaderPlugins;
+            const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
             const leaves: WorkspaceLeaf[] = [];
             app.workspace.iterateAllLeaves((l) => {
               if (/^(zotlit|zotero)-/.test(l.view.getViewType()))
@@ -172,7 +168,8 @@ describe.skipIf(!reachable)(
             await plugins.setEnable(false);
             const before = app.vault.getConfig("settingsPopoutWindow");
             app.vault.setConfig("settingsPopoutWindow", false);
-            (app.setting as unknown as ReaderSettings).lastTabId = "editor";
+            (app.setting as typeof app.setting & ReaderSettings).lastTabId =
+              "editor";
             const observer = new MutationObserver(() => {
               for (const code of document.querySelectorAll(
                 "[data-welcome-step] code",
@@ -197,8 +194,9 @@ describe.skipIf(!reachable)(
               const pointer = page.scratch.docsWalkPointer;
               const wait = (ms: number) =>
                 new Promise((r) => setTimeout(r, ms));
-              const plugins = app.plugins as unknown as ReaderPlugins;
-              const setting = app.setting as unknown as ReaderSettings;
+              const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
+              const setting = app.setting as typeof app.setting &
+                ReaderSettings;
               const tabs: string[] = [];
               const openTab = setting.openTab.bind(setting);
               setting.openTab = (tab) => {
@@ -259,7 +257,13 @@ describe.skipIf(!reachable)(
                 await wait(600);
                 const browse = await page.until("Browse", browseButton, 5000);
                 await pointer?.point(browse);
-                page.press(browseButton() || browse, "Browse");
+                const current = browseButton();
+                page.press(
+                  typeof current === "object" && current !== null
+                    ? current
+                    : browse,
+                  "Browse",
+                );
                 const store = await page.until(
                   "community plugins",
                   () => {
@@ -372,7 +376,7 @@ describe.skipIf(!reachable)(
                 await page.until(
                   "setup steps",
                   () =>
-                    rows().length === 4 &&
+                    rows().length === 5 &&
                     !rows().some((s) => s.dataset.welcomeStep === "checking"),
                   30000,
                 );
@@ -414,7 +418,13 @@ describe.skipIf(!reachable)(
         expect(installed.tabs).not.toContain("about");
         expect(installed.tab).toBe(m.library_view_name());
         expect(installed.badge).toBe(m.welcome_badge());
-        expect(installed.states).toEqual(["done", "todo", "done", "todo"]);
+        expect(installed.states).toEqual([
+          "done",
+          "todo",
+          "done",
+          "todo",
+          "done",
+        ]);
         expect(installed.dataDir).toBe(READER_DATA_DIR);
         await obRun(
           walk.vaultId,
@@ -423,7 +433,7 @@ describe.skipIf(!reachable)(
             const path = require("node:path") as typeof import("node:path");
             page.scratch.docsWalkReaderPath?.disconnect();
             delete page.scratch.docsWalkReaderPath;
-            const plugins = app.plugins as unknown as ReaderPlugins;
+            const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
             await plugins.disablePluginAndSave("zotlit");
             const base = (app.vault.adapter as FileSystemAdapter).getBasePath();
             for (const id of ["zotlit", "hot-reload"]) {
@@ -446,7 +456,7 @@ describe.skipIf(!reachable)(
       await obRun(
         walk.vaultId,
         async ({ app }) => {
-          const plugins = app.plugins as unknown as ReaderPlugins;
+          const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
           await plugins.disablePluginAndSave("zotlit");
           await app.vault.adapter.remove(".obsidian/plugins/zotlit/data.json");
           app.workspace.iterateRootLeaves((l) => l.detach());
@@ -502,16 +512,18 @@ describe.skipIf(!reachable)(
       expect(first.tab).toBe(m.library_view_name());
       expect(first.tabActive).toBe(true);
       expect(first.badge).toBe(m.welcome_badge());
-      expect(first.steps).toHaveLength(4);
+      expect(first.steps).toHaveLength(5);
       expect(first.steps[0]!.text).toContain(m.welcome_step_connect_title());
       expect(first.steps[1]!.text).toContain(m.welcome_step_folder_title());
       expect(first.steps[2]!.text).toContain(m.welcome_step_library_title());
       expect(first.steps[3]!.text).toContain(m.welcome_step_companion_title());
+      expect(first.steps[4]!.text).toContain(m.welcome_step_reader_title());
       expect(first.steps.map((s) => s.state)).toEqual([
         "done",
         "todo",
         "done",
         "todo",
+        "done",
       ]);
       expect(first.steps[3]!.text).toContain(
         m.welcome_step_companion_recommended(),
@@ -611,7 +623,7 @@ describe.skipIf(!reachable)(
                 await pointer.point(button);
               }
               page.press(button, label);
-              await new Promise((r) => setTimeout(r, 400));
+              await page.until("the install link", () => opened !== "", 5000);
             } finally {
               window.open = open;
             }
@@ -792,7 +804,8 @@ describe.skipIf(!reachable)(
           const end = Temporal.Now.instant().epochMilliseconds + ms;
           for (;;) {
             const value = await read();
-            if (value) return value;
+            if (value !== null && value !== undefined && value !== false)
+              return value;
             if (Temporal.Now.instant().epochMilliseconds > end)
               throw new Error(`timed out waiting for ${what}`);
             await new Promise((r) => setTimeout(r, 150));
@@ -802,9 +815,9 @@ describe.skipIf(!reachable)(
         const resetZotero = async () => {
           await bringToFront(pid);
           await typeKeys(pid, [
-            { keyCode: 53 },
+            { virtualKey: 53 },
             { delay: 0.4 },
-            { keyCode: 53 },
+            { virtualKey: 53 },
             { delay: 0.4 },
           ]);
           await until(
@@ -929,9 +942,9 @@ describe.skipIf(!reachable)(
                     { delay: 0.8 },
                     { text: `${DOWNLOADS}/` },
                     { delay: 0.8 },
-                    { keyCode: 36 },
+                    { virtualKey: 36 },
                     { delay: 0.8 },
-                    { keyCode: 36 },
+                    { virtualKey: 36 },
                     { delay: 0.8 },
                   ]);
                   const dialog = await until("the file dialog", async () =>
@@ -1088,7 +1101,7 @@ describe.skipIf(!reachable)(
             { delay: 0.6 },
             { key: "3", modifiers: ["command"] },
             { delay: 0.6 },
-            { keyCode: 53 },
+            { virtualKey: 53 },
           ]);
         }
         const downloaded = await readdir(DOWNLOADS);
@@ -1181,7 +1194,7 @@ describe.skipIf(!reachable)(
         { timeoutMs: 90000 },
       );
       console.log("[walk] after reload", JSON.stringify(reloaded));
-      expect(reloaded).toEqual({ banner: false, steps: 4 });
+      expect(reloaded).toEqual({ banner: false, steps: 5 });
       await obRun(walk.vaultId, ({ page }) => {
         const style = document.head.createEl("style");
         style.textContent = `.workspace-leaf-content[data-type="${page.reader.viewType}"] .view-header-title-parent{display:none}`;
@@ -1326,7 +1339,7 @@ describe.skipIf(!reachable)(
               }>;
             };
           };
-          const host = window as unknown as { pdfjsLib?: PdfJs };
+          const host = window as typeof window & { pdfjsLib?: PdfJs };
           if (!host.pdfjsLib) {
             const script = document.head.createEl("script", {
               attr: { type: "module", src: libUrl },

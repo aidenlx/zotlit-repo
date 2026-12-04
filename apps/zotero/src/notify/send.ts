@@ -5,10 +5,10 @@ import {
 } from "@zotlit/protocol";
 import type { NotifyEvent } from "@zotlit/protocol";
 
-import { logger as appLogger } from "@/lib/logger.ts";
-
 import { notifyEnabled, notifyUrl } from "./shared.ts";
 import { sourceDebugDirs, sourceId } from "./source.ts";
+
+import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["notify", "send"]);
 

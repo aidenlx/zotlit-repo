@@ -5,7 +5,7 @@ import { releaseNoteUrl } from "./constants.ts";
 describe("releaseNoteUrl", () => {
   it("builds the per-version changelog URL with the raw semver slug", () => {
     expect(releaseNoteUrl("2.0.0-alpha.6")).toBe(
-      "https://zotlit.aidenlx.site/changelog/2.0.0-alpha.6",
+      "https://zotlit.com/changelog/2.0.0-alpha.6",
     );
   });
 });

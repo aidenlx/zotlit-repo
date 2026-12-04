@@ -1,17 +1,20 @@
 import { Clock, DateTime, Effect, Layer } from "effect";
-import type { App, FileSystemAdapter, TFile, View } from "obsidian";
+import type { App, TFile, View } from "obsidian";
 
 import type { PdfReader } from "@zotlit/pdf-reader";
+import type { KeptValues } from "@zotlit/reader-api";
 import type {
   ObsidianHostContext,
   PdfReaderView,
 } from "@zotlit/pdf-reader/obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { layerNoVaultDisk, layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
+import type { OperatingSystem } from "@zotlit/shared/platform";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { WorkspaceSource } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
@@ -50,6 +53,8 @@ interface EditorFixtureOptions {
   recordUse?: (itemKey: string) => void;
   notifier?: ReturnType<typeof testNotifier>;
   reader?: Layer.Layer<ReaderConnection>;
+  os?: OperatingSystem;
+  withoutVaultDisk?: boolean;
 }
 
 const layerNoReader = layerReaderConnection((handlers) => {
@@ -61,13 +66,9 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
   const deps = Layer.mergeAll(
     layerWorkspaceFrom(options.workspace ?? options.app.workspace),
     (options.notifier ?? testNotifier()).layer,
-    Layer.mock(Vault, {
-      fullPath: (path) =>
-        Effect.sync(() =>
-          (options.app.vault.adapter as FileSystemAdapter).getFullPath(path),
-        ),
-    }),
-    Layer.mock(AttachmentResolver, options.attachments),
+    layerTestObsidianEnv({ os: options.os }),
+    options.withoutVaultDisk ? layerNoVaultDisk : layerTestVaultDisk(),
+    Layer.mock(AttachmentResolver, { warm: Effect.void, ...options.attachments }),
     Layer.mock(AnnotationRepository, options.annotations),
     Layer.mock(NoteIndex, options.noteIndex),
     Layer.mock(PluginSettings, options.settings),
@@ -130,9 +131,21 @@ export function editorFixtureLayer(options: EditorFixtureOptions) {
     : layer;
 }
 
-export interface OpenReaderView {
+export interface OpenReaderView extends Partial<View> {
   readonly fake: FakeReader;
   readonly file: unknown;
+}
+
+export function keptInMemory(
+  values = new Map<string, string>(),
+): KeptValues {
+  return {
+    get: (key) => values.get(key) ?? null,
+    set: (key, value) => {
+      if (value === null) values.delete(key);
+      else values.set(key, value);
+    },
+  };
 }
 
 export function attachReader(
@@ -141,14 +154,21 @@ export function attachReader(
   {
     restored = false,
     unloading = () => false,
-  }: { restored?: boolean; unloading?: () => boolean } = {},
+    kept = keptInMemory(),
+  }: {
+    restored?: boolean;
+    unloading?: () => boolean;
+    kept?: KeptValues;
+  } = {},
 ): Disposable | void {
+  const members: Partial<View> = view;
   return editor.extension.attach?.({
     reader: view.fake.reader as PdfReader,
     host: stubService<ObsidianHostContext>("ObsidianHostContext", {
-      view: view as unknown as PdfReaderView,
+      view: members as PdfReaderView,
       file: view.file as TFile,
       restored,
+      kept,
       unloading,
     }),
     subpath: null,
@@ -168,11 +188,19 @@ export async function openPdfEditor(
   const attached = new Map<OpenReaderView, Disposable | void>();
   const attach = (
     view: OpenReaderView,
-    { restored = false, opened = true } = {},
+    {
+      restored = false,
+      opened = true,
+      kept = keptInMemory(),
+    }: { restored?: boolean; opened?: boolean; kept?: KeptValues } = {},
   ) => {
     attached.set(
       view,
-      attachReader(service, view, { restored, unloading: () => unloading }),
+      attachReader(service, view, {
+        restored,
+        unloading: () => unloading,
+        kept,
+      }),
     );
     if (opened) view.fake.openDocument();
   };

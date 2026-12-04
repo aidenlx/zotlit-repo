@@ -1,5 +1,13 @@
+import { Schema } from "effect";
+
 export const SOURCE_ID_HEADER = "X-Zotlit-Source-Id";
 export const SOURCE_MISMATCH_STATUS = 409;
+
+export const sourceMismatchResponseSchema = Schema.Struct({
+  reason: Schema.Literals(["other-database", "online-library"]),
+});
+
+export type SourceMismatchResponse = typeof sourceMismatchResponseSchema.Type;
 
 const DJB2A_SEED = 5381;
 
@@ -15,9 +23,10 @@ export function normalizeFileUri(uri: string): string {
   return uri
     .normalize("NFC")
     .replace(/\/+$/, "")
-    .replace(/^(file:\/\/\/)([a-z]):/i, (_, prefix, drive) => {
-      return `${prefix}${(drive as string).toUpperCase()}:`;
-    });
+    .replace(
+      /^(file:\/\/\/)([a-z]):/i,
+      (_, prefix, drive) => `${prefix}${(drive as string).toUpperCase()}:`,
+    );
 }
 
 export function sourceIdFromUris(profileUri: string, dataUri: string): string {

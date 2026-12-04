@@ -9,7 +9,7 @@ import {
   openCitationVault,
   SECOND_CITATION_KEY,
   TIMEOUT,
-} from "@/services/citations/__fixtures__/citation-surfaces.ts";
+} from "#services/citations/__fixtures__/citation-surfaces.ts";
 
 const VAULT_STYLE_ID = "http://www.zotero.org/styles/vault-prose";
 const NOTE_STYLE_ID = "http://www.zotero.org/styles/note-numbered";

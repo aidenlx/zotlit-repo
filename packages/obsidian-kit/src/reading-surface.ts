@@ -5,7 +5,8 @@ import { rerenderReadingViews } from "./reading-view.ts";
 
 export const rerenderReadingViewsIn = Effect.fn("rerenderReadingViewsIn")(
   function* (workspace: Pick<WorkspaceShape, "markdownViews">) {
-    const count = rerenderReadingViews(yield* workspace.markdownViews);
+    const markdownViews = yield* workspace.markdownViews;
+    const count = rerenderReadingViews(markdownViews);
     yield* Effect.logDebug("Rerendering reading views").pipe(
       Effect.annotateLogs({ count }),
     );

@@ -29,7 +29,7 @@ returns — a `WorkbenchProblem`, a `RenderDiagnostic` — so the host logs. Tha
 ## Document
 
 `document/` owns one Profile document and its editing rules.
-The complete source is the authority ([ADR 0032](../../docs/adr/0032-web-workbench-edits-one-source-document.md)):
+The complete source is the authority ([ADR 0032](../../docs/adr/0032-the-template-workbench-edits-one-source-document.md)):
 
 - `WorkbenchDocumentController` — a headless master `EditorState` holding the
   only undo history. It re-derives the slice ranges and the Problems list from
@@ -242,8 +242,7 @@ The tree reads its text from the plugin's Language Pack: components and pure
 text helpers call the `workbench_*` messages of
 `@zotlit/plugin-messages/messages.ts`, and a locale-dependent label reads
 `runtime.getLocale()` from `@zotlit/plugin-messages/runtime.ts`, as every
-feature package does. Turbo generates the facade before `test`, `typecheck`, and
-`typecheck:test`. The tree stays inside the
+feature package does. Turbo generates the facade before `test` and lint. The tree stays inside the
 `preact/compat` surface. Its tests pin the pure logic (the model, the
 scheduler, the problem and panel rules) and run in the package's one Node
 Vitest run of `src/**/*.test.ts`, with `react` aliased to Preact as Obsidian
@@ -324,8 +323,9 @@ authoring:
 - `language/semantics.ts` exports the editor-independent `hoverHint(...)`
   resolver: the source range and property facts, including type, description,
   and sample. The host owns hover timing, geometry, presentation, and dismissal.
-  A native Obsidian adapter can render those facts through `HoverPopover`;
-  see the [native hover research](../../docs/research/obsidian-editor-hover.md).
+  The Obsidian adapter `src/obsidian/editor/hover.tsx` renders those facts
+  through `SingletonHoverPopover`; see the
+  [hover popover policy](../../apps/obsidian/policies/hover-popover.md).
 
 Regenerate the Eta parser after editing `src/core/language/eta.grammar`:
 

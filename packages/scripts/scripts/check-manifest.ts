@@ -10,7 +10,7 @@ import { PUBLISHED_PLUGINS } from "#shell/plugins";
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const failed: string[] = [];
 for (const { app } of Object.values(PUBLISHED_PLUGINS)) {
-  const pkg = JSON.parse(
+  const pkg: unknown = JSON.parse(
     await readFile(join(workspaceRoot, app, "package.json"), "utf8"),
   );
   const manifest = `${JSON.stringify(parseManifest(pkg), null, 2)}\n`;

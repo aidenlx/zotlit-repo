@@ -106,6 +106,57 @@ it.effect(
 );
 
 it.effect(
+  "keeps held Libraries when the read feed degrades with a served client",
+  () =>
+    Effect.gen(function* () {
+      const events = yield* PubSub.unbounded<ChangeEvent>();
+      const rereading = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let marked: Effect.Effect<boolean> = Effect.succeed(false);
+      const database = memoryOpener(
+        () => "insert into libraries (libraryID, type) values (1, 'user');",
+      );
+      const client = Effect.map(
+        inProcessClient(layerRcRef(database.open)),
+        (client) => ({
+          ...client,
+          Changes: (() =>
+            Stream.merge(
+              client.Changes(),
+              Stream.fromPubSub(events),
+            )) as typeof client.Changes,
+          Libraries: ((...args: Parameters<typeof client.Libraries>) =>
+            Effect.gen(function* () {
+              if (yield* marked) {
+                yield* Deferred.succeed(rereading, undefined);
+                yield* Deferred.await(release);
+              }
+              return yield* client.Libraries(...args);
+            })) as typeof client.Libraries,
+        }),
+      );
+      const f = yield* libraryScopeFixture(platformSettings, client);
+      yield* Stream.runHead(
+        f.reads.changes.pipe(Stream.filter((reads) => reads.state === "ready")),
+      );
+      expect(f.bridge.runSync(f.service.current)?.available).toHaveLength(1);
+      marked = Effect.map(
+        f.reads.current,
+        (reads) => reads.activeReadMode === "immutable",
+      );
+      yield* PubSub.publish(events, {
+        _tag: "degraded",
+        error: DbUnavailable.make({ message: "check failed" }),
+        served: true,
+      });
+      yield* PubSub.publish(events, { _tag: "changed", readMode: "immutable" });
+      yield* Deferred.await(rereading);
+      expect((yield* f.service.state).current?.available).toHaveLength(1);
+      yield* Deferred.succeed(release, undefined);
+    }),
+);
+
+it.effect(
   "clears held Libraries when the read feed degrades and closes its database on unload",
   () =>
     Effect.gen(function* () {
@@ -125,15 +176,13 @@ it.effect(
         }),
       );
       const f = yield* libraryScopeFixture(platformSettings, client);
-      yield* Effect.promise(() =>
-        expect
-          .poll(() => f.bridge.runSync(f.reads.current).state)
-          .toBe("ready"),
+      yield* Stream.runHead(
+        f.reads.changes.pipe(Stream.filter((reads) => reads.state === "ready")),
       );
       expect(f.bridge.runSync(f.service.current)?.available).toHaveLength(1);
       yield* PubSub.publish(events, {
         _tag: "degraded",
-        error: new DbUnavailable({ message: "feed lost" }),
+        error: DbUnavailable.make({ message: "feed lost" }),
       });
       yield* Stream.runHead(
         f.service.changes.pipe(

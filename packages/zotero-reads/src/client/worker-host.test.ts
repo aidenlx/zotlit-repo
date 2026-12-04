@@ -1,8 +1,9 @@
 import type { EffectiveReadMode } from "#contract/rpc.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { ChangeEvent, ReadsConfig } from "#contract/rpc.ts";
+import type { ChangeEvent, FileReadsConfig } from "#contract/rpc.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
+import type { Duration } from "effect";
 import {
   Deferred,
   Effect,
@@ -17,7 +18,6 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { Duration } from "effect";
 import { TestClock } from "effect/testing";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
@@ -26,16 +26,23 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import * as readsEvents from "./events.ts";
-import { connectWorker, makeWorkerReads } from "./worker-host.ts";
 import type { ReapWorkerSnapshots } from "./worker-host.ts";
 import type { WorkerConnection } from "./worker-host.ts";
+import { connectWorker, makeWorkerReads } from "./worker-host.ts";
 
+import { layerFixtureItemSearch } from "#__fixtures__/full-text-search.ts";
 import { readsFixture } from "#__fixtures__/reads.ts";
 import { DbUnavailable } from "#contract/rpc.ts";
 import { WORKER_CLOSED } from "#contract/worker-signal.ts";
 import { nodeClient } from "#desktop/node-client.ts";
+import { snapshotRevision } from "#desktop/snapshot-revision.ts";
 import { layerRcRef } from "#worker/connection.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
 
@@ -47,6 +54,12 @@ function fakeWorkers(
     unanswered?: (n: number) => number;
     closeWait?: (n: number) => Duration.Input | undefined;
     changes?: Stream.Stream<ChangeEvent>;
+    unansweredRequests?: readonly (
+      | "Configure"
+      | "Libraries"
+      | "Snapshot"
+      | "Refresh"
+    )[];
   } = {},
 ) {
   let spawned = 0;
@@ -54,18 +67,28 @@ function fakeWorkers(
   const cuts = new Map<number, Deferred.Deferred<void, Error>>();
   const ended = new Set<number>();
   const abandoned = new Set<number>();
+  const entries: Deferred.Deferred<void>[] = [];
+  const entry = (n: number) => (entries[n] ??= Deferred.makeUnsafe<void>());
+  let entered = 0;
+  const enter = Effect.sync(() => {
+    Deferred.doneUnsafe(entry(++entered), Exit.void);
+  });
+  const closeWaiting = Deferred.makeUnsafe<void>();
   const connect: Effect.Effect<WorkerConnection, DbUnavailable, Scope.Scope> =
     Effect.gen(function* () {
       const n = ++spawned;
+      const closing = yield* Deferred.make<void>();
       yield* Effect.addFinalizer(() => {
+        Deferred.doneUnsafe(closing, Exit.void);
         const wait = abandoned.has(n) ? undefined : options.closeWait?.(n);
+        if (wait !== undefined) Deferred.doneUnsafe(closeWaiting, Exit.void);
         return Effect.andThen(
           wait === undefined ? Effect.void : Effect.sleep(wait),
           Effect.sync(() => ended.add(n)),
         );
       });
       if (options.failStart?.(n)) {
-        return yield* new DbUnavailable({
+        return yield* DbUnavailable.make({
           message: `worker #${n} did not start`,
         });
       }
@@ -80,7 +103,10 @@ function fakeWorkers(
           return nodeClient(client);
         }),
       );
-      const served = yield* makeInProcessClient().pipe(
+      const served = yield* makeInProcessClient({
+        snapshotRevision,
+        itemSearch: layerFixtureItemSearch,
+      }).pipe(
         Effect.provideContext(context),
         Effect.provide(NodeFileSystem.layer),
       );
@@ -117,6 +143,28 @@ function fakeWorkers(
           missed++ < (options.unanswered?.(n) ?? 0)
             ? Effect.never
             : answering.Ping(...args),
+        ...(options.unansweredRequests?.includes("Configure") && {
+          Configure: () => Effect.andThen(enter, Effect.never),
+        }),
+        ...(options.unansweredRequests?.includes("Libraries") && {
+          Libraries: () => Effect.andThen(enter, Effect.never),
+        }),
+        ...(options.unansweredRequests?.includes("Snapshot") && {
+          Snapshot: (() =>
+            Stream.fromEffect(
+              Effect.andThen(
+                enter,
+                Effect.andThen(Deferred.await(closing), Effect.interrupt),
+              ),
+            )) as typeof answering.Snapshot,
+        }),
+        ...(options.unansweredRequests?.includes("Refresh") && {
+          Refresh: () =>
+            Effect.andThen(
+              enter,
+              Effect.andThen(Deferred.await(closing), Effect.interrupt),
+            ),
+        }),
       };
       const died = yield* Deferred.make<DbUnavailable>();
       deaths.set(n, died);
@@ -137,9 +185,11 @@ function fakeWorkers(
     kill: (n: number) =>
       Deferred.succeed(
         deaths.get(n)!,
-        new DbUnavailable({ message: `worker #${n} crashed` }),
+        DbUnavailable.make({ message: `worker #${n} crashed` }),
       ),
     ended: (n: number) => ended.has(n),
+    entered: (n: number) => Deferred.await(entry(n)),
+    closeWaiting: Deferred.await(closeWaiting),
   };
 }
 
@@ -149,13 +199,17 @@ const workerSeen = (reads: Pick<ZoteroReadsClient, "Libraries">) =>
     (libraries) => libraries.find((l) => l.libraryID === 1)!.version,
   );
 
-const until = Effect.fnUntraced(function* (
-  pull: Effect.Effect<readonly ChangeEvent[], unknown>,
+const until = Effect.fnUntraced(function* <E>(
+  pull: Effect.Effect<readonly ChangeEvent[], E>,
   tag: ChangeEvent["_tag"],
 ) {
   const seen: ChangeEvent[] = [];
   while (!seen.some((event) => event._tag === tag)) {
-    seen.push(...(yield* Effect.orDie(pull)));
+    seen.push(
+      ...(yield* pull.pipe(
+        cannotFail("The change feed of a live worker does not fail"),
+      )),
+    );
   }
   return seen;
 });
@@ -171,6 +225,76 @@ describe("ZoteroReads worker adapter", () => {
       expect(seen).toBe(1);
       expect(workers.spawned()).toBe(1);
     }),
+  );
+
+  it.effect(
+    "settles a Configure and a read in flight when their worker stops",
+    () =>
+      Effect.gen(function* () {
+        const workers = fakeWorkers({
+          unansweredRequests: ["Configure", "Libraries"],
+        });
+        const result = yield* Effect.gen(function* () {
+          const reads = yield* makeWorkerReads(workers.connect);
+          const configure = yield* Effect.forkChild(
+            Effect.flip(reads.Configure({} as FileReadsConfig)),
+            { startImmediately: true },
+          );
+          const read = yield* Effect.forkChild(
+            Effect.flip(reads.Libraries({})),
+            { startImmediately: true },
+          );
+          yield* workers.entered(2);
+          yield* workers.kill(1);
+          return {
+            configure: yield* Fiber.join(configure),
+            read: yield* Fiber.join(read),
+          };
+        }).pipe(Effect.scoped, Effect.timeout("1 second"));
+        expect(result.configure).toMatchObject({
+          _tag: "RpcClientError",
+          reason: {
+            cause: { _tag: "DbUnavailable", message: "worker #1 crashed" },
+          },
+        });
+        expect(result.read).toMatchObject({
+          _tag: "DbUnavailable",
+          message: "worker #1 crashed",
+        });
+      }),
+  );
+
+  it.effect(
+    "fails a stream read and a Refresh in flight with DbUnavailable when their worker stops",
+    () =>
+      Effect.gen(function* () {
+        const workers = fakeWorkers({
+          unansweredRequests: ["Snapshot", "Refresh"],
+        });
+        const result = yield* Effect.gen(function* () {
+          const reads = yield* makeWorkerReads(workers.connect);
+          yield* workerSeen(reads);
+          const snapshot = yield* Effect.forkChild(
+            Effect.flip(Stream.runDrain(reads.Snapshot())),
+            { startImmediately: true },
+          );
+          const refresh = yield* Effect.forkChild(
+            Effect.flip(reads.Refresh()),
+            {
+              startImmediately: true,
+            },
+          );
+          yield* workers.entered(2);
+          yield* workers.kill(1);
+          return {
+            snapshot: yield* Fiber.join(snapshot),
+            refresh: yield* Fiber.join(refresh),
+          };
+        }).pipe(Effect.scoped, Effect.timeout("1 second"));
+        const stop = { _tag: "DbUnavailable", message: "worker #1 crashed" };
+        expect(result.snapshot).toMatchObject(stop);
+        expect(result.refresh).toMatchObject(stop);
+      }),
   );
 
   it.effect(
@@ -191,7 +315,10 @@ describe("ZoteroReads worker adapter", () => {
           _tag: "degraded",
           error: { _tag: "DbUnavailable", message: "worker #1 crashed" },
         });
-        expect(result.read).toMatchObject({ _tag: "RpcClientError" });
+        expect(result.read).toMatchObject({
+          _tag: "DbUnavailable",
+          message: "worker #1 crashed",
+        });
         expect(result.ended).toBe(true);
       }),
   );
@@ -213,11 +340,12 @@ describe("ZoteroReads worker adapter", () => {
         yield* until(live, "degraded");
 
         const late = yield* Stream.toPull(reads.Changes());
-        expect(yield* late).toEqual([
+        const lateResult = yield* late;
+        expect(lateResult).toEqual([
           {
             _tag: "state",
             state: "degraded",
-            error: expect.objectContaining({ message: "worker #1 crashed" }),
+            error: objectContaining({ message: "worker #1 crashed" }),
           },
         ]);
       }),
@@ -268,7 +396,10 @@ describe("ZoteroReads worker adapter", () => {
           return { snapshot, failed };
         }).pipe(Effect.scoped);
         expect(result.snapshot).toEqual(expect.any(String));
-        expect(result.failed).toMatchObject({ _tag: "RpcClientError" });
+        expect(result.failed).toMatchObject({
+          _tag: "DbUnavailable",
+          message: "worker #1 crashed",
+        });
       }),
   );
 
@@ -313,8 +444,6 @@ describe("ZoteroReads worker adapter", () => {
               databasePath: "/new/zotero.sqlite",
               readMode: "copy",
               autoRefresh: false,
-              locale: null,
-              chineseSegmenter: null,
               logLevel: null,
             });
             yield* reads.Refresh();
@@ -334,9 +463,10 @@ describe("ZoteroReads worker adapter", () => {
           makeWorkerReads(workers.connect),
         );
         const oldLease = yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => await service.acquireRead()),
+          Effect.promise(async () => await service.acquireRead()),
         );
-        expect(yield* workerSeen(oldLease.reads)).toBe(1);
+        const workerSeenResult = yield* workerSeen(oldLease.reads);
+        expect(workerSeenResult).toBe(1);
 
         const degraded = Promise.withResolvers<void>();
         const off = subscribe(
@@ -350,10 +480,12 @@ describe("ZoteroReads worker adapter", () => {
         yield* service.refresh;
 
         const newLease = yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => await service.acquireRead()),
+          Effect.promise(async () => await service.acquireRead()),
         );
-        expect(yield* workerSeen(newLease.reads)).toBe(2);
-        expect(yield* Effect.flip(workerSeen(oldLease.reads))).toMatchObject({
+        const newLeaseSeen = yield* workerSeen(newLease.reads);
+        expect(newLeaseSeen).toBe(2);
+        const error = yield* Effect.flip(workerSeen(oldLease.reads));
+        expect(error).toMatchObject({
           _tag: "SnapshotExpired",
         });
       }),
@@ -410,13 +542,15 @@ describe("ZoteroReads worker adapter", () => {
           yield* TestClock.adjust("4999 millis");
           const before = yield* seed;
           yield* TestClock.adjust("1 millis");
-          let after = yield* seed;
-          const degraded = (event: ChangeEvent) =>
-            event._tag === "state" && event.state === "degraded";
-          for (let turn = 0; turn < 100 && !degraded(after); turn++) {
-            yield* Effect.yieldNow;
-            after = yield* seed;
-          }
+          yield* Stream.runHead(
+            Stream.filter(
+              reads.Changes(),
+              (event) =>
+                event._tag === "degraded" ||
+                (event._tag === "state" && event.state === "degraded"),
+            ),
+          );
+          const after = yield* seed;
           const read = yield* Effect.flip(reads.Libraries({}));
           const ended = workers.ended(1);
           yield* reads.Refresh();
@@ -438,7 +572,10 @@ describe("ZoteroReads worker adapter", () => {
             message: "The database worker stopped responding",
           },
         });
-        expect(result.read).toMatchObject({ _tag: "RpcClientError" });
+        expect(result.read).toMatchObject({
+          _tag: "DbUnavailable",
+          message: "The database worker stopped responding",
+        });
         expect(result.ended).toBe(true);
         expect(result.abandoned).toBe(false);
         expect(result.seen).toBe(2);
@@ -460,13 +597,14 @@ describe("ZoteroReads worker adapter", () => {
           yield* workerSeen(reads);
           const changes = yield* Stream.toPull(reads.Changes());
           yield* workers.cut(1, how);
-          for (let turn = 0; turn < 100; turn++) yield* Effect.yieldNow;
-          const refresh = yield* Effect.forkChild(reads.Refresh());
-          for (let turn = 0; turn < 100 && !refresh.pollUnsafe(); turn++)
-            yield* Effect.yieldNow;
-          const exit = refresh.pollUnsafe();
+          const lost = yield* until(changes, "degraded").pipe(
+            Effect.raceFirst(Effect.as(workers.closeWaiting, undefined)),
+          );
+          const exit = lost ? yield* Effect.exit(reads.Refresh()) : undefined;
           if (!exit) yield* TestClock.adjust("5 seconds");
-          const events = exit ? yield* until(changes, "changed") : [];
+          const events = lost
+            ? [...lost, ...(yield* until(changes, "changed"))]
+            : [];
           return {
             exit,
             events,
@@ -478,8 +616,8 @@ describe("ZoteroReads worker adapter", () => {
         expect(result.exit).toMatchObject({ _tag: "Success" });
         expect(result.events).toContainEqual(
           expect.objectContaining({
-            error: expect.objectContaining({
-              message: expect.stringContaining(message),
+            error: objectContaining({
+              message: stringContaining(message),
             }),
           }),
         );
@@ -529,8 +667,11 @@ describe("ZoteroReads worker adapter", () => {
         const workers = fakeWorkers({ failStart: (n) => n === 1 });
         const result = yield* Effect.gen(function* () {
           const reads = yield* makeWorkerReads(workers.connect);
-          const [seed] = yield* Effect.orDie(
-            Stream.runHead(reads.Changes()).pipe(Effect.map((o) => [o])),
+          const [seed] = yield* Stream.runHead(reads.Changes()).pipe(
+            Effect.map((o) => [o]),
+            cannotFail(
+              "The change feed reports a worker that does not start as a state, not a failure",
+            ),
           );
           const before = yield* Effect.flip(reads.Libraries({}));
           yield* reads.Refresh();
@@ -547,7 +688,10 @@ describe("ZoteroReads worker adapter", () => {
             },
           },
         });
-        expect(result.before).toMatchObject({ _tag: "RpcClientError" });
+        expect(result.before).toMatchObject({
+          _tag: "DbUnavailable",
+          message: "worker #1 did not start",
+        });
         expect(result.after).toBe(2);
       }),
   );
@@ -643,7 +787,8 @@ describe("ZoteroReads worker adapter", () => {
         yield* Stream.runHead(
           Stream.filter(service.changes, (state) => state.state === "ready"),
         );
-        expect(yield* workerSeen(reads)).toBe(2);
+        const workerSeenResult = yield* workerSeen(reads);
+        expect(workerSeenResult).toBe(2);
         expect(workers.ended(1)).toBe(true);
       }),
   );
@@ -746,7 +891,13 @@ describe("ZoteroReads worker adapter", () => {
 class StandInWorker extends EventTarget {
   static spawned: StandInWorker[] = [];
   static answersClose = true;
+  static initialized: Deferred.Deferred<StandInWorker>[] = [];
+  static initializedAt(index: number): Deferred.Deferred<StandInWorker> {
+    return (StandInWorker.initialized[index] ??=
+      Deferred.makeUnsafe<StandInWorker>());
+  }
   readonly posted: unknown[] = [];
+  readonly closeAsked = Deferred.makeUnsafe<void>();
   terminated = false;
   constructor() {
     super();
@@ -757,6 +908,13 @@ class StandInWorker extends EventTarget {
   }
   postMessage(data: unknown): void {
     this.posted.push(data);
+    if (this.snapshotOwner !== undefined)
+      Deferred.doneUnsafe(
+        StandInWorker.initializedAt(StandInWorker.spawned.indexOf(this)),
+        Exit.succeed(this),
+      );
+    if (Array.isArray(data) && data[0] === 1)
+      Deferred.doneUnsafe(this.closeAsked, Exit.void);
     if (StandInWorker.answersClose && Array.isArray(data) && data[0] === 1)
       queueMicrotask(() =>
         this.dispatchEvent(
@@ -782,17 +940,15 @@ class StandInWorker extends EventTarget {
   }
 }
 
-const readsConfig = (databasePath: string): ReadsConfig => ({
+const readsConfig = (databasePath: string): FileReadsConfig => ({
   databasePath,
   readMode: "auto",
   autoRefresh: true,
-  locale: null,
-  chineseSegmenter: null,
   logLevel: null,
 });
 
 const openConnection = Effect.fnUntraced(function* (
-  config: Effect.Effect<ReadsConfig>,
+  config: Effect.Effect<FileReadsConfig>,
   reapSnapshots: ReapWorkerSnapshots,
 ) {
   const scope = yield* Scope.make();
@@ -803,13 +959,7 @@ const openConnection = Effect.fnUntraced(function* (
     scope,
   );
   const spawned = StandInWorker.spawned.length;
-  const worker = yield* Effect.promise(() =>
-    vi.waitFor(() => {
-      const worker = StandInWorker.spawned[spawned];
-      expect(worker?.snapshotOwner).toBeDefined();
-      return worker!;
-    }),
-  );
+  const worker = yield* Deferred.await(StandInWorker.initializedAt(spawned));
   return { scope, connection, worker, owner: worker.snapshotOwner! };
 });
 
@@ -829,6 +979,7 @@ describe("connectWorker close", () => {
   });
   beforeEach(() => {
     StandInWorker.spawned = [];
+    StandInWorker.initialized = [];
     StandInWorker.answersClose = true;
     vi.stubGlobal("Worker", StandInWorker);
     warnings.length = 0;
@@ -838,14 +989,71 @@ describe("connectWorker close", () => {
     vi.unstubAllGlobals();
   });
 
+  it.effect("answers a local item read while two query blocks are open", () =>
+    Effect.gen(function* () {
+      const { scope, connection, worker } = yield* openConnection(
+        Effect.succeed(readsConfig("zotero.sqlite")),
+        () => Effect.void,
+      );
+      const requests = yield* Queue.unbounded<{ tag: string; id: string }>();
+      const post = worker.postMessage.bind(worker);
+      vi.spyOn(worker, "postMessage").mockImplementation((data) => {
+        post(data);
+        const message = (
+          data as [number, { _tag?: string; tag: string; id: string }]
+        )[1];
+        if (
+          message?._tag === "Request" &&
+          (message.tag === "ItemQuery" || message.tag === "ItemType")
+        )
+          Queue.offerUnsafe(requests, message);
+      });
+      const reply = (id: string, value: unknown) =>
+        worker.dispatchEvent(
+          new MessageEvent("message", {
+            data: [
+              1,
+              { _tag: "Exit", requestId: id, exit: { _tag: "Success", value } },
+            ],
+          }),
+        );
+      const queries = yield* Effect.forkChild(
+        Effect.forEach(
+          ["a", "b"],
+          (id) => connection.client.ItemQuery({ job: { id, command: "view" } }),
+          { concurrency: "unbounded" },
+        ),
+      );
+      const queryRequests = [
+        yield* Queue.take(requests),
+        yield* Queue.take(requests),
+      ];
+      expect(queryRequests.map((message) => message.tag)).toEqual([
+        "ItemQuery",
+        "ItemQuery",
+      ]);
+      const item = yield* Effect.forkChild(
+        connection.client.ItemType({ indexedKey: "ITEM0001" }),
+      );
+      const request = yield* Queue.take(requests);
+      expect(request.tag).toBe("ItemType");
+      reply(request.id, null);
+      const itemResult = yield* Fiber.join(item);
+      expect(itemResult).toBeNull();
+      expect(queries.pollUnsafe()).toBeUndefined();
+      for (const { id } of queryRequests) reply(id, { command: "view" });
+      yield* Fiber.join(queries);
+      yield* Scope.close(scope, Exit.void);
+    }),
+  );
+
   const closeOnStillClock = Effect.fnUntraced(function* () {
     const { scope, worker } = yield* openConnection(
       Effect.succeed(readsConfig("zotero.sqlite")),
       () => Effect.void,
     );
     const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-    for (let turn = 0; turn < 100 && !closing.pollUnsafe(); turn++)
-      yield* Effect.yieldNow;
+    yield* Deferred.await(worker.closeAsked);
     return { closing, worker };
   });
 
@@ -857,7 +1065,11 @@ describe("connectWorker close", () => {
         using revokeUrl = vi.spyOn(URL, "revokeObjectURL");
         const result = yield* Effect.gen(function* () {
           const { closing, worker } = yield* closeOnStillClock();
-          return { closed: closing.pollUnsafe() !== undefined, worker };
+          const closingResult = yield* Fiber.await(closing);
+          return {
+            closed: Exit.isSuccess(closingResult),
+            worker,
+          };
         }).pipe(Effect.provide(Logger.layer([captureWarnings])));
         expect(result.closed).toBe(true);
         expect(result.worker.terminated).toBe(true);
@@ -898,6 +1110,7 @@ describe("connectWorker close", () => {
 describe("connectWorker read snapshot cleanup", () => {
   beforeEach(() => {
     StandInWorker.spawned = [];
+    StandInWorker.initialized = [];
     vi.stubGlobal("Worker", StandInWorker);
   });
   afterEach(() => {
@@ -923,7 +1136,7 @@ describe("connectWorker read snapshot cleanup", () => {
         let databasePath = join("zotero", "zotero.sqlite");
         const config = Effect.sync(() => readsConfig(databasePath));
 
-        const owner = yield* Effect.gen(function* () {
+        const ownerEffect = Effect.gen(function* () {
           const { scope, connection, worker, owner } = yield* openConnection(
             config,
             reap,
@@ -936,6 +1149,7 @@ describe("connectWorker read snapshot cleanup", () => {
           yield* Deferred.await(started);
           return owner;
         });
+        const owner = yield* ownerEffect;
 
         expect(owner).toMatch(/^[0-9a-f]+$/);
         expect(terminatedAtReap).toBe(true);
@@ -947,12 +1161,8 @@ describe("connectWorker read snapshot cleanup", () => {
           ],
         });
         expect(Deferred.isDoneUnsafe(completed)).toBe(false);
-        const settling = yield* Effect.forkChild(
-          Deferred.await(completed).pipe(Effect.timeoutOption("1 second")),
-        );
         yield* Deferred.succeed(release, undefined);
-        yield* TestClock.adjust("1 second");
-        expect(Option.isSome(yield* Fiber.join(settling))).toBe(true);
+        yield* Deferred.await(completed);
       }),
   );
 
@@ -963,7 +1173,7 @@ describe("connectWorker read snapshot cleanup", () => {
         const reap = vi.fn((_options: { owner: string }) => Effect.void);
         const config = Effect.succeed(readsConfig("zotero.sqlite"));
 
-        const [dead, live] = yield* Effect.gen(function* () {
+        const bindingEffect = Effect.gen(function* () {
           const dead = yield* openConnection(config, reap);
           dead.worker.crash();
           yield* Scope.close(dead.scope, Exit.void);
@@ -971,6 +1181,7 @@ describe("connectWorker read snapshot cleanup", () => {
           yield* Scope.close(live.scope, Exit.void);
           return [dead.owner, live.owner];
         });
+        const [dead, live] = yield* bindingEffect;
 
         expect(dead).not.toBe(live);
         expect(reap.mock.calls.map(([options]) => options.owner)).toEqual([
@@ -985,11 +1196,11 @@ describe("connectWorker read snapshot cleanup", () => {
       const reap = vi.fn(() => Effect.never);
       const config = Effect.succeed(readsConfig("zotero.sqlite"));
 
-      yield* Effect.gen(function* () {
+      {
         const { scope, worker } = yield* openConnection(config, reap);
         worker.crash();
         yield* Scope.close(scope, Exit.void);
-      });
+      }
 
       expect(reap).toHaveBeenCalledOnce();
     }),

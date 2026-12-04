@@ -8,41 +8,20 @@ export {
   type CitationClickAffordance,
   type CitationHover,
   type CitationHoverRequest,
-  type CitationHoverTarget,
   type CitationNavigation,
 } from "./citation.ts";
 export {
   citationHoverIntent,
   CITEKEY_HOVER_SOURCE,
-  hoverEditingMode,
   hoverPreferences,
-  type CitationHoverGesture,
-  type CitationHoverIntent,
-  type HoverEditingMode,
   type HoverPreferences,
 } from "./hover.ts";
 export {
   citationClickIntent,
-  citationTarget,
   navigationIntent,
-  navigationPane,
-  type CitationClickIntent,
   type CitedWork,
   type EditorMode,
   type HoveredWork,
-  type NavigationAction,
-  type NavigationButton,
-  type NavigationGesture,
-  type NavigationIntent,
   type NavigationPane,
-  type NavigationSurface,
-  type NavigationTarget,
 } from "./intent.ts";
-export {
-  hoverGesture,
-  mouseGesture,
-  pagePreviewRequiresMod,
-  triggerCitekeyHover,
-  type CitekeyHoverLink,
-  type GestureSurface,
-} from "./shell.ts";
+export { hoverGesture, mouseGesture, triggerCitekeyHover } from "./shell.ts";

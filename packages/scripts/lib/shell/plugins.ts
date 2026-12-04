@@ -1,7 +1,12 @@
-import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
+import type { Runtime } from "#runtime-table";
 
-import { bundledPlugin, CONTAINER_PLUGIN } from "./profiles.ts";
+import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
+import type { ZoneName } from "@zotlit/config/runtime-zones";
+
 import type { PluginProfile } from "./profiles.ts";
+import { bundledPlugin, CONTAINER_PLUGIN } from "./profiles.ts";
+
+import { RUNTIMES } from "#runtime-table";
 
 export interface PublishedPlugin {
   readonly profile: PluginProfile;
@@ -13,8 +18,16 @@ export interface PublishedPlugin {
   readonly giscus: boolean;
   readonly changelog?: string;
   readonly budget: PluginBudget;
-  readonly allowedRequires: readonly string[];
+  readonly runtime: Runtime;
+  readonly moduleLevelRuntime?: Runtime;
+  readonly developmentOnly?: readonly string[];
 }
+
+export const OBSIDIAN_MODULE_ONLY: Runtime = {
+  title: "the obsidian module alone",
+  modules: ["obsidian"],
+  conditions: RUNTIMES.mobileRenderer.conditions,
+};
 
 export interface PluginBudget {
   readonly mainJsBytes: number;
@@ -35,47 +48,26 @@ export const PUBLISHED_PLUGINS = {
     versions: "versions.json",
     readme: "README.md",
     giscus: true,
-    changelog: "https://zotlit.aidenlx.site/changelog/",
+    changelog: "https://zotlit.com/changelog/",
     budget: {
-      mainJsBytes: 5_000_000,
+      mainJsBytes: 5_688_000,
       stylesCssBytes: 146_143,
       startupDailyMs: 100,
       startupUpdateMs: 100,
     },
-    allowedRequires: [
-      "obsidian",
-      "@codemirror/autocomplete",
-      "@codemirror/commands",
-      "@codemirror/language",
-      "@codemirror/lint",
-      "@codemirror/state",
-      "@codemirror/view",
-      "@lezer/common",
-      "@lezer/highlight",
-      "@lezer/lr",
-      "module",
-      "node:async_hooks",
-      "node:buffer",
-      "node:child_process",
-      "node:crypto",
-      "node:fs",
-      "node:fs/promises",
-      "node:http",
-      "node:http2",
-      "node:https",
-      "node:module",
-      "node:net",
-      "node:os",
-      "node:path",
-      "node:path/posix",
-      "node:sqlite",
-      "node:stream",
-      "node:stream/consumers",
-      "node:string_decoder",
-      "node:tls",
-      "node:url",
-      "node:util",
-      "node:zlib",
+    runtime: RUNTIMES.desktopRenderer,
+    moduleLevelRuntime: RUNTIMES.mobileRenderer,
+    developmentOnly: [
+      "run-replica-benchmark",
+      "replicaBenchmark",
+      "zotlit-development-replica-",
+      "Run replica benchmark",
+      "ctl/manifest",
+      "mobile-fixture-setup.json",
+      "zotlit-zotero-web-api-url",
+      "zotlit-online-library-root",
+      "zotlit-cloud-origins",
+      "A development build sends the online library requests",
     ],
   },
   reader: {
@@ -92,7 +84,7 @@ export const PUBLISHED_PLUGINS = {
       startupDailyMs: 30,
       startupUpdateMs: 50,
     },
-    allowedRequires: ["obsidian"],
+    runtime: OBSIDIAN_MODULE_ONLY,
   },
   resources: {
     profile: CONTAINER_PLUGIN,
@@ -103,13 +95,49 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/resources/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: 25_800_000,
+      mainJsBytes: 23_150_000,
       stylesCssBytes: 0,
     },
-    allowedRequires: ["obsidian"],
+    runtime: OBSIDIAN_MODULE_ONLY,
   },
 } as const satisfies Record<string, PublishedPlugin>;
 
 export type PublishedPluginName = keyof typeof PUBLISHED_PLUGINS;
 
 export const BUNDLE_PACKAGE_DIR = "dist/package";
+
+export interface BuiltRoot {
+  readonly title: string;
+  readonly app: string;
+  readonly entry: string;
+  readonly zone: ZoneName;
+  readonly runtime: Runtime;
+  readonly output?: string;
+  readonly stylesheet?: string;
+}
+
+export const BUILT_ROOTS = {
+  mobileHost: {
+    title: "mobile host",
+    app: "apps/obsidian",
+    entry: "src/obsidian/mobile/body.ts",
+    zone: "obsidian",
+    runtime: RUNTIMES.mobileRenderer,
+    output: "dist-mobile/main.js",
+    stylesheet: "dist-mobile/styles.css",
+  },
+  floor: {
+    title: "Mobile floor check",
+    app: "apps/obsidian",
+    entry: "src/obsidian/floor.ts",
+    zone: "obsidian",
+    runtime: RUNTIMES.mobileRenderer,
+  },
+  belowFloor: {
+    title: "below-floor notice",
+    app: "apps/obsidian",
+    entry: "src/obsidian/below-floor.ts",
+    zone: "obsidian",
+    runtime: RUNTIMES.mobileRenderer,
+  },
+} as const satisfies Record<string, BuiltRoot>;

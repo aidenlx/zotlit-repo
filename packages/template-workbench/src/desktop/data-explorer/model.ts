@@ -13,7 +13,10 @@ import { createContext, useContext } from "react";
 
 import { DEFAULT_CITATION_VARIANT } from "@zotlit/db";
 import { TemplateDataReads } from "@zotlit/notes/desktop/template/data-reads.ts";
-import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
+import type {
+  TemplateDataError,
+  TemplateDataLoadResult,
+} from "@zotlit/notes/desktop/template/data.ts";
 import { javascriptTemplatesEnabledAtom } from "@zotlit/notes/obsidian/template/atoms.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -293,6 +296,38 @@ export interface SavedExplorer {
   readonly collapsedSections: ReadonlySet<string>;
 }
 
+export function savedExplorerState(
+  state: Pick<
+    ExplorerState,
+    "item" | "annotationId" | "root" | "collapsedSections"
+  >,
+): Record<string, unknown> {
+  return {
+    itemIndexedKey: state.item?.id ?? null,
+    anchorAnnotationKey: state.annotationId,
+    root: state.root,
+    collapsedSections: [...state.collapsedSections],
+  };
+}
+
+export function explorerWorkspaceStateChanged(
+  previous: Pick<
+    ExplorerState,
+    "item" | "annotationId" | "root" | "collapsedSections"
+  >,
+  next: Pick<
+    ExplorerState,
+    "item" | "annotationId" | "root" | "collapsedSections"
+  >,
+): boolean {
+  return (
+    next.item?.id !== previous.item?.id ||
+    next.root !== previous.root ||
+    next.annotationId !== previous.annotationId ||
+    next.collapsedSections !== previous.collapsedSections
+  );
+}
+
 export function readSavedExplorer(state: unknown): SavedExplorer | null {
   if (!state || typeof state !== "object") return null;
   const value = state as Record<string, unknown>;
@@ -349,6 +384,26 @@ export function readEphemeralExplorer(
       left: Math.max(0, decodeNumber(presentation.left) ?? 0),
       field: decodeString(presentation.field),
     },
+  };
+}
+
+export function restoreEphemeralExplorer(
+  session: ExplorerSession,
+  input: unknown,
+  focus = false,
+): ExplorerSession {
+  const saved = readEphemeralExplorer(input);
+  const context = JSON.stringify([
+    session.item?.id ?? null,
+    session.root,
+    session.annotationId,
+  ]);
+  if (!saved || saved.context !== context) return session;
+  return {
+    ...session,
+    navigation: saved.navigation,
+    presentation: saved.presentation,
+    restore: { ...saved.presentation, focus },
   };
 }
 
@@ -425,14 +480,11 @@ const loadExplorerData = (
       reads: TemplateDataReads["Service"],
       key: string,
       target: TemplateRoot,
-    ): Effect.Effect<TemplateDataLoadResult, unknown> => {
+    ): Effect.Effect<TemplateDataLoadResult, TemplateDataError> => {
       if (!item.id.startsWith("sample:"))
-        return Effect.mapError(
-          target === "citation"
-            ? reads.readCitation({ key }, variant)
-            : reads.read(key, target),
-          ({ cause }) => cause,
-        );
+        return target === "citation"
+          ? reads.readCitation({ key }, variant)
+          : reads.read(key, target);
       if (!snapshot) return Effect.succeed({ kind: "not-found" });
       if (target === "citation")
         return Effect.succeed({
@@ -476,7 +528,7 @@ const loadExplorerData = (
         );
       if (root === "annotation") {
         const note = yield* Effect.result(loadRoot(reads, item.id, "note"));
-        if (note._tag === "Failure") return yield* failed(note.failure);
+        if (note._tag === "Failure") return yield* failed(note.failure.cause);
         if (note.success.kind === "data") {
           annotations = snapshot
             ? annotationSamples(snapshot, annotationId).current
@@ -490,7 +542,7 @@ const loadExplorerData = (
           ? (annotationIndexedKey(item.id, annotationId) ?? item.id)
           : item.id;
       const result = yield* Effect.result(loadRoot(reads, key, root));
-      if (result._tag === "Failure") return yield* failed(result.failure);
+      if (result._tag === "Failure") return yield* failed(result.failure.cause);
       if (result.success.kind !== "data") {
         yield* Effect.logDebug("Explorer data unavailable", {
           indexedKey: key,
@@ -503,7 +555,7 @@ const loadExplorerData = (
         );
       }
       const data = result.success.data as Record<string, unknown>;
-      return load(Object.keys(data).length ? "ready" : "empty", {
+      return load(Object.keys(data).length > 0 ? "ready" : "empty", {
         annotations,
         data,
       });
@@ -520,7 +572,7 @@ export function annotationIndexedKey(
   const selection: unknown = selectionId.startsWith("[")
     ? JSON.parse(selectionId)
     : selectionId;
-  const key = Array.isArray(selection) ? selection[1] : selection;
+  const key: unknown = Array.isArray(selection) ? selection[1] : selection;
   if (typeof key !== "string") return null;
   const annotation = parseIndexedKey(key);
   const item = parseIndexedKey(

@@ -5,7 +5,6 @@ import { Effect } from "effect";
 import type { NoteTemplateContext } from "@zotlit/db";
 import { serializeTemplateData } from "@zotlit/db/template-data";
 import {
-  readTemplateData,
   withSelectedNote,
   withSettings,
 } from "@zotlit/notes/desktop/template/data.ts";
@@ -14,11 +13,7 @@ import {
   Profile,
 } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import {
-  profileCall,
-  syncTemplate,
-  templateCall,
-} from "@zotlit/notes/obsidian/template/sync-template.ts";
+import { syncTemplate } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import {
   parseProfileSelector,
@@ -28,14 +23,20 @@ import {
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { parseLiteratureNoteTemplate } from "@zotlit/templates/facade";
 
-import { attempt, CheckSourceThrew, thrown } from "./check-plain-document.ts";
+import type { CheckFailure } from "./check-plain-document.ts";
+import {
+  attempt,
+  CheckSourceThrew,
+  parseInspected,
+  thrown,
+} from "./check-plain-document.ts";
 import type {
   CheckOutcome,
   CheckServices,
-  InspectedSource,
   ProfileCheckBranch,
 } from "./check.ts";
 import { sourceRevision } from "./inspect.ts";
+import { TemplateDataRead } from "./template-data.ts";
 
 import {
   checkDiagnostic,
@@ -47,10 +48,15 @@ export const INVALID_PROFILE_ID = "INVALID_PROFILE_ID";
 
 export const PROFILE_ID_MISMATCH = "PROFILE_ID_MISMATCH";
 
-const loadRoot = (key: string, root: "note" | "filename" | "annotation") =>
-  readTemplateData(key, root).pipe(Effect.mapError(({ cause }) => cause));
+const loadRoot = Effect.fnUntraced(function* (
+  key: string,
+  root: "note" | "filename" | "annotation",
+) {
+  const read = yield* TemplateDataRead;
+  return yield* read(key, root);
+});
 
-const threw = (cause: unknown) => new CheckSourceThrew({ cause });
+const threw = (cause: unknown) => CheckSourceThrew.make({ cause });
 
 export const checkProfileDocument = Effect.fn(
   "TemplateWorkbenchCli.checkProfileDocument",
@@ -75,7 +81,7 @@ export const checkProfileDocument = Effect.fn(
   let caller: RenderCallerSource = { source, language: "liquid" };
   return yield* Effect.gen(function* (): Effect.fn.Return<
     CheckOutcome,
-    unknown,
+    CheckFailure,
     CheckServices
   > {
     const parsed = yield* attempt(() => parseLiteratureNoteTemplate(source));
@@ -128,7 +134,7 @@ export const checkProfileDocument = Effect.fn(
               ]
             : [],
         ) ?? [];
-      if (entries.length)
+      if (entries.length > 0)
         checks.properties = {
           status: "failed",
           entries: entries.map(({ position, key }) => ({
@@ -166,9 +172,8 @@ export const checkProfileDocument = Effect.fn(
         },
       };
     }
-    const document = yield* templateCall(
-      template.prepareLiteratureNoteTemplateSource(source),
-    ).pipe(Effect.mapError((cause) => threw(cause)));
+    const document =
+      yield* template.prepareLiteratureNoteTemplateSource(source);
     const selector = parseProfileSelector(document.manifest.id ?? "default");
     if (draft && selector === undefined)
       return {
@@ -196,11 +201,9 @@ export const checkProfileDocument = Effect.fn(
           ? yield* attempt(() =>
               bindDraftProfile(settings, selector, document.manifest),
             )
-          : yield* profileCall((yield* Profile).resolveProfile(selector)).pipe(
-              Effect.mapError((cause) => threw(cause)),
-            );
+          : yield* (yield* Profile).resolveProfile(selector);
     if (!profile)
-      return yield* new CheckSourceThrew({
+      return yield* CheckSourceThrew.make({
         cause: new Error("The saved Profile does not resolve."),
       });
     if (draft)
@@ -252,7 +255,7 @@ export const checkProfileDocument = Effect.fn(
       { concurrency: "unbounded" },
     );
     if (note.kind !== "data" || filename.kind !== "data")
-      return yield* new CheckSourceThrew({
+      return yield* CheckSourceThrew.make({
         cause: new Error("The selected Zotero item is unavailable."),
       });
     const dataRevision = yield* attempt(() =>
@@ -288,26 +291,30 @@ export const checkProfileDocument = Effect.fn(
             ),
           );
           return { key, data: loaded.data, revision };
-        }).pipe(Effect.catch((error) => Effect.succeed({ key, error })));
+        }).pipe(
+          Effect.catchTag("TemplateDataError", ({ cause }) =>
+            Effect.succeed({ key, error: cause }),
+          ),
+          Effect.catch((error) => Effect.succeed({ key, error })),
+        );
       },
       { concurrency: "unbounded" },
     );
     const templates = yield* syncTemplate;
-    Object.assign(
-      checks,
-      yield* attempt(() =>
-        checkComposedProfile(templates, {
-          document,
-          profile,
-          source,
-          note: note.data as NoteTemplateContext,
-          filename: filename.data,
-          annotations,
-          ...(baseline ? { existing: baseline.source } : {}),
-        }),
-      ),
+    const attemptResult = yield* attempt(() =>
+      checkComposedProfile(templates, {
+        document,
+        profile,
+        source,
+        note: note.data as NoteTemplateContext,
+        filename: filename.data,
+        annotations,
+        ...(baseline ? { existing: baseline.source } : {}),
+      }),
     );
-    const after = JSON.parse(yield* inspect(inspectRequest)) as InspectedSource;
+    Object.assign(checks, attemptResult);
+    const inspectResult = yield* inspect(inspectRequest);
+    const after = yield* parseInspected(inspectResult);
     if (baseline?.kind === "real") {
       const vault = yield* Vault;
       const file = yield* vault.getFileByPath(baseline.path!);

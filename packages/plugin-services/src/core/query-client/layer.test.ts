@@ -34,11 +34,14 @@ it.effect("releases held values and pending reads when its scope closes", () =>
     yield* Effect.promise(() => started.promise);
     yield* Scope.close(scope, Exit.void);
     gate.resolve("late");
-    expect(yield* queries.peek(["held"])).toBeNull();
-    expect(
-      yield* queries.read(["closed"], () => Promise.resolve("new")),
-    ).toBeNull();
-    expect(yield* Fiber.join(reading)).toBeNull();
+    const peek = yield* queries.peek(["held"]);
+    expect(peek).toBeNull();
+    const readResult = yield* queries.read(["closed"], () =>
+      Promise.resolve("new"),
+    );
+    expect(readResult).toBeNull();
+    const readingResult = yield* Fiber.join(reading);
+    expect(readingResult).toBeNull();
   }),
 );
 
@@ -60,11 +63,10 @@ it.effect(
       yield* queries.ask(["failed"], fail);
       expect(calls).toBe(2);
       yield* queries.invalidate(["failed"]);
-      expect(
-        yield* queries.readFresh(["failed"], () =>
-          Promise.resolve("recovered"),
-        ),
-      ).toBe("recovered");
+      const fresh = yield* queries.readFresh(["failed"], () =>
+        Promise.resolve("recovered"),
+      );
+      expect(fresh).toBe("recovered");
     }),
 );
 
@@ -75,16 +77,15 @@ it.effect(
       const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
         Scope.close(scope, Exit.void),
       );
-      const queries = Context.get(
-        yield* Layer.buildWithScope(layerQueryClients, scope),
-        QueryClients,
-      );
+      const withScope = yield* Layer.buildWithScope(layerQueryClients, scope);
+      const queries = Context.get(withScope, QueryClients);
       const changes = yield* Queue.unbounded<HeldReadChange>();
       const listening = yield* Stream.runForEach(queries.changes, (change) =>
         Queue.offer(changes, change),
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       yield* queries.read(["held"], () => Promise.resolve("first"));
-      expect(yield* Queue.take(changes)).toMatchObject({
+      const item = yield* Queue.take(changes);
+      expect(item).toMatchObject({
         key: ["held"],
         held: { value: "first" },
         changed: true,

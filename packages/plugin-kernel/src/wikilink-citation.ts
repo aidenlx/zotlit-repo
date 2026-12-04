@@ -1,3 +1,5 @@
+import type { CitationRunItem } from "#worker/citation-fragment.ts";
+
 import {
   formatPandocCitation,
   PandocCitationError,
@@ -8,9 +10,9 @@ import type {
   PandocCitationItem,
 } from "@zotlit/templates/pandoc-citation";
 
-import { citationRunItem } from "./citation-fragment.ts";
-import type { CitationRunItem } from "./citation-fragment.ts";
 import type { CitationSource } from "./citation-source.ts";
+
+import { citationRunItem, joinsRun } from "#worker/citation-fragment.ts";
 
 const FRAGMENT_PREFIX = "cite:";
 
@@ -142,7 +144,7 @@ export function citationRuns<T>(
     const separator = previous === null ? null : textBetween(previous, link);
     previous = link;
     const open = runs.at(-1);
-    if (open !== undefined && separator !== null && JOINS_RUN.test(separator)) {
+    if (open !== undefined && separator !== null && joinsRun(separator)) {
       open.push({ source: link, citation });
       continue;
     }
@@ -150,5 +152,3 @@ export function citationRuns<T>(
   }
   return runs;
 }
-
-const JOINS_RUN = /^[ \t]*;[ \t]*$/u;

@@ -24,33 +24,20 @@ invalidates cached tasks even when package source files are unchanged. A shell
 that mise did not activate in the repository has no `ZOTLIT_TOOLCHAIN`, so its
 turbo runs hash apart from the others; run them under `mise exec --`.
 
-## Turborepo Remote Cache
+## Turborepo cache for Record PR
 
-The shard jobs of `.github/workflows/record-pr.yml` read and write
-the Vercel Remote Cache of the maintainer's Vercel account, which the
-maintainer's Mac also uses. The team is `remoteCache.teamSlug` in
-`turbo.json` (`aidenlxs-projects`), so every checkout and worktree, and the
-CI jobs, name the same team. Its `vercel/setup-turborepo-remote-cache-action`
-step exchanges the job's OIDC token for a short-lived Turborepo token. On a
-PR from a fork, or when the exchange fails, the job runs with the local
-`.turbo` cache only.
+The Record PR shards restore and save their local `.turbo` cache through
+GitHub Actions. `remoteCache.enabled` is `false` in `turbo.json`, so every
+machine and job uses only its local cache. Only CI jobs write the caches that CI
+restores; a task result from a developer machine never reaches a CI job.
 
-To set it up:
-
-1. On vercel.com, open the team's Settings → Build and Deployment → OIDC
-   Policies for CLI Access, and add a Turborepo CLI policy for the GitHub
-   repository `aidenlx/zotlit-repo`, restricted to the workflow `Record PR`.
-   The policy matches the workflow's `name:` field, not its file path. Set no
-   branch restriction, because the job runs on the ref of each pull request.
-   Keep the default audience.
-2. On each machine, run `pnpm exec turbo login` once; it keeps the token in
-   the user's Turborepo configuration. A turbo run in any worktree then logs
-   `Remote caching enabled`.
-
-A run with the Remote Cache logs `Remote caching enabled`. The `test` task
-hashes `GITHUB_ACTIONS` and `ZOTLIT_TEST_ELECTRON_PATH`, so a test result of the
-Mac does not serve the CI job, and the CI job's test results come from earlier
-CI runs. Build, generate and typecheck results are shared both ways.
+The shards of `Record PR` run the Electron renderer tests (`it.skipIf(!testElectron)`):
+`pnpm verify --pr` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
+`apps/obsidian` and runs the tests under `xvfb-run` for a display, and the
+workflow lets the Electron sandbox start and downloads the Obsidian app archive
+that `mise run init` extracts for the tests that read Obsidian's PDF.js. The
+workflow holds the SHA-256 of that archive, the same value as
+`packages/e2e/container/Dockerfile`. The release gate of `release.yml` skips these tests.
 
 ## Release workflow
 
@@ -60,8 +47,8 @@ the rebased result, and `.github/workflows/record-pr.yml` runs
 ([ADR 0102](adr/0102-each-land-opens-a-record-pull-request.md)). The land
 pushes to `main`, the one long-lived branch, only when that check passes, and
 the Lefthook pre-push hook lets only `pnpm land` push `main`
-([ADR 0076](adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md),
-[ADR 0097](adr/0097-main-is-the-one-trunk.md)). `pnpm release` lands the
+([ADR 0126](adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md),
+[ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)). `pnpm release` lands the
 version commit with the release gate.
 
 `.github/workflows/release.yml` runs on every push to `main`, and on manual
@@ -131,14 +118,14 @@ the commands a real run executes.
 ## Docs deployment
 
 Two workflows deploy the two sites
-([ADR 0097](adr/0097-main-is-the-one-trunk.md)):
+([ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)):
 
-| Site        | Wrangler environment | Workflow           | Deploys                                                                        |
-| ----------- | -------------------- | ------------------ | ------------------------------------------------------------------------------ |
-| pre-release | `beta`               | `docs-deploy.yml`  | each push to `main` that changes the docs; a dispatch, with an optional `ref`  |
-| production  | top-level config     | `site-release.yml` | a `site-*` tag from `pnpm site:release`, after the maintainer approves the job |
+| Site        | `cf` mode    | Workflow           | Deploys                                                                        |
+| ----------- | ------------ | ------------------ | ------------------------------------------------------------------------------ |
+| pre-release | `beta`       | `docs-deploy.yml`  | each push to `main` that changes the docs; a dispatch, with an optional `ref`  |
+| production  | `production` | `site-release.yml` | a `site-*` tag from `pnpm site:release`, after the maintainer approves the job |
 
-`site-release.yml` builds the tag, uploads it with `wrangler versions upload`
+`site-release.yml` builds the tag, uploads it with `cf workers versions create`
 (tag, message, and version URL `site-<N>-zotlit-docs.<subdomain>.workers.dev`),
 and writes a summary with the live release and the compare link. Its
 `approve` job runs in the `production` environment, so it waits for the
@@ -163,7 +150,7 @@ starts from its own checkout of the ref the gate picked.
 
 The deploy job installs
 `@zotlit/docs` and its dependency closure with a pnpm filter, then runs
-`turbo run build --filter=@zotlit/docs`. The workspace packages export their
+`turbo run build --filter=@zotlit/docs -- --mode beta`. The workspace packages export their
 source, so only the generate tasks the docs build reads run before it.
 
 The docs build reads `GITHUB_SHA`, which GitHub Actions sets for every step and
@@ -175,22 +162,22 @@ generated URLs correct when an earlier `.turbo` directory is restored.
 The docs deployment needs these values in `aidenlx/zotlit-repo`, the repository
 that runs it:
 
-- Secret `CLOUDFLARE_API_TOKEN` — `wrangler deploy`, `wrangler versions
-  upload`, and the deployment reads and writes of `site-deploy.ts`
-- Secret `CLOUDFLARE_ACCOUNT_ID` — `wrangler deploy` and the media upload
+- Secret `CLOUDFLARE_API_TOKEN` — `cf deploy`, `cf workers versions
+  create`, and the deployment reads and writes of `site-deploy.ts`
+- Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the media upload
 - Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the S3 key pair of
   the media upload (`pnpm --filter @zotlit/docs upload:media`)
 - Variable `CF_BEACON_TOKEN` — the production line's Web Analytics site token
 - Variable `CF_BEACON_TOKEN_BETA` — the Pre-release Docs line's site token
 
-The `GITHUB_TOKEN` Worker secret is configured separately for each Wrangler
-environment with `wrangler secret put GITHUB_TOKEN`.
+The `GITHUB_TOKEN` Worker secret is configured separately for each Worker with
+`cf workers secrets update GITHUB_TOKEN --worker <name>`.
 
 ## Zotero release host
 
 The release workflow expects a permanent prerelease named `zotero-release` in
 the publish repository (`RELEASE_REPOSITORY` in
-`packages/config/repositories.ts`). It exists, with `update.json` and
+`packages/config/src/worker/repositories.ts`). It exists, with `update.json` and
 `update-beta.json` assets. The workflow downloads those files before it
 updates a release channel, and a missing host fails the release before it
 changes a channel.
@@ -206,8 +193,8 @@ The production docs site needs two settings before its first site release:
       protection, so create it before the first `site-*` tag.
 - [ ] **Version URLs.** In the Cloudflare dashboard, open the `zotlit-docs`
       Worker, Settings > Domains & Routes, and enable Version URLs. Only
-      `wrangler deploy` applies `preview_urls` from `wrangler.jsonc`, and
-      production takes `wrangler versions upload` alone.
+      `cf deploy` applies `previewUrls` from `cloudflare.config.ts`, and
+      production takes `cf workers versions create` alone.
 
 Then release once with `pnpm site:release --bootstrap --to`, and approve its
 deploy.
@@ -294,4 +281,4 @@ fail threshold.
 
 The setup action exports the effective runtime in `ZOTLIT_TOOLCHAIN` with the same value format as Mise. Turbo includes that value in its global hash, so changing Node invalidates cache entries even if package source is unchanged. The root package uses path-based task inputs for scripts shared across workspaces. A root workspace dependency would instead hash that package's source for every task and widen the affected set.
 
-The record workflow checks out the PR head that the land can put on `main`. It uses the full commit history for the merge base and a blob filter to fetch the files needed by the checkout. The docs deployment seeds the Git LFS cache from its complete download. The object list supplies the shared cache key. PRs can restore the cache from `main`, and `git lfs pull` fetches the remaining objects. The job restores the pnpm and local Turborepo caches before initialization. Only repository-owned PRs exchange the workflow OIDC token. If the exchange fails, the job can still use its local cache.
+The record workflow checks out the PR head that the land can put on `main`. It uses the full commit history for the merge base and a blob filter to fetch the files needed by the checkout. The docs deployment seeds the Git LFS cache from its complete download. The object list supplies the shared cache key. PRs can restore the cache from `main`, and `git lfs pull` fetches the remaining objects. The job restores the pnpm and local Turborepo caches before initialization.

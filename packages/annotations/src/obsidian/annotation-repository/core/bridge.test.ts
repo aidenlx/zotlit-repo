@@ -34,7 +34,7 @@ describe("databaseRows", () => {
       const { core, acquireRead } = yield* batchOver(
         (reads) =>
           new Proxy(reads, {
-            get(target, key, receiver) {
+            get(target, key, receiver): unknown {
               return key === "AnnotationsOfAttachments"
                 ? () => Effect.succeed([])
                 : Reflect.get(target, key, receiver);

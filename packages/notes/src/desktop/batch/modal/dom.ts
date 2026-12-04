@@ -1,6 +1,7 @@
 import type { BatchFailure } from "#obsidian/batch/batch-run.ts";
-import { setIcon, setTooltip } from "obsidian";
+import { SecureRandom } from "effect/crypto";
 import type { App } from "obsidian";
+import { setIcon, setTooltip } from "obsidian";
 
 import { renderProfileRecovery } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
@@ -24,44 +25,50 @@ export function profileChoiceControl(
   controls?: BatchListControls,
 ): void {
   const container = parent.createDiv({
-    cls: "zt:flex zt:flex-wrap zt:items-start zt:gap-x-4 zt:gap-y-2 zt:normal-case zt:tracking-normal zt:font-normal",
+    cls: cn(
+      "zt:flex zt:flex-wrap zt:items-start zt:gap-x-4 zt:gap-y-2 zt:normal-case zt:tracking-normal zt:font-normal",
+    ),
     attr: choice.scope ? { "data-profile-choice-scope": choice.scope } : {},
   });
   const text = profileChoiceText(choice);
   const description = container.createDiv({
-    cls: "zt:min-w-0 zt:flex-1 zt:basis-56 zt:space-y-1",
+    cls: cn("zt:min-w-0 zt:flex-1 zt:basis-56 zt:space-y-1"),
   });
   if (choice.scope) {
     description.createDiv({
       text: profileChoiceLabel(choice),
-      cls: "zt:text-sm zt:font-medium zt:text-(--text-normal)",
+      cls: cn("zt:text-sm zt:font-medium zt:text-(--text-normal)"),
     });
   }
   const help = profileChoiceHelp(choice.scope);
   const helpEl = help
     ? description.createDiv({
         text: help,
-        cls: "zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-muted)",
-        attr: { id: `zt-profile-choice-${crypto.randomUUID()}` },
+        cls: cn(
+          "zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-muted)",
+        ),
+        attr: { id: `zt-profile-choice-${SecureRandom.uuidV4Unsafe()}` },
       })
     : undefined;
   const picker = container.createDiv({
-    cls: "zt:flex zt:min-w-0 zt:max-w-full zt:flex-col zt:items-start zt:gap-1",
+    cls: cn(
+      "zt:flex zt:min-w-0 zt:max-w-full zt:flex-col zt:items-start zt:gap-1",
+    ),
   });
   if (controls) {
     const button = picker.createEl("button", {
-      cls: "zt:max-w-full zt:gap-2",
+      cls: cn("zt:max-w-full zt:gap-2"),
       attr: { type: "button", "data-profile-choice": "" },
     });
     button.createSpan({
       text: choice.scope
         ? (choice.label ?? m.modal_profile_choose_placeholder())
         : text,
-      cls: "zt:truncate",
+      cls: cn("zt:truncate"),
     });
     setIcon(
       button.createSpan({
-        cls: "zt:flex zt:shrink-0",
+        cls: cn("zt:flex zt:shrink-0"),
         attr: { "aria-hidden": "true" },
       }),
       "chevron-down",
@@ -79,7 +86,7 @@ export function profileChoiceControl(
       void controls.chooseProfile(choice);
     });
   } else {
-    picker.createSpan({ text, cls: "zt:text-sm zt:break-words" });
+    picker.createSpan({ text, cls: cn("zt:text-sm zt:break-words") });
   }
   if (!choice.scope) description.remove();
   const source =
@@ -89,7 +96,7 @@ export function profileChoiceControl(
   if (source)
     picker.createSpan({
       text: source,
-      cls: "zt:text-xs zt:text-(--text-muted)",
+      cls: cn("zt:text-xs zt:text-(--text-muted)"),
     });
 }
 
@@ -101,6 +108,8 @@ function profileChoiceLabel({ count = 0, scope }: BatchProfileChoice) {
       return m.batch_profile_affected_label({ count });
     case "all-new":
       return m.batch_profile_override_all_label();
+    case undefined:
+      return undefined;
   }
 }
 
@@ -149,26 +158,31 @@ export const ROW_ICON: Record<RowStatus, string> = {
 };
 
 export const ROW_ICON_CLASS: Record<RowStatus, string> = {
-  pending: "zt:text-(--text-faint)",
-  done: "zt:text-(--text-success)",
-  skipped: "zt:text-(--text-muted)",
-  failed: "zt:text-(--text-error)",
+  pending: cn("zt:text-(--text-faint)"),
+  done: cn("zt:text-(--text-success)"),
+  skipped: cn("zt:text-(--text-muted)"),
+  failed: cn("zt:text-(--text-error)"),
 };
 
-export const ICON_CLS = "zt:flex zt:shrink-0";
+export const ICON_CLS = cn("zt:flex zt:shrink-0");
 
-export const GROUP_SUMMARY_CLS =
-  "zt:sticky zt:top-0 zt:z-10 zt:mb-1 zt:cursor-pointer zt:select-none zt:bg-(--modal-background) zt:py-1";
+export const GROUP_SUMMARY_CLS = cn(
+  "zt:sticky zt:top-0 zt:z-10 zt:mb-1 zt:cursor-pointer zt:select-none zt:bg-(--modal-background) zt:py-1",
+);
 
-export const SECTION_SUMMARY_CLS = `${GROUP_SUMMARY_CLS} zt:text-xs zt:font-semibold zt:uppercase zt:tracking-wide zt:text-(--text-muted)`;
+export const SECTION_SUMMARY_CLS = cn(
+  GROUP_SUMMARY_CLS,
+  "zt:text-xs zt:font-semibold zt:uppercase zt:tracking-wide zt:text-(--text-muted)",
+);
 
 const SECTION_OPEN_MAX = 50;
 
 const MOUNT_CHUNK = 200;
 
-const ROW_CLS =
-  "zt:flex zt:items-center zt:gap-2 zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_1.5rem]";
-const ROW_LABEL_CLS = "zt:truncate zt:text-sm zt:text-(--text-normal)";
+const ROW_CLS = cn(
+  "zt:flex zt:items-center zt:gap-2 zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_1.5rem]",
+);
+const ROW_LABEL_CLS = cn("zt:truncate zt:text-sm zt:text-(--text-normal)");
 
 export interface RowGroupContent<T> {
   items: readonly T[];
@@ -186,11 +200,11 @@ export function rowGroup<T>(
   }: RowGroupContent<T>,
 ): HTMLElement {
   const details = parent.createEl("details", {
-    cls: "zt:mb-4 zt:last:mb-0",
+    cls: cn("zt:mb-4 zt:last:mb-0"),
     attr: open ? { open: "" } : {},
   });
   const summary = details.createEl("summary", { cls: summaryCls });
-  const ul = details.createEl("ul", { cls: "zt:m-0 zt:list-none zt:p-0" });
+  const ul = details.createEl("ul", { cls: cn("zt:m-0 zt:list-none zt:p-0") });
   const mount = async () => {
     for (let start = 0; start < items.length; start += MOUNT_CHUNK) {
       if (start > 0) {
@@ -234,9 +248,13 @@ export function row(
   });
   const icon = li.createSpan({ cls: ICON_CLS });
   const detailed = opts?.profile || opts?.path || opts?.reason;
-  const content = detailed ? li.createDiv({ cls: "zt:flex-1 zt:min-w-0" }) : li;
+  const content = detailed
+    ? li.createDiv({ cls: cn("zt:flex-1 zt:min-w-0") })
+    : li;
   const title = detailed
-    ? content.createDiv({ cls: "zt:flex zt:items-center zt:gap-2 zt:min-w-0" })
+    ? content.createDiv({
+        cls: cn("zt:flex zt:items-center zt:gap-2 zt:min-w-0"),
+      })
     : li;
   title.createSpan({
     text: label,
@@ -246,14 +264,16 @@ export function row(
   if (opts?.profile)
     title.createSpan({
       text: opts.profile,
-      cls: "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-hover) zt:px-1 zt:text-xs zt:text-(--text-muted)",
+      cls: cn(
+        "zt:shrink-0 zt:rounded-sm zt:bg-(--background-modifier-hover) zt:px-1 zt:text-xs zt:text-(--text-muted)",
+      ),
       attr: { "data-profile-stamp": "" },
     });
   for (const text of [opts?.path, opts?.reason]) {
     if (text)
       content.createDiv({
         text,
-        cls: "zt:text-xs zt:text-(--text-muted) zt:break-all",
+        cls: cn("zt:text-xs zt:text-(--text-muted) zt:break-all"),
       });
   }
   return icon;
@@ -339,20 +359,22 @@ export function failureRow(
   app: App,
 ): void {
   const li = ul.createEl("li", {
-    cls: "zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_2.5rem]",
+    cls: cn(
+      "zt:py-0.5 zt:min-w-0 zt:[content-visibility:auto] zt:[contain-intrinsic-size:auto_2.5rem]",
+    ),
   });
   const r = li.createDiv({
-    cls: "zt:flex zt:items-center zt:gap-2 zt:min-w-0",
+    cls: cn("zt:flex zt:items-center zt:gap-2 zt:min-w-0"),
   });
-  setIcon(r.createSpan({ cls: `${ICON_CLS} zt:text-(--text-error)` }), "x");
+  setIcon(r.createSpan({ cls: cn(ICON_CLS, "zt:text-(--text-error)") }), "x");
   r.createSpan({
     text: failure.label,
-    cls: "zt:truncate zt:text-sm",
+    cls: cn("zt:truncate zt:text-sm"),
     attr: { "aria-label": failure.label },
   });
   li.createDiv({
     text: failure.message,
-    cls: "zt:text-xs zt:text-(--text-muted) zt:pl-6",
+    cls: cn("zt:text-xs zt:text-(--text-muted) zt:pl-6"),
   });
   if (failure.recovery) renderProfileRecovery(li, app, failure.recovery);
 }

@@ -1,7 +1,7 @@
 import type { Profile } from "#obsidian/profile/service.ts";
 import type { Template } from "#obsidian/template/service.ts";
-import { Effect } from "effect";
 import type { Context } from "effect";
+import { Effect } from "effect";
 
 import type { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import type { AnnotationCitation } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
@@ -34,14 +34,21 @@ export function bindNoteCitations(
   bridge: Pick<EffectBridge, "runSync" | "runPromise">,
   context: Context.Context<NoteCitationServices>,
 ): NoteCitations {
-  const plain = <A, E>(effect: Effect.Effect<A, E, NoteCitationServices>) =>
-    Effect.mapError(effect, (error) => plainTemplateError(error));
   const provide = <A, E>(effect: Effect.Effect<A, E, NoteCitationServices>) =>
-    Effect.provideContext(plain(effect), context);
+    Effect.provideContext(effect, context);
   return {
-    renderCitation: (items, variant) =>
-      bridge.runSync(provide(renderCitation(items, variant))),
+    renderCitation: (items, variant) => {
+      try {
+        return bridge.runSync(provide(renderCitation(items, variant)));
+      } catch (error) {
+        throw plainTemplateError(error);
+      }
+    },
     renderAnnotationCitation: (annotationKey) =>
-      bridge.runPromise(provide(renderAnnotationCitation(annotationKey))),
+      bridge
+        .runPromise(provide(renderAnnotationCitation(annotationKey)))
+        .catch((error: unknown) => {
+          throw plainTemplateError(error);
+        }),
   };
 }

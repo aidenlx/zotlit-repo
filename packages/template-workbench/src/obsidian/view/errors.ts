@@ -26,6 +26,24 @@ export class PreviewItemMissing extends Schema.TaggedError<
   }
 }
 
+export class PreviewDataUnavailable extends Schema.TaggedError<
+  PreviewDataUnavailable,
+  { readonly brand: unique symbol }
+>()("PreviewDataUnavailable", {
+  message: Schema.String,
+}) {}
+
+export class ObsidianViewFailed extends Schema.TaggedError<
+  ObsidianViewFailed,
+  { readonly brand: unique symbol }
+>()("ObsidianViewFailed", {
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return formatErrorMessage(this.cause);
+  }
+}
+
 export class PartialPreviewFailed extends Schema.TaggedError<
   PartialPreviewFailed,
   { readonly brand: unique symbol }

@@ -7,44 +7,53 @@ import type {
 } from "#core/data-tree/index.ts";
 import { regex } from "arkregex";
 import type { IconName } from "obsidian";
-import { createContext, useContext, useState } from "react";
 import type { ReactNode } from "react";
+import { createContext, useContext, useState } from "react";
 
+import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
-import { SECTION_ICONS } from "./explorer-sections.ts";
 import type { ExplorerSectionId } from "./explorer-sections.ts";
+import { SECTION_ICONS } from "./explorer-sections.ts";
 import {} from "./host.tsx";
 import { paneCover } from "./look.ts";
 
 import { formatPath } from "#core/data-tree/index.ts";
 
 const explorerTreeSectionHeading = cn("zt:sticky zt:top-0 zt:z-10", paneCover);
-const explorerTreeChevronIcon =
-  "zt:flex zt:size-(--icon-size) zt:items-center zt:justify-center zt:in-data-[expanded]:rotate-90";
-const explorerTreeRow =
-  "zt:group/row zt:rounded-sm zt:flex zt:min-w-0 zt:items-start zt:gap-x-1 zt:px-1 zt:py-1 zt:data-line:h-7 zt:data-line:items-center zt:data-line:py-0 zt:hover:bg-muted zt:focus-within:bg-muted zt:data-[state=matched]:bg-(--text-highlight-bg) zt:data-selected:bg-muted zt:data-selected:shadow-[inset_0_0_0_2px_var(--background-modifier-border-focus)] zt:data-open:bg-accent";
-const explorerTreeContents =
-  "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:gap-x-1.5 zt:select-text zt:[overflow-wrap:anywhere] zt:data-[state=line]:cursor-pointer zt:data-[state=line]:items-center zt:data-[state=line]:self-stretch zt:data-[state=line]:flex-nowrap zt:data-[state=line]:overflow-hidden zt:data-[state=line]:whitespace-nowrap zt:data-[state=line]:*:data-[part=value]:truncate";
-const explorerTreeGroup =
-  "zt:ms-2.5 zt:border-s zt:border-(--nav-indentation-guide-color) zt:ps-2 zt:data-[state=line]:ms-0 zt:data-[state=line]:border-0 zt:data-[state=line]:ps-0 zt:data-[state=line]:in-data-[part=group]:ps-3";
-const explorerTreeActions =
-  "zt:flex zt:shrink-0 zt:items-center zt:gap-0.5 zt:opacity-0 zt:group-hover/row:opacity-100 zt:group-focus-within/row:opacity-100 zt:group-data-selected/row:opacity-100 zt:group-data-open/row:opacity-100 zt:[.is-mobile_&]:opacity-100";
-const explorerTreeKey =
-  "zt:font-mono zt:text-foreground zt:data-[state=labeled]:font-sans zt:data-[state=labeled]:font-medium";
-const explorerTreeFieldLabel =
-  "zt:flex zt:w-2/5 zt:min-w-0 zt:shrink-0 zt:items-center zt:gap-0.5 zt:self-stretch zt:*:data-[part=key]:truncate zt:data-[state=nested]:ms-1 zt:data-[state=nested]:border-s zt:data-[state=nested]:border-(--nav-indentation-guide-color) zt:data-[state=nested]:ps-2";
-const explorerTreeValue = "zt:min-w-0";
-const explorerTreeHint = "zt:text-muted-foreground zt:tabular-nums";
-const explorerTreePlaceholder = "zt:text-muted-foreground zt:italic";
-const explorerTreeNull = "zt:text-muted-foreground zt:italic";
-const explorerTreeString = "zt:text-green";
-const explorerTreeLongToggle =
-  "zt:rounded-xs zt:ms-0.5 zt:cursor-pointer zt:px-1 zt:text-muted-foreground zt:underline zt:decoration-dotted zt:underline-offset-2 zt:select-none zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)";
+const explorerTreeChevronIcon = cn(
+  "zt:flex zt:size-(--icon-size) zt:items-center zt:justify-center zt:in-data-[expanded]:rotate-90",
+);
+const explorerTreeRow = cn(
+  "zt:group/row zt:rounded-sm zt:flex zt:min-w-0 zt:items-start zt:gap-x-1 zt:px-1 zt:py-1 zt:data-line:h-7 zt:data-line:items-center zt:data-line:py-0 zt:hover:bg-muted zt:focus-within:bg-muted zt:data-[state=matched]:bg-(--text-highlight-bg) zt:data-selected:bg-muted zt:data-selected:shadow-focus-inset zt:data-open:bg-accent",
+);
+const explorerTreeContents = cn(
+  "zt:flex zt:min-w-0 zt:flex-1 zt:flex-wrap zt:gap-x-1.5 zt:select-text zt:[overflow-wrap:anywhere] zt:data-[state=line]:cursor-pointer zt:data-[state=line]:items-center zt:data-[state=line]:self-stretch zt:data-[state=line]:flex-nowrap zt:data-[state=line]:overflow-hidden zt:data-[state=line]:whitespace-nowrap zt:data-[state=line]:*:data-[part=value]:truncate",
+);
+const explorerTreeGroup = cn(
+  "zt:ms-2.5 zt:border-s zt:border-(--nav-indentation-guide-color) zt:ps-2 zt:data-[state=line]:ms-0 zt:data-[state=line]:border-0 zt:data-[state=line]:ps-0 zt:data-[state=line]:in-data-[part=group]:ps-3",
+);
+const explorerTreeActions = cn(
+  "zt:flex zt:shrink-0 zt:items-center zt:gap-0.5 zt:opacity-0 zt:group-hover/row:opacity-100 zt:group-focus-within/row:opacity-100 zt:group-data-selected/row:opacity-100 zt:group-data-open/row:opacity-100 zt:[.is-mobile_&]:opacity-100",
+);
+const explorerTreeKey = cn(
+  "zt:font-mono zt:text-foreground zt:data-[state=labeled]:font-sans zt:data-[state=labeled]:font-medium",
+);
+const explorerTreeFieldLabel = cn(
+  "zt:flex zt:w-2/5 zt:min-w-0 zt:shrink-0 zt:items-center zt:gap-0.5 zt:self-stretch zt:*:data-[part=key]:truncate zt:data-[state=nested]:ms-1 zt:data-[state=nested]:border-s zt:data-[state=nested]:border-(--nav-indentation-guide-color) zt:data-[state=nested]:ps-2",
+);
+const explorerTreeValue = cn("zt:min-w-0");
+const explorerTreeHint = cn("zt:text-muted-foreground zt:tabular-nums");
+const explorerTreePlaceholder = cn("zt:text-muted-foreground zt:italic");
+const explorerTreeNull = cn("zt:text-muted-foreground zt:italic");
+const explorerTreeString = cn("zt:text-green");
+const explorerTreeLongToggle = cn(
+  "zt:rounded-xs zt:ms-0.5 zt:cursor-pointer zt:px-1 zt:text-muted-foreground zt:underline zt:decoration-dotted zt:underline-offset-2 zt:select-none zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
+);
 
 function activateOnEnterOrSpace<E extends React.KeyboardEvent>(
   action: (e: E) => void,
@@ -157,10 +166,10 @@ function SectionHeader({
         aria-disabled={onToggle ? undefined : true}
         onClick={onToggle}
         data-part="section-header"
-        className={iconButton({
-          className:
-            "zt:[--icon-size:var(--icon-xs)] zt:text-muted-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
-        })}
+        className={cn(
+          iconButton(),
+          "zt:[--icon-size:var(--icon-xs)] zt:text-muted-foreground zt:focus-visible:shadow-(--input-box-shadow-focus)",
+        )}
       >
         <span
           aria-hidden="true"
@@ -342,10 +351,10 @@ function Chevron({
       onKeyDown={activateOnEnterOrSpace(() => onClick())}
       data-expanded={expanded ? "" : undefined}
       data-part="chevron"
-      className={iconButton({
-        className:
-          "zt:w-6 zt:shrink-0 zt:[--icon-size:var(--icon-xs)] zt:focus-visible:shadow-(--input-box-shadow-focus)",
-      })}
+      className={cn(
+        iconButton(),
+        "zt:w-6 zt:shrink-0 zt:[--icon-size:var(--icon-xs)] zt:focus-visible:shadow-(--input-box-shadow-focus)",
+      )}
     >
       <span data-part="chevron-icon" className={explorerTreeChevronIcon}>
         <Icon name="chevron-right" />
@@ -406,10 +415,10 @@ function ClusterButton({
         );
       })}
       data-part="action"
-      className={iconButton({
-        className:
-          "zt:[--icon-size:var(--icon-xs)] zt:focus-visible:shadow-(--input-box-shadow-focus)",
-      })}
+      className={cn(
+        iconButton(),
+        "zt:[--icon-size:var(--icon-xs)] zt:focus-visible:shadow-(--input-box-shadow-focus)",
+      )}
     >
       <Icon name={icon} />
     </span>
@@ -564,10 +573,7 @@ function ScalarValue({ node }: { node: ValueNode }) {
     case "opaque":
       return (
         <span data-part="opaque" className="zt:break-words zt:text-cyan">
-          {
-            // oxlint-disable-next-line no-base-to-string -- opaque carries its own toString (Temporal/Date).
-            String(node.value)
-          }
+          {String(node.value)}
         </span>
       );
     default:
@@ -652,10 +658,13 @@ function StringValue({ value }: { value: string }) {
         data-part="color"
         className="zt:inline-flex zt:min-w-0 zt:items-center zt:gap-1 zt:text-green"
       >
-        <span
+        <ColorDot
+          variant="swatch"
+          size="md"
+          channel="value"
+          color={trimmed}
+          className="zt:shrink-0"
           data-part="color-swatch"
-          className="zt:rounded-xs zt:size-3 zt:shrink-0 zt:border zt:border-border"
-          style={{ backgroundColor: trimmed }}
         />
         {value}
       </span>

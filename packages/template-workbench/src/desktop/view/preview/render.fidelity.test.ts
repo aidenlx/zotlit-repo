@@ -16,6 +16,7 @@ import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-h
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SourceOrigin } from "@zotlit/plugin-services/desktop/attachment-import/source.ts";
 
+import { matching } from "#__fixtures__/matching.ts";
 import {
   createRenderFixture,
   PROFILE_SOURCE,
@@ -59,10 +60,13 @@ async function realCreate(
     profiles: [entry],
   };
   const host = createObsidianHost();
+  const vault: object = host.vault;
+  const metadataCache: object = host.metadataCache;
+  const workspace: object = host.workspace;
   const app = stubService<App>("App", {
-    vault: host.vault as unknown as App["vault"],
-    metadataCache: host.metadataCache as unknown as App["metadataCache"],
-    workspace: host.workspace as unknown as App["workspace"],
+    vault: vault as App["vault"],
+    metadataCache: metadataCache as App["metadataCache"],
+    workspace: workspace as App["workspace"],
     fileManager: stubService<App["fileManager"]>("FileManager", {
       generateMarkdownLink: (target: { path: string }) => `[[${target.path}]]`,
       renameFile: async () => undefined,
@@ -208,10 +212,12 @@ describe("Note Preview fidelity against the real create path", () => {
     expect(written).toBeUndefined();
     expect(result).toEqual({
       outcome: "refused",
-      diagnostic: expect.objectContaining({
-        code: "managed-frontmatter-refused",
-        failures: [expect.objectContaining({ field: "title" })],
-      }),
+      diagnostic: matching(
+        expect.objectContaining({
+          code: "managed-frontmatter-refused",
+          failures: [expect.objectContaining({ field: "title" })],
+        }),
+      ),
     });
   });
 

@@ -1,7 +1,6 @@
 import { Effect, Layer } from "effect";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
-import type { InertCitationTemplate } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import type { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 
@@ -9,10 +8,7 @@ import { renderAnnotationCitation } from "./annotation-citation.ts";
 import type { NoteCitationServices } from "./citations-handle.ts";
 import { commitAnnotation } from "./insert-action.ts";
 
-import {
-  InertTemplateError,
-  plainTemplateError,
-} from "#core/template/errors.ts";
+import { inertCitationAnswer } from "#obsidian/note-feature/annotation-citation.ts";
 
 export const layerAnnotationNoteActions: Layer.Layer<
   AnnotationNoteActions,
@@ -26,16 +22,7 @@ export const layerAnnotationNoteActions: Layer.Layer<
     >();
     return AnnotationNoteActions.of({
       citation: Effect.fn("AnnotationNoteActions.citation")((key) =>
-        renderAnnotationCitation(key).pipe(
-          Effect.catch((cause) => {
-            const error = plainTemplateError(cause);
-            return error instanceof InertTemplateError
-              ? Effect.succeed<InertCitationTemplate>({
-                  kind: "inert-template",
-                  message: error.message,
-                })
-              : Effect.fail(error);
-          }),
+        inertCitationAnswer(renderAnnotationCitation(key)).pipe(
           Effect.provideContext(context),
         ),
       ),

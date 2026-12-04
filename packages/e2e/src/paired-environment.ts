@@ -1,3 +1,4 @@
+import { mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import { reportDesktopProgress } from "@zotlit/scripts/desktop-slot";
@@ -19,14 +20,17 @@ export interface PairedEnvironment extends AsyncDisposable {
 export interface PairedEnvironmentOptions {
   name?: string;
   vaultCase?: string;
+  install?: string;
 }
 
 export async function openPairedEnvironment(
   workspaceRoot: string,
-  { name = "paired", vaultCase }: PairedEnvironmentOptions = {},
+  { name = "paired", vaultCase, install }: PairedEnvironmentOptions = {},
 ): Promise<PairedEnvironment> {
+  const scratchRoot = join(workspaceRoot, ".scratch");
+  await mkdir(scratchRoot, { recursive: true });
   const layout = getFixtureLayout(
-    join(workspaceRoot, ".scratch", `e2e-${name}-fixture`),
+    join(await realpath(scratchRoot), `e2e-${name}-fixture`),
   );
   const vaultPath = e2eVaultDir(workspaceRoot, `${name}-vault`);
   const run = vaultScript(workspaceRoot, layout.root);
@@ -51,6 +55,7 @@ export async function openPairedEnvironment(
     "--plugins=zotlit-reader,zotlit",
     "--local-api",
     ...(vaultCase ? ["--vault-case", vaultCase] : []),
+    ...(install ? [`--install=${install}`] : []),
     `--live-update-port=${liveUpdatePort}`,
     `--zotero-http-port=${zoteroHttpPort}`,
   ]);

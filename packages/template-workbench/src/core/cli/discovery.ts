@@ -48,7 +48,7 @@ export function parseDiscoveryPath(text: string): TemplatePathSegment[] | null {
       const stops = [rest.indexOf("."), rest.indexOf("[")].filter(
         (index) => index >= 0,
       );
-      const end = stops.length ? Math.min(...stops) : -1;
+      const end = stops.length > 0 ? Math.min(...stops) : -1;
       const name = end < 0 ? rest : rest.slice(0, end);
       if (!isAccessorIdentifier(name)) return null;
       path.push(name);
@@ -59,7 +59,7 @@ export function parseDiscoveryPath(text: string): TemplatePathSegment[] | null {
       if (!rest || rest.startsWith("[")) return null;
     } else if (rest && !rest.startsWith("[")) return null;
   }
-  return path.length ? path : null;
+  return path.length > 0 ? path : null;
 }
 
 function resolve(type: ContractType): ContractType {
@@ -252,19 +252,22 @@ export function discoverTemplateData(
     }
   };
   visit(rootType, [], new Set());
-  candidates.sort(
-    (a, b) =>
-      Number(b.definition.name.toLowerCase() === query) -
-        Number(a.definition.name.toLowerCase() === query) ||
-      a.path.length - b.path.length,
+  candidates.sort((a, b) =>
+    Number(b.definition.name.toLowerCase() === query) -
+      Number(a.definition.name.toLowerCase() === query) !==
+    0
+      ? Number(b.definition.name.toLowerCase() === query) -
+        Number(a.definition.name.toLowerCase() === query)
+      : a.path.length - b.path.length,
   );
   return {
     matches: candidates
       .slice(0, DISCOVERY_LIMIT)
       .map((field) => row(data, root, field)),
     truncated: candidates.length > DISCOVERY_LIMIT,
-    hint: candidates.length
-      ? "Use path=<returned path> for one field. Array examples use index 0; select another index with path."
-      : "Try a field name such as title, creators, tags, or pageLabel, or select the appropriate caller root.",
+    hint:
+      candidates.length > 0
+        ? "Use path=<returned path> for one field. Array examples use index 0; select another index with path."
+        : "Try a field name such as title, creators, tags, or pageLabel, or select the appropriate caller root.",
   };
 }

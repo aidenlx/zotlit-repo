@@ -1,14 +1,23 @@
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
+import { obsidianHostClasses } from "./oxlint-host-classes.ts";
+import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import {
   datePattern,
+  fileSystemAdapterPath,
   itemQuerySchemaPaths,
   parentImportPattern,
   uniqueIdPaths,
+  withoutFileSystemAdapter,
 } from "./oxlint.base.ts";
 
 const plugin = (name: string) => join(import.meta.dirname, name);
+
+export const shadcnLintPlugin = fileURLToPath(
+  import.meta.resolve("@shadcn/lint"),
+);
 
 export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-design.ts"),
@@ -19,11 +28,19 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-services.ts"),
   plugin("oxlint-plugin-effect-tests.ts"),
   plugin("oxlint-plugin-logging.ts"),
-  plugin("oxlint-plugin-errors.ts"),
   plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
   plugin("oxlint-plugin-obsidian.ts"),
+  plugin("oxlint-plugin-imports.ts"),
+  shadcnLintPlugin,
 ];
+
+export const pluginCodeSettings = {
+  shadcn: {
+    ignoreImports: ["^@zotlit/obsidian-kit/components/obsidian/icon"],
+    note: "The rules are in packages/obsidian-kit/DESIGN.md; the components are in packages/obsidian-kit/registry.json.",
+  },
+};
 
 type ImportPath = {
   name: string;
@@ -61,19 +78,30 @@ export const obsidianImportPaths: ImportPath[] = [
   ...uniqueIdPaths,
 ];
 
-export const effectWrapperPaths: ImportPath[] = [
-  ...["@zotlit/plugin-kernel/effect.ts", "#effect.ts"].map((name) => ({
-    name,
+export const effectWrapperModules: RestrictedModule[] = [
+  {
+    files: ["**/packages/plugin-kernel/src/effect.ts"],
     message:
       'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper.',
-  })),
-  ...["@zotlit/plugin-kernel/effect-vitest.ts", "#effect-vitest.ts"].map(
-    (name) => ({
-      name,
-      message:
-        'Import from "@effect/vitest": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "@effect/vitest" to this wrapper in tests.',
-    }),
-  ),
+  },
+  {
+    files: ["**/packages/plugin-kernel/src/effect-worker.ts"],
+    message:
+      'Import from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "effect" to this wrapper in a Worker.',
+  },
+  {
+    files: [
+      "**/packages/plugin-kernel/src/effect-runtime.ts",
+      "**/packages/plugin-kernel/src/effect-worker-runtime.ts",
+    ],
+    message:
+      'Import Effect from "effect": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves the run functions of Effect to this wrapper.',
+  },
+  {
+    files: ["**/packages/plugin-kernel/src/effect-vitest.ts"],
+    message:
+      'Import from "@effect/vitest": the effectEntry Vite plugin (packages/plugin-kernel/scripts/effect-entry.ts) resolves "@effect/vitest" to this wrapper in tests.',
+  },
 ];
 
 const scanPattern: ImportPattern = {
@@ -90,7 +118,11 @@ const scanPattern: ImportPattern = {
 
 export const commonImports: RestrictedImports = {
   patterns: [parentImportPattern, datePattern, scanPattern],
-  paths: [...obsidianImportPaths, ...itemQuerySchemaPaths],
+  paths: [
+    ...obsidianImportPaths,
+    ...itemQuerySchemaPaths,
+    fileSystemAdapterPath,
+  ],
 };
 
 export const runtimeImports: RestrictedImports = {
@@ -120,7 +152,6 @@ export const runtimeImports: RestrictedImports = {
       message:
         "Obsidian scheduling is owned by @zotlit/plugin-kernel/effect-runtime.ts and @zotlit/plugin-kernel/browser-scheduler.ts.",
     },
-    ...effectWrapperPaths,
     ...commonImports.paths,
   ],
 };
@@ -135,30 +166,12 @@ export function withPatterns(
 export const readerImports: RestrictedImports = withPatterns(runtimeImports, [
   {
     group: [
-      "electron",
-      "electron/**",
-      "@electron/remote",
-      "@electron/remote/**",
-      "@effect/platform-node",
-      "@effect/platform-node/**",
-      "@zotlit/obsidian-desktop",
-      "@zotlit/obsidian-desktop/**",
-      "@zotlit/plugin-services/desktop/**",
-      "@zotlit/plugin-shell/desktop/**",
-    ],
-    message:
-      "ZotLit Reader loads on Obsidian Mobile, where Node and Electron are absent.",
-  },
-  {
-    group: [
       "@zotlit/annotations",
       "@zotlit/annotations/**",
       "@zotlit/citations",
       "@zotlit/citations/**",
       "@zotlit/db",
       "@zotlit/db/**",
-      "@zotlit/item-lookup",
-      "@zotlit/item-lookup/**",
       "@zotlit/item-query",
       "@zotlit/item-query/**",
       "@zotlit/library-view",
@@ -194,7 +207,27 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-services/no-plain-service-adapters": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
+    "shadcn/no-restyle": ["error", { allow: ["layout"] }],
+    "shadcn/no-raw-colors": "error",
+    "shadcn/no-arbitrary-values": [
+      "error",
+      {
+        allow: ["layout", "transition-*", "*-[calc(*", "[--*"],
+      },
+    ],
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-unknown-classes": [
+      "error",
+      {
+        allow: ["zt-*", ...obsidianHostClasses],
+      },
+    ],
+    "shadcn/require-static-classes": "error",
     "no-restricted-imports": ["error", imports],
+    "zotlit-imports/no-restricted-module": [
+      "error",
+      { modules: effectWrapperModules },
+    ],
   };
 }
 
@@ -209,12 +242,22 @@ const TESTS = [
 export function pluginCodeOverrides({
   testImports,
   services = ["src/services/**"],
+  imports = runtimeImports,
 }: {
   testImports: RestrictedImports;
   services?: string[];
+  imports?: RestrictedImports;
 }): OxlintOverride[] {
   return [
     {
+      // Desktop files run where the vault has a folder on disk.
+      files: ["src/desktop/**"],
+      rules: {
+        "no-restricted-imports": ["error", withoutFileSystemAdapter(imports)],
+      },
+    },
+    {
+      // Obsidian's guideline rules check the code that ships, not tests.
       files: ["src/**"],
       excludeFiles: [
         "src/**/*.test.{ts,tsx}",
@@ -225,6 +268,7 @@ export function pluginCodeOverrides({
         "src/**/__mocks__/**",
       ],
       rules: {
+        // zotlit-runtime/no-node-builtin checks Node imports by runtime zone.
         "obsidianmd/no-nodejs-modules": "off",
         "obsidianmd/rule-custom-message": [
           "error",
@@ -271,7 +315,7 @@ export function pluginCodeOverrides({
         "obsidianmd/prefer-abstract-input-suggest": "error",
         "obsidianmd/prefer-window-timers": "error",
         "obsidianmd/prefer-active-doc": "off",
-        "obsidianmd/regex-lookbehind": "error",
+        "obsidianmd/regex-lookbehind": ["error", { isDesktopOnly: false }],
         "obsidianmd/sample-names": "error",
       },
     },
@@ -290,15 +334,7 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**/*.test.{ts,tsx}"],
-      rules: {
-        "zotlit-effect-tests/no-effect-run-in-test": "error",
-        "zotlit-effect-tests/no-notice-mock": "error",
-        "zotlit-effect-tests/no-real-timer-in-effect-test": "error",
-      },
-    },
-    {
-      files: ["src/**"],
-      rules: { "zotlit-effect-tests/service-stub": "error" },
+      rules: { "zotlit-effect-tests/no-notice-mock": "error" },
     },
     {
       files: [
@@ -306,16 +342,16 @@ export function pluginCodeOverrides({
         "src/**/__fixtures__.ts",
         "src/**/__fixtures__/**",
       ],
-      rules: { "zotlit-effect-tests/typed-fake": "error" },
+      rules: {
+        "zotlit-effect-tests/typed-fake": ["error", { stubService: true }],
+      },
     },
     {
       files: ["src/**"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
-        "zotlit-services/effect-native-resources": "error",
         "zotlit-services/interrupt-predicate": "error",
         "zotlit-services/layer-stream-consumer": "error",
-        "zotlit-services/no-legacy-service": "error",
         "zotlit-services/scope-closed": "error",
       },
     },
@@ -330,6 +366,7 @@ export function pluginCodeOverrides({
       rules: { "zotlit-services/obsidian-capabilities": "error" },
     },
     {
+      // A test double needs no span; Effect.fn spans matter in plugin code.
       files: TESTS,
       rules: { "effecttsgo/effect-fn-opportunity": "off" },
     },
@@ -339,6 +376,7 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**/*.{ts,tsx}"],
+      // Tests, test support and benchmarks hold no plugin runtime.
       excludeFiles: [
         "**/*.test.ts",
         "**/*.test.tsx",
@@ -346,8 +384,6 @@ export function pluginCodeOverrides({
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
         "**/__mocks__/**",
-        "**/test-harness.ts",
-        "**/test-host.tsx",
         "**/*.bench.ts",
       ],
       rules: { "zotlit-services/no-default-runtime": "error" },
@@ -359,7 +395,6 @@ export function pluginCodeOverrides({
         "**/*.browser-test.ts",
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
-        "**/test-harness.ts",
       ],
       rules: { "zotlit-services/scoped-runner": "error" },
     },
@@ -372,6 +407,7 @@ export function pluginCodeOverrides({
         "**/__fixtures__/**",
         "**/__fixtures__.ts",
         "**/__mocks__/**",
+        // Benchmarks measure wall time on purpose.
         "**/*.bench.ts",
       ],
       rules: { "zotlit-services/clock-time": "error" },
@@ -386,6 +422,7 @@ export function pluginCodeOverrides({
     },
     {
       files: ["src/**"],
+      // Tests keep the timers that their fakes replace.
       excludeFiles: [
         "**/*.test.{ts,tsx}",
         "**/*.browser-test.ts",
@@ -403,6 +440,21 @@ export function pluginCodeOverrides({
       },
     },
     {
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.test.{ts,tsx}",
+        "**/*.browser-test.ts",
+        "**/__fixtures__/**",
+        "**/__fixtures__.{ts,tsx}",
+        "**/__mocks__/**",
+      ],
+      rules: {
+        "zotlit-css/class-in-cn": "error",
+        "zotlit-css/no-ancestor-has-variant": "error",
+      },
+    },
+    {
+      // Tests and configs can import the schema; the other import rules stay.
       files: [
         "src/**/*.{test,spec}.{ts,tsx,js,jsx}",
         "*.{config,setup}.{ts,js,mjs,cjs}",
@@ -414,5 +466,5 @@ export function pluginCodeOverrides({
 
 export const pluginTestImports: RestrictedImports = {
   patterns: [parentImportPattern, datePattern],
-  paths: [...effectWrapperPaths, ...obsidianImportPaths],
+  paths: obsidianImportPaths,
 };

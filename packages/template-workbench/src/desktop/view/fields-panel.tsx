@@ -92,7 +92,7 @@ const statusOf = (
 const dataOf = (data: Record<string, unknown>): FieldsData => ({
   annotations: null,
   data,
-  status: Object.keys(data).length ? "ready" : "empty",
+  status: Object.keys(data).length > 0 ? "ready" : "empty",
   error: null,
 });
 

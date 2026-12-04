@@ -2,7 +2,7 @@ import type {
   CitationOccurrence,
   CitedByGroup,
 } from "#obsidian/citation-index/service.ts";
-import { Effect, Option, Semaphore, Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import type { PaneType } from "obsidian";
@@ -14,8 +14,8 @@ import { held, viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 
-import { sourceOutline } from "./store.ts";
 import type { CitedByPreview, SourceFileFacts } from "./store.ts";
+import { sourceOutline } from "./store.ts";
 
 import { activeCitedByAtom } from "#obsidian/citation-index/atoms.ts";
 import { flashOccurrence } from "#obsidian/citation-index/reveal-occurrence.ts";
@@ -58,20 +58,16 @@ const revisionAtom = Atom.family((path: string) =>
 const LOADING: CitedByPreview = { status: "loading" };
 const UNAVAILABLE: CitedByPreview = { status: "unavailable" };
 
-const reads = Semaphore.makeUnsafe(1);
-
 const readPreview = (path: string) =>
   Effect.gen(function* () {
     const vault = yield* Vault;
     const file = yield* vault.getFileByPath(path);
     if (!file) return UNAVAILABLE;
-    const index = yield* CitationIndex;
-    const facts = yield* reads.withPermits(1)(index.getParsedNote(file));
+    const source = yield* vault.cachedRead(file);
     const cache = yield* (yield* MetadataCache).fileCache(file);
     return {
       status: "ready",
-      facts,
-      source: facts.source,
+      source,
       outline: sourceOutline(cache),
       cache,
     } satisfies CitedByPreview;

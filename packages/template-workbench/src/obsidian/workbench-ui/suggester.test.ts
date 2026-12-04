@@ -1,14 +1,14 @@
+import type { Fiber } from "effect";
 // @vitest-environment happy-dom
 import { Cause, Effect, Exit } from "effect";
-import type { Fiber } from "effect";
 import type { App } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 
 import { SuggestModal } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { chooseWorkbenchOption } from "./suggester.ts";
 import type { WorkbenchSuggesterRequest } from "./suggester.ts";
+import { chooseWorkbenchOption } from "./suggester.ts";
 
 function settled<A, E>(fiber: Fiber.Fiber<A, E>): Promise<A> {
   return new Promise((resolve, reject) =>
@@ -26,7 +26,7 @@ function settled<A, E>(fiber: Fiber.Fiber<A, E>): Promise<A> {
 
 const popout = {
   document: document.implementation.createHTMLDocument("Pop-out"),
-} as unknown as Window;
+} satisfies Partial<Window> as Window;
 
 const app = stubService<App>("App", {});
 const run = Effect.runFork;
@@ -101,13 +101,7 @@ describe("Workbench chooser", () => {
     const modal = open.mock.contexts.at(-1)! as SuggestModal<unknown>;
     void modal.getSuggestions("ten simple rules");
 
-    const { handlers } = modal.scope as unknown as {
-      handlers: {
-        modifiers: string[] | null;
-        key: string | null;
-        func: (evt: KeyboardEvent) => unknown;
-      }[];
-    };
+    const { handlers } = modal.scope;
     handlers
       .find((h) => h.key === "Enter" && h.modifiers?.length === 0)!
       .func({ type: "keydown", key: "Enter" } as KeyboardEvent);

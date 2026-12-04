@@ -7,14 +7,12 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    ".": "./src/core/index.ts",
     "./compiler": "./src/compiler.ts",
     "./vite": "./src/vite.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "lint": "oxlint",
     "test": "vitest run"
   },

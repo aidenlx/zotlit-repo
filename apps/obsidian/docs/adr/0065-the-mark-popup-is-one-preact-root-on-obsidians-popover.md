@@ -1,8 +1,6 @@
 # The Mark Popup is one Preact root on Obsidian's popover
 
-Supersedes the Mark Popup parts of [ADR 0042](0042-the-surfaces-inside-the-pdf-reader-are-vanilla-dom-on-obsidians-popover.md), including its amendment "the Mark Popup's tag section is a Preact island", and the Mark Popup part of the rejected option "A Preact root with signals or a store hook" in [ADR 0056](0056-reader-surface-state-is-one-vanilla-store-per-pdf-view.md). The Annotation Marks and the Creation Toolbar stay vanilla DOM, as those ADRs decide.
-
-Decided on 2026-09-26. The Mark Popup had grown from a row of verbs into the row, the rendered comment, the comment sheet, the held-draft and Write Conflict panels, and the tag section, and the Annotation Card draws the same parts as a Preact tree. The vanilla popup emptied its row on every refresh and rebuilt most of its column, so the node under the pointer, the focused verb, and the colour verb a menu hangs from were replaced mid-gesture. It kept its own workarounds against that: a rendered-comment frame moved between rebuilt columns, a tag root moved the same way, and a hand-written split between a refresh and a rebuild.
+The Mark Popup had grown from a row of verbs into the row, the rendered comment, the comment sheet, the held-draft and Write Conflict panels, and the tag section, and the Annotation Card draws the same parts as a Preact tree. A vanilla popup emptied its row on every refresh and rebuilt most of its column, so the node under the pointer, the focused verb, and the colour verb a menu hangs from were replaced mid-gesture, It kept its own workarounds against that: a rendered-comment frame moved between rebuilt columns, a tag root moved the same way, and a hand-written split between a refresh and a rebuild. The Annotation Marks and the Creation Toolbar stay vanilla DOM ([ADR 0085](0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md)), and per-view reader state lives in one Effect Atom model ([ADR 0088](0088-reader-surface-state-lives-in-one-effect-atom-model-per-pdf-view.md)).
 
 The Mark Popup stays Obsidian's `HoverPopover` on the plugin's popout-aware base, with the same virtual anchor, pinning, dismissal, and hover parent. Its content element carries `.zt-root` and one Preact root, created as the popup opens and unmounted as it hides. The Mark Popup Host keeps its store subscription and its row filter, and on each change that passes the filter it renders the variant's element synchronously and then positions the popup; the components are pure functions of their props, with no store subscription of their own. The element is keyed by the floating kind and the Annotation, so another Annotation mounts anew and every other change is a diff in place. The popup also watches its content and centres again when it resizes, which covers a comment whose Markdown renders after the popup measured itself.
 
@@ -17,12 +15,8 @@ The Mark Popup stays Obsidian's `HoverPopover` on the plugin's popout-aware base
 - The comment sheet, the rendered comment, the held-draft panel and the Write Conflict panel are shared Preact components that both the Annotation Card and the Mark Popup render. The vanilla builders stay inside them, and each redraws only when what it shows changes.
 - The popup's controls are the shared Preact `IconButton`. A blocked control keeps its seat, its place in the tab order, and its reason in the tooltip. A control's colour travels as `--zt-verb-color` in its style and is applied to its glyph, because Obsidian declares a `clickable-icon`'s own colour unlayered.
 - The comment sheet and the tag editor are owned by their components. The controller keeps ref handles for the calls it makes: reading the sheet's text, ending the tag session, and testing whether a press belongs to the tag section or its suggestion popup. Owners still end a session before the host renders; a render that a session's end sets off runs after the render in progress.
-- The theme hooks keep their names and places: `zt-pdf-mark-popup`, `data-zt-verb`, `zt-pdf-comment-sheet`, and `data-zt-section="tags"`.
+- The comment under the selected popup's row is an editable field, as on an Annotation Card selected alone ([ADR 0066](0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md), [#1242](https://github.com/aidenlx/zotlit/issues/1242)): a click on it, or on "Add a comment…" where there is none, is the one way into the popup's comment editor. So the selected-mode row has no `data-zt-verb="comment"` control and the field carries `zt-annot-comment-field`; the creation row keeps its `data-zt-verb="comment"`. The other theme hooks are `zt-pdf-mark-popup`, `data-zt-verb`, `zt-pdf-comment-sheet`, and `data-zt-section="tags"`.
 - The reader rule becomes: the Mark Popup is the one reader surface that imports Preact.
-
-## Amendment: the selected-mode row has no comment verb
-
-Accepted 2026-09-26 ([#1242](https://github.com/aidenlx/zotlit/issues/1242)), revised by [ADR 0066](0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md). The comment under the popup's row is an editable field, as on an Annotation Card selected alone: a click on it, or on "Add a comment…" where there is none, is the one way into the popup's comment editor. So the selected-mode row no longer carries `data-zt-verb="comment"`; the field carries `zt-annot-comment-field`. The creation row keeps its `data-zt-verb="comment"`. Every other theme hook above keeps its name and place.
 
 ## Popup width and visibility
 
@@ -73,4 +67,4 @@ Check that a pending comment stays as entered when revisiting
 the PDF. Escape closes the editor first and then the selection,
 with no write for a cancelled draft.
 
-[Paired popup cases](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Paired popup cases](../../../../packages/e2e/src/paired-mark-handles.e2e.ts)

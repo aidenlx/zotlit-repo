@@ -20,18 +20,13 @@ declare module "*.lua?raw" {
   export default source;
 }
 
-declare module "*.lua?variant=cli" {
-  const source: string;
+declare module "virtual:zotero-reads-web-worker" {
+  const source: () => string;
   export default source;
 }
 
-declare module "*.lua?variant=sandbox" {
-  const source: string;
-  export default source;
-}
-
-declare module "virtual:zotero-reads-worker" {
-  const source: string;
+declare module "virtual:floor-piece" {
+  const source: () => string;
   export default source;
 }
 
@@ -40,6 +35,13 @@ declare module "virtual:citation-parse-worker" {
   export default source;
 }
 
+let __REPLICA_BENCH_SERVER__: string;
 let __DEV__: boolean;
-let __MIN_ELECTRON_VERSION__: string;
+let __WEB_API_URL_OVERRIDE__: boolean;
+let __CLOUD_LINE__: "production" | "beta" | "development" | null;
 let __LANGUAGE_PACK_DEV_SERVER__: string | undefined;
+
+declare module "virtual:replica-benchmark-digest" {
+  const digest: string;
+  export default digest;
+}

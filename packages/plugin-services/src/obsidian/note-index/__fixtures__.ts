@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 import { basename } from "node:path/posix";
-import { TFile } from "obsidian";
 import type { CachedMetadata } from "obsidian";
+import { TFile } from "obsidian";
 
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -21,7 +21,8 @@ export const noteIndexOver = (host: HostSources) =>
 export const noteIndexOf = Effect.fn("fixture.noteIndexOf")(function* (
   host: HostSources,
 ) {
-  return Context.get(yield* Layer.build(noteIndexOver(host)), NoteIndex);
+  const context = yield* Layer.build(noteIndexOver(host));
+  return Context.get(context, NoteIndex);
 });
 
 export function buildNoteIndex(host: HostSources, stack: AsyncDisposableStack) {
@@ -120,7 +121,7 @@ export const makeHarness = Effect.fn("fixture.makeHarness")(function* (
 ) {
   const host = createNoteHost(files, options);
   const resource = yield* Effect.acquireDisposable(
-    Effect.tryPromise(async () => makeResource(host)),
+    Effect.promise(async () => makeResource(host)),
   );
   return {
     ...host,

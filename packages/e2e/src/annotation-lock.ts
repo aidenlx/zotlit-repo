@@ -279,7 +279,7 @@ export async function verifyExternalAnnotationLock({
             .windowDocuments()
             .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")])
             .filter((node) => node.textContent.includes(reason))[0]!
-            .querySelectorAll<HTMLButtonElement>("button").length;
+            .querySelectorAll<HTMLElement>(".notice-cta").length;
         },
         { reason },
       ),
@@ -375,7 +375,7 @@ export async function verifyExternalAnnotationLock({
             .windowDocuments()
             .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")])
             .filter((node) => node.textContent.includes(reason))[0]!
-            .querySelectorAll<HTMLButtonElement>("button").length,
+            .querySelectorAll<HTMLElement>(".notice-cta").length,
           modals: document.querySelectorAll<HTMLElement>(".modal").length,
         };
       },
@@ -453,7 +453,7 @@ export async function verifyExternalAnnotationLock({
         );
       if (!mark) throw new Error("no PDF annotation mark");
       return (
-        !!document.querySelector<HTMLElement>(".zt-pdf-mark-popup")! &&
+        document.querySelector<HTMLElement>(".zt-pdf-mark-popup") != null &&
         mark.classList.contains("is-selected")
       );
     },
@@ -522,12 +522,13 @@ export async function verifyExternalAnnotationLock({
         vaultId,
         async (_context) => {
           return {
-            popup: !!document.querySelector<HTMLElement>(".zt-pdf-mark-popup")!,
+            popup:
+              document.querySelector<HTMLElement>(".zt-pdf-mark-popup") != null,
             menus: document.querySelectorAll<HTMLElement>(".menu").length,
             modals: document.querySelectorAll<HTMLElement>(".modal").length,
-            tagSection: !!document.querySelector<HTMLElement>(
-              ".zt-pdf-mark-popup input",
-            )!,
+            tagSection:
+              document.querySelector<HTMLElement>(".zt-pdf-mark-popup input") !=
+              null,
             notices: document.querySelectorAll<HTMLElement>(".notice").length,
           };
         },
@@ -552,7 +553,7 @@ export async function verifyExternalAnnotationLock({
             "zotero-annotation-view",
           ) as AnnotationLeaf[]
         )[0]!;
-        if (!leaf) return false;
+        if (leaf == null) return false;
         leaf.view.gestures!.onPinCurrentItem();
         app.workspace.moveLeafToPopout(leaf);
         return true;
@@ -587,7 +588,7 @@ export async function verifyExternalAnnotationLock({
       return (
         !!card &&
         card.win !== window &&
-        !!card.querySelector<HTMLElement>(".zt-annot-lock")!
+        card.querySelector<HTMLElement>(".zt-annot-lock") != null
       );
     },
     { annotationKey },
@@ -662,7 +663,7 @@ export async function verifyExternalAnnotationLock({
             .windowDocuments()
             .flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".notice")])
             .filter((node) => node.textContent.includes(reason))[0]!
-            .querySelectorAll<HTMLButtonElement>("button").length,
+            .querySelectorAll<HTMLElement>(".notice-cta").length,
           menus: page
             .windowDocuments()
             .reduce(

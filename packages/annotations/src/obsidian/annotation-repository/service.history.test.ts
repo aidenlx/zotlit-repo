@@ -1,11 +1,10 @@
 import { it } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import {
   annotationItem,
   annotationPage,
-  freshnessSignal,
   localApiDisabled,
   notFound,
   rootOk,
@@ -26,8 +25,9 @@ import type { AnnotationRepository } from "./service.ts";
 import {
   collect,
   NOW,
-  eventually,
+  draftUntil,
   scopedStack,
+  sentBody,
   settledDraft,
   writable,
   zoteroLibrary,
@@ -57,13 +57,16 @@ it.effect("puts the previous colour back when a colour pick is undone", () =>
     yield* service.patchColor("PUPR5FG5", "#ff6666");
     expect(zotero.held?.color).toBe("#ff6666");
 
-    expect(yield* service.undo("RGRPDF24")).toEqual({
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({
       kind: "stepped",
       annotationKey: "PUPR5FG5",
     });
     expect(zotero.held?.color).toBe("#2ea8e5");
-    expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-    expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(false);
+    const canRedo = yield* service.canRedo("RGRPDF24");
+    expect(canRedo).toBe(true);
   }),
 );
 
@@ -78,12 +81,14 @@ it.effect("builds the redo from the undo's own confirmed result", () =>
     yield* service.patchColor("PUPR5FG5", "#ff6666");
     yield* service.undo("RGRPDF24");
 
-    expect(yield* service.redo("RGRPDF24")).toEqual({
+    const redoResult = yield* service.redo("RGRPDF24");
+    expect(redoResult).toEqual({
       kind: "stepped",
       annotationKey: "PUPR5FG5",
     });
     expect(zotero.held?.color).toBe("#ff6666");
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({
       kind: "stepped",
     });
     expect(zotero.held?.color).toBe("#2ea8e5");
@@ -103,8 +108,10 @@ it.effect("discards the redo steps when a new edit is recorded", () =>
 
     yield* service.patchColor("PUPR5FG5", "#5fb236");
 
-    expect(yield* service.canRedo("RGRPDF24")).toBe(false);
-    expect(yield* service.redo("RGRPDF24")).toEqual({ kind: "idle" });
+    const canRedo = yield* service.canRedo("RGRPDF24");
+    expect(canRedo).toBe(false);
+    const redoResult = yield* service.redo("RGRPDF24");
+    expect(redoResult).toEqual({ kind: "idle" });
     expect(zotero.held?.color).toBe("#5fb236");
   }),
 );
@@ -124,13 +131,16 @@ it.effect(
       zotero.refuseNextWrite();
       zotero.changeInZotero({ color: "#2ea8e5" });
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.held?.color).toBe("#2ea8e5");
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
-      expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({ kind: "idle" });
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
     }),
 );
 
@@ -147,7 +157,8 @@ it.effect("undoes a colour pick when Zotero changed another field of it", () =>
     zotero.changeInZotero({ comment: "Read again in Zotero" });
     yield* service.refresh("RGRPDF24");
 
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held?.color).toBe("#2ea8e5");
     expect(zotero.held?.comment).toBe("Read again in Zotero");
   }),
@@ -168,12 +179,14 @@ it.effect(
       zotero.changeInZotero({ color: "#5fb236" });
       yield* service.refresh("RGRPDF24");
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "changed",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.held?.color).toBe("#5fb236");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -190,11 +203,13 @@ it.effect("drops a step whose Annotation Zotero no longer holds", () =>
     zotero.eraseInZotero();
     yield* service.refresh("RGRPDF24");
 
-    expect(yield* service.undo("RGRPDF24")).toEqual({
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({
       kind: "changed",
       annotationKey: "PUPR5FG5",
     });
-    expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(false);
   }),
 );
 
@@ -206,7 +221,7 @@ it.effect(
       const zotero = zoteroHolding("PUPR5FG5");
       let answering = true;
       let rereads: Promise<void> | null = null;
-      const { service, client, serverEvents, dbEvents } = yield* Effect.promise(
+      const { service, client, prefEvents, dbEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             ...zotero.answers,
@@ -222,7 +237,7 @@ it.effect(
 
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       client.$client.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
@@ -236,9 +251,10 @@ it.effect(
       rereads = new Promise((resolve) => (release = resolve));
       answering = true;
       const restored = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* restored;
-      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({
         kind: "writable",
       });
 
@@ -247,7 +263,8 @@ it.effect(
       });
       release();
 
-      expect(yield* Fiber.join(undo)).toEqual({
+      const undoResult = yield* Fiber.join(undo);
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
@@ -268,7 +285,8 @@ it.effect("sends the undo again after a 412 that only moved the version", () =>
 
     zotero.refuseNextWrite();
 
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held?.color).toBe("#2ea8e5");
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -291,13 +309,16 @@ it.effect(
       zotero.refuseNextWrite();
       zotero.changeInZotero({ color: "#5fb236" });
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "changed",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.held?.color).toBe("#5fb236");
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({ kind: "idle" });
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -320,12 +341,14 @@ it.effect(
 
       deny = true;
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "failed",
         failure: { kind: "not-found" },
       });
       expect(zotero.held?.color).toBe("#ff6666");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -381,11 +404,13 @@ it.effect(
         { startImmediately: true },
       );
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({ kind: "idle" });
       gate.resolve();
       yield* Fiber.join(slow);
       expect(zotero.held?.color).toBe("#5fb236");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(true);
     }),
 );
 
@@ -416,9 +441,11 @@ it.effect("does nothing while an undo of the same Attachment is running", () =>
       startImmediately: true,
     });
 
-    expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({ kind: "idle" });
     gate.resolve();
-    expect(yield* Fiber.join(running)).toMatchObject({ kind: "stepped" });
+    const runningResult = yield* Fiber.join(running);
+    expect(runningResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held?.color).toBe("#ff6666");
   }),
 );
@@ -442,9 +469,11 @@ it.effect(
       running = false;
       yield* service.probe;
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "blocked" });
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({ kind: "blocked" });
       expect(zotero.held?.color).toBe("#ff6666");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(true);
     }),
 );
 
@@ -459,8 +488,10 @@ it.effect("records nothing while no PDF view holds a history open", () =>
     yield* service.patchColor("PUPR5FG5", "#ff6666");
     yield* service.openHistory("RGRPDF24");
 
-    expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-    expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(false);
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({ kind: "idle" });
     expect(zotero.held?.color).toBe("#ff6666");
   }),
 );
@@ -484,11 +515,14 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
 
       yield* service.closeHistory("RGRPDF24");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(true);
 
       yield* service.closeHistory("RGRPDF24");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-      expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+      const canUndoClosed = yield* service.canUndo("RGRPDF24");
+      expect(canUndoClosed).toBe(false);
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({ kind: "idle" });
       expect(zotero.held?.color).toBe("#ff6666");
       expect(new Set(changed)).toEqual(new Set(["RGRPDF24"]));
     }),
@@ -509,8 +543,10 @@ it.effect(
       zotero.changeInZotero({ comment: "Noted in Zotero" });
       yield* service.refresh("RGRPDF24");
 
-      expect(yield* service.canUndo("RGRPDF24")).toBe(true);
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(true);
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.color).toBe("#2ea8e5");
@@ -541,14 +577,16 @@ it.effect(
       const made = yield* service.createAnnotation("RGRPDF24", DRAFT);
       expect(made).toEqual({ kind: "created", annotationKey: "MADE2345" });
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "removed",
         annotationKey: "MADE2345",
         pageIndex: 0,
       });
       expect(zotero.at("MADE2345")).toBeNull();
 
-      expect(yield* service.redo("RGRPDF24")).toEqual({
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toEqual({
         kind: "stepped",
         annotationKey: "MADE2346",
       });
@@ -558,7 +596,8 @@ it.effect(
         color: "#ffd400",
         text: "Identify Your Message",
       });
-      expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(true);
     }),
 );
 
@@ -574,12 +613,15 @@ it.effect(
       yield* service.openHistory("RGRPDF24");
       const seed = zotero.at("HRK7BG32")!;
 
-      expect(yield* service.deleteAnnotation("HRK7BG32")).toEqual({
+      const deleteAnnotationResult =
+        yield* service.deleteAnnotation("HRK7BG32");
+      expect(deleteAnnotationResult).toEqual({
         kind: "idle",
       });
       expect(zotero.at("HRK7BG32")).toBeNull();
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "MADE2345",
       });
@@ -592,7 +634,8 @@ it.effect(
         position: seed.position,
       });
 
-      expect(yield* service.redo("RGRPDF24")).toEqual({
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toEqual({
         kind: "removed",
         annotationKey: "MADE2345",
         pageIndex: 0,
@@ -642,13 +685,15 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       yield* service.deleteAnnotation("PUPR5FG5");
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "MADE2345",
       });
       expect(zotero.at("MADE2345")?.color).toBe("#ff6666");
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const colorUndo = yield* service.undo("RGRPDF24");
+      expect(colorUndo).toEqual({
         kind: "stepped",
         annotationKey: "MADE2345",
       });
@@ -673,14 +718,16 @@ it.effect("takes every Annotation of one gesture in a single step", () =>
       { group: "ink-1" },
     );
 
-    expect(yield* service.undo("RGRPDF24")).toEqual({
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({
       kind: "removed",
       annotationKey: "MADE2345",
       pageIndex: 0,
     });
     expect(zotero.at("MADE2345")).toBeNull();
     expect(zotero.at("MADE2346")).toBeNull();
-    expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(false);
   }),
 );
 
@@ -743,11 +790,14 @@ it.effect.each([
       const remaining = zotero.at("MADE2346");
       expect(remaining?.color).toBe(conflict ? "#a28ae5" : "#5fb236");
       expect(undone).toEqual(outcome);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-      expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
 
       const sent = requests.length;
-      expect(yield* service.redo("RGRPDF24")).toEqual({
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toEqual({
         kind: "stepped",
         annotationKey: "MADE2347",
       });
@@ -786,7 +836,8 @@ it.effect(
       yield* service.refresh("RGRPDF24");
       const sent = requests.length;
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "changed",
         annotationKey: "MADE2346",
       });
@@ -795,7 +846,8 @@ it.effect(
       expect(
         requests.slice(sent).filter(({ method }) => method === "DELETE"),
       ).toHaveLength(0);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -812,9 +864,14 @@ it.effect(
       const seeds = ["HRK7BG32", "C94NJNYG"].map((key) => zotero.at(key)!);
       const sent = requests.length;
 
-      expect(
-        yield* service.deleteAnnotations(["HRK7BG32", "C94NJNYG"]),
-      ).toEqual([{ kind: "idle" }, { kind: "idle" }]);
+      const deleteAnnotationsResult = yield* service.deleteAnnotations([
+        "HRK7BG32",
+        "C94NJNYG",
+      ]);
+      expect(deleteAnnotationsResult).toEqual([
+        { kind: "idle" },
+        { kind: "idle" },
+      ]);
       expect(
         requests.slice(sent).filter(({ method }) => method === "DELETE"),
       ).toHaveLength(2);
@@ -830,7 +887,8 @@ it.effect(
           position: seed.position,
         });
       }
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -866,8 +924,10 @@ it.effect("redoes only the restore that landed before a write failure", () =>
         total: 2,
       },
     });
-    expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-    expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(false);
+    const canRedo = yield* service.canRedo("RGRPDF24");
+    expect(canRedo).toBe(true);
 
     const sent = requests.length;
     yield* service.redo("RGRPDF24");
@@ -918,6 +978,7 @@ it.effect(
       const stack = yield* scopedStack;
       const zotero = zoteroLibrary();
       const held = Promise.withResolvers<void>();
+      const deleting = Promise.withResolvers<void>();
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           ...zotero.answers,
@@ -925,8 +986,10 @@ it.effect(
             if (
               request.method === "DELETE" &&
               request.url.pathname.endsWith("HRK7BG32")
-            )
+            ) {
+              deleting.resolve();
               await held.promise;
+            }
             return zotero.answers.write(request);
           },
         }),
@@ -938,14 +1001,14 @@ it.effect(
         service.deleteAnnotations(["HRK7BG32", "C94NJNYG"]),
         { startImmediately: true },
       );
-      expect(yield* service.patchColor("PUPR5FG5", "#ff6666")).toEqual({
+      yield* Effect.promise(() => deleting.promise);
+      const patchColorResult = yield* service.patchColor("PUPR5FG5", "#ff6666");
+      expect(patchColorResult).toEqual({
         kind: "idle",
       });
       held.resolve();
-      expect(yield* Fiber.join(group)).toEqual([
-        { kind: "idle" },
-        { kind: "idle" },
-      ]);
+      const groupResult = yield* Fiber.join(group);
+      expect(groupResult).toEqual([{ kind: "idle" }, { kind: "idle" }]);
 
       yield* service.undo("RGRPDF24");
       expect(zotero.at("MADE2345")).toMatchObject({
@@ -961,7 +1024,8 @@ it.effect(
       expect(zotero.at("PUPR5FG5")?.color).toBe("#ff6666");
       yield* service.undo("RGRPDF24");
       expect(zotero.at("PUPR5FG5")?.color).toBe("#2ea8e5");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -996,7 +1060,8 @@ it.effect(
         conflict: { write: "delete" },
       });
       expect(outcomes[2]).toEqual({ kind: "idle" });
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual(outcomes[1]);
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual(outcomes[1]);
       expect(zotero.at("PUPR5FG5")?.color).toBe("#5fb236");
 
       yield* service.undo("RGRPDF24");
@@ -1004,7 +1069,8 @@ it.effect(
       expect(zotero.at("MADE2346")).not.toBeNull();
       expect(zotero.at("MADE2347")).toBeNull();
       expect(zotero.at("PUPR5FG5")?.color).toBe("#5fb236");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -1022,7 +1088,8 @@ it.effect(
       const before = keys.map((key) => zotero.at(key)?.color);
       const sent = requests.length;
 
-      expect(yield* service.patchColors(keys, "#5FB236")).toEqual([
+      const patchColorsResult = yield* service.patchColors(keys, "#5FB236");
+      expect(patchColorsResult).toEqual([
         { kind: "idle" },
         { kind: "idle" },
         { kind: "idle" },
@@ -1036,11 +1103,13 @@ it.effect(
         "#5fb236",
       ]);
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toMatchObject({
         kind: "stepped",
       });
       expect(keys.map((key) => zotero.at(key)?.color)).toEqual(before);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -1078,11 +1147,14 @@ it.effect(
           total: 2,
         },
       });
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-      expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
 
       const sent = requests.length;
-      expect(yield* service.redo("RGRPDF24")).toEqual({
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
@@ -1127,14 +1199,16 @@ it.effect(
         conflict: { write: "color" },
       });
       expect(outcomes[2]).toEqual({ kind: "idle" });
-      expect(yield* service.mutationFor("K3JRFLFQ")).toEqual(outcomes[1]);
+      const mutation = yield* service.mutationFor("K3JRFLFQ");
+      expect(mutation).toEqual(outcomes[1]);
       expect(zotero.at("K3JRFLFQ")?.color).toBe("#a28ae5");
 
       yield* service.undo("RGRPDF24");
       expect(zotero.at("PUPR5FG5")?.color).toBe("#2ea8e5");
       expect(zotero.at("C94NJNYG")?.color).toBe("#ffd400");
       expect(zotero.at("K3JRFLFQ")?.color).toBe("#a28ae5");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -1154,14 +1228,16 @@ it.effect(
       yield* service.refresh("RGRPDF24");
       const sent = requests.length;
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "changed",
         annotationKey: "MADE2345",
       });
       expect(
         requests.slice(sent).filter(({ method }) => method === "DELETE"),
       ).toHaveLength(0);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -1181,7 +1257,8 @@ it.effect(
       yield* service.refresh("RGRPDF24");
       const sent = requests.length;
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "changed",
         annotationKey: "C94NJNYG",
       });
@@ -1274,7 +1351,8 @@ it.effect(
         text: "Identify Your",
       });
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
@@ -1284,7 +1362,8 @@ it.effect(
         text: seed.text,
       });
 
-      expect(yield* service.redo("RGRPDF24")).toMatchObject({
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held("PUPR5FG5")).toMatchObject({
@@ -1308,12 +1387,14 @@ it.effect("undoes a run of keyboard nudges inside the window as one step", () =>
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 1), "keyboard");
     expect(zotero.held("PUPR5FG5")).toMatchObject(movedGeometry("PUPR5FG5", 1));
 
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject({
       position: seeded("PUPR5FG5").position,
       sortIndex: seeded("PUPR5FG5").sortIndex,
     });
-    expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(false);
   }),
 );
 
@@ -1331,9 +1412,11 @@ it.effect("redoes a joined run of nudges as the one step it became", () =>
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 1), "keyboard");
     yield* service.undo("RGRPDF24");
 
-    expect(yield* service.redo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const redoResult = yield* service.redo("RGRPDF24");
+    expect(redoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject(movedGeometry("PUPR5FG5", 1));
-    expect(yield* service.canRedo("RGRPDF24")).toBe(false);
+    const canRedo = yield* service.canRedo("RGRPDF24");
+    expect(canRedo).toBe(false);
   }),
 );
 
@@ -1349,13 +1432,16 @@ it.effect("discards the redo steps when a nudge joins the run on top", () =>
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 0), "keyboard");
     yield* service.patchGeometry("K3JRFLFQ", moved("K3JRFLFQ"), "keyboard");
     yield* service.undo("RGRPDF24");
-    expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+    const canRedo = yield* service.canRedo("RGRPDF24");
+    expect(canRedo).toBe(true);
 
     yield* adjustLayerClock(200);
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 1), "keyboard");
 
-    expect(yield* service.canRedo("RGRPDF24")).toBe(false);
-    expect(yield* service.redo("RGRPDF24")).toEqual({ kind: "idle" });
+    const canRedoAfterNudge = yield* service.canRedo("RGRPDF24");
+    expect(canRedoAfterNudge).toBe(false);
+    const redoResult = yield* service.redo("RGRPDF24");
+    expect(redoResult).toEqual({ kind: "idle" });
   }),
 );
 
@@ -1372,9 +1458,11 @@ it.effect("keeps a keyboard nudge made after the window as its own step", () =>
     yield* adjustLayerClock(600);
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 1), "keyboard");
 
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject(movedGeometry("PUPR5FG5", 0));
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const firstNudgeUndo = yield* service.undo("RGRPDF24");
+    expect(firstNudgeUndo).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject({
       position: seeded("PUPR5FG5").position,
       sortIndex: seeded("PUPR5FG5").sortIndex,
@@ -1405,13 +1493,15 @@ it.effect(
         "keyboard",
       );
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held("PUPR5FG5")).toMatchObject(
         movedGeometry("PUPR5FG5", 0),
       );
-      expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(true);
     }),
 );
 
@@ -1428,7 +1518,8 @@ it.effect("keeps a keyboard nudge on another Annotation as its own step", () =>
     yield* adjustLayerClock(100);
     yield* service.patchGeometry("K3JRFLFQ", moved("K3JRFLFQ"), "keyboard");
 
-    expect(yield* service.undo("RGRPDF24")).toEqual({
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({
       kind: "stepped",
       annotationKey: "K3JRFLFQ",
     });
@@ -1437,7 +1528,8 @@ it.effect("keeps a keyboard nudge on another Annotation as its own step", () =>
       sortIndex: seeded("K3JRFLFQ").sortIndex,
     });
     expect(zotero.held("PUPR5FG5")).toMatchObject(movedGeometry("PUPR5FG5"));
-    expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(true);
   }),
 );
 
@@ -1454,9 +1546,11 @@ it.effect("keeps a pointer Geometry Edit out of a run of keyboard nudges", () =>
     yield* adjustLayerClock(100);
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 1), "pointer");
 
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject(movedGeometry("PUPR5FG5", 0));
-    expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(true);
   }),
 );
 
@@ -1475,12 +1569,14 @@ it.effect("keeps a colour pick out of a run of keyboard nudges", () =>
     yield* adjustLayerClock(100);
     yield* service.patchGeometry("PUPR5FG5", moved("PUPR5FG5", 1), "keyboard");
 
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject({
       ...movedGeometry("PUPR5FG5", 0),
       color: "#ff6666",
     });
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const colorUndo = yield* service.undo("RGRPDF24");
+    expect(colorUndo).toMatchObject({ kind: "stepped" });
     expect(zotero.held("PUPR5FG5")).toMatchObject({
       ...movedGeometry("PUPR5FG5", 0),
       color: "#2ea8e5",
@@ -1515,14 +1611,17 @@ it.effect(
       yield* service.submitTextField("comment", "PUPR5FG5");
       expect(zotero.held?.comment).toBe("Worth citing twice");
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.held?.comment).toBe("");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
 
-      expect(yield* service.redo("RGRPDF24")).toMatchObject({
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.comment).toBe("Worth citing twice");
@@ -1550,21 +1649,24 @@ it.effect(
       expect(zotero.held?.text).toBe("Identify your message");
 
       const sent = requests.length;
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.held?.text).toBe(original);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
       const [patch] = requests
         .slice(sent)
         .filter(({ method }) => method === "PATCH");
-      expect(Object.keys(JSON.parse(patch!.body ?? "{}")).sort()).toEqual([
+      expect(Object.keys(sentBody(patch!.body ?? "{}")).sort()).toEqual([
         "annotationText",
         "version",
       ]);
 
-      expect(yield* service.redo("RGRPDF24")).toMatchObject({
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.text).toBe("Identify your message");
@@ -1588,17 +1690,20 @@ it.effect(
       yield* service.editTextField("comment", "PUPR5FG5", "Worth citing");
       yield* service.submitTextField("comment", "PUPR5FG5");
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.comment).toBe("");
       expect(zotero.held?.text).toBe("Identify your message");
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const textEditUndo = yield* service.undo("RGRPDF24");
+      expect(textEditUndo).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.text).toBe(original);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -1622,21 +1727,24 @@ it.effect(
       zotero.refuseNextWrite();
       yield* service.editTextField("comment", "PUPR5FG5", "Worth citing twice");
       yield* adjustLayerClock("1 second");
-      yield* eventually(
-        service.textDraftFor("comment", "PUPR5FG5"),
+      yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "PUPR5FG5" },
         (draft) => draft?.state.kind === "conflict",
       );
       yield* service.retryTextDraft("comment", "PUPR5FG5");
       expect(zotero.held?.comment).toBe("Worth citing twice");
       yield* service.discardTextDraft("comment", "PUPR5FG5");
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.held?.comment).toBe("Cited by Perez");
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const changedUndo = yield* service.undo("RGRPDF24");
+      expect(changedUndo).toEqual({
         kind: "changed",
         annotationKey: "PUPR5FG5",
       });
@@ -1657,8 +1765,10 @@ it.effect("records no step for a comment draft discarded before it saved", () =>
     yield* service.discardTextDraft("comment", "PUPR5FG5");
     yield* adjustLayerClock("10 seconds");
 
-    expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-    expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(false);
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({ kind: "idle" });
     expect(zotero.held?.comment).toBeUndefined();
   }),
 );
@@ -1685,8 +1795,10 @@ it.effect(
       yield* settledDraft(service, "comment", "HRK7BG32");
       expect(zotero.held?.comment).toBe(seeded);
 
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-      expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({ kind: "idle" });
       expect(zotero.held?.comment).toBe(seeded);
     }),
 );
@@ -1708,14 +1820,18 @@ it.effect(
       expect(zotero.held?.comment).toBe("Half typed");
 
       yield* service.editTextField("comment", "PUPR5FG5");
-      expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({ kind: "idle" });
       expect(zotero.held?.comment).toBe("Half typed");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
 
       yield* service.discardTextDraft("comment", "PUPR5FG5");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+      const canUndoAfterDiscard = yield* service.canUndo("RGRPDF24");
+      expect(canUndoAfterDiscard).toBe(true);
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoAfterDiscard = yield* service.undo("RGRPDF24");
+      expect(undoAfterDiscard).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
@@ -1735,9 +1851,11 @@ it.effect("does nothing while an autosave on the Attachment is still due", () =>
 
     yield* service.editTextField("comment", "HRK7BG32", "Still typing");
 
-    expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({ kind: "idle" });
     expect(zotero.held?.color).toBe("#ff6666");
-    expect(yield* service.canUndo("RGRPDF24")).toBe(true);
+    const canUndo = yield* service.canUndo("RGRPDF24");
+    expect(canUndo).toBe(true);
   }),
 );
 
@@ -1759,15 +1877,18 @@ it.effect(
       yield* service.patchColor("HRK7BG32", "#ff6666");
       yield* service.undo("RGRPDF24");
       const seededColor = zotero.heldOf("HRK7BG32")!.color;
-      expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
 
       yield* service.editTextField("comment", "PUPR5FG5", "Worth citing twice");
       yield* adjustLayerClock("1 second");
       yield* settledDraft(service, "comment");
       yield* service.discardTextDraft("comment", "PUPR5FG5");
 
-      expect(yield* service.canRedo("RGRPDF24")).toBe(false);
-      expect(yield* service.redo("RGRPDF24")).toEqual({ kind: "idle" });
+      const canRedoAfterSession = yield* service.canRedo("RGRPDF24");
+      expect(canRedoAfterSession).toBe(false);
+      const redoResult = yield* service.redo("RGRPDF24");
+      expect(redoResult).toEqual({ kind: "idle" });
       expect(zotero.heldOf("HRK7BG32")?.color).toBe(seededColor);
     }),
 );
@@ -1788,13 +1909,15 @@ it.effect(
       yield* service.submitTextField("comment", "PUPR5FG5");
       yield* service.patchColor("PUPR5FG5", "#ff6666");
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.color).toBe("#2ea8e5");
       expect(zotero.held?.comment).toBe("Noted");
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const commentUndo = yield* service.undo("RGRPDF24");
+      expect(commentUndo).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.held?.comment).toBe("");
@@ -1837,12 +1960,14 @@ it.effect("records an autosave that lands while a step runs beside it", () =>
     yield* adjustLayerClock("1 second");
     yield* Effect.promise(() => autosaved.promise);
     gate.resolve();
-    expect(yield* Fiber.join(undone)).toMatchObject({ kind: "stepped" });
+    const undoneResult = yield* Fiber.join(undone);
+    expect(undoneResult).toMatchObject({ kind: "stepped" });
     expect(zotero.held?.color).toBe("#2ea8e5");
 
     yield* service.submitTextField("comment", "HRK7BG32");
     expect(zotero.heldOf("HRK7BG32")?.comment).toBe("Typed meanwhile");
-    expect(yield* service.undo("RGRPDF24")).toEqual({
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toEqual({
       kind: "stepped",
       annotationKey: "HRK7BG32",
     });
@@ -1860,7 +1985,8 @@ const saveTags = (
 ) =>
   Effect.gen(function* () {
     yield* service.editTags("PUPR5FG5", names);
-    expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+    const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+    expect(submitTagsResult).toEqual({ kind: "idle" });
   });
 
 it.effect(
@@ -1879,13 +2005,16 @@ it.effect(
       yield* saveTags(service, ["review", "figure", "Smith, J."]);
       expect(zotero.tags).toEqual(["review", "figure", "Smith, J."]);
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.tags).toEqual(["review", { tag: "nlp", type: 1 }, "todo"]);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-      expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
     }),
 );
 
@@ -1906,7 +2035,8 @@ it.effect(
       });
       yield* service.refresh("RGRPDF24");
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.tags).toEqual([
@@ -1929,12 +2059,14 @@ it.effect("redoes a tag session from the undo's own confirmed result", () =>
     yield* saveTags(service, ["review", "figure"]);
     yield* service.undo("RGRPDF24");
 
-    expect(yield* service.redo("RGRPDF24")).toEqual({
+    const redoResult = yield* service.redo("RGRPDF24");
+    expect(redoResult).toEqual({
       kind: "stepped",
       annotationKey: "PUPR5FG5",
     });
     expect(zotero.tags).toEqual(["review", "figure"]);
-    expect(yield* service.undo("RGRPDF24")).toMatchObject({ kind: "stepped" });
+    const undoResult = yield* service.undo("RGRPDF24");
+    expect(undoResult).toMatchObject({ kind: "stepped" });
     expect(zotero.tags).toEqual(["review", { tag: "nlp", type: 1 }, "todo"]);
   }),
 );
@@ -1952,8 +2084,10 @@ it.effect("discards the redo steps when a new tag session is recorded", () =>
 
     yield* saveTags(service, ["review", "nlp", "todo", "method"]);
 
-    expect(yield* service.canRedo("RGRPDF24")).toBe(false);
-    expect(yield* service.redo("RGRPDF24")).toEqual({ kind: "idle" });
+    const canRedo = yield* service.canRedo("RGRPDF24");
+    expect(canRedo).toBe(false);
+    const redoResult = yield* service.redo("RGRPDF24");
+    expect(redoResult).toEqual({ kind: "idle" });
     expect(zotero.tags).toEqual([
       "review",
       { tag: "nlp", type: 1 },
@@ -1984,7 +2118,8 @@ it.effect(
         tags: ["review", { tag: "nlp", type: 1 }, "figure", "from Zotero"],
       });
 
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.patches.slice(sent).map(({ version }) => version)).toEqual([
@@ -1997,8 +2132,10 @@ it.effect(
         "todo",
       ]);
       expect(conflicts).toBe(0);
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
-      expect(yield* service.canRedo("RGRPDF24")).toBe(true);
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({ kind: "idle" });
+      const canRedo = yield* service.canRedo("RGRPDF24");
+      expect(canRedo).toBe(true);
     }),
 );
 
@@ -2018,14 +2155,14 @@ it.effect(
       const undone = yield* Effect.forkChild(service.undo("RGRPDF24"), {
         startImmediately: true,
       });
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(zotero.patches).toHaveLength(2)),
-      );
+      yield* Effect.promise(() => zotero.patched(2));
+      expect(zotero.patches).toHaveLength(2);
 
       const mutation = yield* service.mutationFor("PUPR5FG5");
       expect(mutation).toEqual({ kind: "pending", write: "tags" });
+      const capability = yield* service.capabilityFor("RGRPDF24");
       const verbs = cardControls({
-        blocks: capabilityBlocks(yield* service.capabilityFor("RGRPDF24"), NOW),
+        blocks: capabilityBlocks(capability, NOW),
         mutation,
         hasTags: true,
         type: "highlight",
@@ -2043,8 +2180,10 @@ it.effect(
       ]);
 
       release();
-      expect(yield* Fiber.join(undone)).toMatchObject({ kind: "stepped" });
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+      const undoneResult = yield* Fiber.join(undone);
+      expect(undoneResult).toMatchObject({ kind: "stepped" });
+      const mutationResult = yield* service.mutationFor("PUPR5FG5");
+      expect(mutationResult).toEqual({ kind: "idle" });
     }),
 );
 
@@ -2064,12 +2203,14 @@ it.effect(
       zotero.changeInZotero({ tags: [...TAGGED] });
       yield* service.refresh("RGRPDF24");
 
-      expect(yield* service.undo("RGRPDF24")).toEqual({
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({
         kind: "stepped",
         annotationKey: "PUPR5FG5",
       });
       expect(zotero.patches).toHaveLength(sent);
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
     }),
 );
 
@@ -2086,16 +2227,20 @@ it.effect(
       yield* saveTags(service, ["review", "nlp", "figure"]);
 
       yield* service.editTags("PUPR5FG5");
-      expect(yield* service.canUndo("RGRPDF24")).toBe(false);
-      expect(yield* service.undo("RGRPDF24")).toEqual({ kind: "idle" });
+      const canUndo = yield* service.canUndo("RGRPDF24");
+      expect(canUndo).toBe(false);
+      const undoResult = yield* service.undo("RGRPDF24");
+      expect(undoResult).toEqual({ kind: "idle" });
       expect(zotero.tags).toEqual([
         "review",
         { tag: "nlp", type: 1 },
         "figure",
       ]);
 
-      expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
-      expect(yield* service.undo("RGRPDF24")).toMatchObject({
+      const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+      expect(submitTagsResult).toEqual({ kind: "idle" });
+      const undoAfterSubmit = yield* service.undo("RGRPDF24");
+      expect(undoAfterSubmit).toMatchObject({
         kind: "stepped",
       });
       expect(zotero.tags).toEqual(["review", { tag: "nlp", type: 1 }, "todo"]);

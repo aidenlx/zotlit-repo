@@ -73,7 +73,7 @@ export function getIcon(name: IconName): SVGSVGElement | null {
     "http://www.w3.org/2000/svg",
     "svg",
   );
-  if (!svg) return null;
+  if (svg == null) return null;
   svg.setAttribute("class", `svg-icon lucide-${name}`);
   return svg;
 }
@@ -93,14 +93,25 @@ export function setTooltip(el: HTMLElement, tooltip: string): void {
 globalThis.sleep ??= (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const noticeElStub = {
+function mockOf<T extends object>(members: object): T {
+  return members as T;
+}
+
+function leafApp(leaf: ObsidianWorkspaceLeaf): App {
+  const app: unknown = Reflect.get(leaf, "app");
+  return app as App;
+}
+
+const noticeElStub = mockOf<HTMLElement>({
   addClasses: (_classes: string[]) => {},
+  toggleClass: (_cls: string, _value: boolean) => {},
+  createEl: (_tag: string) => ({}),
   toggle: (_show: boolean) => {},
   querySelector: (_selector: string): HTMLElement | null => null,
   get win(): Window {
     return activeWindow;
   },
-} as unknown as HTMLElement;
+});
 
 export class Notice {
   static instances: Notice[] = [];
@@ -108,6 +119,10 @@ export class Notice {
   noticeEl: HTMLElement = noticeElStub;
   containerEl: HTMLElement = noticeElStub;
   messageEl: HTMLElement = noticeElStub;
+  buttonContainerEl: HTMLElement | null = null;
+  readonly buttons: { text: string; callback: (evt: MouseEvent) => void }[] =
+    [];
+  hidden = false;
   message: string | DocumentFragment;
   constructor(message: string | DocumentFragment, _duration?: number) {
     this.message = message;
@@ -117,7 +132,24 @@ export class Notice {
     this.message = message;
     return this;
   }
-  hide(): void {}
+  addButton(text: string, callback: (evt: MouseEvent) => void): this {
+    this.buttonContainerEl ??= {
+      remove: () => {
+        this.buttons.length = 0;
+      },
+    } as HTMLElement;
+    this.buttons.push({
+      text,
+      callback: (evt) => {
+        this.hide();
+        callback(evt);
+      },
+    });
+    return this;
+  }
+  hide(): void {
+    this.hidden = true;
+  }
 }
 
 type EventCallback = (...data: unknown[]) => unknown;
@@ -143,7 +175,7 @@ export class Events implements ObsidianEvents {
   }
 
   offref(ref: EventRef): void {
-    const entry = ref as unknown as EventEntry;
+    const entry = ref as EventEntry;
     this.#keep(entry.name, (other) => other !== entry);
   }
 
@@ -153,7 +185,7 @@ export class Events implements ObsidianEvents {
   }
 
   tryTrigger(evt: EventRef, args: unknown[]): void {
-    const entry = evt as unknown as EventEntry;
+    const entry = evt as EventEntry;
     try {
       entry.fn.apply(entry.ctx, args);
     } catch (error) {
@@ -173,12 +205,6 @@ export class Events implements ObsidianEvents {
 export const editorInfoField = {};
 export const editorLivePreviewField = {};
 export const livePreviewState = {};
-
-export class MarkdownView {
-  previewMode = {
-    rerender(_full?: boolean): void {},
-  };
-}
 
 export class Component {
   #loaded = false;
@@ -223,6 +249,14 @@ export class Component {
   addChild<T extends Component>(child: T): T {
     this.#children.push(child);
     if (this.#loaded) child.load();
+    return child;
+  }
+
+  removeChild<T extends Component>(child: T): T {
+    const at = this.#children.indexOf(child);
+    if (at === -1) return child;
+    this.#children.splice(at, 1);
+    child.unload();
     return child;
   }
 
@@ -385,7 +419,7 @@ export class HoverPopover {
   }
 
   registerEvent(ref: EventRef): void {
-    const { e } = ref as unknown as { e: Events };
+    const { e } = ref as { e: Events };
     this.#unload.push(() => e.offref(ref));
   }
 
@@ -402,7 +436,7 @@ export class HoverPopover {
   }
 
   get #self(): ObsidianHoverPopover {
-    return this as unknown as ObsidianHoverPopover;
+    return mockOf<ObsidianHoverPopover>(this);
   }
 
   onShow(): void {
@@ -442,7 +476,7 @@ export class HoverPopover {
 }
 
 export class TAbstractFile {
-  vault: Vault = undefined as unknown as Vault;
+  vault!: Vault;
   path = "";
   name = "";
   parent: TFolder | null = null;
@@ -473,27 +507,40 @@ export class WorkspaceLeaf {
   setEphemeralState(_state: unknown): void {}
 }
 
-export class ItemView {
+export class View extends Component {
+  readonly leaf: ObsidianWorkspaceLeaf;
+
+  constructor(leaf: ObsidianWorkspaceLeaf) {
+    super();
+    this.leaf = leaf;
+  }
+}
+
+export class MarkdownView extends View {
+  previewMode = {
+    rerender(_full?: boolean): void {},
+  };
+}
+
+export class ItemView extends View {
   readonly contentEl: HTMLElement;
   readonly titleEl: HTMLElement;
   app: App;
 
-  readonly leaf: ObsidianWorkspaceLeaf;
-
   constructor(leaf: ObsidianWorkspaceLeaf) {
-    this.leaf = leaf;
+    super(leaf);
 
-    this.app = Reflect.get(leaf, "app") as App;
+    this.app = leafApp(leaf);
     if (typeof Reflect.get(leaf, "updateHeader") !== "function")
       leaf.updateHeader = () => {};
     const content = globalThis.document?.createElement("div");
     this.titleEl =
       globalThis.document?.createElement("div") ??
       ({ textContent: "" } as HTMLElement);
-    if (!content) {
+    if (content == null) {
       this.contentEl = {
         addClass: (..._classes: string[]) => {},
-      } as unknown as HTMLElement;
+      } as HTMLElement;
       return;
     }
     (
@@ -517,19 +564,9 @@ export class ItemView {
     return action;
   }
 
-  registerEvent(_event: EventRef): void {}
-  registerDomEvent(
-    ...[element, type, callback, options]: [
-      HTMLElement,
-      string,
-      EventListener,
-      (boolean | AddEventListenerOptions)?,
-    ]
-  ): void {
-    element.addEventListener(type, callback, options);
-  }
-  register<T extends () => void>(disposer: T): T {
-    return disposer;
+  async close(): Promise<void> {
+    this.unload();
+    await this.onClose();
   }
 
   protected onOpen(): Promise<void> {
@@ -580,7 +617,7 @@ export class TextFileView extends ItemView {
   requestSave = (): void => {};
   constructor(leaf: ObsidianWorkspaceLeaf) {
     super(leaf);
-    this.app = (leaf as unknown as { app: App }).app;
+    this.app = leafApp(leaf);
   }
   getViewData(): string {
     return this.data;
@@ -596,7 +633,7 @@ export class TextFileView extends ItemView {
   }
   async loadFileInternal(file: TFile, clear: boolean): Promise<void> {
     const source = await this.app.vault.read(
-      file as unknown as import("obsidian").TFile,
+      mockOf<import("obsidian").TFile>(file),
     );
     const previous = this.lastSavedData;
     this.lastSavedData = source;
@@ -629,7 +666,7 @@ export class Vault {
   }
   static recurseChildren(
     root: TFolder,
-    cb: (file: TAbstractFile) => any,
+    cb: (file: TAbstractFile) => unknown,
   ): void {
     for (const child of root.children) {
       cb(child);
@@ -643,6 +680,10 @@ export class FileSystemAdapter {
 
   constructor(basePath = "/vault") {
     this.basePath = basePath;
+  }
+
+  getBasePath(): string {
+    return this.basePath;
   }
 
   getFullPath(normalizedPath: string): string {
@@ -731,11 +772,11 @@ export abstract class EditorSuggest<T> {
   readonly app: App;
   suggestEl: HTMLElement =
     typeof document === "undefined"
-      ? ({
+      ? mockOf<HTMLElement>({
           addClass: () => {},
           setAttribute: () => {},
           removeAttribute: () => {},
-        } as unknown as HTMLElement)
+        })
       : document.createElement("div");
 
   constructor(app: App) {
@@ -757,6 +798,8 @@ export function hideSuggestChooser(hidden: boolean): void {
 }
 
 export abstract class AbstractInputSuggest<T> {
+  static instances: AbstractInputSuggest<unknown>[] = [];
+
   limit = 100;
   readonly app: App;
   readonly scope = new Scope();
@@ -774,6 +817,7 @@ export abstract class AbstractInputSuggest<T> {
   constructor(app: App, input: HTMLInputElement | HTMLDivElement) {
     this.app = app;
     this.#input = input;
+    AbstractInputSuggest.instances.push(this);
     this.suggestEl = document.createElement("div");
     this.suggestEl.className = "suggestion-container";
     const items = () => [
@@ -1037,6 +1081,8 @@ let platformIsWin: boolean | undefined;
 let platformIsMacOS: boolean | undefined;
 let platformIsDesktopApp: boolean | undefined;
 let platformIsMobile = false;
+let platformIsIosApp = false;
+let platformIsAndroidApp = false;
 
 export const Platform = {
   get isDesktopApp(): boolean {
@@ -1065,6 +1111,12 @@ export const Platform = {
   get isMobile(): boolean {
     return platformIsMobile;
   },
+  get isIosApp(): boolean {
+    return platformIsIosApp;
+  },
+  get isAndroidApp(): boolean {
+    return platformIsAndroidApp;
+  },
 };
 
 export function setMockPlatform(overrides: {
@@ -1072,12 +1124,17 @@ export function setMockPlatform(overrides: {
   isMacOS?: boolean;
   isDesktopApp?: boolean;
   isMobile?: boolean;
+  isIosApp?: boolean;
+  isAndroidApp?: boolean;
 }): void {
   if (overrides.isWin !== undefined) platformIsWin = overrides.isWin;
   if (overrides.isMacOS !== undefined) platformIsMacOS = overrides.isMacOS;
   if (overrides.isDesktopApp !== undefined)
     platformIsDesktopApp = overrides.isDesktopApp;
   if (overrides.isMobile !== undefined) platformIsMobile = overrides.isMobile;
+  if (overrides.isIosApp !== undefined) platformIsIosApp = overrides.isIosApp;
+  if (overrides.isAndroidApp !== undefined)
+    platformIsAndroidApp = overrides.isAndroidApp;
 }
 
 export function resetMockPlatform(): void {
@@ -1085,6 +1142,8 @@ export function resetMockPlatform(): void {
   platformIsMacOS = undefined;
   platformIsDesktopApp = undefined;
   platformIsMobile = false;
+  platformIsIosApp = false;
+  platformIsAndroidApp = false;
 }
 
 export function getLanguage(): string {
@@ -1293,23 +1352,24 @@ export function debounce<T extends unknown[], V>(
   _resetTimer?: boolean,
 ): Debouncer<T, V> {
   let pending: T | undefined;
-  const debouncer = function debouncer(...args: T) {
-    pending = args;
-    return debouncer;
-  } as unknown as Debouncer<T, V> & {
-    cancel(): Debouncer<T, V>;
-    run(): V | void;
-  };
-  debouncer.cancel = () => {
-    pending = undefined;
-    return debouncer;
-  };
-  debouncer.run = () => {
-    if (pending === undefined) return;
-    const args = pending;
-    pending = undefined;
-    return cb(...args);
-  };
+  const debouncer: Debouncer<T, V> = Object.assign(
+    (...args: T): Debouncer<T, V> => {
+      pending = args;
+      return debouncer;
+    },
+    {
+      cancel: (): Debouncer<T, V> => {
+        pending = undefined;
+        return debouncer;
+      },
+      run: () => {
+        if (pending === undefined) return;
+        const args = pending;
+        pending = undefined;
+        return cb(...args);
+      },
+    },
+  );
   return debouncer;
 }
 
@@ -1360,17 +1420,17 @@ export class Modal {
 }
 
 function elementOrStub(): HTMLElement {
-  return globalThis.document
+  return globalThis.document != null
     ? document.createElement("div")
     : containerElStub();
 }
 
 function containerElStub(): HTMLElement {
-  return {
+  return mockOf<HTMLElement>({
     addClass: (_cls: string) => {},
     addClasses: (_classes: string[]) => {},
     querySelector: (_selector: string): HTMLElement | null => null,
-  } as unknown as HTMLElement;
+  });
 }
 
 const settingRows = new WeakMap<HTMLElement, Setting[]>();
@@ -1500,6 +1560,10 @@ export class Setting {
   }
 }
 
+export function obsidianSetting(setting: Setting): ObsidianSetting {
+  return mockOf<ObsidianSetting>(setting);
+}
+
 export function renderRow<K extends string>(
   row: SettingDefinitionItem<K>,
 ): Setting & { readonly cleanup: (() => void) | undefined } {
@@ -1507,7 +1571,7 @@ export function renderRow<K extends string>(
     throw new Error("Expected a render row");
   const setting = new Setting(document.createElement("div"));
   const cleanup = row.render(
-    setting as unknown as ObsidianSetting,
+    obsidianSetting(setting),
     {} as ObsidianSettingGroup,
   );
   return Object.assign(setting, {
@@ -1518,12 +1582,12 @@ export function renderRow<K extends string>(
 export class DropdownComponent {
   options: { value: string; label: string; disabled?: boolean }[] = [];
 
-  selectEl = {
+  selectEl = mockOf<HTMLSelectElement>({
     replaceChildren: () => {
       this.options.length = 0;
     },
     options: this.options,
-  } as unknown as HTMLSelectElement;
+  });
 
   #value = "";
   #changed: ((value: string) => unknown) | null = null;
@@ -1587,7 +1651,7 @@ function inputElStub(): HTMLInputElement {
       input.attributes[name] = value;
     },
   };
-  return input as unknown as HTMLInputElement;
+  return mockOf<HTMLInputElement>(input);
 }
 
 export class TextComponent {
@@ -1792,9 +1856,10 @@ export class ConfirmationButton extends ButtonComponent {
 }
 
 export class ConfirmationModal {
-  readonly contentEl = globalThis.document
-    ? document.createElement("div")
-    : containerElStub();
+  readonly contentEl =
+    globalThis.document != null
+      ? document.createElement("div")
+      : containerElStub();
   #closed: (() => void) | undefined;
   constructor(_app: App) {}
   setTitle(_title: string): this {

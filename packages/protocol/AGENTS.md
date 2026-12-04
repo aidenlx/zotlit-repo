@@ -4,7 +4,7 @@ Wire contracts for ZotLit ↔ Zotero HTTP requests and Obsidian Public URI Links
 
 ## Wire format
 
-- **HTTP-notify events** (`src/notify.ts`) — what Zotero actively pushes to `POST {host}/notify`. Implemented as valibot schemas (`notifyEventSchema` + inferred `NotifyEvent`); the Local Server request app (`packages/plugin-services/src/obsidian/local-server/live-update-app.ts`) validates request bodies against the schema directly via `@hono/valibot-validator`.
+- **HTTP-notify events** (`src/notify.ts`) — what Zotero actively pushes to `POST {host}/notify`. Implemented as Effect schemas (`notifyEventSchema` + its `Type`, `NotifyEvent`); the Local Server request app (`packages/plugin-services/src/obsidian/local-server/live-update-app.ts`) decodes request bodies with the schema.
 - **Public URI Links** (`src/url.ts`) — permanent `obsidian://zotlit/*` links opened through `Zotero.launchURL`. Read the action ids, builders, parsers, and schemas in `src/url.ts`; `src/wire-format.test.ts` is the canonical inventory of their emitted wire surface.
 
 Consumed by both `apps/zotero` (encoder) and `apps/obsidian` (decoder). See `GLOSSARY.md` for the compatibility vocabulary and transport boundaries.
@@ -21,6 +21,7 @@ The two transports evolve under two different policies (see `GLOSSARY.md`).
 
 **Ephemeral HTTP Request** (`POST /notify`, `PUT …`, `notify.ts` + the `*RequestSchema` bodies) — strictly version-matched:
 
-- Bump `PROTOCOL_VERSION` in `src/version.ts` on any HTTP body/header schema change. Its compat check gates every HTTP request (`426` on mismatch).
+- Bump `PROTOCOL_VERSION` in `src/version.ts` when an HTTP body/header schema change breaks an older peer. Its compat check gates every HTTP request (`426` on mismatch).
+- Add an optional field without a bump when it is backward compatible in both directions: an older peer ignores it, and the newer peer keeps the old behavior when the field is absent or does not parse.
 
 For either transport, update the inline snapshot in `src/wire-format.test.ts` — the canonical guard for the wire surface, with one `*WireSurface()` helper per transport. Add a helper for a new transport so it's covered too. Regenerate with `pnpm --filter @zotlit/protocol exec vitest run src/wire-format.test.ts -u`, then review the diff (don't blind-accept).

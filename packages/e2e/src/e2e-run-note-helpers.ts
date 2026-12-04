@@ -1,11 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect } from "vitest";
 
-import {
-  PROTOCOL_VERSION,
-  PROTOCOL_VERSION_HEADER,
-  SOURCE_ID_HEADER,
-} from "@zotlit/protocol";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
 import type { LibrarySelector } from "@zotlit/scripts/fixture";
 
@@ -24,9 +18,12 @@ async function createFixtureNote(
       const hits = await zotlit.services.itemLookup.search("", { limit: 100 });
       const hit = hits.find((candidate) => candidate.item.itemID === itemID);
       if (!hit) throw new Error("Fixture Item not found");
-      const result = await zotlit.services.noteFeature.createNote(hit.item, {
-        profile,
-      });
+      const result = await zotlit.services.noteFeature.createNote(
+        (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
+        {
+          profile,
+        },
+      );
       return result.outcome === "created"
         ? {
             outcome: "created" as const,
@@ -250,30 +247,18 @@ async function pressPromptKey(
   key: "Enter" | "Escape",
   modifiers: { altKey?: boolean } = {},
 ): Promise<void> {
-  const keyCode = key === "Enter" ? 13 : 27;
   await obRun(
     vaultId,
-    async (_context, { keyEventInit }) => {
-      Array.from(activeDocument.querySelectorAll(".prompt"))
-        .at(-1)!
-        .querySelector("input")!
-        .dispatchEvent(
-          new (activeWindow as Window & typeof globalThis).KeyboardEvent(
-            "keydown",
-            keyEventInit,
-          ),
-        );
-    },
-    {
-      keyEventInit: {
+    async ({ page }, { key, modifiers }) => {
+      page.input.legacyKeydown(
+        Array.from(activeDocument.querySelectorAll(".prompt"))
+          .at(-1)!
+          .querySelector("input")!,
         key,
-        code: key,
-        keyCode,
-        which: keyCode,
-        bubbles: true,
-        ...modifiers,
-      },
+        modifiers,
+      );
     },
+    { key, modifiers },
   );
 }
 
@@ -406,6 +391,11 @@ function addMyLibraryItems(
   database.exec("begin");
   using rollback = new DisposableStack();
   rollback.defer(() => database.exec("rollback"));
+  database
+    .prepare(
+      "update libraries set clientVersion = clientVersion + 1 where libraryID = ?",
+    )
+    .run(libraryID);
   const value = database.prepare(
     "insert into itemDataValues (valueID, value) values (?, ?)",
   );
@@ -428,7 +418,7 @@ function addMyLibraryItems(
     return firstCreatorID + index;
   });
   const item = database.prepare(
-    "insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified) values (?, ?, ?, ?, '2030-01-01 00:00:00', '2030-01-01 00:00:00', '2030-01-01 00:00:00')",
+    "insert into items (itemID, itemTypeID, libraryID, key, dateAdded, dateModified, clientDateModified, clientVersion) values (?, ?, ?, ?, '2030-01-01 00:00:00', '2030-01-01 00:00:00', datetime('now'), (select clientVersion from libraries where libraryID = ?))",
   );
   const data = database.prepare(
     "insert into itemData (itemID, fieldID, valueID) values (?, ?, ?)",
@@ -439,7 +429,7 @@ function addMyLibraryItems(
   const titleValueID = firstValueID + journals.length;
   titles.forEach((title, index) => {
     const itemID = firstItemID + index;
-    item.run(itemID, itemTypeID, libraryID, zoteroKey(itemID));
+    item.run(itemID, itemTypeID, libraryID, zoteroKey(itemID), libraryID);
     value.run(titleValueID + index, title);
     data.run(itemID, titleField, titleValueID + index);
     data.run(itemID, journalField, journals[index % journals.length]!);
@@ -486,43 +476,23 @@ function zoteroKey(itemID: number): string {
   return `ZQ${key}`;
 }
 
-async function signalDatabaseUpdated(vaultId: string): Promise<void> {
-  const server = (await obRun(
+async function startDatabaseRefresh(vaultId: string): Promise<void> {
+  await obRun(
     vaultId,
     async ({ zotlit }) => {
       const services = zotlit.services;
-      const settings = services.bridge.runSync(services.settings.current);
-      return {
-        hostname: settings["server.hostname"],
-        port: services.bridge.runSync(services.localServer.effectivePort),
-        sourceId: services.bridge.runSync(services.zoteroPref.current).sourceId,
-      };
+      services.bridge.runAndForget(services.zoteroReads.refresh);
     },
     undefined,
-  )) as { hostname: string; port: number; sourceId: string };
-  const response = await fetch(
-    `http://${server.hostname}:${server.port}/notify`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        [PROTOCOL_VERSION_HEADER]: String(PROTOCOL_VERSION),
-        [SOURCE_ID_HEADER]: server.sourceId,
-      },
-      body: JSON.stringify({ event: "db/updated" }),
-    },
   );
-  expect(response.status).toBe(204);
 }
 
 async function rendererHeap(vaultId: string): Promise<number> {
   return await obRun(
     vaultId,
-    async (_context) => {
+    async ({ require }) => {
       require("v8").setFlagsFromString("--expose-gc");
-      const gc = (require("vm") as typeof import("node:vm")).runInNewContext(
-        "gc",
-      ) as () => void;
+      const gc = require("vm").runInNewContext("gc") as () => void;
       gc();
       gc();
       return process.memoryUsage().heapUsed;
@@ -550,6 +520,6 @@ export {
   syntheticTitles,
   addMyLibraryItems,
   zoteroKey,
-  signalDatabaseUpdated,
+  startDatabaseRefresh,
   rendererHeap,
 };

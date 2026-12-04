@@ -1,9 +1,8 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { ItemTag, Tag } from "#lib/zt-tag.ts";
-import { distinct } from "@std/collections";
 
-import { defineQuery, defineKeyedQuery } from "./_shared.ts";
 import type { FindManyOptions } from "./_shared.ts";
+import { defineQuery, defineKeyedQuery } from "./_shared.ts";
 
 const itemTagOptions = {
   columns: { itemID: true, tagID: true, type: true },
@@ -48,43 +47,24 @@ export function getTagsByItemIDs(
   });
 }
 
-export type TagMemo = Map<number, readonly ItemTag[]>;
-
-export function resolveItemTags(
-  db: ZoteroDatabase,
-  itemID: number,
-  memo: TagMemo,
-): readonly ItemTag[] {
-  return resolveItemTagsByIDs(db, [itemID], memo).get(itemID) ?? [];
-}
-
-export function resolveItemTagsByIDs(
+export function getItemTagsByIDs(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  memo: TagMemo,
 ): ReadonlyMap<number, readonly ItemTag[]> {
-  const result = new Map<number, readonly ItemTag[]>();
-  const missing: number[] = [];
-  for (const itemID of itemIDs) {
-    const cached = memo.get(itemID);
-    if (cached) {
-      result.set(itemID, cached);
-    } else {
-      missing.push(itemID);
-    }
-  }
-  if (missing.length > 0) {
-    const tagsByItemID = Map.groupBy(
-      getTagsByItemIDs(db, missing),
-      (tag) => tag.itemID,
-    );
-    for (const itemID of missing) {
-      const tags = tagsByItemID.get(itemID) ?? [];
-      memo.set(itemID, tags);
-      result.set(itemID, tags);
-    }
-  }
-  return result;
+  const tagsByItemID = Map.groupBy(
+    getTagsByItemIDs(db, itemIDs),
+    (tag) => tag.itemID,
+  );
+  return new Map(
+    itemIDs.map((itemID) => [itemID, tagsByItemID.get(itemID) ?? []]),
+  );
+}
+
+export function getItemTags(
+  db: ZoteroDatabase,
+  itemID: number,
+): readonly ItemTag[] {
+  return getItemTagsByIDs(db, [itemID]).get(itemID) ?? [];
 }
 
 const allTagNamesQuery = defineQuery<void>()((db) =>
@@ -92,12 +72,14 @@ const allTagNamesQuery = defineQuery<void>()((db) =>
 );
 
 export function getAllTagNames(db: ZoteroDatabase): string[] {
-  return distinct(
-    allTagNamesQuery
-      .prepared(db)
-      .all()
-      .map((row) => row.name),
-  ).toSorted((a, b) => a.localeCompare(b));
+  return [
+    ...new Set(
+      allTagNamesQuery
+        .prepared(db)
+        .all()
+        .map((row) => row.name),
+    ),
+  ].toSorted((a, b) => a.localeCompare(b));
 }
 
 const libraryTagNamesQuery = defineQuery<{ libraryID: number }>()(
@@ -115,10 +97,12 @@ export function getLibraryTagNames(
   db: ZoteroDatabase,
   libraryID: number,
 ): string[] {
-  return distinct(
-    libraryTagNamesQuery
-      .prepared(db)
-      .all({ libraryID })
-      .map((row) => row.tag.name),
-  ).toSorted((a, b) => a.localeCompare(b));
+  return [
+    ...new Set(
+      libraryTagNamesQuery
+        .prepared(db)
+        .all({ libraryID })
+        .map((row) => row.tag.name),
+    ),
+  ].toSorted((a, b) => a.localeCompare(b));
 }

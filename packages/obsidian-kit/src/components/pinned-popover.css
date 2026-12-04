@@ -16,3 +16,7 @@
 .popover.hover-popover.zt-pinned-popover > .zt-pinned-popover-body {
   width: auto;
 }
+
+.zt-pinned-popover-menu {
+  backdrop-filter: var(--menu-backdrop-filter);
+}

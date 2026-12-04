@@ -4,8 +4,8 @@ import type {
 } from "#core/excerpt-image/format.ts";
 import { Effect } from "effect";
 import { PreventSchedulerYield } from "effect/Scheduler";
-import { openDB } from "idb";
 import type { DBSchema } from "idb";
+import { openDB } from "idb";
 
 import type { ExcerptCache, ExcerptEntry, ExcerptIdentity } from "./service.ts";
 
@@ -14,6 +14,12 @@ import {
   detectExcerptImageFormat,
   isExcerptImage,
 } from "#core/excerpt-image/format.ts";
+
+const writing = <A>(run: () => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => ExcerptCacheWriteError.make({ cause }),
+  });
 
 export const EXCERPT_CACHE_BUDGET = 256 * 1024 * 1024;
 const SCHEMA_VERSION = 2;
@@ -70,7 +76,7 @@ export async function openExcerptStore(
     SCHEMA_VERSION,
     {
       upgrade(database) {
-        while (database.objectStoreNames.length)
+        while (database.objectStoreNames.length > 0)
           database.deleteObjectStore(database.objectStoreNames[0]!);
         database
           .createObjectStore("images", { keyPath: "key" })
@@ -113,44 +119,44 @@ export async function openExcerptStore(
       function* (key, entry) {
         const byteCount = entry.bytes.byteLength;
         if (byteCount > budget) return;
-        const tx = yield* Effect.try(() =>
-          db.transaction(["images", "latest", "accounting"], "readwrite"),
-        );
+        const tx = yield* Effect.try({
+          try: () =>
+            db.transaction(["images", "latest", "accounting"], "readwrite"),
+          catch: (cause) => ExcerptCacheWriteError.make({ cause }),
+        });
         void tx.done.catch(() => undefined);
         yield* Effect.gen(function* () {
           const images = tx.objectStore("images");
           const latest = tx.objectStore("latest");
           const accounting = tx.objectStore("accounting");
-          const state = (yield* Effect.tryPromise(() =>
-            accounting.get("state"),
-          )) ?? {
+          const state = (yield* writing(() => accounting.get("state"))) ?? {
             totalBytes: 0,
             clock: 0,
           };
-          const previous = yield* Effect.tryPromise(() => images.get(key));
+          const previous = yield* writing(() => images.get(key));
           state.totalBytes += byteCount - (previous?.byteCount ?? 0);
-          yield* Effect.tryPromise(() =>
+          yield* writing(() =>
             images.put({ ...entry, key, byteCount, lastAccess: ++state.clock }),
           );
-          let cursor = yield* Effect.tryPromise(() =>
+          let cursor = yield* writing(() =>
             images.index("access").openCursor(),
           );
           while (cursor && state.totalBytes > budget) {
             const oldest = cursor;
             state.totalBytes -= oldest.value.byteCount;
-            let pointing = yield* Effect.tryPromise(() =>
+            let pointing = yield* writing(() =>
               latest.index("image").openCursor(oldest.value.key),
             );
             while (pointing) {
               const reference = pointing;
-              yield* Effect.tryPromise(() => reference.delete());
-              pointing = yield* Effect.tryPromise(() => reference.continue());
+              yield* writing(() => reference.delete());
+              pointing = yield* writing(() => reference.continue());
             }
-            yield* Effect.tryPromise(() => oldest.delete());
-            cursor = yield* Effect.tryPromise(() => oldest.continue());
+            yield* writing(() => oldest.delete());
+            cursor = yield* writing(() => oldest.continue());
           }
-          yield* Effect.tryPromise(() => accounting.put(state, "state"));
-          yield* Effect.tryPromise(() => tx.done);
+          yield* writing(() => accounting.put(state, "state"));
+          yield* writing(() => tx.done);
         }).pipe(
           Effect.onError(() =>
             Effect.promise(async () => {
@@ -165,9 +171,6 @@ export async function openExcerptStore(
         );
       },
       Effect.provideService(PreventSchedulerYield, true),
-      Effect.mapError(
-        (error) => new ExcerptCacheWriteError({ cause: error.cause }),
-      ),
     ),
     async latest(identity) {
       return await db.get("latest", identity);

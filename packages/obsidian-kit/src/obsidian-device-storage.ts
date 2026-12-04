@@ -14,7 +14,7 @@ export function appDeviceStorageSource(
   app: Pick<App, "appId" | "loadLocalStorage" | "saveLocalStorage">,
 ): DeviceStorageSource {
   return {
-    loadLocalStorage: (key) => app.loadLocalStorage(key),
+    loadLocalStorage: (key): unknown => app.loadLocalStorage(key),
     saveLocalStorage: (key, value) => app.saveLocalStorage(key, value),
     keys: () => {
       const vaultPrefix = `${app.appId}-`;
@@ -22,6 +22,29 @@ export function appDeviceStorageSource(
         .filter((key) => key.startsWith(vaultPrefix))
         .map((key) => key.slice(vaultPrefix.length));
     },
+  };
+}
+
+export interface AllVaultsStorage {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  remove(key: string): void;
+  keys(): readonly string[];
+}
+
+export function allVaultsStorage(namespace: string): AllVaultsStorage {
+  return {
+    get: (key) => window.localStorage.getItem(namespace + key),
+    set: (key, value) => {
+      window.localStorage.setItem(namespace + key, value);
+    },
+    remove: (key) => {
+      window.localStorage.removeItem(namespace + key);
+    },
+    keys: () =>
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith(namespace))
+        .map((key) => key.slice(namespace.length)),
   };
 }
 
@@ -49,7 +72,7 @@ export class DeviceStorage extends Context.Service<
 const storageError =
   (operation: DeviceStorageError["operation"], key?: string) =>
   (cause: unknown): DeviceStorageError =>
-    new DeviceStorageError({
+    DeviceStorageError.make({
       operation,
       key,
       message: cause instanceof Error ? cause.message : String(cause),
@@ -91,6 +114,7 @@ export const layerDeviceStorage: Layer.Layer<
 > = Layer.effect(
   DeviceStorage,
   Effect.gen(function* () {
-    return makeDeviceStorage(appDeviceStorageSource(yield* ObsidianApp));
+    const obsidianApp = yield* ObsidianApp;
+    return makeDeviceStorage(appDeviceStorageSource(obsidianApp));
   }),
 );

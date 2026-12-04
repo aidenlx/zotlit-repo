@@ -1,28 +1,29 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
+import type { App } from "obsidian";
 import {
   AbstractInputSuggest,
   prepareSimpleSearch,
   renderMatches,
   Scope,
 } from "obsidian";
-import type { App } from "obsidian";
-import { useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { tagTypeToName } from "@zotlit/db";
 import { useObsidianApp } from "@zotlit/obsidian-kit/app-context.ts";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TagsInput, useTagsInput, useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
 
-import { sameHeldTags } from "./card-controls.ts";
 import type { HeldTags } from "./card-controls.ts";
-import { renderHeldTagsPanel } from "./editor-sheet.ts";
+import { sameHeldTags } from "./card-controls.ts";
 import type { EditorSurface, HeldDraftActions } from "./editor-sheet.ts";
+import { renderHeldTagsPanel } from "./editor-sheet.ts";
+import { tagEscapeAction, tagLeaveAction } from "./tag-session.ts";
 
 import { tagChipVariants } from "#core/annot-view/tag-chip.ts";
 
@@ -73,13 +74,14 @@ export function TagEditor({
             key={name}
             value={name}
             data-auto={auto.has(name) ? "" : undefined}
-            className={tagChipVariants({
-              state: "resting",
-              density: "dense",
-              truncate: true,
-              class:
-                "zt:flex zt:cursor-default zt:items-center zt:gap-0.5 zt:pe-0.5",
-            })}
+            className={cn(
+              tagChipVariants({
+                state: "resting",
+                density: "dense",
+                truncate: true,
+              }),
+              "zt:flex zt:cursor-default zt:items-center zt:gap-0.5 zt:pe-0.5",
+            )}
           >
             {auto.has(name) && (
               <span
@@ -94,7 +96,7 @@ export function TagEditor({
             )}
             <TagsInput.ItemText className="zt:block zt:truncate" />
             <TagsInput.ItemRemove
-              className={iconButton({ className: "zt-annot-tag-remove" })}
+              className={cn(iconButton(), "zt-annot-tag-remove")}
               disabled={saving}
               {...tooltipAttrs(m.annot_view_card_tag_remove({ name }))}
             >
@@ -129,7 +131,7 @@ function TagField({
   onClose,
   onLeave,
   saving,
-  endSession,
+  endSession: endSessionRef,
   within,
   suggestRef,
 }: Pick<
@@ -158,16 +160,18 @@ function TagField({
     within,
     suggestRef,
   });
-  latest.current = {
-    value,
-    add,
-    onClose,
-    onLeave,
-    saving,
-    libraryNames,
-    within,
-    suggestRef,
-  };
+  useLayoutEffect(() => {
+    latest.current = {
+      value,
+      add,
+      onClose,
+      onLeave,
+      saving,
+      libraryNames,
+      within,
+      suggestRef,
+    };
+  });
 
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -198,30 +202,34 @@ function TagField({
     });
     const scope = new Scope(app.scope);
     scope.register([], "Escape", (event) => {
-      if (composing(event)) return;
+      if (tagEscapeAction(composing(event)) === "stay") return;
       end(false);
       return false;
     });
     const keys = holdScopeWhileFocused(editor, scope, { keymap: app.keymap });
     const leave = (event: FocusEvent) => {
       const { within, onLeave, saving } = latest.current;
-      if ((within ?? editor).contains(event.relatedTarget as Node | null))
-        return;
-      if (onLeave && saving) return;
-      end(true, !onLeave);
+      const action = tagLeaveAction({
+        movedWithin: (within ?? editor).contains(
+          event.relatedTarget as Node | null,
+        ),
+        savesOnLeave: onLeave !== undefined,
+        saving: saving === true,
+      });
+      if (action !== "stay") end(true, action === "close");
     };
     editor.addEventListener("focusout", leave as EventListener);
-    endSession.current = (withText = true) => end(withText);
+    endSessionRef.current = (withText = true) => end(withText);
     input.focus({ preventScroll: true });
     return () => {
       editor.removeEventListener("focusout", leave as EventListener);
       keys[Symbol.dispose]();
       suggest.current?.close();
       suggest.current = null;
-      endSession.current = null;
+      endSessionRef.current = null;
       end(true);
     };
-  }, [app, endSession]);
+  }, [app, endSessionRef]);
 
   return (
     <>
@@ -254,10 +262,11 @@ export function HeldTagsPanel({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef(actions);
-  latest.current = actions;
-  const shown = useRef(held);
-  if (!sameHeldTags(shown.current, held)) shown.current = held;
-  const stable = shown.current;
+  useLayoutEffect(() => {
+    latest.current = actions;
+  });
+  const [stable, setStable] = useState(held);
+  if (!sameHeldTags(stable, held)) setStable(held);
   useLayoutEffect(() => {
     if (!ref.current) return;
     renderHeldTagsPanel(ref.current, stable, {

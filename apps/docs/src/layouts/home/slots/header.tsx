@@ -10,10 +10,11 @@ import {
 } from "fumadocs-ui/components/ui/collapsible";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
 import { useHomeLayout } from "fumadocs-ui/layouts/home";
-import { LinkItem } from "fumadocs-ui/layouts/shared";
 import type { LinkItemType } from "fumadocs-ui/layouts/shared";
+import { LinkItem } from "fumadocs-ui/layouts/shared";
 import { useIsScrollTop } from "fumadocs-ui/utils/use-is-scroll-top";
 import { ChevronDown, Languages, Search } from "lucide-react";
+import type { ComponentProps } from "react";
 import {
   createContext,
   Fragment,
@@ -24,16 +25,15 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ComponentProps } from "react";
 
-import { cn } from "@/lib/cn.ts";
-import { mergeRefs } from "@/lib/merge-refs.ts";
-import * as m from "@/paraglide/messages.js";
+import { cn } from "#lib/cn.ts";
+import { mergeRefs } from "#lib/merge-refs.ts";
+import * as m from "#paraglide/messages.js";
 
 export const navItemVariants = cva("[&_svg]:size-4", {
   variants: {
     variant: {
-      main: "inline-flex items-center gap-1 p-2 font-mono text-[0.8125rem] font-medium uppercase tracking-[0.11em] zh:tracking-normal text-fd-muted-foreground transition-colors hover:text-fd-accent-foreground data-[active=true]:text-fd-primary",
+      main: "inline-flex items-center gap-1 p-2 label-voice text-label-lg font-medium text-fd-muted-foreground transition-colors hover:text-fd-accent-foreground data-[active=true]:text-fd-primary",
       button: buttonVariants({
         color: "secondary",
         className: "gap-1.5",
@@ -53,7 +53,7 @@ const MobileNavigationMenuContext = createContext<{
   setOpen: (v: boolean) => void;
 } | null>(null);
 
-export function Header(props: ComponentProps<"header">) {
+export function Header({ ref, ...props }: ComponentProps<"header">) {
   const {
     navItems,
     menuItems,
@@ -89,7 +89,7 @@ export function Header(props: ComponentProps<"header">) {
       ref={listRef}
       className="mx-auto flex h-14 w-full max-w-(--fd-layout-width) items-center px-4"
     >
-      {slots.navTitle && (
+      {slots.navTitle != null && (
         <slots.navTitle className="inline-flex items-center gap-2.5 font-semibold" />
       )}
       {nav?.children}
@@ -101,15 +101,15 @@ export function Header(props: ComponentProps<"header">) {
           ))}
       </ul>
       <div className="flex flex-1 flex-row items-center justify-end gap-1.5 max-lg:hidden">
-        {slots.searchTrigger && (
+        {slots.searchTrigger !== false && (
           <slots.searchTrigger.full
             hideIfDisabled
             className="w-full max-w-[240px] rounded-full ps-2.5 font-sans"
             suppressHydrationWarning
           />
         )}
-        {slots.themeSwitch && <slots.themeSwitch />}
-        {slots.languageSelect && (
+        {slots.themeSwitch !== false && <slots.themeSwitch />}
+        {slots.languageSelect !== false && (
           <slots.languageSelect.root>
             <Languages className="size-5" />
           </slots.languageSelect.root>
@@ -127,7 +127,7 @@ export function Header(props: ComponentProps<"header">) {
         </ul>
       </div>
       <div className="ms-auto -me-1.5 flex flex-row items-center lg:hidden">
-        {slots.searchTrigger && <MobileSearchTrigger />}
+        {slots.searchTrigger !== false && <MobileSearchTrigger />}
         <CollapsibleTrigger
           aria-label={m.docs_toggle_menu()}
           className={cn(
@@ -161,11 +161,11 @@ export function Header(props: ComponentProps<"header">) {
         <header
           id="nd-nav"
           {...props}
-          ref={mergeRefs(headerRef, props.ref)}
+          ref={mergeRefs(headerRef, ref)}
           className={cn(
             "sticky top-0 z-40 h-14",
             !open &&
-              "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-[3px] after:border-fd-border after:content-['']",
+              "after:absolute after:inset-x-0 after:-bottom-1 after:border-b-3 after:border-fd-border after:content-['']",
             props.className,
           )}
         >
@@ -204,16 +204,16 @@ export function Header(props: ComponentProps<"header">) {
                       />
                     ))}
                     <div role="separator" className="flex-1" />
-                    {slots.languageSelect && (
+                    {slots.languageSelect !== false && (
                       <slots.languageSelect.root>
                         <Languages className="size-5" />
-                        {slots.languageSelect.text && (
+                        {slots.languageSelect.text != null && (
                           <slots.languageSelect.text />
                         )}
                         <ChevronDown className="size-3 text-fd-muted-foreground" />
                       </slots.languageSelect.root>
                     )}
-                    {slots.themeSwitch && <slots.themeSwitch />}
+                    {slots.themeSwitch !== false && <slots.themeSwitch />}
                   </div>
                 </MobileNavigationMenuContext>
               </div>
@@ -282,7 +282,9 @@ function NavigationMenuLinkItem({
       }
 
       const {
-        banner = child.icon ? (
+        banner = child.icon != null &&
+        child.icon !== false &&
+        child.icon !== "" ? (
           <div className="w-fit rounded-md border bg-fd-muted p-1 [&_svg]:size-4">
             {child.icon}
           </div>

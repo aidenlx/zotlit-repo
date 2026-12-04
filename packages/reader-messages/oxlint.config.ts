@@ -1,8 +1,9 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import { nonEffectConfig } from "@zotlit/config/oxlint";
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
+  // Generated from messages/*.json.
   ignorePatterns: ["generated/**"],
 });

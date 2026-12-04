@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Each failed End-to-end Run case has one open issue
 
 Each failed case of the nightly has one open issue: the run adds evidence to it, or opens it with `needs-triage`. A maintainer closes it. The report names the tip and links the Actions run.

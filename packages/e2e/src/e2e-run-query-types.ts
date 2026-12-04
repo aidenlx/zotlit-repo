@@ -18,14 +18,14 @@ function itemsByModified(
         }),
       ),
     )
-    .toSorted(
-      (a, b) =>
-        b.dateModified.localeCompare(a.dateModified) ||
-        (a.indexedKey < b.indexedKey
+    .toSorted((a, b) =>
+      b.dateModified.localeCompare(a.dateModified) !== 0
+        ? b.dateModified.localeCompare(a.dateModified)
+        : a.indexedKey < b.indexedKey
           ? -1
           : a.indexedKey > b.indexedKey
             ? 1
-            : 0),
+            : 0,
     )
     .map((item) => item.indexedKey);
 }
@@ -37,10 +37,10 @@ function byItem(rows: NonNullable<ItemQueryReport["rows"]>): {
   const groups = Map.groupBy(rows, (row) => row.itemIndexedKey);
   const title = (key: string | undefined) =>
     String(groups.get(key)![0]!.values["item.title"]);
-  const order = [...groups.keys()].toSorted(
-    (a, b) =>
-      title(a).localeCompare(title(b), "en") ||
-      String(a).localeCompare(String(b), "en"),
+  const order = [...groups.keys()].toSorted((a, b) =>
+    title(a).localeCompare(title(b), "en") !== 0
+      ? title(a).localeCompare(title(b), "en")
+      : String(a).localeCompare(String(b), "en"),
   );
   return {
     cards: order.flatMap((key) =>

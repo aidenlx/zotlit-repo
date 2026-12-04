@@ -1,8 +1,8 @@
-import { Data } from "effect";
+import { Predicate, Schema } from "effect";
 
 import type { QueryDataset } from "./dataset.ts";
-import { diagnose } from "./diagnose.ts";
 import type { Diagnostic } from "./diagnose.ts";
+import { diagnose } from "./diagnose.ts";
 import type { ItemQueryFault, Span } from "./fault.ts";
 import type { FormulaDiagnostics, QueryContext } from "./request.ts";
 
@@ -44,14 +44,31 @@ export interface ItemQueryErrorLocation {
   readonly span?: Span;
 }
 
-export class ItemQueryError extends Data.TaggedError("ItemQueryError")<{
-  readonly fault: ItemQueryFault;
-  readonly dataset: QueryDataset<any>;
-  readonly argumentText?: string;
-  readonly location: ItemQueryErrorLocation;
-  readonly context?: QueryContext | undefined;
-  readonly formulaDiagnostics?: FormulaDiagnostics | undefined;
-}> {
+export class ItemQueryError extends Schema.TaggedError<
+  ItemQueryError,
+  { readonly brand: unique symbol }
+>()("ItemQueryError", {
+  fault: Schema.declare((input: unknown): input is ItemQueryFault =>
+    Predicate.isObject(input),
+  ),
+  dataset: Schema.declare((input: unknown): input is QueryDataset =>
+    Predicate.isObject(input),
+  ),
+  argumentText: Schema.optionalKey(Schema.String),
+  location: Schema.declare((input: unknown): input is ItemQueryErrorLocation =>
+    Predicate.isObject(input),
+  ),
+  context: Schema.optional(
+    Schema.declare((input: unknown): input is QueryContext =>
+      Predicate.isObject(input),
+    ),
+  ),
+  formulaDiagnostics: Schema.optional(
+    Schema.declare((input: unknown): input is FormulaDiagnostics =>
+      Predicate.isObject(input),
+    ),
+  ),
+}) {
   #diagnostic: Diagnostic<ItemQueryErrorCode> | undefined;
 
   get code(): ItemQueryErrorCode {
@@ -73,3 +90,8 @@ export class ItemQueryError extends Data.TaggedError("ItemQueryError")<{
     return this.#diagnostic;
   }
 }
+
+const matchesItemQueryError = Schema.is(ItemQueryError);
+
+export const isItemQueryError = (input: unknown): input is ItemQueryError =>
+  matchesItemQueryError(input);

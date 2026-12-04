@@ -6,10 +6,10 @@ description: "Citations 插件在 Obsidian 1.15 中已无法加载。迁移到�
 
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Steps, Step } from "fumadocs-ui/components/steps";
-import { Command } from "@/components/command";
-import { SettingsPath } from "@/components/settings-path";
-import { UiLabel } from "@/components/ui-label";
-import { m } from "@/paraglide/messages.js";
+import { Command } from "#components/command.tsx";
+import { SettingsPath } from "#components/settings-path.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
 
 保留你原有的 `@citekey` 文献笔记、笔记正文和 `[[@…]]` 链接，由 ZotLit 接管文献笔记创建与引用工作。整个迁移过程不会删除或改写旧笔记的正文。步骤如下：
 

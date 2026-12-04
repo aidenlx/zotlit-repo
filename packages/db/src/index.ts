@@ -1,21 +1,30 @@
+export { hydrationReadBytes } from "./queries/hydration-bytes.ts";
 export type { ZoteroDatabase } from "./client/database.ts";
 export {
   getLibraries,
   getLibraryByGroupID,
   type Library,
 } from "./queries/libraries.ts";
-export { type GroupIDMemo } from "./queries/libraries.ts";
+export {
+  changedItemsSince,
+  type ChangedItem,
+  type ItemChangeMark,
+} from "./queries/item-changes.ts";
 export {
   getItemsByID,
   getItemTypeByKey,
   getItemsByLibrary,
   getItemsByKey,
-  isChildItemFields,
+  itemHydrationSizes,
   type BaseItem,
-  type ChildItemFields,
   type Creator,
   type Item,
 } from "./queries/items.ts";
+export {
+  getSearchHitItems,
+  type SearchHitItem,
+} from "./queries/search-hit-items.ts";
+export { isChildItemFields, type ChildItemFields } from "./lib/item-types.ts";
 export {
   itemBaseFields,
   resolveVenue,
@@ -102,17 +111,15 @@ export {
 export {
   getAllTagNames,
   getLibraryTagNames,
-  resolveItemTags,
-  type TagMemo,
+  getItemTags,
 } from "./queries/tags.ts";
 export { getRelatedKeysByItemID } from "./queries/item-relations.ts";
 export {
-  CollectionCache,
+  getItemCollections,
   toTemplateCollection,
   type TemplateCollection,
 } from "./lib/zt-collection.ts";
 export {
-  getCollectionIDsByItem,
   getCollectionNodesByLibrary,
   type CollectionNode,
 } from "./queries/collections.ts";
@@ -143,13 +150,11 @@ export {
   getIndexedItemRowsRange,
   getIndexedItemsByID,
   getIndexedItemCount,
-  getIndexSignatureRange,
   getItemIDBounds,
-  sumSignatureRanges,
+  INDEXED_FIELD_NAMES,
   type IndexedCreator,
   type IndexedItem,
   type IndexedItemScanRow,
-  type IndexSignature,
 } from "./queries/index-items.ts";
 export { formatItemDate, parseItemDate, type ItemDate } from "./lib/zt-date.ts";
 export {
@@ -158,6 +163,7 @@ export {
   type ItemExtra,
 } from "./lib/zt-extra.ts";
 export { isPageNumber } from "./lib/zt-page-label.ts";
+export { itemWebUrl } from "./lib/zt-uri.ts";
 export {
   annotationHasCacheImage,
   annotationTypeToName,
@@ -209,12 +215,6 @@ export {
   highlightColorToName,
   textColorToName,
 } from "./lib/zt-color.ts";
-export {
-  createLanguageLookup,
-  parseItemLanguage,
-  type ItemLanguage,
-  type LanguageNameLookup,
-} from "./lib/zt-lang.ts";
 export {
   parseAnnotationData,
   parseCitationData,

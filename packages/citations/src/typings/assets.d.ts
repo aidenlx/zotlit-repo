@@ -3,12 +3,12 @@ declare module "*.yaml?raw" {
   export default source;
 }
 
-declare module "*.lua?variant=cli" {
+declare module "*.css?raw" {
   const source: string;
   export default source;
 }
 
-declare module "*.lua?variant=sandbox" {
+declare module "*.lua?raw" {
   const source: string;
   export default source;
 }

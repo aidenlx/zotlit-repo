@@ -2,16 +2,18 @@ import type { AnnotationRecord } from "#obsidian/annotation-repository/service.t
 import type { ExcerptSummary } from "#obsidian/excerpt-image/contract.ts";
 import type { ExcerptOutcomeScope } from "#obsidian/excerpt-image/outcome-scope.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/service.ts";
-import { Context, Effect, Layer } from "effect";
 import type { FileSystem } from "effect";
+import { Context, Effect, Layer } from "effect";
 import type { TFile } from "obsidian";
 
 import { annotationHasCacheImage, parseAnnotationPosition } from "@zotlit/db";
 import type { Annotation, AnnotationResolvers, TemplateLink } from "@zotlit/db";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
+import type { AttachmentPathContext } from "@zotlit/db/path";
 import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import type { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import type { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
@@ -19,17 +21,18 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { createExcerptLink, summarizeExcerpts } from "./helper.ts";
+import type { MaterializedExcerpt, PublicationGate } from "./materialize.ts";
 import {
   makePublicationGate,
   materializeExcerpt,
   retainExcerpt,
 } from "./materialize.ts";
-import type { MaterializedExcerpt, PublicationGate } from "./materialize.ts";
 
 import { referencedExcerptPaths } from "#obsidian/excerpt-image/references.ts";
 import { annotationRecordOf } from "#obsidian/excerpt-image/request.ts";
@@ -58,7 +61,7 @@ export function collectExcerptSummary(): {
       total.zotero += summary.zotero;
       total.unchecked += summary.unchecked;
       total.unavailable += summary.unavailable;
-      if (summary.notRefreshed)
+      if (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
         total.notRefreshed = (total.notRefreshed ?? 0) + summary.notRefreshed;
     },
     total: () => nonEmptySummary(total),
@@ -68,10 +71,10 @@ export function collectExcerptSummary(): {
 export const nonEmptySummary = (
   summary: ExcerptSummary,
 ): ExcerptSummary | undefined =>
-  summary.zotero ||
-  summary.unchecked ||
-  summary.unavailable ||
-  summary.notRefreshed
+  summary.zotero !== 0 ||
+  summary.unchecked !== 0 ||
+  summary.unavailable !== 0 ||
+  (summary.notRefreshed !== undefined && summary.notRefreshed !== 0)
     ? summary
     : undefined;
 
@@ -128,6 +131,7 @@ export type ExcerptPreparationServices =
   | FileSystem.FileSystem
   | MetadataCache
   | Vault
+  | VaultDisk
   | Workspace
   | ZoteroPref;
 
@@ -142,13 +146,11 @@ export const layerExcerptPreparation = Layer.effect(
         link(file, notePath, { subpath, alias });
     return ExcerptPreparation.of({
       forNote: Effect.fn("ExcerptPreparation.forNote")(function* (options) {
-        const { dataDir, baseAttachmentPath } = yield* (yield* ZoteroPref)
-          .current;
         return noteExcerpts(
           {
             gate,
             markdownLink: markdownLinkFrom(options.notePath),
-            paths: { dataDir, baseAttachmentPath },
+            paths: yield* libraryFilePaths,
           },
           options,
           (effect) => Effect.provideContext(effect, context),
@@ -175,7 +177,7 @@ function noteExcerpts(
   deps: {
     gate: PublicationGate;
     markdownLink: Parameters<typeof createExcerptLink>[0];
-    paths: { dataDir: string; baseAttachmentPath: string | null };
+    paths: AttachmentPathContext;
   },
   { reads, notePath, settings, previousNote, outcomes }: NoteExcerptOptions,
   provide: <A, E>(
@@ -212,6 +214,13 @@ function noteExcerpts(
     const previousPaths = previousNote
       ? yield* referencedExcerptPaths(previousNote)
       : [];
+    const dataDir = deps.paths.dataDir;
+    if (dataDir === null) {
+      yield* Effect.logDebug(
+        "No excerpt images: the online library has no files on this computer",
+      );
+      return;
+    }
     for (const candidate of candidates.values()) {
       const a = candidate.annotation;
       yield* Effect.gen(function* () {
@@ -231,12 +240,12 @@ function noteExcerpts(
               libraries.find((l) => l.libraryID === a.libraryID)
                 ?.clientVersion ?? null,
           },
-          sourceScope: deps.paths.dataDir,
+          sourceScope: dataDir,
           libraryID: a.libraryID,
           attachmentKey: attachment.indexedKey,
           pdfPath: attachmentAbsPath(attachment, deps.paths),
           zoteroPngPath: resolveAnnotCachePath(a, {
-            dataDir: deps.paths.dataDir,
+            dataDir,
             groupID: a.groupID,
           }),
         };

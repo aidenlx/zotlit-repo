@@ -1,14 +1,16 @@
 import type { GatedRender } from "#__fixtures__/excerpt-image/render-gate.ts";
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { ExcerptRequest } from "#obsidian/excerpt-image/contract.ts";
+import type {
+  ExcerptDisplayDemand,
+  ExcerptImageDisplay,
+} from "#obsidian/excerpt-image/display.ts";
 import type { ExcerptEntry } from "#obsidian/excerpt-image/service.ts";
 import type { ExcerptStore } from "#obsidian/excerpt-image/store.ts";
 import { Effect } from "effect";
 
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 
-import { EXCERPT_DISPLAY } from "./display.ts";
-import type { ExcerptDisplayDemand, ExcerptImageDisplay } from "./display.ts";
 import { excerptKey } from "./key.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
@@ -20,6 +22,7 @@ import { ExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerp
 import { fakeReaderEngine } from "#__fixtures__/pdf-engine.ts";
 import { EXCERPT_JOB_LIMIT } from "#core/excerpt-image/pdf-queue.ts";
 import { excerptAnnotationRecord } from "#obsidian/excerpt-image/contract.ts";
+import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
 
 export interface RefreshReport {
@@ -277,6 +280,7 @@ export async function run(): Promise<RefreshReport> {
       app.display.revalidate(saved);
       await app.storedRead(1);
       await app.answer(1, 2);
+      await app.display.settled();
       check(
         (await held(app, saved)) !== undefined,
         "The inactive replacement stored no image",
@@ -294,7 +298,7 @@ export async function run(): Promise<RefreshReport> {
       check(queue.awaiting === 0, "A settled queue is still waiting on slots");
 
       const untouched = request("#ff0000", "INK2");
-      app.display.revalidate(untouched);
+      await app.display.revalidated(untouched);
       await app.storedRead(2);
       check(
         app.renders.length === 2,
@@ -495,6 +499,7 @@ export async function run(): Promise<RefreshReport> {
       const after = app.display.open();
       after.demand(request("#ff0000"));
       await app.storedRead(1);
+      await app.display.settled();
       check(
         after.snapshot().image === null,
         "A cleared image came back to a new card",

@@ -1,4 +1,4 @@
-import type { ProbeData } from "@e2e-fixtures/reader-probe-plugin/main.ts";
+import type { ProbeData } from "#fixtures/reader-probe-plugin/main.ts";
 import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { build } from "vite";
@@ -32,7 +32,7 @@ export async function installReaderProbe(vaultPath: string): Promise<void> {
         formats: ["cjs"],
         fileName: () => "main.js",
       },
-      rollupOptions: { external: ["obsidian", "electron"] },
+      rolldownOptions: { external: ["obsidian", "electron"] },
     },
   });
   await copyFile(join(fixtureDir, "layout.css"), join(pluginDir, "styles.css"));

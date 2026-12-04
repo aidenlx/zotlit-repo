@@ -6,11 +6,14 @@ import {
   createAccepted,
   createRefused,
   notFound,
+  patchedItemGone,
   serverChanged,
   staleVersion,
   staleVersionPatch,
   writeTokenUsed,
 } from "#obsidian/zotero-local-api/__fixtures__.ts";
+
+const containing = (text: string): unknown => expect.stringContaining(text);
 
 const EXPECTED = { parentKey: "RGRPDF24", type: "highlight" } as const;
 
@@ -96,7 +99,7 @@ it("refuses an answer that hangs the Annotation from another Attachment", async 
   expect(result).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: expect.stringContaining("OTHERPDF"),
+      issue: containing("OTHERPDF"),
     },
   });
 });
@@ -110,7 +113,7 @@ it("refuses an answer of another type than the one asked for", async () => {
   expect(result).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: expect.stringContaining("underline"),
+      issue: containing("underline"),
     },
   });
 });
@@ -127,12 +130,12 @@ it("names the field when the answer is not the shape this client reads", () => {
   expect(readCreateResult("{}", EXPECTED)).toMatchObject({
     failure: {
       kind: "invalid-response",
-      issue: expect.stringContaining("create result:"),
+      issue: containing("create result:"),
     },
   });
 });
 
-const SERVER_ID = "A8sf5Zsz8ySw";
+const SERVER_ID = "XmplSrv00Id1";
 
 async function classify(answer: Response) {
   return classifyReply(
@@ -156,4 +159,8 @@ it("classifies each 412 by its body: a server, a spent token, a moved object", a
 
 it("classifies a 404 as the object being gone, not as an unreadable answer", async () => {
   expect(await classify(notFound())).toEqual({ kind: "not-found" });
+});
+
+it("classifies the 400 of a PATCH to an item Zotero erased as the object being gone", async () => {
+  expect(await classify(patchedItemGone())).toEqual({ kind: "not-found" });
 });

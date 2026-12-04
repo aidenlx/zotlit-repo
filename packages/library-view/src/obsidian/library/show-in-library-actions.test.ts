@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Queue } from "effect";
 import type { CachedMetadata, Command } from "obsidian";
 
 // @vitest-environment happy-dom
@@ -29,6 +29,7 @@ const harness = Effect.fnUntraced(function* (
 ) {
   const commands: Command[] = [];
   const shown: string[] = [];
+  const shows = yield* Queue.unbounded<string>();
   const cache: CachedMetadata = { frontmatter };
   yield* Layer.build(
     layerShowInLibraryActions.pipe(
@@ -54,18 +55,18 @@ const harness = Effect.fnUntraced(function* (
             show: (indexedKey) =>
               Effect.sync(() => {
                 shown.push(indexedKey);
-              }),
+              }).pipe(Effect.andThen(Queue.offer(shows, indexedKey))),
           }),
         ),
       ),
     ),
   );
-  return { command: commands[0]!, shown };
+  return { command: commands[0]!, shown, shows };
 });
 
 it.effect("shows the active Literature Note's Item in the Library View", () =>
   Effect.gen(function* () {
-    const { command, shown } = yield* harness(note());
+    const { command, shown, shows } = yield* harness(note());
     expect(command).toMatchObject({
       id: "show-in-library",
       name: m.command_show_in_library_name(),
@@ -74,7 +75,7 @@ it.effect("shows the active Literature Note's Item in the Library View", () =>
     expect(command.checkCallback!(true)).toBe(true);
     expect(shown).toEqual([]);
     expect(command.checkCallback!(false)).toBe(true);
-    yield* Effect.yieldNow;
+    yield* Queue.take(shows);
     expect(shown).toEqual(["ABCD2345g42"]);
   }),
 );

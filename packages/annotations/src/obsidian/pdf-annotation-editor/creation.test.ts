@@ -27,6 +27,7 @@ import { ANNOTATION_COLORS } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { createRefused } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type { ZoteroRequest } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { current, update } from "./reader-surface-model.ts";
 import {
@@ -210,7 +211,6 @@ async function reader(
     async selectText(rects = boxes()) {
       this.startSelecting(rects);
       await creation.settled;
-      vi.advanceTimersByTime(0);
     },
     startSelecting(rects = boxes()) {
       const range = document.createRange();
@@ -393,7 +393,6 @@ it("opens nothing for a selection that collapsed before it was placed", async ()
     selectionOf({ rangeCount: 0, isCollapsed: true }),
   );
   await open.creation.settled;
-  vi.advanceTimersByTime(0);
 
   expect(open.popup()).toBeNull();
 });
@@ -404,7 +403,6 @@ it("opens nothing for a selection the next press left before it was placed", asy
   open.startSelecting();
   open.pressEmpty();
   await open.creation.settled;
-  vi.advanceTimersByTime(0);
 
   expect(open.popup()).toBeNull();
 });
@@ -1246,7 +1244,8 @@ it("saves a stroke in the colour it was pressed in", async () => {
   open.pointer("pointerdown", [100, 100]);
   open.key("5");
   open.pointer("pointerup", [100, 100]);
-  await vi.waitFor(() => expect(open.drafts).toHaveLength(1));
+  await open.creation.created;
+  expect(open.drafts).toHaveLength(1);
 
   expect(current(open.surface).colors.ink).toBe(ANNOTATION_COLORS[4]);
   expect(pressed).not.toBe(ANNOTATION_COLORS[4]);
@@ -1256,13 +1255,16 @@ it("saves a stroke in the colour it was pressed in", async () => {
 it("creates an image while an ink stroke still saves", async () => {
   await using open = await toolReader("ink");
   const inkAnswered = Promise.withResolvers<void>();
+  const inkArrived = Promise.withResolvers<void>();
   open.zotero.answerNextWrite(async (request) => {
+    inkArrived.resolve();
     await inkAnswered.promise;
     return await open.zotero.answers.write(request);
   });
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointerup", [100, 100]);
-  await vi.waitFor(() => expect(open.drafts).toHaveLength(1));
+  await inkArrived.promise;
+  expect(open.drafts).toHaveLength(1);
 
   update(open.surface, arm("image"));
   await open.drag([300, 292], [100, 100]);
@@ -1410,8 +1412,8 @@ it("finishes a stroke that reaches the position ceiling as its own Annotation, a
   expect(open.creation.capturing).toBe(true);
   expect(current(open.surface)).toMatchObject({ armed: "ink" });
   open.pointer("pointerup", samples.at(-1)!);
-  await vi.waitFor(() => expect(open.drafts).toHaveLength(2));
   await open.creation.created;
+  expect(open.drafts).toHaveLength(2);
 
   const [first, second] = open.drafts.map(({ position }) => position);
   expect(writePosition(first!).length).toBeLessThanOrEqual(MAX_POSITION_LENGTH);
@@ -1547,7 +1549,7 @@ it("creates a Text Draft finished as the view closes, from the page it read at t
       color,
       comment: "Typed",
       pageLabel: "1",
-      sortIndex: expect.stringMatching(/^00000\|/),
+      sortIndex: stringMatching(/^00000\|/),
       position: {
         pageIndex: 0,
         fontSize: 14,
@@ -1632,11 +1634,16 @@ it("stops an image create waiting for PDF geometry when its view closes", async 
 it("waits for a create Zotero holds when its view closes, and says why it failed", async () => {
   await using open = await imageReader();
   const reply = Promise.withResolvers<Response>();
-  open.zotero.answerNextWrite(() => reply.promise);
+  const arrived = Promise.withResolvers<void>();
+  open.zotero.answerNextWrite(() => {
+    arrived.resolve();
+    return reply.promise;
+  });
   open.pointer("pointerdown", [100, 100]);
   open.pointer("pointermove", [200, 200]);
   open.pointer("pointerup", [200, 200]);
-  await vi.waitFor(() => expect(open.drafts).toHaveLength(1));
+  await arrived.promise;
+  expect(open.drafts).toHaveLength(1);
 
   open[Symbol.dispose]();
   reply.reject(new AbortError("The reply was lost"));

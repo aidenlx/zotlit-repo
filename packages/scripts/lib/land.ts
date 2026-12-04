@@ -1,17 +1,22 @@
 import type { DesktopSlot } from "#desktop-slot";
 import type { LandCiRun } from "#land-queue";
 import { regex } from "arkregex";
-import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { spawn } from "node:child_process";
 import type { WriteStream } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { SOURCE_BRANCH } from "@zotlit/config/repositories";
 
-import { isAgentBranch } from "#ai-attribution";
+import { attributionLines, isAgentBranch } from "#ai-attribution";
+import { failedLogExcerpt } from "#ci-log";
+import {
+  CONVENTIONAL_FORMAT,
+  isConventionalSubject,
+} from "#conventional-commit";
 import {
   acquireDesktopSlot,
   describeLeaseEnd,
@@ -64,12 +69,12 @@ export type LandStep =
   | "lease";
 
 export const LAND_RECORD_PATH = ".scratch/land-record.md";
+export const LAND_RECORD_ENV = "ZOTLIT_LAND_RECORD";
 
 export const LAND_RECORD_SECTIONS = [
   "Summary",
-  "Testing",
-  "Risk",
-  "How to revert",
+  "Evidence",
+  "Merge Danger",
   "Review",
   "Open points",
   "e2e",
@@ -79,6 +84,11 @@ export const LAND_CI_CHECK = "Record PR tests";
 export const RECORD_PR_WORKFLOW = ".github/workflows/record-pr.yml";
 export const LAND_CI_TIMEOUT_MINUTES = 40;
 export const LAND_CI_WAIT_MS = (LAND_CI_TIMEOUT_MINUTES + 5) * MINUTE;
+export const LAND_AFTER_CI_MARKER = "<!-- zotlit-land: after-ci -->";
+export const LAND_WORKFLOW = ".github/workflows/land.yml";
+export const LAND_PR_PATH = ".scratch/land-pr.md";
+export const LAND_AFTER_CI_WAIT_MS = 15 * MINUTE;
+const LAND_AFTER_CI_POLL_MS = 10_000;
 const LAND_CI_POLL_MS = 30_000;
 const LAND_MERGED_WAIT_MS = 30_000;
 const LAND_MERGED_POLL_MS = 2_000;
@@ -97,6 +107,7 @@ export interface CiCheck {
   queuedAt?: string;
   startedAt?: string;
   completedAt?: string;
+  failedJobId?: number;
 }
 
 export interface RecordPullRequest {
@@ -104,31 +115,46 @@ export interface RecordPullRequest {
   url: string;
 }
 
+export interface OpenRecordPullRequest extends RecordPullRequest {
+  title: string;
+  body: string;
+  draft: boolean;
+}
+
 export interface LandGitHub {
+  advanceMain: (
+    input: { number: number; head: string; base: string; skipCi?: boolean },
+    progress: (line: string) => void,
+  ) => Promise<void>;
   findOpenPullRequest: (query: {
     head: string;
     base: string;
-  }) => Promise<RecordPullRequest | undefined>;
+  }) => Promise<OpenRecordPullRequest | undefined>;
   createPullRequest: (pull: {
     head: string;
     base: string;
     title: string;
     body: string;
+    draft: boolean;
   }) => Promise<RecordPullRequest>;
   editPullRequest: (
     number: number,
     pull: { title: string; body: string },
   ) => Promise<void>;
+  setDraft: (number: number, draft: boolean) => Promise<void>;
   pullRequestState: (number: number) => Promise<"OPEN" | "CLOSED" | "MERGED">;
   readCheck: (query: {
     commit: string;
     name: string;
     branch: string;
   }) => Promise<CiCheck | undefined>;
+  readJobLog: (jobId: number) => Promise<string>;
 }
 
 export interface LandOptions {
   cwd: string;
+  squash?: boolean;
+  record?: LandRecord;
   gate?: readonly [string, ...string[]];
   install?: readonly [string, ...string[]];
   github?: LandGitHub;
@@ -146,6 +172,11 @@ export interface LandOptions {
   ciWaitMs?: number;
   /** How often the land reads the CI check. @default 30 s */
   ciPollMs?: number;
+  afterCi?: boolean;
+  draft?: boolean;
+  skipCi?: boolean;
+  afterCiWaitMs?: number;
+  afterCiPollMs?: number;
   /**
    * How long the land reads the record PR's state after the push of `main`.
    * @default LAND_MERGED_WAIT_MS
@@ -163,24 +194,94 @@ export type LandResult =
       waitMs: number;
       logPath: string;
       record?: RecordPullRequest & { merged: boolean };
+      draft?: true;
     }
   | {
       ok: false;
       step: LandStep;
       message: string;
+      notes: readonly string[];
+      help?: string;
       logPath: string;
       exitCode: number;
     };
 
+interface FailureDetail {
+  notes?: readonly string[];
+  help?: string;
+  exitCode?: number;
+}
+
+async function failedJobExcerpt(
+  github: LandGitHub,
+  check: CiCheck,
+): Promise<readonly string[]> {
+  if (check.failedJobId === undefined) return [];
+  return await github.readJobLog(check.failedJobId).then(
+    (raw) => failedLogExcerpt(raw),
+    () => [],
+  );
+}
+
 class LandFailure extends Error {
   readonly step: LandStep;
+  readonly notes: readonly string[];
+  readonly help: string | undefined;
   readonly exitCode: number;
 
-  constructor(step: LandStep, message: string, exitCode = 1) {
+  constructor(
+    step: LandStep,
+    message: string,
+    { notes = [], help, exitCode = 1 }: FailureDetail = {},
+  ) {
     super(message);
     this.step = step;
+    this.notes = notes;
+    this.help = help;
     this.exitCode = exitCode;
   }
+}
+
+export interface LandDiagnostic {
+  label: "error" | "blocked";
+  code: string;
+  message: string;
+  log?: string;
+  notes?: readonly string[];
+  help?: string;
+}
+
+export function formatLandDiagnostic({
+  label,
+  code,
+  message,
+  log,
+  notes = [],
+  help,
+}: LandDiagnostic): string {
+  const [headline, ...detail] = message.split("\n");
+  const entry = (kind: string, text: string) =>
+    `  = ${kind}: ${text.replaceAll("\n", `\n      ${" ".repeat(kind.length)}`)}`;
+  return [
+    `${label}[${code}]: ${headline}`,
+    ...detail.map((line) => `  | ${line}`),
+    ...(log ? [`  --> ${log}`] : []),
+    ...notes.map((note) => entry("note", note)),
+    ...(help ? [entry("help", help)] : []),
+  ].join("\n");
+}
+
+export function formatLandFailure(
+  failure: Extract<LandResult, { ok: false }>,
+): string {
+  return formatLandDiagnostic({
+    label: failure.exitCode === EXIT_ADMISSION_BLOCKED ? "blocked" : "error",
+    code: failure.step,
+    message: failure.message,
+    log: failure.logPath,
+    notes: failure.notes,
+    ...(failure.help ? { help: failure.help } : {}),
+  });
 }
 
 interface RunResult {
@@ -203,12 +304,16 @@ class Shell {
   run(
     command: string,
     args: readonly string[],
-    timeoutMs?: number,
+    {
+      timeoutMs,
+      env,
+    }: { timeoutMs?: number; env?: Readonly<Record<string, string>> } = {},
   ): Promise<RunResult> {
     this.#log.write(`\n$ ${[command, ...args].join(" ")}\n`);
     return new Promise((resolve, reject) => {
       const child = spawn(command, args, {
         cwd: this.#cwd,
+        ...(env ? { env: { ...process.env, ...env } } : {}),
         stdio: ["ignore", "pipe", "pipe"],
         detached: process.platform !== "win32",
       });
@@ -249,6 +354,7 @@ class Shell {
       throw new LandFailure(
         step,
         `git ${args.join(" ")} exited ${result.code}: ${result.stderr.trim()}`,
+        { help: "Fix what Git names, then land again." },
       );
     }
     return result.stdout.trim();
@@ -260,7 +366,7 @@ class Shell {
 
   stop(signal: NodeJS.Signals): void {
     const child = this.#current;
-    if (!child?.pid) return;
+    if (child?.pid === undefined || child?.pid === 0) return;
     try {
       process.kill(
         process.platform === "win32" ? child.pid : -child.pid,
@@ -304,8 +410,31 @@ export async function land(options: LandOptions): Promise<LandResult> {
   };
 
   try {
+    if (options.draft && options.afterCi) {
+      throw new LandFailure("preflight", "--draft cannot go with --after-ci.", {
+        notes: [
+          `--draft opens a draft record PR, and ${LAND_WORKFLOW} does not land a draft.`,
+        ],
+        help: "Run pnpm land --draft without --after-ci.",
+      });
+    }
+    if (options.skipCi && options.afterCi) {
+      throw new LandFailure("preflight", "--no-ci cannot go with --after-ci.", {
+        notes: [
+          `--after-ci lets ${LAND_WORKFLOW} land the record PR only when its CI check passes.`,
+        ],
+        help: "Run pnpm land --no-ci without --after-ci.",
+      });
+    }
     const pre = await preflight(sh, remote);
-    const record = options.github ? await readRecord(sh) : undefined;
+    const squash = options.squash ?? Boolean(options.github);
+    const record =
+      options.record ??
+      (options.github || squash ? await readRecord(sh, squash) : undefined);
+    await checkSubjects(sh, {
+      squash: squash && record !== undefined,
+      upstream: `${remote}/${to}`,
+    });
     if (options.github) await checkGitHub(options.github, pre.branch);
     source = pre.branch;
     say(`Land ${source} into ${to}: waiting for the Land Turn.`);
@@ -320,7 +449,9 @@ export async function land(options: LandOptions): Promise<LandResult> {
         command: `land ${source} into ${to}`,
         silenceMs,
         waitMs: options.waitMs ?? LAND_WAIT_MS,
-        ...(options.pollMs ? { pollMs: options.pollMs } : {}),
+        ...(options.pollMs !== undefined && options.pollMs !== 0
+          ? { pollMs: options.pollMs }
+          : {}),
         signals: false,
         whileWaiting: conflictWatch(sh, log, {
           remote,
@@ -344,7 +475,10 @@ export async function land(options: LandOptions): Promise<LandResult> {
       });
     } catch (error) {
       if (!(error instanceof DesktopSlotBlockedError)) throw error;
-      throw new LandFailure("queue", error.message, EXIT_ADMISSION_BLOCKED);
+      throw new LandFailure("queue", error.message, {
+        exitCode: EXIT_ADMISSION_BLOCKED,
+        help: "Report the land as blocked, not as failed. pnpm land status names the land that holds the Land Turn. Land again when that land ends, or give a longer --wait.",
+      });
     }
     const turn = slot;
     sh.progress = throttledProgress(
@@ -375,9 +509,47 @@ export async function land(options: LandOptions): Promise<LandResult> {
     for (;;) {
       attempts += 1;
       await step("fetch", () => fetchTarget(sh, remote, to));
+      const base = await sh.git("rebase", "rev-parse", `${remote}/${to}`);
       const reinstall = await step("rebase", async () => {
         const before = await sh.git("rebase", "rev-parse", "HEAD");
-        await rebaseOnto(sh, `${remote}/${to}`, pre.head);
+        await rebaseOnto(sh, base, pre.head);
+        if (squash && record) {
+          const message = `${record.title}\n\n${record.body}`;
+          if (attributionLines(message).length > 0) {
+            throw new LandFailure(
+              "rebase",
+              "The squash message in the land record has AI attribution.",
+              {
+                help: `Remove the AI attribution lines from ${LAND_RECORD_PATH}, then land again.`,
+              },
+            );
+          }
+          const head = await sh.git("rebase", "rev-parse", "HEAD");
+          const tree = await sh.git("rebase", "rev-parse", "HEAD^{tree}");
+          if (
+            (await sh.git("rebase", "show", "-s", "--format=%P%n%B", head)) !==
+            `${base}\n${message}`
+          ) {
+            const commit = await sh.git(
+              "rebase",
+              "commit-tree",
+              tree,
+              "-p",
+              base,
+              "-m",
+              message,
+            );
+            await sh.git(
+              "rebase",
+              "update-ref",
+              "-m",
+              "land --squash",
+              "HEAD",
+              commit,
+              head,
+            );
+          }
+        }
         return changesInstallInputs(sh, before);
       });
       const install = options.install ?? LAND_INSTALL;
@@ -388,7 +560,13 @@ export async function land(options: LandOptions): Promise<LandResult> {
           if (result.code !== 0) {
             throw new LandFailure(
               "install",
-              `${install.join(" ")} exited ${result.code}. The branch is rebased onto ${remote}/${to}, whose dependency files differ from the ones installed here. Run ${install.join(" ")}, fix what it names, and land again.`,
+              `${install.join(" ")} exited ${result.code}.`,
+              {
+                notes: [
+                  `The branch is rebased onto ${remote}/${to}, whose dependency files differ from the ones installed here.`,
+                ],
+                help: `Run ${install.join(" ")}, fix what it names on this branch, commit, and land again.`,
+              },
             );
           }
         });
@@ -397,48 +575,150 @@ export async function land(options: LandOptions): Promise<LandResult> {
       if (gate) {
         await step("gate", async () => {
           const [command, ...args] = gate;
-          const result = await sh.run(command, args);
+          const copy = `${logPath}.record.md`;
+          await using stack = new AsyncDisposableStack();
+          if (record) {
+            await writeFile(copy, `# ${record.title}\n\n${record.body}\n`);
+            stack.defer(() => rm(copy, { force: true }));
+          }
+          const result = await sh.run(
+            command,
+            args,
+            record ? { env: { [LAND_RECORD_ENV]: copy } } : {},
+          );
           if (result.code !== 0) {
             throw new LandFailure(
               "gate",
               `${gate.join(" ")} exited ${result.code}.`,
+              {
+                notes: [`The branch is rebased onto ${remote}/${to}.`],
+                help: "Read the tail of the gate output and the full log. Fix the failure on this branch, commit, and land again.",
+              },
             );
           }
         });
       } else {
-        say("The gate is skipped; the CI check still runs.");
+        say(
+          options.skipCi
+            ? "The gate is skipped."
+            : "The gate is skipped; the CI check still runs.",
+        );
       }
       const github = options.github;
+      let pushed: boolean;
       if (github && record) {
         pull = await step("record", () =>
           openRecord(sh, github, {
+            cwd,
+            afterCi: options.afterCi ?? false,
+            draft: options.draft ?? false,
             remote,
             branch: pre.branch,
             base: to,
-            record,
+            record: options.afterCi
+              ? { ...record, body: `${record.body}\n\n${LAND_AFTER_CI_MARKER}` }
+              : record,
             say,
           }),
         );
+        if (options.draft) {
+          await finish("draft");
+          say(`Draft record PR: ${pull.url}. ${to} is unchanged.`);
+          return {
+            ok: true,
+            draft: true,
+            attempts,
+            waitMs,
+            logPath,
+            record: { ...pull, merged: false },
+          };
+        }
         const head = await sh.git("ci", "rev-parse", "HEAD");
-        await step("ci", () =>
-          waitForCi(github, {
-            commit: head,
-            branch: pre.branch,
-            waitMs: options.ciWaitMs ?? LAND_CI_WAIT_MS,
-            pollMs: options.ciPollMs ?? LAND_CI_POLL_MS,
-            say,
-            progress: (what) => turn.progress(what),
-            leaseOver: () => leaseOver,
-            runs: ciRuns,
-          }),
-        );
+        if (options.skipCi) {
+          say(
+            `The CI check is skipped; ${LAND_WORKFLOW} lands ${head.slice(0, 12)} without it.`,
+          );
+        } else {
+          await step("ci", () =>
+            waitForCi(github, {
+              commit: head,
+              branch: pre.branch,
+              waitMs: options.ciWaitMs ?? LAND_CI_WAIT_MS,
+              pollMs: options.ciPollMs ?? LAND_CI_POLL_MS,
+              say,
+              progress: (what) => turn.progress(what),
+              leaseOver: () => leaseOver,
+              runs: ciRuns,
+            }),
+          );
+        }
+        pushed = await step("push", async () => {
+          if (options.afterCi) {
+            return await waitForMain(sh, {
+              remote,
+              to,
+              head,
+              base,
+              waitMs: options.afterCiWaitMs ?? LAND_AFTER_CI_WAIT_MS,
+              pollMs: options.afterCiPollMs ?? LAND_AFTER_CI_POLL_MS,
+              say,
+              progress: () => {
+                if (leaseOver) throw leaseEnded(leaseOver);
+                turn.progress("push");
+              },
+            });
+          }
+          const dispatched = await github
+            .advanceMain(
+              {
+                number: pull!.number,
+                head,
+                base,
+                ...(options.skipCi ? { skipCi: true } : {}),
+              },
+              (line) => {
+                if (leaseOver) throw leaseEnded(leaseOver);
+                say(line);
+                turn.progress("push");
+              },
+            )
+            .catch(
+              (error: unknown) =>
+                new LandFailure(
+                  "push",
+                  error instanceof Error ? error.message : String(error),
+                  { help: LANDING_RUN_HELP },
+                ),
+            );
+          await fetchTarget(sh, remote, to);
+          if (
+            await sh.test(
+              "merge-base",
+              "--is-ancestor",
+              head,
+              `${remote}/${to}`,
+            )
+          )
+            return true;
+          if ((await sh.git("push", "rev-parse", `${remote}/${to}`)) !== base)
+            return false;
+          throw dispatched instanceof LandFailure
+            ? dispatched
+            : new LandFailure(
+                "push",
+                "The landing workflow finished before main reached the verified commit.",
+                { help: LANDING_RUN_HELP },
+              );
+        });
+      } else {
+        pushed = await step("push", () => push(sh, remote, to));
       }
-      const pushed = await step("push", () => push(sh, remote, to));
       if (pushed) break;
       if (attempts >= maxAttempts) {
         throw new LandFailure(
           "push",
-          `${to} moved during each of ${attempts} attempts; land again.`,
+          `${to} moved during each of ${attempts} attempts.`,
+          { help: "Land again." },
         );
       }
       say(`${to} moved on ${remote} during the gate; fetching again.`);
@@ -473,16 +753,21 @@ export async function land(options: LandOptions): Promise<LandResult> {
     const failure =
       error instanceof LandFailure
         ? error
-        : new LandFailure(current, String((error as Error).stack ?? error));
-    log.write(`\n✖ ${failure.step}: ${failure.message}\n`);
-    await finish(failure.step === "queue" ? "blocked" : "failed", failure.step);
-    return {
-      ok: false,
+        : new LandFailure(current, String((error as Error).stack ?? error), {
+            help: "This error is not one that pnpm land expects. Read the full log, then land again. When it fails the same way again, report the error with the log.",
+          });
+    const result = {
+      ok: false as const,
       step: failure.step,
       message: failure.message,
+      notes: failure.notes,
+      ...(failure.help ? { help: failure.help } : {}),
       logPath,
       exitCode: failure.exitCode,
     };
+    log.write(`\n${formatLandFailure(result)}\n`);
+    await finish(failure.step === "queue" ? "blocked" : "failed", failure.step);
+    return result;
   } finally {
     for (const signal of SIGNALS) process.off(signal, onSignal);
     slot?.release();
@@ -494,7 +779,7 @@ export async function land(options: LandOptions): Promise<LandResult> {
   }
 
   async function finish(
-    outcome: "landed" | "failed" | "blocked",
+    outcome: "landed" | "draft" | "failed" | "blocked",
     failedStep?: LandStep,
   ) {
     if (!source) return;
@@ -510,7 +795,7 @@ export async function land(options: LandOptions): Promise<LandResult> {
         waitMs: sinceEnqueue(admittedAt ?? Temporal.Now.instant()),
         outcome,
         ...(failedStep ? { step: failedStep } : {}),
-        ...(attempts ? { attempts } : {}),
+        ...(attempts !== 0 ? { attempts } : {}),
         ...(ciRuns.length > 0 ? { ci: ciRuns } : {}),
         finishedAt: Temporal.Now.instant().toString(),
       },
@@ -523,6 +808,9 @@ function leaseEnded(reason: string): LandFailure {
   return new LandFailure(
     "lease",
     `The Lease of the Land Turn ended before the land did: ${reason}.`,
+    {
+      help: "Land again. When it fails the same way again, report the step and the last progress that this message names.",
+    },
   );
 }
 
@@ -534,7 +822,8 @@ async function preflight(
   if (status) {
     throw new LandFailure(
       "preflight",
-      `The worktree has changes that are not committed:\n${status}\nCommit them, then land again.`,
+      `The worktree has changes that are not committed:\n${status}`,
+      { help: "Commit them, then land again." },
     );
   }
   const branch =
@@ -542,25 +831,59 @@ async function preflight(
       await sh.run("git", ["symbolic-ref", "--short", "-q", "HEAD"])
     ).stdout.trim() || undefined;
   if (!branch) {
-    throw new LandFailure(
-      "preflight",
-      "HEAD is detached. Land from the task branch.",
-    );
+    throw new LandFailure("preflight", "HEAD is detached.", {
+      help: "Switch to the task branch, then land again.",
+    });
   }
   if (branch === TRUNK) {
-    throw new LandFailure(
-      "preflight",
-      `Land from a task branch, not from ${TRUNK}.`,
-    );
+    throw new LandFailure("preflight", `The land runs on ${TRUNK}.`, {
+      help: `Commit the change on a task branch (git switch -c <type>/<topic>), then land from it.`,
+    });
   }
   if (isAgentBranch(`refs/heads/${branch}`)) {
     throw new LandFailure(
       "preflight",
-      `${branch} is an agent branch, which stays local: the push of the record PR would be refused after the gate. Rename the branch (git branch -m <type>/<topic>, such as feat/<topic>), then land again.`,
+      `${branch} is an agent branch, which stays local.`,
+      {
+        notes: [
+          "GitHub would refuse the push of the record PR after the gate.",
+        ],
+        help: "Rename the branch (git branch -m <type>/<topic>, such as feat/<topic>), then land again.",
+      },
     );
   }
   await sh.git("preflight", "remote", "get-url", remote);
   return { head: await sh.git("preflight", "rev-parse", "HEAD"), branch };
+}
+
+async function checkSubjects(
+  sh: Shell,
+  { squash, upstream }: { squash: boolean; upstream: string },
+): Promise<void> {
+  if (squash) return;
+  const log = await sh.git(
+    "preflight",
+    "log",
+    "--no-merges",
+    "--format=%h %s",
+    `${upstream}..HEAD`,
+  );
+  const wrong = log
+    .split("\n")
+    .filter(
+      (line) =>
+        line !== "" &&
+        !isConventionalSubject(line.slice(line.indexOf(" ") + 1)),
+    );
+  if (wrong.length > 0) {
+    throw new LandFailure(
+      "preflight",
+      `These commits do not have a Conventional Commits subject:\n${wrong.join("\n")}`,
+      {
+        help: `Reword each subject as ${CONVENTIONAL_FORMAT}, or land with the default squash. Then land again.`,
+      },
+    );
+  }
 }
 
 interface LandRecord {
@@ -570,16 +893,70 @@ interface LandRecord {
 
 const RECORD_TITLE = regex("^# (?<title>.+)$");
 const RECORD_SECTION = regex("^## (?<name>.+)$");
+const OPEN_POINTS = "Open points";
+const OPEN_POINTS_NONE = regex("^None\\.?$", "i");
+const OPEN_POINT_ITEM = regex("^[-*+] (?<text>.*)$");
+const OPEN_POINT_CHECKBOX = regex("^\\[[ xX]\\]");
+const CONTINUATION = regex("^\\s");
+const OPEN_POINT_EXIT = regex(
+  "^(?:#\\d+\\b|https://github\\.com/[^/\\s]+/[^/\\s]+/issues/\\d+\\b|(?:dropped|decision): *\\S)",
+);
+const OPEN_POINT_FORMS = `"- #<n> <what the issue holds>" (or the issue URL in place of #<n>), "- dropped: <reason>", or "- decision: <the pick of the author>"; a section with no open point holds the line "None"`;
 
-async function readRecord(sh: Shell): Promise<LandRecord> {
+function openPointProblems(section: string): string[] {
+  const lines = section
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "");
+  if (lines.length === 0) return ['the section is empty: write "None"'];
+  if (lines.length === 1 && OPEN_POINTS_NONE.test(lines[0]!.trim())) return [];
+  let item = false;
+  return lines.flatMap((line) => {
+    if (item && CONTINUATION.test(line)) return [];
+    const text = OPEN_POINT_ITEM.exec(line)?.groups.text;
+    item = text !== undefined;
+    if (text === undefined) return [`"${line}" is not a list item`];
+    if (OPEN_POINT_CHECKBOX.test(text)) return [`"${line}" is a checkbox`];
+    if (!OPEN_POINT_EXIT.test(text)) return [`"${line}" has no exit`];
+    return [];
+  });
+}
+
+export function readRecordSection(
+  text: string,
+  name: string,
+): string | undefined {
+  const lines = text.split("\n");
+  const start = lines.findIndex(
+    (line) =>
+      RECORD_SECTION.exec(line.trim())?.groups.name.trim().toLowerCase() ===
+      name.toLowerCase(),
+  );
+  if (start === -1) return undefined;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => RECORD_SECTION.test(line.trim()));
+  return (end === -1 ? rest : rest.slice(0, end)).join("\n");
+}
+
+async function readRecord(sh: Shell, squash: boolean): Promise<LandRecord> {
   const root = await sh.git("preflight", "rev-parse", "--show-toplevel");
   const text = await readFile(join(root, LAND_RECORD_PATH), "utf8").catch(
     () => undefined,
   );
+  return checkLandRecord(text, { squash });
+}
+
+export function checkLandRecord(
+  text: string | undefined,
+  { squash = true }: { squash?: boolean } = {},
+): LandRecord {
   if (text === undefined) {
     throw new LandFailure(
       "preflight",
-      `The land has no record file at ${LAND_RECORD_PATH}. Write the record of the change there: a first line "# <title>", the title of the PR, then the sections ${LAND_RECORD_SECTIONS.map((name) => `"## ${name}"`).join(", ")}. Then land again.`,
+      `The land has no record file at ${LAND_RECORD_PATH}.`,
+      {
+        help: `Write the record of the change there: a first line "# <title>", the title of the PR, then the sections ${LAND_RECORD_SECTIONS.map((name) => `"## ${name}"`).join(", ")}. Then land again.`,
+      },
     );
   }
   const [first = "", ...rest] = text.split("\n");
@@ -602,10 +979,53 @@ async function readRecord(sh: Shell): Promise<LandRecord> {
   if (!title || problems.length > 0) {
     throw new LandFailure(
       "preflight",
-      `The record file ${LAND_RECORD_PATH} is not complete: ${problems.join("; ")}. Complete it, then land again.`,
+      `The record file ${LAND_RECORD_PATH} is not complete: ${problems.join("; ")}.`,
+      { help: "Complete it, then land again." },
+    );
+  }
+  const openPoints = openPointProblems(
+    readRecordSection(text, OPEN_POINTS) ?? "",
+  );
+  if (openPoints.length > 0) {
+    throw new LandFailure(
+      "preflight",
+      `The "## ${OPEN_POINTS}" section of the record file ${LAND_RECORD_PATH} has items without one exit.`,
+      {
+        notes: openPoints,
+        help: `Write each item as ${OPEN_POINT_FORMS}. Then land again.`,
+      },
+    );
+  }
+  if (squash && !isConventionalSubject(title)) {
+    throw new LandFailure(
+      "preflight",
+      `The title of the record file ${LAND_RECORD_PATH}, "${title}", is not a Conventional Commits subject.`,
+      {
+        notes: ["The title is the subject of the squash commit."],
+        help: `Write it as ${CONVENTIONAL_FORMAT}, such as "fix(annotations): keep the excerpt image size". Then land again.`,
+      },
     );
   }
   return { title, body: rest.join("\n").trim() };
+}
+
+export function landRecordDiagnostic(
+  text: string,
+  options: { squash?: boolean } = {},
+): string | undefined {
+  try {
+    checkLandRecord(text, options);
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof LandFailure)) throw error;
+    return formatLandDiagnostic({
+      label: "error",
+      code: error.step,
+      message: error.message,
+      notes: error.notes,
+      ...(error.help ? { help: error.help } : {}),
+    });
+  }
 }
 
 async function checkGitHub(github: LandGitHub, branch: string): Promise<void> {
@@ -614,7 +1034,8 @@ async function checkGitHub(github: LandGitHub, branch: string): Promise<void> {
   } catch (error) {
     throw new LandFailure(
       "preflight",
-      `GitHub refused a read of the record PR of ${branch}: ${(error as Error).message}\nFix the gh login (gh auth status), then land again.`,
+      `GitHub refused a read of the record PR of ${branch}: ${(error as Error).message}`,
+      { help: "Fix the gh login (gh auth status), then land again." },
     );
   }
 }
@@ -623,6 +1044,9 @@ async function openRecord(
   sh: Shell,
   github: LandGitHub,
   options: {
+    cwd: string;
+    afterCi: boolean;
+    draft: boolean;
     remote: string;
     branch: string;
     base: string;
@@ -630,7 +1054,7 @@ async function openRecord(
     say: (line: string) => void;
   },
 ): Promise<RecordPullRequest> {
-  const { remote, branch, base, record, say } = options;
+  const { remote, branch, base, record, draft, say } = options;
   await sh.git(
     "record",
     "push",
@@ -642,22 +1066,106 @@ async function openRecord(
   try {
     const open = await github.findOpenPullRequest({ head: branch, base });
     if (open) {
-      await github.editPullRequest(open.number, record);
-      say(`Record PR updated: ${open.url}`);
+      if (
+        sameText(open.title, record.title) &&
+        sameText(open.body, record.body)
+      ) {
+        say(`Record PR matches the record: ${open.url}`);
+      } else {
+        await github.editPullRequest(open.number, record);
+        say(`Record PR updated: ${open.url}`);
+      }
+      if (open.draft !== draft) {
+        await github.setDraft(open.number, draft);
+        say(
+          `Record PR ${draft ? "changed to a draft" : "marked ready for review"}: ${open.url}`,
+        );
+      }
       return open;
     }
     const created = await github.createPullRequest({
       head: branch,
       base,
       ...record,
+      draft,
     });
-    say(`Record PR opened: ${created.url}`);
+    say(`Record PR opened${draft ? " as a draft" : ""}: ${created.url}`);
     return created;
   } catch (error) {
+    const message = (error as Error).message;
+    if (options.afterCi && message.includes(INTEGRATION_REFUSAL)) {
+      await writeFile(
+        join(options.cwd, LAND_PR_PATH),
+        `# ${record.title}\n\n${record.body}\n`,
+      );
+      throw new LandFailure(
+        "record",
+        `GitHub refused this token a write to the record PR of ${branch}: ${message}`,
+        {
+          notes: [
+            `The branch is pushed; ${base} is unchanged.`,
+            `${LAND_PR_PATH} holds the title and body of the record PR.`,
+          ],
+          help: `Open a PR from ${branch} into ${base} with the PR tool of the host. Use the first line of ${LAND_PR_PATH}, without "# ", as its title and the rest as its body, and keep the line ${LAND_AFTER_CI_MARKER}. Then run pnpm land --after-ci again: it finds that PR, leaves it as it is, and waits for CI and ${base}.`,
+        },
+      );
+    }
     throw new LandFailure(
       "record",
-      `The record PR of ${branch} could not be opened or updated: ${(error as Error).message}`,
+      `The record PR of ${branch} could not be opened or updated: ${message}`,
+      {
+        notes: [`The branch is pushed; ${base} is unchanged.`],
+        help: "Fix what GitHub names, then land again: the land updates the open record PR of the branch.",
+      },
     );
+  }
+}
+
+const INTEGRATION_REFUSAL = "Resource not accessible by integration";
+
+const LANDING_RUN_HELP = `Read the landing run that the log names. When the main branch moved, land again. For an App or environment error, follow the Landing App setup in CONTRIBUTING.md (${LAND_WORKFLOW}).`;
+
+function sameText(a: string, b: string): boolean {
+  return (
+    a.replaceAll("\r\n", "\n").trim() === b.replaceAll("\r\n", "\n").trim()
+  );
+}
+
+async function waitForMain(
+  sh: Shell,
+  options: {
+    remote: string;
+    to: string;
+    head: string;
+    base: string;
+    waitMs: number;
+    pollMs: number;
+    say: (line: string) => void;
+    progress: () => void;
+  },
+): Promise<boolean> {
+  const { remote, to, head, base, say } = options;
+  say(
+    `Waiting for the landing workflow (${LAND_WORKFLOW}) to fast-forward ${to} to ${head.slice(0, 12)}.`,
+  );
+  const started = Temporal.Now.instant().epochMilliseconds;
+  for (;;) {
+    options.progress();
+    await fetchTarget(sh, remote, to);
+    if (await sh.test("merge-base", "--is-ancestor", head, `${remote}/${to}`))
+      return true;
+    if ((await sh.git("push", "rev-parse", `${remote}/${to}`)) !== base)
+      return false;
+    if (Temporal.Now.instant().epochMilliseconds - started >= options.waitMs) {
+      throw new LandFailure(
+        "push",
+        `${to} did not reach ${head.slice(0, 12)} within ${formatDuration(options.waitMs)}.`,
+        {
+          help: `Read the latest run of ${LAND_WORKFLOW} in GitHub Actions. When it failed, fix what it names; when the CI check failed, fix the change. Then run pnpm land --after-ci again.`,
+        },
+      );
+    }
+    await delay(options.pollMs);
   }
 }
 
@@ -688,6 +1196,10 @@ async function waitForCi(
       throw new LandFailure(
         "ci",
         `GitHub refused a read of the "${name}" check of ${short}: ${(error as Error).message}`,
+        {
+          notes: [`The branch is pushed; ${TRUNK} is unchanged.`],
+          help: "Fix the gh login (gh auth status), then land again: the land reads the same check.",
+        },
       );
     }
     const waited = Temporal.Now.instant().epochMilliseconds - started;
@@ -697,9 +1209,20 @@ async function waitForCi(
         `CI "${name}" of ${short}: ${check.conclusion} after ${seconds(waited)}${queueNote(check)}.`,
       );
       if (check.conclusion === "success") return;
+      const excerpt = await failedJobExcerpt(github, check);
       throw new LandFailure(
         "ci",
-        `The CI check "${name}" ended ${check.conclusion} on ${short}. The log of the job that failed: ${check.url}\n${TRUNK} is unchanged. Fix the failure on this branch, commit, and land again; when the failure is not in the change, run the job again from its log page, then land again.`,
+        `The CI check "${name}" ended ${check.conclusion} on ${short}: ${check.url}`,
+        {
+          notes: [
+            "The link is the log of the job that failed.",
+            ...(excerpt.length > 0
+              ? [`The failed job ends with:\n${excerpt.join("\n")}`]
+              : []),
+            `The branch is pushed; ${TRUNK} is unchanged.`,
+          ],
+          help: "When the failure is in the change, fix it on this branch, run the failed tests locally, commit, and land again. When it is not (a flaky test or a runner fault), run the job again from its log page, then land again: the land waits for the new run.",
+        },
       );
     } else {
       const state = check ? check.status.replace("_", " ") : "not started";
@@ -710,8 +1233,14 @@ async function waitForCi(
       throw new LandFailure(
         "ci",
         check
-          ? `The "${name}" check of ${short} did not finish within ${formatDuration(options.waitMs)}: ${check.url}\n${TRUNK} is unchanged. Land again.`
-          : `GitHub shows no "${name}" check for ${short} within ${formatDuration(options.waitMs)}. ${TRUNK} is unchanged. Check that the workflow of the record PR runs (${RECORD_PR_WORKFLOW}), then land again.`,
+          ? `The "${name}" check of ${short} did not finish within ${formatDuration(options.waitMs)}: ${check.url}`
+          : `GitHub shows no "${name}" check for ${short} within ${formatDuration(options.waitMs)}.`,
+        {
+          notes: [`The branch is pushed; ${TRUNK} is unchanged.`],
+          help: check
+            ? "Land again: the land waits for the same run."
+            : `Check that the workflow of the record PR runs (${RECORD_PR_WORKFLOW}), then land again.`,
+        },
       );
     }
     await delay(options.pollMs);
@@ -793,7 +1322,7 @@ function conflictWatch(
       const fetched = await sh.run(
         "git",
         ["fetch", "--no-tags", "--refmap=", remote, `refs/heads/${to}`],
-        fetchTimeoutMs,
+        { timeoutMs: fetchTimeoutMs },
       );
       if (fetched.code !== 0) {
         throw new Error(`git fetch exited ${fetched.code}`);
@@ -827,7 +1356,14 @@ function conflictWatch(
     }
     throw new LandFailure(
       "rebase",
-      `While the land waited for the Land Turn, the branch does not merge with ${remote}/${to} without conflicts in:\n${conflicts}\nThe branch is as it was. Run git fetch ${remote}, merge or rebase onto ${remote}/${to} yourself, resolve the conflicts, and land again.`,
+      `The branch does not merge with ${remote}/${to} without conflicts in:\n${conflicts}`,
+      {
+        notes: [
+          "The land found the conflicts while it waited for the Land Turn.",
+          "The branch is as it was.",
+        ],
+        help: `Run git fetch ${remote}, merge or rebase onto ${remote}/${to} yourself, resolve the conflicts, run the affected tests, commit, and land again.`,
+      },
     );
   };
 }
@@ -861,8 +1397,14 @@ async function rebaseOnto(
     throw new LandFailure(
       "rebase",
       conflicts
-        ? `The branch does not rebase onto ${base} without conflicts in:\n${conflicts}\nThe branch is as it was. Merge or rebase onto ${base} yourself, resolve the conflicts, and land again.`
-        : `Git refused to rebase the branch onto ${base}:\n${(rebased.stderr || rebased.stdout).trim()}\nThe branch is as it was. Clear what Git names, and land again.`,
+        ? `The branch does not rebase onto ${base} without conflicts in:\n${conflicts}`
+        : `Git refused to rebase the branch onto ${base}:\n${(rebased.stderr || rebased.stdout).trim()}`,
+      {
+        notes: ["The branch is as it was."],
+        help: conflicts
+          ? `Merge or rebase onto ${base} yourself, resolve the conflicts, run the affected tests, commit, and land again.`
+          : "Clear what Git names, then land again.",
+      },
     );
   }
   if (
@@ -872,6 +1414,9 @@ async function rebaseOnto(
     throw new LandFailure(
       "rebase",
       `The branch has no commits that ${base} lacks; there is nothing to land.`,
+      {
+        help: "Commit the change on this branch, then land again. When the main branch already holds the change, the land is not necessary.",
+      },
     );
   }
 }
@@ -912,6 +1457,7 @@ async function push(sh: Shell, remote: string, to: string): Promise<boolean> {
   throw new LandFailure(
     "push",
     `git push exited ${result.code}: ${(result.stderr || result.stdout).trim()}`,
+    { help: "Fix what Git names, then land again." },
   );
 }
 

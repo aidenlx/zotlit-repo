@@ -1,6 +1,5 @@
-import markSvg from "@brand/zotlit-mark-16.svg?raw";
-import wordmarkSvg from "@brand/zotlit-wordmark.svg?raw";
-
+import markSvg from "@zotlit/brand/zotlit-mark-16.svg?raw";
+import wordmarkSvg from "@zotlit/brand/zotlit-wordmark.svg?raw";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { brandPaths } from "@zotlit/plugin-kernel/brand.ts";
 import type { BrandPaths } from "@zotlit/plugin-kernel/brand.ts";
@@ -16,8 +15,8 @@ function lockupPaths() {
 }
 
 const INK_FILL = {
-  ink: "zt:fill-(--zt-brand-ink)",
-  accent: "zt:fill-(--zt-brand-accent)",
+  ink: cn("zt:fill-(--zt-brand-ink)"),
+  accent: cn("zt:fill-(--zt-brand-accent)"),
 };
 
 export function ZotLitLockup({ className }: { className?: string }) {

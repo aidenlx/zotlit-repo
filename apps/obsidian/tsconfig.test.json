@@ -12,6 +12,7 @@
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#uuidV4Unsafe",
           "@effect/platform-browser",
           "@effect/platform-node",
           "@effect/vitest",
@@ -25,23 +26,24 @@
       }
     ],
     "types": ["node-24"],
-    "jsx": "react-jsx",
-    "paths": {
-      "@/*": ["./src/*"],
-      "@brand/*": ["../../assets/logo/*"],
-      "@mock/*": ["./__mocks__/*"]
-    }
+    "jsx": "react-jsx"
   },
   "include": [
     "./src/**/*.ts",
     "./src/**/*.test.tsx",
+    "./bench/**/*.ts",
     "./__mocks__/**/*.ts",
+    "./scripts/web-worker.test.ts",
+    "./scripts/__fixtures__/floor-worker.ts",
+    "./scripts/__fixtures__/search-pass/**/*.ts",
+    "./scripts/phone-search/**/*.ts",
+    "./scripts/search-parity.test.ts",
     "../../packages/obsidian-kit/src/typings/*.d.ts"
   ],
   "exclude": [
     "./node_modules",
     "./dist",
     "./dist-dev",
-    "./src/__fixtures__/mobile-host/host.check.ts"
+    "./src/obsidian/mobile/host.check.ts"
   ]
 }

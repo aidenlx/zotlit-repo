@@ -1,6 +1,6 @@
 import type { PluginSettings } from "#obsidian/settings/service.ts";
-import { Cause, Context, Effect, Fiber, Scope, Stream } from "effect";
 import type { FileSystem } from "effect";
+import { Cause, Context, Effect, Fiber, Scope, Stream } from "effect";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
@@ -9,7 +9,7 @@ import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 // oxlint-disable-next-line typescript/no-empty-object-type -- each row's owner fills it by declaration merging
 export interface SettingTabServiceRegistry {}
@@ -23,7 +23,6 @@ export type SettingTabEnv =
   | Workspace
   | FileManager
   | FileSystem.FileSystem
-  // oxlint-disable-next-line typescript/no-redundant-type-constituents -- empty until the owners merge their services in
   | SettingTabServiceRegistry[keyof SettingTabServiceRegistry];
 
 export interface SettingTabShape {
@@ -96,7 +95,19 @@ export const makeSettingTab = Effect.fn("makeSettingTab")(function* (
   return service;
 });
 
+export const SettingTabPaints = Context.Reference<{
+  readonly painted: () => void;
+}>("zotlit/setting-tab/SettingTabPaints", {
+  defaultValue: () => ({ painted: () => {} }),
+});
+
 export const paintEach = <A, E, R>(
   stream: Stream.Stream<A, E, R>,
   paint: (value: A) => void,
-) => Stream.runForEach(stream, (value) => Effect.sync(() => paint(value)));
+) =>
+  Stream.runForEach(stream, (value) =>
+    SettingTabPaints.useSync((paints) => {
+      paint(value);
+      paints.painted();
+    }),
+  );

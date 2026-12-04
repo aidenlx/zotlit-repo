@@ -78,9 +78,8 @@ describe("Resolved CSL Style", () => {
           Effect.promise(() => installStyles()),
         );
 
-        expect(yield* library.entryFor({ styleId: PARENT })).toBe(
-          "journal March",
-        );
+        const entry = yield* library.entryFor({ styleId: PARENT });
+        expect(entry).toBe("journal March");
       }),
     TIMEOUT,
   );
@@ -93,9 +92,8 @@ describe("Resolved CSL Style", () => {
           Effect.promise(() => installStyles()),
         );
 
-        expect(yield* library.entryFor({ styleId: DEPENDENT })).toBe(
-          "journal März",
-        );
+        const entry = yield* library.entryFor({ styleId: DEPENDENT });
+        expect(entry).toBe("journal März");
       }),
     TIMEOUT,
   );
@@ -108,9 +106,11 @@ describe("Resolved CSL Style", () => {
           Effect.promise(() => installStyles()),
         );
 
-        expect(
-          yield* library.entryFor({ styleId: DEPENDENT, locale: "fr-FR" }),
-        ).toBe("journal mars");
+        const entry = yield* library.entryFor({
+          styleId: DEPENDENT,
+          locale: "fr-FR",
+        });
+        expect(entry).toBe("journal mars");
       }),
     TIMEOUT,
   );
@@ -123,9 +123,11 @@ describe("Resolved CSL Style", () => {
           Effect.promise(() => installStyles()),
         );
 
-        expect(
-          yield* library.entryFor({ styleId: null, locale: "de-DE" }),
-        ).toContain("und Bob Smith");
+        const entry = yield* library.entryFor({
+          styleId: null,
+          locale: "de-DE",
+        });
+        expect(entry).toContain("und Bob Smith");
       }),
     TIMEOUT,
   );

@@ -7,8 +7,8 @@ import type {
   WriteAuthorizationState,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
-import { editingCapabilityOf } from "./capability.ts";
 import type { EditingCapability } from "./capability.ts";
+import { capabilityReason, editingCapabilityOf } from "./capability.ts";
 
 import { cooldownFailureOf } from "#__fixtures__/annotation-repository/capability.ts";
 
@@ -16,7 +16,7 @@ const NOW = DateTime.makeUnsafe("2026-09-16T15:52:21Z");
 
 const SOURCE = {
   kind: "zotero-local-api",
-  serverID: "A8sf5Zsz8ySw",
+  serverID: "XmplSrv00Id1",
 } as const;
 
 it("lets a session with a remembered authorization write, and asks otherwise", () => {
@@ -73,6 +73,7 @@ it("turns Zotero's cooldown into the instant it ends", () => {
 
 const NO_WRITES: WriteAuthorizationState = {
   authorizing: false,
+  confirming: false,
   libraryReadOnly: false,
   cooldownUntil: null,
 };
@@ -90,7 +91,25 @@ it("says it is asking while a gesture stands at Zotero's dialog", () => {
       { kind: "available", source: SOURCE, authorized: false },
       { ...NO_WRITES, authorizing: true },
     ),
-  ).toEqual({ kind: "authorizing" });
+  ).toEqual({ kind: "authorizing", awaiting: "zotero" });
+});
+
+it("says it waits in Obsidian while the researcher confirms the grant", () => {
+  expect(
+    capabilityOf(
+      { kind: "available", source: SOURCE, authorized: false },
+      { ...NO_WRITES, authorizing: true, confirming: true },
+    ),
+  ).toEqual({ kind: "authorizing", awaiting: "obsidian" });
+});
+
+it("gives each wait of an authorization its own reason", () => {
+  expect(capabilityReason({ kind: "authorizing", awaiting: "zotero" })).toBe(
+    "authorizing:zotero",
+  );
+  expect(capabilityReason({ kind: "authorizing", awaiting: "obsidian" })).toBe(
+    "authorizing:obsidian",
+  );
 });
 
 it("reads a library Zotero refuses writes to as read-only, whatever else holds", () => {

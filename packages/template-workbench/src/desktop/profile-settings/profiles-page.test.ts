@@ -2,15 +2,14 @@ import type { CustomizeRequest } from "#desktop/view/customize.ts";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer, Queue } from "effect";
-import { SuggestModal, TFile } from "obsidian";
 import type {
   App,
-  Modal as ObsidianModal,
   ExtraButtonComponent as ObsidianExtraButton,
   SettingDefinitionItem,
   SettingDefinitionList,
   SettingDefinitionPage,
 } from "obsidian";
+import { SuggestModal, TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { profileReader } from "@zotlit/notes/__fixtures__/profile/reader.ts";
@@ -36,11 +35,8 @@ import {
 import type { Setting } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import {
-  eventually,
-  until,
-} from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -56,19 +52,11 @@ import {
   profilesPage,
 } from "./profiles-page.ts";
 
+import { answerPartialPrompt } from "#__fixtures__/partial-prompt.ts";
 import { rebuildingSettingTab } from "#__fixtures__/setting-tab.ts";
+import { workbenchOpens } from "#__fixtures__/workbench-opens.ts";
 import { Customize } from "#desktop/view/customize.ts";
-import { openTemplateWorkbench } from "#desktop/view/open.ts";
-import { openNewPartialPrompt } from "#obsidian/view/new-partial.ts";
-
-vi.mock("#desktop/view/open.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#desktop/view/open.ts")>()),
-  openTemplateWorkbench: vi.fn(() => Effect.void),
-}));
-vi.mock("#obsidian/view/new-partial.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("#obsidian/view/new-partial.ts")>()),
-  openNewPartialPrompt: vi.fn(),
-}));
+import { TEMPLATE_WORKBENCH_VIEW_TYPE } from "#desktop/view/view.tsx";
 
 const books = "Bk3Qn7XvT2Lp" as ProfileId;
 const DEFAULT_DOCUMENT = "templates/zotlit-profile.default.md";
@@ -112,6 +100,7 @@ const tabOver = Effect.fnUntraced(function* (
     ),
   };
   const customize = vi.fn((_request: CustomizeRequest) => {});
+  const opens = workbenchOpens();
   const { tab, rebuilt } = yield* rebuildingSettingTab(
     Layer.mergeAll(
       Layer.mock(Customize, {
@@ -135,6 +124,7 @@ const tabOver = Effect.fnUntraced(function* (
       }),
       Layer.mock(FileManager, fakes.fileManager ?? {}),
       Layer.mock(PluginSettings, settings),
+      Layer.mock(Workspace, opens.workspace),
     ),
   );
   const ctx: SettingTabContext = stubService<SettingTabContext>(
@@ -148,7 +138,7 @@ const tabOver = Effect.fnUntraced(function* (
           : [],
     },
   );
-  return { ctx, rebuilt, customize };
+  return { ctx, rebuilt, customize, opens };
 });
 
 const everyFile = {
@@ -333,7 +323,7 @@ it.effect(
         "templates/zotlit-profile.two.md",
       ];
       const trashFile = vi.fn(() => Effect.void);
-      const { ctx, rebuilt } = yield* tabOver({
+      const { ctx, rebuilt, opens } = yield* tabOver({
         profile: {
           diagnostics: Effect.succeed(
             paths.map((path) => ({
@@ -356,11 +346,9 @@ it.effect(
       const banner = banners[0]!;
       const desc = (banner as { desc: DocumentFragment }).desc;
       expect(desc.textContent).toBe(m.settings_profile_duplicate_banner());
-      expect(
-        (desc.firstElementChild as HTMLElement).classList.contains(
-          "mod-warning",
-        ),
-      ).toBe(true);
+      expect(desc.querySelector(".mod-warning")?.textContent).toBe(
+        m.settings_profile_duplicate_banner(),
+      );
 
       const excluded = list(page, m.settings_profile_excluded_heading());
       renderRow(excluded.items![0]!)
@@ -368,9 +356,14 @@ it.effect(
         .find((button) => button.tooltip === m.settings_template_open())!
         .click();
       yield* Queue.take(rebuilt);
-      expect(openTemplateWorkbench).toHaveBeenCalledWith(
-        expect.objectContaining({ path: paths[0] }),
-      );
+      expect(opens.opened).toEqual([
+        {
+          place: "window",
+          from: null,
+          type: TEMPLATE_WORKBENCH_VIEW_TYPE,
+          state: { file: paths[0] },
+        },
+      ]);
 
       excluded.onDelete!(1);
       yield* Queue.take(rebuilt);
@@ -380,6 +373,21 @@ it.effect(
       expect(confirmation.opened).toHaveBeenCalledOnce();
     }),
 );
+
+const opening = (prototype: { open: () => void }) =>
+  Effect.acquireDisposable(
+    Effect.sync(() => {
+      const opened = Effect.runSync(Queue.unbounded<void>());
+      const open = prototype.open;
+      const spy = vi.spyOn(prototype, "open").mockImplementation(function (
+        this: unknown,
+      ) {
+        open.call(this);
+        Queue.offerUnsafe(opened, undefined);
+      });
+      return Object.assign(spy, { opened: Queue.take(opened) });
+    }),
+  );
 
 it.effect(
   "collects a destination before creating a Profile and cancels without a write",
@@ -397,7 +405,7 @@ it.effect(
         },
         create,
       };
-      const { ctx, rebuilt } = yield* tabOver({
+      const { ctx, rebuilt, opens } = yield* tabOver({
         profile: {
           resolveProfile: () => Effect.succeed(resolved),
           prepareCreate: () => Effect.succeed(plan),
@@ -408,8 +416,10 @@ it.effect(
         m.settings_profile_other_heading(),
       );
       const before = Modal.instances.length;
+      const shown = yield* opening(Modal.prototype);
       profiles.addItem!.action(document.createElement("div"));
-      yield* until(() => Modal.instances.length > before);
+      yield* shown.opened;
+      expect(Modal.instances).toHaveLength(before + 1);
       const modal = Modal.instances.at(-1)!;
       modal.onOpen();
       expect(modal.title).toBe(m.settings_profile_add());
@@ -423,13 +433,13 @@ it.effect(
       modal.onClose();
       yield* Queue.take(rebuilt);
       expect(create).not.toHaveBeenCalled();
-      expect(openTemplateWorkbench).not.toHaveBeenCalled();
+      expect(opens.opened).toEqual([]);
     }),
 );
 
 it.effect("asks the import flow for its own source", () =>
   Effect.gen(function* () {
-    using opened = vi.spyOn(SuggestModal.prototype, "open");
+    const opened = yield* opening(SuggestModal.prototype);
     const { ctx } = yield* tabOver();
     const profiles = list(
       profilesPage(ctx),
@@ -437,10 +447,12 @@ it.effect("asks the import flow for its own source", () =>
     );
 
     const button = new ExtraButtonComponent(document.createElement("div"));
-    profiles.extraButtons![0]!(button as unknown as ObsidianExtraButton);
+    const control: object = button;
+    profiles.extraButtons![0]!(control as ObsidianExtraButton);
     expect(button.tooltip).toBe(m.command_import_profile_name());
     button.click();
-    yield* eventually(() => expect(opened).toHaveBeenCalledOnce());
+    yield* opened.opened;
+    expect(opened).toHaveBeenCalledOnce();
   }),
 );
 
@@ -451,16 +463,18 @@ const partialsTabOver = Effect.fnUntraced(function* (
     close?: () => void;
   } = {},
 ) {
+  const opens = workbenchOpens();
   const { tab, rebuilt } = yield* rebuildingSettingTab(
-    Layer.merge(
+    Layer.mergeAll(
       Layer.mock(Template, template),
       Layer.mock(Vault, options.vault ?? {}),
+      Layer.mock(Workspace, opens.workspace),
     ),
     options,
   );
   const app = stubService<App>("App", {});
   const ctx = stubService<SettingTabContext>("SettingTabContext", { tab, app });
-  return { ctx, rebuilt };
+  return { ctx, rebuilt, opens };
 });
 
 function tooltips(setting: Setting): string[] {
@@ -545,7 +559,7 @@ it.effect("closes settings only once Add partial has created a document", () =>
     const createPartial = vi.fn(() => Effect.succeed(new TFile()));
     const partialFile = new TFile();
     partialFile.path = AUTHORS.path;
-    const { ctx, rebuilt } = yield* partialsTabOver(
+    const { ctx, rebuilt, opens } = yield* partialsTabOver(
       {
         loaded: Effect.succeed(true),
         getPartialDocuments: Effect.succeed([]),
@@ -558,27 +572,25 @@ it.effect("closes settings only once Add partial has created a document", () =>
         close,
       },
     );
-    const promptAnswers = (name: string | null) =>
-      vi
-        .mocked(openNewPartialPrompt)
-        .mockImplementationOnce((_app, _prompt, settle) => {
-          settle(name);
-          return stubService<ObsidianModal>("Modal", { close: () => {} });
-        });
+    const prompt = yield* opening(Modal.prototype);
+    const promptAnswers = Effect.fnUntraced(function* (name: string | null) {
+      list.addItem!.action(document.createElement("button"));
+      yield* prompt.opened;
+      answerPartialPrompt(Modal.instances.at(-1)!, name);
+      yield* Queue.take(rebuilt);
+    });
     const list = partialList(ctx);
 
-    promptAnswers(null);
-    list.addItem!.action(document.createElement("button"));
-    yield* Queue.take(rebuilt);
+    yield* promptAnswers(null);
     expect(createPartial).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
-    expect(openTemplateWorkbench).not.toHaveBeenCalled();
+    expect(opens.opened).toEqual([]);
 
-    promptAnswers("authors");
-    list.addItem!.action(document.createElement("button"));
-    yield* Queue.take(rebuilt);
+    yield* promptAnswers("authors");
     expect(createPartial).toHaveBeenCalledWith("authors", {});
     expect(close).toHaveBeenCalled();
-    expect(openTemplateWorkbench).toHaveBeenCalledWith(partialFile);
+    expect(opens.opened.map(({ state }) => state)).toEqual([
+      { file: AUTHORS.path },
+    ]);
   }),
 );

@@ -19,6 +19,7 @@ beforeEach(() => warn.mockClear());
 
 function manager(types: Record<string, string>) {
   const listeners = new Set<(name: string) => void>();
+  const callbacks = new WeakMap<EventRef, (name: string) => void>();
   return {
     getAssignedWidget: (name: string) => {
       const found = Object.entries(types).find(
@@ -28,12 +29,12 @@ function manager(types: Record<string, string>) {
     },
     on: vi.fn((_event: "changed", cb: (name: string) => void) => {
       listeners.add(cb);
-      const ref = { cb };
+      const ref: EventRef = {};
+      callbacks.set(ref, cb);
       return ref;
     }),
     offref: vi.fn((eventRef: EventRef) => {
-      const callback = (eventRef as unknown as { cb?: (name: string) => void })
-        .cb;
+      const callback = callbacks.get(eventRef);
       if (callback) listeners.delete(callback);
     }),
     setType(name: string, widget: string) {

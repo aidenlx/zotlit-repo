@@ -1,25 +1,33 @@
-import { regex } from "arkregex";
-import { build } from "vite";
+import { builtinModules } from "node:module";
+import { constants, deflateRawSync } from "node:zlib";
 import type { InlineConfig, Plugin } from "vite";
+import { build, parseSync } from "vite";
+
+import { checkRequires } from "@zotlit/scripts/bundle-gate";
+import { PLATFORM_MODULES } from "@zotlit/scripts/runtime-table";
+import type { Runtime } from "@zotlit/scripts/runtime-table";
+
+import { aboveFloorSyntax } from "./floor-syntax.ts";
+import { checkLoads } from "./worker-loads.ts";
+import { bundledNotice, isLegalComment } from "./worker-notices.ts";
 
 export interface EmbeddedWorkerOptions {
   id: string;
   entry: string;
+  runtime: Runtime;
+  form?: "string" | "deflated";
+  notices?: { readonly fallbacks: string };
+  scriptUrlGlobal?: string;
   config: Pick<InlineConfig, "define" | "resolve" | "mode" | "plugins"> & {
-    external: string[];
     minify: boolean;
     sourcemap: boolean | "inline";
-    target: string;
+    target: string | string[];
   };
 }
 
-const FORBIDDEN_REQUIRE = regex(
-  `\\brequire\\(\\s*["'](?<module>obsidian|electron)["']\\s*\\)`,
-);
-
 export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
   const resolvedId = `\0${options.id}`;
-  const { external, minify, sourcemap, target, ...shared } = options.config;
+  const { minify, sourcemap, target, ...shared } = options.config;
   return {
     name: "embedded-worker",
     resolveId(id) {
@@ -29,6 +37,10 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
       if (id !== resolvedId) return null;
       const result = await build({
         ...shared,
+        resolve: {
+          ...shared.resolve,
+          conditions: [...options.runtime.conditions],
+        },
         configFile: false,
         logLevel: "warn",
         build: {
@@ -45,8 +57,18 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
             fileName: () => "worker.js",
           },
           rolldownOptions: {
-            external: ["obsidian", "electron", ...external],
-            output: { codeSplitting: false, strictExecutionOrder: true },
+            external: [
+              ...Object.entries(PLATFORM_MODULES)
+                .filter(([, capability]) => capability !== "node")
+                .map(([name]) => name),
+              ...options.runtime.modules,
+              ...builtinModules.flatMap((name) => [name, `node:${name}`]),
+            ],
+            output: {
+              codeSplitting: false,
+              strictExecutionOrder: true,
+              comments: { legal: Boolean(options.notices), annotation: false },
+            },
           },
         },
       });
@@ -56,17 +78,41 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
         .find((item) => item.type === "chunk");
       if (!chunk)
         this.error(`The worker build of ${options.entry} emitted no chunk`);
-      const forbidden = FORBIDDEN_REQUIRE.exec(chunk.code);
-      if (forbidden) {
+      const { program, comments } = parseSync("worker.js", chunk.code);
+      const notice = options.notices
+        ? await bundledNotice(
+            chunk.moduleIds,
+            comments,
+            options.notices.fallbacks,
+          )
+        : { notice: "", failures: [] };
+      const failures = [
+        ...(options.runtime.modules.length > 0
+          ? checkRequires("worker.js", chunk.code, options.runtime).failures
+          : []),
+        ...checkLoads(program, options),
+        ...aboveFloorSyntax(program),
+        ...notice.failures,
+      ];
+      if (failures.length > 0) {
         this.error(
-          `The worker bundle of ${options.entry} requires "${forbidden.groups.module}", which a worker cannot load`,
+          `The worker bundle of ${options.entry} breaks its runtime:\n${failures.join("\n")}`,
         );
       }
       for (const moduleId of chunk.moduleIds) {
         if (!moduleId.startsWith("\0")) this.addWatchFile(moduleId);
       }
-      const scoped = `(() => {${chunk.code}\n})();\n`;
-      return `export default ${JSON.stringify(scoped)};`;
+      let code = chunk.code;
+      for (const comment of comments.filter(isLegalComment).toReversed())
+        code = code.slice(0, comment.start) + code.slice(comment.end);
+      const scoped = `${notice.notice}(() => {${code}\n})();\n`;
+      if (options.form !== "deflated")
+        return `export default ${JSON.stringify(scoped)};`;
+      const deflated = deflateRawSync(scoped, {
+        level: constants.Z_BEST_COMPRESSION,
+        memLevel: 6,
+      }).toString("base64");
+      return `export default () => ${JSON.stringify(deflated)};`;
     },
   };
 }

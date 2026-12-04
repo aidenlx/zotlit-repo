@@ -2,11 +2,10 @@
 
 import type { GateHalf, GateStep } from "#gate-halves";
 import { Effect } from "effect";
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
+import type { LogEntry, Options, ProcessPromise } from "zx";
 import { $ } from "zx";
 
 import {
@@ -15,23 +14,41 @@ import {
   passMemoryGateOrExit,
 } from "@zotlit/config/memory-gate";
 
-import { affectedBase } from "#affected-base";
-import { isAgentDocsOnly } from "#agent-docs";
+import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
+import { isAgentDocsOnly, verifyAgentDocs } from "#agent-docs";
 import { EXIT_LEASE_ENDED } from "#desktop-slot";
-import { gateSteps, halfOf } from "#gate-halves";
+import { gateSteps } from "#gate-halves";
+import { teeGateOutput } from "#gate-output";
 import {
   GATE_SHARD_FLAG,
   GATE_SHARD_TAG,
   isLastShard,
+  linuxOnlyWorkspaces,
   parseGateShard,
   shardTestArgs,
+  SHIPPED_APPS,
 } from "#gate-shards";
+import { checkGenerated } from "#generated-artifacts";
 import { getWorkspaceRoot } from "#package-roots";
+import { ELECTRON_MISSING, installedElectron } from "#test-electron";
 
 const EXIT_USAGE = 2;
-const { release, local, pr, shard } = await yargs(hideBin(process.argv))
+const CI_CONTINUE = "--continue=dependencies-successful";
+const VERIFY_LOG = join(".scratch", "verify.log");
+const {
+  release,
+  local,
+  pr,
+  shard,
+  shipped,
+  tests,
+  all,
+  base: baseRef,
+} = await yargs(hideBin(process.argv))
   .scriptName("pnpm verify")
-  .usage("$0 [--local | --pr [--shard <index>/<total>] | --release]")
+  .usage(
+    "$0 [--local | --pr [--shard <index>/<total>] [--shipped] | --tests | --release] [--all | --base <ref>]",
+  )
   .version(false)
   .option("local", {
     type: "boolean",
@@ -53,26 +70,49 @@ const { release, local, pr, shard } = await yargs(hideBin(process.argv))
       return parsed;
     },
   })
+  .option("shipped", {
+    type: "boolean",
+    describe: `With --pr: only the tests of the shipped code, ${SHIPPED_APPS.join(", ")} and the workspace packages in their dependencies, as the Nightly Test Run does on macOS and Windows`,
+  })
+  .option("tests", {
+    type: "boolean",
+    describe:
+      "Only the Test step: the tests of the changed packages and of the packages that depend on them",
+  })
+  .option("all", {
+    type: "boolean",
+    describe:
+      "Check every package, not only the changed packages and their dependents, as the Nightly Test Run does",
+  })
+  .option("base", {
+    type: "string",
+    describe: `Measure the changed packages from the merge base with this ref (default ${DEFAULT_AFFECTED_REF}), such as the integration branch of a ticket`,
+  })
   .option("release", {
     type: "boolean",
     describe:
-      "Every package, then the End-to-end Run, Start-up, Obsidian guideline review and Publish shell",
+      "Every package, then the End-to-end Run, Start-up, Obsidian guideline review, Publish shell and the Search Tokenizer in the Resource Pack",
   })
-  .conflicts("local", ["pr", "release"])
-  .conflicts("pr", "release")
+  .conflicts("local", ["pr", "release", "tests"])
+  .conflicts("pr", ["release", "tests"])
+  .conflicts("release", ["tests", "base", "all"])
+  .conflicts("all", "base")
   .implies("shard", "pr")
+  .implies("shipped", "pr")
   .strict()
   .demandCommand(0, 0)
   .epilogue(
-    `Without --release, the gate covers the packages that differ from the merge base with origin/main, and their dependents. A branch that changes only agent docs runs Format only.
+    `Without --release or --all, the gate covers the packages that differ from the merge base with ${DEFAULT_AFFECTED_REF} (or --base), and their dependents. A branch that changes only agent docs runs only: ${(["local", "pr"] as const).flatMap((half) => gateSteps(half, { agentDocsOnly: true })).join(", ")}.
 
-A package's test task joins a shard before the last through the task tag ${GATE_SHARD_TAG}<index> in its turbo.json. The last shard runs every other test task, the root test tasks and Bundle.
+The full output is also written to ${VERIFY_LOG}. A passing task prints nothing; a failed task prints its whole log.
+
+A package's test task joins a shard before the last through the task tag ${GATE_SHARD_TAG}<index> in its turbo.json. The last shard runs every other test task, the root test tasks and Bundle. With --shipped, each shard leaves out the test tasks of the other workspaces and the root, and the last shard leaves out Bundle. With --pr, a failed test task leaves the other tasks of its shard running (${CI_CONTINUE}), so one CI run reports every failed package; a local run stops at the first failure.
 
 Exit codes:
   0    passed
   1    a step failed
   ${EXIT_USAGE}    usage error
-  ${EXIT_ADMISSION_BLOCKED}   the Memory Gate did not admit the tests; blocked, not a failure
+  ${EXIT_ADMISSION_BLOCKED}   the Memory Gate or the Disk Gate did not admit the tests; blocked, not a failure
   ${EXIT_LEASE_ENDED}   the Lease of a run ended`,
   )
   .fail((message, error) => {
@@ -82,29 +122,75 @@ Exit codes:
   .parseAsync();
 const halves: readonly GateHalf[] = local
   ? ["local"]
-  : pr
+  : pr || tests
     ? ["pr"]
     : ["local", "pr"];
 const ci = process.env.GITHUB_ACTIONS === "true";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
-const base = release ? undefined : await affectedBase(root);
+const output = teeGateOutput(join(root, VERIFY_LOG));
+const base =
+  release || all
+    ? undefined
+    : await affectedBase(root, baseRef ?? DEFAULT_AFFECTED_REF);
+if (baseRef && !base) {
+  console.error(`verify: no merge base of HEAD and ${baseRef}`);
+  process.exit(EXIT_USAGE);
+}
 const scope = base ? ["--affected"] : [];
 const env = base ? { ...process.env, TURBO_SCM_BASE: base } : process.env;
-const sh = $({ cwd: root, stdio: "inherit", env });
+const forward = (entry: LogEntry) => {
+  if (entry.kind === "stdout") process.stdout.write(entry.data);
+  else if (entry.kind === "stderr") process.stderr.write(entry.data);
+};
+const shell =
+  (options: Partial<Options> = {}) =>
+  (pieces: TemplateStringsArray, ...values: unknown[]) =>
+    $({ cwd: root, env, log: forward, ...options })(pieces, ...values);
+function sh(pieces: TemplateStringsArray, ...values: unknown[]): ProcessPromise;
+function sh(
+  options: Partial<Options>,
+): (pieces: TemplateStringsArray, ...values: unknown[]) => ProcessPromise;
+function sh(
+  first: TemplateStringsArray | Partial<Options>,
+  ...values: unknown[]
+) {
+  return Array.isArray(first)
+    ? shell()(first as TemplateStringsArray, ...values)
+    : shell(first as Partial<Options>);
+}
+
+const generatedRun = {
+  regenerate: (tasks: readonly string[]) => sh`pnpm exec turbo run ${tasks}`,
+  status: async (paths: readonly string[]) =>
+    (await $({ cwd: root, quiet: true })`git status --porcelain -- ${paths}`)
+      .stdout,
+};
+
+const changed = base
+  ? (
+      await $({ cwd: root, quiet: true })`git diff --name-only ${base} HEAD`
+    ).stdout
+      .split("\n")
+      .filter(Boolean)
+  : [];
+const agentDocsOnly = isAgentDocsOnly(changed);
+const planned = new Set<GateStep>(
+  tests
+    ? ["Test"]
+    : halves.flatMap((half) => gateSteps(half, { agentDocsOnly })),
+);
 
 await gateStep("Format", () => sh`pnpm exec oxfmt --check`);
 
-if (base) {
-  const changed = (
-    await $({ cwd: root, quiet: true })`git diff --name-only ${base} HEAD`
-  ).stdout
-    .split("\n")
-    .filter(Boolean);
-  if (isAgentDocsOnly(changed)) {
-    console.log("\nOnly agent docs changed, so the other checks skip.");
-    process.exit(0);
-  }
+if (agentDocsOnly && !tests) {
+  await verifyAgentDocs({
+    step: gateStep,
+    generated: () => checkGenerated(changed, generatedRun),
+    guides: () => sh`pnpm lint:agent-guides`,
+  });
+  console.log("\nOnly agent docs changed, so the other checks skip.");
+  process.exit(0);
 }
 
 await localSteps();
@@ -114,22 +200,16 @@ if (release) {
   await releaseRuns();
   await step("Obsidian guideline review", () => sh`pnpm review`);
   await step("Publish shell", () => sh`pnpm release:check-shell`);
+  await step(
+    "Search Tokenizer in the Resource Pack",
+    () => sh`node apps/resources/scripts/tokenizer-release.ts`,
+  );
 }
 
 async function localSteps(): Promise<void> {
-  await gateStep("Generated artifacts", async () => {
-    await sh`pnpm exec turbo run @zotlit/db#generate:contract @zotlit/docs#generate:template-data @zotlit/docs#generate:query-functions`;
-    const stale = (
-      await $({
-        cwd: root,
-      })`git status --porcelain -- packages/db/src/contract/generated apps/docs/content/docs/reference/templates/data.mdx apps/docs/src/lib/template-contract/generated/page-model.json apps/docs/content/docs/reference/functions-and-methods.mdx`
-    ).stdout.trim();
-    if (stale) {
-      throw new Error(
-        `Regenerated output differs from the commit. Commit these files:\n${stale}`,
-      );
-    }
-  });
+  await gateStep("Generated artifacts", () =>
+    checkGenerated("all", generatedRun),
+  );
 
   await gateStep(
     "Lint",
@@ -137,14 +217,18 @@ async function localSteps(): Promise<void> {
   );
 
   await gateStep(
-    "Typecheck",
-    () =>
-      sh`pnpm exec turbo run typecheck typecheck:test typecheck:node --filter=!@zotlit/e2e ${scope}`,
+    "Snapshot size",
+    () => sh`node packages/scripts/scripts/snapshot-size.ts`,
   );
 
   await gateStep(
-    "Snapshot size",
-    () => sh`node packages/scripts/scripts/snapshot-size.ts`,
+    "Record risk",
+    () => sh`node packages/scripts/scripts/check-record-risk.ts`,
+  );
+
+  await gateStep(
+    "Record file",
+    () => sh`node packages/scripts/scripts/check-record-file.ts`,
   );
 }
 
@@ -152,7 +236,7 @@ async function ciSteps(): Promise<void> {
   const last = !shard || isLastShard(shard);
   await gateStep("Test", async () => {
     const admitted = await Effect.runPromise(passMemoryGateOrExit());
-    const electron = ci ? {} : { ZOTLIT_TEST_ELECTRON_PATH: electronPath() };
+    const electron = electronEnv();
     const gated = sh({
       env: {
         ...env,
@@ -160,12 +244,27 @@ async function ciSteps(): Promise<void> {
         ...(admitted ? { [MEMORY_GATE_ADMITTED_ENV]: "1" } : {}),
       },
     });
-    await gated`pnpm exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 })} ${scope} --concurrency=${ci ? 1 : 2}`;
+    const run = [
+      ...(electron.ZOTLIT_TEST_ELECTRON_PATH ? xvfbRun() : []),
+      "pnpm",
+    ];
+    const excluded = shipped ? await linuxOnlyWorkspaces(root) : [];
+    await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr ? [CI_CONTINUE] : []} --concurrency=${ci ? 1 : 2}`;
   });
 
-  if (last) {
-    await gateStep("Bundle", () => sh`pnpm check:bundle`);
+  if (last && !shipped) {
+    await gateStep("Bundle", () =>
+      ci && !pr
+        ? sh`pnpm check:bundle --no-style-recalc`
+        : sh`${[...xvfbRun(), "pnpm"]} check:bundle`,
+    );
   }
+}
+
+function xvfbRun(): string[] {
+  return ci && process.platform === "linux"
+    ? ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1920x1080x24"]
+    : [];
 }
 
 async function releaseRuns(): Promise<void> {
@@ -185,30 +284,24 @@ async function releaseRuns(): Promise<void> {
   });
 }
 
-function electronPath(): string {
-  const binary = process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron();
-  if (binary) return binary;
-  throw new Error(
-    "The Electron renderer tests need an Electron binary. Run `node node_modules/electron/install.js` in apps/obsidian, or set ZOTLIT_TEST_ELECTRON_PATH.",
-  );
-}
-
-function installedElectron(): string | null {
-  try {
-    const binary: unknown = createRequire(
-      join(root, "apps/obsidian/package.json"),
-    )("electron");
-    return typeof binary === "string" && existsSync(binary) ? binary : null;
-  } catch {
-    return null;
-  }
+function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH?: string } {
+  if (ci && !pr) return {};
+  const binary =
+    process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron(root);
+  if (binary) return { ZOTLIT_TEST_ELECTRON_PATH: binary };
+  if (ci)
+    throw new Error(
+      `The Electron renderer tests need an Electron binary: ${ELECTRON_MISSING}`,
+    );
+  console.log(`The Electron renderer tests skip: ${ELECTRON_MISSING}`);
+  return {};
 }
 
 async function gateStep(
   name: GateStep,
   run: () => Promise<unknown>,
 ): Promise<void> {
-  if (halves.includes(halfOf(name))) await step(name, run);
+  if (planned.has(name)) await step(name, run);
 }
 
 async function step(name: string, run: () => Promise<unknown>): Promise<void> {
@@ -219,7 +312,7 @@ async function step(name: string, run: () => Promise<unknown>): Promise<void> {
     if (error instanceof Error && !("exitCode" in error)) {
       console.error(error.message);
     }
-    console.error(`\n✖ ${name} failed`);
+    console.error(`\n✖ ${name} failed. Full log: ${output.path}`);
     const code =
       error instanceof Error && "exitCode" in error ? error.exitCode : 1;
     process.exit(

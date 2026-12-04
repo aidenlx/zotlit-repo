@@ -1,72 +1,66 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  promiseBridge,
   datePattern,
-  engineNodeOnlyOverride,
   itemQuerySchemaPaths,
-  testBaselineOverrides,
 } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
+  pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
-  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
-
-const layerPattern = {
-  group: [
-    "electron",
-    "electron/**",
-    "@electron/remote",
-    "@electron/remote/**",
-    "@zotlit/db/client/node",
-    "@zotlit/obsidian-desktop",
-    "@zotlit/obsidian-desktop/**",
-  ],
-  message:
-    "The Obsidian kit loads on Obsidian Mobile, where Node and Electron are absent; desktop-only code belongs in @zotlit/obsidian-desktop.",
-};
-const imports = withPatterns(runtimeImports, [layerPattern]);
 
 export default defineConfig({
   extends: [baseConfig],
+  settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
-  rules: {
-    ...pluginCodeRules(imports),
-    "import/no-nodejs-modules": "error",
-  },
+  rules: pluginCodeRules(runtimeImports),
   overrides: [
-    ...pluginCodeOverrides({
-      testImports: withPatterns(pluginTestImports, [layerPattern]),
-    }),
-    engineNodeOnlyOverride([
-      "src/**/__fixtures__/**",
-      "src/__mocks__/**",
-      "vitest.preset.ts",
-    ]),
+    // Obsidian modals answer through callbacks that a Promise-returning API awaits.
+    promiseBridge(["src/modal-answer.ts"]),
+    // The view runner returns a Promise to the Obsidian view lifecycle.
+    promiseBridge(["src/view-runner.ts"]),
+    ...pluginCodeOverrides({ testImports: pluginTestImports }),
     {
+      // The kit components own the look that call sites may not restyle (DESIGN.md).
+      files: ["src/components/**"],
+      rules: {
+        "shadcn/no-restyle": "off",
+        "shadcn/require-static-classes": "off",
+      },
+    },
+    {
+      // The capability tags themselves read the App.
       files: ["src/obsidian-*.ts"],
       rules: { "zotlit-services/obsidian-capabilities": "off" },
     },
     {
+      // The wrappers hand Obsidian's own control classes to the rest of the plugin.
       files: ["src/components/obsidian/**"],
-      rules: { "zotlit-css/no-obsidian-class": "off" },
+      rules: {
+        "zotlit-css/no-obsidian-class": "off",
+        "shadcn/no-unknown-classes": "off",
+      },
     },
     {
+      // The one module that wraps Obsidian's popover itself.
       files: ["src/hover-popover.ts"],
       rules: {
         "no-restricted-imports": [
           "error",
           {
-            patterns: [datePattern, layerPattern],
+            patterns: [datePattern],
             paths: itemQuerySchemaPaths,
           },
         ],
       },
     },
     {
+      // This stand-in implements the instanceOf helper that the rule requires.
       files: ["vitest.setup.js"],
       rules: { "zotlit-obsidian/no-cross-window-instanceof": "off" },
     },
@@ -74,6 +68,5 @@ export default defineConfig({
       files: ["src/disposables.ts"],
       rules: { "zotlit-obsidian/no-global-timer": "off" },
     },
-    ...testBaselineOverrides("packages/obsidian-kit"),
   ],
 });

@@ -9,6 +9,7 @@ import type {
 
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
@@ -19,6 +20,7 @@ import type { AutoTrim } from "@zotlit/templates/constants";
 
 import { reportCitationTemplateOpen } from "./actions.ts";
 import { appendCompileError } from "./compile-error.ts";
+import type { CitationTemplateStatus } from "./service.ts";
 import { Template } from "./service.ts";
 import type { TemplateWorkbenchLauncher } from "./workbench-launcher.ts";
 
@@ -134,33 +136,49 @@ export function citationTextItems(
   ];
 }
 
+export function citationTemplatePresentation(status: CitationTemplateStatus) {
+  return {
+    source: status.customized
+      ? { kind: "document" as const, text: status.path }
+      : {
+          kind: "built-in" as const,
+          text: m.settings_template_using_default(),
+        },
+    inertWarning: status.inertPath
+      ? m.settings_template_inert_eta({ path: status.inertPath })
+      : undefined,
+    compileError: status.compileError,
+    open: m.settings_citation_text_open(),
+    reset: status.customized ? m.settings_template_reset() : undefined,
+  };
+}
+
 function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
   const status = ctx.tab.sync(
     Template.use((template) => template.getCitationTemplateStatus),
   );
 
+  const row = citationTemplatePresentation(status);
   const desc = createFragment();
   desc.append(m.settings_citation_text_desc());
   desc.append(createEl("br"));
-  if (status.customized) {
+  if (row.source.kind === "document") {
     const code = createEl("code");
-    code.textContent = status.path;
+    code.textContent = row.source.text;
     desc.append(code);
   } else {
-    desc.append(m.settings_template_using_default());
+    desc.append(row.source.text);
   }
-  if (status.inertPath) {
+  if (row.inertWarning) {
     const inert = createDiv();
-    inert.className = "zt:mt-2 zt:text-(--text-warning)";
-    inert.textContent = m.settings_template_inert_eta({
-      path: status.inertPath,
-    });
+    inert.className = cn("zt:mt-2 zt:text-(--text-warning)");
+    inert.textContent = row.inertWarning;
     desc.append(inert);
   }
-  if (status.compileError) {
+  if (row.compileError) {
     appendCompileError(
       desc,
-      status.compileError,
+      row.compileError,
       m.settings_template_compile_error(),
     );
   }
@@ -169,7 +187,7 @@ function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
   setting.addButton((btn) =>
     btn
       .setIcon("pencil")
-      .setTooltip(m.settings_citation_text_open())
+      .setTooltip(row.open)
       .onClick(() => {
         btn.buttonEl.blur();
         void ctx.tab.run(
@@ -178,11 +196,12 @@ function renderCitationTextRow(setting: Setting, ctx: SettingTabContext): void {
       }),
   );
 
-  if (!status.customized) return;
+  const reset = row.reset;
+  if (reset === undefined) return;
   setting.addButton((btn) =>
     btn
       .setIcon("rotate-ccw")
-      .setTooltip(m.settings_template_reset())
+      .setTooltip(reset)
       .setDestructive()
       .onClick(() => {
         btn.buttonEl.blur();
@@ -233,10 +252,9 @@ function renderJsTemplatesButton(
     if (enabled) {
       btn.setButtonText(m.settings_template_js_turn_off());
     } else {
-      btn.setButtonText(m.settings_template_js_turn_on()).setWarning();
+      btn.setButtonText(m.settings_template_js_turn_on()).setDestructive();
     }
     btn.onClick(() => {
-      btn.buttonEl.blur();
       void ctx.tab.run(
         applyJsTemplatesFlag(ctx, !enabled).pipe(Effect.ensuring(rebuild)),
         m.settings_failed_js_templates(),

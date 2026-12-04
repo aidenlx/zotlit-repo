@@ -1,6 +1,7 @@
 import { TFile } from "obsidian";
 import { describe, expect, it } from "vitest";
 
+import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -30,12 +31,24 @@ describe("createNoteToast", () => {
   it("reports a create that failed", () => {
     expect(
       createNoteToast({}).error(
-        new NotePathUnavailable({
+        NotePathUnavailable.make({
           message: "The filename template rendered nothing",
           cause: new Error("The filename template rendered nothing"),
         }),
       ),
     ).toBe(m.notice_create_note_failed());
+  });
+
+  it("names the file that holds the note's name", () => {
+    expect(
+      createNoteToast({}).error(
+        FileExists.make({ path: "Reading notes/@rougier2014.md" }),
+      ),
+    ).toBe(
+      m.notice_create_note_name_taken({
+        path: "Reading notes/@rougier2014.md",
+      }),
+    );
   });
 });
 
@@ -127,7 +140,7 @@ describe("updateNoteToast", () => {
     "surfaces an InertTemplateError's own message for the %s scope",
     (scope) => {
       const { error } = updateNoteToast(scope);
-      expect(error(new InertTemplateError("Inert message"))).toBe(
+      expect(error(InertTemplateError.make({ message: "Inert message" }))).toBe(
         "Inert message",
       );
     },

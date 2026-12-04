@@ -1,7 +1,8 @@
 import type { PluginSettings } from "#obsidian/settings/service.ts";
+import { cx } from "class-variance-authority";
 import type { Effect } from "effect";
-import { SuggestModal } from "obsidian";
 import type { App } from "obsidian";
+import { SuggestModal } from "obsidian";
 
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { modalAnswer } from "@zotlit/obsidian-kit/modal-answer.ts";
@@ -9,16 +10,20 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { CurrentAnswer, takeEnter } from "./current-answer.ts";
+import { renderSearchGuidance, searchGuidance } from "./guidance.ts";
 import type { ItemLookupHandle, SearchSession } from "./handle.ts";
-import { renderSuggestion as renderSearchHit } from "./render-hit.ts";
-import { DEFAULT_LIMIT } from "./service.ts";
+import {
+  FLAIR_ROW_CLASS,
+  renderSuggestion as renderSearchHit,
+} from "./render-hit.ts";
 import type { SearchHit, SearchOptions } from "./service.ts";
+import { DEFAULT_LIMIT } from "./service.ts";
 
 import { FirstAnswerGate } from "#core/item-lookup/first-answer.ts";
 
 export interface ItemSearchDeps {
   app: App;
-  lookup: Pick<ItemLookupHandle, "openSession">;
+  lookup: Pick<ItemLookupHandle, "openSession" | "open">;
   settings: Pick<PluginSettings["Service"], "current">;
   bridge: Pick<EffectBridge, "runSync">;
 }
@@ -28,8 +33,8 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
   #session: SearchSession | null = null;
   readonly #answer = new CurrentAnswer<SearchHit>(this.resultContainerEl);
   readonly #firstAnswer = new FirstAnswerGate({
-    hide: () => this.containerEl.addClass("zt:opacity-0"),
-    reveal: () => this.containerEl.removeClass("zt:opacity-0"),
+    hide: () => this.containerEl.addClass(cx("zt:opacity-0")),
+    reveal: () => this.containerEl.removeClass(cx("zt:opacity-0")),
     showLoading: () =>
       this.resultContainerEl.createDiv({
         cls: "suggestion-empty",
@@ -47,7 +52,9 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
 
   override onOpen(): void {
     this.#firstAnswer.open();
-    this.#session = this.#search.lookup.openSession();
+    this.#session = this.#search.lookup.openSession({
+      onStateChange: () => this.inputEl.dispatchEvent(new Event("input")),
+    });
     void super.onOpen();
   }
 
@@ -91,8 +98,28 @@ export abstract class ItemSearchModal extends SuggestModal<SearchHit> {
       this.#answer.choose(value, evt, (hit) => this.selectSuggestion(hit, evt));
   }
 
+  override onNoSuggestion(): void {
+    const guidance = this.#session
+      ? searchGuidance(this.#session.state())
+      : null;
+    if (guidance === null) {
+      super.onNoSuggestion();
+      return;
+    }
+    this.resultContainerEl.replaceChildren();
+    const empty = this.resultContainerEl.createDiv({ cls: "suggestion-empty" });
+    const button = renderSearchGuidance(empty, guidance);
+    const { action } = guidance;
+    if (button === null || action === null) return;
+    button.addEventListener("click", () => {
+      this.close();
+      this.#search.lookup.open(action.target);
+    });
+  }
+
   override renderSuggestion(hit: SearchHit, el: HTMLElement): void {
     renderSearchHit(this.#search.settings, this.#search.bridge, hit, el);
+    el.classList.add(FLAIR_ROW_CLASS);
     el.setAttribute("data-indexed-key", hit.item.indexedKey);
   }
 }

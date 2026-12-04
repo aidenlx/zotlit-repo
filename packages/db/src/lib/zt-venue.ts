@@ -41,9 +41,10 @@ export function itemBaseFields(fields: ItemFields): ItemBaseFields {
   const resolved: Record<ItemBaseFieldName, string | null> = {
     ...EMPTY_ITEM_BASE_FIELDS,
   };
-  for (const [name, value] of Object.entries(fields)) {
+  const entries: [string, unknown][] = Object.entries(fields);
+  for (const [name, value] of entries) {
     const baseName = FIELD_ALIASES[name] ?? name;
-    if (!tracked.has(baseName) || value == null) continue;
+    if (!tracked.has(baseName) || typeof value !== "string") continue;
     resolved[baseName as ItemBaseFieldName] = value;
   }
   return resolved;

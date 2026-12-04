@@ -30,7 +30,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popover = await pageHelpers.openToolbarPopover(el, "filter");
@@ -66,7 +66,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "focus in the search",
           () => el.doc.activeElement === search,
         );
-        el.doc.execCommand("insertText", false, "journal");
+        pageHelpers.input.insertText(el.doc, "journal");
         const row = await until("the journal row", () =>
           list.querySelector<HTMLElement>(
             '[role=option][data-value="field:publicationTitle"]',
@@ -87,7 +87,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         value.focus();
         await until("focus in the value", () => el.doc.activeElement === value);
-        el.doc.execCommand("insertText", false, "Nature");
+        pageHelpers.input.insertText(el.doc, "Nature");
         const saved = await until("the file saves", async () => {
           const text = await app.vault.read(file);
           return text.includes('publicationTitle.icontains("Nature")') && text;
@@ -138,7 +138,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popover = await pageHelpers.openToolbarPopover(el, "filter");

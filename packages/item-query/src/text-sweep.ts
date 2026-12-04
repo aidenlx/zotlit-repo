@@ -1,10 +1,12 @@
 import { Effect } from "effect";
 
 import {
+  ITEM_ID_WINDOW_SIZE,
+  ItemQueryDatabase,
   readTextSweepWindow,
-  TEXT_SWEEP_WINDOW_SIZE,
 } from "@zotlit/db/item-query";
 import type { TextSweepCandidateLeaf } from "@zotlit/db/item-query";
+import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 
 import type { CandidateFallback, CandidateSources } from "./candidate-plan.ts";
 import { isStoredStringField } from "./fields.ts";
@@ -59,27 +61,88 @@ export interface SweepScope {
   readonly sparseRatio: number;
 }
 
-export const readTextSweep = Effect.fnUntraced(function* ({
+interface SweepRequest extends SweepScope {
+  readonly libraryID: number;
+  readonly leaf: TextSweepCandidateLeaf;
+  readonly limit: number;
+}
+
+let cachedBytes = 0;
+const lastSweep = new Map<
+  object,
+  {
+    key: string;
+    bytes: number;
+    fallbackMaxItemID: number | undefined;
+    answer: number[] | CandidateFallback;
+  }
+>();
+
+export const readTextSweep = Effect.fnUntraced(function* (
+  request: SweepRequest,
+) {
+  const { libraryRevision, budgetBytes } = yield* ItemQueryDatabase;
+  if (!libraryRevision) return yield* scan(request);
+  const revision = libraryRevision(request.libraryID);
+  const { fieldIDs, pattern } = request.leaf;
+  const key = JSON.stringify([
+    fieldIDs,
+    pattern,
+    request.limit,
+    request.libraryRows,
+    request.sparseRatio,
+  ]);
+  const previous = lastSweep.get(revision);
+  if (
+    previous?.key === key &&
+    (previous.fallbackMaxItemID === undefined ||
+      previous.fallbackMaxItemID === request.maxItemID)
+  )
+    return previous.answer;
+  const answer = yield* scan(request);
+  const bytes =
+    256 + key.length * 2 + (Array.isArray(answer) ? answer.length * 16 : 64);
+  const limit = Math.floor((budgetBytes ?? workerMemoryBudgetBytes()) / 32);
+  const replaced = lastSweep.get(revision);
+  if (replaced) {
+    lastSweep.delete(revision);
+    cachedBytes -= replaced.bytes;
+  }
+  if (bytes <= limit) {
+    for (const [old, entry] of lastSweep) {
+      if (cachedBytes + bytes <= limit) break;
+      lastSweep.delete(old);
+      cachedBytes -= entry.bytes;
+    }
+    lastSweep.set(revision, {
+      key,
+      bytes,
+      answer,
+      fallbackMaxItemID:
+        typeof answer === "string" ? request.maxItemID : undefined,
+    });
+    cachedBytes += bytes;
+  }
+  return answer;
+});
+
+const scan = Effect.fnUntraced(function* ({
   libraryID,
   leaf,
   limit,
   maxItemID,
   libraryRows,
   sparseRatio,
-}: SweepScope & {
-  libraryID: number;
-  leaf: TextSweepCandidateLeaf;
-  limit: number;
-}) {
+}: SweepRequest) {
   if (maxItemID > sparseRatio * libraryRows)
     return "sparse-library" satisfies CandidateFallback;
-  const windows = Math.ceil(maxItemID / TEXT_SWEEP_WINDOW_SIZE);
+  const windows = Math.ceil(maxItemID / ITEM_ID_WINDOW_SIZE);
   const candidates: number[] = [];
   for (let window = 0; window < windows; window++) {
     const ids = yield* readTextSweepWindow({
       libraryID,
       leaf,
-      afterItemID: window * TEXT_SWEEP_WINDOW_SIZE,
+      afterItemID: window * ITEM_ID_WINDOW_SIZE,
       limit: limit - candidates.length,
     });
     candidates.push(...ids);

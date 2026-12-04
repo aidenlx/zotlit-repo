@@ -1,7 +1,5 @@
 # The Fixture database copies a committed pristine template
 
-> **Status: accepted.**
-
 The Fixture pairs with a real Zotero 10 instance (the Paired Zotero), so its
 `zotero.sqlite` must be a full-fidelity database that survives Zotero's
 startup integrity check and writes. Every Fixture build copies a committed
@@ -112,8 +110,8 @@ connection so a real Zotero later uses its live clock. Check both the
 defaulted timestamps and the presence of stamped rows.
 
 Use titles that cover lexical digits, case, and accents for the Electron
-and Node collation check. Include a Chinese title that distinguishes the
-Resource Pack segmenter from the platform segmenter. Keep note-import
+and Node collation check. Include a Chinese title so that the tests can find a Chinese word inside it
+through the search tokenizer. Keep note-import
 work in every Library, and file child notes through the parent. Seed
 each cited key's expected unique, ambiguous, or unresolved resolution.
 Fail a build that changes one of those cases. Keep graph edges in the

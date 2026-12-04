@@ -1,8 +1,7 @@
-import { Cause, Effect } from "effect";
+import { Cause, Effect, Schema } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
-import type { LiteratureNoteTemplateMigrationResult } from "@zotlit/notes/desktop/template/migration.ts";
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { requireDialog } from "@zotlit/obsidian-desktop/require.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -16,6 +15,13 @@ import type { SettingsPatch } from "@zotlit/plugin-services/obsidian/settings/se
 import { templateMigrationNotice } from "./migration-notice.ts";
 
 import { Release } from "#obsidian/release/service.ts";
+
+class DataDirDialogFailed extends Schema.TaggedError<
+  DataDirDialogFailed,
+  { readonly brand: unique symbol }
+>()("DataDirDialogFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 export const keepWelcomeCommand = viewRuntime.fn(
   (patch: SettingsPatch) =>
@@ -115,11 +121,6 @@ export const makeConversionCommand = () =>
     0,
   );
 
-export interface ConversionRun {
-  readonly retry: boolean;
-  readonly result: LiteratureNoteTemplateMigrationResult;
-}
-
 export const setFolderCommand = viewRuntime.fn((path: string) =>
   PluginSettings.use((settings) =>
     updateDefaultLiteratureNoteProfileBindings(settings, {
@@ -132,15 +133,17 @@ export const locateZoteroCommand = viewRuntime.fn(() =>
   Effect.gen(function* () {
     const pref = yield* ZoteroPref;
     const current = yield* pref.current;
-    const result = yield* Effect.tryPromise(() =>
-      requireDialog().showOpenDialog({
-        title: m.settings_db_data_dir_dialog_title(),
-        defaultPath: current.dataDir,
-        properties: ["openDirectory"],
-      }),
-    );
-    if (!result.canceled && result.filePaths.length > 0)
-      yield* pref.setDataDir(result.filePaths[0]!);
+    const dialogChoice = yield* Effect.tryPromise({
+      try: () =>
+        requireDialog().showOpenDialog({
+          title: m.settings_db_data_dir_dialog_title(),
+          defaultPath: current.dataDir,
+          properties: ["openDirectory"],
+        }),
+      catch: (cause) => DataDirDialogFailed.make({ cause }),
+    });
+    if (!dialogChoice.canceled && dialogChoice.filePaths.length > 0)
+      yield* pref.setDataDir(dialogChoice.filePaths[0]!);
   }).pipe(
     Effect.catchCauseIf(
       (cause) => !Cause.hasInterruptsOnly(cause),

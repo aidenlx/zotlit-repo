@@ -7,6 +7,7 @@ import {
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 
+import { runEffect } from "./__fixtures__/test-helpers.ts";
 import { collectionWarnings } from "./collection-warnings.ts";
 import { ANNOTATIONS } from "./query-annotations.ts";
 import { ATTACHMENTS } from "./query-attachments.ts";
@@ -14,7 +15,6 @@ import { ITEMS } from "./query-items.ts";
 import { openQuerySources } from "./query-sources.ts";
 import { collectQuery } from "./query.ts";
 import { planRequest } from "./request.ts";
-import { runEffect } from "./test-helpers.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
@@ -26,9 +26,11 @@ it("reads Query Sources lazily and keeps completed reads for one query", async (
       const sources = yield* openQuerySources;
       expect(readers).toEqual([]);
       const vocabulary = yield* sources.vocabulary();
-      expect(yield* sources.vocabulary()).toBe(vocabulary);
+      const vocabularyResult = yield* sources.vocabulary();
+      expect(vocabularyResult).toBe(vocabulary);
       const paths = yield* sources.collectionPaths(personal);
-      expect(yield* sources.collectionPaths({ ...personal })).toBe(paths);
+      const collectionPaths = yield* sources.collectionPaths({ ...personal });
+      expect(collectionPaths).toBe(paths);
       expect([...paths.values()]).toContainEqual(["Thesis", "Methods"]);
       const other = yield* openQuerySources;
       yield* other.vocabulary();
@@ -156,13 +158,19 @@ it("checks Collection warnings directly through Query Sources", async () => {
         sort: [],
       });
       const sources = yield* openQuerySources;
-      expect(
-        yield* collectionWarnings(plan.filter!.root, [personal], sources),
-      ).toEqual([]);
+      const collectionWarningsResult = yield* collectionWarnings(
+        plan.filter!.root,
+        [personal],
+        sources,
+      );
+      expect(collectionWarningsResult).toEqual([]);
       yield* sources.collectionPaths(personal);
-      expect(
-        yield* collectionWarnings(plan.filter!.root, [personal], sources),
-      ).toEqual([]);
+      const cachedWarnings = yield* collectionWarnings(
+        plan.filter!.root,
+        [personal],
+        sources,
+      );
+      expect(cachedWarnings).toEqual([]);
     }),
     { client: scenario.db },
   );

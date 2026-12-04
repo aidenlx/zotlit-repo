@@ -19,9 +19,14 @@ import {
   installWithoutEnabling,
 } from "./vault-script.ts";
 
+let messages: typeof import("@zotlit/plugin-messages/messages.ts") | undefined;
+
 export const run = {
   vaultId: "",
-  m: undefined as unknown as typeof import("@zotlit/plugin-messages/messages.ts"),
+  get m(): typeof import("@zotlit/plugin-messages/messages.ts") {
+    if (!messages) throw new Error("The e2e run has not started");
+    return messages;
+  },
   booksNotePath: "",
 };
 
@@ -39,7 +44,7 @@ let initPromise: Promise<void> | null = null;
 let refCount = 0;
 
 async function bootstrap(): Promise<void> {
-  run.m = await import("@zotlit/plugin-messages/messages.ts");
+  messages = await import("@zotlit/plugin-messages/messages.ts");
   await clearVault(runVaultScript, e2eVaultPath);
   const plugins = await installPlugins(
     workspaceRoot,

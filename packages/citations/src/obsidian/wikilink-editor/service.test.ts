@@ -1,6 +1,5 @@
 import type { CitationLookupState } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationTextEvent } from "#obsidian/citation-text/service.ts";
-import type { Extension } from "@codemirror/state";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TFile } from "obsidian";
@@ -27,7 +26,7 @@ const openEditor = Effect.fnUntraced(function* (
   overrides: Partial<Settings> = {},
 ) {
   const settings = settingsFeed(overrides);
-  const extensions: Extension[][] = [];
+  const extensions: unknown[][] = [];
   const host = testPluginHost({
     registerEditorExtension: (extension) => {
       if (Array.isArray(extension)) extensions.push(extension);
@@ -39,7 +38,8 @@ const openEditor = Effect.fnUntraced(function* (
   const notes = testEvent<NoteIndexChange>();
   const text = testEvent<CitationTextEvent>();
   const lookup = testEvent<CitationLookupState>();
-  const scope = yield* Scope.fork(yield* Scope.Scope);
+  const scopeResult = yield* Scope.Scope;
+  const scope = yield* Scope.fork(scopeResult);
   yield* Layer.buildWithScope(
     layerWikilinkEditor.pipe(
       Layer.provide(

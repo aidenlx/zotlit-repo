@@ -1,31 +1,40 @@
-import { dirname, resolve, sep } from "node:path";
+import { sep } from "node:path";
 
-import { isEffectCode, isMemberOf } from "./oxlint-ast.ts";
-import type { AstNode, ModuleProgram, Rule } from "./oxlint-ast.ts";
+import type { AstNode, ModuleProgram, OxcNode, Rule } from "./oxlint-ast.ts";
+import {
+  isAstNode,
+  isEffectCode,
+  isEffectEntry,
+  isMemberOf,
+  resolveSource,
+} from "./oxlint-ast.ts";
 
 const EFFECT_GENERATOR_CALLEES = new Set(["gen", "fn", "fnUntraced"]);
 
-const EFFECT = new Set(["Effect"]);
 const DATE = new Set(["Date"]);
 const PERFORMANCE = new Set(["performance"]);
 
 function isEffectMember(
   node: AstNode | undefined,
+  effect: ReadonlySet<string>,
   names: ReadonlySet<string>,
 ): boolean {
-  return isMemberOf(node, EFFECT, (name) => names.has(name));
+  return isMemberOf(node, effect, (name) => names.has(name));
 }
 
-function isEffectGenerator(node: AstNode): boolean {
+function isEffectGenerator(
+  node: AstNode,
+  effect: ReadonlySet<string>,
+): boolean {
   if (node.type !== "FunctionExpression" || !node.generator) return false;
   const call = node.parent;
   if (call?.type !== "CallExpression" || !call.arguments?.includes(node))
     return false;
   const { callee } = call;
   return (
-    isEffectMember(callee, EFFECT_GENERATOR_CALLEES) ||
+    isEffectMember(callee, effect, EFFECT_GENERATOR_CALLEES) ||
     (callee?.type === "CallExpression" &&
-      isEffectMember(callee.callee, EFFECT_GENERATOR_CALLEES))
+      isEffectMember(callee.callee, effect, EFFECT_GENERATOR_CALLEES))
   );
 }
 
@@ -57,12 +66,14 @@ export const effectNativeResources: Rule = {
     schema: [],
   },
   create(context) {
+    const effect = new Set(["Effect"]);
     const functions: boolean[] = [];
     const inEffect = () => functions.at(-1) === true;
     const enter = (node: unknown) =>
-      functions.push(isEffectGenerator(node as AstNode));
+      functions.push(isEffectGenerator(node as AstNode, effect));
     const exit = () => functions.pop();
     return {
+      ImportDeclaration: collectEffectNames(effect, context.filename),
       FunctionDeclaration: enter,
       "FunctionDeclaration:exit": exit,
       FunctionExpression: enter,
@@ -101,7 +112,7 @@ export const noLegacyService: Rule = {
     },
     messages: {
       legacy:
-        "Build a new service as a Context.Service tag with a scoped Layer in pluginLayer (/obsidian-services → Effect services).",
+        "Build a new service as a Context.Service tag with a scoped Layer in a feature's serviceGroup (policies/services.md → Effect services only).",
     },
     schema: [],
   },
@@ -242,7 +253,7 @@ export const workerRpc: Rule = {
         return false;
       for (
         let scope = context.sourceCode.getScope(node as never);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
@@ -298,19 +309,56 @@ export const workerRpc: Rule = {
 interface EventNode extends AstNode {
   readonly key?: AstNode;
   readonly source?: AstNode | null;
+  readonly specifiers?: readonly (AstNode & {
+    readonly imported?: AstNode;
+    readonly local?: AstNode;
+  })[];
 }
 
 export const noNanoevents: Rule = {
   meta: {
     type: "problem",
-    docs: { description: "Require Effect-native events over nanoevents." },
+    docs: {
+      description:
+        "Require Effect-native events over nanoevents and subclasses of Obsidian's Events.",
+    },
     messages: {
       nanoevents:
         "Expose events as Streams and state: a SubscriptionRef for watched state, a PubSub Stream for occurrences (policies/events.md).",
+      emitter:
+        "Expose events as Streams and state in place of an Obsidian `Events` subclass: a SubscriptionRef for watched state, a PubSub Stream for occurrences (policies/events.md).",
     },
     schema: [],
   },
   create(context) {
+    const emitters = new Set<string>();
+    const namespaces = new Set<string>();
+    const collect = (node: unknown) => {
+      const { source, specifiers } = node as EventNode;
+      if (typeof source?.value !== "string") return;
+      const path = resolveSource(source.value, context.filename);
+      if (path !== "obsidian" && !path.includes("/node_modules/obsidian/"))
+        return;
+      for (const specifier of specifiers ?? []) {
+        if (typeof specifier.local?.name !== "string") continue;
+        if (specifier.type === "ImportNamespaceSpecifier")
+          namespaces.add(specifier.local.name);
+        else if (specifier.imported?.name === "Events")
+          emitters.add(specifier.local.name);
+      }
+    };
+    const extended = ({ superClass }: { superClass?: AstNode | null }) => {
+      if (
+        (superClass?.type === "Identifier" &&
+          emitters.has(superClass.name as string)) ||
+        isMemberOf(
+          superClass ?? undefined,
+          namespaces,
+          (name) => name === "Events",
+        )
+      )
+        context.report({ node: superClass as never, messageId: "emitter" });
+    };
     const check = (node: unknown) => {
       const { source } = node as EventNode;
       if (
@@ -321,10 +369,15 @@ export const noNanoevents: Rule = {
         context.report({ node: source as never, messageId: "nanoevents" });
     };
     return {
-      ImportDeclaration: check,
+      ImportDeclaration(node) {
+        check(node);
+        collect(node);
+      },
       ExportNamedDeclaration: check,
       ExportAllDeclaration: check,
       ImportExpression: check,
+      ClassDeclaration: extended,
+      ClassExpression: extended,
     };
   },
 };
@@ -386,7 +439,7 @@ export const obsidianCapabilities: Rule = {
       Program(program) {
         effectNative = isEffectCode(
           (program as ModuleProgram).body ?? [],
-          context.sourceCode.text,
+          context,
         );
       },
       MemberExpression(node) {
@@ -440,12 +493,14 @@ export const layerStreamConsumer: Rule = {
     schema: [],
   },
   create(context) {
+    const effect = new Set(["Effect"]);
     const inLayerBody = (node: AstNode) => {
       for (let at = node.parent; at; at = at.parent)
-        if (FUNCTION_TYPES.has(at.type)) return isEffectGenerator(at);
+        if (FUNCTION_TYPES.has(at.type)) return isEffectGenerator(at, effect);
       return false;
     };
     return {
+      ImportDeclaration: collectEffectNames(effect, context.filename),
       CallExpression(node) {
         if (
           node.callee.type === "Identifier" &&
@@ -532,15 +587,7 @@ const DEFAULT_RUNTIME_CALLS = new Set([
   "runCallback",
 ]);
 
-const EFFECT_SOURCES = new Set(["effect"]);
-
-interface ImportNode extends AstNode {
-  readonly source?: AstNode;
-  readonly specifiers?: readonly (AstNode & {
-    readonly imported?: AstNode;
-    readonly local?: AstNode;
-  })[];
-}
+type ImportDeclarationNode = Extract<OxcNode, { type: "ImportDeclaration" }>;
 
 export const noDefaultRuntime: Rule = {
   meta: {
@@ -557,7 +604,7 @@ export const noDefaultRuntime: Rule = {
   create(context) {
     const effectNames = new Set<string>();
     return {
-      ImportDeclaration: collectEffectNames(effectNames),
+      ImportDeclaration: collectEffectNames(effectNames, context.filename),
       CallExpression(node) {
         const callee = node.callee as AstNode;
         if (
@@ -575,30 +622,34 @@ export const noDefaultRuntime: Rule = {
   },
 };
 
-function collectEffectNames(names: Set<string>) {
-  return (node: AstNode): void => {
-    const { source, specifiers } = node as unknown as ImportNode;
-    if (typeof source?.value !== "string" || !EFFECT_SOURCES.has(source.value))
-      return;
-    for (const specifier of specifiers ?? []) {
+function collectEffectNames(names: Set<string>, importer: string) {
+  return (node: ImportDeclarationNode): void => {
+    const { source, specifiers } = node;
+    if (!isEffectEntry(source.value, importer)) return;
+    for (const specifier of specifiers) {
       if (
         specifier.type === "ImportSpecifier" &&
-        specifier.imported?.name === "Effect" &&
-        typeof specifier.local?.name === "string"
+        specifier.imported.type === "Identifier" &&
+        specifier.imported.name === "Effect"
       )
         names.add(specifier.local.name);
     }
   };
 }
 
-const CAPTURED_RUNNERS = new Set(["runPromiseWith", "runPromiseExitWith"]);
+const CAPTURED_RUNNERS = new Set([
+  "runPromiseWith",
+  "runPromiseExitWith",
+  "runForkWith",
+  "runCallbackWith",
+]);
 
 export const scopedRunner: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Forbid a Promise runner over a captured context in a service.",
+        "Forbid a Promise, fork or callback runner over a captured context in a service.",
     },
     messages: {
       captured:
@@ -609,7 +660,7 @@ export const scopedRunner: Rule = {
   create(context) {
     const effectNames = new Set<string>();
     return {
-      ImportDeclaration: collectEffectNames(effectNames),
+      ImportDeclaration: collectEffectNames(effectNames, context.filename),
       CallExpression(node) {
         const callee = node.callee as AstNode;
         if (
@@ -700,9 +751,9 @@ export const clockTime: Rule = {
     },
     messages: {
       clock:
-        "read time through `Clock` (`Clock.currentTimeMillis` or `DateTime.now` in Effect code; `instantClock(yield* Clock.Clock)` from `@zotlit/plugin-kernel/effect-clock.ts` for a non-Effect core), so a TestClock drives it",
+        "read time through `Clock` (`Clock.currentTimeMillis` or `DateTime.now` in Effect code; `instantClock(yield* Clock.Clock)` from `@zotlit/plugin-kernel/worker/effect-clock.ts` for a non-Effect core), so a TestClock drives it",
       option:
-        "do not take a `now` option; read time through `Clock` (`instantClock(yield* Clock.Clock)` from `@zotlit/plugin-kernel/effect-clock.ts`), so a TestClock drives it",
+        "do not take a `now` option; read time through `Clock` (`instantClock(yield* Clock.Clock)` from `@zotlit/plugin-kernel/worker/effect-clock.ts`), so a TestClock drives it",
     },
     schema: [],
   },
@@ -781,7 +832,7 @@ export const clockTime: Rule = {
     return {
       Program(program) {
         const body = (program as ModuleProgram).body ?? [];
-        effectNative = isEffectCode(body, context.sourceCode.text);
+        effectNative = isEffectCode(body, context);
         declarations = body.flatMap((statement) => {
           const node = statement as TypeNode;
           const declaration =
@@ -839,7 +890,7 @@ export const temporalInEffect: Rule = {
     },
     messages: {
       temporal:
-        "use Effect's `DateTime` in Effect code (`DateTime.Utc` for an instant, `DateTime.Zoned` where the zone matters, `DateTime.now` or `Clock` for the current time) and `Duration` for a span; plain code that keeps `Temporal` converts at the edge with `@zotlit/plugin-kernel/effect-clock.ts`",
+        "use Effect's `DateTime` in Effect code (`DateTime.Utc` for an instant, `DateTime.Zoned` where the zone matters, `DateTime.now` or `Clock` for the current time) and `Duration` for a span; plain code that keeps `Temporal` converts at the edge with `@zotlit/plugin-kernel/worker/effect-clock.ts`",
     },
     schema: [],
   },
@@ -849,17 +900,185 @@ export const temporalInEffect: Rule = {
       Program(program) {
         effectNative = isEffectCode(
           (program as ModuleProgram).body ?? [],
-          context.sourceCode.text,
+          context,
         );
       },
       Identifier(node) {
-        const identifier = node as unknown as TypeNode;
+        const identifier: unknown = node;
         if (
           effectNative &&
-          identifier.name === "Temporal" &&
+          node.name === "Temporal" &&
+          isAstNode(identifier) &&
           isTemporalRoot(identifier)
         )
           context.report({ node, messageId: "temporal" });
+      },
+    };
+  },
+};
+
+const REAL_TIMERS = new Set(["setTimeout", "setInterval", "setImmediate"]);
+const TEST_CASES = new Set(["it", "test"]);
+const OWNED_CASES = new Set(["effect", "live", "layer", "prop"]);
+
+function calledName(callee: AstNode | undefined): unknown {
+  if (callee?.type === "Identifier") return callee.name;
+  return callee?.type === "MemberExpression" && !callee.computed
+    ? callee.property?.name
+    : undefined;
+}
+
+function isOwnedCase(callee: AstNode | undefined): boolean {
+  let owned = false;
+  for (let node = callee; node;) {
+    if (node.type === "Identifier")
+      return owned && TEST_CASES.has(node.name as string);
+    if (node.type === "MemberExpression") {
+      if (OWNED_CASES.has(node.property?.name as string)) owned = true;
+      node = node.object;
+    } else if (node.type === "CallExpression") node = node.callee;
+    else return false;
+  }
+  return false;
+}
+
+function functionName(node: AstNode): string | undefined {
+  for (let at = node.parent; at; at = at.parent) {
+    if (at.type === "FunctionDeclaration")
+      return (at as AstNode & { id?: AstNode }).id?.name as string | undefined;
+    if (
+      at.type === "ArrowFunctionExpression" ||
+      at.type === "FunctionExpression"
+    ) {
+      const holder = at.parent as AstNode & { id?: AstNode };
+      if (
+        holder?.type === "VariableDeclarator" &&
+        holder.id?.type === "Identifier"
+      )
+        return holder.id.name as string;
+    }
+  }
+  return undefined;
+}
+
+export const timerInEffect: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Wait through Effect's Clock, not a real timer, in Effect code.",
+    },
+    messages: {
+      timer:
+        "wait with `Effect.sleep`, repeat with a `Schedule`, or read `Clock` in Effect code, so a TestClock drives it; to wait for another task, await a `Deferred` that the task completes. `{{name}}` runs on real time",
+    },
+    schema: [],
+  },
+  create(context) {
+    let effectNative = false;
+    const effectNames = new Set<string>();
+    const collect = collectEffectNames(effectNames, context.filename);
+    const helperTimers = new Map<string, { node: AstNode; name: string }[]>();
+    const helperUses = new Map<string, Set<string>>();
+    const usedInEffect = new Set<string>();
+    const scope = (node: AstNode) => {
+      let promised = false;
+      let inEffect = false;
+      for (let child = node, parent = node.parent; parent;) {
+        if (
+          !inEffect &&
+          parent.type === "NewExpression" &&
+          parent.callee?.type === "Identifier" &&
+          parent.callee.name === "Promise"
+        )
+          promised = true;
+        if (
+          parent.type === "CallExpression" &&
+          parent.arguments?.includes(child)
+        ) {
+          if (isOwnedCase(parent.callee))
+            return { promised, owned: true, outside: false };
+          const callee =
+            parent.callee?.type === "CallExpression"
+              ? parent.callee.callee
+              : parent.callee;
+          if (isMemberOf(callee, effectNames, () => true)) inEffect = true;
+        }
+        child = parent;
+        parent = parent.parent;
+      }
+      return { promised, owned: false, outside: !inEffect };
+    };
+    return {
+      Program(program) {
+        effectNative = isEffectCode(
+          (program as ModuleProgram).body ?? [],
+          context,
+        );
+      },
+      ImportDeclaration(node) {
+        collect(node);
+        const { source, specifiers } = node;
+        if (source.value !== "effect/Effect") return;
+        for (const specifier of specifiers)
+          if (specifier.type === "ImportNamespaceSpecifier")
+            effectNames.add(specifier.local.name);
+      },
+      Identifier(node) {
+        if (!effectNative) return;
+        const parent = node.parent;
+        if (
+          (parent?.type === "MemberExpression" &&
+            parent.property === node &&
+            !parent.computed) ||
+          parent?.type === "VariableDeclarator" ||
+          parent?.type === "FunctionDeclaration"
+        )
+          return;
+        const { name } = node;
+        const found = scope(node);
+        if (found.owned) return;
+        if (!found.outside) usedInEffect.add(name);
+        const holder = functionName(node);
+        if (holder && holder !== name)
+          helperUses.set(
+            holder,
+            (helperUses.get(holder) ?? new Set()).add(name),
+          );
+      },
+      CallExpression(node) {
+        if (!effectNative) return;
+        const name = calledName(node.callee);
+        if (typeof name !== "string") return;
+        const timer = REAL_TIMERS.has(name);
+        if (!timer && name !== "queueMicrotask") return;
+        const found = scope(node);
+        if (found.owned || !(timer || found.promised)) return;
+        if (!found.outside)
+          return context.report({ node, messageId: "timer", data: { name } });
+        const holder = functionName(node);
+        if (holder)
+          helperTimers.set(holder, [
+            ...(helperTimers.get(holder) ?? []),
+            { node, name },
+          ]);
+      },
+      "Program:exit"() {
+        const reached = new Set<string>();
+        const visit = (name: string) => {
+          if (reached.has(name)) return;
+          reached.add(name);
+          for (const next of helperUses.get(name) ?? []) visit(next);
+        };
+        for (const name of usedInEffect) visit(name);
+        for (const [holder, timers] of helperTimers)
+          if (reached.has(holder))
+            for (const { node, name } of timers)
+              context.report({
+                node: node as never,
+                messageId: "timer",
+                data: { name },
+              });
       },
     };
   },
@@ -883,11 +1102,9 @@ export const noPlainServiceAdapters: Rule = {
       const source = node as { readonly source?: { readonly value?: unknown } };
       const value = source.source?.value;
       if (typeof value !== "string") return;
-      const path = value.startsWith(".")
-        ? resolve(dirname(context.filename), value).split(sep).join("/")
-        : value;
+      const path = resolveSource(value, context.filename);
       if (
-        (path.startsWith("@/services/") ||
+        (path.startsWith("#services/") ||
           path.startsWith("@zotlit/plugin-services/") ||
           path.startsWith("@zotlit/annotations/") ||
           path.startsWith("@zotlit/citations/") ||
@@ -933,6 +1150,7 @@ export default {
     "scoped-runner": scopedRunner,
     "service-tag-id": serviceTagId,
     "temporal-in-effect": temporalInEffect,
+    "timer-in-effect": timerInEffect,
     "worker-rpc": workerRpc,
   },
 };

@@ -18,8 +18,8 @@ import type {
   CliRejection,
 } from "@zotlit/obsidian-kit/cli-params.ts";
 
-import { diagnostic } from "./envelope.ts";
 import type { CitationsIdentity, Diagnostic } from "./envelope.ts";
+import { diagnostic } from "./envelope.ts";
 
 const SELECTOR_EXCLUSIVITY_MESSAGE =
   "cited-by takes exactly one of key=<zotero-key> or citekey=<citation-key>.";
@@ -103,14 +103,15 @@ export function targetMismatch(
   identity: CitationsIdentity,
 ): Diagnostic | null {
   const expectedSource = params["expect-source"];
-  if (expectedSource !== undefined && expectedSource !== identity.source.id) {
+  const actual = identity.source?.id ?? null;
+  if (expectedSource !== undefined && expectedSource !== actual) {
     return diagnostic(
       "TARGET_MISMATCH",
-      `Expected Zotero source '${expectedSource}', connected to '${identity.source.id ?? "unresolved"}'.`,
+      `Expected Zotero source '${expectedSource}', connected to '${actual ?? "unresolved"}'.`,
       {
         target: "source",
         expected: expectedSource,
-        actual: identity.source.id,
+        actual,
       },
     );
   }

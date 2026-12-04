@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { ChromeReport } from "./chrome.browser-test.ts";
 
@@ -18,8 +18,11 @@ it.skipIf(!testElectron)(
       alias: readerAlias,
       timeoutMs: 120_000,
     })) as ChromeReport;
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
 
+    const anyString: unknown = expect.any(String);
     expect(report.password).toEqual({
       asked: { status: "password", passwordRetry: false },
       promptShown: true,
@@ -34,7 +37,7 @@ it.skipIf(!testElectron)(
         status: "failed",
         failure: {
           reason: "password-cancelled",
-          message: expect.any(String),
+          message: anyString,
         },
       },
       cancelledReady: null,
@@ -79,11 +82,12 @@ it.skipIf(!testElectron)(
       themed: { state: true, rootClass: true },
     });
 
+    const anyNumber: unknown = expect.any(Number);
     expect(report.sidebar).toEqual({
       open: true,
       closedDisplay: "none",
       thumbnails: 3,
-      painted: expect.any(Number),
+      painted: anyNumber,
       labels: ["i", "1", "2"],
       pressed: { pageIndex: 1, cause: "navigate" },
       current: "2",

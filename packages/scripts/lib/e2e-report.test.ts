@@ -4,14 +4,20 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { fakeIssues } from "./__fixtures__/e2e-issues.ts";
+import type { E2eCase } from "./e2e-report.ts";
 import {
+  commitRange,
   E2E_ISSUE_TITLE,
+  E2E_RUN_ISSUE,
   failedE2eCases,
+  failureLine,
   MAX_CASE_ISSUES,
+  onSystem,
   readFailedE2eCases,
   reportE2eFailure,
+  MEMORY_GATE_ISSUE,
+  TEST_RUN_ISSUE,
 } from "./e2e-report.ts";
-import type { E2eCase } from "./e2e-report.ts";
 
 const REPO = "owner/repo";
 
@@ -125,14 +131,20 @@ const runIssue = (number: number, title = E2E_ISSUE_TITLE) => ({
 });
 
 describe("reportE2eFailure", () => {
-  it("opens one needs-triage issue for each failed case", async () => {
+  it("opens one needs-triage and test-failure issue for each failed case", async () => {
     const issues = fakeIssues();
 
     const urls = await report(issues, [failedCase("one"), failedCase("two")]);
 
     expect(issues.created).toMatchObject([
-      { title: "e2e: src/a.e2e.ts > one", label: "needs-triage" },
-      { title: "e2e: src/a.e2e.ts > two", label: "needs-triage" },
+      {
+        title: "e2e: src/a.e2e.ts > one",
+        labels: ["needs-triage", "test-failure"],
+      },
+      {
+        title: "e2e: src/a.e2e.ts > two",
+        labels: ["needs-triage", "test-failure"],
+      },
     ]);
     const { body } = issues.created[0]!;
     expect(body).toContain("src/a.e2e.ts > block > one");
@@ -231,7 +243,7 @@ describe("reportE2eFailure", () => {
 
     expect(within.created).toHaveLength(MAX_CASE_ISSUES);
     expect(above.created).toMatchObject([
-      { title: E2E_ISSUE_TITLE, label: "needs-triage" },
+      { title: E2E_ISSUE_TITLE, labels: ["needs-triage", "test-failure"] },
     ]);
     for (const { id } of cases) expect(above.created[0]!.body).toContain(id);
   });
@@ -288,6 +300,80 @@ describe("reportE2eFailure", () => {
     expect(twins.comments.map(({ number }) => number)).toEqual([8]);
   });
 
+  it("files every failed task of the Nightly Test Run on the open issue of that run, apart from the End-to-end Run", async () => {
+    const task = (id: string): E2eCase => ({ id, title: id, message: "" });
+    const issues = fakeIssues([runIssue(4), runIssue(6, TEST_RUN_ISSUE.title)]);
+
+    const urls = await reportE2eFailure(issues.client, REPO, {
+      runIssue: TEST_RUN_ISSUE,
+      introduction: ["The introduction.", ""],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: [task("@zotlit/db#test")],
+    });
+
+    expect(issues.created).toEqual([]);
+    expect(issues.comments.map(({ number }) => number)).toEqual([6]);
+    const { body } = issues.comments[0]!;
+    expect(body).toContain("1 task failed:");
+    expect(body).toContain("@zotlit/db#test");
+    expect(body).toContain("\nlast line\n");
+    expect(urls).toEqual(["u6"]);
+  });
+
+  it("opens the issue of the Nightly Test Run when no open issue has its title", async () => {
+    const issues = fakeIssues([runIssue(4)]);
+
+    await reportE2eFailure(issues.client, REPO, {
+      runIssue: TEST_RUN_ISSUE,
+      introduction: [],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: [],
+    });
+
+    expect(issues.created).toMatchObject([
+      {
+        title: "Nightly Test Run fails on main",
+        labels: ["needs-triage", "test-failure"],
+      },
+    ]);
+    expect(issues.created[0]!.body).toContain("The log names no failed task.");
+  });
+
+  it("files a failure of the nightly memory gate under its own title, with the names of the failed cases", async () => {
+    const issues = fakeIssues([runIssue(4), runIssue(6, TEST_RUN_ISSUE.title)]);
+    const gate = (id: string): E2eCase => ({ id, title: id, message: "" });
+
+    await reportE2eFailure(issues.client, REPO, {
+      runIssue: MEMORY_GATE_ISSUE,
+      introduction: ["The introduction.", ""],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: [
+        gate(
+          "src/worker/replica-driver-wasm.test.ts > the search index > stays within the budget at 100,000 items",
+        ),
+        gate(
+          "src/worker/replica-driver-wasm.test.ts > the search index > builds at 50,000 items",
+        ),
+      ],
+    });
+
+    expect(issues.comments).toEqual([]);
+    expect(issues.created).toMatchObject([
+      {
+        title: "Memory gate of the search index fails on main",
+        labels: ["needs-triage", "test-failure"],
+      },
+    ]);
+    const { body } = issues.created[0]!;
+    expect(body).toContain(
+      "2 cases failed:\n\n~~~~~~text\nsrc/worker/replica-driver-wasm.test.ts > the search index > stays within the budget at 100,000 items\nsrc/worker/replica-driver-wasm.test.ts > the search index > builds at 50,000 items\n~~~~~~",
+    );
+    expect(body).toContain("\nlast line\n");
+  });
+
   it("keeps a message with a code fence inside its block", async () => {
     const issues = fakeIssues();
 
@@ -297,5 +383,97 @@ describe("reportE2eFailure", () => {
 
     const { body } = issues.created[0]!;
     expect(body).toContain("~~~~~~text\n```\n@someone\n```\n~~~~~~");
+  });
+});
+
+describe("commitRange", () => {
+  const where = { server: "https://github.com", repository: REPO };
+  const tip = "b".repeat(40);
+  const pass = "a".repeat(40);
+
+  it("links the commits between the last passing night and the failed commit", () => {
+    expect(commitRange({ ...where, commit: tip, lastPass: pass })).toBe(
+      `Commits since the last passing night: [${"a".repeat(12)}...${"b".repeat(12)}](https://github.com/${REPO}/compare/${pass}...${tip}).`,
+    );
+  });
+
+  it("says that no commit came in when the last passing night ran at the failed commit", () => {
+    expect(commitRange({ ...where, commit: tip, lastPass: tip })).toBe(
+      "The last passing night ran at the same commit, so no commit came in since then.",
+    );
+  });
+
+  it("says that it names no range when no night passed", () => {
+    expect(commitRange({ ...where, commit: tip, lastPass: undefined })).toBe(
+      "No earlier night passed on `main`, so this report names no commit range.",
+    );
+  });
+});
+
+describe("failureLine", () => {
+  const commit = "b".repeat(40);
+
+  it("names the system of the runner that failed", () => {
+    expect(
+      failureLine({ name: "Nightly Test Run", system: "Windows", commit }),
+    ).toBe(`The Nightly Test Run failed on Windows, on \`main\` at ${commit}.`);
+  });
+
+  it("names only the commit outside GitHub Actions", () => {
+    expect(
+      failureLine({ name: "Nightly Test Run", system: undefined, commit }),
+    ).toBe(`The Nightly Test Run failed on \`main\` at ${commit}.`);
+  });
+});
+
+describe("onSystem", () => {
+  const reportOn = (
+    issues: ReturnType<typeof fakeIssues>,
+    system: string | undefined,
+    cases: readonly E2eCase[],
+  ) => {
+    const named = system
+      ? onSystem(system, cases, E2E_RUN_ISSUE)
+      : { cases, runIssue: E2E_RUN_ISSUE };
+    return reportE2eFailure(issues.client, REPO, {
+      runIssue: named.runIssue,
+      introduction: ["The introduction.", ""],
+      evidence: "The evidence is there.",
+      log: LOG,
+      cases: named.cases,
+    });
+  };
+
+  it("opens one issue for each failed case and system, and names the system in its title and case ID", async () => {
+    const issues = fakeIssues();
+
+    await reportOn(issues, undefined, [failedCase("one")]);
+    await reportOn(issues, "macOS", [failedCase("one")]);
+    await reportOn(issues, "Windows", [failedCase("one")]);
+    await reportOn(issues, "macOS", [failedCase("one")]);
+
+    expect(issues.created.map(({ title }) => title)).toEqual([
+      "e2e: src/a.e2e.ts > one",
+      "e2e: [macOS] src/a.e2e.ts > one",
+      "e2e: [Windows] src/a.e2e.ts > one",
+    ]);
+    expect(issues.created[1]!.body).toContain(
+      "[macOS] src/a.e2e.ts > block > one",
+    );
+    expect(issues.comments).toMatchObject([{ number: 102 }]);
+  });
+
+  it("keeps the run issue of each system apart", async () => {
+    const issues = fakeIssues();
+
+    await reportOn(issues, undefined, []);
+    await reportOn(issues, "Windows", []);
+    await reportOn(issues, "Windows", []);
+
+    expect(issues.created.map(({ title }) => title)).toEqual([
+      E2E_ISSUE_TITLE,
+      `${E2E_ISSUE_TITLE} on Windows`,
+    ]);
+    expect(issues.comments).toMatchObject([{ number: 102 }]);
   });
 });

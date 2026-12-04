@@ -1,7 +1,7 @@
-import { logger as appLogger } from "@/lib/logger.ts";
-
 import type { Send } from "./send.ts";
 import { currentSelection, notifyEnabled } from "./shared.ts";
+
+import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild(["notify", "annot-select"]);
 
@@ -52,7 +52,7 @@ export function registerAnnotSelectNotify(send: Send): Disposable {
       await reader._initPromise;
       const internal = reader._internalReader;
       const attachmentID = reader.itemID;
-      if (!internal || typeof attachmentID !== "number") return;
+      if (internal == null || typeof attachmentID !== "number") return;
       const prev = hooks.get(reader);
       if (prev?.internal === internal) return;
       if (prev) prev.internal._updateState = prev.original;
@@ -60,7 +60,6 @@ export function registerAnnotSelectNotify(send: Send): Disposable {
       const libraryID = Zotero.Items.get(attachmentID)?.libraryID;
       if (typeof libraryID !== "number") return;
 
-      // oxlint-disable-next-line typescript/unbound-method
       const original = internal._updateState;
       internal._updateState = function (this: InternalReader, ...args) {
         const ret = original.call(this, ...args);

@@ -5,12 +5,14 @@ import type {
 } from "#obsidian/citation-index/service.ts";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Keymap, prepareSimpleSearch } from "obsidian";
-import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
+import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { showInLibraryCommand } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -34,6 +36,13 @@ import {
   toggleSearch,
   useCitedByModel,
 } from "./model.ts";
+import type {
+  CitedByPreview,
+  ExpandDirection,
+  OccurrenceContext,
+  ReadyPreview,
+  SourceRange,
+} from "./store.ts";
 import {
   contextParts,
   EMPTY_CITED_BY_SNAPSHOT,
@@ -42,13 +51,6 @@ import {
   occurrenceID,
   previewContexts,
   sortCitedByGroups,
-} from "./store.ts";
-import type {
-  CitedByPreview,
-  ExpandDirection,
-  OccurrenceContext,
-  ReadyPreview,
-  SourceRange,
 } from "./store.ts";
 
 import { activeCitedByAtom } from "#obsidian/citation-index/atoms.ts";
@@ -194,7 +196,7 @@ function Toolbar({
       <SidebarToolbar.Actions className="zt:w-full zt:@3xs:w-auto zt:@3xs:flex-1 zt:@3xs:justify-start">
         <IconButton
           icon="list"
-          active={allCollapsed}
+          pressed={allCollapsed}
           data-cited-by-collapse-results
           {...tooltipAttrs(m.cited_by_collapse_results())}
           onClick={() =>
@@ -203,7 +205,7 @@ function Toolbar({
         />
         <IconButton
           icon="move-vertical"
-          active={moreContext}
+          pressed={moreContext}
           data-cited-by-show-more-context
           {...tooltipAttrs(m.cited_by_show_more_context())}
           onClick={() =>
@@ -227,7 +229,7 @@ function Toolbar({
         />
         <IconButton
           icon="search"
-          active={searchVisible}
+          pressed={searchVisible}
           data-cited-by-show-search
           {...tooltipAttrs(m.cited_by_show_search_filter())}
           onClick={() => setLayout(toggleSearch)}
@@ -297,22 +299,19 @@ function SearchFilter() {
 
 function EmptyState({ children }: { children: ReactNode }) {
   return (
-    <div
-      className="zt:mx-auto zt:my-2 zt:px-4 zt:py-6 zt:text-center zt:text-sm zt:text-faint"
-      data-cited-by-empty
-    >
+    <PaneMessage size="compact" data-cited-by-empty>
       {children}
-    </div>
+    </PaneMessage>
   );
 }
 
-interface CitedByStatus {
+export interface CitedByStatus {
   key: string;
   message: string;
   warning: boolean;
 }
 
-function citedByStatuses(
+export function citedByStatuses(
   coverage: CitedBySnapshot["coverage"],
   resolution: CitedBySnapshot["resolution"],
 ): readonly CitedByStatus[] {
@@ -348,16 +347,15 @@ function citedByStatuses(
 
 function StatusStrip({ statuses }: { statuses: readonly CitedByStatus[] }) {
   return (
-    <div
-      className="zt:sticky zt:top-0 zt:z-1 zt:flex zt:flex-col zt:gap-1 zt:bg-muted zt:p-3 zt:ps-6 zt:text-sm zt:leading-snug"
-      role="status"
-    >
-      {statuses.map(({ key, message, warning }) => (
-        <div className={cn(warning && "zt:text-(--text-warning)")} key={key}>
-          {message}
-        </div>
-      ))}
-    </div>
+    <Notice variant="muted" className="zt:sticky zt:top-0 zt:z-1">
+      <div className="zt:flex zt:flex-col zt:gap-1">
+        {statuses.map(({ key, message, warning }) => (
+          <div className={cn(warning && "zt:text-(--text-warning)")} key={key}>
+            {message}
+          </div>
+        ))}
+      </div>
+    </Notice>
   );
 }
 
@@ -451,7 +449,7 @@ function CitedBySource({
       </div>
       {!collapsed && (
         <ul
-          className="zt:mt-1 zt:mb-2 zt:overflow-hidden zt:rounded-(--radius-s) zt:bg-(--search-result-background) zt:text-xs zt:leading-(--line-height-tight) zt:text-(--text-muted) zt:shadow-[0_0_0_var(--border-width)_var(--background-modifier-border)] zt:empty:hidden"
+          className="zt:mt-1 zt:mb-2 zt:overflow-hidden zt:rounded-(--radius-s) zt:bg-(--search-result-background) zt:text-xs zt:leading-(--line-height-tight) zt:text-(--text-muted) zt:shadow-outline zt:empty:hidden"
           data-cited-by-cards
         >
           {preview.status === "unavailable" && (
@@ -511,7 +509,7 @@ function OccurrenceCard({
       className={cn(
         "zt:group zt:relative zt:w-full zt:cursor-clickable zt:border-b-(length:--border-width) zt:border-(--background-modifier-border) zt:py-2 zt:ps-3 zt:pe-5 zt:whitespace-pre-wrap zt:[unicode-bidi:plaintext] zt:last:border-b-0",
         "zt:hover:bg-(--text-selection) zt:hover:text-(--text-normal)",
-        "zt:focus-visible:rounded-sm zt:focus-visible:bg-(--text-selection) zt:focus-visible:text-(--text-normal) zt:focus-visible:shadow-[inset_0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]",
+        "zt:focus-visible:rounded-sm zt:focus-visible:bg-(--text-selection) zt:focus-visible:text-(--text-normal) zt:focus-visible:shadow-focus-inset",
         context.status === "unavailable" &&
           "zt:text-(--text-error) zt:hover:text-(--text-error) zt:focus-visible:text-(--text-error)",
       )}
@@ -587,7 +585,7 @@ function ExpandContext({
   return (
     <span
       className={cn(
-        "zt:absolute zt:end-0.5 zt:z-1 zt:flex zt:cursor-clickable zt:rounded-sm zt:px-[3px] zt:py-px zt:text-faint zt:opacity-0 zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--text-normal)",
+        "zt:absolute zt:end-0.5 zt:z-1 zt:flex zt:cursor-clickable zt:rounded-sm zt:px-0.75 zt:py-px zt:text-faint zt:opacity-0 zt:hover:bg-(--background-modifier-hover) zt:hover:text-(--text-normal)",
         "zt:pointer-events-none zt:group-focus-within:pointer-events-auto zt:group-focus-within:opacity-100 zt:group-hover:pointer-events-auto zt:group-hover:opacity-100",
         before ? "zt:top-0.5" : "zt:bottom-0.5",
       )}
@@ -625,7 +623,7 @@ function activateNestedWithKeyboard(event: KeyboardEvent<HTMLElement>): void {
   activateWithKeyboard(event);
 }
 
-function filterGroups(
+export function filterGroups(
   groups: readonly CitedByGroup[],
   options: {
     search: string;
@@ -660,7 +658,9 @@ function filterGroups(
   return kept;
 }
 
-function duplicateNoteNames(groups: readonly CitedByGroup[]): Set<string> {
+export function duplicateNoteNames(
+  groups: readonly CitedByGroup[],
+): Set<string> {
   const counts = new Map<string, number>();
   for (const { path } of groups) {
     const name = noteName(path);
@@ -671,7 +671,7 @@ function duplicateNoteNames(groups: readonly CitedByGroup[]): Set<string> {
   );
 }
 
-function sourceLabel(
+export function sourceLabel(
   path: string,
   options: { activePath: string | null; duplicateNames: ReadonlySet<string> },
 ): string {

@@ -1,6 +1,5 @@
 import { Effect, Layer, Scope, Stream } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
-import { onTestFinished } from "vitest";
 
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
@@ -10,10 +9,10 @@ import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
-import { ExcerptDisplays } from "#desktop/excerpt-image/display.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import type {
   ExcerptImageDisplay,
-} from "#desktop/excerpt-image/display.ts";
+} from "#obsidian/excerpt-image/display.ts";
 import { DEFAULT_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
@@ -28,7 +27,7 @@ import {
   annotationWriteCommand,
   openExcerptDemandCommand,
   refreshExcerptDisplayCommand,
-} from "#desktop/annot-view/atoms.ts";
+} from "#obsidian/annot-view/atoms.ts";
 import { createAnnotStore } from "#obsidian/annot-view/model.ts";
 
 export const ANNOT_PATHS: ZoteroPrefSnapshot = {
@@ -173,13 +172,4 @@ export function makeAnnotHost<R = never>(
       await resource.close();
     },
   };
-}
-
-export function testAnnotHost<R = never>(
-  unread: Layer.Layer<UnreadViewServices>,
-  options: AnnotHostOptions<R> = {},
-) {
-  const host = makeAnnotHost(unread, options);
-  onTestFinished(() => host[Symbol.asyncDispose]());
-  return host;
 }

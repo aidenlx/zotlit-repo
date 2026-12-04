@@ -7,7 +7,7 @@ description: Diagnosis loop for hard bugs and performance regressions. Use when 
 
 A discipline for hard bugs. Skip phases only when explicitly justified.
 
-When exploring the codebase, read `GLOSSARY.md` (if it exists) to get a clear mental model of the relevant modules, and check ADRs in the area you're touching.
+When exploring the codebase, read the glossary of each context you touch (`docs/agents/domain.md`) to get a clear mental model of the relevant modules, and check ADRs in the area you're touching.
 
 ## Redact
 
@@ -113,7 +113,7 @@ Tool preference:
 
 ## Phase 5: Fix + regression test
 
-Fix at the **root**: change the design that let the bug happen — the module that owns the decision, the function every caller should share, the fake that hid it — over a guard at the symptom site. A local patch stands only where the root fix is out of scope; then record the root as an open point.
+Fix at the **root**: change the design that let the bug happen — the module that owns the decision, the function every caller should share, the fake that hid it — over a guard at the symptom site. A local patch stands only where the root fix is out of scope; then record the root as an open point (`pr` → Open points).
 
 Write the regression test **before the fix**, but only if there is a **correct seam** for it.
 
@@ -124,7 +124,7 @@ A correct seam is one where the test exercises the **real bug pattern** as it oc
 If a correct seam exists:
 
 1. Turn the minimised repro into a failing test at that seam.
-2. Watch it fail.
+2. Watch it fail. If you forced the red by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed before you trust it.
 3. Apply the fix.
 4. Watch it pass.
 5. Re-run the Phase 1 feedback loop against the original (un-minimised) scenario.

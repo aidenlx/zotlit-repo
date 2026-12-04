@@ -28,8 +28,8 @@ function item({ kind, notes = 0 }: ItemShape): Zotero.Item {
     isAttachment: () => kind === "attachment",
     isPDFAttachment: () => kind === "attachment",
     getNotes: () => Array.from({ length: notes }, (_, index) => index),
-    getAttachments: () => [],
-  } as unknown as Zotero.Item;
+    getAttachments: (): number[] => [],
+  } satisfies Partial<Zotero.Item> as Zotero.Item;
 }
 
 interface ShownState {
@@ -47,8 +47,8 @@ function show(entry: MenuData, items: Zotero.Item[]): ShownState {
     setEnabled: (enabled: boolean) => {
       state.enabled = enabled;
     },
-    setL10nArgs: () => undefined,
-  } as unknown as LibraryMenuContext;
+    setL10nArgs: (_l10nArgs: unknown): void => undefined,
+  } satisfies Partial<LibraryMenuContext> as LibraryMenuContext;
   entry.onShowing?.(new Event("popupshowing"), context);
   return state;
 }

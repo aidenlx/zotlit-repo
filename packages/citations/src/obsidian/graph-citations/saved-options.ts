@@ -1,17 +1,12 @@
 import { Effect } from "effect";
-import type { App, GraphOptions, WorkspaceLeaf } from "obsidian";
+import type { GraphOptions, WorkspaceLeaf } from "obsidian";
 
 import {
   logServices,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
-import { GRAPH_CORE_PLUGIN_ID, GRAPH_VIEW_TYPES } from "./install.ts";
-
-export function savedGlobalOptions(app: App): GraphOptions | null {
-  const graph = app.internalPlugins.getEnabledPluginById(GRAPH_CORE_PLUGIN_ID);
-  return optionsOf((graph as { options?: unknown } | null)?.options);
-}
+import { GRAPH_VIEW_TYPES } from "./install.ts";
 
 export function deferredLeafOptions(leaf: WorkspaceLeaf): GraphOptions | null {
   const state = leaf.view.getState() as { options?: unknown } | null;

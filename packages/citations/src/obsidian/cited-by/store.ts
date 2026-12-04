@@ -1,4 +1,3 @@
-import type { ParsedNote } from "#obsidian/citation-index/parsed-note.ts";
 import type {
   CitationOccurrence,
   CitedByGroup,
@@ -41,7 +40,6 @@ export type CitedByPreview =
 
 export interface ReadyPreview {
   readonly status: "ready";
-  readonly facts: ParsedNote;
   readonly source: string;
   readonly outline: SourceOutline;
   readonly cache: CachedMetadata | null;
@@ -56,10 +54,18 @@ export function previewContexts(
       occurrenceID(occurrence),
       citationContext(
         preview.source,
-        preview.facts.currentOccurrence(occurrence),
+        fitsSource(preview.source, occurrence) ? occurrence : null,
         preview.cache,
       ),
     ]),
+  );
+}
+
+function fitsSource(source: string, occurrence: CitationOccurrence): boolean {
+  return [occurrence.position.start, occurrence.position.end].every(
+    ({ col, offset }) =>
+      offset <= source.length &&
+      col === offset - source.lastIndexOf("\n", offset - 1) - 1,
   );
 }
 

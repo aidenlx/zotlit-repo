@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
 import { obsidianAttachmentReader } from "@zotlit/annotations/desktop/attachment-open/obsidian-reader.ts";
-import type { TargetReader } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
+import type { TargetReader } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { ReaderOpenFailed } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import { ZotlitPdfReader } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";

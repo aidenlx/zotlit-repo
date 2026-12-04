@@ -33,7 +33,8 @@ export const makePackStatus = Effect.fn("PackStatus.make")(function* (
   const publish = Effect.fn("PackStatus.publish")(function* (
     next: PackBinaryStatus,
   ) {
-    if (!sameStatus(yield* SubscriptionRef.get(status), next))
+    const statusValue = yield* SubscriptionRef.get(status);
+    if (!sameStatus(statusValue, next))
       yield* SubscriptionRef.set(status, Object.freeze(next));
     return next;
   });

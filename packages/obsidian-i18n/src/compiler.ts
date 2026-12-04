@@ -1,13 +1,8 @@
-// oxlint-disable-next-line typescript/triple-slash-reference
+// oxlint-disable-next-line typescript/triple-slash-reference -- the inlang plugins ship no types, and the reference carries their ambient modules to each consumer of this source
 /// <reference path="./inlang-plugins.d.ts" />
 
 import mFunctionMatcherPlugin from "@inlang/plugin-m-function-matcher";
 import messageFormatPlugin from "@inlang/plugin-message-format";
-import {
-  loadProjectInMemory,
-  newProject,
-  selectBundleNested,
-} from "@inlang/sdk";
 import type {
   BundleNested,
   Declaration,
@@ -16,22 +11,28 @@ import type {
   InlangProject,
   Match,
   Pattern,
+  ProjectSettings,
+} from "@inlang/sdk";
+import {
+  loadProjectInMemory,
+  newProject,
+  selectBundleNested,
 } from "@inlang/sdk";
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-import {
-  isLanguagePackFileName,
-  isSupportedLanguagePackFormatter,
-  parseNumericLiteral,
-} from "./language-pack.ts";
 import type {
   Declaration as PackDeclaration,
   Expression as PackExpression,
   Match as PackMatch,
   Message as PackMessage,
-} from "./language-pack.ts";
-import { validateLanguagePack } from "./validation.ts";
+} from "./core/language-pack.ts";
+import {
+  isLanguagePackFileName,
+  isSupportedLanguagePackFormatter,
+  parseNumericLiteral,
+} from "./core/language-pack.ts";
+import { validateLanguagePack } from "./core/validation.ts";
 
 export class LanguagePackCompilerError extends Error {
   readonly bundleId: string;
@@ -286,15 +287,28 @@ function watchPaths(projectPath: string, sourcePaths: string[]): string[] {
   return [join(projectPath, "settings.json"), ...sourcePaths];
 }
 
+function isProjectSettings(value: unknown): value is ProjectSettings {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "baseLocale" in value &&
+    typeof value.baseLocale === "string" &&
+    "locales" in value &&
+    Array.isArray(value.locales)
+  );
+}
+
 async function withProject<T>(
   projectPath: string,
   run: (input: CompileProjectInput) => Promise<T>,
 ): Promise<T> {
   let project: InlangProject;
   try {
-    const settings = JSON.parse(
+    const settings: unknown = JSON.parse(
       await readFile(join(projectPath, "settings.json"), "utf8"),
     );
+    if (!isProjectSettings(settings))
+      throw new Error("settings.json must declare baseLocale and locales");
     project = await loadProjectInMemory({
       blob: await newProject({ settings: { ...settings, modules: [] } }),
       providePlugins: INLANG_PLUGINS,
@@ -438,20 +452,6 @@ export function emitObsidianArtifacts(
   const isTargetLocaleMessage = (bundleId: string): boolean =>
     targetLocaleMessagePrefixes.some((prefix) => bundleId.startsWith(prefix));
   const sourceIndex = indexSources(data.sourceCatalogs);
-  let facade: string;
-  try {
-    facade = generateFacade(data.messages, {
-      isTargetLocaleMessage,
-      includedMessages: new Set(includeMessages),
-    });
-  } catch (error) {
-    const bundleId =
-      error instanceof LanguagePackCompilerError ? error.bundleId : undefined;
-    positionCompilerError(
-      error,
-      effectiveSource(sourceIndex, data.baseLocale, bundleId),
-    );
-  }
   const hasTargetLocaleMessages = targetLocaleMessagePrefixes.length > 0;
   const runtime = generateRuntime(data.baseLocale, hasTargetLocaleMessages);
   const catalog = generateCatalog(data.baseLocale, data.locales);
@@ -467,6 +467,21 @@ export function emitObsidianArtifacts(
     validateLanguagePack(contents, { expectedLocale: locale });
     return { fileName: `${locale}.json`, contents };
   });
+  let facade: string;
+  try {
+    facade = generateFacade(data.messages, {
+      isTargetLocaleMessage,
+      includedMessages: new Set(includeMessages),
+      baseMessageIds: Object.keys(messagesByLocale.get(data.baseLocale) ?? {}),
+    });
+  } catch (error) {
+    const bundleId =
+      error instanceof LanguagePackCompilerError ? error.bundleId : undefined;
+    positionCompilerError(
+      error,
+      effectiveSource(sourceIndex, data.baseLocale, bundleId),
+    );
+  }
 
   return {
     artifacts: [
@@ -689,11 +704,14 @@ function generateFacade(
   {
     isTargetLocaleMessage,
     includedMessages,
+    baseMessageIds,
   }: {
     isTargetLocaleMessage: (bundleId: string) => boolean;
     includedMessages: ReadonlySet<string>;
+    baseMessageIds: readonly string[];
   },
 ): string {
+  const baseIndex = new Map(baseMessageIds.map((id, index) => [id, index]));
   const localNames = new Set(compiled.map(({ id }) => id));
   const literalExports: string[] = [];
   const messageBindings = compiled.map(({ id, inputs }) => {
@@ -733,7 +751,7 @@ function generateFacade(
     const render = isTargetLocaleMessage(id) ? "translateTarget" : "translate";
     usedRenderers.add(render);
     const binding = id === localName ? "export const" : "const";
-    return `${binding} ${localName} = (${inputParameter}): string => ${rendererNames[render]}(${JSON.stringify(id)}${inputArgument});`;
+    return `${binding} ${localName} = (${inputParameter}): string => ${rendererNames[render]}(${baseIndex.get(id)}${inputArgument});`;
   });
   const temporalImport = compiled.some(({ inputs }) =>
     inputs.some((input) => input.type === INPUT_TYPE_DATE),
@@ -747,7 +765,7 @@ function generateFacade(
     .filter(([name]) =>
       usedRenderers.size === 0 ? name === "translate" : usedRenderers.has(name),
     )
-    .map(([name, localName]) => importBinding(name, localName));
+    .map(([name, localName]) => importBinding(`${name}At`, localName));
 
   return [
     "// Generated by @zotlit/obsidian-i18n. Do not edit.",
@@ -803,6 +821,7 @@ function generateRuntime(
         options: ", { targetLocaleMessages }",
         binding: [
           "export const translateTarget = runtime.translateTarget.bind(runtime);",
+          "export const translateTargetAt = (index: number, inputs?: Record<string, unknown>): string => translateTarget(ids[index] as string, inputs);",
         ],
       }
     : { import: [], options: "", binding: [] };
@@ -817,6 +836,8 @@ function generateRuntime(
     "const basePack = basePackJson as LanguagePack;",
     `export const runtime = createLanguagePackRuntime(basePack${targetLocaleLines.options});`,
     "export const translate = runtime.translate.bind(runtime);",
+    "const ids = Object.keys(basePack.messages);",
+    "export const translateAt = (index: number, inputs?: Record<string, unknown>): string => translate(ids[index] as string, inputs);",
     ...targetLocaleLines.binding,
     "",
   ].join("\n");

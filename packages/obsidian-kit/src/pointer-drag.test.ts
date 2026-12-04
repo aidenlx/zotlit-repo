@@ -57,8 +57,8 @@ function start() {
 
 it("holds the cursor and the active edge while the drag is on, and moves once a frame with the last offset", () => {
   const { handle, calls } = start();
-  expect(document.body.classList.contains(CURSOR)).toBe(true);
-  expect(handle.classList.contains("is-active")).toBe(true);
+  expect(document.body.dataset.ztDragging).toBe("");
+  expect(handle.dataset.dragging).toBe("");
 
   pointer("pointermove", 110);
   pointer("pointermove", 130);
@@ -70,8 +70,8 @@ it("holds the cursor and the active edge while the drag is on, and moves once a 
   pointer("pointerup", 90);
   runFrames();
   expect(calls).toEqual([["move", 30], ["drop", -10], ["end"]]);
-  expect(document.body.classList.contains(CURSOR)).toBe(false);
-  expect(handle.classList.contains("is-active")).toBe(false);
+  expect(document.body.dataset.ztDragging).toBeUndefined();
+  expect(handle.dataset.dragging).toBeUndefined();
 
   pointer("pointermove", 200);
   pointer("pointerup", 200);
@@ -104,7 +104,7 @@ it.each([
   runFrames();
   pointer("pointerup", 120);
   expect(calls).toEqual([["end"]]);
-  expect(document.body.classList.contains(CURSOR)).toBe(false);
+  expect(document.body.dataset.ztDragging).toBeUndefined();
   expect(app.scopes).toEqual([]);
 });
 

@@ -1,8 +1,8 @@
 import { Effect, Layer, Option } from "effect";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { HttpClientRequest } from "effect/http";
-import { requestUrl } from "obsidian";
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
+import { requestUrl } from "obsidian";
 
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([
   101, 103, 204, 205, 304,
@@ -22,7 +22,7 @@ export function requestUrlHttpClient(
           const response = await send({
             url: url.href,
             method: request.method,
-            headers: { ...request.headers },
+            headers: sentHeaders(request),
             body: Option.getOrUndefined(body),
             throw: false,
           });
@@ -44,9 +44,19 @@ export function requestUrlHttpClient(
 export const layerRequestUrlHttpClient: Layer.Layer<HttpClient.HttpClient> =
   Layer.sync(HttpClient.HttpClient, () => requestUrlHttpClient());
 
+function sentHeaders(
+  request: HttpClientRequest.HttpClientRequest,
+): Record<string, string> {
+  const { "content-length": _length, ...headers } = request.headers;
+  return headers;
+}
+
 function requestBody(
   request: HttpClientRequest.HttpClientRequest,
-): Effect.Effect<Option.Option<string | ArrayBuffer>> {
+): Effect.Effect<
+  Option.Option<string | ArrayBuffer>,
+  HttpClientError.HttpClientError
+> {
   const { body } = request;
   switch (body._tag) {
     case "Empty":
@@ -55,8 +65,19 @@ function requestBody(
       return Effect.succeedSome(new Uint8Array(body.body).buffer);
     case "Raw":
       if (typeof body.body === "string") return Effect.succeedSome(body.body);
+      break;
+    case "FormData":
+    case "Stream":
+      break;
   }
-  return Effect.die(new Error(`requestUrl cannot send a ${body._tag} body`));
+  return Effect.fail(
+    new HttpClientError.HttpClientError({
+      reason: new HttpClientError.EncodeError({
+        request,
+        description: `requestUrl cannot send a ${body._tag} body`,
+      }),
+    }),
+  );
 }
 
 function webResponse(

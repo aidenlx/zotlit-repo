@@ -11,7 +11,7 @@ import type { Ledger } from "./service.ts";
 it.effect("keeps a throwing listener subscribed for later Uses", () =>
   Effect.gen(function* () {
     const stack = yield* Effect.acquireDisposable(
-      Effect.tryPromise(async () => new AsyncDisposableStack()),
+      Effect.promise(async () => new AsyncDisposableStack()),
     );
     const ledger = buildUseLedger(ledgerHost(), stack);
     const received: Ledger[] = [];
@@ -34,14 +34,15 @@ it.effect("keeps a throwing listener subscribed for later Uses", () =>
     ]);
     const last = yield* ledger.current;
     yield* Effect.promise(() => stack.disposeAsync());
-    expect(yield* ledger.current).toBe(last);
-    expect(yield* ledger.get("AAAAAAAB")).toBe(last.AAAAAAAB);
-    expect(Object.keys(yield* ledger.uses).sort()).toEqual([
-      "AAAAAAAB",
-      "AAAAAAAC",
-    ]);
+    const current = yield* ledger.current;
+    expect(current).toBe(last);
+    const getResult = yield* ledger.get("AAAAAAAB");
+    expect(getResult).toBe(last.AAAAAAAB);
+    const uses = yield* ledger.uses;
+    expect(Object.keys(uses).sort()).toEqual(["AAAAAAAB", "AAAAAAAC"]);
     yield* ledger.record("AAAAAAAD", "opened");
-    expect(yield* ledger.current).toBe(last);
+    const afterRecord = yield* ledger.current;
+    expect(afterRecord).toBe(last);
     expect(() =>
       subscribe(ledger.runtime, Stream.drop(ledger.changes, 1), () => {
         throw new Error("closed listener");

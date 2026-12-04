@@ -14,7 +14,7 @@ vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => {
   return {
     ...actual,
     reflink: vi.fn(async () => {
-      throw new actual.ReflinkUnsupportedError();
+      throw actual.ReflinkUnsupportedError.make();
     }),
   };
 });
@@ -77,14 +77,34 @@ describe("reflink fallback reasons", () => {
     });
   });
 
-  it("reports Auto's verified copy fallback when reflinks are unsupported", async () => {
+  it("falls back from Auto to Immutable Source when reflinks are unsupported", async () => {
     await using fixture = await createFixture();
     const { source } = fixture;
 
     await inspectPrepared(prepareRead("auto", source), (prepared) => {
       expect(prepared.path).not.toBe(source);
-      expect(prepared.effectiveMode).toBe("copy");
+      expect(prepared.effectiveMode).toBe("immutable");
+      expect(prepared.uriOptions).toEqual({ mode: "ro", immutable: true });
       expect(prepared.fallbackReason).toBe("reflink-unsupported");
+    });
+  });
+
+  it("names the unreplayed WAL when Auto falls back to Immutable Source", async () => {
+    await using fixture = await createFixture();
+    const { source, sqlite } = fixture;
+    sqlite.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA wal_autocheckpoint = 0;
+      PRAGMA wal_checkpoint(TRUNCATE);
+      INSERT INTO fixture VALUES ('committed in WAL');
+    `);
+
+    await inspectPrepared(prepareRead("auto", source), (prepared) => {
+      using snapshot = new DatabaseSync(prepared.path, { readOnly: true });
+
+      expect(prepared.effectiveMode).toBe("immutable");
+      expect(prepared.fallbackReason).toBe("wal-not-replayed");
+      expect(snapshot.prepare("SELECT value FROM fixture").all()).toEqual([]);
     });
   });
 

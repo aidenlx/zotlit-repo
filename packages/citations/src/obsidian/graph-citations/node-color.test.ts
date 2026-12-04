@@ -1,12 +1,10 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { GraphData } from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { themeProperty } from "@zotlit/plugin-kernel/theme-hooks.ts";
 
-import { citedWorkNodeId, NO_ADDITIONS } from "./adapter.ts";
 import type { GraphCitationAdditions } from "./adapter.ts";
+import { citedWorkNodeId, NO_ADDITIONS } from "./adapter.ts";
 import type { GraphLeafMembers } from "./install.ts";
 import {
   GraphNodeColors,
@@ -15,6 +13,7 @@ import {
   readNodeColors,
   stampNodeColors,
 } from "./node-color.ts";
+import stylesheet from "./style.css?raw";
 
 // @vitest-environment happy-dom
 import {
@@ -40,10 +39,7 @@ function additions(): GraphCitationAdditions {
 describe("readNodeColors", () => {
   it("exposes light and dark defaults through an overridable theme property", () => {
     const style = document.createElement("style");
-    style.textContent = readFileSync(
-      join(import.meta.dirname, "style.css"),
-      "utf8",
-    );
+    style.textContent = stylesheet;
     document.head.append(style);
     expect(new GraphNodeColors().literatureNoteGroupColor()).toEqual({
       a: 1,
@@ -259,11 +255,15 @@ describe("stampNodeColors", () => {
 describe("installNodeColors", () => {
   function fakeRenderer() {
     const handedOff: GraphData[] = [];
-    const setData = (data: GraphData) => {
+    const setData = (data: GraphData): unknown => {
       handedOff.push(data);
       return "native";
     };
-    const renderer = { setData } as unknown as GraphLeafMembers["renderer"];
+    const renderer = {
+      setData,
+    } satisfies Partial<
+      GraphLeafMembers["renderer"]
+    > as GraphLeafMembers["renderer"];
     return { handedOff, native: setData, renderer };
   }
 

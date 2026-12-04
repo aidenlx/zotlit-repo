@@ -1,47 +1,31 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
-import type { ReaderOpenFailed } from "#obsidian/pdf-reader/service.ts";
-import { Context, Effect, Layer, Schema } from "effect";
+import type {
+  OpenOutcome,
+  OpenTarget,
+  TargetReader,
+} from "#obsidian/attachment-open/open-target.ts";
 import type { Duration } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { fileURLToPath } from "node:url";
 import type { PaneType } from "obsidian";
 
 import { formatAnnotationSubpath } from "@zotlit/db";
 import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import {
-  AttachmentResolver,
-  indexedWithin,
-} from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
-import type { AttachmentLookup } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
+import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
-import {
-  annotationOpenUri,
-  attachmentOpenUri,
-  parseAnnotationOpenUri,
-} from "@zotlit/zotero-types/uri";
+import { formatIndexedKey } from "@zotlit/zotero-types/keys";
+import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { filename, obsidianOpenPath } from "#core/attachment-open/resolve.ts";
-
-export type OpenTarget =
-  | { readonly kind: "attachment"; readonly attachmentKey: string }
-  | {
-      readonly kind: "annotation";
-      readonly attachmentKey: string;
-      readonly annotationKey: string;
-      readonly pageIndex: number | null;
-      readonly pageLabel: string | null;
-    };
-
-export type OpenOutcome =
-  | { kind: "reader" }
-  | { kind: "zotero"; url: string }
-  | { kind: "file-missing" }
-  | { kind: "unknown" }
-  | { kind: "failed" };
+import {
+  TargetOpener,
+  zoteroUri,
+} from "#obsidian/attachment-open/open-target.ts";
 
 export class SystemOpenFailed extends Schema.TaggedError<
   SystemOpenFailed,
@@ -51,40 +35,16 @@ export class SystemOpenFailed extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
-export type ReaderOutcome = "opened" | "file-missing";
-
-export interface TargetReader<E = never> {
-  open(
-    attachment: ObsidianOpenableAttachment,
-    pane: PaneType | boolean,
-  ): Effect.Effect<ReaderOutcome, E>;
-}
+class InvalidFileUrl extends Schema.TaggedError<
+  InvalidFileUrl,
+  { readonly brand: unique symbol }
+>()("InvalidFileUrl", { cause: Schema.Defect() }) {}
 
 export type NativeOpener = (url: string) => void;
-
-export class TargetOpener extends Context.Service<
-  TargetOpener,
-  {
-    open(
-      target: OpenTarget,
-      pane: PaneType | boolean,
-    ): Effect.Effect<OpenOutcome>;
-    follow(
-      url: string,
-      pane: PaneType | boolean,
-    ): Effect.Effect<Effect.Effect<OpenOutcome> | null>;
-  }
->()("zotlit/attachment-open/TargetOpener") {}
-
-export class PdfTargetReader extends Context.Service<
-  PdfTargetReader,
-  TargetReader<ReaderOpenFailed>
->()("zotlit/annotations/PdfTargetReader") {}
 
 export interface TargetOpenerPorts<R, E> {
   readonly reader: Effect.Effect<TargetReader<E>, never, R>;
   readonly native: NativeOpener;
-  readonly platform?: NodeJS.Platform;
   readonly indexWait?: Duration.Input;
 }
 
@@ -98,12 +58,11 @@ const PAGE_NUMBER_RE = /^[1-9]\d*$/;
 export function layerTargetOpener<R, E>({
   reader: makeReader,
   native,
-  platform = process.platform,
   indexWait = "5 seconds",
 }: TargetOpenerPorts<R, E>): Layer.Layer<
   TargetOpener,
   never,
-  R | AttachmentResolver | PluginSettings | Notifier | ObsidianEnv
+  R | AttachmentResolver | PluginSettings | Notifier | ObsidianEnv | VaultDisk
 > {
   return Layer.effect(
     TargetOpener,
@@ -111,7 +70,8 @@ export function layerTargetOpener<R, E>({
       const attachments = yield* AttachmentResolver;
       const settings = yield* PluginSettings;
       const notifier = yield* Notifier;
-      const { basePath } = yield* ObsidianEnv;
+      const { os } = yield* ObsidianEnv;
+      const { basePath } = yield* VaultDisk;
       const reader = yield* makeReader;
 
       const openable = (
@@ -120,7 +80,7 @@ export function layerTargetOpener<R, E>({
       ): ObsidianOpenableAttachment => ({
         indexedKey: file.attachmentKey,
         label: filename(file.absolutePath),
-        openPath: obsidianOpenPath(file.absolutePath, basePath, platform),
+        openPath: obsidianOpenPath(file.absolutePath, basePath, os),
         absolutePath: file.absolutePath,
         ...(subpath ? { subpath } : {}),
       });
@@ -135,7 +95,7 @@ export function layerTargetOpener<R, E>({
       const toZotero = (url: string) =>
         Effect.try({
           try: () => native(url),
-          catch: (cause) => new SystemOpenFailed({ url, cause }),
+          catch: (cause) => SystemOpenFailed.make({ url, cause }),
         }).pipe(Effect.as<OpenOutcome>({ kind: "zotero", url }));
 
       const read = Effect.fnUntraced(function* (
@@ -171,27 +131,23 @@ export function layerTargetOpener<R, E>({
         );
 
       const lookup = Effect.fnUntraced(function* (attachmentKey: string) {
-        const found = yield* attachments.lookup(attachmentKey);
-        if (found.kind !== "pending") return found;
-        yield* Effect.logDebug("Target waits for the Attachment index").pipe(
-          Effect.annotateLogs({ attachmentKey }),
-        );
-        yield* attachments.warm;
-        if (!(yield* indexedWithin(attachments, indexWait))) {
+        const found = yield* attachments.lookup(attachmentKey, {
+          wait: indexWait,
+        });
+        if (found.kind === "pending")
           yield* Effect.logDebug("Target gave up on the Attachment index").pipe(
             Effect.annotateLogs({ attachmentKey }),
           );
-          return { kind: "pending" } satisfies AttachmentLookup;
-        }
-        return yield* attachments.lookup(attachmentKey);
+        return found;
       });
 
       const followFile = Effect.fnUntraced(function* (
         parsed: URL,
       ): Effect.fn.Return<Claim | null> {
-        const absolutePath = yield* Effect.try(() =>
-          fileURLToPath(parsed),
-        ).pipe(Effect.orElseSucceed(() => null));
+        const absolutePath = yield* Effect.try({
+          try: () => fileURLToPath(parsed),
+          catch: (cause) => InvalidFileUrl.make({ cause }),
+        }).pipe(Effect.orElseSucceed(() => null));
         if (absolutePath === null) return null;
         const resolution = yield* attachments.resolve(absolutePath);
         if (resolution.kind !== "resolved" || !resolution.openable) return null;
@@ -327,19 +283,4 @@ export function layerTargetOpener<R, E>({
       });
     }),
   );
-}
-
-export function zoteroUri(target: OpenTarget): string | null {
-  const attachment = parseIndexedKey(target.attachmentKey);
-  if (!attachment) return null;
-  if (target.kind === "attachment")
-    return attachmentOpenUri(attachment.key, attachment.groupID);
-  const annotation = parseIndexedKey(target.annotationKey);
-  if (!annotation) return null;
-  return annotationOpenUri({
-    attachmentKey: attachment.key,
-    annotationKey: annotation.key,
-    pageLabel: target.pageLabel,
-    groupID: attachment.groupID,
-  });
 }

@@ -26,7 +26,7 @@ export class NotePathUnavailable extends Schema.TaggedError<
 }) {}
 
 const unavailable = (cause: unknown) =>
-  new NotePathUnavailable({
+  NotePathUnavailable.make({
     message: Error.isError(cause) ? cause.message : String(cause),
     cause,
   });

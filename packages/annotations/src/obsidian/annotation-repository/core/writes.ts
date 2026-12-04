@@ -32,7 +32,6 @@ import {
 } from "effect";
 
 import { parseAnnotationPosition } from "@zotlit/db";
-import type { AnnotationPositionRaw } from "@zotlit/db";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import {
@@ -43,6 +42,7 @@ import type {
   LocalApiFailure,
   LocalApiSource,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { DatabaseRowsError } from "./bridge.ts";
@@ -53,6 +53,7 @@ import {
   reconcileDrafts,
 } from "./draft-store.ts";
 import { recordExistence, recordGroup, recordStep } from "./history-record.ts";
+import type { AnnotationLibraryUnresolved } from "./lists.ts";
 import {
   announceReadPixels,
   attachmentHolding,
@@ -60,6 +61,7 @@ import {
   dropAttachment,
   editingCapability,
   handOff,
+  letGo,
   read,
   refresh,
   rememberAcknowledgedRevision,
@@ -67,13 +69,6 @@ import {
   sourceStillBound,
   writeHolding,
 } from "./lists.ts";
-import type { AnnotationLibraryUnresolved } from "./lists.ts";
-import {
-  ANNOTATIONS,
-  TEXT_FIELD_SPECS,
-  freshValueOf,
-  fromLocalApi,
-} from "./model.ts";
 import type {
   AnnotationConfirmation,
   AnnotationMutation,
@@ -85,6 +80,12 @@ import type {
   PendingProposal,
   ProposedFields,
   WriteAttempt,
+} from "./model.ts";
+import {
+  ANNOTATIONS,
+  TEXT_FIELD_SPECS,
+  freshValueOf,
+  fromLocalApi,
 } from "./model.ts";
 import { leave, settle, standingOutcome, takeOver } from "./outcomes.ts";
 import type { CoreState } from "./state.ts";
@@ -351,12 +352,15 @@ const patchGeometry = Effect.fnUntraced(function* (
       },
     });
   }
+  const rawPosition = yield* decodePositionJson(
+    writePosition(edit.position),
+  ).pipe(cannotFail("writePosition writes the position as JSON text"));
   return yield* command(core, annotationKey, {
     write: "geometry",
     attempted: edit,
     input,
     request: (target, record) => geometryPatch(target, record.type, edit),
-    propose: (record) => proposedGeometry(record, edit),
+    propose: (record) => proposedGeometry(record, edit, rawPosition),
     ...(input === "keyboard" && {
       join: { input, at: yield* DateTime.now },
     }),
@@ -522,7 +526,7 @@ const command = Effect.fnUntraced(function* (
   const operation = mutation.execute(proposal);
   const answer = Effect.tryPromise({
     try: () => operation,
-    catch: (cause) => new WriteRunFailed({ cause }),
+    catch: (cause) => WriteRunFailed.make({ cause }),
   });
   core.operations.set(mutation, answer);
   if (proposal) {
@@ -770,7 +774,10 @@ const uncount = Effect.fnUntraced(function* (
     return;
   }
   core.writesInFlight.delete(attachmentKey);
-  if (yield* core.localApi.demandSource) return;
+  if (yield* core.localApi.demandSource) {
+    yield* letGo(core, attachmentKey);
+    return;
+  }
   yield* FiberSet.run(
     core.fibers,
     read(core, attachmentKey).pipe(
@@ -805,17 +812,16 @@ const firstHeldLockRefusal = Effect.fnUntraced(function* (
   failure: LockedFailure;
 } | null> {
   const verb: LockedVerb = kind === "existence" ? "delete" : kind;
-  const refused = Option.getOrNull(
-    yield* Effect.findFirstFilter(annotationKeys, (annotationKey) =>
-      writeLock(core, annotationKey).pipe(
-        Effect.map((lock) =>
-          lock && lockRefuses(lock, verb)
-            ? Result.succeed({ annotationKey, lock })
-            : Result.fail(undefined),
-        ),
+  const found = yield* Effect.findFirstFilter(annotationKeys, (annotationKey) =>
+    writeLock(core, annotationKey).pipe(
+      Effect.map((lock) =>
+        lock && lockRefuses(lock, verb)
+          ? Result.succeed({ annotationKey, lock })
+          : Result.fail(undefined),
       ),
     ),
   );
+  const refused = Option.getOrNull(found);
   if (!refused) return null;
   const { annotationKey, lock } = refused;
   yield* Effect.logDebug("A lock refused a write").pipe(
@@ -846,14 +852,13 @@ const writeBlocked = Effect.fnUntraced(function* (
     case "authorization-required":
     case "authorizing":
       return { kind: "unauthorized" };
-    case "cooldown":
+    case "cooldown": {
+      const now = yield* DateTime.now;
       return {
         kind: "cooldown",
-        retryAfter: DateTime.distance(
-          yield* DateTime.now,
-          capability.retryAfter,
-        ),
+        retryAfter: DateTime.distance(now, capability.retryAfter),
       };
+    }
     case "read-only":
       if (
         capability.reason === "probing" ||
@@ -1035,14 +1040,16 @@ function conflictOf(
     : { write, attempted, fresh };
 }
 
+const decodePositionJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
 function proposedGeometry(
   record: AnnotationRecord,
   edit: GeometryEdit,
+  rawPosition: Readonly<Record<string, unknown>>,
 ): ProposedFields {
-  const position = parseAnnotationPosition(
-    JSON.parse(writePosition(edit.position)) as AnnotationPositionRaw,
-    "application/pdf",
-  );
+  const position = parseAnnotationPosition(rawPosition, "application/pdf");
   const quotes = record.type === "highlight" || record.type === "underline";
   return {
     ...(position.kind !== "unknown" && { position }),

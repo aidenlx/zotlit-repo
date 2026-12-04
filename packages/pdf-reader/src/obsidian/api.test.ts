@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { ApiReport } from "./api.browser-test.ts";
@@ -36,10 +36,12 @@ it.skipIf(!testElectron)(
       alias: { ...readerAlias, ...obsidianStandIn },
       timeoutMs: 90_000,
     })) as ApiReport;
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 2 },
+      api: { major: 1, minor: 4 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",

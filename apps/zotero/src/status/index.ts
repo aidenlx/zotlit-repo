@@ -1,17 +1,17 @@
+import type { WalCheckpoint } from "#notify/freshness.ts";
+import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
 
-import { requireMessage } from "@/lib/l10n.ts";
-import type { WalCheckpoint } from "@/notify/freshness.ts";
-import { prefs } from "@/prefs/index.ts";
-import type { FluentMessageId } from "@/types/fluent.ts";
-
 import databaseIcon from "./database.svg?inline";
+import type { DatabaseIconState } from "./model.ts";
 import {
   databaseIconState,
   databaseStatusMenuModel,
   manualOutcomeMessages,
 } from "./model.ts";
-import type { DatabaseIconState } from "./model.ts";
+
+import { requireMessage } from "#lib/l10n.ts";
+import { prefs } from "#prefs/index.ts";
 
 const logger = getLogger(["zotlit", "zotero", "database-status"]);
 
@@ -20,7 +20,7 @@ const SIDENAV_ID = "zotero-view-item-sidenav";
 
 function docsUrl(path: string): string {
   const prefix = Zotero.locale === "zh-CN" ? "/zh-CN" : "";
-  return `https://zotlit.aidenlx.site${prefix}${path}`;
+  return `https://zotlit.com${prefix}${path}`;
 }
 
 const ICON_APPEARANCE = {

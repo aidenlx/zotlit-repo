@@ -32,14 +32,6 @@ import { obRun } from "./obsidian-cli.ts";
 import { cli, cliCommand, waitFor } from "./obsidian-cli.ts";
 import type { BackgroundWindow } from "./page-notes-types.ts";
 import { pinPdfSidebar } from "./pdf-sidebar-pin.ts";
-import {
-  DATASET_QUERY_SPECS,
-  evaluateTier,
-  failedEngineChecks,
-  formatSummary,
-  median,
-  THRESHOLDS,
-} from "./query-record.ts";
 import type {
   CancelMeasurement,
   HeapMeasurement,
@@ -48,6 +40,14 @@ import type {
   QueryClass,
   QueryMeasurement,
   TierMeasurement,
+} from "./query-record.ts";
+import {
+  DATASET_QUERY_SPECS,
+  evaluateTier,
+  failedEngineChecks,
+  formatSummary,
+  median,
+  THRESHOLDS,
 } from "./query-record.ts";
 import {
   clearVault,
@@ -382,7 +382,7 @@ let vaultId = "";
 async function isVisible(): Promise<boolean> {
   const state = await obRun(
     vaultId,
-    async (_context) => {
+    async ({ require }) => {
       const win = require("@electron/remote").getCurrentWindow();
       return String(
         document.visibilityState === "visible" &&
@@ -904,9 +904,11 @@ function findings(rawTiers: RawTier[], tiers: TierMeasurement[]): string[] {
 async function environment(): Promise<string[]> {
   const versions = await obRun(
     vaultId,
-    async ({ app }) => {
+    async ({ app, require }) => {
+      const obsidian: unknown =
+        require("electron").ipcRenderer.sendSync("version");
       return JSON.stringify({
-        obsidian: require("electron").ipcRenderer.sendSync("version"),
+        obsidian,
         electron: process.versions.electron,
         chrome: process.versions.chrome,
         zotlit: app.plugins.manifests.zotlit!.version,
@@ -972,7 +974,7 @@ try {
 await mkdir(outDir, { recursive: true });
 const rawPath = join(outDir, "raw.json");
 const notes: string[] = [
-  "Queries run in Electron utility processes. The measurement vault uses the E2E window setup: background throttling is disabled and focus is emulated without moving OS focus. Execution slices and encoding steps retain the spec's 16 ms p99 / 32 ms maximum limits. Renderer timer gaps (4 ms sampling) are an additional check against those limits. All limit=all runs write complete JSON files and return small receipts. These measurements include worker transfer and export publication. Fixture startup and initial search indexing finish before timing begins.",
+  "Queries run in Electron utility processes. The measurement vault uses the E2E window setup: background throttling is disabled and focus is emulated without moving OS focus. Execution slices and encoding steps retain the spec's 16 ms p99 / 32 ms maximum limits. Renderer timer gaps (4 ms sampling) are an additional check against those limits. All limit=all runs export complete JSON files and return small receipts. The Worker sends each answer as byte chunks of about 256 KiB, and the window writes the export file and publishes it, so these measurements include the chunk transfer, the file write in the renderer, and the publication. Fixture startup and initial search indexing finish before timing begins.",
 ];
 const measured = rawTiers.map((raw) => toTier(raw, notes));
 notes.push(

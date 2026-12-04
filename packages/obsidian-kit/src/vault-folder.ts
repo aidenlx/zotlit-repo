@@ -13,7 +13,7 @@ export const ensureVaultFolder = Effect.fnUntraced(function* (path: string) {
   const existing = yield* vault.getAbstractFileByPathInsensitive(path);
   if (existing instanceof TFolder) return;
   if (existing instanceof TFile)
-    return yield* new VaultFolderBlockedError({ path });
+    return yield* VaultFolderBlockedError.make({ path });
   yield* vault.createFolder(path);
 });
 

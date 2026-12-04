@@ -34,9 +34,8 @@ describe("showNoteLinkOutcome", () => {
     [NoteLinkOutcome.ItemNotFound(), m.notice_protocol_item_not_found()],
   ] as const)("tells a refused link: %o", ([outcome, message]) =>
     Effect.gen(function* () {
-      expect(yield* noticesOf(outcome)).toEqual([
-        { message, duration: undefined },
-      ]);
+      const notices = yield* noticesOf(outcome);
+      expect(notices).toEqual([{ message, duration: undefined }]);
     }),
   );
 
@@ -54,7 +53,8 @@ describe("showNoteLinkOutcome", () => {
     "shows nothing for %o",
     (outcome) =>
       Effect.gen(function* () {
-        expect(yield* noticesOf(outcome)).toEqual([]);
+        const notices = yield* noticesOf(outcome);
+        expect(notices).toEqual([]);
       }),
   );
 
@@ -66,11 +66,10 @@ describe("showNoteLinkOutcome", () => {
     "tells an update-many run's %s outcome for 2 s",
     ([result, message]) =>
       Effect.gen(function* () {
-        expect(
-          yield* noticesOf(
-            NoteLinkOutcome.UpdateMany({ exit: updated(result) }),
-          ),
-        ).toEqual([{ message, duration: 2000 }]);
+        const notices = yield* noticesOf(
+          NoteLinkOutcome.UpdateMany({ exit: updated(result) }),
+        );
+        expect(notices).toEqual([{ message, duration: 2000 }]);
       }),
   );
 
@@ -84,11 +83,10 @@ describe("showNoteLinkOutcome", () => {
     "tells an update-all run's %s outcome for 2 s",
     ([result, message]) =>
       Effect.gen(function* () {
-        expect(
-          yield* noticesOf(
-            NoteLinkOutcome.UpdateAll({ exit: updated(result) }),
-          ),
-        ).toEqual([{ message, duration: 2000 }]);
+        const notices = yield* noticesOf(
+          NoteLinkOutcome.UpdateAll({ exit: updated(result) }),
+        );
+        expect(notices).toEqual([{ message, duration: 2000 }]);
       }),
   );
 
@@ -96,16 +94,14 @@ describe("showNoteLinkOutcome", () => {
     "shows nothing for an update run that reached its %s",
     (result) =>
       Effect.gen(function* () {
-        expect(
-          yield* noticesOf(
-            NoteLinkOutcome.UpdateMany({ exit: updated(result) }),
-          ),
-        ).toEqual([]);
-        expect(
-          yield* noticesOf(
-            NoteLinkOutcome.UpdateAll({ exit: updated(result) }),
-          ),
-        ).toEqual([]);
+        const notices = yield* noticesOf(
+          NoteLinkOutcome.UpdateMany({ exit: updated(result) }),
+        );
+        expect(notices).toEqual([]);
+        const updateAllNotices = yield* noticesOf(
+          NoteLinkOutcome.UpdateAll({ exit: updated(result) }),
+        );
+        expect(updateAllNotices).toEqual([]);
       }),
   );
 
@@ -116,7 +112,7 @@ describe("showNoteLinkOutcome", () => {
       Effect.gen(function* () {
         const profile = "Bk3Qn7XvT2Lp";
         const exit = Exit.fail(
-          new BatchUpdateRefusedError({
+          BatchUpdateRefusedError.make({
             diagnostic: unknownProfileDiagnostic(profile),
           }),
         );
@@ -132,7 +128,8 @@ describe("showNoteLinkOutcome", () => {
       Effect.gen(function* () {
         const exit = Exit.die(new Error("preflight failed"));
 
-        expect(yield* noticesOf(update({ exit }))).toEqual([
+        const notices = yield* noticesOf(update({ exit }));
+        expect(notices).toEqual([
           { message: m.batch_update_run_failed(), duration: 4000 },
         ]);
       }),
@@ -159,12 +156,16 @@ describe("showNoteLinkOutcome", () => {
   it.effect("tells an import run's failure for 4 s", () =>
     Effect.gen(function* () {
       const exit = Exit.die(new Error("index failed"));
-      expect(yield* noticesOf(NoteLinkOutcome.ImportNotes({ exit }))).toEqual([
+      const notices = yield* noticesOf(NoteLinkOutcome.ImportNotes({ exit }));
+      expect(notices).toEqual([
         { message: m.batch_import_failed(), duration: 4000 },
       ]);
-      expect(
-        yield* noticesOf(NoteLinkOutcome.ImportAllNotes({ exit })),
-      ).toEqual([{ message: m.batch_import_failed(), duration: 4000 }]);
+      const importAllNotices = yield* noticesOf(
+        NoteLinkOutcome.ImportAllNotes({ exit }),
+      );
+      expect(importAllNotices).toEqual([
+        { message: m.batch_import_failed(), duration: 4000 },
+      ]);
     }),
   );
 });

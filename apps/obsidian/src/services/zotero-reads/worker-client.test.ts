@@ -1,15 +1,18 @@
 import { it } from "@effect/vitest";
 import {
   Context,
+  Deferred,
   Effect,
   Fiber,
   FileSystem,
   Layer,
   Queue,
+  Ref,
   Stream,
 } from "effect";
 import { RpcGroup, RpcServer, RpcWorker } from "effect/rpc";
 import { TestClock } from "effect/testing";
+import { join } from "node:path";
 import { expect, vi } from "vitest";
 
 import { testObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
@@ -19,42 +22,58 @@ import {
   layerWorkspaceFrom,
   Workspace,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { SearchTokenizer } from "@zotlit/plugin-services/desktop/search-tokenizer/service.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
-import { layerPackDevice } from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
-import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import {
+  layerPackDevice,
   packDevice,
-  packFile,
-} from "@zotlit/plugin-services/obsidian/managed-binary/test-utils.ts";
+} from "@zotlit/plugin-services/obsidian/managed-binary/__fixtures__.ts";
+import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import type {
+  QueryJob,
+  QueryTypedJob,
+} from "@zotlit/query-views/worker/item-query/worker-protocol.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import {
   WorkerInitSchema,
   ZoteroReads,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
-import type { ReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
+import type { FileReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { launchWorker } from "@zotlit/zotero-reads/worker/worker-launch.ts";
-
-import { settingsOf } from "@/services/settings/__fixtures__.ts";
 
 import { workerClient } from "./worker-client.ts";
 
+import { settingsOf } from "#obsidian/settings/__fixtures__.ts";
+
+const dbPath = (dataDir: string) => join(dataDir, "zotero.sqlite");
+
 vi.mock("virtual:zotero-reads-worker", () => ({ default: "" }));
 
-const EMPTY_MODULE = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
-
-const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
+const workerFixture = Effect.fn("workerFixture")(function* () {
   const spawned = yield* Queue.unbounded<StandInWorker>();
-  const configured = yield* Queue.unbounded<ReadsConfig>();
+  const configured = yield* Queue.unbounded<FileReadsConfig>();
   const initial = yield* Queue.unbounded<
-    ReadsConfig & { readonly deferOpen: boolean }
+    FileReadsConfig & { readonly deferOpen: boolean }
   >();
   const refreshed = yield* Queue.unbounded<void>();
-  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  const events: string[] = [];
+  let configuring = 0;
+  const holdConfigure = yield* Ref.make<Deferred.Deferred<void> | null>(null);
+  const changesEnd = yield* Deferred.make<void>();
+  const context = yield* Effect.context<never>();
+  const run = Effect.runSyncWith(context);
   const group = RpcGroup.make(
     ...Array.from(ZoteroReads.requests.values()).filter(
       (rpc) =>
         rpc._tag === "Configure" ||
+        rpc._tag === "ItemQuery" ||
+        rpc._tag === "QueryAnswer" ||
+        rpc._tag === "NoteRefs" ||
+        rpc._tag === "SourceIdentity" ||
         rpc._tag === "Refresh" ||
         rpc._tag === "Changes" ||
         rpc._tag === "Ping",
@@ -68,7 +87,7 @@ const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
       super();
       run(Queue.offer(spawned, this));
     }
-    start() {
+    launch() {
       launchWorker(
         {
           addEventListener: this.endpoint.addEventListener.bind(this.endpoint),
@@ -89,15 +108,51 @@ const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
           Layer.provide(
             Layer.unwrap(
               RpcWorker.initialMessage(WorkerInitSchema).pipe(
-                Effect.orDie,
+                cannotFail("The test client sends a valid init message"),
                 Effect.tap((config) => Queue.offer(initial, config)),
                 Effect.as(
                   group.toLayer({
                     Configure: (config) =>
-                      Queue.offer(configured, config).pipe(Effect.asVoid),
+                      Effect.gen(function* () {
+                        const file = config as FileReadsConfig;
+                        events.push(`configure ${file.databasePath}`);
+                        configuring++;
+                        yield* Queue.offer(configured, file);
+                        const held = yield* Ref.get(holdConfigure);
+                        if (held) yield* Deferred.await(held);
+                        configuring--;
+                      }),
+                    ItemQuery: ({ job }) =>
+                      Effect.sync(() => {
+                        events.push("query");
+                        return { command: job.command };
+                      }),
+                    QueryAnswer: () =>
+                      Stream.fromEffect(
+                        Effect.sync(() => {
+                          events.push(
+                            configuring === 0
+                              ? "answer"
+                              : "answer during configure",
+                          );
+                        }),
+                      ).pipe(Stream.drain),
+                    NoteRefs: () => Stream.empty,
+                    SourceIdentity: () =>
+                      Effect.sync(() => {
+                        events.push("identity");
+                        return {
+                          kind: "file" as const,
+                          id: "source-b",
+                          databasePath: "/library-b/zotero.sqlite",
+                        };
+                      }),
                     Refresh: () =>
                       Queue.offer(refreshed, undefined).pipe(Effect.asVoid),
-                    Changes: () => Stream.never,
+                    Changes: () =>
+                      Stream.fromEffect(Deferred.await(changesEnd)).pipe(
+                        Stream.drain,
+                      ),
                     Ping: () => Effect.void,
                   }),
                 ),
@@ -121,19 +176,18 @@ const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
   const settings = yield* settingsOf({
     plugin: { loadData: async () => null, saveData: async () => undefined },
   });
-  const device = packDevice(installed ? new Uint8Array() : null, "1.2.0");
-  const pack = Context.get(
-    yield* Layer.build(layerPackDevice(device)),
-    ResourcePackPlatform,
-  );
+  const device = packDevice(null, "1.2.0", {});
+  const packContext = yield* Layer.build(layerPackDevice(device));
+  const pack = Context.get(packContext, ResourcePackPlatform);
   const host = new MemoryWorkspace();
-  const workspace = Context.get(
-    yield* Layer.build(layerWorkspaceFrom(host)),
-    Workspace,
-  );
+  const workspaceContext = yield* Layer.build(layerWorkspaceFrom(host));
+  const workspace = Context.get(workspaceContext, Workspace);
   return {
     spawned,
     configured,
+    events,
+    holdConfigure,
+    changesEnd,
     initial,
     refreshed,
     settings,
@@ -143,6 +197,11 @@ const workerFixture = Effect.fn("workerFixture")(function* (installed = false) {
     workspace,
   };
 });
+
+const noSearchTokenizer = stubService<SearchTokenizer["Service"]>(
+  "SearchTokenizer",
+  { library: Effect.succeed(null) },
+);
 
 it.effect("starts the worker with the loaded profile data directory", () =>
   Effect.gen(function* () {
@@ -163,6 +222,7 @@ it.effect("starts the worker with the loaded profile data directory", () =>
           Effect.provideService(ResourcePackPlatform, worker.pack),
           Effect.provideService(ObsidianEnv, testObsidianEnv()),
           Effect.provideService(Workspace, worker.workspace),
+          Effect.provideService(SearchTokenizer, noSearchTokenizer),
           Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         ),
       ),
@@ -170,18 +230,18 @@ it.effect("starts the worker with the loaded profile data directory", () =>
     );
     yield* Queue.take(started);
     yield* TestClock.adjust("1 second");
-    (yield* Queue.take(worker.spawned)).start();
+    (yield* Queue.take(worker.spawned)).launch();
     yield* Fiber.join(opening);
-    expect(yield* Queue.take(worker.initial)).toMatchObject({
-      databasePath: "/research-data/zotero.sqlite",
+    const item = yield* Queue.take(worker.initial);
+    expect(item).toMatchObject({
+      databasePath: dbPath("/research-data"),
       deferOpen: true,
-      chineseSegmenter: null,
     });
     worker.host.layoutReady();
     yield* Queue.take(worker.refreshed);
     yield* worker.settings.update({ "zotero.auto-refresh": false });
     expect((yield* Queue.take(worker.configured)).databasePath).toBe(
-      "/research-data/zotero.sqlite",
+      dbPath("/research-data"),
     );
   }),
 );
@@ -198,46 +258,22 @@ it.effect(
         Effect.provideService(ResourcePackPlatform, worker.pack),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.forkChild,
       );
       const spawned = yield* Queue.take(worker.spawned);
       yield* f.pref.setDataDir("/changed-during-connect");
-      spawned.start();
+      spawned.launch();
       yield* Fiber.join(opening);
       expect((yield* Queue.take(worker.configured)).databasePath).toBe(
-        "/changed-during-connect/zotero.sqlite",
+        dbPath("/changed-during-connect"),
       );
     }),
 );
 
 it.effect(
-  "sends the segmenter entry of the installed pack in the worker's first configuration",
-  () =>
-    Effect.gen(function* () {
-      const worker = yield* workerFixture(true);
-      const f = yield* zoteroPrefFixture();
-      const opening = yield* workerClient().pipe(
-        Effect.provideService(PluginSettings, worker.settings),
-        Effect.provideService(ZoteroPref, f.pref),
-        Effect.provideService(ResourcePackPlatform, worker.pack),
-        Effect.provideService(ObsidianEnv, testObsidianEnv()),
-        Effect.provideService(Workspace, worker.workspace),
-        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
-        Effect.forkChild,
-      );
-      (yield* Queue.take(worker.spawned)).start();
-      yield* Fiber.join(opening);
-      expect((yield* Queue.take(worker.initial)).chineseSegmenter).toEqual({
-        url: "app://device/plugins/zotlit-resources/main.js",
-        entry: "chinese-segmenter",
-        version: "1.2.0",
-      });
-    }),
-);
-
-it.effect(
-  "sends the worker the segmenter entry of a pack that Obsidian installs during the session",
+  "sends a query to the worker after the Configure of changed preferences that is still in flight",
   () =>
     Effect.gen(function* () {
       const worker = yield* workerFixture();
@@ -248,25 +284,162 @@ it.effect(
         Effect.provideService(ResourcePackPlatform, worker.pack),
         Effect.provideService(ObsidianEnv, testObsidianEnv()),
         Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
         Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
         Effect.forkChild,
       );
-      (yield* Queue.take(worker.spawned)).start();
-      yield* Fiber.join(opening);
-      expect((yield* Queue.take(worker.initial)).chineseSegmenter).toBeNull();
+      (yield* Queue.take(worker.spawned)).launch();
+      const reads = yield* Fiber.join(opening);
+      const held = yield* Deferred.make<void>();
+      yield* Ref.set(worker.holdConfigure, held);
+      yield* f.pref.setDataDir("/library-b");
+      yield* Queue.take(worker.configured);
+      const job: QueryTypedJob = {
+        id: "q",
+        command: "zotlit:query-schema",
+        schema: false,
+        customFields: true,
+        vault: { name: "Research", path: "/vaults/research" },
+        scope: MY_LIBRARY_SCOPE,
+        attachmentPaths: { dataDir: "/library-b", baseAttachmentPath: null },
+      };
+      const asked = yield* Effect.forkChild(reads.ItemQuery({ job }), {
+        startImmediately: true,
+      });
+      yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
+      expect(worker.events).toEqual([`configure ${dbPath("/library-b")}`]);
+      yield* Deferred.succeed(held, undefined);
+      yield* Fiber.join(asked);
+      expect(worker.events).toEqual([
+        `configure ${dbPath("/library-b")}`,
+        "query",
+      ]);
+    }),
+);
 
-      worker.device.install(
-        yield* Effect.promise(() =>
-          packFile({ "chinese-segmenter": EMPTY_MODULE }),
-        ),
-        "1.3.0",
+it.effect(
+  "opens the answer stream of a query after the Configure of changed preferences that is still in flight",
+  () =>
+    Effect.gen(function* () {
+      const worker = yield* workerFixture();
+      const f = yield* zoteroPrefFixture();
+      const opening = yield* workerClient().pipe(
+        Effect.provideService(PluginSettings, worker.settings),
+        Effect.provideService(ZoteroPref, f.pref),
+        Effect.provideService(ResourcePackPlatform, worker.pack),
+        Effect.provideService(ObsidianEnv, testObsidianEnv()),
+        Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
+        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.forkChild,
       );
-      worker.device.announce();
+      (yield* Queue.take(worker.spawned)).launch();
+      const reads = yield* Fiber.join(opening);
+      const held = yield* Deferred.make<void>();
+      yield* Ref.set(worker.holdConfigure, held);
+      yield* f.pref.setDataDir("/library-b");
+      yield* Queue.take(worker.configured);
+      const job: QueryJob = {
+        id: "q",
+        command: "zotlit:query-schema",
+        schema: true,
+        pluginVersion: "2.2.0",
+        vault: { name: "Research", path: "/vaults/research" },
+        scope: MY_LIBRARY_SCOPE,
+        attachmentPaths: { dataDir: "/library-b", baseAttachmentPath: null },
+      };
+      const asked = yield* Effect.forkChild(
+        Stream.runDrain(reads.QueryAnswer({ job })),
+        {
+          startImmediately: true,
+        },
+      );
+      yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
+      expect(worker.events).toEqual([`configure ${dbPath("/library-b")}`]);
+      yield* Deferred.succeed(held, undefined);
+      yield* Fiber.join(asked);
+      expect(worker.events).toEqual([
+        `configure ${dbPath("/library-b")}`,
+        "answer",
+      ]);
+    }),
+);
 
-      expect((yield* Queue.take(worker.configured)).chineseSegmenter).toEqual({
-        url: "app://device/plugins/zotlit-resources/main.js",
-        entry: "chinese-segmenter",
-        version: "1.3.0",
+it.effect(
+  "asks the worker for the source identity after the Configure of changed preferences that is still in flight",
+  () =>
+    Effect.gen(function* () {
+      const worker = yield* workerFixture();
+      const f = yield* zoteroPrefFixture();
+      const opening = yield* workerClient().pipe(
+        Effect.provideService(PluginSettings, worker.settings),
+        Effect.provideService(ZoteroPref, f.pref),
+        Effect.provideService(ResourcePackPlatform, worker.pack),
+        Effect.provideService(ObsidianEnv, testObsidianEnv()),
+        Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
+        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.forkChild,
+      );
+      (yield* Queue.take(worker.spawned)).launch();
+      const reads = yield* Fiber.join(opening);
+      const held = yield* Deferred.make<void>();
+      yield* Ref.set(worker.holdConfigure, held);
+      yield* f.pref.setDataDir("/library-b");
+      yield* Queue.take(worker.configured);
+      const asked = yield* Effect.forkChild(reads.SourceIdentity({}), {
+        startImmediately: true,
+      });
+      yield* Stream.runDrain(reads.NoteRefs({ itemIDs: [] }));
+      expect(worker.events).toEqual([`configure ${dbPath("/library-b")}`]);
+      yield* Deferred.succeed(held, undefined);
+      yield* Fiber.join(asked);
+      expect(worker.events).toEqual([
+        `configure ${dbPath("/library-b")}`,
+        "identity",
+      ]);
+    }),
+);
+
+it.effect(
+  "fails a query behind an in-flight Configure with DbUnavailable when the worker stops",
+  () =>
+    Effect.gen(function* () {
+      const worker = yield* workerFixture();
+      const f = yield* zoteroPrefFixture();
+      const opening = yield* workerClient().pipe(
+        Effect.provideService(PluginSettings, worker.settings),
+        Effect.provideService(ZoteroPref, f.pref),
+        Effect.provideService(ResourcePackPlatform, worker.pack),
+        Effect.provideService(ObsidianEnv, testObsidianEnv()),
+        Effect.provideService(Workspace, worker.workspace),
+        Effect.provideService(SearchTokenizer, noSearchTokenizer),
+        Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({})),
+        Effect.forkChild,
+      );
+      (yield* Queue.take(worker.spawned)).launch();
+      const reads = yield* Fiber.join(opening);
+      const deferred = yield* Deferred.make<void>();
+      yield* Ref.set(worker.holdConfigure, deferred);
+      yield* f.pref.setDataDir("/library-b");
+      yield* Queue.take(worker.configured);
+      const asked = yield* Effect.forkChild(reads.SourceIdentity({}), {
+        startImmediately: true,
+      });
+      yield* Deferred.succeed(worker.changesEnd, undefined);
+      const exit = yield* Fiber.await(asked).pipe(Effect.timeout("2 seconds"));
+      expect(exit).toMatchObject({
+        _tag: "Failure",
+        cause: {
+          reasons: [
+            {
+              error: {
+                _tag: "DbUnavailable",
+                message: "The database worker connection ended",
+              },
+            },
+          ],
+        },
       });
     }),
 );

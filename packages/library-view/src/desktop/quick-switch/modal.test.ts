@@ -1,17 +1,17 @@
 import { Effect, Layer } from "effect";
-import { Keymap, MarkdownView, Platform, TFile } from "obsidian";
 import type { App, Instruction, Modifier, WorkspaceLeaf } from "obsidian";
+import { Keymap, MarkdownView, Platform, TFile } from "obsidian";
 import { afterEach } from "vitest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attachment-open/resolve.ts";
-import { openAttachments } from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
 import type { LiteratureNoteAttachmentsHandle } from "@zotlit/annotations/obsidian/attachment-open/handle.ts";
 import { makeItem } from "@zotlit/db/item-fixture";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { DEFAULT_LITERATURE_NOTE_PROFILE } from "@zotlit/notes/obsidian/profile/settings.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -19,6 +19,8 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
 import { QuickSwitchModal } from "./modal.ts";
 import type { QuickSwitchDeps } from "./register.ts";
@@ -29,17 +31,10 @@ import { defaults } from "#__fixtures__/settings.ts";
 const literatureNoteAttachments =
   vi.fn<LiteratureNoteAttachmentsHandle["literatureNoteAttachments"]>();
 
-vi.mock(
-  "@zotlit/annotations/desktop/attachment-open/open-attachments.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/annotations/desktop/attachment-open/open-attachments.ts")
-    >()),
-    openAttachments: vi.fn(),
-  }),
-);
-
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  Notice.instances.length = 0;
+});
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
   await cleanup.disposeAsync();
@@ -50,16 +45,19 @@ function file(path: string): TFile {
   return Object.assign(new TFile(), { path });
 }
 
+const fullItem = (indexedKey: string) =>
+  makeItem(
+    {
+      itemType: "journalArticle",
+      key: indexedKey,
+      title: "Paper",
+    },
+    { key: indexedKey, indexedKey },
+  );
+
 function searchHit(indexedKey: string): SearchHit {
   return {
-    item: makeItem(
-      {
-        itemType: "journalArticle",
-        key: indexedKey,
-        title: "Paper",
-      },
-      { key: indexedKey, indexedKey },
-    ),
+    item: fullItem(indexedKey),
     matches: [],
     library: null,
     cited: false,
@@ -109,14 +107,7 @@ function findHandler(
   modal: QuickSwitchModal,
   modifier: Modifier,
 ): ((evt: KeyboardEvent) => boolean | void) | undefined {
-  const scope = modal.scope as unknown as {
-    handlers: {
-      modifiers: Modifier[] | null;
-      key: string | null;
-      func: (evt: KeyboardEvent) => boolean | void;
-    }[];
-  };
-  return scope.handlers.find(
+  return modal.scope.handlers?.find(
     (h) => h.key === "Enter" && h.modifiers?.includes(modifier),
   )?.func;
 }
@@ -125,14 +116,7 @@ function findExactHandler(
   modal: QuickSwitchModal,
   modifiers: Modifier[],
 ): ((evt: KeyboardEvent) => boolean | void) | undefined {
-  const scope = modal.scope as unknown as {
-    handlers: {
-      modifiers: Modifier[] | null;
-      key: string | null;
-      func: (evt: KeyboardEvent) => boolean | void;
-    }[];
-  };
-  return scope.handlers.find(
+  return modal.scope.handlers?.find(
     (h) =>
       h.key === "Enter" &&
       h.modifiers?.length === modifiers.length &&
@@ -228,36 +212,43 @@ describe("QuickSwitchModal PDF chord", () => {
   }
 
   it("resolves the Item's Attachments instead of its note on Shift+Enter", async () => {
-    const { deps, modal } = pdfDeps();
+    const { modal, open } = pdfDeps();
     const attachments = [openable("ATCH1")];
-    literatureNoteAttachments.mockResolvedValue(attachments);
+    literatureNoteAttachments.mockResolvedValue({
+      attachments,
+      filesUnavailable: false,
+    });
 
     await modal.onChooseSuggestion(searchHit("PAPER234"), {
       shiftKey: true,
     } as KeyboardEvent);
 
     expect(literatureNoteAttachments).toHaveBeenCalledWith("PAPER234");
-    expect(openAttachments).toHaveBeenCalledExactlyOnceWith(attachments, {
-      reader: expect.anything(),
-      app: deps.app,
-    });
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      { kind: "attachment", attachmentKey: "ATCH1" },
+      false,
+    );
   });
 
   it("opens nothing, and shows no notice, when unload ends the lookup", async () => {
-    const { modal } = pdfDeps();
+    const { modal, open } = pdfDeps();
     literatureNoteAttachments.mockResolvedValue(undefined);
 
     await modal.onChooseSuggestion(searchHit("PAPER234"), {
       shiftKey: true,
     } as KeyboardEvent);
 
-    expect(openAttachments).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    expect(Notice.instances).toEqual([]);
   });
 
   it("honors Mod+Shift+Enter's new-pane request, however many Attachments resolve", async () => {
     const { modal, open } = pdfDeps();
     const opened = openable("ATCH1");
-    literatureNoteAttachments.mockResolvedValue([opened]);
+    literatureNoteAttachments.mockResolvedValue({
+      attachments: [opened],
+      filesUnavailable: false,
+    });
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(true);
 
     await modal.onChooseSuggestion(searchHit("PAPER234"), {
@@ -265,8 +256,6 @@ describe("QuickSwitchModal PDF chord", () => {
       metaKey: true,
     } as KeyboardEvent);
 
-    const { reader } = vi.mocked(openAttachments).mock.calls[0]![1];
-    void reader.open(opened, false);
     expect(open).toHaveBeenCalledExactlyOnceWith(
       { kind: "attachment", attachmentKey: "ATCH1" },
       true,
@@ -291,7 +280,7 @@ describe("QuickSwitchModal Profile creation", () => {
             keys.map((key) => [
               key,
               {
-                item: searchHit(key).item,
+                item: fullItem(key),
                 selection: {
                   selector: books,
                   source: "match" as const,
@@ -314,6 +303,15 @@ describe("QuickSwitchModal Profile creation", () => {
           ),
         ),
     );
+    const itemReads: string[] = [];
+    const itemReader = stubService<ZoteroReadsApi>("ZoteroReadsApi", {
+      ItemsByIndexedKeys: ({ indexedKeys }) => {
+        itemReads.push(...indexedKeys);
+        return Effect.succeed(
+          new Map(indexedKeys.map((key) => [key, fullItem(key)])),
+        ) as never;
+      },
+    });
     const openLinkText = vi.fn(async () => {});
     const getLeavesOfType = vi.fn((): WorkspaceLeaf[] => []);
     const revealLeaf = vi.fn(async () => {});
@@ -342,6 +340,10 @@ describe("QuickSwitchModal Profile creation", () => {
             getNotesByItemKey: () => Effect.succeed(existing ? [existing] : []),
           }),
           Layer.mock(NoteFeature, { planCreations }),
+          Layer.mock(ZoteroReads, {
+            reads: itemReader,
+            snapshot: Effect.succeed(itemReader),
+          }),
           Layer.mock(ZoteroPref, {
             current: Effect.succeed(
               stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
@@ -368,6 +370,7 @@ describe("QuickSwitchModal Profile creation", () => {
     });
     return {
       deps,
+      itemReads,
       planCreations,
       openLinkText,
       getLeavesOfType,
@@ -378,14 +381,14 @@ describe("QuickSwitchModal Profile creation", () => {
   }
 
   it("opens an existing stamped note without a picker or a Profile change", async () => {
-    const { modal, planCreations, openLinkText } = await creationDeps(
-      file("Books/Existing.md"),
-    );
+    const { modal, planCreations, openLinkText, itemReads } =
+      await creationDeps(file("Books/Existing.md"));
     await modal.onChooseSuggestion(searchHit("PAPER234"), {} as KeyboardEvent);
     expect(openLinkText).toHaveBeenCalledWith("Books/Existing.md", "", false, {
       active: true,
     });
     expect(planCreations).not.toHaveBeenCalled();
+    expect(itemReads).toEqual([]);
   });
 
   async function chooseOpenNote(newPane: boolean) {
@@ -479,12 +482,14 @@ describe("QuickSwitchModal Profile creation", () => {
     expect(openLinkText).not.toHaveBeenCalled();
   });
 
-  it("opens the created note and preserves a request for a new pane", async () => {
-    const { modal, planCreations, openLinkText } = await creationDeps();
+  it("reads the Item of the picked row, opens the created note and preserves a request for a new pane", async () => {
+    const { modal, planCreations, openLinkText, itemReads } =
+      await creationDeps();
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(true);
     await modal.onChooseSuggestion(searchHit("PAPER234"), {
       metaKey: true,
     } as KeyboardEvent);
+    expect(itemReads).toEqual(["PAPER234"]);
     expect(planCreations).toHaveBeenCalledOnce();
     expect(openLinkText).toHaveBeenCalledWith("Books/Paper.md", "", true, {
       active: true,

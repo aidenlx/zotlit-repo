@@ -1,8 +1,9 @@
 import type { EffectiveReadMode } from "#contract/rpc.ts";
-import type { ReadsConfig } from "#contract/rpc.ts";
-import type { OpenClient } from "#worker/connection.ts";
+import type { FileReadsConfig, ReadsConfig } from "#contract/rpc.ts";
+import type { OpenClient, ReadCopy } from "#worker/connection.ts";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -12,41 +13,47 @@ import {
   Layer,
   Queue,
   Ref,
+  Schema,
   Scope,
   Semaphore,
   Stream,
 } from "effect";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { getSchemaVersions, SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import type { ZoteroDatabase, ZoteroSchemaVersions } from "@zotlit/db";
-import { createClient } from "@zotlit/db/client/node";
+import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import {
   ZOTERO_DB_FILENAME,
   ZOTERO_WAL_FILENAME,
 } from "@zotlit/plugin-kernel/constants.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
-import { closeClient, nodeClient } from "./node-client.ts";
+import { closeClient, nodeClient, watchCorruption } from "./node-client.ts";
 import { readParentBeside } from "./read-parent.ts";
-import {
-  buildSqliteUri,
-  prepareRead,
-  snapshotSource,
-  sourceFingerprintsEqual,
-  walGenerationSize,
-} from "./read-source.ts";
 import type {
   PreparedRead,
   ReadFallbackReason,
   SourceFingerprint,
 } from "./read-source.ts";
+import {
+  buildSqliteUri,
+  checkClone,
+  prepareRead,
+  snapshotSource,
+  sourceFingerprintsEqual,
+  walGenerationSize,
+} from "./read-source.ts";
 import { reapReadClones } from "./reap-temps.ts";
+import type { SnapshotCheck } from "./snapshot-integrity-check.ts";
+import { verifySnapshotInProcess } from "./snapshot-integrity-check.ts";
+import type { VerifySnapshot } from "./snapshot-integrity.ts";
 
 import { makeStateFeed } from "#contract/change-feed.ts";
-import { DbUnavailable } from "#contract/rpc.ts";
+import { DbUnavailable, fileConfigOf } from "#contract/rpc.ts";
 import {
   Connection,
   makeClientRef,
@@ -54,9 +61,15 @@ import {
   toDbUnavailable,
   validateClient,
 } from "#worker/connection.ts";
+import { fileSourceIdentity } from "#worker/connection.ts";
 
-const WATCH_DEBOUNCE_MS = 1200;
-const IMMUTABLE_WATCH_DEBOUNCE_MS = 300;
+const WATCH_DEBOUNCE_MS = 300;
+const WATCH_MAX_WAIT_MS = 10_000;
+
+class WatchFailed extends Schema.TaggedError<
+  WatchFailed,
+  { readonly brand: unique symbol }
+>()("WatchFailed", { path: Schema.String, cause: Schema.Defect() }) {}
 
 const logDebug = (message: string, annotations: Record<string, unknown> = {}) =>
   Effect.logDebug(message).pipe(
@@ -91,8 +104,9 @@ const logWarningCause = (
 
 export interface SourcePorts {
   prepareRead: (
-    mode: ReadsConfig["readMode"],
+    mode: FileReadsConfig["readMode"],
     path: string,
+    fingerprint: SourceFingerprint | null,
   ) => Effect.Effect<
     PreparedRead,
     DbUnavailable,
@@ -101,34 +115,54 @@ export interface SourcePorts {
   snapshotSource: (
     path: string,
   ) => Effect.Effect<SourceFingerprint, DbUnavailable>;
-  createClient: (uri: string) => NodeDatabaseClient;
+  createClient: (uri: string, onCorruption: () => void) => NodeDatabaseClient;
+  verifySnapshot: VerifySnapshot;
   reapReadClones: (options: {
     parent: string;
   }) => Effect.Effect<unknown, DbUnavailable, FileSystem.FileSystem>;
 }
 
 const defaultPorts: SourcePorts = {
-  prepareRead,
+  prepareRead: (mode, path, fingerprint) =>
+    prepareRead(mode, path, { fingerprint }),
   snapshotSource,
-  createClient: (uri) => createClient(uri, { jit: true }),
+  createClient: (uri, onCorruption) =>
+    connectClient(watchCorruption(new DatabaseSync(uri), onCorruption), {
+      jit: true,
+    }),
+  verifySnapshot: verifySnapshotInProcess,
   reapReadClones,
 };
 
 export interface SourceOptions {
   ports?: Partial<SourcePorts>;
-  initial?: ReadsConfig | null;
+  initial?: FileReadsConfig | null;
   deferOpen?: boolean;
+  onDamageChecked?: () => Effect.Effect<void>;
 }
 
 interface WatchSignal {
-  trusted: boolean;
   filename?: string;
 }
 
+type RefreshCheck = "after" | SnapshotCheck;
+
 interface RefreshRequest {
   skipUnchanged: boolean;
+  fingerprint: SourceFingerprint | null;
+  check: RefreshCheck;
   done: Deferred.Deferred<void, DbUnavailable>;
 }
+
+const CHECK_ORDER: ReadonlyArray<RefreshCheck> = ["after", "quick", "full"];
+
+const strongestCheck = (checks: ReadonlyArray<RefreshCheck>): RefreshCheck =>
+  CHECK_ORDER[
+    Math.max(0, ...checks.map((check) => CHECK_ORDER.indexOf(check)))
+  ]!;
+
+const checkOf = (requests: ReadonlyArray<RefreshRequest>): RefreshCheck =>
+  strongestCheck(requests.map(({ check }) => check));
 
 export function layerSource(
   options?: SourceOptions,
@@ -140,7 +174,7 @@ export function layerSource(
       const lifetime = yield* Scope.Scope;
       const fs = yield* FileSystem.FileSystem;
       const state = yield* Ref.make<{
-        config: ReadsConfig | null;
+        config: FileReadsConfig | null;
         state: "loading" | "ready" | "degraded";
         lastError: DbUnavailable | null;
         hasClient: boolean;
@@ -151,6 +185,7 @@ export function layerSource(
         schemaVersions: ZoteroSchemaVersions | null;
         sweptReadParent: string | null;
         missingDbSignalled: boolean;
+        servedCloneFailed: boolean;
       }>({
         config: null,
         state: "loading",
@@ -163,6 +198,7 @@ export function layerSource(
         schemaVersions: null,
         sweptReadParent: null,
         missingDbSignalled: false,
+        servedCloneFailed: false,
       });
       const loggedFallbacks = yield* Ref.make(new Set<ReadFallbackReason>());
       const mainWatcherScope = yield* Ref.make<Scope.Closeable | null>(null);
@@ -170,8 +206,11 @@ export function layerSource(
       const watchBinds = yield* Semaphore.make(1);
       const watchSignals = yield* Queue.unbounded<WatchSignal>();
       const watchTimer = yield* Ref.make<Fiber.Fiber<void> | null>(null);
-      const watchTrusted = yield* Ref.make(false);
+      const watchDeadline = yield* Ref.make<number | null>(null);
       const refreshRequests = yield* Queue.unbounded<RefreshRequest>();
+      const damagedReads = yield* Queue.unbounded<string>();
+      const servedClone = yield* Ref.make<string | null>(null);
+      const checkedClone = yield* Ref.make<string | null>(null);
       const firstSettled = yield* Deferred.make<void>();
       const held = yield* Ref.make(
         Boolean(options?.initial && options.deferOpen),
@@ -190,7 +229,6 @@ export function layerSource(
       });
       const cancelWatchTimer = Effect.gen(function* () {
         const timer = yield* Ref.getAndSet(watchTimer, null);
-        yield* Ref.set(watchTrusted, false);
         if (timer) yield* Fiber.interrupt(timer);
       });
       yield* Effect.addFinalizer(() =>
@@ -203,15 +241,18 @@ export function layerSource(
           error: current.lastError,
           readMode: current.readMode,
           moved: current.moved,
+          served: current.hasClient,
           missing: current.missingDbSignalled,
         };
       });
       const databaseGenerations = makeDatabaseGenerations();
+      const readCopies = new WeakMap<ZoteroDatabase, ReadCopy>();
+      let copies = 0;
       const clients = yield* makeClientRef(
         Effect.failSync(
           () =>
             Ref.getUnsafe(state).lastError ??
-            new DbUnavailable({ message: "No database source is open" }),
+            DbUnavailable.make({ message: "No database source is open" }),
         ),
       );
 
@@ -249,13 +290,14 @@ export function layerSource(
       const reportSchemaVersions = Effect.fnUntraced(function* (
         client: ZoteroDatabase,
       ) {
-        const versions = yield* Effect.try(() =>
-          getSchemaVersions(client),
-        ).pipe(
+        const versions = yield* Effect.try({
+          try: () => getSchemaVersions(client),
+          catch: toDbUnavailable,
+        }).pipe(
           Effect.catch((error) =>
-            logDebug("Zotero schema version unreadable", {
-              error: error.cause,
-            }).pipe(Effect.as(null)),
+            logDebug("Zotero schema version unreadable", { error }).pipe(
+              Effect.as(null),
+            ),
           ),
         );
         if (versions === null) return;
@@ -306,17 +348,22 @@ export function layerSource(
         prepared: PreparedRead,
         file: string,
       ): Effect.fn.Return<
-        OpenClient & { readonly readMode: EffectiveReadMode },
+        OpenClient & {
+          readonly readMode: EffectiveReadMode;
+          readonly clonePath: string;
+          readonly uri: string;
+        },
         DbUnavailable
       > {
         const clientScope = yield* Scope.make();
+        const uri = buildSqliteUri(prepared.path, prepared.uriOptions);
         return yield* Effect.onError(
           Effect.gen(function* () {
             const client = yield* Effect.acquireRelease(
               Effect.try({
                 try: () =>
-                  ports.createClient(
-                    buildSqliteUri(prepared.path, prepared.uriOptions),
+                  ports.createClient(uri, () =>
+                    Queue.offerUnsafe(damagedReads, prepared.path),
                   ),
                 catch: toDbUnavailable,
               }),
@@ -331,6 +378,8 @@ export function layerSource(
             return {
               client: validated,
               readMode: prepared.effectiveMode,
+              clonePath: prepared.path,
+              uri,
               close: Scope.close(clientScope, Exit.void).pipe(
                 Effect.ensuring(Scope.close(readScope, Exit.void)),
               ),
@@ -364,13 +413,21 @@ export function layerSource(
       const refreshOnce = Effect.fnUntraced(
         function* (
           skipUnchanged: boolean,
+          observed: SourceFingerprint | null,
+          requested: RefreshCheck,
         ): Effect.fn.Return<DbUnavailable | null> {
           const before = yield* Ref.get(state);
+          const check = before.lastError
+            ? strongestCheck([requested, "quick"])
+            : requested;
           const current = before.config;
           if (!current) return null;
           const { databasePath, readMode: configuredMode } = current;
           yield* reapReadParent(databasePath);
-          const nextFingerprint = yield* trySnapshotSource(databasePath);
+          const nextFingerprint =
+            observed?.path === databasePath
+              ? observed
+              : yield* trySnapshotSource(databasePath);
           if (
             skipUnchanged &&
             (yield* Queue.size(refreshRequests)) === 0 &&
@@ -396,27 +453,54 @@ export function layerSource(
                   Effect.gen(function* () {
                     const prepared = yield* restore(
                       ports
-                        .prepareRead(configuredMode, databasePath)
+                        .prepareRead(
+                          configuredMode,
+                          databasePath,
+                          nextFingerprint,
+                        )
                         .pipe(
                           Scope.provide(readScope),
                           Effect.provideService(FileSystem.FileSystem, fs),
                         ),
                     );
-                    return yield* openClient(readScope, prepared, databasePath);
+                    if (check === "full")
+                      yield* restore(
+                        ports.verifySnapshot(prepared.path, "full"),
+                      );
+                    if (check === "quick")
+                      yield* restore(
+                        checkClone(prepared, ports.verifySnapshot),
+                      );
+                    return {
+                      ...(yield* openClient(readScope, prepared, databasePath)),
+                      fingerprint: prepared.fingerprint,
+                      prepared,
+                    };
                   }),
                   () => Scope.close(readScope, Exit.void),
                 );
+                copies += 1;
+                readCopies.set(opened.client, {
+                  uri: opened.uri,
+                  sequence: copies,
+                });
                 yield* clients.swap(opened);
+                yield* Ref.set(servedClone, opened.clonePath);
+                if (check === "after")
+                  yield* checkServedClone(opened.prepared).pipe(
+                    Effect.forkIn(readScope),
+                  );
                 yield* Ref.update(state, (previous) => ({
                   ...previous,
                   hasClient: true,
                   sourcePath: databasePath,
                   readMode: opened.readMode,
-                  fingerprint: nextFingerprint,
+                  fingerprint: opened.fingerprint,
                   state: "ready" as const,
                   lastError: null,
                   moved: false,
                   missingDbSignalled: false,
+                  servedCloneFailed: false,
                 }));
               }),
             ),
@@ -430,21 +514,26 @@ export function layerSource(
             yield* publish({ _tag: "refresh-failed", error, moved });
             yield* logWarningCause("Failed to refresh Zotero database", error);
             yield* maybeSignalMissingDatabase(databasePath);
-            const after = yield* Ref.modify(state, (previous) => [
-              { hasClient: previous.hasClient },
-              {
-                ...previous,
-                lastError: error,
-                moved,
-                ...(!previous.hasClient && {
-                  state: "degraded" as const,
-                }),
-              },
-            ]);
-            if (!after.hasClient) {
-              yield* closeWatcherScopes;
-              yield* publish({ _tag: "degraded", error });
-            }
+            const after = yield* Ref.modify(state, (previous) => {
+              const degraded =
+                !previous.hasClient || previous.servedCloneFailed;
+              return [
+                { hasClient: previous.hasClient, degraded },
+                {
+                  ...previous,
+                  lastError: error,
+                  moved,
+                  ...(degraded && { state: "degraded" as const }),
+                },
+              ];
+            });
+            if (!after.hasClient) yield* closeWatcherScopes;
+            if (after.degraded)
+              yield* publish({
+                _tag: "degraded",
+                error,
+                ...(after.hasClient && { served: true }),
+              });
             return error;
           }
           yield* rebindWatchers();
@@ -466,20 +555,34 @@ export function layerSource(
 
       const runRefreshes = (
         callers: ReadonlyArray<RefreshRequest>,
-        skipUnchanged: boolean,
+        {
+          skipUnchanged,
+          observed,
+          check,
+        }: {
+          skipUnchanged: boolean;
+          observed: SourceFingerprint | null;
+          check: RefreshCheck;
+        },
       ): Effect.Effect<void> =>
         Effect.gen(function* () {
-          const failure = yield* refreshOnce(skipUnchanged);
+          const failure = yield* refreshOnce(skipUnchanged, observed, check);
           if ((yield* Queue.size(refreshRequests)) > 0) {
             yield* logDebug("Trailing request queued, rerunning refresh");
             const trailing = yield* Queue.takeAll(refreshRequests);
-            return yield* runRefreshes([...callers, ...trailing], false);
+            return yield* runRefreshes([...callers, ...trailing], {
+              skipUnchanged: trailing.every(
+                ({ skipUnchanged }) => skipUnchanged,
+              ),
+              observed: null,
+              check: checkOf(trailing),
+            });
           }
           const outcome = failure ? Exit.fail(failure) : Exit.void;
           yield* Effect.forEach(
             callers,
             ({ done }) => Deferred.done(done, outcome),
-            { discard: true },
+            { concurrency: 1, discard: true },
           );
         });
 
@@ -487,10 +590,15 @@ export function layerSource(
         Effect.flatMap((requests) =>
           Effect.andThen(
             publish({ _tag: "refreshing", active: true }),
-            runRefreshes(
-              requests,
-              requests.every(({ skipUnchanged }) => skipUnchanged),
-            ),
+            runRefreshes(requests, {
+              skipUnchanged: requests.every(
+                ({ skipUnchanged }) => skipUnchanged,
+              ),
+              observed:
+                requests.findLast(({ fingerprint }) => fingerprint)
+                  ?.fingerprint ?? null,
+              check: checkOf(requests),
+            }),
           ).pipe(
             Effect.ensuring(publish({ _tag: "refreshing", active: false })),
           ),
@@ -501,15 +609,42 @@ export function layerSource(
 
       const enqueueRefresh = ({
         skipUnchanged = false,
-      }: { skipUnchanged?: boolean } = {}): Effect.Effect<
-        Deferred.Deferred<void, DbUnavailable>
-      > =>
+        fingerprint = null,
+        check = "after",
+      }: {
+        skipUnchanged?: boolean;
+        fingerprint?: SourceFingerprint | null;
+        check?: RefreshCheck;
+      } = {}): Effect.Effect<Deferred.Deferred<void, DbUnavailable>> =>
         Effect.gen(function* () {
           const done = yield* Deferred.make<void, DbUnavailable>();
           yield* Ref.set(held, false);
-          yield* Queue.offer(refreshRequests, { skipUnchanged, done });
+          yield* Queue.offer(refreshRequests, {
+            skipUnchanged,
+            fingerprint,
+            check,
+            done,
+          });
           return done;
         });
+
+      const checkServedClone = (prepared: PreparedRead) =>
+        checkClone(prepared, ports.verifySnapshot).pipe(
+          Effect.catch((error) =>
+            Effect.gen(function* () {
+              if ((yield* Ref.get(servedClone)) !== prepared.path) return;
+              yield* Ref.update(state, (previous) => ({
+                ...previous,
+                servedCloneFailed: true,
+              }));
+              yield* logWarningCause(
+                "A served database read snapshot failed the quick check",
+                error,
+              );
+              yield* enqueueRefresh({ check: "quick" });
+            }),
+          ),
+        );
 
       const closeWalWatcher = Effect.gen(function* () {
         const scope = yield* Ref.getAndSet(walWatcherScope, null);
@@ -531,48 +666,45 @@ export function layerSource(
           previousWalSize: walGenerationSize(previous?.wal),
           currentWalSize: walGenerationSize(currentFingerprint?.wal),
         });
-        return moved;
+        return { moved, fingerprint: currentFingerprint };
       });
 
-      const refreshIfSourceMoved = Effect.fnUntraced(function* ({
-        trusted,
-      }: WatchSignal) {
-        if (!trusted) {
-          const moved = yield* sourceMoved;
-          const current = yield* Ref.get(state);
-          if (current.readMode !== "immutable" && !moved) {
-            yield* logDebug(
-              "Watcher tick ignored, database unchanged since last read",
-            );
-            return;
-          }
+      const refreshIfSourceMoved = Effect.fnUntraced(function* () {
+        const { moved, fingerprint } = yield* sourceMoved;
+        const current = yield* Ref.get(state);
+        if (current.readMode !== "immutable" && !moved) {
+          yield* logDebug(
+            "Watcher tick ignored, database unchanged since last read",
+          );
+          return;
         }
-        if (!trusted && !(yield* Ref.get(state)).config?.autoRefresh) {
+        if (!(yield* Ref.get(state)).config?.autoRefresh) {
           yield* logDebug("Watcher tick ignored, auto-refresh switched off");
           return;
         }
-        yield* enqueueRefresh({ skipUnchanged: trusted });
+        yield* enqueueRefresh({
+          fingerprint,
+          skipUnchanged: fingerprint !== null,
+        });
       });
 
       const scheduleWatchedRefresh = Effect.fnUntraced(function* ({
-        trusted,
         filename,
       }: WatchSignal) {
         if (filename === ZOTERO_WAL_FILENAME) yield* syncWalWatcher();
-        if (trusted) yield* Ref.set(watchTrusted, true);
-        const readMode = (yield* Ref.get(state)).readMode;
-        const debounceMs =
-          readMode === "immutable"
-            ? IMMUTABLE_WATCH_DEBOUNCE_MS
-            : WATCH_DEBOUNCE_MS;
-        const timer = yield* Effect.andThen(
-          Effect.sleep(Duration.millis(debounceMs)),
-          Ref.getAndSet(watchTrusted, false).pipe(
-            Effect.flatMap((wasTrusted) =>
-              refreshIfSourceMoved({ trusted: wasTrusted }),
-            ),
+        const now = yield* Clock.currentTimeMillis;
+        const deadline = yield* Ref.modify(watchDeadline, (current) => {
+          const next = current ?? now + WATCH_MAX_WAIT_MS;
+          return [next, next];
+        });
+        const wait = Math.min(WATCH_DEBOUNCE_MS, deadline - now);
+        const timer = yield* Effect.sleep(Duration.millis(wait)).pipe(
+          Effect.andThen(Ref.set(watchDeadline, null)),
+          Effect.andThen(
+            Effect.asVoid(Effect.forkIn(refreshIfSourceMoved(), lifetime)),
           ),
-        ).pipe(Effect.forkIn(lifetime));
+          Effect.forkIn(lifetime),
+        );
         const previous = yield* Ref.getAndSet(watchTimer, timer);
         if (previous) yield* Fiber.interrupt(previous);
       });
@@ -592,7 +724,7 @@ export function layerSource(
         path: string,
         onEvent: (event: FileSystem.WatchEvent) => void,
       ) {
-        const ready = yield* Deferred.make<void, unknown>();
+        const ready = yield* Deferred.make<void, WatchFailed>();
         yield* fs
           .watch(path, {
             onReady: () => Deferred.doneUnsafe(ready, Exit.void),
@@ -602,7 +734,10 @@ export function layerSource(
             recover(
               (cause) =>
                 Effect.flatMap(
-                  Deferred.fail(ready, Cause.squash(cause)),
+                  Deferred.fail(
+                    ready,
+                    WatchFailed.make({ path, cause: Cause.squash(cause) }),
+                  ),
                   (starting) =>
                     starting
                       ? Effect.void
@@ -621,9 +756,9 @@ export function layerSource(
         yield* Deferred.await(ready);
       });
 
-      const bindWatches = (
+      const bindWatches = <E>(
         holder: Ref.Ref<Scope.Closeable | null>,
-        watches: Effect.Effect<void, unknown, Scope.Scope>,
+        watches: Effect.Effect<void, E, Scope.Scope>,
         failure: { message: string; annotations?: Record<string, unknown> },
       ) =>
         Effect.uninterruptibleMask((restore) =>
@@ -661,7 +796,7 @@ export function layerSource(
         if (yield* Ref.get(walWatcherScope)) return;
         yield* bindWatches(
           walWatcherScope,
-          watchPath(walPath, () => enqueueWatchSignal({ trusted: false })),
+          watchPath(walPath, () => enqueueWatchSignal({})),
           { message: "Failed to watch Zotero WAL", annotations: { walPath } },
         );
       });
@@ -683,13 +818,10 @@ export function layerSource(
               const name = event.path;
               if (!watchedFilename(name)) return;
               enqueueWatchSignal({
-                trusted: false,
                 ...(name === ZOTERO_WAL_FILENAME && { filename: name }),
               });
             });
-            yield* watchPath(current.sourcePath, () =>
-              enqueueWatchSignal({ trusted: false }),
-            );
+            yield* watchPath(current.sourcePath, () => enqueueWatchSignal({}));
           }),
           { message: "Failed to watch the Zotero database" },
         );
@@ -698,7 +830,7 @@ export function layerSource(
         yield* closeWatcherScopes;
         const current = yield* Ref.get(state);
         if (!current.config?.autoRefresh) {
-          if (!(yield* Ref.get(watchTrusted))) yield* cancelWatchTimer;
+          yield* cancelWatchTimer;
           return;
         }
         if (!current.sourcePath || !current.readMode) return;
@@ -709,12 +841,36 @@ export function layerSource(
         yield* syncWalWatcherHeld();
       }, Semaphore.withPermit(watchBinds));
 
+      const checkDamagedClone = Effect.fnUntraced(function* (path: string) {
+        if ((yield* Ref.get(servedClone)) !== path) return;
+        if ((yield* Ref.getAndSet(checkedClone, path)) === path) return;
+        const result = yield* Effect.result(ports.verifySnapshot(path, "full"));
+        if (result._tag === "Success") {
+          yield* logDebug("A database read snapshot passed the full check");
+          return;
+        }
+        yield* logWarningCause(
+          "A database read snapshot failed the full check",
+          result.failure,
+        );
+        yield* enqueueRefresh({ check: "full" });
+      });
+
+      yield* Stream.fromQueue(damagedReads).pipe(
+        Stream.runForEach((path) =>
+          checkDamagedClone(path).pipe(
+            Effect.ensuring(options?.onDamageChecked?.() ?? Effect.void),
+          ),
+        ),
+        Effect.forkIn(lifetime, { startImmediately: true }),
+      );
+
       yield* Stream.fromQueue(watchSignals).pipe(
         Stream.runForEach((signal) => scheduleWatchedRefresh(signal)),
         Effect.forkIn(lifetime, { startImmediately: true }),
       );
 
-      const configure = Effect.fnUntraced(function* (next: ReadsConfig) {
+      const configure = Effect.fnUntraced(function* (next: FileReadsConfig) {
         const previous = yield* Ref.modify(state, (current) => [
           current.config,
           { ...current, config: next },
@@ -750,13 +906,20 @@ export function layerSource(
         refresh: Effect.flatMap(enqueueRefresh(), (deferred) =>
           Deferred.await(deferred),
         ),
-        notifyExternalChange: Effect.gen(function* () {
-          yield* logDebug("External change signalled, scheduling refresh");
-          yield* scheduleWatchedRefresh({ trusted: true });
+        configure: Effect.fn("Connection.configure")((next: ReadsConfig) => {
+          const file = fileConfigOf(next);
+          return file ? configure(file) : Effect.void;
         }),
-        configure,
         databaseGeneration: databaseGenerations.databaseGeneration,
-        databaseFile: databaseGenerations.databaseFile,
+        readCopy: (client) => readCopies.get(client) ?? null,
+        identity: Effect.fn("Connection.identity")((client) =>
+          Effect.map(Ref.get(state), ({ config }) =>
+            fileSourceIdentity(
+              databaseGenerations.databaseFile(client),
+              config,
+            ),
+          ),
+        ),
       });
     }),
   );

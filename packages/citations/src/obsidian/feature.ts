@@ -75,7 +75,7 @@ export const citations = defineFeature({
           ZoteroReads,
         ],
       },
-      layerCitationIndex(),
+      layerCitationIndex,
     ),
     serviceGroup(
       "CitationText",

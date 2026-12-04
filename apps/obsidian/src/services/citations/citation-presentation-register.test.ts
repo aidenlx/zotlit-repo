@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, FileSystem, Scope } from "effect";
+import { join } from "node:path";
 import type {
   App,
   Command,
@@ -7,7 +8,7 @@ import type {
   MenuItem,
   Plugin,
 } from "obsidian";
-import { describe, expect, vi } from "vitest";
+import { describe, expect } from "vitest";
 
 import {
   citationPresentationFileMenu,
@@ -31,13 +32,16 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroPrefFixture } from "@zotlit/plugin-services/desktop/zotero-pref/__fixtures__.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import { defaults } from "@/services/settings/schema.ts";
+import { defaults } from "#obsidian/settings/schema.ts";
 
 const STYLE = "http://www.zotero.org/styles/test-style";
 const styles = FileSystem.makeNoop({
   readDirectory: (path) =>
-    Effect.succeed(path === "/zotero/styles" ? ["test-style.csl"] : []),
+    Effect.succeed(
+      path === join("/zotero", "styles") ? ["test-style.csl"] : [],
+    ),
   readFileString: () =>
     Effect.succeed(
       `<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text"><info><id>${STYLE}</id><title>Test style</title></info><citation><layout><text variable="title"/></layout></citation></style>`,
@@ -45,7 +49,7 @@ const styles = FileSystem.makeNoop({
 });
 
 const setup = Effect.fn("citationPresentationTest")(function* (
-  text = "A draft.\n",
+  text: string = "A draft.\n",
 ) {
   const host = createObsidianHost({ "draft.md": text });
   const file = host.file("draft.md");
@@ -64,9 +68,20 @@ const setup = Effect.fn("citationPresentationTest")(function* (
   });
   const scope = yield* Scope.make();
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-  const bridge = yield* scopedBridge.pipe(
+  const scoped = yield* scopedBridge.pipe(
     Effect.provideService(Scope.Scope, scope),
   );
+  const runs: Promise<unknown>[] = [];
+  const bridge: CitationPresentationDeps["bridge"] = {
+    runSync: scoped.runSync,
+    runPromiseExit: (effect, options) => {
+      const started = Promise.withResolvers<unknown>();
+      runs.push(started.promise);
+      const run = scoped.runPromiseExit(effect, options);
+      started.resolve(run);
+      return run;
+    },
+  };
   const { pref } = yield* zoteroPrefFixture(() => Effect.succeed(""), {
     profileDir: "/profile",
     dataDir: "/zotero",
@@ -106,7 +121,11 @@ const setup = Effect.fn("citationPresentationTest")(function* (
     }),
     deps,
   );
-  if (!command) throw new Error("Command was not registered");
+  if (!command)
+    return yield* cannotFail(
+      "registerCitationPresentation adds the palette command",
+      "no command",
+    );
   const palette = command;
   return {
     host,
@@ -115,6 +134,10 @@ const setup = Effect.fn("citationPresentationTest")(function* (
     deps,
     scope,
     notifier,
+    listed: Effect.promise(() => runs.at(-1)!),
+    finished: Effect.forEach(runs, (run) => Effect.promise(() => run), {
+      concurrency: "unbounded",
+    }),
     offered: () => palette.checkCallback?.(true),
     perform: () => palette.checkCallback?.(false),
     menu: (source = "more-options") => {
@@ -134,8 +157,9 @@ const setup = Effect.fn("citationPresentationTest")(function* (
             },
             setIcon: () => item,
             onClick: (clicked) => {
-              recorded.click = () =>
+              recorded.click = () => {
                 clicked(stubService<MouseEvent>("MouseEvent", {}));
+              };
               return item;
             },
           });
@@ -186,9 +210,6 @@ function dialog() {
   };
 }
 
-const waitFor = (assertion: () => void) =>
-  Effect.promise(() => vi.waitFor(assertion));
-
 describe("Set citation presentation", () => {
   it.effect("is offered only for an active Markdown note", () =>
     Effect.gen(function* () {
@@ -230,22 +251,20 @@ describe("Set citation presentation", () => {
         const opened = dialog();
         expect(opened.style.getValue()).toBe("");
         expect(opened.language.getValue()).toBe("");
-        yield* waitFor(() =>
-          expect(
-            opened.style.options.some((option) => option.value === STYLE),
-          ).toBe(true),
-        );
+        yield* vault.listed;
+        expect(
+          opened.style.options.some((option) => option.value === STYLE),
+        ).toBe(true);
         expect(opened.style.options[0]?.label).toBe(
           m.citation_presentation_style_inherited({ style: "Test style" }),
         );
         opened.style.choose(STYLE);
         opened.language.setValue("de-DE");
         opened.confirm();
-        yield* waitFor(() =>
-          expect(
-            vault.host.metadataCache.getFileCache(vault.file)?.frontmatter,
-          ).toEqual({ title: "Draft", lang: "de-DE", "zotlit-csl": STYLE }),
-        );
+        yield* vault.finished;
+        expect(
+          vault.host.metadataCache.getFileCache(vault.file)?.frontmatter,
+        ).toEqual({ title: "Draft", lang: "de-DE", "zotlit-csl": STYLE });
         expect(vault.notifier.notices).toEqual([]);
       }),
   );
@@ -257,7 +276,8 @@ describe("Set citation presentation", () => {
       dialog().language.setValue("de-DE");
       dialog().modal.close();
       yield* Effect.promise(() => pending);
-      expect(yield* vault.read).toBe("A draft.\n");
+      const readResult = yield* vault.read;
+      expect(readResult).toBe("A draft.\n");
       expect(vault.notifier.notices).toEqual([]);
     }),
   );
@@ -272,7 +292,8 @@ describe("Set citation presentation", () => {
       dialog().language.setValue("de-DE");
       dialog().confirm();
       yield* Effect.promise(() => pending);
-      expect(yield* vault.read).toBe("A draft.\n");
+      const readResult = yield* vault.read;
+      expect(readResult).toBe("A draft.\n");
       expect(vault.notifier.notices.map((notice) => notice.messages)).toEqual([
         [m.notice_citation_presentation_failed()],
       ]);
@@ -296,7 +317,7 @@ describe("Set citation presentation", () => {
         const pending = vault.open();
         dialog().language.setValue("de-DE");
         dialog().confirm();
-        yield* waitFor(() => expect(view.saving).toBe(true));
+        expect(view.saving).toBe(true);
         expect(view.getViewData()).toContain("lang: de-DE");
         const closing = yield* Scope.close(vault.scope, Exit.void).pipe(
           Effect.forkChild({ startImmediately: true }),
@@ -307,12 +328,14 @@ describe("Set citation presentation", () => {
         yield* Effect.promise(() => pending);
         expect(view.saving).toBe(false);
         if (failed) {
-          expect(yield* vault.read).toBe("A draft.\n");
+          const readResult = yield* vault.read;
+          expect(readResult).toBe("A draft.\n");
           expect(
             vault.notifier.notices.map((notice) => notice.messages),
           ).toEqual([[m.notice_citation_presentation_failed()]]);
         } else {
-          expect(yield* vault.read).toContain("lang: de-DE");
+          const readResult = yield* vault.read;
+          expect(readResult).toContain("lang: de-DE");
           expect(vault.notifier.notices).toEqual([]);
         }
       }),
@@ -328,7 +351,8 @@ describe("Set citation presentation", () => {
       yield* Scope.close(vault.scope, Exit.void);
       expect(opened.modal.isOpen).toBe(false);
       yield* Effect.promise(() => pending);
-      expect(yield* vault.read).toBe("A draft.\n");
+      const readResult = yield* vault.read;
+      expect(readResult).toBe("A draft.\n");
       expect(vault.notifier.notices).toEqual([]);
     }),
   );
@@ -343,11 +367,10 @@ describe("Set citation presentation", () => {
       item.click();
       dialog().language.setValue("fr-FR");
       dialog().confirm();
-      yield* waitFor(() =>
-        expect(
-          vault.host.metadataCache.getFileCache(vault.file)?.frontmatter?.lang,
-        ).toBe("fr-FR"),
-      );
+      yield* vault.finished;
+      expect(
+        vault.host.metadataCache.getFileCache(vault.file)?.frontmatter?.lang,
+      ).toBe("fr-FR");
       vault.file.extension = "canvas";
       expect(vault.menu().items).toHaveLength(0);
     }),

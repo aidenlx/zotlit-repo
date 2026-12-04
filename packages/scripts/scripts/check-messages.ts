@@ -35,7 +35,10 @@ const keys = messageKeys(
 );
 const unused = unusedMessageKeys(
   keys,
-  files.map((file) => readFileSync(join(root, file), "utf8")),
+  files.map((file) => ({
+    path: file,
+    text: readFileSync(join(root, file), "utf8"),
+  })),
 );
 
 if (process.argv.includes("--write-baseline")) {

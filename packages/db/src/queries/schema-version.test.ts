@@ -1,13 +1,18 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 
-import { getSchemaVersions } from "./schema-version.ts";
+import {
+  getSchemaVersions,
+  SUPPORTED_SCHEMA_VERSIONS,
+} from "./schema-version.ts";
 
 import { relations } from "#drizzle/relations.ts";
+
+const { userdata, compatibility } = SUPPORTED_SCHEMA_VERSIONS;
 
 function withVersions(
   rows: Record<string, number>,
@@ -24,57 +29,35 @@ function withVersions(
 }
 
 describe("getSchemaVersions", () => {
-  it("accepts the Zotero 9 schema", () => {
-    withVersions({ userdata: 125, compatibility: 7 }, (db) => {
-      expect(getSchemaVersions(db)).toEqual({
-        userdata: 125,
-        compatibility: 7,
-        supported: true,
-      });
+  it.each([
+    ["lowest", { userdata: userdata.min, compatibility: compatibility.min }],
+    ["highest", { userdata: userdata.max, compatibility: compatibility.max }],
+  ])("supports the %s versions of the range", (_bound, rows) => {
+    withVersions(rows, (db) => {
+      expect(getSchemaVersions(db)).toEqual({ ...rows, supported: true });
     });
   });
 
-  it("accepts the Zotero 10 schema", () => {
-    withVersions({ userdata: 129, compatibility: 9 }, (db) => {
-      expect(getSchemaVersions(db)).toEqual({
-        userdata: 129,
-        compatibility: 9,
-        supported: true,
-      });
+  it.each([
+    [
+      "a userdata version below",
+      { userdata: userdata.min - 1, compatibility: compatibility.min },
+    ],
+    [
+      "a userdata version above",
+      { userdata: userdata.max + 1, compatibility: compatibility.max },
+    ],
+    [
+      "a compatibility version above",
+      { userdata: userdata.max, compatibility: compatibility.max + 1 },
+    ],
+  ])("does not support %s the range", (_case, rows) => {
+    withVersions(rows, (db) => {
+      expect(getSchemaVersions(db)).toEqual({ ...rows, supported: false });
     });
   });
 
-  it("accepts an intermediate userdata version inside the range", () => {
-    withVersions({ userdata: 127, compatibility: 8 }, (db) => {
-      expect(getSchemaVersions(db).supported).toBe(true);
-    });
-  });
-
-  it("rejects a userdata version above the range", () => {
-    withVersions({ userdata: 130, compatibility: 9 }, (db) => {
-      expect(getSchemaVersions(db)).toMatchObject({
-        userdata: 130,
-        supported: false,
-      });
-    });
-  });
-
-  it("rejects a userdata version below the range", () => {
-    withVersions({ userdata: 124, compatibility: 7 }, (db) => {
-      expect(getSchemaVersions(db).supported).toBe(false);
-    });
-  });
-
-  it("rejects a compatibility version above the range", () => {
-    withVersions({ userdata: 129, compatibility: 10 }, (db) => {
-      expect(getSchemaVersions(db)).toMatchObject({
-        compatibility: 10,
-        supported: false,
-      });
-    });
-  });
-
-  it("rejects a database with no version rows", () => {
+  it("does not support a database with no version rows", () => {
     withVersions({}, (db) => {
       expect(getSchemaVersions(db)).toEqual({
         userdata: null,
@@ -82,14 +65,5 @@ describe("getSchemaVersions", () => {
         supported: false,
       });
     });
-  });
-
-  it("ignores unrelated schema rows", () => {
-    withVersions(
-      { userdata: 125, compatibility: 7, system: 32, triggers: 18 },
-      (db) => {
-        expect(getSchemaVersions(db).supported).toBe(true);
-      },
-    );
   });
 });

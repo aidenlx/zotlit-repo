@@ -14,10 +14,7 @@
       "esnext.temporal",
       "DOM"
     ],
-    "types": ["zotero-types/entries/sandbox"],
-    "paths": {
-      "@/*": ["./src/*"]
-    }
+    "types": ["zotero-types/entries/sandbox"]
   },
   "include": ["./src/**/*.ts", "./src/types/**/*.d.ts"],
   "exclude": ["./node_modules", "./dist", "./dist-dev"]

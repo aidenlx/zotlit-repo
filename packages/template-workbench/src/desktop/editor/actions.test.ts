@@ -1,6 +1,14 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Logger, References } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+  References,
+} from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { LegacyPortError, portCall } from "@zotlit/obsidian-kit/legacy-port.ts";
@@ -44,7 +52,7 @@ it.effect("logs a failed action under its operation and shows a notice", () =>
     const record = recorder();
     yield* templateWorkbenchAction(
       "open-editor",
-      Effect.fail(new LegacyPortError({ step: "open", cause: "disk full" })),
+      Effect.fail(LegacyPortError.make({ step: "open", cause: "disk full" })),
     ).pipe(Effect.provide(record.layer));
     expect(record.notices()).toEqual([[m.notice_profile_action_failed()]]);
     expect(record.errors).toMatchObject([{ operation: "open-editor" }]);
@@ -56,14 +64,17 @@ it.effect.each(["interrupt", "abort"] as const)(
   (reason) =>
     Effect.gen(function* () {
       const record = recorder();
+      const entered = yield* Deferred.make<void>();
       const fiber = yield* templateWorkbenchAction(
         "unpack-partials",
         reason === "interrupt"
-          ? Effect.never
+          ? Effect.andThen(Deferred.succeed(entered, undefined), Effect.never)
           : portCall("unpack", () => Promise.reject(new AbortError())),
       ).pipe(Effect.provide(record.layer), Effect.forkChild);
-      yield* Effect.yieldNow;
-      if (reason === "interrupt") yield* Fiber.interrupt(fiber);
+      if (reason === "interrupt") {
+        yield* Deferred.await(entered);
+        yield* Fiber.interrupt(fiber);
+      }
       const exit = yield* Fiber.await(fiber);
       expect(Exit.hasInterrupts(exit)).toBe(true);
       expect(record.notices()).toEqual([]);

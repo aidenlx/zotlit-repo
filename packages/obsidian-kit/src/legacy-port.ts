@@ -22,7 +22,7 @@ export const portCall = <const S extends string, A>(
 ): Effect.Effect<A, LegacyPortError> =>
   Effect.tryPromise({
     try: call,
-    catch: (cause) => new LegacyPortError({ step, cause }),
+    catch: (cause) => LegacyPortError.make({ step, cause }),
   }).pipe(
     Effect.catchIf(
       (error) => AbortError.test(error.cause),

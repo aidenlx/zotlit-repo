@@ -2,16 +2,16 @@ import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { ArrowUpRight } from "lucide-react";
 
-import { BackCrumb } from "@/components/back-crumb.tsx";
-import { CompanionNote } from "@/components/companion-note.tsx";
-import { getMDXComponents } from "@/components/mdx.tsx";
-import { missingReleaseRedirect } from "@/lib/beta-fallback.ts";
-import { cn } from "@/lib/cn.ts";
-import { changelogs } from "@/lib/collections.ts";
-import { localeInput } from "@/lib/i18n.ts";
-import { getPageLocaleState } from "@/lib/locale-state.ts";
-import { changelogProseRoles } from "@/lib/prose.ts";
-import { pageHead } from "@/lib/seo.ts";
+import { BackCrumb } from "#components/back-crumb.tsx";
+import { CompanionNote } from "#components/companion-note.tsx";
+import { getMDXComponents } from "#components/mdx.tsx";
+import { missingReleaseRedirect } from "#lib/beta-fallback.ts";
+import { cn } from "#lib/cn.ts";
+import { changelogs } from "#lib/collections.ts";
+import { localeInput } from "#lib/i18n.ts";
+import { getPageLocaleState } from "#lib/locale-state.ts";
+import { changelogProseRoles } from "#lib/prose.ts";
+import { pageHead } from "#lib/seo.ts";
 import {
   appName,
   changelogFeedRoute,
@@ -19,14 +19,14 @@ import {
   formatReleaseDate,
   ogImageUrl,
   repoUrl,
-} from "@/lib/shared.ts";
-import { changelog, getChangelogPages } from "@/lib/source.ts";
+} from "#lib/shared.ts";
+import { changelog, getChangelogPages } from "#lib/source.ts";
 import {
   breadcrumbListSchema,
   changelogArticleSchema,
-} from "@/lib/structured-data.ts";
-import { m } from "@/paraglide/messages.js";
-import { getLocale, localizeHref } from "@/paraglide/runtime.js";
+} from "#lib/structured-data.ts";
+import { m } from "#paraglide/messages.js";
+import { getLocale, localizeHref } from "#paraglide/runtime.js";
 
 const getRelease = createServerFn({ method: "GET" })
   .validator(localeInput<{ version: string }>())
@@ -124,12 +124,12 @@ function ChangelogVersion() {
           <h1 className="mb-2.5 flex flex-wrap items-baseline gap-4 text-4xl font-medium">
             v{release.version}
             {release.latest && (
-              <span className="border border-fd-primary px-2.5 py-0.5 font-mono text-xs tracking-[0.04em] text-fd-primary">
+              <span className="border border-fd-primary px-2.5 py-0.5 font-mono text-xs tracking-wide text-fd-primary">
                 {m.docs_changelog_latest()}
               </span>
             )}
           </h1>
-          <p className="mb-1.5 font-mono text-xs font-medium tracking-widest text-fd-muted-foreground uppercase">
+          <p className="mb-1.5 label-voice text-xs font-medium text-fd-muted-foreground">
             {formatReleaseDate(release.date, { locale: getLocale() })}
           </p>
         </header>
@@ -142,7 +142,7 @@ function ChangelogVersion() {
         <div
           className={cn(
             changelogProseRoles,
-            "mt-6 prose-h2:mt-10 prose-h2:mb-3 prose-h2:text-sm prose-h2:tracking-[0.18em] prose-h2:before:mr-2.5 prose-h2:before:h-3.5 prose-h3:mt-6 prose-h3:mb-1.5 prose-h3:text-lg prose-p:my-2 prose-ol:my-2 prose-ul:my-2 prose-li:my-1 prose-li:leading-[1.6]",
+            "mt-6 prose-h2:mt-10 prose-h2:mb-3 prose-h2:text-sm prose-h2:tracking-label prose-h2:before:mr-2.5 prose-h2:before:h-3.5 prose-h3:mt-6 prose-h3:mb-1.5 prose-h3:text-lg prose-p:my-2 prose-ol:my-2 prose-ul:my-2 prose-li:my-1 prose-li:leading-reading",
           )}
         >
           <Body components={getMDXComponents()} />
@@ -151,7 +151,7 @@ function ChangelogVersion() {
           href={`${repoUrl}/releases/tag/${release.version}`}
           target="_blank"
           rel="noreferrer noopener"
-          className="mt-6.5 inline-flex items-center gap-2 border border-fd-border bg-fd-card px-4.5 py-2.25 text-[15px] hover:border-fd-primary hover:text-fd-primary"
+          className="mt-6.5 inline-flex items-center gap-2 border border-fd-border bg-fd-card px-4.5 py-2.25 text-meta hover:border-fd-primary hover:text-fd-primary"
         >
           {m.docs_changelog_open_github()}
           <ArrowUpRight aria-hidden className="size-[1.05em] shrink-0" />

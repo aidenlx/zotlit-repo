@@ -1,4 +1,3 @@
-import type { NoteScanRecord } from "#core/citation-index/scan-note.ts";
 import type { OpenDocuments } from "#core/citation-text/open-documents.ts";
 import type {
   Citation,
@@ -6,6 +5,8 @@ import type {
   DocumentCitationSet,
 } from "#obsidian/citation-index/service.ts";
 import type { RenderPresentation } from "#obsidian/pandoc/render-cache.ts";
+import type { CitationShifts } from "#worker/citation-index/citation-anchors.ts";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
 import { QueryObserver } from "@tanstack/query-core";
 import {
   Cause,
@@ -18,7 +19,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { TFile } from "obsidian";
+import type { CachedMetadata, TFile } from "obsidian";
 
 import type { CslItemData } from "@zotlit/db";
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
@@ -45,12 +46,12 @@ import {
 import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { citationKey, presentedCitationEqual } from "./present.ts";
 import type {
   CitationSource,
   DocumentCitations,
   FormattedOccurrence,
 } from "./present.ts";
+import { citationKey, presentedCitationEqual } from "./present.ts";
 
 import { mapsEqual } from "#core/citation-text/maps-equal.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
@@ -63,6 +64,7 @@ import {
 import { holdsNote } from "#obsidian/pandoc/inline-content.tsx";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
+import { shiftedStart } from "#worker/citation-index/citation-anchors.ts";
 
 export { type DocumentCitations } from "./present.ts";
 
@@ -116,7 +118,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
       const renders = yield* BibliographyRender;
       const profiles = yield* ProfileStyles;
       const queries = yield* QueryClients;
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       const bridge = yield* scopedBridge.pipe(Scope.provide(scope));
       const fileAt = (path: string) => vault.getFileByPath(path);
       const openPaths = Effect.suspend(() =>
@@ -129,6 +132,8 @@ export const layerCitationText = (open?: OpenDocuments) =>
             ),
       );
       const pins = new Map<string, () => void>();
+      const frontmatters = new Map<string, string>();
+      const anchorsOf = new Map<string, string>();
       let stopped = false;
       const state = yield* SubscriptionRef.make<CitationTextState>({
         startup: "ready",
@@ -212,7 +217,33 @@ export const layerCitationText = (open?: OpenDocuments) =>
         else emit({ type: "changed", path });
       });
 
+      const shift = Effect.fn("CitationText.shift")(function* (
+        path: string,
+        shifts: CitationShifts,
+      ) {
+        if (stopped) return;
+        const queryKey = documentKey(path);
+        const state = queries.client.getQueryState<DocumentCitations>(queryKey);
+        if (state === undefined) return;
+        const moved =
+          state.fetchStatus === "idle" &&
+          state.data !== undefined &&
+          anchorsOf.get(path) === shifts.from
+            ? shiftedCitations(state.data, shifts.runs)
+            : null;
+        if (moved === null) return yield* invalidate(path);
+        anchorsOf.set(path, shifts.to);
+        queries.client.setQueryData(queryKey, moved);
+      });
+
+      function frontmatterChanged(path: string, cache: CachedMetadata) {
+        const held = frontmatters.get(path);
+        return held !== undefined && held !== frontmatterOf(cache);
+      }
+
       function drop(path: string): void {
+        frontmatters.delete(path);
+        anchorsOf.delete(path);
         pins.get(path)?.();
         pins.delete(path);
         queries.client.removeQueries({ queryKey: documentKey(path) });
@@ -247,7 +278,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
       ) {
         const file = yield* fileAt(path);
         if (file === null)
-          return yield* new FileNotFound({ path, cause: undefined });
+          return yield* FileNotFound.make({ path, cause: undefined });
         return yield* readDocument(file).pipe(
           Effect.tapError((error) =>
             log("warn", "Cannot read the citations of a document", {
@@ -262,12 +293,16 @@ export const layerCitationText = (open?: OpenDocuments) =>
         file: TFile,
       ) {
         yield* notes.whenIndexed;
-        const { facts, set } = yield* index.getParsedDocument(file);
-        const { source: body, record } = facts;
+        const {
+          source: body,
+          citations: scanned,
+          anchors,
+          set,
+        } = yield* index.getCitationDocument(file);
         const wikilinks = yield* wikilinkCitations(file, body, set);
         const literal = worksByCitekey(set.citations);
         if (set.database === "unreadable")
-          return yield* new DbUnavailable({
+          return yield* DbUnavailable.make({
             message: "The Zotero database cannot be read",
           });
         const works = new Map(
@@ -288,7 +323,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
         const placed = [
           ...literalCitations({
             body,
-            scanned: record.citations,
+            scanned,
             occurrences: set.occurrences,
             works: literal,
           }),
@@ -332,6 +367,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
         }));
 
         const cache = yield* metadata.fileCache(file);
+        frontmatters.set(file.path, frontmatterOf(cache));
         const loaded = yield* profiles.loaded;
         const resolved =
           loaded && cache?.frontmatter?.[FIELD_ZOTERO_NOTE_KEY] !== undefined
@@ -379,6 +415,7 @@ export const layerCitationText = (open?: OpenDocuments) =>
             else occurrences.push(occurrence);
           });
         }
+        anchorsOf.set(file.path, anchors);
         yield* log("debug", "Document citations read", {
           path: file.path,
           citations: sources.length,
@@ -511,8 +548,10 @@ export const layerCitationText = (open?: OpenDocuments) =>
           .consume(() => pinOpenDocuments())
           .pipe(Effect.forkScoped({ startImmediately: true }));
         yield* forkEach(metadata.changes, (event) => {
-          if (event._tag === "changed") return invalidate(event.file.path);
-          else if (event._tag === "deleted") drop(event.file.path);
+          if (event._tag === "changed") {
+            if (frontmatterChanged(event.file.path, event.cache))
+              return invalidate(event.file.path);
+          } else if (event._tag === "deleted") drop(event.file.path);
         });
         const reopen = intake.callback("open");
         if (open) {
@@ -538,7 +577,10 @@ export const layerCitationText = (open?: OpenDocuments) =>
         });
         yield* forkEach(index.events, (event) => {
           if (event.type === "membership-changed") return invalidate();
-          else if (event.type === "changed") return invalidate(event.path);
+          else if (event.type === "changed")
+            return event.shifts
+              ? shift(event.path, event.shifts)
+              : invalidate(event.path);
         });
         yield* forkEach(notes.changes, (event) => {
           if (event.type === "changed" || event.type === "indexed")
@@ -582,6 +624,27 @@ export const layerCitationText = (open?: OpenDocuments) =>
       };
     }),
   );
+
+function frontmatterOf(cache: CachedMetadata | null): string {
+  return JSON.stringify(cache?.frontmatter ?? null);
+}
+
+function shiftedCitations(
+  held: DocumentCitations,
+  runs: CitationShifts["runs"],
+): DocumentCitations | null {
+  const formatted = new Map<string, FormattedOccurrence[]>();
+  for (const [identity, occurrences] of held.formatted) {
+    const moved: FormattedOccurrence[] = [];
+    for (const occurrence of occurrences) {
+      const start = shiftedStart(runs, occurrence.start);
+      if (start === undefined) return null;
+      moved.push({ ...occurrence, start });
+    }
+    formatted.set(identity, moved);
+  }
+  return { ...held, formatted };
+}
 
 function documentKey(path: string): [string, string] {
   return [CITATION_TEXT, path];

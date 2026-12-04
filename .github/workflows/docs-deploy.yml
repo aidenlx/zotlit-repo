@@ -111,10 +111,9 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @zotlit/docs...
 
       - name: Build
-        run: pnpm turbo run build --filter=@zotlit/docs
+        run: pnpm turbo run build --filter=@zotlit/docs -- --mode beta
         env:
-          CLOUDFLARE_ENV: beta
-          VITE_MEDIA_ORIGIN: https://zotlit-media.aidenlx.site
+          VITE_MEDIA_ORIGIN: https://media.zotlit.com
 
       - name: Upload media
         run: pnpm --filter @zotlit/docs upload:media
@@ -124,7 +123,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy
-        run: pnpm --filter @zotlit/docs exec wrangler deploy --env beta
+        run: pnpm --filter @zotlit/docs exec cf deploy --prebuilt --mode beta
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

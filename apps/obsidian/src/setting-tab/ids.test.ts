@@ -13,7 +13,7 @@ import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { ChineseSegmenter } from "@zotlit/plugin-services/obsidian/chinese-segmenter/service.ts";
+import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LanguagePack } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
@@ -22,22 +22,15 @@ import {
   settingDefinitions,
   settingTabContext,
 } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
-
-import { features } from "@/features.ts";
-import { host } from "@/host.ts";
-import { defaults } from "@/services/settings/schema.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { profileRowServices, testSettingTab } from "./__fixtures__.ts";
 
-vi.mock(
-  "@zotlit/template-workbench/desktop/view/open.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/template-workbench/desktop/view/open.ts")
-    >()),
-    openTemplateWorkbench: vi.fn(() => Effect.void),
-  }),
-);
+import { features } from "#features.ts";
+import { host } from "#host.ts";
+import { mobileFeatures } from "#obsidian/mobile/features.ts";
+import { mobileHost } from "#obsidian/mobile/host.ts";
+import { defaults } from "#obsidian/settings/schema.ts";
 
 function ctx(): SettingTabContext {
   return stubService<SettingTabContext>("SettingTabContext", {
@@ -46,7 +39,10 @@ function ctx(): SettingTabContext {
         Context.add(
           LibraryScope,
           LibraryScope.of({
-            state: Effect.die("unread"),
+            state: cannotFail(
+              "The id test reads no Library Scope",
+              "state was read",
+            ),
             changes: Stream.empty,
             current: Effect.succeed(null),
             settled: Effect.void,
@@ -54,7 +50,11 @@ function ctx(): SettingTabContext {
             invalid: Effect.succeed(false),
             libraries: Effect.succeed([]),
             libraryRows: Effect.succeed(null),
-            resolveLibraries: () => Effect.die("unread"),
+            resolveLibraries: () =>
+              cannotFail(
+                "The id test resolves no Library Scope",
+                "resolveLibraries was called",
+              ),
           }),
         ),
         Context.add(
@@ -93,10 +93,9 @@ function ctx(): SettingTabContext {
           }),
         ),
         Context.add(
-          ChineseSegmenter,
-          stubService<ChineseSegmenter["Service"]>("ChineseSegmenter", {
-            check: Effect.succeed({ kind: "pack-absent" }),
-            changes: Stream.empty,
+          ItemLookup,
+          stubService<ItemLookup["Service"]>("ItemLookup", {
+            stateChanges: Stream.empty,
           }),
         ),
       ),
@@ -170,6 +169,26 @@ function outline(items: readonly SettingDefinitionItem[], depth = 0): string[] {
 
 it("places every page and row of the composed tab in its order", () => {
   expect(outline(realTree(ctx())).join("\n")).toMatchSnapshot();
+});
+
+function mobileTree(c: SettingTabContext): SettingDefinitionItem[] {
+  return settingDefinitions(
+    settingTabContext(c, c, mobileFeatures),
+    mobileFeatures,
+    mobileHost.settingTab,
+  );
+}
+
+it("places every page and row of the Mobile tab in its order", () => {
+  expect(outline(mobileTree(ctx())).join("\n")).toMatchSnapshot();
+});
+
+it("shows the local server rows on desktop only, where a local server runs", () => {
+  const group = "settings_advanced_local_server";
+  expect(outline(realTree(ctx())).map((id) => id.trim())).toContain(group);
+  expect(outline(mobileTree(ctx())).map((id) => id.trim())).not.toContain(
+    group,
+  );
 });
 
 const TAB_ID = "zotlit";

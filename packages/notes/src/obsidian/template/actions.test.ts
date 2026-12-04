@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
 // @vitest-environment happy-dom
-import { Effect, Exit, Fiber, Layer } from "effect";
-import { TFile } from "obsidian";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import type { App, Command } from "obsidian";
+import { TFile } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -16,10 +16,10 @@ import {
   openCitationTemplate,
   reportCitationTemplateOpen,
 } from "./actions.ts";
-import { Template, templateFailure } from "./service.ts";
 import type { TemplateFailure } from "./service.ts";
-import { TemplateWorkbenchLauncher } from "./workbench-launcher.ts";
+import { Template, templateFailure } from "./service.ts";
 import type { TemplateWorkbenchLaunch } from "./workbench-launcher.ts";
+import { TemplateWorkbenchLauncher } from "./workbench-launcher.ts";
 
 const CITATION = Object.assign(new TFile(), {
   path: "Templates/zotlit-citation.md",
@@ -118,12 +118,19 @@ it.effect("fails with the Template failure and opens nothing", () =>
 it.effect("opens nothing once interrupted", () =>
   Effect.gen(function* () {
     const { opened } = workspaceApp();
+    const entered = yield* Deferred.make<void>();
 
     const fiber = yield* openCitationTemplate().pipe(
-      Effect.provide(servicesOver(Effect.never)),
+      Effect.provide(
+        servicesOver(
+          Deferred.succeed(entered, undefined).pipe(
+            Effect.andThen(Effect.never),
+          ),
+        ),
+      ),
       Effect.forkChild,
     );
-    yield* Effect.yieldNow;
+    yield* Deferred.await(entered);
     yield* Fiber.interrupt(fiber);
     const exit = yield* Fiber.await(fiber);
 

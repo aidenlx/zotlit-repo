@@ -214,10 +214,10 @@ function memberSchema(
   member: ContractMember,
   context: SchemaContext,
 ): JsonSchema {
-  const reference =
-    context.atOwnerRoot &&
-    referenceFor(context.references, context.owner, member.name);
-  if (reference) {
+  const reference = context.atOwnerRoot
+    ? referenceFor(context.references, context.owner, member.name)
+    : undefined;
+  if (reference != null) {
     context.matchedReferences.add(reference);
     return withDescription(
       substituteReference(member.type, reference.path, {
@@ -266,7 +266,8 @@ function unionSchema(union: ContractUnion, context: SchemaContext): JsonSchema {
   );
   if (enumValues.every((value) => value !== undefined)) {
     const documented = union.options.some(
-      (option) => option.kind === "literal" && option.description,
+      (option) =>
+        option.kind === "literal" && (option.description ?? "") !== "",
     );
     return documented
       ? { oneOf: options, description }

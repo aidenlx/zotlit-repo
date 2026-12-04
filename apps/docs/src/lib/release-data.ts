@@ -1,75 +1,84 @@
+import type { Freshness } from "#lib/swr-cache.ts";
 import { env } from "cloudflare:workers";
+import { Option, Schema } from "effect";
 import { gt, rcompare, valid } from "semver";
-import * as v from "valibot";
 
-import * as m from "@/paraglide/messages.js";
-
-import { assetUrl, tagUrl } from "./github-releases.ts";
 import type { ReleaseChannel } from "./github-releases.ts";
+import { assetUrl, tagUrl } from "./github-releases.ts";
 import { gitConfig, repoSlug } from "./shared.ts";
 
+import { cached } from "#lib/swr-cache.ts";
+import * as m from "#paraglide/messages.js";
+
 const ZOTERO_ADDON_ID = "zotlit@aidenlx.site";
-const CACHE_SECONDS = 3600;
-const FETCH_TIMEOUT_MS = 5_000;
 
 const API_HOST = "api.github.com";
 
-const versionSchema = v.pipe(
-  v.string(),
-  v.check((version) => valid(version) !== null),
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+const githubFreshness: Freshness = {
+  freshMs: HOUR,
+  staleMs: 24 * HOUR,
+  timeoutMs: 5_000,
+};
+
+const versionSchema = Schema.String.check(
+  Schema.makeFilter((version: string) => valid(version) !== null),
 );
 
-const releasesSchema = v.array(
-  v.object({
-    tag_name: v.string(),
-    draft: v.boolean(),
-    prerelease: v.boolean(),
-    published_at: v.nullable(v.string()),
+const releasesSchema = Schema.Array(
+  Schema.Struct({
+    tag_name: Schema.String,
+    draft: Schema.Boolean,
+    prerelease: Schema.Boolean,
+    published_at: Schema.NullOr(Schema.String),
   }),
 );
 
-type GhReleases = v.InferOutput<typeof releasesSchema>;
+type GhReleases = typeof releasesSchema.Type;
 
-const pluginManifestSchema = v.object({
+const pluginManifestSchema = Schema.Struct({
   version: versionSchema,
-  minAppVersion: v.string(),
-  isDesktopOnly: v.optional(v.boolean()),
+  minAppVersion: Schema.String,
+  isDesktopOnly: Schema.optional(Schema.Boolean),
 });
 
-const companionUpdateSchema = v.object({
+const companionUpdateSchema = Schema.Struct({
   version: versionSchema,
-  applications: v.object({
-    zotero: v.object({
-      strict_min_version: v.string(),
-      strict_max_version: v.optional(v.string()),
+  applications: Schema.Struct({
+    zotero: Schema.Struct({
+      strict_min_version: Schema.String,
+      strict_max_version: Schema.optional(Schema.String),
     }),
   }),
 });
 
-const companionManifestSchema = v.object({
-  addons: v.object({
-    [ZOTERO_ADDON_ID]: v.optional(
-      v.object({ updates: v.array(companionUpdateSchema) }),
+const companionManifestSchema = Schema.Struct({
+  addons: Schema.Struct({
+    [ZOTERO_ADDON_ID]: Schema.optional(
+      Schema.Struct({ updates: Schema.Array(companionUpdateSchema) }),
     ),
   }),
 });
 
-const repoSchema = v.object({ stargazers_count: v.number() });
-const pluginStatsSchema = v.object({
-  [gitConfig.repo]: v.optional(v.object({ downloads: v.number() })),
+const repoSchema = Schema.Struct({ stargazers_count: Schema.Finite });
+const pluginStatsSchema = Schema.Struct({
+  [gitConfig.repo]: Schema.optional(
+    Schema.Struct({ downloads: Schema.Finite }),
+  ),
 });
 
 function isApiRequest(url: string) {
   return new URL(url).host === API_HOST;
 }
 
-async function fetchJson<T>(
+function fetchJson<S extends Schema.Decoder<unknown>>(
   url: string,
-  schema: v.BaseSchema<unknown, T, v.BaseIssue<unknown>>,
-): Promise<T | null> {
-  try {
+  schema: S,
+): Promise<S["Type"] | null> {
+  return cached(url, githubFreshness, async (fetch) => {
     const response = await fetch(url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         "user-agent": `${gitConfig.user}-${gitConfig.repo}-docs`,
         ...(env.GITHUB_TOKEN &&
@@ -77,14 +86,12 @@ async function fetchJson<T>(
             authorization: `Bearer ${env.GITHUB_TOKEN}`,
           }),
       },
-      cf: { cacheTtl: CACHE_SECONDS, cacheEverything: true },
     });
     if (!response.ok) return null;
-    const parsed = v.safeParse(schema, await response.json());
-    return parsed.success ? parsed.output : null;
-  } catch {
-    return null;
-  }
+    return Option.getOrNull(
+      Schema.decodeUnknownOption(schema)(await response.json()),
+    );
+  });
 }
 
 function getReleases() {
@@ -101,7 +108,7 @@ function newestRelease(releases: GhReleases, channel: ReleaseChannel) {
         (release) =>
           !release.draft &&
           release.prerelease === (channel === "pre-release") &&
-          valid(release.tag_name),
+          valid(release.tag_name) !== null,
       )
       .sort((a, b) => rcompare(a.tag_name, b.tag_name))
       .at(0) ?? null
@@ -277,14 +284,5 @@ export async function getRepoStats(): Promise<RepoStats> {
   return {
     stars: repo?.stargazers_count ?? null,
     downloads: plugins?.[gitConfig.repo]?.downloads ?? null,
-  };
-}
-
-export function releaseFactHandlers(lookup: () => Promise<unknown>) {
-  return {
-    GET: async () =>
-      Response.json(await lookup(), {
-        headers: { "cache-control": `public, max-age=${CACHE_SECONDS}` },
-      }),
   };
 }

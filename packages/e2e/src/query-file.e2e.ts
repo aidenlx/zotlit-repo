@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { LIBRARIES } from "@zotlit/scripts/fixture";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { byItem, itemsByModified } from "./e2e-run-query-types.ts";
 import type {
   ItemQueryReport,
   LibraryScopeReport,
 } from "./e2e-run-query-types.ts";
+import { byItem, itemsByModified } from "./e2e-run-query-types.ts";
 import { cliCommand, obRun, waitFor } from "./obsidian-cli.ts";
 import type { EmptyView } from "./page-host.ts";
 describe.skipIf(!reachable)("End-to-end Run", () => {
@@ -148,20 +149,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       count: String(newest.length),
       rows: newest,
       columns: [
-        { path: "title", label: expect.stringContaining("Title") },
+        { path: "title", label: stringContaining("Title") },
         {
           path: "creators",
-          label: expect.stringContaining(run.m.query_view_property_creators()),
+          label: stringContaining(run.m.query_view_property_creators()),
         },
         {
           path: "date.year",
-          label: expect.stringContaining(run.m.query_view_property_year()),
+          label: stringContaining(run.m.query_view_property_year()),
         },
         {
           path: "vault.literatureNote",
-          label: expect.stringContaining(
-            run.m.query_view_table_literature_note(),
-          ),
+          label: stringContaining(run.m.query_view_table_literature_note()),
         },
       ],
       diagnostic: null,
@@ -193,6 +192,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       problems: null,
       unresolved: null,
     });
+    const edited = await obRun(run.vaultId, async ({ app }) => {
+      const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
+      view.query.document.addView("Saved edit");
+      await view.query.flush();
+      return app.vault.cachedRead(view.file!);
+    });
+    expect(edited).toContain("name: Saved edit");
     await obRun(run.vaultId, async ({ app }) => {
       const leaf = app.workspace.getLeaf("tab");
       await leaf.openFile(

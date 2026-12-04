@@ -1,7 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { LibraryType } from "#drizzle/schema.ts";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 
 import { defineQuery } from "./_shared.ts";
 
@@ -30,7 +30,7 @@ export function selectLibraries(
       type: libraries.type,
       version: libraries.version,
       clientVersion: columns.clientVersion
-        ? sql<number | null>`${libraries.clientVersion}`
+        ? sql<number | null>`${libraries.clientVersion}`.mapWith(Number)
         : sql<number | null>`null`,
       groupID: groups.groupID,
       name: groups.name,
@@ -94,16 +94,10 @@ export function groupIDForLibrary(
   );
 }
 
-export type GroupIDMemo = Map<number, number | null>;
-
-export function resolveGroupID(
-  db: ZoteroDatabase,
-  libraryID: number,
-  memo: GroupIDMemo,
-): number | null {
-  const cached = memo.get(libraryID);
-  if (cached !== undefined) return cached;
-  const groupID = groupIDForLibrary(db, libraryID);
-  memo.set(libraryID, groupID);
-  return groupID;
+export function libraryGroupID(libraryID: SQLWrapper): SQL<number | null> {
+  return sql<
+    number | null
+  >`(select ${groups.groupID} from ${groups} where ${groups.libraryID} = ${libraryID})`.mapWith(
+    Number,
+  );
 }

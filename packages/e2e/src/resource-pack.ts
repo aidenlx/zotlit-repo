@@ -53,10 +53,12 @@ export async function restoreRunPack(
           await app.vault.adapter.writeBinary(`${manifest.dir}/main.js`, file);
         await app.plugins.loadManifest(manifest.dir);
         app.plugins.didChange();
+        await page.until(
+          "the state of search to read the restored pack",
+          () => zotlit.services.itemLookup.state()._tag !== "ComponentMissing",
+          30_000,
+        );
       }
-      await zotlit.services.chineseSegmenter.runPromise(
-        zotlit.services.chineseSegmenter.binary.check,
-      );
     },
     { noticeKey: PACK_NOTICE_KEY, title: noticeTitle },
     { timeoutMs: 60_000 },
@@ -91,9 +93,17 @@ export async function pressSettingRowAction(
   return await obRun(
     vaultId,
     async ({ page }, { rowName, actionLabel }) => {
-      const buttons = Array.from(
-        page.settingRow(rowName)?.querySelectorAll("button") ?? [],
+      const buttonsOf = () =>
+        Array.from(page.settingRow(rowName)?.querySelectorAll("button") ?? []);
+      const action = await page.until(
+        `the action of the row ${rowName}, shown`,
+        () =>
+          buttonsOf().find(
+            (el) => el.textContent === actionLabel && el.checkVisibility(),
+          ) ?? null,
+        10_000,
       );
+      const buttons = buttonsOf();
       const native = window.open;
       const opened: string[] = [];
       window.open = (url) => {
@@ -101,10 +111,7 @@ export async function pressSettingRowAction(
         return null;
       };
       try {
-        page.press(
-          buttons.find((el) => el.textContent === actionLabel),
-          `the action of the row ${rowName}`,
-        );
+        page.press(action, `the action of the row ${rowName}`);
       } finally {
         window.open = native;
       }

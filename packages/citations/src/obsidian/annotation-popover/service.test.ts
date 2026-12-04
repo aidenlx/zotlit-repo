@@ -9,15 +9,15 @@ import { setup } from "@zotlit/annotations/__fixtures__/annotation-repository.ts
 import { ExcerptDisplayFixture } from "@zotlit/annotations/__fixtures__/excerpt-image/display.ts";
 import { NodeExcerptImageFixture as ExcerptImageService } from "@zotlit/annotations/__fixtures__/excerpt-image/node-service.ts";
 import { redPng } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
-import {
-  EXCERPT_DISPLAY,
-  ExcerptDisplays,
-} from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type {
   AnnotationRecord,
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import {
+  EXCERPT_DISPLAY,
+  ExcerptDisplays,
+} from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { savedExcerptRequestOver } from "@zotlit/annotations/obsidian/excerpt-image/request.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -26,11 +26,12 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { AnnotationPopover } from "./service.ts";
 import type { AnnotationHoverRequest } from "./service.ts";
+import { AnnotationPopover } from "./service.ts";
 
 import { layerAnnotationPopover } from "#desktop/annotation-popover/layer.tsx";
 import { AnnotationPopoverCore } from "#desktop/annotation-popover/popover.tsx";
@@ -93,8 +94,9 @@ async function harness(stack: AsyncDisposableStack) {
       read: (key) => bridge.runPromise(annotations.read(key)),
       bridge,
       excerptDisplay: {
-        open: Effect.die(
-          new Error("No hovered Annotation here has an Excerpt Image"),
+        open: cannotFail(
+          "No hovered Annotation here has an Excerpt Image",
+          "open was called",
         ),
       },
       excerptRequest: () =>
@@ -173,7 +175,7 @@ async function layerHarness(
     },
   );
   const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-    snapshot: Effect.die(new Error("No Excerpt Image is asked for")),
+    snapshot: cannotFail("No Excerpt Image is asked for", "snapshot was read"),
   });
   const pref = stubService<ZoteroPref["Service"]>("ZoteroPref", {
     current: Effect.succeed({
@@ -189,8 +191,9 @@ async function layerHarness(
           Layer.succeed(
             ExcerptDisplays,
             stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {
-              open: Effect.die(
-                new Error("No hovered Annotation here has an Excerpt Image"),
+              open: cannotFail(
+                "No hovered Annotation here has an Excerpt Image",
+                "open was called",
               ),
             }),
           ),
@@ -278,7 +281,8 @@ describe("AnnotationPopover", () => {
     Effect.gen(function* () {
       let interrupted = false;
       const started = yield* Deferred.make<void>();
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       const context = yield* Layer.buildWithScope(
         layerAnnotationPopover.pipe(
           Layer.provide(
@@ -365,16 +369,23 @@ describe("AnnotationPopover", () => {
       source: AnnotationSource;
       annotations: AnnotationRecord[];
     }>();
+    const readEnded = Promise.withResolvers<void>();
     const repository = stubService<AnnotationRepository["Service"]>(
       "AnnotationRepository",
       {
-        read: () => Effect.promise(() => held.promise),
+        read: () =>
+          Effect.promise(() => held.promise).pipe(
+            Effect.onExit(() => Effect.sync(() => readEnded.resolve())),
+          ),
         hold: () => Effect.succeed({ [Symbol.dispose]: () => {} }),
         annotationsChanged: Stream.never,
       },
     );
     const reads = stubService<ZoteroReads["Service"]>("ZoteroReads", {
-      snapshot: Effect.die(new Error("No Excerpt Image is asked for")),
+      snapshot: cannotFail(
+        "No Excerpt Image is asked for",
+        "snapshot was read",
+      ),
     });
     const pref = stubService<ZoteroPref["Service"]>("ZoteroPref", {
       current: Effect.succeed({
@@ -390,8 +401,9 @@ describe("AnnotationPopover", () => {
             Layer.succeed(
               ExcerptDisplays,
               stubService<ExcerptDisplays["Service"]>("ExcerptDisplays", {
-                open: Effect.die(
-                  new Error("No hovered Annotation here has an Excerpt Image"),
+                open: cannotFail(
+                  "No hovered Annotation here has an Excerpt Image",
+                  "open was called",
                 ),
               }),
             ),
@@ -436,8 +448,7 @@ describe("AnnotationPopover", () => {
       const shown = hoverParent.hoverPopover!;
       shown.hide();
       held.resolve({ source, annotations: [annotation] });
-      await held.promise;
-      await vi.advanceTimersByTimeAsync(0);
+      await readEnded.promise;
 
       expect(hoverParent.hoverPopover).toBeNull();
       expect(shown.hoverEl.textContent).toBe("");
@@ -498,8 +509,9 @@ describe("AnnotationPopover", () => {
         },
         bridge,
         excerptDisplay: {
-          open: Effect.die(
-            new Error("No hovered Annotation here has an Excerpt Image"),
+          open: cannotFail(
+            "No hovered Annotation here has an Excerpt Image",
+            "open was called",
           ),
         },
         excerptRequest: () =>
@@ -575,12 +587,11 @@ describe("AnnotationPopover with an Excerpt Image", () => {
           reads: stubService<ZoteroReads["Service"]>("ZoteroReads", {
             snapshot: Effect.map(
               Effect.acquireDisposable(
-                Effect.tryPromise(() => db.acquireRead()),
-              ).pipe(
-                Effect.mapError(
-                  (error) =>
-                    new DbUnavailable({ message: String(error.cause) }),
-                ),
+                Effect.tryPromise({
+                  try: () => db.acquireRead(),
+                  catch: (cause) =>
+                    DbUnavailable.make({ message: String(cause) }),
+                }),
               ),
               (lease) => lease.reads,
             ),

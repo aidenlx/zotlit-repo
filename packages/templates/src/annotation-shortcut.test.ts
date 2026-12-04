@@ -217,11 +217,11 @@ describe("Liquid annotation shortcut", () => {
   });
 
   it.each(["nil", "null"])("rejects the %s literal", (value) => {
-    expect(() =>
+    expect(() => {
       createLiquidEngine().parseAndRenderSync(
         `{% render_annotation ${value} %}`,
-      ),
-    ).toThrow("requires an annotation");
+      );
+    }).toThrow("requires an annotation");
   });
 
   it("preserves native isolated scope and exposes its input to analysis", () => {

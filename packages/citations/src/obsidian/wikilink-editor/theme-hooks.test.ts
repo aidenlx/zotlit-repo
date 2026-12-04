@@ -5,20 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-const { livePreview, tokenClassNodeProp } = vi.hoisted(() => ({
-  livePreview: vi.fn(() => false),
+const { editorMode, tokenClassNodeProp } = vi.hoisted(() => ({
+  editorMode: { livePreview: false },
   tokenClassNodeProp: {},
 }));
-
-vi.mock(
-  "@zotlit/obsidian-kit/editor-decoration.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/obsidian-kit/editor-decoration.ts")
-    >()),
-    livePreviewOf: livePreview,
-  }),
-);
 
 vi.mock("@codemirror/language", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@codemirror/language")>();
@@ -78,13 +68,18 @@ vi.mock("obsidian", async (importOriginal) => {
       create: () => ({ file: { path: "note.md" } }),
       update: (value) => value,
     }),
+    editorLivePreviewField: StateField.define({
+      create: () => editorMode.livePreview,
+      update: (value) => value,
+    }),
   };
 });
 
 import type { DocumentCitations } from "#obsidian/citation-text/present.ts";
 import type { RenderedCitation } from "#obsidian/pandoc/engine.ts";
-import { editorInfoField } from "obsidian";
+import { editorInfoField, editorLivePreviewField } from "obsidian";
 
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { heldCitekeyOf } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
@@ -145,6 +140,7 @@ function viewOf(
       doc,
       extensions: [
         editorInfoField,
+        editorLivePreviewField,
         wikilinkEditorExtension({
           literatureNote: (linkpath, _sourcePath, lookup) =>
             linkpath === "literatures/example"
@@ -186,7 +182,7 @@ function viewOf(
 
 describe("wikilinkEditorExtension theme hooks", () => {
   it("requests the visible Literature Note keys and releases them on close", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     const requests: string[][] = [];
     let disposed = 0;
     const view = new EditorView({
@@ -195,6 +191,7 @@ describe("wikilinkEditorExtension theme hooks", () => {
         doc: "[[literatures/example]]",
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           wikilinkEditorExtension({
             literatureNote: (linkpath) =>
               linkpath === "literatures/example"
@@ -231,22 +228,26 @@ describe("wikilinkEditorExtension theme hooks", () => {
   });
 
   it("keeps Source mode Literature Note links outside the hook", () => {
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     using view = viewOf("[[literatures/example|Example]]");
 
-    expect(view.dom.querySelector(".zt-literature-note-link")).toBeNull();
+    expect(
+      view.dom.querySelector(`.${themeHook.literatureNoteLink}`),
+    ).toBeNull();
   });
 
   it("adds the literal combined hooks to a rendered Literature Note Citation", () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     using view = viewOf("[[literatures/example#cite:locator=7]]");
 
-    const citation = view.dom.querySelector(".zt-citation");
-    expect(citation?.classList.contains("zt-literature-note-link")).toBe(true);
+    const citation = view.dom.querySelector(`.${themeHook.citation}`);
+    expect(citation?.classList.contains(themeHook.literatureNoteLink)).toBe(
+      true,
+    );
   });
 
   it("leaves native, excluded, and unresolved links outside the hook", () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     for (const [doc, options] of [
       ["[[literatures/example#cite:locator=7]]", { enabled: false }],
       ["[[literatures/example#cite:locator=7]]", { formatted: false }],
@@ -258,14 +259,16 @@ describe("wikilinkEditorExtension theme hooks", () => {
     ] as const) {
       using view = viewOf(doc, options);
 
-      expect(view.dom.querySelector(".zt-literature-note-link")).toBeNull();
+      expect(
+        view.dom.querySelector(`.${themeHook.literatureNoteLink}`),
+      ).toBeNull();
     }
   });
 });
 
 describe("wikilinkEditorExtension citation rendering", () => {
   it("shows a link the style wrote as text, since the widget is the link", () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     using view = viewOf("[[literatures/example#cite:locator=7]]", {
       content: {
         content: [
@@ -282,21 +285,21 @@ describe("wikilinkEditorExtension citation rendering", () => {
       },
     });
 
-    const citation = view.dom.querySelector(".zt-citation");
+    const citation = view.dom.querySelector(`.${themeHook.citation}`);
     expect(citation?.querySelector("a")).toBeNull();
     expect(citation?.textContent).toBe("doi.org/10.1/x");
   });
 
   it("keeps the drawn citation while an edit lands away from it", () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     using view = viewOf("[[literatures/example#cite:locator=7]] tail");
-    const drawn = view.dom.querySelector(".zt-citation");
+    const drawn = view.dom.querySelector(`.${themeHook.citation}`);
     expect(drawn?.textContent).toBe("(Example 2020, p. 7)");
 
     view.dispatch({
       changes: { from: view.state.doc.length, insert: " more" },
     });
 
-    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
   });
 });

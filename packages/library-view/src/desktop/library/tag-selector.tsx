@@ -1,5 +1,5 @@
-import { useState } from "react";
 import type { KeyboardEvent } from "react";
+import { useState } from "react";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -76,7 +76,7 @@ export function TagSelector({ tree }: { tree: LibraryTree }) {
             role="button"
             tabIndex={0}
             data-library-tags-clear=""
-            className="zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:text-(length:--font-ui-smaller) zt:text-muted-foreground zt:outline-hidden zt:hover:text-(--text-normal) zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]"
+            className="zt:cursor-(--cursor) zt:rounded-(--radius-s) zt:text-(length:--font-ui-smaller) zt:text-muted-foreground zt:outline-hidden zt:hover:text-(--text-normal) zt:focus-visible:shadow-focus"
             onClick={() => tree.clearTags()}
             onKeyDown={(event) => {
               if (event.key !== "Enter" && event.key !== " ") return;

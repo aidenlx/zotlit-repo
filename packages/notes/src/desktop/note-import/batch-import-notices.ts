@@ -1,4 +1,5 @@
 import type { BatchRunResult } from "#obsidian/batch/batch-run.ts";
+import { Schema } from "effect";
 import type { App } from "obsidian";
 
 import type {
@@ -17,11 +18,11 @@ import { ProfileAnnotationError } from "#obsidian/template/service.ts";
 export function importedNoteProfileErrorNotice(
   error: unknown,
   options: { app?: App; path?: string } = {},
-): string | DocumentFragment | undefined {
+): NoticeMessage | undefined {
   if (
     !(
-      error instanceof NoteImportProfileError ||
-      error instanceof ProfileAnnotationError
+      Schema.is(NoteImportProfileError)(error) ||
+      Schema.is(ProfileAnnotationError)(error)
     )
   )
     return undefined;
@@ -29,8 +30,9 @@ export function importedNoteProfileErrorNotice(
     error.diagnostic.code === "unknown-literature-note-profile"
     ? profileRecoveryNotice(options.app, error.diagnostic, {
         path: options.path,
-        imported:
-          error instanceof NoteImportProfileError ? error.imported : true,
+        imported: Schema.is(NoteImportProfileError)(error)
+          ? error.imported
+          : true,
       })
     : error.message;
 }
@@ -39,15 +41,12 @@ function importErrorNotice(
   _message: string,
   error: unknown,
   options: { app?: App },
-): string | DocumentFragment {
+): NoticeMessage {
   return (
     importedNoteProfileErrorNotice(error, options) ?? m.batch_import_failed()
   );
 }
-type ImportErrorNotice = (
-  message: string,
-  error: unknown,
-) => string | DocumentFragment;
+type ImportErrorNotice = (message: string, error: unknown) => NoticeMessage;
 
 export function batchImportNotice(
   result: BatchImportResult,

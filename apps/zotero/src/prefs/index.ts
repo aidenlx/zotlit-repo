@@ -1,5 +1,6 @@
-import { formatValue } from "@/lib/l10n.ts";
-import type { PluginPrefKey } from "@/types/prefs.ts";
+import type { PluginPrefKey } from "#types/prefs.ts";
+
+import { formatValue } from "#lib/l10n.ts";
 
 type PrefValue = boolean | string | number;
 

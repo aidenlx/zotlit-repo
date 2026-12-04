@@ -1,5 +1,5 @@
-import type { NoteScanRecord } from "#core/citation-index/scan-note.ts";
-import type { FileScan } from "#core/citation-index/store.ts";
+import type { NoteScanRecord } from "#worker/citation-index/scan-note.ts";
+import type { FileScan } from "#worker/citation-index/store.ts";
 import { Effect } from "effect";
 import type { TFile } from "obsidian";
 
@@ -7,8 +7,8 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { rewriteScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 import type { ScannedPandocCitation } from "@zotlit/templates/pandoc-citation";
 
-import { occurrencesEqual } from "./scan.ts";
 import type { CitationOccurrence } from "./scan.ts";
+import { occurrencesEqual } from "./scan.ts";
 
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
 
@@ -80,6 +80,7 @@ export class ParsedNote {
 
 export const readParsedNote = Effect.fn("readParsedNote")(function* (
   file: TFile,
+  generationOf: (path: string) => number = () => 0,
 ) {
   const vault = yield* Vault;
   const parser = yield* CitationParse;
@@ -88,12 +89,16 @@ export const readParsedNote = Effect.fn("readParsedNote")(function* (
       path,
       stat: { mtime, size },
     } = file;
+    const generation = generationOf(path);
     const source = yield* vault.cachedRead(file);
-    const { record } = yield* parser.parse({
-      path,
-      generation: 0,
-      text: source,
-    });
+    const parsed = yield* parser
+      .parse(
+        { path, generation, text: source },
+        () => generationOf(path) === generation,
+      )
+      .pipe(Effect.catchTag("ParseSuperseded", () => Effect.succeed(null)));
+    if (!parsed) continue;
+    const { record } = parsed;
     if (
       file.path === path &&
       file.stat.mtime === mtime &&

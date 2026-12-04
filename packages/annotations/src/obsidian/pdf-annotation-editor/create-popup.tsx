@@ -4,6 +4,7 @@ import type { MutationState } from "#obsidian/annotation-repository/write.ts";
 import type { App, IconName } from "obsidian";
 
 import { AppContext } from "@zotlit/obsidian-kit/app-context.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   ANNOTATION_COLORS,
   annotationColorLabel,
@@ -12,8 +13,8 @@ import {
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { MarkPopupControl, PopupColumn } from "./mark-popup.tsx";
-import { selectionToolOf } from "./tools.ts";
 import type { AnnotationTool, MarkTool, SelectionTool } from "./tools.ts";
+import { selectionToolOf } from "./tools.ts";
 
 import { editingBlockedReason } from "#obsidian/annot-view/card-controls.ts";
 import { EditorSheetSlot } from "#obsidian/annot-view/comment-parts.tsx";
@@ -90,7 +91,7 @@ export function createPopupRow({
         action: { kind: "color", color: hex },
         color: hex,
         pressed: isColor(colors[tool], hex),
-        cls: ["zt:[&_svg]:fill-current"],
+        cls: [cn("zt:[&_svg]:fill-current")],
       }),
     ),
     creating({

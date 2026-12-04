@@ -75,8 +75,7 @@ export async function run(): Promise<ObsidianPdfJsReport> {
     () => "rendered",
     (error: Error) => error.name,
   );
-  while (held.diagnostics.snapshot().phase !== "document-loading")
-    await new Promise((resolve) => setTimeout(resolve, 5));
+  await held.diagnostics.reached("document-loading");
   controller.abort();
   const settled = await outcome;
   held.diagnostics.release();

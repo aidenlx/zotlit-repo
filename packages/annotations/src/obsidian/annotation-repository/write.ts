@@ -1,20 +1,21 @@
 import type { LockReason } from "#core/annotation-repository/lock.ts";
+import { SecureRandom } from "effect/crypto";
 
 import type {
   AnnotationPosition,
   ResolvedAnnotationTypeName,
   TagType,
 } from "@zotlit/db";
-import { fromInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
+import { fromInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { ZoteroMethod } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { WireTag } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 import type { LocalApiFailure } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
-import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { CopyInstant } from "./capability-copy.ts";
-import { capabilityOfFailure } from "./capability.ts";
+import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { EditingCapability } from "./capability.ts";
+import { capabilityOfFailure } from "./capability.ts";
 
 import { lockReasonText } from "#core/annotation-repository/lock-copy.ts";
 
@@ -251,7 +252,7 @@ export interface CreateRequest extends WriteRequest {
 }
 
 export function newWriteToken(): string {
-  return crypto.randomUUID().replaceAll("-", "");
+  return SecureRandom.uuidV4Unsafe().replaceAll("-", "");
 }
 
 export function createRequest(
@@ -276,9 +277,10 @@ export function createRequest(
         annotationPageLabel: draft.pageLabel,
         annotationSortIndex: draft.sortIndex,
         annotationPosition: writePosition(draft.position),
-        ...(draft.tags?.length && {
-          tags: draft.tags.map(({ name, type }) => ({ tag: name, type })),
-        }),
+        ...(draft.tags !== undefined &&
+          draft.tags.length > 0 && {
+            tags: draft.tags.map(({ name, type }) => ({ tag: name, type })),
+          }),
       },
     ]),
   };

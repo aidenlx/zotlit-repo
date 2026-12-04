@@ -1,9 +1,14 @@
+import type { OpenExcerptFile } from "#__fixtures__/excerpt-image/files.ts";
 import type { GatedRender } from "#__fixtures__/excerpt-image/render-gate.ts";
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
+import type {
+  ExcerptDisplayDemand,
+  ExcerptImageDisplay,
+} from "#obsidian/excerpt-image/display.ts";
 import type { ExcerptRendererDiagnosticSnapshot } from "#obsidian/excerpt-image/renderer.ts";
 import type {
   ExcerptEntry,
@@ -11,17 +16,13 @@ import type {
   ExcerptRequest,
 } from "#obsidian/excerpt-image/service.ts";
 import { Effect } from "effect";
-import { open } from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 
-import type { HeadlessDocument } from "@zotlit/pdf-reader";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 
-import { EXCERPT_DISPLAY } from "./display.ts";
-import type { ExcerptDisplayDemand, ExcerptImageDisplay } from "./display.ts";
 import { excerptKey } from "./key.ts";
 
+import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { settledDisplay } from "#__fixtures__/excerpt-image/display-state.ts";
 import { ExcerptDisplayFixture } from "#__fixtures__/excerpt-image/display.ts";
 import { layerExcerptFiles } from "#__fixtures__/excerpt-image/files.ts";
@@ -32,18 +33,17 @@ import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
 import {
   fakePdfEngine,
   fakeReaderEngine,
+  headlessDocument,
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
 import { PNG_FORMAT, WEBP_FORMAT } from "#core/excerpt-image/format.ts";
+import { EXCERPT_DISPLAY } from "#obsidian/excerpt-image/display.ts";
 import {
   excerptAnnotationRecord,
   excerptFingerprint,
 } from "#obsidian/excerpt-image/service.ts";
 
-vi.mock("node:fs/promises", async (original) => ({
-  ...(await original<typeof import("node:fs/promises")>()),
-  open: vi.fn(),
-}));
+const open = vi.fn<OpenExcerptFile>();
 
 const SOURCE: AnnotationSource = {
   kind: "zotero-db",
@@ -99,6 +99,7 @@ interface Live extends AsyncDisposable {
   card(): ExcerptDisplayDemand;
   started(index: number): Promise<GatedRender>;
   storedRead(index: number): Promise<void>;
+  resolved(index: number): Promise<void>;
   cancelled(index: number): Promise<void>;
   finish(index: number, bytes: number): void;
   fail(index: number): void;
@@ -132,11 +133,20 @@ function harness(): Live {
   );
   const queries = stack.use(queryClientsFixture());
   const storedReads: Promise<void>[] = [];
+  const resolves: Promise<void>[] = [];
   const display = stack.use(
     new ExcerptDisplayFixture({
       queries: queries,
-      resolve: (resolveRequest, signal) =>
-        service.resolve(resolveRequest, signal),
+      resolve: (resolveRequest, signal) => {
+        const resolving = service.resolve(resolveRequest, signal);
+        resolves.push(
+          resolving.then(
+            () => undefined,
+            () => undefined,
+          ),
+        );
+        return resolving;
+      },
       stored: (storedRequest) => {
         const read = service.stored(storedRequest);
         storedReads.push(
@@ -164,6 +174,9 @@ function harness(): Live {
     started: gate.started,
     async storedRead(index) {
       await storedReads[index];
+    },
+    async resolved(index) {
+      await resolves[index];
     },
     async cancelled(index) {
       const render = await gate.started(index);
@@ -201,25 +214,22 @@ function resident(): Resident {
   const painting = Promise.withResolvers<void>();
   const painted = Promise.withResolvers<void>();
   const bytes = new Uint8Array([1, 2, 3, 4]);
-  vi.mocked(open).mockImplementation(
-    async () =>
-      ({
-        stat: async () => ({ size: bytes.length, mtimeMs: 1 }),
-        read: async (
-          ...[target, offset, length, position]: [
-            Uint8Array,
-            number,
-            number,
-            number,
-          ]
-        ) => {
-          const part = bytes.subarray(position, position + length);
-          target.set(part, offset);
-          return { bytesRead: part.length, buffer: target };
-        },
-        close: async () => {},
-      }) as unknown as FileHandle,
-  );
+  open.mockImplementation(async () => ({
+    stat: async () => ({ size: bytes.length, mtimeMs: 1 }),
+    read: async (
+      ...[target, offset, length, position]: [
+        Uint8Array,
+        number,
+        number,
+        number,
+      ]
+    ) => {
+      const part = bytes.subarray(position, position + length);
+      target.set(part, offset);
+      return { bytesRead: part.length, buffer: target };
+    },
+    close: async () => {},
+  }));
   const task = { promise: painted.promise, cancel: () => {} };
   const page = {
     view: [0, 0, 100, 50],
@@ -249,12 +259,11 @@ function resident(): Resident {
       return task;
     },
   };
-  const engine = fakePdfEngine(
-    async () =>
-      ({
-        page: async () => page,
-        [Symbol.asyncDispose]: async () => {},
-      }) as unknown as HeadlessDocument,
+  const engine = fakePdfEngine(async () =>
+    headlessDocument(
+      async () => page,
+      async () => {},
+    ),
   );
   const canvas = {
     width: 0,
@@ -268,14 +277,10 @@ function resident(): Resident {
       fill: () => {},
     }),
     toBlob: (callback: (blob: Blob) => void) =>
-      callback(
-        new Blob([
-          sizedWebp(canvas.width, canvas.height) as unknown as BlobPart,
-        ]),
-      ),
+      callback(new Blob([sizedWebp(canvas.width, canvas.height) as BlobPart])),
   };
   vi.stubGlobal("document", {
-    createElement: () => canvas as unknown as HTMLCanvasElement,
+    createElement: () => fakeCanvas(canvas),
   });
 
   const stack = new AsyncDisposableStack();
@@ -688,6 +693,17 @@ describe("Excerpt Image live display", () => {
     expect(replaced.current).toBe(true);
   });
 
+  it("settles a revalidation once the display work it joined has ended", async () => {
+    await using live = harness();
+    const card = live.card();
+    const pixels = request("#ff0000");
+    card.demand(pixels);
+    await live.started(0);
+    live.finish(0, 1);
+    await live.display.revalidated(pixels);
+    expect(card.snapshot().image?.bytes).toEqual(new Uint8Array([1]));
+  });
+
   it("leaves the stored fallback unread when the Held Read holds an image", async () => {
     await using service = new ExcerptImageService({ read: async () => redPng });
     await using queries = queryClientsFixture();
@@ -712,7 +728,7 @@ describe("Excerpt Image live display", () => {
       ...pixels,
       annotation: { ...pixels.annotation, color: "#00ff00" },
     };
-    display.revalidate(saved);
+    await display.revalidated(saved);
     expect(stored).not.toHaveBeenCalled();
   });
 
@@ -740,8 +756,7 @@ describe("Excerpt Image live display", () => {
 
       live.display.revalidate(request("#00ff00"));
       await live.started(1);
-      await vi.waitFor(() => expect(card.snapshot().image).not.toBeNull());
-      const held = card.snapshot();
+      const held = await settledDisplay(card, ({ image }) => image !== null);
       expect(held.image?.bytes).toEqual(first.image?.bytes);
       expect(held.current).toBe(true);
       expect(held.status).toBe("reading");
@@ -773,17 +788,16 @@ describe("Excerpt Image live display", () => {
     await live.storedRead(1);
     await live.started(1);
     live.finish(1, 2);
-    await vi.waitFor(() =>
-      expect(
-        live.entries.get(excerptKey(saved, fakeReaderEngine))?.bytes,
-      ).toEqual(new Uint8Array([2])),
-    );
+    await live.resolved(1);
+    expect(
+      live.entries.get(excerptKey(saved, fakeReaderEngine))?.bytes,
+    ).toEqual(new Uint8Array([2]));
     expect(live.references.get(stored(saved))?.fingerprint).toBe(
       excerptFingerprint(saved.annotation),
     );
 
     const untouched = request("#ff0000", "INK2");
-    live.display.revalidate(untouched);
+    await live.display.revalidated(untouched);
     await live.storedRead(2);
     expect(live.renders).toHaveLength(2);
     expect(live.references.has(stored(untouched))).toBe(false);
@@ -809,11 +823,10 @@ describe("Excerpt Image live display", () => {
     await live.started(2);
 
     live.finish(2, 3);
-    await vi.waitFor(() =>
-      expect(
-        live.entries.get(excerptKey(newest, fakeReaderEngine))?.bytes,
-      ).toEqual(new Uint8Array([3])),
-    );
+    await live.resolved(2);
+    expect(
+      live.entries.get(excerptKey(newest, fakeReaderEngine))?.bytes,
+    ).toEqual(new Uint8Array([3]));
     expect(live.references.get(stored(newest))?.fingerprint).toBe(
       excerptFingerprint(newest.annotation),
     );

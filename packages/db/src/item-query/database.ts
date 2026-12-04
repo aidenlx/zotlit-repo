@@ -5,12 +5,12 @@ import type {
   LayoutVersionRow,
 } from "#layout/index.ts";
 import type { QueryOperators } from "#queries/_shared.ts";
-import { fillPlaceholders, sql } from "drizzle-orm";
 import type { AnyColumn, Query, SQL } from "drizzle-orm";
-import { Context, Data, Effect } from "effect";
+import { fillPlaceholders, sql } from "drizzle-orm";
+import { Context, Effect, Schema } from "effect";
 
-import { layoutErrorOf } from "./layout.ts";
 import type { ItemQueryLayoutError } from "./layout.ts";
+import { layoutErrorOf } from "./layout.ts";
 
 import {
   columnsByTable,
@@ -22,21 +22,38 @@ import {
 } from "#layout/index.ts";
 import { defineQuery } from "#queries/_shared.ts";
 
-export class ItemQueryDatabaseError extends Data.TaggedError(
-  "ItemQueryDatabaseError",
-)<{
-  readonly query: string;
-  readonly params: readonly unknown[];
-  readonly cause: unknown;
-}> {
+export class ItemQueryDatabaseError extends Schema.TaggedError<
+  ItemQueryDatabaseError,
+  { readonly brand: unique symbol }
+>()("ItemQueryDatabaseError", {
+  query: Schema.String,
+  params: Schema.Array(Schema.Unknown),
+  cause: Schema.Defect(),
+}) {
   override get message(): string {
     return `Failed query: ${this.query}\nparams: ${JSON.stringify(this.params, (_, value: unknown) => (typeof value === "bigint" ? String(value) : value))}`;
   }
 }
 
+export const sortOperation = <A>(read: () => A) =>
+  Effect.try({
+    try: read,
+    catch: (cause) =>
+      ItemQueryDatabaseError.make({
+        query: "order Item Query matches",
+        params: [],
+        cause,
+      }),
+  });
+
 export class ItemQueryDatabase extends Context.Service<
   ItemQueryDatabase,
-  { readonly client: ZoteroDatabase }
+  {
+    readonly client: ZoteroDatabase;
+    readonly budgetBytes?: number;
+    readonly libraryRevision?: (libraryID: number) => object;
+    readonly recentRows?: true;
+  }
 >()("@zotlit/db/ItemQueryDatabase") {}
 
 export type ItemQueryReaderError =
@@ -75,7 +92,11 @@ export type ItemQueryReader =
   | "field-vocabulary"
   | "collection-paths"
   | "tag-values"
-  | "hydrate-chunk";
+  | "hydrate-chunk"
+  | "activity-signals"
+  | "recent-top-rows"
+  | "recent-used-rows"
+  | "recent-row-count";
 
 export interface StatementRun {
   readonly reader: ItemQueryReader;
@@ -140,12 +161,13 @@ type Build<TParams, TRow> = (
 
 export function defineStatement<TParams extends Record<string, unknown>>(
   reader: ItemQueryReader,
+  { readsSearchRows = false }: { readonly readsSearchRows?: boolean } = {},
 ): <TRow>(build: Build<TParams, TRow>) => Statement<TParams, TRow> {
   return <TRow>(build: Build<TParams, TRow>) => {
     const statement = uncheckedStatement<TParams, TRow>(reader, build);
-    readerStatements.push(statement.sql);
+    if (!readsSearchRows) readerStatements.push(statement.sql);
     return {
-      all: (params) => Effect.andThen(checkLayout(), statement.all(params)),
+      all: (params) => Effect.andThen(checkLayout, statement.all(params)),
     };
   };
 }
@@ -157,7 +179,7 @@ function uncheckedStatement<TParams extends Record<string, unknown>, TRow>(
   const query = defineQuery<TParams>()(build);
   const failure = (client: ZoteroDatabase, params: TParams, cause: unknown) => {
     const { sql, params: slots } = query(client).toSQL();
-    return new ItemQueryDatabaseError({
+    return ItemQueryDatabaseError.make({
       query: sql,
       params: fillPlaceholders(slots, params),
       cause,
@@ -195,30 +217,27 @@ const versionsStatement = uncheckedStatement<
   LayoutVersionRow
 >("layout", selectLayoutVersions);
 
-export function readLayout(): Effect.Effect<
+export const readLayout: Effect.Effect<
   DatabaseLayout,
   ItemQueryDatabaseError,
   ItemQueryDatabase
-> {
-  return Effect.gen(function* () {
-    const { client } = yield* ItemQueryDatabase;
-    const known = knownLayout(client);
-    if (known) return known;
-    const columns = columnsByTable(yield* columnsStatement.all({}));
-    const versionRows = hasVersionStamps(columns)
-      ? yield* versionsStatement.all({})
-      : [];
-    return recordLayout(client, columns, versionRows);
-  });
-}
+> = Effect.gen(function* () {
+  const { client } = yield* ItemQueryDatabase;
+  const known = knownLayout(client);
+  if (known) return known;
+  const all = yield* columnsStatement.all({});
+  const columns = columnsByTable(all);
+  const versionRows = hasVersionStamps(columns)
+    ? yield* versionsStatement.all({})
+    : [];
+  return recordLayout(client, columns, versionRows);
+});
 
-export function checkLayout(): Effect.Effect<
+export const checkLayout: Effect.Effect<
   DatabaseLayout,
   ItemQueryLayoutError | ItemQueryDatabaseError,
   ItemQueryDatabase
-> {
-  return Effect.flatMap(readLayout(), (layout) => {
-    const error = layoutErrorOf(layout);
-    return error ? Effect.fail(error) : Effect.succeed(layout);
-  });
-}
+> = Effect.flatMap(readLayout, (layout) => {
+  const error = layoutErrorOf(layout);
+  return error ? Effect.fail(error) : Effect.succeed(layout);
+});

@@ -16,6 +16,7 @@ import {
 } from "./index.ts";
 import { ANNOTATION_LIST_PROFILE_SOURCE } from "./test-profiles.ts";
 
+import { matching } from "#__fixtures__/matching.ts";
 import { WorkbenchDocumentController } from "#core/document/index.ts";
 import { workbenchDiagnoses } from "#obsidian/workbench-ui/problems.ts";
 
@@ -349,7 +350,7 @@ describe("Sample Items", () => {
       ),
     ).toEqual(
       SAMPLE_ITEMS[1]!.roots.annotations.map(({ text }) =>
-        expect.stringContaining(String(text)),
+        matching(expect.stringContaining(String(text))),
       ),
     );
     expect(result.diagnostics.map(({ part }) => part)).toEqual(["annotation"]);

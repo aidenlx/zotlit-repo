@@ -9,13 +9,13 @@ import type {
   SettingTabEnv,
 } from "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts";
 
-import { ShellSettingTab } from "./tab.ts";
 import type { SettingTabOrder } from "./tab.ts";
+import { ShellSettingTab } from "./tab.ts";
 
 const REBUILD_SETTLE = Duration.millis(50);
 
 export function layerSettingTab(
-  features: readonly Feature<any, any, any>[],
+  features: readonly Feature[],
   order: SettingTabOrder,
 ): Layer.Layer<never, never, Exclude<SettingTabEnv, SettingTab>> {
   return Layer.effectDiscard(
@@ -31,6 +31,7 @@ export function layerSettingTab(
       const signals = yield* Effect.forEach(
         features.flatMap((feature) => feature.settingTab.rebuild ?? []),
         (signal) => signal,
+        { concurrency: 1 },
       );
       if (signals.length === 0) return;
       yield* forkEach(
@@ -40,5 +41,5 @@ export function layerSettingTab(
         () => service.update,
       );
     }),
-  ) as Layer.Layer<never, never, Exclude<SettingTabEnv, SettingTab>>;
+  );
 }

@@ -84,7 +84,9 @@ it("gives the Scope back when the layer moves to another window", () => {
   const { el, first } = layer();
   let migrated: (() => void) | undefined;
   el.onWindowMigrated = (listener) => {
-    migrated = () => listener(window);
+    migrated = () => {
+      listener(window);
+    };
     return () => (migrated = undefined);
   };
   const scope = new Scope();

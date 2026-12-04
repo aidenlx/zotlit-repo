@@ -1,7 +1,6 @@
 import { Text } from "@codemirror/state";
 import { regex } from "arkregex";
-import { Effect } from "effect";
-import { EditorSuggest, Keymap } from "obsidian";
+import { Effect, Schema, Scope } from "effect";
 import type {
   Editor,
   EditorPosition,
@@ -9,6 +8,7 @@ import type {
   EditorSuggestTriggerInfo,
   TFile,
 } from "obsidian";
+import { EditorSuggest, Keymap } from "obsidian";
 
 import {
   isCitationCloser,
@@ -16,31 +16,46 @@ import {
 } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
 import type { CitationVariant } from "@zotlit/db";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { CurrentAnswer } from "@zotlit/plugin-services/obsidian/item-lookup/current-answer.ts";
+import {
+  isSearchGuidance,
+  renderSearchGuidance,
+  searchGuidance,
+} from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchRow } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
 import type { SearchSession } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
 import { renderSuggestion as renderSearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/render-hit.ts";
 import { DEFAULT_LIMIT } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { scanPandocCitations } from "@zotlit/templates/pandoc-citation";
 
-import { readDocumentCitedKeys } from "./document-citations.ts";
+import { CitedItemsAnswer, markCited } from "./cited-items.ts";
 import type { CitationSuggestDeps } from "./register.ts";
 
 const TRIGGER = regex("[\\[【]@([^\\]】]*)$");
 const AT_TRIGGER = regex("(?:^|[\\s(\\[{（【「\"'])@([^\\s\\]】]*)$");
 
-export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
+export class CitationEditorSuggest extends EditorSuggest<SearchRow> {
   readonly #deps: CitationSuggestDeps;
   #variant: CitationVariant = "main";
   #session: SearchSession | null = null;
   #lookupController?: AbortController;
-  #documentController?: AbortController;
-  #cited: Promise<readonly string[]> = Promise.resolve([]);
-  readonly #answer = new CurrentAnswer<SearchHit>(this.suggestEl);
+  readonly #cited = new CitedItemsAnswer();
+  #query = "";
+  #changes?: DisposableStack;
+  #early?: {
+    editor: Editor;
+    file: TFile | null;
+    query: string;
+    hits: Promise<SearchHit[]>;
+  };
+  readonly #answer = new CurrentAnswer<SearchRow>(this.suggestEl);
 
   constructor(deps: CitationSuggestDeps) {
     super(deps.app);
@@ -64,6 +79,19 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
     editor: Editor,
     _file: TFile | null,
   ): EditorSuggestTriggerInfo | null {
+    const trigger = this.#triggerAt(cursor, editor);
+    if (!trigger) return null;
+
+    this.#variant = trigger.variant;
+
+    return {
+      start: { line: cursor.line, ch: trigger.start },
+      end: { line: cursor.line, ch: trigger.end },
+      query: trigger.query,
+    };
+  }
+
+  #triggerAt(cursor: EditorPosition, editor: Editor): CitationTrigger | null {
     if (
       this.#deps.bridge.runSync(this.#deps.settings.current)[
         "citation.editor-suggester"
@@ -76,28 +104,41 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
     const atTrigger = this.#deps.bridge.runSync(this.#deps.settings.current)[
       "citation.at-trigger"
     ];
-    const trigger = resolveCitationTrigger(line, cursor.ch, {
-      atTrigger,
-    });
-    if (!trigger) return null;
+    return resolveCitationTrigger(line, cursor.ch, { atTrigger });
+  }
 
-    this.#variant = trigger.variant;
-
-    return {
-      start: { line: cursor.line, ch: trigger.start },
-      end: { line: cursor.line, ch: trigger.end },
-      query: trigger.query,
+  #startEarly(editor: Editor, file: TFile | null, committed = false): void {
+    const context = this.context;
+    const query =
+      context?.editor === editor &&
+      context.file === file &&
+      !editor.cm.compositionStarted
+        ? this.#triggerAt(editor.getCursor(), editor)?.query
+        : undefined;
+    if (query === this.#early?.query || (committed && query === this.#query))
+      return;
+    this.#early = undefined;
+    if (query === undefined || query.includes(",") || !this.#session) return;
+    this.#early = {
+      editor,
+      file,
+      query,
+      hits: this.#session.search(query, {
+        limit: this.limit,
+        cited: this.#cited.cited,
+      }),
     };
   }
 
-  override getSuggestions(context: EditorSuggestContext): Promise<SearchHit[]> {
-    return this.#answer.track(this.#search(context)) as Promise<SearchHit[]>;
+  override getSuggestions(context: EditorSuggestContext): Promise<SearchRow[]> {
+    return this.#answer.track(this.#search(context)) as Promise<SearchRow[]>;
   }
 
-  async #search(context: EditorSuggestContext): Promise<SearchHit[] | null> {
+  async #search(context: EditorSuggestContext): Promise<SearchRow[] | null> {
     this.#lookupController?.abort();
     const controller = new AbortController();
     this.#lookupController = controller;
+    this.#query = context.query;
     const source = `@${context.query}`;
     const key = scanPandocCitations(source)[0]?.items[0];
     if (key?.start === 0 && source.slice(key.end).trimStart().startsWith(",")) {
@@ -131,22 +172,76 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
       }
     }
     if (!this.#session) {
-      this.#session = this.#deps.lookup.openSession();
-      this.#documentController = new AbortController();
-      this.#cited = readDocumentCitedKeys(
-        this.#deps,
-        context.file,
-        this.#documentController.signal,
+      this.#session = this.#deps.lookup.openSession({
+        onStateChange: () => {
+          this.#early = undefined;
+          const context = this.context;
+          if (context && this.isOpen)
+            this.trigger(context.editor, context.file, true);
+        },
+      });
+      const changes = openScope();
+      const { editor, file } = context;
+      const content = editor.cm.contentDOM;
+      const committed = () => this.#startEarly(editor, file, true);
+      content.addEventListener("compositionend", committed);
+      this.#changes = new DisposableStack();
+      this.#changes.defer(() => void changes.close());
+      this.#changes.defer(() =>
+        content.removeEventListener("compositionend", committed),
+      );
+      this.#deps.bridge.runSync(
+        Scope.provide(
+          this.#deps.workspace.onEditorChange((editor, info) =>
+            Effect.sync(() => this.#startEarly(editor, info.file)),
+          ),
+          changes.scope,
+        ),
+      );
+      void this.#cited.start(this.#deps, context.file, (untouched) =>
+        this.#citedArrived(untouched),
       );
     }
     const session = this.#session;
-    const cited = await this.#cited;
-    if (session !== this.#session) return [];
-    return session.search(context.query, { limit: this.limit, cited });
+    const early = this.#early;
+    this.#early = undefined;
+    const hits = await (early?.query === context.query &&
+    early.editor === context.editor &&
+    early.file === context.file
+      ? early.hits
+      : session.search(context.query, {
+          limit: this.limit,
+          cited: this.#cited.cited,
+        }));
+    if (hits.length > 0) return markCited(hits, this.#cited.cited);
+    const guidance = searchGuidance(session.state());
+    return guidance ? [guidance] : [];
+  }
+
+  #citedArrived(untouched: boolean): void {
+    this.#early = undefined;
+    const context = this.context;
+    if (!context) return;
+    if (untouched && this.#query === "") {
+      this.trigger(context.editor, context.file, true);
+      return;
+    }
+    this.#cited.markShown(this.suggestions);
+  }
+
+  override onSelectedChange(
+    row: SearchRow,
+    evt: MouseEvent | KeyboardEvent | null,
+  ) {
+    super.onSelectedChange?.(row, evt);
+    this.#cited.selectionChanged(evt);
   }
 
   override close(): void {
-    this.#documentController?.abort();
+    this.#changes?.dispose();
+    this.#changes = undefined;
+    this.#early = undefined;
+    this.#cited.stop();
     this.#lookupController?.abort();
     this.#session?.close();
     this.#session = null;
@@ -154,15 +249,28 @@ export class CitationEditorSuggest extends EditorSuggest<SearchHit> {
     super.close();
   }
 
-  override renderSuggestion(hit: SearchHit, el: HTMLElement): void {
+  override renderSuggestion(hit: SearchRow, el: HTMLElement): void {
+    if (isSearchGuidance(hit)) {
+      renderSearchGuidance(el, hit);
+      return;
+    }
     renderSearchHit(this.#deps.settings, this.#deps.bridge, hit, el);
   }
 
   override selectSuggestion(
-    hit: SearchHit,
+    hit: SearchRow,
     evt: MouseEvent | KeyboardEvent,
   ): void {
-    this.#answer.choose(hit, evt, (chosen) => void this.#insert(chosen, evt));
+    this.#answer.choose(hit, evt, (chosen) => {
+      if (!isSearchGuidance(chosen)) {
+        void this.#insert(chosen, evt);
+        return;
+      }
+      const { action } = chosen;
+      if (action === null) return;
+      this.close();
+      this.#deps.lookup.open(action.target);
+    });
   }
 
   async #insert(
@@ -231,6 +339,14 @@ export function commitCitationInsert(
   return true;
 }
 
+export class CitationRenderError extends Schema.TaggedError<
+  CitationRenderError,
+  { readonly brand: unique symbol }
+>()("CitationRenderError", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
 export type CitationInsertOutcome =
   | { kind: "insert"; text: string }
   | { kind: "notice"; message: string };
@@ -238,13 +354,16 @@ export type CitationInsertOutcome =
 export async function resolveCitationInsert(
   deps: Pick<
     CitationSuggestDeps,
-    "citationTemplate" | "citationLookup" | "bridge"
+    "citationTemplate" | "citationLookup" | "bridge" | "lookup"
   >,
   hit: Pick<SearchHit, "item">,
   variant: CitationVariant,
 ): Promise<CitationInsertOutcome | null> {
   const exit = await deps.bridge.runPromiseExit(
-    Effect.gen(function* (): Effect.gen.Return<CitationInsertOutcome> {
+    Effect.gen(function* (): Effect.gen.Return<
+      CitationInsertOutcome,
+      CitationRenderError
+    > {
       const citationKey =
         "citationKey" in hit.item.fields ? hit.item.fields.citationKey : null;
       if (!citationKey) {
@@ -281,17 +400,30 @@ export async function resolveCitationInsert(
         };
       }
 
-      return yield* Effect.try((): CitationInsertOutcome => {
-        const rendered = deps.citationTemplate.renderCitation(
-          [{ citationKey, item: hit.item }],
-          variant,
-        );
-        if (rendered === null)
-          return { kind: "notice", message: m.notice_template_not_ready() };
-        return typeof rendered === "string"
-          ? { kind: "insert", text: rendered }
-          : { kind: "notice", message: rendered.inert };
-      }).pipe(Effect.catch(({ cause }) => Effect.die(cause)));
+      const item = yield* Effect.promise(() =>
+        deps.lookup.item(hit.item.indexedKey),
+      );
+      if (!item)
+        return { kind: "notice", message: m.notice_protocol_item_not_found() };
+
+      return yield* Effect.try({
+        try: (): CitationInsertOutcome => {
+          const rendered = deps.citationTemplate.renderCitation(
+            [{ citationKey, item }],
+            variant,
+          );
+          if (rendered === null)
+            return { kind: "notice", message: m.notice_template_not_ready() };
+          return typeof rendered === "string"
+            ? { kind: "insert", text: rendered }
+            : { kind: "notice", message: rendered.inert };
+        },
+        catch: (cause) =>
+          CitationRenderError.make({
+            message: formatErrorMessage(cause),
+            cause,
+          }),
+      });
     }),
   );
   return valueOr(exit, null);

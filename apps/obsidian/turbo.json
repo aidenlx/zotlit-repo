@@ -6,24 +6,56 @@
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/plugin-messages#generate:language-packs",
-        "@zotlit/item-query#generate:schema"
+        "@zotlit/item-query#generate:schema",
+        "@zotlit/search-tokenizer#libraries"
       ],
       "env": [
         "$TURBO_EXTENDS$",
         "ANALYZE",
         "ANNOTATION_SUGGESTER_ENABLED",
-        "MIN_APP_VERSION"
+        "MIN_APP_VERSION",
+        "ZOTLIT_CLOUD_LINE",
+        "ZOTLIT_PHONE_FIXTURE_URL"
       ],
       "outputs": ["$TURBO_EXTENDS$", "bundle-stats.html"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**",
-        "$TURBO_ROOT$/assets/logo/**"
+        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/licences/**",
+        "$TURBO_ROOT$/apps/resources/package.json",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
+      ]
+    },
+    "build:mobile": {
+      "dependsOn": [
+        "transit",
+        "@zotlit/plugin-messages#generate:language-packs",
+        "@zotlit/search-tokenizer#libraries"
+      ],
+      "env": ["ANNOTATION_SUGGESTER_ENABLED", "DOCS_SITE_URL"],
+      "outputs": ["dist-mobile/**"],
+      "outputLogs": "errors-only",
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/apps/resources/package.json",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
       ]
     },
     "build:dev": {
-      "dependsOn": ["$TURBO_EXTENDS$"],
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/plugin-messages#generate:language-packs",
+        "@zotlit/search-tokenizer#libraries"
+      ],
       "cache": false,
       "env": [
         "ANALYZE",
@@ -31,6 +63,8 @@
         "DOCS_SITE_URL",
         "I18N_DEV_SERVER",
         "MIN_APP_VERSION",
+        "ZOTLIT_CLOUD_LINE",
+        "ZOTLIT_PHONE_FIXTURE_URL",
         "ZT_VAULT_CASE"
       ],
       "outputs": ["$TURBO_EXTENDS$", "bundle-stats.html"],
@@ -38,43 +72,53 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**",
-        "$TURBO_ROOT$/assets/logo/**"
+        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/apps/resources/package.json",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
       ]
     },
     "dev": {
+      "dependsOn": [
+        "$TURBO_EXTENDS$",
+        "@zotlit/plugin-messages#generate:language-packs",
+        "@zotlit/search-tokenizer#libraries"
+      ],
       "env": [
         "ANALYZE",
         "ANNOTATION_SUGGESTER_ENABLED",
         "DOCS_SITE_URL",
         "I18N_DEV_SERVER",
         "MIN_APP_VERSION",
+        "ZOTLIT_CLOUD_LINE",
+        "ZOTLIT_PHONE_FIXTURE_URL",
         "ZT_VAULT_CASE"
-      ]
-    },
-    "typecheck": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs"
-      ]
-    },
-    "typecheck:test": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs"
-      ]
-    },
-    "typecheck:node": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
       ]
     },
     "test": {
       "dependsOn": [
         "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs"
+        "@zotlit/plugin-messages#generate:language-packs",
+        "@zotlit/search-tokenizer#libraries"
       ],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/assets/logo/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/assets/logo/**",
+        "$TURBO_ROOT$/apps/resources/package.json",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
+      ]
     }
   }
 }

@@ -1,7 +1,7 @@
 import type { CitationExampleId } from "#core/template-preview/citation-examples.ts";
 import type { ExcerptImageContext } from "#core/template/inert-resolvers.ts";
 import type { Template } from "#obsidian/template/service.ts";
-import { Data, Effect, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 
 import {
   buildAnnotationsTemplateData,
@@ -25,7 +25,8 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { creatorSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import type {} from "@zotlit/plugin-services/core/attachment-import/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { TemplateError } from "@zotlit/templates/facade";
@@ -85,11 +86,14 @@ export interface TemplateDataDeps {
   readonly dataSettings?: Readonly<Settings>;
 }
 
-export class TemplateDataError extends Data.TaggedError("TemplateDataError")<{
-  readonly cause: unknown;
-}> {}
+export class TemplateDataError extends Schema.TaggedError<
+  TemplateDataError,
+  { readonly brand: unique symbol }
+>()("TemplateDataError", {
+  cause: Schema.Defect(),
+}) {}
 
-const failed = (cause: unknown) => new TemplateDataError({ cause });
+const failed = (cause: unknown) => TemplateDataError.make({ cause });
 
 const query = <A, E>(read: Effect.Effect<A, E>) =>
   Effect.mapError(read, (cause) => failed(cause));
@@ -231,9 +235,11 @@ function renderAnnotationCitation(
   try {
     return annotationCitation(parentItem, pageLabel, templates);
   } catch (error) {
-    if (error instanceof InertTemplateError) {
+    if (Schema.is(InertTemplateError)(error)) {
       if (error.templateName !== undefined) throw error;
-      throw new InertTemplateError(error.message, CITATION_TEMPLATE_NAME, {
+      throw InertTemplateError.make({
+        message: error.message,
+        templateName: CITATION_TEMPLATE_NAME,
         cause: error,
       });
     }
@@ -256,8 +262,10 @@ export const excerptImageContext = (
   if (!folderPath && litNotePath === null)
     return Effect.succeed({ kind: "not-imported" });
   return attachmentFolderPath(folderPath, litNotePath ?? undefined).pipe(
-    Effect.map((folderPath) => ({ kind: "vault" as const, folderPath })),
-    Effect.mapError(({ cause }) => failed(cause)),
+    Effect.mapBoth({
+      onFailure: ({ cause }) => failed(cause),
+      onSuccess: (folderPath) => ({ kind: "vault" as const, folderPath }),
+    }),
   );
 };
 
@@ -272,7 +280,7 @@ const createInertResolvers = Effect.fnUntraced(function* (
   const index = yield* NoteIndex;
   const vault = yield* Vault;
   const fileManager = yield* FileManager;
-  const { dataDir, baseAttachmentPath } = yield* (yield* ZoteroPref).current;
+  const { dataDir, baseAttachmentPath } = yield* libraryFilePaths;
   const context = yield* Effect.context<FileManager>();
   const runSync = Effect.runSyncWith(context);
   const noteIndex = {
@@ -387,7 +395,8 @@ const resolveNoteItemID = Effect.fnUntraced(function* (
       ? { kind: "target", itemID: item.itemID, item, missing: "not-found" }
       : { kind: "not-found" };
   }
-  if (!parentItemID) return { kind: "no-parent-item" };
+  if (parentItemID === null || parentItemID === 0)
+    return { kind: "no-parent-item" };
   return { kind: "target", itemID: parentItemID, missing: "no-parent-item" };
 });
 

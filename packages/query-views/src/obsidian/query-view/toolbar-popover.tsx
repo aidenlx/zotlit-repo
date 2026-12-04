@@ -1,11 +1,11 @@
 import type { IconName } from "obsidian";
-import { useRef, useState } from "react";
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
   ReactNode,
   Ref,
 } from "react";
+import { useRef, useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
@@ -13,12 +13,7 @@ import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 
 import { ToolbarButton } from "./toolbar-button.tsx";
-
-export const toolbarPopoverClass = cn(
-  "zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-[min(--spacing(110),100vw)] zt:min-w-55 zt:flex-col zt:p-0",
-  "zt:border-(length:--menu-border-width) zt:border-(--menu-border-color) zt:bg-(--menu-background) zt:text-foreground zt:shadow-(--menu-shadow) zt:[backdrop-filter:var(--menu-backdrop-filter)]",
-  "zt:rounded-(--menu-radius) zt:[corner-shape:var(--menu-corner-shape)]",
-);
+import "./toolbar-popover.css";
 
 export interface ToolbarPopoverProps {
   icon: IconName;
@@ -72,9 +67,13 @@ export function ToolbarPopover({
           if (next) onOpen?.();
           else onClose?.();
         }}
-        className={cn(toolbarPopoverClass, className)}
+        variant="menu"
+        className={cn(
+          "zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-[min(--spacing(110),100vw)] zt:min-w-55 zt:flex-col",
+          className,
+        )}
       >
-        <div className="zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-auto zt:rounded-[inherit] zt:[corner-shape:inherit]">
+        <div className="zt-query-popover-body zt:flex zt:min-h-0 zt:flex-1 zt:flex-col zt:overflow-auto">
           {children}
         </div>
       </PinnedPopover>
@@ -106,15 +105,16 @@ export function PopoverHeader({
       data-query-popover-header=""
       {...rest}
       className={cn(
-        "zt:flex zt:items-center zt:gap-(--size-4-1) zt:px-(--size-4-3) zt:py-(--size-4-2) zt:text-sm zt:[font-weight:var(--font-medium)] zt:text-foreground",
+        "zt:flex zt:items-center zt:gap-(--size-4-1) zt:px-(--size-4-3) zt:py-(--size-4-2) zt:text-sm zt:font-medium zt:text-foreground",
         className,
       )}
     />
   );
 }
 
-const rowClass =
-  "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted";
+const rowClass = cn(
+  "zt:flex zt:w-full zt:items-center zt:gap-(--size-4-2) zt:rounded-sm zt:[corner-shape:var(--corner-shape)] zt:p-(--size-2-2) zt:ps-(--size-2-3) zt:text-start zt:text-sm zt:text-foreground zt:hover:bg-muted",
+);
 
 export function PopoverActions({
   className,

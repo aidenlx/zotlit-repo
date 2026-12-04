@@ -9,7 +9,6 @@ import type {
   DropdownComponent,
   TextComponent,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { highlightEmoji } from "@zotlit/plugin-kernel/highlight-mapping.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -147,7 +146,7 @@ effectIt.effect("asks for no rebuild when the mapping save fails", () =>
   Effect.gen(function* () {
     const update = vi.fn<PluginSettings["Service"]["update"]>(() =>
       Effect.fail(
-        new SettingsMutationError({
+        SettingsMutationError.make({
           message: "Settings are read-only",
           cause: null,
         }),
@@ -158,10 +157,19 @@ effectIt.effect("asks for no rebuild when the mapping save fails", () =>
       update,
     });
     const rebuild = vi.fn<() => void>();
-    const { tab } = yield* scopedSettingTab(
+    const { tab: scoped } = yield* scopedSettingTab(
       Context.make(PluginSettings, settings),
       { update: rebuild },
     );
+    const runs: Promise<unknown>[] = [];
+    const tab = {
+      ...scoped,
+      run: ((...args: Parameters<typeof scoped.run>) => {
+        const run = scoped.run(...args);
+        runs.push(run);
+        return run;
+      }) as typeof scoped.run,
+    };
     const ctx = stubService<SettingTabContext>("SettingTabContext", { tab });
     const blue = highlightMappingItems(ctx).find(
       (entry) => "name" in entry && entry.name === m.annot_view_color_blue(),
@@ -169,7 +177,16 @@ effectIt.effect("asks for no rebuild when the mapping save fails", () =>
     const dropdown = renderRow(blue).components[0] as DropdownComponent;
 
     dropdown.choose("mark");
-    yield* eventually(() => expect(update).toHaveBeenCalledOnce());
+    yield* Effect.forEach(
+      runs,
+      (run) => Effect.exit(Effect.promise(() => run)),
+      {
+        concurrency: "unbounded",
+        discard: true,
+      },
+    );
+    expect(runs).toHaveLength(1);
+    expect(update).toHaveBeenCalledOnce();
     expect(rebuild).not.toHaveBeenCalled();
   }),
 );

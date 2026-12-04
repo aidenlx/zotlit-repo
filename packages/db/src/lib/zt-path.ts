@@ -1,7 +1,9 @@
-import { annotationHasCacheImage } from "./zt-annot.ts";
+import type { OperatingSystem } from "@zotlit/shared/platform";
+
 import type { AnnotationType, ResolvedAnnotationTypeName } from "./zt-annot.ts";
-import { parseAttachmentPath } from "./zt-attach.ts";
+import { annotationHasCacheImage } from "./zt-annot.ts";
 import type { Attachment } from "./zt-attach.ts";
+import { parseAttachmentPath } from "./zt-attach.ts";
 
 export { parseAttachmentPath, type AttachmentPath } from "./zt-attach.ts";
 
@@ -50,12 +52,12 @@ function join(...parts: string[]): string {
 }
 
 export interface AttachmentPathContext {
-  dataDir: string;
+  dataDir: string | null;
   baseAttachmentPath: string | null;
 }
 
 export interface AnnotCachePathContext {
-  dataDir: string;
+  dataDir: string | null;
   groupID: number | null;
 }
 
@@ -66,7 +68,8 @@ export function resolveAnnotCachePath(
   },
   { dataDir, groupID }: AnnotCachePathContext,
 ): string | null {
-  if (!annotationHasCacheImage(annotation.type)) return null;
+  if (dataDir === null || !annotationHasCacheImage(annotation.type))
+    return null;
   const libraryPath =
     groupID === null ? "library" : join("groups", String(groupID));
   return join(dataDir, "cache", libraryPath, `${annotation.key}.png`);
@@ -76,6 +79,7 @@ export function attachmentAbsPath(
   attachment: Attachment,
   ctx: AttachmentPathContext,
 ): string | null {
+  if (ctx.dataDir === null) return null;
   const parsed = parseAttachmentPath(
     attachment.path,
     attachment.linkMode,
@@ -96,12 +100,12 @@ export function attachmentAbsPath(
   }
 }
 
-const CASE_INSENSITIVE_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set([
+const CASE_INSENSITIVE_PLATFORMS: ReadonlySet<OperatingSystem> = new Set([
   "darwin",
   "win32",
 ]);
 
-export function isCaseInsensitivePlatform(platform: NodeJS.Platform): boolean {
+export function isCaseInsensitivePlatform(platform: OperatingSystem): boolean {
   return CASE_INSENSITIVE_PLATFORMS.has(platform);
 }
 
@@ -117,7 +121,7 @@ export function normalizeAbsolutePath(path: string): string {
 
 export function attachmentPathKey(
   path: string,
-  platform: NodeJS.Platform,
+  platform: OperatingSystem,
 ): string {
   const normalized = normalizeAbsolutePath(path);
   return isCaseInsensitivePlatform(platform)

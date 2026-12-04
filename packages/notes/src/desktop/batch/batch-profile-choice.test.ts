@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Layer } from "effect";
-import { SuggestModal } from "obsidian";
 import type { App } from "obsidian";
+import { SuggestModal } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -58,7 +58,14 @@ it.effect.each(["new", "import"] as const)(
   "closes the %s Profile dialog the batch picker opened when the choice is interrupted",
   (action) =>
     Effect.gen(function* () {
-      using opened = vi.spyOn(SuggestModal.prototype, "open");
+      const pickerOpened = yield* Deferred.make<void>();
+      const open = Reflect.get(SuggestModal.prototype, "open");
+      using opened = vi
+        .spyOn(SuggestModal.prototype, "open")
+        .mockImplementation(function (this: SuggestModal<unknown>) {
+          open.call(this);
+          Deferred.doneUnsafe(pickerOpened, Effect.void);
+        });
       const dialogOpened = yield* Deferred.make<void>();
       const close = vi.fn();
       const dialog = awaitModal<undefined>(() => {
@@ -76,13 +83,14 @@ it.effect.each(["new", "import"] as const)(
         Effect.provide(harness.layer),
         Effect.forkDetach({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
+      yield* Deferred.await(pickerOpened);
       const picker = opened.mock.instances[0];
-      if (!(picker instanceof SuggestModal))
-        return yield* Effect.die("the picker did not open");
+      expect(picker).toBeInstanceOf(SuggestModal);
+      if (!(picker instanceof SuggestModal)) return;
       yield* answerPicker(picker, action);
       yield* Deferred.await(dialogOpened);
-      expect(yield* interruptedWithin(choice)).toBe(true);
+      const interruptedWithinResult = yield* interruptedWithin(choice);
+      expect(interruptedWithinResult).toBe(true);
       expect(close).toHaveBeenCalledOnce();
     }),
 );

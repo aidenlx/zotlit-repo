@@ -10,7 +10,7 @@ import {
 RpcServer.layer(SnapshotIntegrity, { disableTracing: true }).pipe(
   Layer.provide(
     SnapshotIntegrity.toLayer({
-      Check: ({ path }) => verifySnapshotInProcess(path),
+      Check: ({ path, check }) => verifySnapshotInProcess(path, check),
     }),
   ),
   Layer.provide(

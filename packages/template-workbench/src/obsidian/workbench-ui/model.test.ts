@@ -2,13 +2,18 @@ import type { WorkbenchDocumentKind } from "#core/document/index.ts";
 import { Effect, Queue } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { fakeHost, TEST_RUNTIME } from "./__fixtures__/test-host.tsx";
 import { createWorkbenchEditor } from "./editor.tsx";
+import type { WorkbenchItemData, WorkbenchViewState } from "./model.ts";
 import {
+  applyDocumentKindDefaults,
   chooseAnnotation,
   chooseCitation,
   chooseItem,
+  fieldsFocusMove,
+  moveFieldsFocus,
   choosePartialProfile,
   INITIAL_VIEW,
   setAdvanced,
@@ -16,16 +21,15 @@ import {
   setRoot,
   setTab,
 } from "./model.ts";
-import type { WorkbenchItemData, WorkbenchViewState } from "./model.ts";
+import type { ViewSize } from "./panel-layout.ts";
 import {
   PANEL_WIDTH,
   setPanelWidth,
   setPreviewHeight,
   showPreview,
 } from "./panel-layout.ts";
-import type { ViewSize } from "./panel-layout.ts";
-import { fakeHost, TEST_RUNTIME } from "./test-host.tsx";
 
+import { whenAtom } from "#__fixtures__/atoms.ts";
 import { WorkbenchDocumentController } from "#core/document/controller.ts";
 import { DEFAULT_PROFILE_SOURCE } from "#core/render/default-profile.ts";
 import {
@@ -96,6 +100,46 @@ function noteEdit(controller: WorkbenchDocumentController, insert: string) {
 }
 
 describe("the Workbench model", () => {
+  it.each([
+    {
+      kind: "citation",
+      current: ["properties", "filename", true],
+      next: ["citation", "citation", false],
+    },
+    {
+      kind: "partial",
+      current: ["citation", "citation", true],
+      next: ["partial", "annotation", false],
+    },
+    {
+      kind: "profile",
+      current: ["citation", "citation", false],
+      next: ["note", "note", false],
+    },
+    {
+      kind: "profile",
+      current: ["properties", "filename", true],
+      next: ["properties", "filename", true],
+    },
+  ] as const)(
+    "applies $kind document defaults to the editor state",
+    ({ kind, current: [tab, root, advanced], next }) => {
+      const state: WorkbenchViewState = {
+        ...INITIAL_VIEW,
+        tab,
+        root,
+        advanced,
+      };
+      expect(
+        applyDocumentKindDefaults(state, kind, "annotation"),
+      ).toMatchObject({
+        tab: next[0],
+        root: next[1],
+        advanced: next[2],
+      });
+    },
+  );
+
   it("reads the chosen Item back from the model", () => {
     using opened = open();
     const { registry, model } = opened;
@@ -275,6 +319,114 @@ describe("the side panels", () => {
   });
 });
 
+describe("the focus of the Fields Panel", () => {
+  it.each([
+    {
+      pending: false,
+      moment: "open",
+      search: true,
+      holder: "free",
+      move: null,
+    },
+    {
+      pending: true,
+      moment: "open",
+      search: true,
+      holder: "other",
+      move: "search",
+    },
+    {
+      pending: true,
+      moment: "open",
+      search: false,
+      holder: "other",
+      move: "pin",
+    },
+    {
+      pending: true,
+      moment: "search",
+      search: true,
+      holder: "pin",
+      move: "search",
+    },
+    {
+      pending: true,
+      moment: "search",
+      search: true,
+      holder: "free",
+      move: "search",
+    },
+    {
+      pending: true,
+      moment: "search",
+      search: true,
+      holder: "other",
+      move: null,
+    },
+    {
+      pending: false,
+      moment: "search",
+      search: true,
+      holder: "pin",
+      move: null,
+    },
+  ] as const)(
+    "moves to $move when the panel's search is asked for at $moment, with the focus $holder",
+    ({ pending, moment, search, holder, move }) => {
+      expect(fieldsFocusMove(pending, { moment, search, holder })).toBe(move);
+    },
+  );
+
+  it("asks for the search when the Fields action opens the popover, and forgets it when the popover closes", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    expect(registry.get(model.fieldsFocus)).toBe(true);
+    registry.set(model.fieldsAction, undefined);
+    expect(registry.get(model.fieldsFocus)).toBe(false);
+  });
+
+  it("waits on the pin while the Item loads, and gives the focus to the search when it comes", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    expect(
+      moveFieldsFocus(registry, model, { moment: "open", search: false }),
+    ).toBe("pin");
+    expect(registry.get(model.fieldsFocus)).toBe(true);
+    expect(
+      moveFieldsFocus(registry, model, { moment: "search", holder: "pin" }),
+    ).toBe("search");
+    expect(registry.get(model.fieldsFocus)).toBe(false);
+  });
+
+  it("keeps the search request when the pin docks the open popover", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    registry.set(model.fieldsPin, undefined);
+    expect(registry.get(model.placement).fields).toBe("docked");
+    expect(registry.get(model.fieldsFocus)).toBe(true);
+  });
+
+  it("leaves the focus where the researcher moved it while the Item loaded", () => {
+    const viewSize = Atom.make<ViewSize | null>({ width: 1200, height: 800 });
+    using opened = open({ viewSize });
+    const { registry, model } = opened;
+    registry.set(model.fieldsAction, undefined);
+    moveFieldsFocus(registry, model, { moment: "open", search: false });
+    expect(
+      moveFieldsFocus(registry, model, { moment: "search", holder: "other" }),
+    ).toBe(null);
+    expect(
+      moveFieldsFocus(registry, model, { moment: "search", holder: "pin" }),
+    ).toBe(null);
+  });
+});
+
 describe("the annotation result", () => {
   it("is the render's result while it is for the chosen example", async () => {
     using opened = open();
@@ -284,8 +436,10 @@ describe("the annotation result", () => {
     registry.update(model.choices, chooseAnnotation(SAMPLE_ANNOTATIONS[1]!.id));
     registry.set(model.scheduler.run, undefined);
     (await started(host)).answer({});
-    await vi.waitFor(() =>
-      expect(registry.get(model.scheduler.state).result).not.toBeNull(),
+    await whenAtom(
+      registry,
+      model.scheduler.state,
+      ({ result }) => result !== null,
     );
     expect(registry.get(model.annotationResult)).toBe(
       registry.get(model.scheduler.state).result,

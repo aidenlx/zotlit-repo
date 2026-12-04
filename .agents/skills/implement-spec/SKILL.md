@@ -3,40 +3,38 @@ name: implement-spec
 description: "Implement the result of /to-spec and /to-tickets in code."
 ---
 
-You have been provided a spec. This spec should have tickets associated with it, describing how to implement the spec.
+You have been provided a spec with tickets. The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
-The issue tracker should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
+The tickets are a **task graph** with blocking relationships, so there is always a **frontier** of tickets ready to be grabbed.
 
-The goal is the entire spec implemented on a single **integration branch**, with every ticket resolved the way the issue tracker closes work.
+Start every subagent with a fresh context window, and brief it through **context pointers**: the spec, tickets, notes, and commits.
 
-The tickets are not a list of steps. They are a **task graph** with blocking relationships between them. This means there is always a **frontier** of tickets which are ready to be grabbed.
-
-Communication to and from subagents should be sparse. Communicate primarily through **context pointers**: to the spec, tickets, research notes, and previous commits. Don't duplicate information already available via pointers.
-
-**Implementer subagents** should be run in the background where possible for maximum concurrency.
+**Implementers** are `implementer` subagents with the model named in each call; a session without that agent type uses its general subagent. A new implementer takes each ticket and each fix batch. Run at most 3 implementers at the same time, in the background.
 
 ## Steps
 
-1. Read the spec and tickets to understand the task graph.
+1. Read the spec and tickets.
 
-2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
+2. State the **land unit** before the first implementer starts:
+   - **Each ticket alone** (default), when no ticket's "Lands alone" line (`to-tickets`) needs another ticket in the same land; judge a ticket without that line from its text. `<base>` is `origin/main`; record its SHA as the spec base. A ticket joins the frontier when its blockers have landed. When the person has not said to land, ask now.
+   - **One integration branch** when one does: `<base>` is a branch created with `wt switch --create <branch> --base origin/main --no-cd`, and the spec lands once.
 
-3. Create the integration branch. If the issue tracker closes work through PRs, or the user asks for one, open a draft PR after the first merge in step 5 (a branch with no commits ahead of main can't open one), marked as closing the spec and tickets.
+3. For each frontier ticket, run `wt switch --create <branch> --base <base> --no-cd` and give an implementer the printed path. The implementer confirms its base, tests each behaviour at the seams the spec names (`policies/testing-strategy.md`), adds the ticket's Fixture Vault page cases (`policies/fixture-pages.md`), runs `pnpm lint:files <changed paths>` and the focused test files, and commits. `pnpm test`, `pnpm verify` and `pnpm test:linux` run only at the land.
 
-4. Use **implementer subagents** to implement each ticket, each in its own worktree on its own branch. Create the worktree with `wt switch --create <branch> --base <integration-branch> --no-cd` (the project's pre-start hook bootstraps it) and name its path in the prompt. Each implementer subagent:
-   - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
-   - calls the Skill tool with `tdd` to build the ticket, and proves it with the tests of its package and of the packages that consume it; the End-to-end Run waits for step 7;
-   - adds the ticket’s Fixture Vault page cases (`policies/fixture-pages.md`);
-   - merges the integration branch tip into its own branch before reporting done
+4. Scan each finished ticket once: a fresh read-only subagent reads `<base>...<ticket-branch>` for about 10 minutes and reports only `Important` finding lines with the axis `Scan` (paste `code-review` → Finding lines). In **each ticket alone** mode, also call the Skill tool with `no-comments` on `<base>...<ticket-branch>` (`Choices` pre-approves easy-to-reverse in-scope constraint encodings) and commit accepted comment deletions. A new implementer fixes any `Important` scan findings plus accepted `no-comments` reshape flags and encodings in one batch and reruns the focused checks. Before each `pnpm land`, run the one e2e journey of a user workflow that the work changes once, focused, on the tip that lands (`packages/e2e/AGENTS.md` → Edit a journey). Then:
+   - each ticket alone: write the record file (`pr`) and run `pnpm land` in the ticket worktree;
+   - integration branch: a merger subagent merges the ticket and runs the focused checks on the merge commit.
 
-5. Once an **implementer subagent** completes, review the ticket in rounds; `code-review` step 1 gives the round limit and the outcome of a finding left open after it. Each round runs the Standards axis of `code-review` in a fresh subagent, round 1 on the ticket's diff (`<integration-branch>...<ticket-branch>`) and each later round as `code-review` step 1 describes. Send the findings back to the implementer, which fixes the Important ones and gives each finding its outcome (`code-review` → Finding lines). Then merge the work to the integration branch with a **merger subagent**, give the ticket its one progress comment and close it, as `docs/agents/issue-tracker.md` "Ticket updates" describes.
+   Give the ticket its progress comment and close it (`docs/agents/issue-tracker.md` → Ticket updates). Start the tickets that join the frontier.
 
-6. If this changes the **frontier** of available tickets, kick off more **implementer subagents** to work on the new tickets. This allows for maximum concurrency.
+5. When all tickets are done, run the **deep review** once, on the whole spec diff. Each ticket alone: work on a new branch from `origin/main` (step 3); the fixed point is the spec base, and the scope of the comment pass and of each reviewer is the files that the spec's lands changed (`git show --name-only <land>`), with the commit list of those lands. Integration branch: merge `origin/main` in; the fixed point is `origin/main`.
+   1. Call the Skill tool with `no-comments` on the spec diff (`Choices` pre-approves easy-to-reverse in-scope constraint encodings). Commit accepted comment deletions before step 2 starts, and pass accepted `MUST KILL` reshape flags and encodings to step 3's implementer batch.
+   2. Run `code-review` and a review through `codex` (Code review) at the same time, one pass each, and steps 1 and 2 of `improve-codebase-architecture` scoped to the diff; pick its candidates yourself (Choices) in place of its question and grilling loop.
+   3. A new implementer fixes the `Important` findings, the Nits you pick, the chosen architecture candidates, and the accepted `no-comments` reshape flags and encodings in one batch, each at its root (`policies/root-fixes.md`), and reruns the focused checks. Each other finding takes its outcome (`code-review` step 5). The review ends here.
+   4. Write the record file with the finding lines of the scans and the deep review, and run the e2e journey of step 4. Run `pnpm land` when the person said to land, otherwise `pnpm land --draft`, and report the record PR URL. Notify peer sessions that build on the integration branch once.
 
-7. Once all tickets are complete, merge the PR base branch into the integration branch. Run the final review and fix round from that merged tip. Call the Skill tool with `code-review` on the integration branch, and call `improve-codebase-architecture` scoped to the integration diff. Confirm each suspected bug in the running app before it counts as a finding; the user picks which architecture candidates to address. Fix all findings in a single **implementer subagent**, each at its **root**: the fix changes the design that let the defect happen — the module that owns the decision, the function every surface should share, the fake that hid it — and a local patch stands only where the root is out of scope and recorded as an open point (`policies/root-fixes.md`). Review the fixes in rounds as in step 5. Then run the affected End-to-end Run files once, on the integration tip: the spec's one e2e journey and the files whose cases read the changed code (`packages/e2e/AGENTS.md` names the focused selections).
+6. Run `wt remove <branch>` once for each branch you created, with `-D` for one merged into the integration branch. Keep the integration worktree while its PR is open, and list a worktree that the owner guard refuses in the hand-off. Done when your branches are gone from `git worktree list` and every other entry is unchanged.
 
-   Write the record file of the land as `land` → The record file describes. Its Review section holds every finding line of the ticket rounds and the final round (`code-review` → Finding lines), and its Open points collect the open points of the ticket comments and the final round.
+## Choices
 
-8. If a draft PR exists, mark it ready for review. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch. Notify peer sessions that build on the integration branch once, now that it is done.
-
-9. Clean up all **implementer subagent** worktrees with `wt remove <branch>`. Add `-D` for a branch that `git merge-base --is-ancestor <branch> <integration-branch>` confirms is merged.
+Take each choice that is easy to reverse yourself, such as the candidates to fix, a finding to drop or the order of work, and list each pick with a one-line reason in the final report. Stop and ask the person only for a choice that is hard to reverse: a land they have not asked for, a schema, storage format or protocol change, or public text.

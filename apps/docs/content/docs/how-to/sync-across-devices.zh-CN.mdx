@@ -5,10 +5,10 @@ description: "在跨设备同步仓库时，为每台电脑分别设置不同的
 
 import { Steps, Step } from "fumadocs-ui/components/steps";
 import { Card, Cards } from "fumadocs-ui/components/card";
-import { Callout } from "@/components/callout";
-import { SettingsPath } from "@/components/settings-path";
-import { UiLabel } from "@/components/ui-label";
-import { m } from "@/paraglide/messages.js";
+import { Callout } from "#components/callout.tsx";
+import { SettingsPath } from "#components/settings-path.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
 
 当你在多台电脑之间同步 Obsidian 仓库时，每台电脑上的 Zotero 安装位置可能并不相同。ZotLit 会按设备分别保存 Zotero 配置文件路径和数据目录路径，因此一台机器的路径绝不会通过仓库同步覆盖另一台机器的路径。
 

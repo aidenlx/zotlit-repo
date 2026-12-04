@@ -84,10 +84,12 @@ export const readConnectionSync = Effect.gen(function* () {
 
 export const readConnectionStatus = Effect.gen(function* () {
   const reads = yield* ZoteroReads;
-  if (missing(yield* reads.current))
+  const currentResult = yield* reads.current;
+  if (missing(currentResult))
     return { status: "missing" } satisfies ConnectionReadout;
   const queries = yield* QueryClients;
-  const run = Effect.runPromiseWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const run = Effect.runPromiseWith(context);
   const value = yield* queries.read(ITEM_COUNT_KEY, ({ signal }) =>
     run(reads.reads.ConnectionReadout({}), { signal }),
   );

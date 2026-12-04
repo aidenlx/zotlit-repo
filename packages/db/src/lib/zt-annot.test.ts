@@ -1,8 +1,8 @@
 import type { AnnotationPositionRaw } from "#drizzle/schema.ts";
 import { describe, expect, it } from "vitest";
 
-import { parseAnnotationPosition } from "./zt-annot-pos.ts";
 import type { AnnotationPosition } from "./zt-annot-pos.ts";
+import { parseAnnotationPosition } from "./zt-annot-pos.ts";
 import { annotationTypeToName } from "./zt-annot.ts";
 
 describe("parseAnnotationPosition", () => {
@@ -130,10 +130,10 @@ describe("parseAnnotationPosition", () => {
   });
 
   it("returns unknown for malformed shapes", () => {
-    const raw = {
+    const raw: AnnotationPositionRaw = {
       pageIndex: 1,
       rects: [[1, 2, 3]],
-    } as unknown as AnnotationPositionRaw;
+    };
 
     expect(parseAnnotationPosition(raw, "application/pdf")).toEqual({
       kind: "unknown",

@@ -8,13 +8,13 @@ import type {
 import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import { it } from "@effect/vitest";
 import { Effect, Exit, Layer, Scope } from "effect";
-import { Keymap, MarkdownView } from "obsidian";
 import type {
   MarkdownPostProcessor,
   MarkdownPostProcessorContext,
   MarkdownRenderChild,
   WorkspaceLeaf,
 } from "obsidian";
+import { Keymap, MarkdownView } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
@@ -27,6 +27,7 @@ import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -130,7 +131,8 @@ const harness = Effect.fnUntraced(function* ({
       return postProcessor;
     },
   });
-  const scope = yield* Scope.fork(yield* Scope.Scope);
+  const scopeResult = yield* Scope.Scope;
+  const scope = yield* Scope.fork(scopeResult);
   yield* Layer.buildWithScope(
     layerWikilinkReading.pipe(
       Layer.provide(
@@ -243,7 +245,9 @@ describe("WikilinkReading rendering", () => {
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
         expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(root.querySelector(".zt-literature-note-link")).toBeNull();
+        expect(
+          root.querySelector(`.${themeHook.literatureNoteLink}`),
+        ).toBeNull();
       }),
   );
 
@@ -302,7 +306,9 @@ describe("WikilinkReading rendering", () => {
         const root = h.renderSection(`${WANG}#cite:locator=7`);
 
         expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(root.querySelector(".zt-literature-note-link")).toBeNull();
+        expect(
+          root.querySelector(`.${themeHook.literatureNoteLink}`),
+        ).toBeNull();
       }),
   );
 
@@ -321,7 +327,9 @@ describe("WikilinkReading rendering", () => {
 
         expect(result).toBeUndefined();
         expect(root.textContent).toBe(`${WANG} > cite:locator=7`);
-        expect(root.querySelector(".zt-literature-note-link")).toBeNull();
+        expect(
+          root.querySelector(`.${themeHook.literatureNoteLink}`),
+        ).toBeNull();
       }),
   );
 
@@ -916,13 +924,13 @@ describe("WikilinkReading refresh", () => {
           formatted: {},
         });
         const root = h.renderSection(CITE);
-        expect(root.querySelector(".zt-citation")).toBeNull();
+        expect(root.querySelector(`.${themeHook.citation}`)).toBeNull();
 
         h.citationText.hold(before);
         h.citationText.emit("changed", "note.md");
 
         expect(root.textContent).toBe("(Wang et al. 2020, p. 7)");
-        expect(root.querySelector(".zt-citation")).not.toBeNull();
+        expect(root.querySelector(`.${themeHook.citation}`)).not.toBeNull();
         expect(h.rerenders()).toBe(0);
       }),
   );

@@ -1,6 +1,8 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
 type Rule = Parameters<RuleTester["run"]>[1];
+type Context = Parameters<NonNullable<Rule["create"]>>[0];
+type Node = Parameters<Context["sourceCode"]["getScope"]>[0];
 
 const domConstructors = new Set([
   "Node",
@@ -129,6 +131,22 @@ export const noGlobalTimer: Rule = {
   },
 };
 
+const sharedWindows = new Set(["window", "globalThis", "self", "activeWindow"]);
+const sharedDocuments = new Set(["document", "activeDocument"]);
+
+function unwrapped(node: Node): Node {
+  let value = node;
+  while (
+    value.type === "TSAsExpression" ||
+    value.type === "TSSatisfiesExpression" ||
+    value.type === "TSNonNullExpression" ||
+    value.type === "TSTypeAssertion" ||
+    value.type === "ParenthesizedExpression"
+  )
+    value = value.expression;
+  return value;
+}
+
 export const noGlobalResizeObserver: Rule = {
   meta: {
     type: "problem",
@@ -138,36 +156,60 @@ export const noGlobalResizeObserver: Rule = {
     },
     messages: {
       globalResizeObserver:
-        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the main window's ResizeObserver never reports an element in a pop-out (see policies/popout-windows.md).",
+        "Use observeResize from @zotlit/obsidian-kit/observe-resize.ts, or the ResizeObserver of the element's own window (el.win); the ResizeObserver of the main window or of the focused window never reports an element in another window (see policies/popout-windows.md).",
     },
     schema: [],
   },
   create(context) {
-    const declared = (
-      node: Parameters<typeof context.sourceCode.getScope>[0],
-      name: string,
-    ) => {
+    const definition = (node: Node, name: string) => {
       for (
         let scope = context.sourceCode.getScope(node);
-        scope;
+        scope != null;
         scope = scope.upper!
-      )
-        if (scope.set.get(name)?.defs.length) return true;
-      return false;
+      ) {
+        const def = scope.set.get(name)?.defs[0];
+        if (def) return def;
+      }
+      return null;
+    };
+    const sharedDocument = (value: Node): boolean =>
+      value.type === "Identifier" &&
+      sharedDocuments.has(value.name) &&
+      !definition(value, value.name);
+    const sharedWindow = (node: Node): boolean => {
+      const value = unwrapped(node);
+      if (value.type === "Identifier")
+        return sharedWindows.has(value.name) && !definition(value, value.name);
+      return (
+        value.type === "MemberExpression" &&
+        value.property.type === "Identifier" &&
+        value.property.name === "defaultView" &&
+        sharedDocument(unwrapped(value.object))
+      );
+    };
+    const global = (callee: Node): boolean => {
+      if (callee.type === "MemberExpression")
+        return (
+          callee.property.type === "Identifier" &&
+          callee.property.name === "ResizeObserver" &&
+          sharedWindow(callee.object)
+        );
+      if (callee.type !== "Identifier" || callee.name !== "ResizeObserver")
+        return false;
+      const def = definition(callee, callee.name);
+      if (!def) return true;
+      const declarator = def.node;
+      return (
+        declarator.type === "VariableDeclarator" &&
+        declarator.id.type === "ObjectPattern" &&
+        declarator.init != null &&
+        sharedWindow(declarator.init)
+      );
     };
     return {
       NewExpression(node) {
-        const { callee } = node;
-        const global =
-          callee.type === "Identifier"
-            ? callee.name === "ResizeObserver" && !declared(callee, callee.name)
-            : callee.type === "MemberExpression" &&
-              callee.object.type === "Identifier" &&
-              (callee.object.name === "window" ||
-                callee.object.name === "globalThis") &&
-              callee.property.type === "Identifier" &&
-              callee.property.name === "ResizeObserver";
-        if (global) context.report({ node, messageId: "globalResizeObserver" });
+        if (global(unwrapped(node.callee)))
+          context.report({ node, messageId: "globalResizeObserver" });
       },
     };
   },

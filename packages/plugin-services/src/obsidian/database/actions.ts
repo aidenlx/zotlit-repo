@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit, Layer, Schema } from "effect";
 
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { withProgress } from "@zotlit/obsidian-kit/notifier.ts";
@@ -16,10 +16,9 @@ export const layerDatabaseActions: Layer.Layer<
   Effect.gen(function* () {
     const host = yield* PluginHost;
     const reads = yield* ZoteroReads;
-    const run = exitOver(
-      yield* scopedBridge,
-      yield* Effect.context<Notifier>(),
-    );
+    const scopedBridgeResult = yield* scopedBridge;
+    const context = yield* Effect.context<Notifier>();
+    const run = exitOver(scopedBridgeResult, context);
     const refresh = withProgress(reads.refresh, {
       loading: m.notice_db_refreshing(),
       success: m.notice_db_refreshed(),
@@ -32,7 +31,7 @@ export const layerDatabaseActions: Layer.Layer<
         const exit = await run(refresh);
         if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) return;
         const error = Cause.squash(exit.cause);
-        if (error instanceof DbUnavailable) return;
+        if (Schema.is(DbUnavailable)(error)) return;
         throw error;
       },
     });

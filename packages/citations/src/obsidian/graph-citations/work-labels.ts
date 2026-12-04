@@ -52,7 +52,7 @@ export class WorkLabelGraphics implements Disposable {
       !Array.isArray(renderer.nodes) ||
       typeof renderer.changed !== "function"
     ) {
-      if (labels.size)
+      if (labels.size > 0)
         Effect.runSyncWith(logServices)(
           Effect.logWarning(
             "Graph Work Label members unavailable; left native",
@@ -126,7 +126,7 @@ export class WorkLabelGraphics implements Disposable {
       )
         throw new Error("Work Label zoom members unavailable");
       const win = renderer.containerEl.ownerDocument.defaultView;
-      const pixi = (win as unknown as { PIXI?: GraphPixi } | null)?.PIXI;
+      const pixi = (win as { PIXI?: GraphPixi } | null)?.PIXI;
       if (
         !pixi ||
         typeof pixi.Container !== "function" ||
@@ -135,7 +135,7 @@ export class WorkLabelGraphics implements Disposable {
         typeof native.parent.addChild !== "function" ||
         typeof native.parent.removeChild !== "function" ||
         typeof native.destroy !== "function" ||
-        !native.scale ||
+        native.scale == null ||
         typeof native.scale.set !== "function"
       ) {
         throw new Error("Work Label PIXI or native text members unavailable");
@@ -299,7 +299,7 @@ function makeLabel(
   const applyStyle = (next: GraphTextStyle): void => {
     if (
       !Number.isFinite(next.fontSize) ||
-      !next.fontFamily ||
+      next.fontFamily === "" ||
       next.fill === undefined
     )
       throw new Error("Work Label text style unavailable");

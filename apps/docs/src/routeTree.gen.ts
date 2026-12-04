@@ -20,8 +20,6 @@ import { Route as HomeIndexRouteImport } from './routes/_home/index'
 import { Route as HomeCommunityRouteImport } from './routes/_home/community'
 import { Route as HomePrivacyRouteImport } from './routes/_home/privacy'
 import { Route as HomeTermsRouteImport } from './routes/_home/terms'
-import { Route as ApiReleaseSnapshotRouteImport } from './routes/api/release-snapshot'
-import { Route as ApiRepoStatsRouteImport } from './routes/api/repo-stats'
 import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as ChangelogRssDotxmlRouteImport } from './routes/changelog/rss[.]xml'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
@@ -88,16 +86,6 @@ const HomeTermsRoute = HomeTermsRouteImport.update({
   id: '/terms',
   path: '/terms',
   getParentRoute: () => HomeRouteRoute,
-} as any)
-const ApiReleaseSnapshotRoute = ApiReleaseSnapshotRouteImport.update({
-  id: '/api/release-snapshot',
-  path: '/api/release-snapshot',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiRepoStatsRoute = ApiRepoStatsRouteImport.update({
-  id: '/api/repo-stats',
-  path: '/api/repo-stats',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiSearchRoute = ApiSearchRouteImport.update({
   id: '/api/search',
@@ -171,8 +159,6 @@ export interface FileRoutesByFullPath {
   '/community': typeof HomeCommunityRoute
   '/privacy': typeof HomePrivacyRoute
   '/terms': typeof HomeTermsRoute
-  '/api/release-snapshot': typeof ApiReleaseSnapshotRoute
-  '/api/repo-stats': typeof ApiRepoStatsRoute
   '/api/search': typeof ApiSearchRoute
   '/changelog/rss.xml': typeof ChangelogRssDotxmlRoute
   '/docs/$': typeof DocsSplatRoute
@@ -194,8 +180,6 @@ export interface FileRoutesByTo {
   '/community': typeof HomeCommunityRoute
   '/privacy': typeof HomePrivacyRoute
   '/terms': typeof HomeTermsRoute
-  '/api/release-snapshot': typeof ApiReleaseSnapshotRoute
-  '/api/repo-stats': typeof ApiRepoStatsRoute
   '/api/search': typeof ApiSearchRoute
   '/changelog/rss.xml': typeof ChangelogRssDotxmlRoute
   '/docs/$': typeof DocsSplatRoute
@@ -222,8 +206,6 @@ export interface FileRoutesById {
   '/_home/community': typeof HomeCommunityRoute
   '/_home/privacy': typeof HomePrivacyRoute
   '/_home/terms': typeof HomeTermsRoute
-  '/api/release-snapshot': typeof ApiReleaseSnapshotRoute
-  '/api/repo-stats': typeof ApiRepoStatsRoute
   '/api/search': typeof ApiSearchRoute
   '/changelog/rss.xml': typeof ChangelogRssDotxmlRoute
   '/docs/$': typeof DocsSplatRoute
@@ -251,8 +233,6 @@ export interface FileRouteTypes {
     | '/community'
     | '/privacy'
     | '/terms'
-    | '/api/release-snapshot'
-    | '/api/repo-stats'
     | '/api/search'
     | '/changelog/rss.xml'
     | '/docs/$'
@@ -274,8 +254,6 @@ export interface FileRouteTypes {
     | '/community'
     | '/privacy'
     | '/terms'
-    | '/api/release-snapshot'
-    | '/api/repo-stats'
     | '/api/search'
     | '/changelog/rss.xml'
     | '/docs/$'
@@ -301,8 +279,6 @@ export interface FileRouteTypes {
     | '/_home/community'
     | '/_home/privacy'
     | '/_home/terms'
-    | '/api/release-snapshot'
-    | '/api/repo-stats'
     | '/api/search'
     | '/changelog/rss.xml'
     | '/docs/$'
@@ -326,8 +302,6 @@ export interface RootRouteChildren {
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
-  ApiReleaseSnapshotRoute: typeof ApiReleaseSnapshotRoute
-  ApiRepoStatsRoute: typeof ApiRepoStatsRoute
   ApiSearchRoute: typeof ApiSearchRoute
   ChangelogRssDotxmlRoute: typeof ChangelogRssDotxmlRoute
   LlmsDotmdxSplatRoute: typeof LlmsDotmdxSplatRoute
@@ -412,20 +386,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/terms'
       preLoaderRoute: typeof HomeTermsRouteImport
       parentRoute: typeof HomeRouteRoute
-    }
-    '/api/release-snapshot': {
-      id: '/api/release-snapshot'
-      path: '/api/release-snapshot'
-      fullPath: '/api/release-snapshot'
-      preLoaderRoute: typeof ApiReleaseSnapshotRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/repo-stats': {
-      id: '/api/repo-stats'
-      path: '/api/repo-stats'
-      fullPath: '/api/repo-stats'
-      preLoaderRoute: typeof ApiRepoStatsRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/api/search': {
       id: '/api/search'
@@ -576,8 +536,6 @@ const rootRouteChildren: RootRouteChildren = {
   LlmsDottxtRoute: LlmsDottxtRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
-  ApiReleaseSnapshotRoute: ApiReleaseSnapshotRoute,
-  ApiRepoStatsRoute: ApiRepoStatsRoute,
   ApiSearchRoute: ApiSearchRoute,
   ChangelogRssDotxmlRoute: ChangelogRssDotxmlRoute,
   LlmsDotmdxSplatRoute: LlmsDotmdxSplatRoute,

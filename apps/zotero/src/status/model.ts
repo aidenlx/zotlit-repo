@@ -1,7 +1,7 @@
 import type {
   ManualCheckpointOutcome,
   WalCheckpointStatus,
-} from "@/notify/freshness.ts";
+} from "#notify/freshness.ts";
 
 type VisibleManualOutcome = Exclude<ManualCheckpointOutcome, "unavailable">;
 

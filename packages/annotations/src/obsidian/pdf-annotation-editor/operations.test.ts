@@ -8,11 +8,11 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { bindingResources, stepMarkHistory } from "./operations.ts";
-import { makeReaderSurfaceModel } from "./reader-surface-model.ts";
 import type {
   ReaderSurfaceModel,
   ReaderSurfaceRegistry,
 } from "./reader-surface-model.ts";
+import { makeReaderSurfaceModel } from "./reader-surface-model.ts";
 import {
   initialReaderSurfaceState,
   toggleMarks,
@@ -30,7 +30,7 @@ it.effect(
         Pick<AnnotationRepository["Service"], "undo" | "redo">
       >("AnnotationRepository", {
         undo: () =>
-          Effect.fail(new WriteRunFailed({ cause: new Error("Reply lost") })),
+          Effect.fail(WriteRunFailed.make({ cause: new Error("Reply lost") })),
       });
 
       const outcome = yield* stepMarkHistory(annotations, notifier.service, {
@@ -85,8 +85,9 @@ it.effect(
         ),
       );
       yield* Deferred.await(started);
-      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void));
-      yield* Effect.yieldNow;
+      const closing = yield* Effect.forkChild(Scope.close(scope, Exit.void), {
+        startImmediately: true,
+      });
       yield* Deferred.succeed(answer, undefined);
       yield* Fiber.join(closing);
       yield* Fiber.await(create);

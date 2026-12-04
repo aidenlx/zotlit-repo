@@ -25,18 +25,20 @@ export interface FeedState {
   readonly error: DbUnavailable | null;
   readonly readMode?: EffectiveReadMode | null | undefined;
   readonly moved?: boolean | undefined;
+  readonly served?: boolean | undefined;
   readonly missing: boolean;
 }
 
 export const makeStateFeed = (current: () => FeedState) =>
   makeChangeFeed(() => {
-    const { state, error, readMode, moved, missing } = current();
+    const { state, error, readMode, moved, served, missing } = current();
     const seed: ChangeEvent = {
       _tag: "state",
       state,
       error,
       ...(state === "ready" && readMode && { readMode }),
       ...(state === "ready" && error !== null && { moved: moved ?? false }),
+      ...(state === "degraded" && served && { served: true }),
     };
     return missing && state !== "ready"
       ? [seed, { _tag: "db-file-missing" }]

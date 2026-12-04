@@ -2,7 +2,7 @@ import preact from "@preact/preset-vite";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import {
   obsidianMock,
   obsidianSetupFile,
@@ -10,11 +10,8 @@ import {
 } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
-import { pandocFilterVariants } from "./scripts/lua-filter.ts";
-
 const pluginCode = [
   fileURLToPath(new URL("./src/", import.meta.url)),
-  fileURLToPath(new URL("./scripts/", import.meta.url)),
   packageSource(import.meta.resolve("@zotlit/obsidian-kit/package.json")),
   packageSource(import.meta.resolve("@zotlit/obsidian-desktop/package.json")),
   packageSource(import.meta.resolve("@zotlit/zotero-reads/package.json")),
@@ -28,16 +25,10 @@ export default defineConfig({
       obsidian: obsidianMock,
     },
   },
-  define: {
-    __PLUGIN_ID__: JSON.stringify("zotlit"),
-    __DEV__: JSON.stringify(true),
-    __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
-    __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
-  },
+  define: buildConstants,
   plugins: [
     effectEntry("renderer", { vitest: true, scopes: pluginCode }),
     preact(),
-    pandocFilterVariants(),
   ],
   test: {
     ...testDefaults,
@@ -59,7 +50,7 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          include: ["src/**/*.test.ts", "scripts/**/*.test.ts"],
+          include: ["src/**/*.test.ts"],
           exclude: [...testDefaults.exclude, "src/**/*.pandoc.test.ts"],
         },
       },

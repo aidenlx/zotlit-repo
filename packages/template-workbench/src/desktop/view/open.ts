@@ -3,14 +3,17 @@ import type {
   WorkbenchOpened,
 } from "#desktop/editor/actions.ts";
 import type { ProfileTarget } from "#desktop/view/customize.ts";
+import type { ObsidianViewFailed } from "#obsidian/view/errors.ts";
 import { Effect, Layer, Semaphore } from "effect";
-import { TFile } from "obsidian";
 import type { WorkspaceLeaf } from "obsidian";
+import { TFile } from "obsidian";
 
+import { TemplateOperationError } from "@zotlit/notes/core/template/errors.ts";
 import { TemplateWorkbenchLauncher } from "@zotlit/notes/obsidian/template/workbench-launcher.ts";
 import type { ArrivingProblem } from "@zotlit/notes/obsidian/template/workbench-recovery.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import type { RevealLeafFailed } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 
 import {
@@ -169,6 +172,11 @@ export type WorkbenchOpen = Effect.Effect<
   WorkbenchActionServices
 >;
 
+const launchFailed = (error: ObsidianViewFailed | RevealLeafFailed) =>
+  Effect.fail(
+    TemplateOperationError.make({ message: error.message, cause: error }),
+  );
+
 export const layerTemplateWorkbenchLauncher = Layer.effect(
   TemplateWorkbenchLauncher,
   Effect.gen(function* () {
@@ -176,11 +184,16 @@ export const layerTemplateWorkbenchLauncher = Layer.effect(
       Effect.Services<ReturnType<typeof openTemplateWorkbench>> | Notifier
     >();
     return TemplateWorkbenchLauncher.of({
-      open: (file, options) =>
+      open: Effect.fn("TemplateWorkbenchLauncher.open")((file, options) =>
         openTemplateWorkbench(file, options).pipe(
           Effect.flatMap((opened) => explainWorkbenchOpen(opened)),
+          Effect.catchTags({
+            ObsidianViewFailed: launchFailed,
+            RevealLeafFailed: launchFailed,
+          }),
           Effect.provideContext(context),
         ),
+      ),
     });
   }),
 );

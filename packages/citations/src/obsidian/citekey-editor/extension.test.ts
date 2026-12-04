@@ -8,20 +8,10 @@ import {
   lookupForWorks,
 } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 
-const { livePreview, hoverLinks } = vi.hoisted(() => ({
-  livePreview: vi.fn(() => false),
+const { editorMode, hoverLinks } = vi.hoisted(() => ({
+  editorMode: { livePreview: false },
   hoverLinks: [] as [event: string, link: Record<string, unknown>][],
 }));
-
-vi.mock(
-  "@zotlit/obsidian-kit/editor-decoration.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/obsidian-kit/editor-decoration.ts")
-    >()),
-    livePreviewOf: livePreview,
-  }),
-);
 
 vi.mock("obsidian", async (importOriginal) => {
   const actual = await importOriginal<typeof import("obsidian")>();
@@ -40,6 +30,10 @@ vi.mock("obsidian", async (importOriginal) => {
       }),
       update: (value) => value,
     }),
+    editorLivePreviewField: StateField.define({
+      create: () => editorMode.livePreview,
+      update: (value) => value,
+    }),
   };
 });
 
@@ -51,23 +45,26 @@ import type {
   CitationHoverRequest,
   HoverPreferences,
 } from "#obsidian/citekey-navigation/index.ts";
-import { editorInfoField, Keymap } from "obsidian";
+import { editorInfoField, editorLivePreviewField, Keymap } from "obsidian";
 
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type {
   CitekeyResolution,
   SnapshotItem,
 } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
+import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 import {
   citekeyAtPos,
   citekeyDecorationsChanged,
   citekeyEditorExtension,
 } from "./extension.ts";
-import type { CitekeyEditorHandlers, ResolveCitekey } from "./extension.ts";
 
-import { lookupObservation } from "#__fixtures__/citation-index/citation-lookup.ts";
+import {
+  lookupObservation,
+  lookupObservationsDelivered,
+} from "#__fixtures__/citation-index/citation-lookup.ts";
 import { occurrences, rendered } from "#__fixtures__/citation-text.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import {
@@ -140,7 +137,7 @@ async function editorView(
 ) {
   const view = new EditorView(options);
   vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
-  await yieldToMain();
+  await lookupObservationsDelivered();
   return Object.assign(view, { [Symbol.dispose]: () => view.destroy() });
 }
 
@@ -177,7 +174,7 @@ describe("citekeyEditorExtension theme hooks", () => {
     const requests: string[][] = [];
     let disposed = 0;
     const next = Promise.withResolvers<ReturnType<typeof lookupAnswer>>();
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -208,22 +205,25 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
     await vi.waitFor(() => expect(requests).toEqual([["first"]]));
-    expect(view.dom.querySelector(".zt-citation-key")?.textContent).toBe(
-      "@first",
-    );
-    expect(view.dom.querySelector(".zt-citation-key-pending")).toBeNull();
+    expect(
+      view.dom.querySelector(`.${themeHook.citationKey}`)?.textContent,
+    ).toBe("@first");
+    expect(
+      view.dom.querySelector(`.${themeHook.citationKeyPending}`),
+    ).toBeNull();
 
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ changes: { from: 1, to: 6, insert: "second" } });
     expect(requests).toEqual([["first"]]);
     expect(
-      view.dom.querySelector(".zt-citation-key-pending")?.textContent,
+      view.dom.querySelector(`.${themeHook.citationKeyPending}`)?.textContent,
     ).toBe("@second");
     await vi.waitFor(() => expect(requests).toEqual([["first"], ["second"]]));
     next.resolve(lookupAnswer({ second: missing }));
     await vi.waitFor(() =>
       expect(
-        view.dom.querySelector(".zt-citation-key-unresolved")?.textContent,
+        view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)
+          ?.textContent,
       ).toBe("@second"),
     );
 
@@ -232,7 +232,7 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 
   it("adds literal resolved and unresolved citation-key hooks in Source mode", async () => {
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -254,17 +254,17 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
 
-    expect(view.dom.querySelector(".zt-citation-key")?.textContent).toBe(
-      "@resolved",
-    );
     expect(
-      view.dom.querySelectorAll(".zt-citation-key-unresolved").item(0)
+      view.dom.querySelector(`.${themeHook.citationKey}`)?.textContent,
+    ).toBe("@resolved");
+    expect(
+      view.dom.querySelectorAll(`.${themeHook.citationKeyUnresolved}`).item(0)
         .textContent,
     ).toBe("@unresolved");
   });
 
   it("keeps a pending citation key neutral in Source mode", async () => {
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     using view = await editorView({
       parent: document.body,
       state: EditorState.create({
@@ -285,16 +285,16 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
 
-    const marked = view.dom.querySelector(".zt-citation-key-pending");
+    const marked = view.dom.querySelector(`.${themeHook.citationKeyPending}`);
     expect(marked?.textContent).toBe("@pending");
-    expect(marked?.classList.contains("zt-citation-key-unresolved")).toBe(
+    expect(marked?.classList.contains(themeHook.citationKeyUnresolved)).toBe(
       false,
     );
   });
 
   it("adds the literal ambiguous citation-key hook in both editor modes", async () => {
     for (const livePreviewMode of [false, true]) {
-      livePreview.mockReturnValue(livePreviewMode);
+      editorMode.livePreview = livePreviewMode;
       const doc = "@ambiguous and @unresolved";
       using view = await editorView({
         parent: document.body,
@@ -317,21 +317,24 @@ describe("citekeyEditorExtension theme hooks", () => {
         }),
       });
 
-      const marked = view.dom.querySelector(".zt-citation-key-ambiguous");
+      const marked = view.dom.querySelector(
+        `.${themeHook.citationKeyAmbiguous}`,
+      );
       expect(marked?.textContent).toBe("@ambiguous");
-      expect(marked?.classList.contains("zt-citation-key")).toBe(true);
-      expect(marked?.classList.contains("zt-citation-key-unresolved")).toBe(
+      expect(marked?.classList.contains(themeHook.citationKey)).toBe(true);
+      expect(marked?.classList.contains(themeHook.citationKeyUnresolved)).toBe(
         false,
       );
       expect(
-        view.dom.querySelector(".zt-citation-key-unresolved")?.textContent,
+        view.dom.querySelector(`.${themeHook.citationKeyUnresolved}`)
+          ?.textContent,
       ).toBe("@unresolved");
       expect(view.state.doc.toString()).toBe(doc);
     }
   });
 
   it("states the marked key's click when the setting turns off", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     let navigationEnabled = true;
     using view = await editorView({
       parent: document.body,
@@ -354,9 +357,9 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
     const marks = (): (string | undefined)[] =>
-      [...view.dom.querySelectorAll<HTMLElement>(".zt-citation-key")].map(
-        (element) => element.dataset.ztClick,
-      );
+      [
+        ...view.dom.querySelectorAll<HTMLElement>(`.${themeHook.citationKey}`),
+      ].map((element) => element.dataset.ztClick);
 
     expect(marks()).toEqual([undefined, undefined]);
 
@@ -368,7 +371,7 @@ describe("citekeyEditorExtension theme hooks", () => {
   });
 
   it("leaves a formatted citation's click alone when the setting turns off", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     let navigationEnabled = true;
     const opened: string[] = [];
     const requests: CitationHoverRequest[] = [];
@@ -379,6 +382,7 @@ describe("citekeyEditorExtension theme hooks", () => {
         doc: "[@doe2024]",
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: (citekey) => opened.push(citekey),
@@ -403,7 +407,9 @@ describe("citekeyEditorExtension theme hooks", () => {
       }),
     });
 
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
     drawn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(opened).toEqual(["doe2024"]);
     expect(drawn.dataset.ztClick).toBe("open");
@@ -411,7 +417,9 @@ describe("citekeyEditorExtension theme hooks", () => {
     navigationEnabled = false;
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
-    const closed = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const closed = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
     closed.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     expect(opened).toEqual(["doe2024"]);
@@ -433,13 +441,14 @@ describe("citekeyEditorExtension delegated hover", () => {
       navigationEnabled?: boolean;
     } = {},
   ) {
-    livePreview.mockReturnValue(false);
+    editorMode.livePreview = false;
     const view = await editorView({
       parent: document.body,
       state: EditorState.create({
         doc: "See @doe2024 here.",
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -461,7 +470,7 @@ describe("citekeyEditorExtension delegated hover", () => {
   }
 
   const mark = (view: EditorView): HTMLElement =>
-    view.dom.querySelector<HTMLElement>(".zt-citation-key")!;
+    view.dom.querySelector<HTMLElement>(`.${themeHook.citationKey}`)!;
 
   beforeEach(() => {
     hoverLinks.length = 0;
@@ -585,7 +594,7 @@ describe("citekeyEditorExtension citation widgets", () => {
       ["[@doe2024]", occurrences(rendered("Doe (2024)"))],
     ]),
   ) {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     const held = heldRead({
       formatted,
       entrySerials: false,
@@ -600,13 +609,14 @@ describe("citekeyEditorExtension citation widgets", () => {
     doc: string,
     citationText: () => Held<DocumentCitations>,
   ) {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     return editorView({
       parent: document.body,
       state: EditorState.create({
         doc,
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: (citekey, pane) => opened.push([citekey, pane]),
@@ -626,7 +636,7 @@ describe("citekeyEditorExtension citation widgets", () => {
   }
 
   it("keeps a failed held citation's native hover on the Item its text describes", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     const document: DocumentCitations = {
       formatted: new Map([["[@doe2024]", occurrences(rendered("Doe (2024)"))]]),
       entrySerials: false,
@@ -640,6 +650,7 @@ describe("citekeyEditorExtension citation widgets", () => {
         doc: "[@doe2024]",
         extensions: [
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -661,7 +672,9 @@ describe("citekeyEditorExtension citation widgets", () => {
         ],
       }),
     });
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
 
     drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
@@ -675,7 +688,7 @@ describe("citekeyEditorExtension citation widgets", () => {
   it("shows the formatted citation the shared renderer draws", async () => {
     using view = await viewOf("[@doe2024]");
 
-    expect(view.dom.querySelector(".zt-citation")?.textContent).toBe(
+    expect(view.dom.querySelector(`.${themeHook.citation}`)?.textContent).toBe(
       "Doe (2024)",
     );
   });
@@ -695,7 +708,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     );
 
     expect(
-      [...view.dom.querySelectorAll(".zt-citation")].map(
+      [...view.dom.querySelectorAll(`.${themeHook.citation}`)].map(
         (element) => element.textContent,
       ),
     ).toEqual(["Doe (2024)", "ibid"]);
@@ -703,14 +716,16 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("keeps the drawn citation while an edit lands away from it", async () => {
     using view = await viewOf("[@doe2024] tail");
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
     expect(drawn?.textContent).toBe("Doe (2024)");
 
     view.dispatch({
       changes: { from: view.state.doc.length, insert: " more" },
     });
 
-    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
   });
 
   it("keeps the drawn citation only while a moved occurrence reads the same", async () => {
@@ -724,10 +739,12 @@ describe("citekeyEditorExtension citation widgets", () => {
       literalWorks: new Map([["doe2024", DOE_KEY]]),
     });
     using view = await viewWithCitationText("Hi [@doe2024]", () => held);
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
 
     view.dispatch({ changes: { from: 0, insert: "Before " } });
-    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
 
     held = heldRead({
       formatted: new Map([
@@ -741,7 +758,7 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
 
-    expect(view.dom.querySelector(".zt-citation")).toBe(drawn);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).toBe(drawn);
     drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     expect(requests[0]?.shown?.at).toEqual({ kind: "offset", start: 10 });
 
@@ -756,11 +773,11 @@ describe("citekeyEditorExtension citation widgets", () => {
     });
     view.dispatch({ effects: citekeyDecorationsChanged.of(undefined) });
 
-    expect(view.dom.querySelector(".zt-citation")).not.toBe(drawn);
+    expect(view.dom.querySelector(`.${themeHook.citation}`)).not.toBe(drawn);
   });
 
   it("keeps the citation drawn over a bracket Obsidian hides when a new read redraws it", async () => {
-    livePreview.mockReturnValue(true);
+    editorMode.livePreview = true;
     const read = () =>
       heldRead({
         formatted: new Map([
@@ -781,6 +798,7 @@ describe("citekeyEditorExtension citation widgets", () => {
             Decoration.set(Decoration.replace({}).range(0, 1)),
           ),
           editorInfoField,
+          editorLivePreviewField,
           citekeyEditorExtension(
             lookupHandlers({
               open: () => undefined,
@@ -808,7 +826,9 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("shows the drawn citation's popover while Citekey Navigation is off", async () => {
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
 
     drawn.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
 
@@ -821,7 +841,9 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("leaves the drawn citation's plain click to the caret while Citekey Navigation is off", async () => {
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
     const down = new MouseEvent("mousedown", {
       bubbles: true,
       cancelable: true,
@@ -845,7 +867,9 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
     using view = await viewOf("[@doe2024] tail");
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
     const down = new MouseEvent("mousedown", {
       bubbles: true,
       cancelable: true,
@@ -863,7 +887,9 @@ describe("citekeyEditorExtension citation widgets", () => {
     vi.spyOn(Keymap, "isModifier").mockReturnValue(true);
     vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
 
     drawn.dispatchEvent(
       new MouseEvent("click", { bubbles: true, cancelable: true }),
@@ -875,7 +901,9 @@ describe("citekeyEditorExtension citation widgets", () => {
 
   it("leaves a middle click on the drawn citation inert", async () => {
     using view = await viewOf("[@doe2024]");
-    const drawn = view.dom.querySelector<HTMLElement>(".zt-citation")!;
+    const drawn = view.dom.querySelector<HTMLElement>(
+      `.${themeHook.citation}`,
+    )!;
 
     drawn.dispatchEvent(
       new MouseEvent("mousedown", { bubbles: true, button: 1 }),
@@ -885,4 +913,87 @@ describe("citekeyEditorExtension citation widgets", () => {
     expect(requests).toEqual([]);
     expect(opened).toEqual([]);
   });
+});
+
+describe("citekeyEditorExtension work for each key", () => {
+  function countedView(lines: number) {
+    const counts = { rebuilds: 0, requested: [] as number[] };
+    const extension = citekeyEditorExtension({
+      open: () => undefined,
+      showPopover: () => undefined,
+      hoverPreferences: () => hover(),
+      hoverNotePath: () => null,
+      workspace: { trigger: () => {} },
+      observeLookup: (changed) =>
+        lookupObservation(
+          async ({ citekeys = [] }) => {
+            counts.requested.push(citekeys.length);
+            return lookupAnswer({});
+          },
+          changed,
+          () => undefined,
+        ),
+      navigationEnabled: () => true,
+      showFormatted: () => {
+        counts.rebuilds += 1;
+        return false;
+      },
+      citationText: () => null,
+    });
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc: Array.from(
+          { length: lines },
+          (_, line) => `Line ${line} cites @key${line} here.`,
+        ).join("\n"),
+        extensions: extension,
+      }),
+    });
+    vi.spyOn(view, "viewport", "get").mockReturnValue({ from: 0, to: 0 });
+    vi.spyOn(view, "visibleRanges", "get").mockReturnValue([
+      { from: 0, to: view.state.doc.line(40).to },
+    ]);
+    const marks = () =>
+      (view.plugin(extension as never) as { decorations: { size: number } })
+        .decorations.size;
+    return Object.assign(view, {
+      counts,
+      marks,
+      [Symbol.dispose]: () => view.destroy(),
+    });
+  }
+
+  const type = (view: EditorView, keys: number) => {
+    for (let key = 0; key < keys; key++)
+      view.dispatch({
+        changes: { from: 0, insert: "x" },
+        userEvent: "input.type",
+      });
+  };
+
+  it.each([100, 10_000])(
+    "rebuilds once for each key from the visible lines of a %i-line note",
+    async (lines) => {
+      using view = countedView(lines);
+      await lookupObservationsDelivered();
+      view.counts.rebuilds = 0;
+      type(view, 10);
+      expect(view.counts.rebuilds).toBe(10);
+      expect(view.marks()).toBe(40);
+      await vi.waitFor(() => expect(view.counts.requested.at(-1)).toBe(40));
+    },
+  );
+
+  it.each([100, 10_000])(
+    "makes no rebuild while an input method composes in a %i-line note",
+    async (lines) => {
+      using view = countedView(lines);
+      await lookupObservationsDelivered();
+      vi.spyOn(view, "composing", "get").mockReturnValue(true);
+      view.counts.rebuilds = 0;
+      type(view, 10);
+      expect(view.counts.rebuilds).toBe(0);
+    },
+  );
 });

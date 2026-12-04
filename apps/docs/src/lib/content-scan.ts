@@ -13,6 +13,10 @@ export interface ContentEntry {
 
 export const chineseFile = /\.zh-CN(?=\.mdx?$)/;
 
+export function contentSlugs(file: string): string[] {
+  return getSlugs(file.replaceAll("\\", "/").replace(chineseFile, ""));
+}
+
 const sections: Record<MarkdownSection, { dir: string; files: string }> = {
   docs: { dir: "content/docs", files: "**/[!_]*.mdx" },
   changelog: { dir: "content/changelog", files: "**/*.{mdx,md}" },
@@ -30,7 +34,7 @@ export function scanContent(
       const entries = globSync(files, { cwd })
         .filter((file) => chineseFile.test(file) === (locale === "zh-CN"))
         .map((file): ContentEntry => ({
-          slugs: getSlugs(file.replace(chineseFile, "")),
+          slugs: contentSlugs(file),
           frontmatter: frontmatter(readFileSync(join(cwd, file), "utf8")).data,
         }));
       return [section, entries];

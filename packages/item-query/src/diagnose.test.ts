@@ -1,22 +1,22 @@
 import { Cause, Exit } from "effect";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, expect, it } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
+import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { QueryDataset } from "./dataset.ts";
 import { diagnose, diagnoseDecode, renderDiagnostic } from "./diagnose.ts";
 import reports from "./diagnostic-reports.json";
-import { ItemQueryError } from "./error.ts";
+import { isItemQueryError, ItemQueryError } from "./error.ts";
 import { ANNOTATIONS } from "./query-annotations.ts";
 import { ATTACHMENTS } from "./query-attachments.ts";
 import { ITEMS } from "./query-items.ts";
 import { collectQuery } from "./query.ts";
 import type { ItemQueryRequest, QueryResult } from "./request.ts";
 import { describeQueryVocabulary } from "./schema.ts";
-import { runEffect } from "./test-helpers.ts";
 
 let shared: ScenarioDatabase<NodeDatabaseClient>;
 let sharedAnnotations: ScenarioDatabase<NodeDatabaseClient>;
@@ -62,7 +62,7 @@ it("accepts every suggested correction for group Faults", async () => {
       if (!Exit.isFailure(exit))
         throw new Error(`Expected a Fault for ${group}`);
       const error = Cause.findErrorOption(exit.cause);
-      if (error._tag === "None" || !(error.value instanceof ItemQueryError))
+      if (error._tag === "None" || !isItemQueryError(error.value))
         throw new Error(String(exit.cause));
       if (error.value.fault.kind !== "group") continue;
       for (const suggestion of error.value.diagnostic.suggestions) {
@@ -99,8 +99,8 @@ it.each([
     if (!Exit.isFailure(exit)) throw new Error("the query did not fail");
     const error = Cause.findErrorOption(exit.cause);
     if (error._tag === "None") throw new Error(String(exit.cause));
-    expect(error.value).toBeInstanceOf(ItemQueryError);
-    expect((error.value as ItemQueryError).diagnostic).toMatchObject({
+    assert.instanceOf(error.value, ItemQueryError);
+    expect(error.value.diagnostic).toMatchObject({
       code: "unknown-path",
       suggestions: [`fields='["${corrected}"]'`],
       excerpt: { at: path },
@@ -115,14 +115,13 @@ it("reports a non-list Projection Path before reading rows", async () => {
   if (!Exit.isFailure(exit)) throw new Error("the query did not fail");
   const error = Cause.findErrorOption(exit.cause);
   if (error._tag === "None") throw new Error(String(exit.cause));
-  expect((error.value as ItemQueryError).diagnostic).toMatchObject({
+  assert.instanceOf(error.value, ItemQueryError);
+  expect(error.value.diagnostic).toMatchObject({
     code: "unknown-path",
     found: "scalar",
     expected: ["list"],
   });
-  expect((error.value as ItemQueryError).diagnostic.message).toContain(
-    "is not a list",
-  );
+  expect(error.value.diagnostic.message).toContain("is not a list");
 });
 
 it("reports an unknown global from the function registry", () => {
@@ -221,7 +220,7 @@ it("uses only the receiver type's registered names without aliases", () => {
 });
 
 it("keeps legacy diagnostic fields without source text", () => {
-  const error = new ItemQueryError({
+  const error = ItemQueryError.make({
     fault: {
       kind: "unknown",
       role: "field",
@@ -409,7 +408,7 @@ function goldenOutcome(
       fault: undefined,
     } as const;
   const error = Cause.findErrorOption(exit.cause);
-  if (error._tag === "None" || !(error.value instanceof ItemQueryError))
+  if (error._tag === "None" || !isItemQueryError(error.value))
     throw new Error("Expected an Item Query fault");
   return {
     severity: "error",

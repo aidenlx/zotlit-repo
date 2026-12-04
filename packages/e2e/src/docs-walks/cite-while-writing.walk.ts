@@ -1,5 +1,3 @@
-import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
 import type {
   FileView,
   HoverPopover,
@@ -9,10 +7,14 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
-import { closeWelcome, openDocsWalk, watchNotices } from "./docs-walk.ts";
 import type { DocsWalk } from "./docs-walk.ts";
+import { closeWelcome, openDocsWalk, watchNotices } from "./docs-walk.ts";
+
+import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);
@@ -57,6 +59,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
       slug: SLUG,
       collection: `learn/${SLUG}`,
       vaultCase: "docs",
+      install: RESOURCE_PACK_ID,
     });
     await watchNotices(walk.vaultId);
     await closeWelcome(walk.vaultId);
@@ -240,9 +243,11 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           const popup = await page.until(
             "Citation Suggester",
             () =>
-              [...activeDocument.querySelectorAll(".suggestion-container")].at(
-                -1,
-              ),
+              [
+                ...activeDocument.querySelectorAll<HTMLElement>(
+                  ".suggestion-container",
+                ),
+              ].at(-1),
             5000,
           );
           await page.until(
@@ -254,7 +259,7 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
               ),
             10000,
           );
-          await new Promise((r) => setTimeout(r, 500));
+          await page.stands(popup, "Citation Suggester");
           const caret = cm.coordsAtPos(cm.state.selection.main.head)!;
           const box = popup.getBoundingClientRect();
           await pointer?.look([popup, caret]);
@@ -533,12 +538,16 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           ) as DraftLeaf;
           await beside.openFile(app.vault.getFileByPath(draftPath)!);
           app.workspace.setActiveLeaf(pdf, { focus: true });
-          await new Promise((r) => setTimeout(r, 800));
-          const side = (
-            app.workspace.getLeavesOfType("zotero-annotation-view")[0] as
-              | ItemLeaf
-              | undefined
-          )?.view.contentEl;
+          const side = await page.until(
+            "the annotation view",
+            () =>
+              (
+                app.workspace.getLeavesOfType("zotero-annotation-view")[0] as
+                  | ItemLeaf
+                  | undefined
+              )?.view.contentEl,
+            10000,
+          );
           const card = `.zt-annot-card[data-zotero-annotation-key="${passage}"]`;
           const chip = await page.until(
             "page label",
@@ -585,20 +594,29 @@ describe.skipIf(!reachable)("Lesson 3: Cite while you write", () => {
           await beside.view.save();
           app.workspace.setActiveLeaf(beside, { focus: true });
           editor.setCursor({ line: 0, ch: 0 });
-          await new Promise((r) => setTimeout(r, 800));
-          const box = [
-            ...beside.view.contentEl.querySelectorAll<HTMLElement>(".callout"),
-          ].find((c) => c.innerText.includes(comment));
+          const box = await page.until(
+            "the callout",
+            () =>
+              [
+                ...beside.view.contentEl.querySelectorAll<HTMLElement>(
+                  ".callout",
+                ),
+              ].find((c) => c.innerText.includes(comment)),
+            10000,
+          );
           box?.scrollIntoView({ block: "center" });
           app.workspace.setActiveLeaf(pdf, { focus: true });
           await page.until("cards", () => side?.querySelector(card), 10000);
-          side!.querySelector(card)!.scrollIntoView({ block: "center" });
-          await new Promise((r) => setTimeout(r, 1200));
+          side.querySelector(card)!.scrollIntoView({ block: "center" });
+          await page.stands(
+            () => side.querySelector<HTMLElement>(card),
+            "the card",
+          );
           if (pointer) {
             await pointer.park(rect.left - 35, (rect.top + rect.bottom) / 2);
-            if (box) await pointer.look(box);
+            if (box != null) await pointer.look(box);
           }
-          return { label, doc: editor.getValue(), rendered: !!box };
+          return { label, doc: editor.getValue(), rendered: box != null };
         },
         {
           draftPath: DRAFT,

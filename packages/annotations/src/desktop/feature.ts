@@ -1,9 +1,9 @@
 import type { LiteratureNoteServices } from "#obsidian/attachment-open/literature-note.ts";
 import { Effect, FileSystem, Layer } from "effect";
 
+import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentResolver } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -15,24 +15,13 @@ import {
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
 
-import { addAttachmentOpenActions } from "./attachment-open/actions.ts";
 import {
   openWithSystem,
   registerFileLinkCapture,
 } from "./attachment-open/capture.ts";
 import { attachmentLink } from "./attachment-open/link.ts";
-import { attachmentOpenFileMenu } from "./attachment-open/menu.ts";
-import {
-  layerTargetOpener,
-  PdfTargetReader,
-  TargetOpener,
-} from "./attachment-open/open-target.ts";
-import { openTargetCommand } from "./attachment-open/view-opener.ts";
+import { layerTargetOpener } from "./attachment-open/open-target.ts";
 import { excerptCacheClearItem } from "./excerpt-image/clear-cache.ts";
-import {
-  ExcerptDisplays,
-  layerExcerptDisplays,
-} from "./excerpt-image/display.ts";
 import { layerExcerptImages } from "./excerpt-image/layer.ts";
 import {
   ExcerptPreparation,
@@ -41,7 +30,15 @@ import {
 import { layerAnnotationImageCli } from "./excerpt-image/register-cli.ts";
 import { layerExcerptRevalidation } from "./excerpt-image/revalidation.ts";
 
+import { addAttachmentOpenActions } from "#obsidian/attachment-open/actions.ts";
 import { bindLiteratureNoteAttachments } from "#obsidian/attachment-open/handle.ts";
+import { attachmentOpenFileMenu } from "#obsidian/attachment-open/menu.ts";
+import {
+  PdfTargetReader,
+  TargetOpener,
+} from "#obsidian/attachment-open/open-target.ts";
+import { openTargetCommand } from "#obsidian/attachment-open/view-opener.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptReaders } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 import { openExcerptStore } from "#obsidian/excerpt-image/store.ts";
@@ -70,7 +67,7 @@ export const annotations = extendFeature(obsidianAnnotations, {
       "TargetOpener",
       {
         provides: [TargetOpener],
-        requires: [PdfTargetReader, AttachmentResolver],
+        requires: [PdfTargetReader, AttachmentResolver, VaultDisk],
       },
       layerTargetOpener({
         reader: PdfTargetReader,
@@ -98,17 +95,14 @@ export const annotations = extendFeature(obsidianAnnotations, {
       "ExcerptPreparation",
       {
         provides: [ExcerptPreparation],
-        requires: [ExcerptImageService, FileSystem.FileSystem, ZoteroPref],
+        requires: [
+          ExcerptImageService,
+          FileSystem.FileSystem,
+          VaultDisk,
+          ZoteroPref,
+        ],
       },
       layerExcerptPreparation,
-    ),
-    serviceGroup(
-      "ExcerptDisplays",
-      {
-        provides: [ExcerptDisplays],
-        requires: [ExcerptImageService, QueryClients],
-      },
-      layerExcerptDisplays,
     ),
   ],
   registrations: [

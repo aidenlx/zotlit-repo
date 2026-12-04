@@ -9,6 +9,7 @@ import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { TFile } from "obsidian";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ItemMatchQuery } from "#core/profile-selection/item-matches.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { Profile } from "#obsidian/profile/service.ts";
@@ -52,9 +53,7 @@ export function planningContext(
     Context.add(
       NoteIndex,
       stubService<NoteIndex["Service"]>("NoteIndex", {
-        whenIndexed: Effect.tryPromise(() =>
-          sources.noteIndex.whenIndexed(),
-        ).pipe(Effect.orDie),
+        whenIndexed: Effect.promise(() => sources.noteIndex.whenIndexed()),
         getNotesByItemKey: (key) =>
           Effect.sync(() => sources.noteIndex.getNotesByItemKey(key)),
         getImportedNoteByNoteKey: (key) =>
@@ -105,7 +104,8 @@ export function planningContext(
       ItemMatchQuery,
       itemMatches ??
         stubService<ItemMatchQuery["Service"]>("ItemMatchQuery", {
-          matches: () => Effect.die(new Error("This test runs no query.")),
+          matches: () =>
+            cannotFail("This test runs no query", "matches was called"),
         }),
     ),
   );

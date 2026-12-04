@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 import { parse, stringify } from "yaml";
 
 import { readFilterTree } from "@zotlit/filter-expression";
@@ -110,12 +110,12 @@ function readSort(value: unknown): QueryFileSort | null {
   return direction ? { property: value.property, direction } : null;
 }
 
-const ColumnWidth = v.pipe(v.number(), v.integer(), v.minValue(1));
+const ColumnWidth = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 function readColumnSize(value: unknown): ColumnSizes | undefined {
   if (!isMap(value)) return undefined;
   const sizes = Object.entries(value).filter(
-    (entry): entry is [string, number] => v.is(ColumnWidth, entry[1]),
+    (entry): entry is [string, number] => Schema.is(ColumnWidth)(entry[1]),
   );
   return sizes.length > 0 ? Object.fromEntries(sizes) : undefined;
 }
@@ -348,10 +348,10 @@ export function serializeQueryFile(file: QueryFile): string {
     const keys = Object.keys(source);
     const at = keys.includes("views") ? keys.indexOf("views") : keys.length;
     const before = source;
-    source = Object.fromEntries([
-      ...keys.slice(0, at).map((key) => [key, before[key]]),
+    source = Object.fromEntries<unknown>([
+      ...keys.slice(0, at).map((key): [string, unknown] => [key, before[key]]),
       [added, undefined],
-      ...keys.slice(at).map((key) => [key, before[key]]),
+      ...keys.slice(at).map((key): [string, unknown] => [key, before[key]]),
     ]);
   }
   const entries = merged(source, {

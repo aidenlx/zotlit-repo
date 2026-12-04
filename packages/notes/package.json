@@ -12,14 +12,10 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run"
   },
   "dependencies": {
-    "@std/collections": "catalog:",
     "@zotlit/annotations": "workspace:*",
     "@zotlit/citations": "workspace:*",
     "@zotlit/db": "workspace:*",
@@ -32,6 +28,7 @@
     "@zotlit/plugin-services": "workspace:*",
     "@zotlit/plugin-shell": "workspace:*",
     "@zotlit/protocol": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
@@ -40,7 +37,6 @@
     "nanoid": "catalog:",
     "semver": "^7.8.0",
     "turndown": "catalog:",
-    "valibot": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

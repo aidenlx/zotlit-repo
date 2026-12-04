@@ -1,7 +1,10 @@
+import type { ExportFiles } from "#core/item-query/export-files.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, FileSystem, Layer, Stream } from "effect";
+import { isAbsolute } from "node:path";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -11,9 +14,10 @@ import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.t
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { LibraryScope as SavedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { bindQuery } from "#desktop/item-query/handle.ts";
-import type { QueryHandle } from "#desktop/item-query/handle.ts";
-import { layerQueryService, QueryService } from "#desktop/item-query/service.ts";
+import { nodeExportFiles } from "#desktop/item-query/export-files-node.ts";
+import { bindQuery } from "#obsidian/item-query/handle.ts";
+import type { QueryHandle } from "#obsidian/item-query/handle.ts";
+import { layerQueryService, QueryService } from "#obsidian/item-query/service.ts";
 
 export interface QuerySource {
   readonly sourceId: string;
@@ -30,6 +34,7 @@ export interface QueryFixtureOptions {
   readonly vaultName?: string;
   readonly basePath?: string;
   readonly pluginVersion?: string;
+  readonly exportFiles?: (fs: FileSystem.FileSystem) => ExportFiles | undefined;
 }
 
 function prefSnapshot(source: QuerySource): ZoteroPrefSnapshot {
@@ -55,9 +60,17 @@ export function layerTestQueryService(
     changes: Stream.empty,
   }),
 ): Layer.Layer<QueryService> {
-  return layerQueryService({
-    pluginVersion: options.pluginVersion ?? "2.2.0",
-  }).pipe(
+  const exportFiles = options.exportFiles ?? nodeExportFiles;
+  return Layer.unwrap(
+    Effect.map(FileSystem.FileSystem, (fs) => {
+      const files = exportFiles(fs);
+      return layerQueryService({
+        pluginVersion: options.pluginVersion ?? "2.2.0",
+        exports:
+          files === undefined ? undefined : { files, isPath: isAbsolute },
+      });
+    }),
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ZoteroReads, { reads: options.reads }),
@@ -70,10 +83,8 @@ export function layerTestQueryService(
           ),
         }),
         useLedger,
-        layerTestObsidianEnv({
-          vaultName: options.vaultName,
-          basePath: options.basePath,
-        }),
+        layerTestObsidianEnv({ vaultName: options.vaultName }),
+        layerTestVaultDisk({ basePath: options.basePath }),
         NodeFileSystem.layer,
       ),
     ),

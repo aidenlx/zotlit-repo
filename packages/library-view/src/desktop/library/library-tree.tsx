@@ -1,25 +1,29 @@
+import type { Effect } from "effect";
 import { Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { Component } from "obsidian";
 import type { IconName } from "obsidian";
-import { Fragment } from "react";
+import { Component } from "obsidian";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+import { Fragment } from "react";
 import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { libraryLabel } from "@zotlit/plugin-services/core/library-scope/label.ts";
 import { useUniqueId } from "@zotlit/ui";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { nodeKey, READING_STATE_FACETS, sortTags } from "./document.ts";
 import type { LibraryNode, ReadingStateFacet } from "./document.ts";
+import { nodeKey, READING_STATE_FACETS, sortTags } from "./document.ts";
 import { TagSelector } from "./tag-selector.tsx";
+import type { TreeSession } from "./tree-model.ts";
 import {
   makeTreeModel,
   patchTree,
@@ -27,16 +31,16 @@ import {
   TreeModelProvider,
   useTreeState,
 } from "./tree-model.ts";
-import type { TreeSession } from "./tree-model.ts";
-import { CLOSED_PREFIX, findNode, knowsNode, sameLibrary } from "./tree.ts";
 import type { TreeCollection, TreeLibrary } from "./tree.ts";
+import { CLOSED_PREFIX, findNode, knowsNode, sameLibrary } from "./tree.ts";
 
 import { FILTER_CHIP_CLASS } from "#core/library/chip.ts";
-import { waitForRead } from "#obsidian/library/model.ts";
+import { waitForReads } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface LibraryTreeDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
 }
 
 export interface LibraryTreeHost {
@@ -51,15 +55,16 @@ export interface LibraryTreeHost {
 export class LibraryTree extends Component {
   readonly model;
   readonly registry;
+  readonly #run;
   readonly #host;
   #release: (() => void) | null;
-  readonly #waiting = new Set<() => void>();
   #roots: Root[] = [];
 
   constructor(deps: LibraryTreeDeps, host: LibraryTreeHost) {
     super();
     this.#host = host;
     this.registry = deps.registry;
+    this.#run = deps.run;
     this.model = makeTreeModel();
     this.#release = this.registry.mount(this.model.session);
   }
@@ -82,12 +87,16 @@ export class LibraryTree extends Component {
       : nodeLabel(libraries, node);
   }
 
+  get whenSettled(): Effect.Effect<void> {
+    return waitForReads(
+      this.registry,
+      this.model.loaded,
+      this.model.unread,
+      this.model.tagList,
+    );
+  }
   get settled(): Promise<void> {
-    return Promise.all([
-      waitForRead(this.registry, this.model.loaded, this.#waiting),
-      waitForRead(this.registry, this.model.unread, this.#waiting),
-      waitForRead(this.registry, this.model.tagList, this.#waiting),
-    ]).then(() => {});
+    return answerOf(this.#run(this.whenSettled), undefined);
   }
 
   #patch(patch: Partial<TreeSession>): void {
@@ -125,7 +134,6 @@ export class LibraryTree extends Component {
   }
 
   override onunload(): void {
-    for (const finish of this.#waiting) finish();
     for (const root of this.#roots) root.unmount();
     this.#roots = [];
   }
@@ -404,7 +412,7 @@ function TreePane({ tree }: { tree: LibraryTree }) {
                   : -1
               }
               style={{ "--zt-library-depth": row.level - 1 } as CSSProperties}
-              className="zt:group zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:py-(--size-2-2) zt:ps-[calc(var(--zt-library-depth)*var(--size-4-4)+var(--size-2-1))] zt:pe-(--size-4-2) zt:text-(length:--nav-item-size) zt:text-(--nav-item-color) zt:outline-hidden zt:hover:not-aria-selected:bg-(--nav-item-background-hover) zt:focus-visible:shadow-[inset_0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:aria-selected:bg-(--nav-item-background-selected) zt:aria-selected:text-(--nav-item-color-selected)"
+              className="zt:group zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:py-(--size-2-2) zt:ps-[calc(var(--zt-library-depth)*var(--size-4-4)+var(--size-2-1))] zt:pe-(--size-4-2) zt:text-(length:--nav-item-size) zt:text-(--nav-item-color) zt:outline-hidden zt:hover:not-aria-selected:bg-(--nav-item-background-hover) zt:focus-visible:shadow-focus-inset zt:aria-selected:bg-(--nav-item-background-selected) zt:aria-selected:text-(--nav-item-color-selected)"
               onClick={() => tree.select(row.node)}
               onKeyDown={(event) => onKeyDown(event, index)}
             >

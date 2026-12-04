@@ -1,21 +1,19 @@
 import type { SliceSettings } from "#core/settings/slice.ts";
-import * as v from "valibot";
+import { Schema } from "effect";
 
-import { settingsNumber, settingsSlice } from "#core/settings/slice.ts";
+import { settingsSlice } from "#core/settings/slice.ts";
 
-const serverPort = v.pipe(
-  settingsNumber,
-  v.integer(),
-  v.minValue(0),
-  v.maxValue(65535),
+const serverPort = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(65535),
 );
 
 export const serverSettings = settingsSlice(
   {
-    "server.enabled": v.boolean(),
-    "server.live-update": v.boolean(),
+    "server.enabled": Schema.Boolean,
+    "server.live-update": Schema.Boolean,
     "server.port": serverPort,
-    "server.hostname": v.string(),
+    "server.hostname": Schema.String,
   },
   {
     "server.enabled": false,

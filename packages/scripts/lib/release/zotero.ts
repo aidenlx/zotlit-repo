@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { gt } from "semver";
 
 import { releaseLine, releaseTag } from "./lines.ts";
-import { pushSourceTag } from "./obsidian.ts";
 import type { SourceTags } from "./obsidian.ts";
+import { pushSourceTag } from "./obsidian.ts";
+
+import { isErrnoException } from "#errno";
 
 export const UPDATE_HOST_TAG = "zotero-release";
 const UPDATE_MANIFESTS = "update*.json";
@@ -63,7 +65,7 @@ export async function publishZotero(options: ZoteroPublish): Promise<void> {
       tag,
       {
         title: tag,
-        notes: `ZotLit Zotero companion v${version}\n\nRelease notes: https://zotlit.aidenlx.site/changelog/${options.changelogVersion}`,
+        notes: `ZotLit Zotero companion v${version}\n\nRelease notes: https://zotlit.com/changelog/${options.changelogVersion}`,
         prerelease: releaseLine(version) === "beta",
       },
       [join(dist, xpi)],
@@ -135,7 +137,7 @@ async function readUpdateVersion(file: string): Promise<string | undefined> {
   try {
     raw = await readFile(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    if (isErrnoException(error, "ENOENT")) return;
     throw error;
   }
   const manifest = JSON.parse(raw) as {

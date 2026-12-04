@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { StoredLibraryViewDocument } from "@zotlit/library-view/desktop/library/document.ts";
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
-import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -18,6 +18,7 @@ import {
   NOTES,
 } from "@zotlit/scripts/fixture";
 import type { FixtureItem } from "@zotlit/scripts/fixture";
+import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { annotationOpenKeys } from "./annotation-open-subpath.ts";
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -31,7 +32,7 @@ import {
   fixtureActivity,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { signalDatabaseUpdated } from "./e2e-run-note-helpers.ts";
+import { startDatabaseRefresh } from "./e2e-run-note-helpers.ts";
 import * as suite from "./e2e-run-suite-helpers.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli } from "./obsidian-cli.ts";
@@ -42,6 +43,7 @@ import type { PagePdfReaderView } from "./page-notes-types.ts";
 import { verifyPdfReads } from "./pdf-reads.ts";
 import { verifyRecentUses } from "./recent-uses.ts";
 import { e2eResultsDir } from "./results-dir.ts";
+import { writeLastReadAsZoteroSaves } from "./zotero-save-form.ts";
 
 async function waitForLibraryDocument(
   vaultId: string,
@@ -524,43 +526,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       (entry) => entry.parentItemID === readItem.itemID,
     )!;
     using sqlite = new DatabaseSync(e2eFixture.databasePath);
-    const saved = sqlite
-      .prepare("SELECT lastRead FROM itemAttachments WHERE itemID = ?")
-      .get(attachment.itemID) as { lastRead: number | null };
     const modified = sqlite
       .prepare("SELECT dateModified FROM items WHERE itemID = ?")
       .get(readItem.itemID);
-    await using cleanup = new AsyncDisposableStack();
-    cleanup.defer(async () => {
-      sqlite
-        .prepare("UPDATE itemAttachments SET lastRead = ? WHERE itemID = ?")
-        .run(saved.lastRead, attachment.itemID);
-      await obRun(
-        run.vaultId,
-        async ({ zotlit }) => {
-          activeDocument
-            .querySelector<HTMLElement>(".prompt input")
-            ?.dispatchEvent(
-              new (activeWindow as Window & typeof globalThis).KeyboardEvent(
-                "keydown",
-                {
-                  key: "Escape",
-                  code: "Escape",
-                  keyCode: 27,
-                  which: 27,
-                  bubbles: true,
-                },
-              ),
-            );
-          await zotlit.services.bridge.runPromise(
-            zotlit.services.zoteroReads.refresh,
-          );
-        },
-        undefined,
-      );
-    });
-
-    await obRun(
+    const [firstKeyBefore] = await obRun(
       run.vaultId,
       async ({ zotlit }) => {
         return (await zotlit.services.itemLookup.search("", { limit: 1 })).map(
@@ -569,9 +538,45 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       undefined,
     );
-    sqlite
-      .prepare("UPDATE itemAttachments SET lastRead = ? WHERE itemID = ?")
-      .run(2208988800, attachment.itemID);
+    await using cleanup = new AsyncDisposableStack();
+    const lastReadBefore = writeLastReadAsZoteroSaves(
+      e2eFixture.databasePath,
+      attachment,
+      2208988800,
+    );
+    cleanup.defer(async () => {
+      writeLastReadAsZoteroSaves(
+        e2eFixture.databasePath,
+        attachment,
+        lastReadBefore,
+      );
+      await obRun(
+        run.vaultId,
+        async ({ zotlit, page }) => {
+          const prompt =
+            activeDocument.querySelector<HTMLElement>(".prompt input");
+          if (prompt !== null) page.input.legacyKeydown(prompt, "Escape");
+          await zotlit.services.bridge.runPromise(
+            zotlit.services.zoteroReads.refresh,
+          );
+        },
+        undefined,
+      );
+      await obRunUntil(
+        run.vaultId,
+        async ({ zotlit }) => {
+          return (
+            await zotlit.services.itemLookup.search("", { limit: 1 })
+          ).map((hit) => hit.item.indexedKey);
+        },
+        undefined,
+        {
+          what: "empty search to reflect the restored read",
+          tries: 160,
+          ready: (value) => value?.[0] === firstKeyBefore,
+        },
+      );
+    });
     expect(
       sqlite
         .prepare("SELECT dateModified FROM items WHERE itemID = ?")
@@ -617,17 +622,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }, { libraryScopeSettingKey }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-          scope:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              libraryScopeSettingKey
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+          scope: zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )[libraryScopeSettingKey],
+        };
       },
       { libraryScopeSettingKey: LIBRARY_SCOPE_SETTING_KEY },
     );
@@ -635,8 +638,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, libraryScopeSettingKey }) => {
-          const saved = JSON.parse(snapshot);
+        async (
+          { app, zotlit },
+          { snapshot: saved, libraryScopeSettingKey },
+        ) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -645,7 +650,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         {
           snapshot: snapshot,
@@ -792,8 +797,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -948,8 +953,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1029,8 +1034,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1124,8 +1129,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1212,8 +1217,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1344,8 +1349,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1440,8 +1445,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1521,8 +1526,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1613,8 +1618,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ...el.querySelectorAll<HTMLElement>("[data-library-node]"),
           ].some(
             (n) =>
-              JSON.parse(n.getAttribute("data-library-node")!)[0] ===
-                "recent" && n.getAttribute("aria-selected") === "true",
+              n.getAttribute("data-library-node") === '["recent"]' &&
+              n.getAttribute("aria-selected") === "true",
           ),
           count:
             el
@@ -1665,13 +1670,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+        };
       },
       undefined,
     );
@@ -1679,14 +1683,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -1765,17 +1768,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }, { libraryScopeSettingKey }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-          scope:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              libraryScopeSettingKey
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+          scope: zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )[libraryScopeSettingKey],
+        };
       },
       { libraryScopeSettingKey: LIBRARY_SCOPE_SETTING_KEY },
     );
@@ -1783,8 +1784,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, libraryScopeSettingKey }) => {
-          const saved = JSON.parse(snapshot);
+        async (
+          { app, zotlit },
+          { snapshot: saved, libraryScopeSettingKey },
+        ) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -1793,7 +1796,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         {
           snapshot: snapshot,
@@ -2416,9 +2419,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     cleanup.defer(async () => {
       file("delete from collectionItems where collectionID = ? and itemID = ?");
-      await signalDatabaseUpdated(run.vaultId);
+      await startDatabaseRefresh(run.vaultId);
     });
-    await signalDatabaseUpdated(run.vaultId);
+    await startDatabaseRefresh(run.vaultId);
     const changed = await obRunUntil(
       run.vaultId,
       async ({ app }) => {
@@ -2507,7 +2510,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app, zotlit, page }) => {
         return (
           !page.scratch.libraryBeforeReload &&
-          !!zotlit.services.bridge.runSync(zotlit.services.settings.current) &&
+          zotlit.services.bridge.runSync(zotlit.services.settings.current) !=
+            null &&
           app.workspace.layoutReady
         );
       },
@@ -2524,23 +2528,21 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }, { libraryScopeSettingKey }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-          scope:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              libraryScopeSettingKey
-            ] ?? null,
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+          scope: zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )[libraryScopeSettingKey],
           dismissed: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.dismissed"],
           requested: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.requested"],
-        });
+        };
       },
       { libraryScopeSettingKey: LIBRARY_SCOPE_SETTING_KEY },
     );
@@ -2548,8 +2550,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, libraryScopeSettingKey }) => {
-          const saved = JSON.parse(snapshot);
+        async (
+          { app, zotlit },
+          { snapshot: saved, libraryScopeSettingKey },
+        ) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -2560,7 +2564,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         {
           snapshot: snapshot,
@@ -2571,8 +2575,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await suite.wideWindow(cleanup);
     await obRun(
       run.vaultId,
-      async () => {
-        require("@electron/remote").getCurrentWindow().setSize(1600, 640);
+      async ({ require }) => {
+        require("@electron/remote")
+          .getCurrentWindow()
+          .setContentSize(1600, 640);
       },
       undefined,
     );
@@ -2627,7 +2633,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const row = el.querySelector<HTMLElement>(
           "[data-query-item-row][data-selected]",
@@ -2652,7 +2660,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ].map((n) => n.getAttribute("data-library-node")!),
           selected: row?.getAttribute("data-query-item-row") ?? null,
           card:
-            card && !card.hidden && card.checkVisibility()
+            card && card.hidden === false && card.checkVisibility()
               ? (card.querySelector<HTMLElement>("[data-library-card-title]")
                   ?.textContent ?? "")
               : null,
@@ -2708,7 +2716,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         press(row, "last paper");
         await until("card", () => {
           const card = el.querySelector<HTMLElement>("[data-library-card]");
-          return !card!.hidden && card!.checkVisibility();
+          return card!.hidden === false && card!.checkVisibility();
         });
         press(
           view.containerEl.querySelector<HTMLElement>(value),
@@ -2736,7 +2744,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const row = el.querySelector<HTMLElement>(
           "[data-query-item-row][data-selected]",
@@ -2761,7 +2771,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ].map((n) => n.getAttribute("data-library-node")!),
           selected: row?.getAttribute("data-query-item-row") ?? null,
           card:
-            card && !card.hidden && card.checkVisibility()
+            card && card.hidden === false && card.checkVisibility()
               ? (card.querySelector<HTMLElement>("[data-library-card-title]")
                   ?.textContent ?? "")
               : null,
@@ -2778,11 +2788,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tries: 120,
         ready: (value) =>
           value !== null &&
-          ((kept) => kept.selected === last && kept.banner)(value),
+          ((kept) =>
+            kept.selected === last &&
+            kept.banner &&
+            kept.pressed === "true" &&
+            kept.card !== null)(value),
       },
     );
     expect(before).toMatchObject({
-      open: expect.arrayContaining([parentKey]),
+      open: arrayContaining([parentKey]),
       selected: last,
       banner: true,
       pressed: "true",
@@ -2802,7 +2816,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const empty = card?.querySelector<HTMLElement>(
@@ -2825,8 +2841,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 "[data-query-item-row][data-selected]",
               )
               ?.getAttribute("data-query-item-row") ?? null,
-          shown: !!card && !card.hidden && card.checkVisibility(),
-          prompt: empty?.querySelector("p")?.textContent ?? null,
+          shown: !!card && card.hidden === false && card.checkVisibility(),
+          prompt: empty?.querySelector('[role="heading"]')?.textContent ?? null,
           counts: counts?.textContent ?? null,
           banner: !!el.querySelector<HTMLElement>("[data-welcome-banner]"),
           pressed: action?.getAttribute("aria-pressed") ?? null,
@@ -2841,9 +2857,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ready: (value) =>
           value !== null &&
           ((kept) =>
-            kept.phase === "ready" && kept.counts !== null && kept.rows > 0)(
-            value,
-          ),
+            kept.phase === "ready" &&
+            kept.counts !== null &&
+            kept.rows > 0 &&
+            kept.shown &&
+            kept.banner &&
+            kept.pressed === "true")(value),
       },
     );
     expect(after).toMatchObject({
@@ -2858,8 +2877,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await obRun(
       run.vaultId,
-      async () => {
-        require("@electron/remote").getCurrentWindow().setSize(900, 640);
+      async ({ require }) => {
+        require("@electron/remote").getCurrentWindow().setContentSize(900, 640);
       },
       undefined,
     );
@@ -2876,7 +2895,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const empty = card?.querySelector<HTMLElement>(
@@ -2899,8 +2920,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 "[data-query-item-row][data-selected]",
               )
               ?.getAttribute("data-query-item-row") ?? null,
-          shown: !!card && !card.hidden && card.checkVisibility(),
-          prompt: empty?.querySelector("p")?.textContent ?? null,
+          shown: !!card && card.hidden === false && card.checkVisibility(),
+          prompt: empty?.querySelector('[role="heading"]')?.textContent ?? null,
           counts: counts?.textContent ?? null,
           banner: !!el.querySelector<HTMLElement>("[data-welcome-banner]"),
           pressed: action?.getAttribute("aria-pressed") ?? null,
@@ -2915,9 +2936,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ready: (value) =>
           value !== null &&
           ((kept) =>
-            kept.phase === "ready" && kept.counts !== null && kept.rows > 0)(
-            value,
-          ),
+            kept.phase === "ready" &&
+            kept.counts !== null &&
+            kept.rows > 0 &&
+            kept.shown &&
+            kept.banner &&
+            kept.pressed === "true")(value),
       },
     );
     expect(narrow).toMatchObject({
@@ -2935,15 +2959,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
           dismissed: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.dismissed"],
           requested: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.requested"],
-        });
+        };
       },
       undefined,
     );
@@ -2951,8 +2975,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -2961,7 +2984,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -3021,7 +3044,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await view.searched;
         await view.query.settled;
         await view.tree.settled;
-        await new Promise((r) => setTimeout(r, 200));
+        await view.card.settled;
+        await view.welcome.decided;
+        await view.welcome.settled;
         const el = view.contentEl;
         const row = el.querySelector<HTMLElement>(
           "[data-query-item-row][data-selected]",
@@ -3046,7 +3071,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ].map((n) => n.getAttribute("data-library-node")!),
           selected: row?.getAttribute("data-query-item-row") ?? null,
           card:
-            card && !card.hidden && card.checkVisibility()
+            card && card.hidden === false && card.checkVisibility()
               ? (card.querySelector<HTMLElement>("[data-library-card-title]")
                   ?.textContent ?? "")
               : null,
@@ -3093,19 +3118,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
           dismissed: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.dismissed"],
           requested: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.requested"],
-        });
+        };
       },
       undefined,
     );
@@ -3113,8 +3137,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -3124,7 +3147,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -3177,7 +3200,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "card",
           () => {
             const card = el.querySelector<HTMLElement>("[data-library-card]");
-            return !card!.hidden && card!.checkVisibility();
+            return card!.hidden === false && card!.checkVisibility();
           },
           5000,
         );
@@ -3205,7 +3228,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const num = (n: string) => Number(edge!.getAttribute(n));
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -3299,7 +3322,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const num = (n: string) => Number(edge!.getAttribute(n));
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -3387,7 +3410,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const num = (n: string) => Number(edge!.getAttribute(n));
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -3472,7 +3495,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const num = (n: string) => Number(edge!.getAttribute(n));
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -3559,7 +3582,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const num = (n: string) => Number(edge!.getAttribute(n));
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -3658,7 +3681,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const num = (n: string) => Number(edge!.getAttribute(n));
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -3723,7 +3746,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const num = (n: string) => Number(edge!.getAttribute(n));
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -3812,7 +3835,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const num = (n: string) => Number(edge!.getAttribute(n));
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -3858,9 +3881,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await obRun(
       run.vaultId,
-      async ({ app, page }) => {
+      async ({ app, page, require }) => {
         const { until } = page;
-        require("@electron/remote").getCurrentWindow().setSize(740, 1000);
+        require("@electron/remote")
+          .getCurrentWindow()
+          .setContentSize(740, 1000);
         const el = (
           app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
             view: LibraryView;
@@ -3870,7 +3895,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "the narrow pane",
           () =>
-            activeWindow.outerWidth === 740 &&
+            activeWindow.innerWidth === 740 &&
             Math.round(card!.getBoundingClientRect().width) ===
               Math.round(
                 el
@@ -3881,7 +3906,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         );
         await until(
           "card under the tree and the list",
-          () => !card!.hidden && card!.checkVisibility(),
+          () => card!.hidden === false && card!.checkVisibility(),
           5000,
         );
       },
@@ -3917,7 +3942,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             .querySelector<HTMLElement>("[data-library-search-row]")!
             .parentElement!.getBoundingClientRect();
           return {
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             below:
               Math.round(card!.getBoundingClientRect().width) ===
               Math.round(
@@ -4010,7 +4035,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             .parentElement!.getBoundingClientRect();
           const num = (n: string) => Number(top!.getAttribute(n));
           return {
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             empty: card!.querySelector("[data-library-card-empty]") !== null,
             below:
               Math.round(box.width) ===
@@ -4217,8 +4242,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     await obRun(
       run.vaultId,
-      async () => {
-        require("@electron/remote").getCurrentWindow().setSize(1600, 1000);
+      async ({ require }) => {
+        require("@electron/remote")
+          .getCurrentWindow()
+          .setContentSize(1600, 1000);
       },
       undefined,
     );
@@ -4265,19 +4292,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
           dismissed: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.dismissed"],
           requested: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["welcome.requested"],
-        });
+        };
       },
       undefined,
     );
@@ -4285,8 +4311,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -4296,7 +4321,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -4411,7 +4436,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "card",
           () => {
             const card = el.querySelector<HTMLElement>("[data-library-card]");
-            return !card!.hidden && card!.checkVisibility();
+            return card!.hidden === false && card!.checkVisibility();
           },
           5000,
         );
@@ -4440,7 +4465,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )["library.document"] as StoredLibraryViewDocument | null;
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -4501,7 +4526,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )["library.document"] as StoredLibraryViewDocument | null;
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -4567,7 +4592,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -4615,7 +4640,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -4686,7 +4711,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -4755,7 +4780,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -4805,7 +4830,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -4853,7 +4878,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -4922,7 +4947,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -4971,7 +4996,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )["library.document"] as StoredLibraryViewDocument | null;
         return {
           phase: view.query.state.getState().phase,
-          shown: !card!.hidden && card!.checkVisibility(),
+          shown: card!.hidden === false && card!.checkVisibility(),
           width: Math.round(card!.getBoundingClientRect().width),
           list: Math.round(
             el
@@ -5028,7 +5053,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )["library.document"] as StoredLibraryViewDocument | null;
           return {
             phase: view.query.state.getState().phase,
-            shown: !card!.hidden && card!.checkVisibility(),
+            shown: card!.hidden === false && card!.checkVisibility(),
             width: Math.round(card!.getBoundingClientRect().width),
             list: Math.round(
               el
@@ -5509,18 +5534,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ),
             "PDF link",
           );
-          return !!(await until(
-            "the PDF opens",
-            () =>
-              (
-                app.workspace.getLeavesOfType(
-                  page.reader.viewType,
-                ) as (WorkspaceLeaf & {
-                  view: PagePdfReaderView;
-                })[]
-              ).find((l) => l.view.file?.name === pdfname),
-            10000,
-          ));
+          return (
+            (await until(
+              "the PDF opens",
+              () =>
+                (
+                  app.workspace.getLeavesOfType(
+                    page.reader.viewType,
+                  ) as (WorkspaceLeaf & {
+                    view: PagePdfReaderView;
+                  })[]
+                ).find((l) => l.view.file?.name === pdfname),
+              10000,
+            )) != null
+          );
         },
         {
           paperKey: paper.key,
@@ -5582,16 +5609,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           press(link, "Literature Note link");
           const path = link!.getAttribute("data-query-note");
-          return !!(await until(
-            "the Literature Note opens",
-            () =>
-              (
-                app.workspace.getLeavesOfType("markdown") as (WorkspaceLeaf & {
-                  view: MarkdownView;
-                })[]
-              ).find((l) => l.view.file?.path === path),
-            10000,
-          ));
+          return (
+            (await until(
+              "the Literature Note opens",
+              () =>
+                (
+                  app.workspace.getLeavesOfType(
+                    "markdown",
+                  ) as (WorkspaceLeaf & {
+                    view: MarkdownView;
+                  })[]
+                ).find((l) => l.view.file?.path === path),
+              10000,
+            )) != null
+          );
         },
         { paperKey: paper.key },
       ),
@@ -5743,13 +5774,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+        };
       },
       undefined,
     );
@@ -5757,14 +5787,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -5949,13 +5978,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+        };
       },
       undefined,
     );
@@ -5963,14 +5991,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, path }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved, path }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
           const file = app.vault.getFileByPath(path);
           if (file) await app.vault.delete(file);
         },
@@ -6114,9 +6141,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 const worker = receiver;
                 const send = () => Reflect.apply(postTarget, worker, args);
                 const timer = setTimeout(() => {
-                  pending.delete(timer);
-                  delayedReads++;
-                  send();
+                  void Promise.allSettled(
+                    el
+                      .querySelector("[data-query-loading]")
+                      ?.getAnimations()
+                      .map((animation) => animation.finished) ?? [],
+                  ).then(() => {
+                    if (!pending.delete(timer)) return;
+                    delayedReads++;
+                    send();
+                  });
                 }, delay);
                 pending.set(timer, send);
               },
@@ -6138,6 +6172,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               clearTimeout(timer);
               send();
             }
+            pending.clear();
             observer.disconnect();
           }
           press(button, "collapse");

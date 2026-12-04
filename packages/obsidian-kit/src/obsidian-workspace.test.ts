@@ -9,21 +9,25 @@ import {
   Scope,
   Stream,
 } from "effect";
-import { MarkdownView, TextFileView, TFile } from "obsidian";
 import type {
   Editor,
   Workspace as WorkspaceApi,
+  WorkspaceContainer,
   WorkspaceLeaf,
 } from "obsidian";
+import { MarkdownView, TextFileView, TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { MemoryWorkspace } from "./__fixtures__/obsidian-workspace.ts";
 
 import { Menu } from "#__mocks__/obsidian.ts";
 import { ObsidianApp } from "#obsidian-app.ts";
 import {
+  insertionEditor,
+  keptInsertion,
   layerWorkspace,
   layerWorkspaceFrom,
   Workspace,
@@ -51,7 +55,8 @@ class MemoryTextView extends TextFileView {
 }
 
 const open = Effect.fnUntraced(function* (layer: Layer.Layer<Workspace>) {
-  const scope = yield* Scope.fork(yield* Effect.scope);
+  const scopeResult = yield* Effect.scope;
+  const scope = yield* Scope.fork(scopeResult);
   const context = yield* Layer.buildWithScope(layer, scope);
   return { scope, workspace: Context.get(context, Workspace) };
 });
@@ -99,9 +104,12 @@ it.effect("finds the loaded text view of a file in any leaf", () =>
     const loaded = textView("a.md", "saved");
     const unloaded = textView("b.md", null);
     const { workspace } = yield* open(layerWorkspaceFrom(source));
-    expect(yield* workspace.loadedTextView(loaded.file)).toBe(loaded);
-    expect(yield* workspace.loadedTextView(unloaded.file)).toBeNull();
-    expect(yield* workspace.loadedTextView(file("c.md"))).toBeNull();
+    const loadedTextView = yield* workspace.loadedTextView(loaded.file);
+    expect(loadedTextView).toBe(loaded);
+    const unloadedView = yield* workspace.loadedTextView(unloaded.file);
+    expect(unloadedView).toBeNull();
+    const unopenedView = yield* workspace.loadedTextView(file("c.md"));
+    expect(unopenedView).toBeNull();
   }),
 );
 
@@ -121,6 +129,34 @@ it.effect("fails openLinkText with OpenLinkFailed when Obsidian rejects", () =>
       cause: error,
     });
   }),
+);
+
+it.effect(
+  "fails readWorkspaceFile and revealLeaf with their tagged failures when Obsidian rejects",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryWorkspace();
+      const error = new Error("Disk busy");
+      source.readWorkspaceFile = () => Promise.reject(error);
+      source.revealLeaf = () => Promise.reject(error);
+      const { workspace } = yield* open(layerWorkspaceFrom(source));
+      const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
+
+      const errorResult = yield* Effect.flip(
+        Effect.asVoid(workspace.readWorkspaceFile),
+      );
+      expect(errorResult).toMatchObject({
+        _tag: "WorkspaceFileReadFailed",
+        message: "Disk busy",
+        cause: error,
+      });
+      const revealFailure = yield* Effect.flip(workspace.revealLeaf(leaf));
+      expect(revealFailure).toMatchObject({
+        _tag: "RevealLeafFailed",
+        message: "Disk busy",
+        cause: error,
+      });
+    }),
 );
 
 it.effect("completes layoutReady at once when the layout is ready", () =>
@@ -162,18 +198,34 @@ it.effect("owns one listener per event name until the layer closes", () =>
   }),
 );
 
+it.effect("reads the leaf of the active view", () =>
+  Effect.gen(function* () {
+    const source = new MemoryWorkspace();
+    const { workspace } = yield* open(layerWorkspaceFrom(source));
+    const activeLeaf = yield* workspace.activeLeaf;
+    expect(activeLeaf).toBeNull();
+    const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
+    source.activeView = new MarkdownView(leaf);
+    const viewLeaf = yield* workspace.activeLeaf;
+    expect(viewLeaf).toBe(leaf);
+  }),
+);
+
 it.effect("reads the active Markdown view", () =>
   Effect.gen(function* () {
     const source = new MemoryWorkspace();
     const { workspace } = yield* open(layerWorkspaceFrom(source));
-    expect(yield* workspace.activeMarkdownView).toBeNull();
+    const activeMarkdownView = yield* workspace.activeMarkdownView;
+    expect(activeMarkdownView).toBeNull();
     const view = new MarkdownView(
       stubService<WorkspaceLeaf>("WorkspaceLeaf", {}),
     );
     source.activeView = view;
-    expect(yield* workspace.activeMarkdownView).toBe(view);
+    const withMarkdown = yield* workspace.activeMarkdownView;
+    expect(withMarkdown).toBe(view);
     source.activeView = {};
-    expect(yield* workspace.activeMarkdownView).toBeNull();
+    const withOtherView = yield* workspace.activeMarkdownView;
+    expect(withOtherView).toBeNull();
   }),
 );
 
@@ -183,7 +235,8 @@ it.effect(
     Effect.gen(function* () {
       const source = new MemoryWorkspace();
       const { workspace } = yield* open(layerWorkspaceFrom(source));
-      const menuScope = yield* Scope.fork(yield* Effect.scope);
+      const scope = yield* Effect.scope;
+      const menuScope = yield* Scope.fork(scope);
       yield* workspace
         .onFileMenu((menu, target, { source: from }) =>
           Effect.sync(() => {
@@ -226,6 +279,32 @@ it.effect("fills the editor menu inside Obsidian's callback", () =>
   }),
 );
 
+it.effect(
+  "hands an editor change to its handler inside Obsidian's callback until the scope closes",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryWorkspace();
+      const { workspace } = yield* open(layerWorkspaceFrom(source));
+      const view = new MarkdownView(
+        stubService<WorkspaceLeaf>("WorkspaceLeaf", {}),
+      );
+      const editor = stubService<Editor>("Editor", {});
+      const changed: boolean[] = [];
+      const changeScope = yield* Scope.make();
+      yield* workspace
+        .onEditorChange((from, info) =>
+          Effect.sync(() => {
+            changed.push(from === editor && info === view);
+          }),
+        )
+        .pipe(Scope.provide(changeScope));
+      source.trigger("editor-change", editor, view);
+      expect(changed).toEqual([true]);
+      yield* Scope.close(changeScope, Exit.void);
+      expect(source.listenerCount("editor-change")).toBe(0);
+    }),
+);
+
 it.effect("logs a failed menu handler and keeps the menu", () =>
   Effect.gen(function* () {
     const logged: string[] = [];
@@ -235,7 +314,9 @@ it.effect("logs a failed menu handler and keeps the menu", () =>
     const source = new MemoryWorkspace();
     const { workspace } = yield* open(layerWorkspaceFrom(source));
     yield* workspace
-      .onFileMenu(() => Effect.die(new Error("boom")))
+      .onFileMenu(() =>
+        cannotFail("The test menu handler dies on purpose", new Error("boom")),
+      )
       .pipe(Effect.provide(Logger.layer([capture])));
     const menu = new Menu();
     expect(() =>
@@ -265,7 +346,8 @@ it.effect(
       source.open(file("b.md"));
       source.trigger("layout-change");
       source.open(null);
-      expect(yield* Fiber.join(opened)).toEqual([
+      const openedResult = yield* Fiber.join(opened);
+      expect(openedResult).toEqual([
         "file-open b.md",
         "layout-change",
         "file-open null",
@@ -302,7 +384,8 @@ it.effect("streams each active-leaf-change and css-change", () =>
     source.trigger("active-leaf-change", leaf);
     source.trigger("css-change");
     source.trigger("active-leaf-change", null);
-    expect(yield* Fiber.join(seen)).toEqual([
+    const seenResult = yield* Fiber.join(seen);
+    expect(seenResult).toEqual([
       "active-leaf-change true",
       "css-change",
       "active-leaf-change false",
@@ -318,8 +401,10 @@ it.effect("reads the open leaves of one view type", () =>
       stubService<WorkspaceLeaf>("WorkspaceLeaf", {}),
     );
     const leaf = source.openLeaf("graph", view);
-    expect(yield* workspace.leavesOfType("graph")).toEqual([leaf]);
-    expect(yield* workspace.leavesOfType("localgraph")).toEqual([]);
+    const leavesOfType = yield* workspace.leavesOfType("graph");
+    expect(leavesOfType).toEqual([leaf]);
+    const localGraphLeaves = yield* workspace.leavesOfType("localgraph");
+    expect(localGraphLeaves).toEqual([]);
   }),
 );
 
@@ -330,12 +415,70 @@ it.effect(
       const source = new MemoryWorkspace();
       source.savedLayout = { main: { id: "root" } };
       const { workspace } = yield* open(layerWorkspaceFrom(source));
-      expect(yield* workspace.readWorkspaceFile).toEqual({
+      const workspaceFile = yield* workspace.readWorkspaceFile;
+      expect(workspaceFile).toEqual({
         main: { id: "root" },
       });
       const bare = new MemoryWorkspace();
       Object.assign(bare, { readWorkspaceFile: undefined });
       const { workspace: moved } = yield* open(layerWorkspaceFrom(bare));
-      expect(yield* moved.readWorkspaceFile).toBeNull();
+      const withoutReader = yield* moved.readWorkspaceFile;
+      expect(withoutReader).toBeNull();
     }),
 );
+
+function windowEditor(container: WorkspaceContainer) {
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    getContainer: () => container,
+  });
+  const view = new MarkdownView(leaf);
+  let mode: "source" | "preview" = "source";
+  Object.assign(leaf, { view });
+  Object.assign(view, { getMode: () => mode });
+  return {
+    leaf,
+    view,
+    read: () => {
+      mode = "preview";
+    },
+  };
+}
+
+it("keeps an insertion aimed at a pop-out note while the main window takes focus, and drops it when the pop-out turns to reading view or another of its tabs opens", () => {
+  const mainWindow = stubService<WorkspaceContainer>("WorkspaceContainer", {});
+  const popoutWindow = stubService<WorkspaceContainer>(
+    "WorkspaceContainer",
+    {},
+  );
+  const popout = windowEditor(popoutWindow);
+  const main = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    getContainer: () => mainWindow,
+    view: undefined,
+  });
+  const recent = new Map<WorkspaceContainer | undefined, WorkspaceLeaf>([
+    [mainWindow, main],
+    [popoutWindow, popout.leaf],
+  ]);
+  const source = {
+    activeEditor: null,
+    getMostRecentLeaf: (root?: WorkspaceContainer) =>
+      root === undefined ? main : (recent.get(root) ?? null),
+  };
+  const acrossWindows = {
+    current: insertionEditor(source),
+    kept: keptInsertion(source, popout.view),
+  };
+  recent.set(popoutWindow, windowEditor(popoutWindow).leaf);
+  const afterSwitch = keptInsertion(source, popout.view);
+  recent.set(popoutWindow, popout.leaf);
+  popout.read();
+  expect({
+    acrossWindows,
+    afterSwitch,
+    reading: keptInsertion(source, popout.view),
+  }).toEqual({
+    acrossWindows: { current: null, kept: popout.view },
+    afterSwitch: null,
+    reading: null,
+  });
+});

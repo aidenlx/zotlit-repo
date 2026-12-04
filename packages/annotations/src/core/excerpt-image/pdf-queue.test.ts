@@ -569,7 +569,8 @@ it.effect(
   "closing the queue interrupts waiting and running work and returns admission",
   () =>
     Effect.gen(function* () {
-      const scope = yield* Scope.fork(yield* Scope.Scope);
+      const scopeResult = yield* Scope.Scope;
+      const scope = yield* Scope.fork(scopeResult);
       const queue = yield* makeExcerptPdfQueue({ limit: 2 }).pipe(
         Effect.provideService(Scope.Scope, scope),
       );
@@ -602,8 +603,10 @@ it.effect(
       yield* Scope.close(scope, Exit.void);
       expect(order).toEqual(["first"]);
       expect(queue.busy).toBe(false);
-      for (const fiber of [first, second, third])
-        expect(Exit.isFailure(yield* Fiber.await(fiber))).toBe(true);
+      for (const fiber of [first, second, third]) {
+        const fiberResult = yield* Fiber.await(fiber);
+        expect(Exit.isFailure(fiberResult)).toBe(true);
+      }
     }),
 );
 
@@ -612,15 +615,18 @@ it.effect("bounds preflight readers and serves waiting checks in order", () =>
     const queue = yield* makeExcerptPdfQueue();
     const release = yield* Deferred.make<void>();
     const order: number[] = [];
-    const jobs = yield* Effect.forEach([1, 2, 3, 4, 5, 6], (index) =>
-      queue
-        .preflight(
-          Effect.gen(function* () {
-            order.push(index);
-            yield* Deferred.await(release);
-          }),
-        )
-        .pipe(Effect.forkChild({ startImmediately: true })),
+    const jobs = yield* Effect.forEach(
+      [1, 2, 3, 4, 5, 6],
+      (index) =>
+        queue
+          .preflight(
+            Effect.gen(function* () {
+              order.push(index);
+              yield* Deferred.await(release);
+            }),
+          )
+          .pipe(Effect.forkChild({ startImmediately: true })),
+      { concurrency: 1 },
     );
     expect(order).toEqual([1, 2, 3, 4]);
     expect(queue.diagnostics.checking).toBe(4);

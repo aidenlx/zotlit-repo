@@ -1,10 +1,8 @@
-import { debounce } from "@std/async";
+import { debounce } from "@zotlit/shared/async";
 
-import { registerApplicationBlur } from "@/lib/application-blur.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-import { prefs } from "@/prefs/index.ts";
-
-import type { Send } from "./send.ts";
+import { registerApplicationBlur } from "#lib/application-blur.ts";
+import { logger as appLogger } from "#lib/logger.ts";
+import { prefs } from "#prefs/index.ts";
 
 const logger = appLogger.getChild(["notify", "freshness"]);
 
@@ -43,9 +41,12 @@ export interface WalCheckpoint extends Disposable {
   status(): WalCheckpointStatus;
   writeNow(): Promise<ManualCheckpointOutcome>;
   onChange(listener: () => void): () => void;
+  settled(): Promise<void>;
 }
 
-export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
+export async function registerFreshness(
+  registerBlur: typeof registerApplicationBlur = registerApplicationBlur,
+): Promise<WalCheckpoint> {
   let inactiveReason: "not-wal" | "probe-failed" | undefined;
   try {
     const rows = await Zotero.DB.queryAsync("PRAGMA journal_mode");
@@ -63,7 +64,6 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
     });
   }
 
-  let disposed = false;
   let lastRun: { at: Date; result: "done" | "failed" } | null = null;
   const listeners = new Set<() => void>();
   const emitChange = () => {
@@ -74,10 +74,6 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
         logger.warning("wal checkpoint status listener failed", { error });
       }
     }
-  };
-
-  const signal = () => {
-    void send({ event: "db/updated" });
   };
 
   const checkpoint = async () => {
@@ -119,14 +115,7 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
       logger.warning("manual wal checkpoint failed", { error });
     }
     emitChange();
-    if (outcome !== "failed") signal();
     return outcome;
-  };
-
-  const runPipeline = async () => {
-    if (inactiveReason === undefined) await checkpoint();
-    if (disposed) return;
-    signal();
   };
 
   type Timer = ReturnType<typeof setTimeout>;
@@ -137,9 +126,10 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
     maxWaitTimer = undefined;
   };
 
+  let pipeline = Promise.resolve();
   const pipelineDebounced = debounce(() => {
     clearMaxWait();
-    void runPipeline();
+    pipeline = checkpoint();
   }, DEBOUNCE_MS);
 
   const cancel = () => {
@@ -164,23 +154,25 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
   using stack = new DisposableStack();
   stack.defer(() => logger.debug("unregistered freshness pipeline"));
   stack.defer(cancel);
-  stack.use(
-    registerApplicationBlur(() => {
-      const accelerated = pipelineDebounced.pending;
-      pipelineDebounced.flush();
-      if (accelerated) {
-        logger.debug("accelerated freshness pipeline on application blur");
-      }
-    }),
-  );
+  if (inactiveReason === undefined) {
+    stack.use(
+      registerBlur(() => {
+        const accelerated = pipelineDebounced.pending;
+        pipelineDebounced.flush();
+        if (accelerated) {
+          logger.debug("accelerated freshness pipeline on application blur");
+        }
+      }),
+    );
 
-  const id = Zotero.Notifier.registerObserver(
-    observer,
-    TRIGGER_TYPES,
-    "zotlit-notify-freshness",
-  );
-  stack.defer(() => Zotero.Notifier.unregisterObserver(id));
-  logger.debug("registered freshness pipeline", { id });
+    const id = Zotero.Notifier.registerObserver(
+      observer,
+      TRIGGER_TYPES,
+      "zotlit-notify-freshness",
+    );
+    stack.defer(() => Zotero.Notifier.unregisterObserver(id));
+    logger.debug("registered freshness pipeline", { id });
+  }
   const disposable = stack.move();
   return {
     status: () =>
@@ -200,8 +192,8 @@ export async function registerFreshness(send: Send): Promise<WalCheckpoint> {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    settled: () => pipeline,
     [Symbol.dispose]() {
-      disposed = true;
       listeners.clear();
       disposable[Symbol.dispose]();
     },

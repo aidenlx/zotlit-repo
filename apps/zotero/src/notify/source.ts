@@ -1,6 +1,6 @@
 import { sourceIdFromUris } from "@zotlit/protocol";
 
-import { logger } from "@/lib/logger.ts";
+import { logger } from "#lib/logger.ts";
 
 export interface DebugDirs {
   profilePath?: string;

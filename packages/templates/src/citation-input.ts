@@ -1,5 +1,5 @@
-import { evalQuotedToken, toValueSync, TypeGuards, Value } from "liquidjs";
 import type { Context, Liquid, Template } from "liquidjs";
+import { evalQuotedToken, toValueSync, TypeGuards, Value } from "liquidjs";
 
 import { PandocCitationError } from "./pandoc-citation.ts";
 import { TexCitationError } from "./tex-citation.ts";
@@ -62,7 +62,8 @@ export function withCitationInputProvenance(
           const fromCaller =
             entry !== undefined && context.getSync(["zt"]) === entry.root;
           try {
-            return yield* render.call(this, value, context);
+            const rendered: unknown = yield* render.call(this, value, context);
+            return rendered;
           } catch (error) {
             if (
               fromCaller &&

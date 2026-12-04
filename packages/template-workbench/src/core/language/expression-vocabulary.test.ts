@@ -4,6 +4,8 @@ import { ANNOTATIONS, ITEMS } from "@zotlit/item-query";
 
 import { datasetVocabulary } from "./expression-vocabulary.ts";
 
+import { matching } from "#__fixtures__/matching.ts";
+
 const noLabel = () => undefined;
 
 const typeOf = (
@@ -107,7 +109,7 @@ it("labels every entry by its id, as the expression names it", () => {
   ]);
   const members = vocabulary.receiver?.("item", { from: 0, to: 4 })?.members;
   expect(members).toContainEqual({
-    searchTerms: expect.any(Array),
+    searchTerms: matching(expect.any(Array)),
     path: "title",
     type: "string",
     label: "Paper heading",

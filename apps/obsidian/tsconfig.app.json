@@ -11,6 +11,7 @@
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#uuidV4Unsafe",
           "@effect/platform-browser",
           "@effect/platform-node",
           "@effect/vitest",
@@ -23,11 +24,7 @@
         ]
       }
     ],
-    "types": ["node-24"],
-    "paths": {
-      "@/*": ["./src/*"],
-      "@brand/*": ["../../assets/logo/*"]
-    }
+    "types": ["node-24"]
   },
   "include": [
     "./src/**/*.ts",
@@ -35,7 +32,7 @@
     "../../packages/obsidian-kit/src/typings/*.d.ts"
   ],
   "exclude": [
-    "./src/__fixtures__/mobile-host/host.check.ts",
+    "./src/obsidian/mobile/host.check.ts",
     "./node_modules",
     "./dist",
     "./dist-dev",

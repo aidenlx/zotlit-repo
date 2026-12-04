@@ -20,18 +20,18 @@ import {
   sessionHolding,
   writeHolding,
 } from "./lists.ts";
+import type {
+  AnnotationMutation,
+  AnnotationState,
+  TagDraft,
+  TextFieldDraft,
+} from "./model.ts";
 import {
   TEXT_FIELD_SPECS,
   indexedID,
   proposedTags,
   proposedText,
   sameText,
-} from "./model.ts";
-import type {
-  AnnotationMutation,
-  AnnotationState,
-  TagDraft,
-  TextFieldDraft,
 } from "./model.ts";
 import {
   answerOf,
@@ -115,6 +115,7 @@ const annotationState = Effect.fnUntraced(function* (
 ): Effect.fn.Return<AnnotationState> {
   const textDrafts = yield* Effect.all(
     byTextField((field) => draftFor(core, field, annotationKey)),
+    { concurrency: 1 },
   );
   const tagDraft = yield* tagDraftFor(core, annotationKey);
   const shown = new Set<TextFieldDraft | TagDraft>(
@@ -188,7 +189,7 @@ const reviewedTextDraft = Effect.fnUntraced(function* (
   if (!standing) return null;
   yield* cancelTextSave(core, field, standing);
   yield* handOff(core, standing.attachmentKey).pipe(
-    Effect.mapError((cause) => new WriteRunFailed({ cause })),
+    Effect.mapError((cause) => WriteRunFailed.make({ cause })),
   );
   return yield* draftFor(core, field, annotationKey);
 });
@@ -338,7 +339,7 @@ const resendText = Effect.fnUntraced(function* (
 ) {
   const { annotationKey } = draft;
   const found = yield* writeHolding(core, annotationKey).pipe(
-    Effect.mapError((cause) => new WriteRunFailed({ cause })),
+    Effect.mapError((cause) => WriteRunFailed.make({ cause })),
   );
   const held = found === "server-changed" ? null : found;
   const reviewed =

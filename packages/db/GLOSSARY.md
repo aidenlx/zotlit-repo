@@ -60,11 +60,11 @@ _Avoid_: BBT key, BibTeX key
 ### Links
 
 **Backlink**:
-A Zotero **desktop deep link** (`zotero://select/...`) that opens an Item in the Zotero app. Exposed to templates as `zt.backlink`, present on the note's main Item, related Items, and Annotations.
+A Zotero **desktop deep link** that opens an Item in the Zotero app (`zotero://select/...`), or an Attachment or an Annotation (`zotero://open/...`). Exposed to templates as `zt.backlink`, present on the note's main Item, related Items, Attachments, Annotations, and an Annotation's `parentItem`.
 _Avoid_: link, deep link (in prose), URI
 
 **Weblink**:
-A Zotero **web library URL** pointing at the Item's page on zotero.org. Personal-library Items use the account **username slug** (`https://www.zotero.org/{slugify(username)}/items/{key}`, the form zotero.org serves and the Zotero dataserver emits); group-library Items use the numeric `groupID` (`.../groups/{groupID}/items/{key}`, which zotero.org redirects to the `groups/{id}/{slug}` form). Exposed as `zt.weblink` on the same surface as Backlink minus Annotations (the web library has no per-Annotation page). A synced account carries a username, so group-library Items always resolve and personal-library Items resolve once synced; a never-synced account has no username, so its personal-library Items are `null`.
+A Zotero **web library URL** pointing at the Item's page on zotero.org. Personal-library Items use the account **username slug** (`https://www.zotero.org/{slugify(username)}/items/{key}`, the form zotero.org serves and the Zotero dataserver emits); group-library Items use the numeric `groupID` (`.../groups/{groupID}/items/{key}`, which zotero.org redirects to the `groups/{id}/{slug}` form). Exposed as `zt.weblink` on the same surface as Backlink minus Attachments and Annotations (the web library has no per-Annotation page). A synced account carries a username, so group-library Items always resolve and personal-library Items resolve once synced; a never-synced account has no username, so its personal-library Items are `null`.
 _Avoid_: online URL, web URL, url (that is the Item's own resource URL — see below)
 
 **Library Link**:
@@ -75,7 +75,7 @@ _Avoid_: obsidian link, library URL
 An Item's own resource URL as recorded in Zotero's `url` field — the article's DOI landing page, the web page a snapshot was taken from, etc. Exposed as `zt.url`. Distinct from **Weblink**, which points at zotero.org rather than the source.
 
 **Item URI** _(Zotero)_:
-Zotero's persistent identifier for an Item, `http://zotero.org/users/{userID}|groups/{groupID}/items/{key}`. A stable machine identity, not a browsable page. ZotLit parses this form **inbound** (from note-editor mark payloads) but does not expose it to templates.
+Zotero's persistent identifier for an Item, `http://zotero.org/users/{userID}|users/local/{localUserKey}|groups/{groupID}/items/{key}` (`users/local/` for an account that never synced). A stable machine identity, not a browsable page. ZotLit parses this form **inbound** (from note-editor mark payloads and Item relations) and writes it as the `id` of an Item's CSL-JSON, but does not expose it to templates.
 _Avoid_: backlink, weblink
 
 ### Attachment storage

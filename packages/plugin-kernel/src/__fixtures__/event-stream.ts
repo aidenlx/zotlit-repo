@@ -4,10 +4,28 @@ import type { Cause, Fiber } from "effect";
 export function testEvent<A>() {
   const queues = new Set<Queue.Queue<A, Cause.Done>>();
   const fibers = new Set<Fiber.Fiber<unknown, unknown>>();
+  const waiters = new Set<{
+    readonly ready: (count: number) => boolean;
+    readonly resolve: () => void;
+  }>();
+  const settle = () => {
+    for (const waiter of waiters)
+      if (waiter.ready(queues.size)) {
+        waiters.delete(waiter);
+        waiter.resolve();
+      }
+  };
+  const whenSubscribers = (ready: (count: number) => boolean) =>
+    ready(queues.size)
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => waiters.add({ ready, resolve }));
   return {
     get subscribers() {
       return queues.size;
     },
+    whenSubscribers,
+    awaitSubscribers: (ready: (count: number) => boolean) =>
+      Effect.promise(() => whenSubscribers(ready)),
     stream: Stream.unwrap(
       Effect.map(
         Effect.acquireRelease(
@@ -16,6 +34,7 @@ export function testEvent<A>() {
             const fiber = yield* Effect.withFiberSucceed((fiber) => fiber);
             queues.add(queue);
             fibers.add(fiber);
+            settle();
             return { queue, fiber };
           }),
           ({ queue, fiber }) =>
@@ -23,6 +42,7 @@ export function testEvent<A>() {
               queues.delete(queue);
               fibers.delete(fiber);
               Queue.endUnsafe(queue);
+              settle();
             }),
         ),
         ({ queue }) => Stream.fromQueue(queue),
@@ -63,6 +83,12 @@ export function testEvents<Events extends EventsShape<Events>>(
     streams,
     subscribers(name: keyof Events) {
       return sources.get(name)?.subscribers ?? 0;
+    },
+    whenSubscribers(name: keyof Events, ready: (count: number) => boolean) {
+      return sources.get(name)!.whenSubscribers(ready);
+    },
+    awaitSubscribers(name: keyof Events, ready: (count: number) => boolean) {
+      return sources.get(name)!.awaitSubscribers(ready);
     },
     emit<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>) {
       sources.get(name)!.emit(args.length > 1 ? args : args[0]);

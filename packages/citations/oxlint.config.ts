@@ -1,79 +1,15 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, {
-  engineNodeOnlyOverride,
-  hostModulePattern,
-  testBaselineOverrides,
-} from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
+  pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
-  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
 import type { RestrictedImports } from "@zotlit/config/oxlint-plugin-code";
-
-const pluginLayers = {
-  group: [
-    "@zotlit/obsidian-kit",
-    "@zotlit/obsidian-kit/**",
-    "@zotlit/obsidian-desktop",
-    "@zotlit/obsidian-desktop/**",
-    "@zotlit/zotero-reads/client/**",
-    "@zotlit/zotero-reads/desktop/**",
-    "@zotlit/plugin-services/obsidian/**",
-    "@zotlit/plugin-services/desktop/**",
-    "@zotlit/annotations/obsidian/**",
-    "@zotlit/annotations/desktop/**",
-  ],
-  message:
-    "The host-free layer runs on every host; take the host capability as a value or a service tag, or move the file to src/obsidian/.",
-};
-const desktopModules = {
-  group: [
-    "electron",
-    "electron/**",
-    "@electron/remote",
-    "@electron/remote/**",
-    "@zotlit/db/client/node",
-    "@zotlit/obsidian-desktop",
-    "@zotlit/obsidian-desktop/**",
-    "@zotlit/zotero-reads/desktop/**",
-    "@zotlit/plugin-services/desktop/**",
-    "@zotlit/annotations/desktop/**",
-  ],
-  message:
-    "The Obsidian layer loads on Obsidian Mobile, where Node and Electron are absent; desktop code belongs in src/desktop/.",
-};
-const layer = (names: string[], message: string) => ({
-  group: names.map((name) => `#${name}/**`),
-  message,
-});
-const aboveCore = layer(
-  ["obsidian", "desktop", "__fixtures__"],
-  "The host-free layer is the bottom layer; move the shared type here, or take the value as a parameter.",
-);
-const aboveObsidian = layer(
-  ["desktop", "__fixtures__"],
-  "The Obsidian layer imports the host-free layer only; the desktop host passes its capabilities in.",
-);
-const aboveDesktop = layer(
-  ["__fixtures__"],
-  "Test support stays out of the plugin's code.",
-);
-
-const coreImports = withPatterns(runtimeImports, [
-  hostModulePattern,
-  pluginLayers,
-  aboveCore,
-]);
-const obsidianImports = withPatterns(runtimeImports, [
-  desktopModules,
-  aboveObsidian,
-]);
-const desktopImports = withPatterns(runtimeImports, [aboveDesktop]);
 
 function withoutScanGuard(imports: RestrictedImports): RestrictedImports {
   return {
@@ -86,12 +22,6 @@ function withoutScanGuard(imports: RestrictedImports): RestrictedImports {
     ),
   };
 }
-
-const NOT_TESTS = [
-  "src/**/*.test.ts",
-  "src/**/*.browser-test.ts",
-  "src/**/__fixtures__/**",
-];
 
 const SERVICES = [
   "src/*/annotation-popover/**",
@@ -110,46 +40,33 @@ const SERVICES = [
 
 export default defineConfig({
   extends: [baseConfig],
+  settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
-  rules: {
-    ...pluginCodeRules(runtimeImports),
-    "import/no-nodejs-modules": "error",
-  },
+  rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // the parse answer and the library scopes are plain data, compared or sent as JSON text; the parse runs inside Effect.try
+    jsonWireText([
+      "src/obsidian/citation-index/lookup-service.ts",
+      "src/worker/citation-parse/handlers.ts",
+    ]),
     {
-      files: ["src/core/**"],
-      excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", coreImports] },
-    },
-    {
-      files: ["src/obsidian/**"],
-      excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", obsidianImports] },
-    },
-    {
-      files: ["src/desktop/**"],
-      excludeFiles: NOT_TESTS,
-      rules: {
-        "no-restricted-imports": ["error", desktopImports],
-        "import/no-nodejs-modules": "off",
-      },
-    },
-    {
+      // The editor decoration scans the open document itself, as the parse worker does.
       files: ["src/obsidian/citekey-editor/decorate.ts"],
       rules: {
-        "no-restricted-imports": ["error", withoutScanGuard(obsidianImports)],
+        "no-restricted-imports": ["error", withoutScanGuard(runtimeImports)],
       },
     },
     ...pluginCodeOverrides({
       testImports: pluginTestImports,
       services: SERVICES,
     }),
-    engineNodeOnlyOverride(["src/__fixtures__/**", "scripts/**"]),
     {
+      // This adapter owns the effect/rpc Worker creation, shutdown and log transport.
       files: ["src/core/citation-parse/worker-host.ts"],
       rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
+      // The test prints where it keeps the fixtures of a failed run.
       files: ["src/core/pandoc/filter/zotlit-cite.pandoc.test.ts"],
       rules: {
         "effecttsgo/global-console": "off",
@@ -157,9 +74,9 @@ export default defineConfig({
       },
     },
     {
+      // Clipboard HTML carries no stylesheet, so small caps go inline.
       files: ["src/obsidian/references/copied-bibliography.ts"],
       rules: { "obsidianmd/no-static-styles-assignment": "off" },
     },
-    ...testBaselineOverrides("packages/citations"),
   ],
 });

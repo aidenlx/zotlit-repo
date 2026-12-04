@@ -25,7 +25,7 @@ The Companion's user-facing report of whether the main database file holds the u
 _Avoid_: note status (that names the Literature Note column), sync status (that is Zotero's own remote sync), database health
 
 **Freshness Signal**:
-The Companion's payload-free push telling the Obsidian plugin to refresh after write activity settles. It can follow a Checkpoint, but it does not prove that the main database file contains every recent change.
+The retired payload-free push that told the Obsidian plugin to refresh after write activity settled. The Companion now runs the Checkpoint only, and the Obsidian plugin refreshes from its watch on the database files.
 _Avoid_: item update (the retired per-item push), change notification, ping
 
 **Fluent Attribute**:

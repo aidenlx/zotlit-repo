@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Queue } from "effect";
 import { expect } from "vitest";
 
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
@@ -9,8 +9,16 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { requestWelcome, setConverted } from "./model.ts";
 
-import { makeWelcomeHost, waitFor } from "#__fixtures__/welcome.ts";
+import { makeWelcomeHost, whenAtom } from "#__fixtures__/welcome.ts";
 import { Release } from "#obsidian/release/service.ts";
+
+const aborted = (signal: AbortSignal) =>
+  Effect.callback<void>((resume) => {
+    if (signal.aborted) return resume(Effect.void);
+    signal.addEventListener("abort", () => resume(Effect.void), {
+      once: true,
+    });
+  });
 
 const openHost = Effect.fnUntraced(function* () {
   return yield* Effect.acquireDisposable(
@@ -29,11 +37,15 @@ it.effect(
       const second = yield* Effect.acquireDisposable(
         Effect.sync(() => host.openSession()),
       );
-      yield* Effect.promise(() =>
-        waitFor(() => {
-          expect(first.state().connection.status).toBe("connected");
-          expect(second.state().connection.status).toBe("connected");
-        }),
+      yield* whenAtom(
+        host.registry,
+        first.model.state,
+        (state) => state.connection.status === "connected",
+      );
+      yield* whenAtom(
+        host.registry,
+        second.model.state,
+        (state) => state.connection.status === "connected",
       );
       host.registry.update(first.model.session, requestWelcome);
       host.registry.update(first.model.session, setConverted(true));
@@ -53,24 +65,28 @@ it.effect(
       const leaf = yield* Effect.acquireDisposable(
         Effect.sync(() => host.openSession()),
       );
-      yield* Effect.promise(() =>
-        waitFor(() => expect(leaf.state().connection.status).toBe("connected")),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => state.connection.status === "connected",
       );
       host.publish({ _tag: "changed" });
-      yield* Effect.promise(() =>
-        waitFor(() => {
-          expect(host.reads()).toBe(2);
-          expect(host.registry.get(leaf.model.loaded).waiting).toBe(false);
-        }),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.loaded,
+        (loaded) => host.reads() >= 2 && !loaded.waiting,
       );
+      expect(host.reads()).toBe(2);
       const settings = yield* Effect.provideContext(
         PluginSettings,
         host.context,
       );
       yield* settings.update({ "welcome.steps-shown": true });
       host.publish({ _tag: "refresh-requested" });
-      yield* Effect.promise(() =>
-        waitFor(() => expect(leaf.state().stepsShown).toBe(true)),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => state.stepsShown,
       );
       expect(host.reads()).toBe(2);
     }),
@@ -80,20 +96,22 @@ it.effect("invalidates the cached count while every leaf is closed", () =>
   Effect.gen(function* () {
     const host = yield* openHost();
     const first = host.openSession();
-    yield* Effect.promise(() =>
-      waitFor(() => expect(first.state().connection.status).toBe("connected")),
+    yield* whenAtom(
+      host.registry,
+      first.model.state,
+      (state) => state.connection.status === "connected",
     );
     first[Symbol.dispose]();
     host.publish({ _tag: "changed" });
     const next = yield* Effect.acquireDisposable(
       Effect.sync(() => host.openSession()),
     );
-    yield* Effect.promise(() =>
-      waitFor(() => {
-        expect(next.state().connection.status).toBe("connected");
-        expect(host.reads()).toBe(2);
-      }),
+    yield* whenAtom(
+      host.registry,
+      next.model.state,
+      (state) => state.connection.status === "connected" && host.reads() >= 2,
     );
+    expect(host.reads()).toBe(2);
   }),
 );
 
@@ -101,8 +119,8 @@ it.effect(
   "interrupts a connection wait when a refresh replaces it and when the last leaf closes",
   () =>
     Effect.gen(function* () {
-      let started = 0;
-      let cancelled = 0;
+      const started = yield* Queue.unbounded<void>();
+      const cancelled = yield* Queue.unbounded<void>();
       const host = yield* Effect.acquireDisposable(
         Effect.promise(() =>
           makeWelcomeHost({
@@ -115,30 +133,22 @@ it.effect(
               invalidate: () => Effect.void,
               read: () =>
                 Effect.gen(function* () {
-                  started += 1;
+                  yield* Queue.offer(started, undefined);
                   return yield* Effect.never;
-                }).pipe(
-                  Effect.ensuring(
-                    Effect.sync(() => {
-                      cancelled += 1;
-                    }),
-                  ),
-                ),
+                }).pipe(Effect.ensuring(Queue.offer(cancelled, undefined))),
             }),
           }),
         ),
       );
       const leaf = host.openSession();
-      yield* Effect.promise(() => waitFor(() => expect(started).toBe(1)));
+      yield* Queue.take(started);
       host.publish({ _tag: "changed" });
-      yield* Effect.promise(() =>
-        waitFor(() => {
-          expect(started).toBe(2);
-          expect(cancelled).toBe(1);
-        }),
-      );
+      yield* Queue.take(started);
+      yield* Queue.take(cancelled);
       leaf[Symbol.dispose]();
-      yield* Effect.promise(() => waitFor(() => expect(cancelled).toBe(2)));
+      yield* Queue.take(cancelled);
+      expect(Queue.sizeUnsafe(started)).toBe(0);
+      expect(Queue.sizeUnsafe(cancelled)).toBe(0);
     }),
 );
 
@@ -171,50 +181,59 @@ it.effect(
         host.context,
       );
       yield* settings.update({ "template.folder": "templates" });
-      yield* Effect.promise(() =>
-        waitFor(() => expect(leaf.state().templateFolder).toBe("templates")),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => state.templateFolder === "templates",
       );
       const before = evidenceReads;
       yield* settings.update({ "welcome.steps-shown": true });
-      yield* Effect.promise(() =>
-        waitFor(() => expect(leaf.state().stepsShown).toBe(true)),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => state.stepsShown,
       );
       expect(evidenceReads).toBe(before);
       vault.addFolder(leaf.state().literatureFolder);
       const file = vault.add("templates/zt-note.eta.md");
-      yield* Effect.promise(() =>
-        waitFor(() => {
-          expect(leaf.state().literatureFolderExists).toBe(true);
-          expect(leaf.state().v1TemplatesPresent).toBe(true);
-        }),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => state.literatureFolderExists && state.v1TemplatesPresent,
       );
       vault.rename(file, "templates/Converted.md");
-      yield* Effect.promise(() =>
-        waitFor(() => expect(leaf.state().v1TemplatesPresent).toBe(false)),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => !state.v1TemplatesPresent,
       );
       vault.add("templates/zt-note.eta.md");
-      yield* Effect.promise(() =>
-        waitFor(() => expect(leaf.state().v1TemplatesPresent).toBe(true)),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => state.v1TemplatesPresent,
       );
       vault.remove("templates/zt-note.eta.md");
-      yield* Effect.promise(() =>
-        waitFor(() => expect(leaf.state().v1TemplatesPresent).toBe(false)),
+      yield* whenAtom(
+        host.registry,
+        leaf.model.state,
+        (state) => !state.v1TemplatesPresent,
       );
     }),
 );
 
 it.effect("cancels the real cached read only after its last leaf closes", () =>
   Effect.gen(function* () {
-    const pending: Array<{
+    const pending = yield* Queue.unbounded<{
       signal: AbortSignal;
       result: PromiseWithResolvers<{ itemCount: number }>;
-    }> = [];
+    }>();
     const host = yield* Effect.acquireDisposable(
       Effect.promise(() =>
         makeWelcomeHost({
           count: (signal) => {
             const result = Promise.withResolvers<{ itemCount: number }>();
-            pending.push({ signal, result });
+            Queue.offerUnsafe(pending, { signal, result });
             return result.promise;
           },
         }),
@@ -222,30 +241,33 @@ it.effect("cancels the real cached read only after its last leaf closes", () =>
     );
     const first = host.openSession();
     const second = host.openSession();
-    yield* Effect.promise(() => waitFor(() => expect(pending).toHaveLength(1)));
+    const firstRead = yield* Queue.take(pending);
     first[Symbol.dispose]();
-    pending[0]!.result.resolve({ itemCount: 4 });
-    yield* Effect.promise(() =>
-      waitFor(() =>
-        expect(second.state().connection).toMatchObject({ itemCount: 4 }),
-      ),
+    firstRead.result.resolve({ itemCount: 4 });
+    yield* whenAtom(
+      host.registry,
+      second.model.state,
+      (state) =>
+        "itemCount" in state.connection && state.connection.itemCount === 4,
     );
-    expect(pending[0]!.signal.aborted).toBe(false);
+    expect(Queue.sizeUnsafe(pending)).toBe(0);
+    expect(firstRead.signal.aborted).toBe(false);
     host.publish({ _tag: "changed" });
-    yield* Effect.promise(() => waitFor(() => expect(pending).toHaveLength(2)));
+    const secondRead = yield* Queue.take(pending);
     second[Symbol.dispose]();
-    yield* Effect.promise(() =>
-      waitFor(() => expect(pending[1]!.signal.aborted).toBe(true)),
-    );
+    yield* aborted(secondRead.signal);
+    expect(Queue.sizeUnsafe(pending)).toBe(0);
     const reopened = yield* Effect.acquireDisposable(
       Effect.sync(() => host.openSession()),
     );
-    yield* Effect.promise(() => waitFor(() => expect(pending).toHaveLength(3)));
-    pending[2]!.result.resolve({ itemCount: 5 });
-    yield* Effect.promise(() =>
-      waitFor(() =>
-        expect(reopened.state().connection).toMatchObject({ itemCount: 5 }),
-      ),
+    const thirdRead = yield* Queue.take(pending);
+    thirdRead.result.resolve({ itemCount: 5 });
+    yield* whenAtom(
+      host.registry,
+      reopened.model.state,
+      (state) =>
+        "itemCount" in state.connection && state.connection.itemCount === 5,
     );
+    expect(Queue.sizeUnsafe(pending)).toBe(0);
   }),
 );

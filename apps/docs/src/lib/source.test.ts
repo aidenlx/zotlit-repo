@@ -116,10 +116,10 @@ describe("changelog collection", () => {
     const entries = getChangelogPages().map((page) => page.data);
     expect(entries.length).toBeGreaterThan(0);
     expect(entries).toEqual(
-      [...entries].sort(
-        (a, b) =>
-          b.date.localeCompare(a.date) || rcompare(a.version, b.version),
-      ),
+      [...entries].sort((a, b) => {
+        const byDate = b.date.localeCompare(a.date);
+        return byDate === 0 ? rcompare(a.version, b.version) : byDate;
+      }),
     );
   });
 });

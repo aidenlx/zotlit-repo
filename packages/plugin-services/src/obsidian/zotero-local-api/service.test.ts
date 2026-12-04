@@ -1,14 +1,19 @@
 import { Cause, Duration, Exit } from "effect";
 import { TestClock } from "effect/testing";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
+import type {
+  ChildrenRequest,
+  ClientOptions,
+  WireAnnotation,
+  ZoteroAnswers,
+} from "./__fixtures__.ts";
 import {
   annotationPage,
   ATTACHMENT_KEY,
   foreignServer,
-  freshnessSignal,
   incompatibleZotero,
   localApiClient,
   localApiDisabled,
@@ -21,16 +26,22 @@ import {
   unreachable,
 } from "./__fixtures__.ts";
 import type {
-  ChildrenRequest,
-  ClientOptions,
-  WireAnnotation,
-  ZoteroAnswers,
-} from "./__fixtures__.ts";
-import type {
   LocalApiAnnotation,
   LocalApiResult,
   ZoteroLocalApi,
 } from "./service.ts";
+
+it("signals a request as it reaches the fake Zotero", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { requests, requested, service, bridge } = await setup(stack, {
+    root: () => new Promise<Response>(() => undefined),
+  });
+  const arrived = requested((all) => all.length === 1);
+  expect(requests).toHaveLength(0);
+  void bridge.runPromiseExit(service.probe);
+  await arrived;
+  expect(requests.map(({ url }) => url.pathname)).toEqual(["/api/"]);
+});
 
 it("probes lazily on the first demand and names the server the probe answered", async () => {
   await using stack = new AsyncDisposableStack();
@@ -383,11 +394,9 @@ it("names the field when an item is not the shape this client reads", async () =
     service.listAnnotations(ATTACHMENT_KEY),
   );
 
+  const issue: unknown = expect.stringContaining("annotation list: 0.library");
   expect(result).toEqual({
-    failure: {
-      kind: "invalid-response",
-      issue: expect.stringContaining("annotation list: 0.library"),
-    },
+    failure: { kind: "invalid-response", issue },
   });
 });
 
@@ -464,12 +473,12 @@ it("reads a Zotero that speaks another API version off the root route's own head
 
 it("stands the source down when its own deadline ends the probe", async () => {
   await using stack = new AsyncDisposableStack();
-  const { requests, runtime, service, bridge } = await setup(stack, {
+  const { requests, requested, runtime, service, bridge } = await setup(stack, {
     root: () => new Promise<Response>(() => undefined),
   });
 
   const probing = bridge.runPromise(service.probe);
-  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  await requested((all) => all.length === 1);
   await runtime.runPromise(TestClock.adjust("5 seconds"));
   await probing;
 
@@ -520,7 +529,7 @@ it("falls back to Zotero's dialog window when a rate limit names no delay", asyn
 
 it("reports whether a Remembered Write Authorization exists for the session", async () => {
   await using stack = new AsyncDisposableStack();
-  const key = "zaxj2JbsV79sbQDXS7REpa3Z3kRDIory";
+  const key = "XmplApiKey0000000000000000000002";
   const { credentials, service, bridge } = await setup(stack, {}, { key });
   const { service: unauthorized, bridge: unauthorizedBridge } =
     await setup(stack);
@@ -570,7 +579,7 @@ it("takes a Zotero database swapped under the port as a changed server", async (
 
 it("leaves the session standing when a read is interrupted", async () => {
   await using stack = new AsyncDisposableStack();
-  const { requests, service, bridge } = await setup(stack, {
+  const { requested, service, bridge } = await setup(stack, {
     children: () => new Promise<Response>(() => undefined),
   });
   await bridge.runPromise(service.probe);
@@ -580,7 +589,7 @@ it("leaves the session standing when a read is interrupted", async () => {
     service.listAnnotations(ATTACHMENT_KEY),
     { signal: cancel.signal },
   );
-  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  await requested((all) => all.length === 2);
   cancel.abort();
   const exit = await reading;
 
@@ -596,7 +605,9 @@ it("lets the caller of a probe see a defect of the probe", async () => {
   credentials.read.mockRejectedValueOnce(new Error("keychain locked"));
 
   await expect(bridge.runPromise(service.probe)).rejects.toMatchObject({
-    cause: new Error("keychain locked"),
+    message:
+      "The write authorization store answers a keychain refusal as no key",
+    cause: { cause: new Error("keychain locked") },
   });
 });
 
@@ -615,48 +626,16 @@ it("refuses to read at all while no session stands, rather than sending a reques
   expect(requests).toHaveLength(1);
 });
 
-it("probes again on the Freshness Signal and on a resolved-paths change", async () => {
+it("probes again on a resolved-paths change", async () => {
   await using stack = new AsyncDisposableStack();
-  const { requests, prefEvents, serverEvents, service, bridge } =
-    await setup(stack);
+  const { requests, prefEvents, service, bridge } = await setup(stack);
   await bridge.runPromise(service.probe);
 
-  const freshness = nextChange(service, bridge);
-  freshnessSignal(serverEvents);
-  await freshness;
   const moved = nextChange(service, bridge);
   prefEvents.emit("resolved-changed");
   await moved;
 
-  expect(requests.map(({ url }) => url.pathname)).toEqual([
-    "/api/",
-    "/api/",
-    "/api/",
-  ]);
-});
-
-it("announces a Freshness Signal that arrived while a probe was running", async () => {
-  await using stack = new AsyncDisposableStack();
-  const held = Promise.withResolvers<Response>();
-  const reached = Promise.withResolvers<void>();
-  let probes = 0;
-  const { serverEvents, service, bridge } = await setup(stack, {
-    root: () => {
-      probes += 1;
-      if (probes > 1) return rootOk();
-      reached.resolve();
-      return held.promise;
-    },
-  });
-
-  const announced = nextChange(service, bridge);
-  const probing = bridge.runPromise(service.probe);
-  await reached.promise;
-  freshnessSignal(serverEvents);
-  held.resolve(rootOk());
-  await probing;
-
-  await expect(announced).resolves.toBeUndefined();
+  expect(requests.map(({ url }) => url.pathname)).toEqual(["/api/", "/api/"]);
 });
 
 it("probes the new port when the resolved paths move while a probe is running, and shows no surface the old port's answer", async () => {

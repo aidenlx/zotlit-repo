@@ -17,11 +17,16 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { describe, expect } from "vitest";
 
 import {
+  stringContaining,
+  stringMatching,
+} from "@zotlit/shared/__fixtures__/matchers";
+
+import type { CslResponse } from "./csl.ts";
+import {
   CSL_COMMAND,
   materializeCslStyle,
   resolveCslStyle as resolveStyleEffect,
 } from "./csl.ts";
-import type { CslResponse } from "./csl.ts";
 import { resolveInstalledStyle } from "./styles.ts";
 
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
@@ -68,12 +73,13 @@ describe("zotlit:csl", () => {
         contractVersion: CONTRACT_VERSION,
         command: CSL_COMMAND,
         styleId: PARENT,
-        path: expect.stringMatching(/\.csl$/),
+        path: stringMatching(/\.csl$/),
         title: PARENT,
       });
-      expect(
-        yield* Effect.promise(() => readFile(pathOf(response), "utf8")),
-      ).toContain(`<id>${PARENT}</id>`);
+      const file = yield* Effect.promise(() =>
+        readFile(pathOf(response), "utf8"),
+      );
+      expect(file).toContain(`<id>${PARENT}</id>`);
     }),
   );
 
@@ -107,8 +113,10 @@ describe("zotlit:csl", () => {
           Effect.promise(() => installStyles()),
         );
 
-        const first = pathOf(yield* zotero.csl(PARENT));
-        expect(pathOf(yield* zotero.csl(PARENT))).toBe(first);
+        const csl = yield* zotero.csl(PARENT);
+        const first = pathOf(csl);
+        const sameCsl = yield* zotero.csl(PARENT);
+        expect(pathOf(sameCsl)).toBe(first);
 
         yield* Effect.promise(() =>
           zotero.writeStyle("journal.csl", {
@@ -118,7 +126,8 @@ describe("zotlit:csl", () => {
           }),
         );
 
-        expect(pathOf(yield* zotero.csl(PARENT))).not.toBe(first);
+        const revisedCsl = yield* zotero.csl(PARENT);
+        expect(pathOf(revisedCsl)).not.toBe(first);
       }),
   );
 
@@ -129,11 +138,16 @@ describe("zotlit:csl", () => {
       const path = yield* materializeCslStyle("<style/>", directory);
       yield* fs.utimes(path, 0, 0);
       yield* TestClock.setTime(1_800_000_000_000);
-      expect(yield* materializeCslStyle("<style/>", directory)).toBe(path);
+      const materializeCslStyleResult = yield* materializeCslStyle(
+        "<style/>",
+        directory,
+      );
+      expect(materializeCslStyleResult).toBe(path);
       expect(Option.getOrThrow((yield* fs.stat(path)).mtime).getTime()).toBe(
         1_800_000_000_000,
       );
-      expect(yield* fs.readDirectory(directory)).toEqual([basename(path)]);
+      const directoryResult = yield* fs.readDirectory(directory);
+      expect(directoryResult).toEqual([basename(path)]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
@@ -151,12 +165,12 @@ describe("zotlit:csl", () => {
       const paths = new Set(responses.map(pathOf));
       expect(paths.size).toBe(1);
       const [path] = paths;
-      expect(yield* Effect.promise(() => readFile(path!, "utf8"))).toContain(
-        "</style>",
+      const file = yield* Effect.promise(() => readFile(path!, "utf8"));
+      expect(file).toContain("</style>");
+      const readdirResult = yield* Effect.promise(() =>
+        readdir(dirname(path!)),
       );
-      expect(yield* Effect.promise(() => readdir(dirname(path!)))).toEqual([
-        basename(path!),
-      ]);
+      expect(readdirResult).toEqual([basename(path!)]);
     }),
   );
 
@@ -166,14 +180,15 @@ describe("zotlit:csl", () => {
         Effect.promise(() => installStyles()),
       );
 
-      expect(yield* zotero.csl(MISSING)).toEqual({
+      const csl = yield* zotero.csl(MISSING);
+      expect(csl).toEqual({
         contractVersion: CONTRACT_VERSION,
         command: CSL_COMMAND,
         errors: [
           {
             code: "style-missing",
             styleId: MISSING,
-            message: expect.stringContaining(MISSING),
+            message: stringContaining(MISSING),
           },
         ],
       });
@@ -192,9 +207,8 @@ describe("zotlit:csl", () => {
         }),
       );
 
-      expect(
-        yield* zotero.csl("http://www.zotero.org/styles/orphan"),
-      ).toMatchObject({
+      const csl = yield* zotero.csl("http://www.zotero.org/styles/orphan");
+      expect(csl).toMatchObject({
         errors: [{ code: "parent-missing", parentId: MISSING }],
       });
     }),
@@ -207,7 +221,8 @@ describe("zotlit:csl", () => {
       );
       deniedReads.add("journal.csl");
 
-      expect(yield* zotero.csl(DEPENDENT)).toMatchObject({
+      const csl = yield* zotero.csl(DEPENDENT);
+      expect(csl).toMatchObject({
         errors: [{ code: "style-unreadable", styleId: DEPENDENT }],
       });
     }),
@@ -225,7 +240,8 @@ describe("zotlit:csl", () => {
         ),
       );
 
-      expect(yield* zotero.csl(MISSING)).toMatchObject({
+      const csl = yield* zotero.csl(MISSING);
+      expect(csl).toMatchObject({
         errors: [{ code: "style-invalid", styleId: MISSING }],
       });
     }),
@@ -245,7 +261,8 @@ describe("zotlit:csl", () => {
           ),
         );
 
-        expect(yield* zotero.csl(BROKEN_DEPENDENT)).toMatchObject({
+        const csl = yield* zotero.csl(BROKEN_DEPENDENT);
+        expect(csl).toMatchObject({
           errors: [
             {
               code: "style-invalid",
@@ -263,23 +280,22 @@ describe("zotlit:csl", () => {
         Effect.promise(() => installStyles()),
       );
 
-      expect(
-        yield* Effect.flip(
-          resolveCslStyle(PARENT, {
-            resolve: (styleId) =>
-              resolveInstalledStyle(zotero.dataDir, { styleId }),
-            materialize: () =>
-              Effect.fail(
-                PlatformError.systemError({
-                  _tag: "Unknown",
-                  module: "FileSystem",
-                  method: "writeFileString",
-                  description: "no space left on device",
-                }),
-              ),
-          }),
-        ),
-      ).toMatchObject({
+      const error = yield* Effect.flip(
+        resolveCslStyle(PARENT, {
+          resolve: (styleId) =>
+            resolveInstalledStyle(zotero.dataDir, { styleId }),
+          materialize: () =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "Unknown",
+                module: "FileSystem",
+                method: "writeFileString",
+                description: "no space left on device",
+              }),
+            ),
+        }),
+      );
+      expect(error).toMatchObject({
         _tag: "CslWriteError",
         styleId: PARENT,
         cause: {

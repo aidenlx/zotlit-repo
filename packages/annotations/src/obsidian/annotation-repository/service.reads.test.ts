@@ -1,13 +1,12 @@
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import {
   annotationItem,
   annotationPage,
-  freshnessSignal,
   localApiDisabled,
   rootOk,
   ROUGIER_ANNOTATIONS,
@@ -176,6 +175,8 @@ it.effect("carries each tag's type from both Annotation Sources", () =>
       { name: "translator", type: 1 },
     ];
 
+    const holdResult = yield* service.hold(["RGRPDF24"]);
+    stack.use(holdResult);
     const announced = yield* nextChangeOf(service);
     const fromDatabase = yield* service.read("RGRPDF24");
     yield* announced;
@@ -200,6 +201,8 @@ it.effect(
       const reads = yield* Effect.promise(() => setup(stack));
       const { service } = reads;
 
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       const [overlay, view] = yield* Effect.all(
         [service.read("RGRPDF24"), service.read("RGRPDF24")],
         { concurrency: "unbounded" },
@@ -216,6 +219,8 @@ it.effect("shares one refresh and publishes the canonical held result", () =>
     const stack = yield* scopedStack;
     const reads = yield* Effect.promise(() => setup(stack));
     const { service, acquireRead } = reads;
+    const holdResult = yield* service.hold(["RGRPDF24"]);
+    stack.use(holdResult);
     const first = yield* service.read("RGRPDF24");
     const gate = Promise.withResolvers<void>();
     const readSnapshot = acquireRead.getMockImplementation()!;
@@ -235,7 +240,8 @@ it.effect("shares one refresh and publishes the canonical held result", () =>
     gate.resolve();
 
     const refreshed = yield* Fiber.join(overlay);
-    expect(yield* Fiber.join(view)).toBe(refreshed);
+    const viewResult = yield* Fiber.join(view);
+    expect(viewResult).toBe(refreshed);
     expect(reads.db.refresh).toHaveBeenCalledTimes(1);
     expect(batchReads(reads)).toBe(2);
     expect(refreshed).toBe(first);
@@ -247,11 +253,15 @@ it.effect("keeps the published collection when a refresh fails", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     const { service, acquireRead } = yield* Effect.promise(() => setup(stack));
+    const holdResult = yield* service.hold(["RGRPDF24"]);
+    stack.use(holdResult);
     const first = yield* service.read("RGRPDF24");
     acquireRead.mockRejectedValueOnce(new Error("snapshot unavailable"));
 
-    expect(yield* service.refresh("RGRPDF24")).toBe(first);
-    expect(yield* service.peek("RGRPDF24")).toMatchObject({
+    const refreshResult = yield* service.refresh("RGRPDF24");
+    expect(refreshResult).toBe(first);
+    const peek = yield* service.peek("RGRPDF24");
+    expect(peek).toMatchObject({
       value: first,
       status: "failed",
     });
@@ -271,6 +281,8 @@ it.effect(
         Effect.sync(() => changed.push(key)),
       );
 
+      const holdResult = yield* service.hold(["RGRPDF24", "EPUBBKS2"]);
+      stack.use(holdResult);
       yield* service.read("RGRPDF24");
       yield* service.read("EPUBBKS2");
       client.$client.exec(
@@ -281,12 +293,13 @@ it.effect(
       expect(held?.status).toBe("fresh");
       expect(colorOf(held?.value ?? null, "PUPR5FG5")).toBe("#2ea8e5");
 
+      const both = yield* nextChangeOf(service, 2);
       dbEvents.emit("changed");
+      yield* both;
 
       expect(changed.toSorted()).toEqual(["EPUBBKS2", "RGRPDF24"]);
-      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-        "#5fb236",
-      );
+      const readResult = yield* service.read("RGRPDF24");
+      expect(colorOf(readResult, "PUPR5FG5")).toBe("#5fb236");
     }),
 );
 
@@ -295,7 +308,8 @@ it.effect("answers an empty list for a key the database does not hold", () =>
     const stack = yield* scopedStack;
     const { service } = yield* Effect.promise(() => setup(stack));
 
-    expect(yield* service.read("N2SUCH24")).toEqual({
+    const readResult = yield* service.read("N2SUCH24");
+    expect(readResult).toEqual({
       source: DATABASE_SOURCE,
       annotations: [],
     });
@@ -330,13 +344,15 @@ it.effect(
         }),
       );
 
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       const announced = yield* nextChangeOf(service);
       const first = yield* service.read("RGRPDF24");
-      const switched = new Set(yield* announced);
+      const switched = yield* announced;
       const second = yield* service.read("RGRPDF24");
 
       expect(first?.source).toEqual(DATABASE_SOURCE);
-      expect(switched).toEqual(new Set(["RGRPDF24"]));
+      expect(new Set(switched)).toEqual(new Set(["RGRPDF24"]));
       expect(second?.source).toEqual({
         kind: "zotero-local-api",
         serverID: SERVER_ID,
@@ -358,6 +374,8 @@ it.effect(
         }),
       );
 
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       const announced = yield* nextChangeOf(service);
       const fromDatabase = yield* service.read("RGRPDF24");
       yield* announced;
@@ -387,31 +405,31 @@ it.effect(
     }),
 );
 
-it.effect(
-  "drops the server partition on the Companion's Freshness Signal",
-  () =>
-    Effect.gen(function* () {
-      const stack = yield* scopedStack;
-      const { service, requests, serverEvents } = yield* Effect.promise(() =>
-        setup(stack, {
-          children: () => annotationPage(ROUGIER_ANNOTATIONS),
-        }),
-      );
-      yield* switchServiceToLocalApi(service);
-      yield* service.read("RGRPDF24");
-      const sent = requests.length;
+it.effect("drops the server partition when the resolved paths move", () =>
+  Effect.gen(function* () {
+    const stack = yield* scopedStack;
+    const { service, requests, prefEvents } = yield* Effect.promise(() =>
+      setup(stack, {
+        children: () => annotationPage(ROUGIER_ANNOTATIONS),
+      }),
+    );
+    const holdResult = yield* service.hold(["RGRPDF24"]);
+    stack.use(holdResult);
+    yield* switchServiceToLocalApi(service);
+    yield* service.read("RGRPDF24");
+    const sent = requests.length;
 
-      const announced = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
-      const refreshed = yield* announced;
-      yield* service.read("RGRPDF24");
+    const announced = yield* nextChangeOf(service);
+    prefEvents.emit("resolved-changed");
+    const refreshed = yield* announced;
+    yield* service.read("RGRPDF24");
 
-      expect(refreshed).toEqual(["RGRPDF24"]);
-      expect(requests.slice(sent).map(({ url }) => url.pathname)).toEqual([
-        "/api/",
-        "/api/users/0/items/RGRPDF24/children",
-      ]);
-    }),
+    expect(refreshed).toEqual(["RGRPDF24"]);
+    expect(requests.slice(sent).map(({ url }) => url.pathname)).toEqual([
+      "/api/",
+      "/api/users/0/items/RGRPDF24/children",
+    ]);
+  }),
 );
 
 it.effect(
@@ -420,7 +438,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, serverEvents } = yield* Effect.promise(() =>
+      const { service, prefEvents } = yield* Effect.promise(() =>
         setup(
           stack,
           {
@@ -430,6 +448,8 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       const live = yield* service.read("RGRPDF24");
       yield* service.editTextField(
@@ -440,7 +460,7 @@ it.effect(
 
       answering = false;
       const announced = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       const gone = yield* announced;
       const fallback = yield* service.read("RGRPDF24");
 
@@ -473,7 +493,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, serverEvents, dbEvents } = yield* Effect.promise(
+      const { service, client, prefEvents, dbEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -486,7 +506,7 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       const held = yield* service.read("RGRPDF24");
 
@@ -512,7 +532,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, serverEvents, dbEvents, requests } =
+      const { service, client, prefEvents, dbEvents, requests } =
         yield* Effect.promise(() =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -525,7 +545,7 @@ it.effect(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       yield* service.read("RGRPDF24");
       client.$client.exec(`
@@ -538,7 +558,7 @@ it.effect(
 
       answering = true;
       const restored = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* restored;
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       const sent = requests.length;
@@ -561,7 +581,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, serverEvents, dbEvents } = yield* Effect.promise(
+      const { service, client, prefEvents, dbEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -572,7 +592,7 @@ it.effect(
       yield* service.deleteAnnotation("C94NJNYG");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       const held = yield* service.read("RGRPDF24");
 
@@ -603,7 +623,7 @@ it.effect.each([null, "", "1e2"])(
       const accepted = writeAccepted(5);
       if (header === null) accepted.headers.delete("Last-Modified-Version");
       else accepted.headers.set("Last-Modified-Version", header);
-      const { service, serverEvents } = yield* Effect.promise(() =>
+      const { service, prefEvents } = yield* Effect.promise(() =>
         writable(stack, {
           root: () => (answering ? rootOk() : unreachable()),
           write: () => accepted,
@@ -615,7 +635,7 @@ it.effect.each([null, "", "1e2"])(
       yield* service.patchColor("PUPR5FG5", "#ff6666");
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
 
       const held = yield* service.read("RGRPDF24");
@@ -632,6 +652,8 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, { children: () => unreachable() }),
       );
+      const holdResult = yield* service.hold(["EPUBBKS2"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
 
       const announced = yield* nextChangeOf(service);
@@ -639,7 +661,8 @@ it.effect(
       const fallback = yield* service.read("EPUBBKS2");
 
       expect(failed?.source).toEqual(DATABASE_SOURCE);
-      expect(yield* announced).toContain("EPUBBKS2");
+      const announcedResult = yield* announced;
+      expect(announcedResult).toContain("EPUBBKS2");
       expect(fallback?.source).toEqual(DATABASE_SOURCE);
       expect(fallback?.annotations.map(({ key }) => key)).toEqual(["EPUBMRK2"]);
     }),
@@ -663,6 +686,8 @@ it.effect(
             ),
         }),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       const first = yield* service.read("RGRPDF24");
 
@@ -675,7 +700,8 @@ it.effect(
       expect(first?.annotations).toHaveLength(7);
       expect(second?.source).toEqual(DATABASE_SOURCE);
       expect(second?.annotations).toHaveLength(7);
-      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({
         kind: "read-only",
         reason: "server-changed",
       });
@@ -736,12 +762,15 @@ it.effect(
       client.$client.exec(
         "delete from settings where setting = 'localAPI' and key = 'serverID'",
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       const standalone = yield* service.read("RGRPDF24");
       expect(standalone?.source).toMatchObject({
         kind: "zotero-db",
         database: { serverID: null },
       });
-      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({
         kind: "read-only",
         reason: "server-changed",
       });
@@ -769,7 +798,7 @@ it.effect(
       const held = Promise.withResolvers<Response>();
       const inFlight = Promise.withResolvers<void>();
       let reads = 0;
-      const { service, serverEvents, requests } = yield* Effect.promise(() =>
+      const { service, prefEvents, requests } = yield* Effect.promise(() =>
         setup(stack, {
           children: () => {
             if (reads++ > 0) return annotationPage(ROUGIER_ANNOTATIONS);
@@ -778,13 +807,15 @@ it.effect(
           },
         }),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
 
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
         startImmediately: true,
       });
       yield* Effect.promise(() => inFlight.promise);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       const list = yield* Fiber.join(reading);
 
       expect(list?.annotations).toHaveLength(7);
@@ -798,8 +829,9 @@ it.effect(
 it.effect("keeps the locks a cancelled Local API read would have read", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
-    const { service, client, serverEvents, acquireRead } =
-      yield* Effect.promise(() => writable(stack));
+    const { service, client, prefEvents, acquireRead } = yield* Effect.promise(
+      () => writable(stack),
+    );
     const readSnapshot = acquireRead.getMockImplementation()!;
     const gate = Promise.withResolvers<void>();
     const entered = Promise.withResolvers<void>();
@@ -817,9 +849,9 @@ it.effect("keeps the locks a cancelled Local API read would have read", () =>
       };
     });
 
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* Effect.promise(() => entered.promise);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     const reread = yield* service.read("RGRPDF24");
     expect(locksOf(reread).PUPR5FG5).toBeNull();
 
@@ -839,7 +871,7 @@ it.effect(
       const stack = yield* scopedStack;
       const inFlight = Promise.withResolvers<void>();
       let answering = true;
-      const { repository, service, serverEvents, localApiService } =
+      const { repository, service, prefEvents, localApiService } =
         yield* Effect.promise(() =>
           setup(stack, {
             children: () => {
@@ -849,10 +881,12 @@ it.effect(
             },
           }),
         );
+      const holdResult = yield* service.hold(["RGRPDF24", "EPUBBKS2"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
 
       answering = false;
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       const reading = yield* Effect.forkChild(service.read("RGRPDF24"), {
         startImmediately: true,
       });
@@ -864,8 +898,10 @@ it.effect(
       expect(list?.annotations.map(({ key, type }) => [key, type])).toEqual(
         READING_ORDER,
       );
-      expect(yield* localApiService.demandSource).not.toBeNull();
-      expect(yield* service.read("EPUBBKS2")).toBeNull();
+      const demandSource = yield* localApiService.demandSource;
+      expect(demandSource).not.toBeNull();
+      const readResult = yield* service.read("EPUBBKS2");
+      expect(readResult).toBeNull();
     }),
 );
 
@@ -884,7 +920,7 @@ it.effect(
         const lease = await readSnapshot();
         return {
           reads: new Proxy(lease.reads, {
-            get(target, key, receiver) {
+            get(target, key, receiver): unknown {
               return key === "AnnotationsOfAttachments"
                 ? () =>
                     Deferred.succeed(started, undefined).pipe(
@@ -907,7 +943,8 @@ it.effect(
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
 
       expect(released).toBe(true);
-      expect(yield* Fiber.join(reading)).toBeNull();
+      const readingResult = yield* Fiber.join(reading);
+      expect(readingResult).toBeNull();
     }),
 );
 
@@ -921,7 +958,8 @@ it.effect("lets a hold go after the repository closes", () =>
     yield* Effect.promise(() => repository[Symbol.asyncDispose]());
 
     expect(() => held[Symbol.dispose]()).not.toThrow();
-    expect(yield* service.peek("RGRPDF24")).toBeNull();
+    const peek = yield* service.peek("RGRPDF24");
+    expect(peek).toBeNull();
   }),
 );
 
@@ -935,6 +973,8 @@ it.effect(
         yield* Effect.promise(() =>
           setup(stack, { root: () => (answering ? rootOk() : unreachable()) }),
         );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* service.read("RGRPDF24");
 
       const oldClient = createClient(":memory:");
@@ -951,20 +991,26 @@ it.effect(
         `insert into settings (setting, key, value) values ('localAPI', 'serverID', '${SERVER_ID}')`,
       );
       const oldLease = Promise.withResolvers<ZoteroReadLease>();
-      acquireRead.mockImplementationOnce(() => oldLease.promise);
+      const entered = Promise.withResolvers<void>();
+      acquireRead.mockImplementationOnce(() => {
+        entered.resolve();
+        return oldLease.promise;
+      });
       dbEvents.emit("changed");
       const late = yield* Effect.forkChild(service.read("RGRPDF24"), {
         startImmediately: true,
       });
+      yield* Effect.promise(() => entered.promise);
 
       client.$client.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
       );
       dbEvents.emit("changed");
       const current = yield* service.read("RGRPDF24");
-      oldLease.resolve(
-        yield* Effect.promise(() => leaseOver(stack, oldClient)),
+      const leaseOverResult = yield* Effect.promise(() =>
+        leaseOver(stack, oldClient),
       );
+      oldLease.resolve(leaseOverResult);
       yield* Fiber.join(late);
 
       answering = true;
@@ -974,7 +1020,8 @@ it.effect(
         kind: "zotero-db",
         database: { serverID: "Zzzz11119999" },
       });
-      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({
         kind: "read-only",
         reason: "server-changed",
       });
@@ -1013,10 +1060,13 @@ it.effect(
         }),
       );
 
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       const list = yield* service.read("RGRPDF24");
 
-      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({
         kind: "authorization-required",
       });
       expect(list?.annotations).toHaveLength(7);
@@ -1040,13 +1090,15 @@ it.effect(
         }),
       );
 
-      expect(yield* service.capability).toEqual({
+      const capability = yield* service.capability;
+      expect(capability).toEqual({
         kind: "read-only",
         reason: "probing",
       });
       yield* localApiService.probe;
 
-      expect(yield* service.capability).toEqual({
+      const probedCapability = yield* service.capability;
+      expect(probedCapability).toEqual({
         kind: "authorization-required",
       });
       expect(announced).toBeGreaterThan(0);
@@ -1059,7 +1111,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS;
-      const { service, serverEvents } = yield* Effect.promise(() =>
+      const { service, prefEvents } = yield* Effect.promise(() =>
         setup(stack, {
           children: () => annotationPage(answering),
         }),
@@ -1070,6 +1122,8 @@ it.effect(
           announced.push([record.key, record.color, source.kind]),
         ),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
 
@@ -1088,7 +1142,7 @@ it.effect(
               : record,
       );
       const changed = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* changed;
       const refreshed = yield* service.read("RGRPDF24");
 
@@ -1115,20 +1169,25 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering: readonly WireAnnotation[] = ROUGIER_ANNOTATIONS;
-      const { service, serverEvents } = yield* Effect.promise(() =>
+      const { service, prefEvents } = yield* Effect.promise(() =>
         setup(stack, {
           children: () => annotationPage(answering),
         }),
       );
       const announced: Array<[string, string | null]> = [];
+      const firstPixels = yield* Deferred.make<void>();
       yield* collect(service.excerptPixelsChanged, ({ record }) =>
-        Effect.sync(() => announced.push([record.key, record.color])),
+        Effect.sync(() => announced.push([record.key, record.color])).pipe(
+          Effect.andThen(Deferred.succeed(firstPixels, undefined)),
+        ),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
 
       const unchanged = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* unchanged;
       yield* service.read("RGRPDF24");
       expect(announced).toEqual([]);
@@ -1137,11 +1196,10 @@ it.effect(
         record.key === "TYY6Z6ZF" ? { ...record, color: "#2ea8e5" } : record,
       );
       const moved = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* moved;
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(announced).toEqual([["TYY6Z6ZF", "#2ea8e5"]])),
-      );
+      yield* Deferred.await(firstPixels);
+      expect(announced).toEqual([["TYY6Z6ZF", "#2ea8e5"]]);
     }),
 );
 
@@ -1172,6 +1230,8 @@ it.effect(
         "update itemAnnotations set color = '#2ea8e5' where itemID = 55",
       );
 
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       const list = yield* service.read("RGRPDF24");
 
       expect(colorOf(list, "TYY6Z6ZF")).toBe("#2ea8e5");

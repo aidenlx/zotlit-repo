@@ -8,7 +8,8 @@ describe("awaitOwned", () => {
     Effect.gen(function* () {
       const fiber = yield* Effect.forkDetach(Effect.succeed(1));
 
-      expect(yield* awaitOwned(fiber)).toEqual(Exit.succeed(1));
+      const owned = yield* awaitOwned(fiber);
+      expect(owned).toEqual(Exit.succeed(1));
     }),
   );
 
@@ -25,7 +26,8 @@ describe("awaitOwned", () => {
 
       yield* Fiber.interrupt(caller);
 
-      expect(Exit.hasInterrupts(yield* Fiber.await(owned))).toBe(true);
+      const ownedResult = yield* Fiber.await(owned);
+      expect(Exit.hasInterrupts(ownedResult)).toBe(true);
     }),
   );
 });

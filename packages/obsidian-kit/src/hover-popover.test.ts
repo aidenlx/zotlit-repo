@@ -9,7 +9,7 @@ const mainWindow = activeWindow;
 function popoutWindow(): Window {
   const handles = new Map<number, ReturnType<typeof setTimeout>>();
   let next = 1;
-  return {
+  return Object.assign({} satisfies Partial<Window> as Window, {
     setTimeout(fn: () => void, ms: number) {
       const id = next++;
       handles.set(
@@ -25,7 +25,7 @@ function popoutWindow(): Window {
       clearTimeout(handles.get(id));
       handles.delete(id);
     },
-  } as unknown as Window;
+  });
 }
 
 function setup() {

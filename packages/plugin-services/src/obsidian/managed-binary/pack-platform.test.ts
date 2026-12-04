@@ -1,7 +1,7 @@
 import { it } from "@effect/vitest";
 import { Context, Effect, Fiber, Layer, Stream } from "effect";
-import { Events } from "obsidian";
 import type { App, PluginManifest } from "obsidian";
+import { Events } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
@@ -40,7 +40,8 @@ it.effect.each(["app://vault/", "capacitor://localhost/_capacitor_file_/"])(
         ),
       );
       const pack = Context.get(context, ResourcePackPlatform);
-      expect(yield* pack.locate).toBeNull();
+      const locate = yield* pack.locate;
+      expect(locate).toBeNull();
 
       const dir = ".obsidian/plugins/zotlit-resources";
       manifests[RESOURCE_PACK_ID] = stubService<PluginManifest>("Manifest", {
@@ -52,7 +53,8 @@ it.effect.each(["app://vault/", "capacitor://localhost/_capacitor_file_/"])(
       });
       events.trigger("changed");
       yield* Fiber.join(changed);
-      expect(yield* pack.locate).toEqual({
+      const installedLocation = yield* pack.locate;
+      expect(installedLocation).toEqual({
         version: "1.0.0",
         url: `${prefix}${dir}/main.js`,
       });

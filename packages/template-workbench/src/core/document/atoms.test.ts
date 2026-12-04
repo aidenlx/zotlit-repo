@@ -33,7 +33,18 @@ function hold(controller: WorkbenchDocumentController) {
   });
   const current = Atom.make(controller);
   const atoms = workbenchDocumentAtoms(current);
-  for (const atom of Object.values(atoms)) registry.mount(atom);
+  const held: readonly Atom.Atom<unknown>[] = [
+    atoms.source,
+    atoms.problems,
+    atoms.slices,
+    atoms.managedEntries,
+    atoms.kind,
+    atoms.parsed,
+    atoms.manifest,
+    atoms.readOnly,
+    atoms.revision,
+  ];
+  for (const atom of held) registry.mount(atom);
   registry.mount(current);
   return {
     registry,

@@ -1,12 +1,12 @@
-import { Keymap } from "obsidian";
 import type { Editor, TFile } from "obsidian";
+import { Keymap } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ItemSearchModal } from "@zotlit/plugin-services/obsidian/item-lookup/search-modal.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 
-import { readDocumentCitedKeys } from "./document-citations.ts";
+import { CitedItemsAnswer, markCited } from "./cited-items.ts";
 import {
   commitCitationInsert,
   resolveCitationInsert,
@@ -18,8 +18,7 @@ export class InsertCitationModal extends ItemSearchModal {
   readonly #deps: CitationSuggestDeps;
   readonly #editor: Editor;
   readonly #file: TFile | null;
-  #documentController?: AbortController;
-  #cited: Promise<readonly string[]> = Promise.resolve([]);
+  readonly #cited = new CitedItemsAnswer();
 
   constructor(deps: CitationSuggestDeps, editor: Editor, file: TFile | null) {
     super(deps);
@@ -39,25 +38,38 @@ export class InsertCitationModal extends ItemSearchModal {
   }
 
   override onOpen(): void {
-    this.#documentController = new AbortController();
-    this.#cited = readDocumentCitedKeys(
-      this.#deps,
-      this.#file,
-      this.#documentController.signal,
+    void this.#cited.start(this.#deps, this.#file, (untouched) =>
+      this.#citedArrived(untouched),
     );
     super.onOpen();
   }
 
   override onClose(): void {
-    this.#documentController?.abort();
+    this.#cited.stop();
     super.onClose();
   }
 
   override async getSuggestions(query: string): Promise<SearchHit[]> {
-    const controller = this.#documentController;
-    const cited = await this.#cited;
-    if (!controller || controller.signal.aborted) return [];
-    return super.getSuggestions(query, { cited });
+    const hits = await super.getSuggestions(query, {
+      cited: this.#cited.cited,
+    });
+    return markCited(hits, this.#cited.cited);
+  }
+
+  #citedArrived(untouched: boolean): void {
+    if (untouched && this.inputEl.value === "") {
+      this.inputEl.dispatchEvent(new Event("input"));
+      return;
+    }
+    this.#cited.markShown(this.chooser);
+  }
+
+  override onSelectedChange(
+    hit: SearchHit,
+    evt: MouseEvent | KeyboardEvent | null,
+  ) {
+    super.onSelectedChange?.(hit, evt);
+    this.#cited.selectionChanged(evt);
   }
 
   override async onChooseSuggestion(

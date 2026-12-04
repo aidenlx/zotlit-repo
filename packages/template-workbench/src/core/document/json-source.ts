@@ -1,7 +1,7 @@
 import { invertedEffects } from "@codemirror/commands";
 import { ChangeSet, StateEffect } from "@codemirror/state";
-import { applyEdits, createScanner, format, parse } from "jsonc-parser";
 import type { ParseError, Edit } from "jsonc-parser";
+import { applyEdits, createScanner, format, parse } from "jsonc-parser";
 
 import { yamlValue } from "./scalar-source.ts";
 
@@ -39,7 +39,7 @@ export function jsonLayout(source: string, pretty: boolean) {
           edits.push({
             offset: scanner.getTokenOffset(),
             length: scanner.getTokenLength(),
-            content: errors.length ? " " : "",
+            content: errors.length > 0 ? " " : "",
           });
       }
     }

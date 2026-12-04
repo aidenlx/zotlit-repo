@@ -3,14 +3,20 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import {
+  anyNumber,
+  anyString,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+
 import { reachable } from "./e2e-run-fixture.ts";
 import { annotationItem, workspaceRoot } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
-import { byItem } from "./e2e-run-query-types.ts";
 import type { ItemQueryReport } from "./e2e-run-query-types.ts";
+import { byItem } from "./e2e-run-query-types.ts";
 import { wideWindow } from "./e2e-run-suite-helpers.ts";
-import { readQueryViewUntil, revealQueryView } from "./note-query-view.ts";
 import type { NoteQueryView, QueryViewTarget } from "./note-query-view.ts";
+import { readQueryViewUntil, revealQueryView } from "./note-query-view.ts";
 import { obRun } from "./obsidian-cli.ts";
 import { obRunUntil } from "./obsidian-cli.ts";
 import { cliCommand, waitFor } from "./obsidian-cli.ts";
@@ -54,10 +60,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await narrow.openFile(file);
         await Promise.all([
           (
-            wide.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            wide.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled,
           (
-            narrow.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            narrow.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled,
         ]);
         (
@@ -128,7 +134,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tooltip: el.getAttribute("aria-label"),
             nameShown: !!name && getComputedStyle(name).display !== "none",
             iconShown:
-              !!el.querySelector<SVGSVGElement>("svg")! &&
+              el.querySelector<SVGSVGElement>("svg") != null &&
               el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
                 .width > 0,
           };
@@ -178,7 +184,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tooltip: el.getAttribute("aria-label"),
             nameShown: !!name && getComputedStyle(name).display !== "none",
             iconShown:
-              !!el.querySelector<SVGSVGElement>("svg")! &&
+              el.querySelector<SVGSVGElement>("svg") != null &&
               el.querySelector<SVGSVGElement>("svg")!.getBoundingClientRect()
                 .width > 0,
           };
@@ -260,7 +266,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -352,7 +358,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             delete pageHelpers.scratch.zotlitE2EHint;
             await app.workspace.changeLayout(JSON.parse(layout));
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           },
           { layout, path },
         );
@@ -367,7 +373,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await leaf.openFile(file);
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -475,7 +481,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               () => {
                 const shown =
                   doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return shown && shown.style.visibility !== "hidden" && shown;
+                return (
+                  shown != null && shown.style.visibility !== "hidden" && shown
+                );
               },
               5000,
             );
@@ -526,7 +534,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             view.dispatch({ selection: { anchor: view.state.doc.length } });
             out.closed = await until(
               "hint closes",
-              () => !doc.querySelector<HTMLElement>(".zt-signature-hint")!,
+              () =>
+                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
               5000,
             );
             return out;
@@ -609,7 +618,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               () => {
                 const shown =
                   doc.querySelector<HTMLElement>(".zt-signature-hint")!;
-                return shown && shown.style.visibility !== "hidden" && shown;
+                return (
+                  shown != null && shown.style.visibility !== "hidden" && shown
+                );
               },
               5000,
             );
@@ -660,7 +671,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             view.dispatch({ selection: { anchor: view.state.doc.length } });
             out.closed = await until(
               "hint closes",
-              () => !doc.querySelector<HTMLElement>(".zt-signature-hint")!,
+              () =>
+                doc.querySelector<HTMLElement>(".zt-signature-hint") == null,
               5000,
             );
             return out;
@@ -695,7 +707,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           pageHelpers.scratch.zotlitE2EHint?.detach();
           delete pageHelpers.scratch.zotlitE2EHint;
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { path },
       );
@@ -714,7 +726,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         const fileView =
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
         await fileView.query.settled;
         const el = fileView.contentEl;
         await until(
@@ -788,7 +800,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             changes: { from: 0, to: view.state.doc.length, insert: nested },
             selection: { anchor: nested.lastIndexOf('"') },
           });
-          await new Promise((settle) => setTimeout(settle, 200));
+          await until(
+            "the hint at the new caret",
+            () => placement().anchor !== near.anchor,
+            5000,
+          );
           const far = placement();
           return {
             frames: frames.length,
@@ -836,7 +852,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it.each(["main", "popout"] as const)(
     "offers Expression Completion in a Formula and a filter condition, above the chooser and the Filter popover, in the %s window",
     async (host) => {
-      const path = "query-files/Expression completion.zotquery";
+      const path = `query-files/Expression completion in the ${host} window.zotquery`;
       const source = `views:\n  - type: table\n    name: Items\n    from: items\n    order:\n      - title\n    limit: 5\n    filters:\n      and:\n        - title.length > 0\n`;
 
       const { formula, filter } = await obRun(
@@ -858,7 +874,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "focus in the field",
               () => doc.activeElement === content && doc.hasFocus(),
             );
-            doc.execCommand("insertText", false, text);
+            pageHelpers.input.insertText(doc, text);
             const list = await until("list opens", () =>
               root
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
@@ -902,6 +918,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             [...list.querySelectorAll<HTMLElement>("li")].findIndex(
               (li) => li.getAttribute("aria-selected") === "true",
             );
+          const completionInteractionDelay = 75;
           const ready = async (
             input: ReturnType<
               import("./page-context.ts").ObsidianContext["page"]["trusted"]
@@ -938,7 +955,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await leaf.openFile(file);
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -1006,7 +1023,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               caret: editor.state.selection.main.head,
             };
             await listOf(popup, content, "ti");
-            await new Promise((r) => setTimeout(r, 200));
+            await new Promise((settle) =>
+              el.win.setTimeout(settle, completionInteractionDelay),
+            );
             await input.key("Tab");
             await until(
               "Tab writes the entry",
@@ -1014,9 +1033,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             const tabbed = {
               doc: editor.state.doc.toString(),
-              list: !!popup
-                .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+              list:
+                popup
+                  .closest<HTMLElement>(".zt-pinned-popover-body")!
+                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") !=
+                null,
               focus: el.doc.activeElement === content,
             };
             await listOf(popup, content, ", ti");
@@ -1024,31 +1045,36 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             await until(
               "Escape closes the list",
               () =>
-                !popup
+                popup
                   .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+                  .querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+                null,
             );
             const first = {
-              page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
-              hint: !!popup
-                .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".zt-signature-hint")!,
+              page:
+                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
+              hint:
+                popup
+                  .closest<HTMLElement>(".zt-pinned-popover-body")!
+                  .querySelector<HTMLElement>(".zt-signature-hint") != null,
             };
             await input.key("Escape");
             await until(
               "Escape closes the hint",
               () =>
-                !popup
+                popup
                   .closest<HTMLElement>(".zt-pinned-popover-body")!
-                  .querySelector<HTMLElement>(".zt-signature-hint")!,
+                  .querySelector<HTMLElement>(".zt-signature-hint") == null,
             );
             const second = {
-              page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+              page:
+                popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
             };
             await input.key("Escape");
             await until(
               "Escape leaves the page",
-              () => !popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+              () =>
+                popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
             );
             const third = { open: popup.isConnected };
             pageHelpers.closePopovers(popup.ownerDocument);
@@ -1169,7 +1195,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           app.workspace.setActiveLeaf(leaf, { focus: true });
           await (
-            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled;
           if (isPopout) {
             app.workspace.moveLeafToPopout(leaf);
@@ -1228,13 +1254,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await new Promise((r) => setTimeout(r, 200));
           const first = {
             menu: menu.isConnected,
-            page: !!popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+            page:
+              popup.querySelector<HTMLElement>("[data-chooser-page]") != null,
             open: popup.isConnected,
           };
           await input.key("Escape");
           await until(
             "Escape leaves the page",
-            () => !popup.querySelector<HTMLElement>("[data-chooser-page]")!,
+            () =>
+              popup.querySelector<HTMLElement>("[data-chooser-page]") == null,
           );
           const second = { open: popup.isConnected };
           return { first, second };
@@ -1283,7 +1311,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popup = await pageHelpers.openToolbarPopover(el, "filter");
@@ -1299,9 +1327,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await until(
             "the list closes",
             () =>
-              !popup
+              popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete") == null,
           );
           editor.dispatch({
             selection: { anchor: 0, head: editor.state.doc.length },
@@ -1311,14 +1339,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             "focus in the field",
             () => el.doc.activeElement === content && el.doc.hasFocus(),
           );
-          el.doc.execCommand("insertText", false, text);
+          pageHelpers.input.insertText(el.doc, text);
           const list = await until(
             `list for ${text}`,
             () =>
               editor.state.doc.toString() === text &&
               popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
-                .querySelector<HTMLElement>(".cm-tooltip-autocomplete li")! &&
+                .querySelector<HTMLElement>(".cm-tooltip-autocomplete li") !=
+                null &&
               popup
                 .closest<HTMLElement>(".zt-pinned-popover-body")!
                 .querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
@@ -1376,7 +1405,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         const popup = await pageHelpers.openToolbarPopover(el, "filter");
@@ -1403,7 +1432,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           };
           for (const key of keys) {
             const before = snapshot();
-            el.doc.execCommand("insertText", false, key);
+            pageHelpers.input.insertText(el.doc, key);
             await until(`${key} lands`, () => snapshot() !== before);
           }
           out.push(snapshot());
@@ -1434,7 +1463,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, notePath }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, notePath },
       );
@@ -1483,7 +1512,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const open = modalProto.open;
           const capture: { modal: QueryPrintModal | null } = { modal: null };
           modalProto.open = new Proxy(open, {
-            apply(target, receiver: QueryPrintModal, args) {
+            apply(
+              target,
+              receiver: QueryPrintModal,
+              args: Parameters<QueryPrintModal["open"]>,
+            ) {
               capture.modal = receiver;
               return Reflect.apply(target, receiver, args);
             },
@@ -1533,7 +1566,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   ),
                 ].some(shown),
                 clipped: [
-                  ...view.querySelectorAll<HTMLElement>(".annots-container"),
+                  ...view.querySelectorAll<HTMLElement>(
+                    "[data-annot-view-list]",
+                  ),
                 ].some((list) => list.scrollHeight > list.clientHeight + 1),
                 blank:
                   view.offsetHeight -
@@ -1585,9 +1620,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   }, 240000);
 
   it.each(["preview", "source"] as const)(
-    "exports a note to PDF from %s whose Query Block holds no view, with the embed's rows and the block's problem",
+    "exports a note to PDF from %s with rows, empty and invalid Query File embeds and Query Blocks",
     async (mode) => {
       const notePath = `query-files/Export no view ${mode}.md`;
+      const emptyPath = `query-files/Export empty ${mode}.zotquery`;
+      const invalidPath = `query-files/Export invalid ${mode}.zotquery`;
       const pdfPath = join(
         workspaceRoot,
         ".scratch",
@@ -1605,12 +1642,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await rm(pdfPath, { force: true });
         await obRun(
           run.vaultId,
-          async ({ app }, { layout, notePath }) => {
+          async ({ app }, { layout, paths }) => {
             await app.workspace.changeLayout(JSON.parse(layout));
-            const file = app.vault.getFileByPath(notePath)!;
-            if (file) await app.vault.delete(file);
+            for (const path of paths) {
+              const file = app.vault.getFileByPath(path)!;
+              if (file != null) await app.vault.delete(file);
+            }
           },
-          { layout, notePath },
+          { layout, paths: [notePath, emptyPath, invalidPath] },
         );
       });
       const note = [
@@ -1618,9 +1657,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         "zotero-key: SAKIMA22",
         "---",
         "![[Lab annotations.zotquery#This item]]",
+        `![[${emptyPath}]]`,
+        `![[${invalidPath}]]`,
         "",
         "```zotquery",
         "views: []",
+        "```",
+        "",
+        "```zotquery",
+        "views:",
+        "  - type: annotations",
+        "    from: annotations",
         "```",
         "",
       ].join("\n");
@@ -1628,7 +1675,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       const printed = JSON.parse(
         await obRun(
           run.vaultId,
-          async ({ app }, { notePath, note, pdfPath, mode }) => {
+          async (
+            { app },
+            { notePath, note, pdfPath, mode, emptyPath, invalidPath },
+          ) => {
+            await app.vault.create(emptyPath, "views: []\n");
+            await app.vault.create(
+              invalidPath,
+              "views:\n  - type: annotations\n    from: annotations\n",
+            );
             const file = await app.vault.create(notePath, note);
             const leaf = app.workspace.getLeaf("tab");
             await leaf.openFile(file, { state: { mode } });
@@ -1639,7 +1694,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const open = modalProto.open;
             const capture: { modal: QueryPrintModal | null } = { modal: null };
             modalProto.open = new Proxy(open, {
-              apply(target, receiver: QueryPrintModal, args) {
+              apply(
+                target,
+                receiver: QueryPrintModal,
+                args: Parameters<QueryPrintModal["open"]>,
+              ) {
                 capture.modal = receiver;
                 return Reflect.apply(target, receiver, args);
               },
@@ -1699,7 +1758,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ]);
             return JSON.stringify({ outcome, views });
           },
-          { notePath, note, pdfPath, mode },
+          { notePath, note, pdfPath, mode, emptyPath, invalidPath },
           { timeoutMs: 60000 },
         ),
       ) as {
@@ -1708,11 +1767,26 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       };
       expect(printed.outcome).toBe("printed");
       expect(printed.views).toEqual([
-        { host: "embed", cards: expect.any(Number), problem: null },
+        { host: "embed", cards: anyNumber, problem: null },
+        {
+          host: "embed",
+          cards: 0,
+          problem: stringContaining(run.m.query_view_problem_no_views()),
+        },
+        {
+          host: "embed",
+          cards: 0,
+          problem: anyString,
+        },
         {
           host: "block",
           cards: 0,
-          problem: expect.stringContaining(run.m.query_view_problem_no_views()),
+          problem: stringContaining(run.m.query_view_problem_no_views()),
+        },
+        {
+          host: "block",
+          cards: 0,
+          problem: anyString,
         },
       ]);
       expect(printed.views[0]!.cards).toBeGreaterThan(1);
@@ -1739,7 +1813,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           async ({ app }, { layout, notePath }) => {
             await app.workspace.changeLayout(JSON.parse(layout));
             const file = app.vault.getFileByPath(notePath)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           },
           { layout, notePath },
         );
@@ -1843,7 +1917,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1881,7 +1955,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -2434,7 +2508,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const button = row.querySelector<HTMLButtonElement>(
               `button[aria-label="${editButtonLabel}"]`,
             )!;
-            return button && !button.disabled ? button : null;
+            return button != null && !button.disabled ? button : null;
           }),
           "Edit visually",
         );
@@ -3186,7 +3260,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               leaf.detach();
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(filePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { filePath: path, layout },
       );
@@ -3229,7 +3303,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           20000,
         );
         await (
-          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (view as import("obsidian").ItemView).contentEl;
         const doc = el.ownerDocument;
@@ -3289,7 +3363,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             leaf.detach();
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(deep)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, deep },
       );
@@ -3342,10 +3416,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await leaf.openFile(app.vault.getFileByPath(path)!);
           app.workspace.setActiveLeaf(leaf, { focus: true });
           (
-            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.selectView(viewName);
           await (
-            leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled;
           const el = (leaf.view as import("obsidian").ItemView).contentEl;
           await until(
@@ -3460,7 +3534,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.vault.modify(app.vault.getFileByPath(notePath)!, original);
           for (const path of scratchFiles) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
         },
         { layout, notePath, original, scratchFiles },
@@ -3589,11 +3663,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readQueryViewUntil(
         run.vaultId,
         async ({ page: pageHelpers }, { hookNames, control }) => {
-          return !!(
-            await pageHelpers.revealQueryView(hookNames)
-          ).doc.querySelector<HTMLButtonElement | HTMLSelectElement>(
-            `[data-query-popover="sort"] [${control}]`,
-          )!;
+          return (
+            (await pageHelpers.revealQueryView(hookNames)).doc.querySelector<
+              HTMLButtonElement | HTMLSelectElement
+            >(`[data-query-popover="sort"] [${control}]`) != null
+          );
         },
         { hookNames: liveView, control },
         { ready: (present) => present, what: `${control} in the Sort popover` },
@@ -3650,7 +3724,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { notePath }) => {
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
-          (fm) => {
+          (fm: Record<string, unknown>) => {
             fm["zotero-key"] = "RUGIER24";
           },
         );
@@ -3753,7 +3827,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     });
   }, 180000);
 
-  it("saves a limit typed into a Query Block when its note closes or shows another file before the save delay ends", async () => {
+  it("saves a limit typed into a Query Block when its note leaves before the save delay, and preserves a block whose source moved", async () => {
     const notePath = "literatures/SAKIMA22.md";
     const layout = await obRun(
       run.vaultId,
@@ -3795,8 +3869,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ["live", "close"],
       ["live", "switch"],
       ["reading", "close"],
+      ["reading", "move"],
     ] as const;
-    const outcomes: { mode: string; leave: string; saved: boolean }[] = [];
+    const outcomes: { mode: string; leave: string; preserved: boolean }[] = [];
     for (const [index, [mode, leave]] of cases.entries()) {
       const limit = String(3 + index);
       await obRun(
@@ -3827,9 +3902,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await readQueryViewUntil(
         run.vaultId,
         async ({ page: pageHelpers }, { hookNames }) => {
-          return !!(
-            await pageHelpers.revealQueryView(hookNames)
-          ).querySelector<HTMLElement>("[data-query-count]")!;
+          return (
+            (
+              await pageHelpers.revealQueryView(hookNames)
+            ).querySelector<HTMLElement>("[data-query-count]") != null
+          );
         },
         { hookNames: block },
         { ready: (counted) => counted, what: "Query Block count", tries: 120 },
@@ -3857,7 +3934,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             "value",
           )!.set!.call(input, limit);
           input.dispatchEvent(new Event("input", { bubbles: true }));
-          if (closeOnLeave) {
+          if (closeOnLeave === "move") {
+            const file = app.vault.getFileByPath(notePath)!;
+            await app.vault.modify(
+              file,
+              `Inserted above.\n${await app.vault.read(file)}`,
+            );
+            leaf!.detach();
+          } else if (closeOnLeave === "close") {
             leaf!.detach();
           } else {
             await leaf!.openFile(
@@ -3866,19 +3950,170 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           }
           delete pageHelpers.scratch.zotlitE2EBlockLeaf;
         },
-        { block, limit, closeOnLeave: leave === "close", notePath },
+        { block, limit, closeOnLeave: leave, notePath },
       );
-      const expected = original.replace(
-        "    limit: 100\n```",
-        `    limit: ${limit}\n\`\`\``,
-      );
+      const expected =
+        leave === "move"
+          ? `Inserted above.\n${original}`
+          : original.replace(
+              "    limit: 100\n```",
+              `    limit: ${limit}\n\`\`\``,
+            );
       await waitFor(async () => (await read()) === expected);
-      outcomes.push({ mode, leave, saved: (await read()) === expected });
+      outcomes.push({ mode, leave, preserved: (await read()) === expected });
     }
     expect(outcomes).toEqual(
-      cases.map(([mode, leave]) => ({ mode, leave, saved: true })),
+      cases.map(([mode, leave]) => ({ mode, leave, preserved: true })),
     );
   }, 180000);
+
+  it("isolates focus, keys and drags inside a Query File embed and Query Block", async () => {
+    const notePath = "query-files/Query note interaction.md";
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { layout, notePath }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          const file = app.vault.getFileByPath(notePath)!;
+          if (file != null) await app.vault.delete(file);
+        },
+        { layout, notePath },
+      );
+    });
+    await obRun(
+      run.vaultId,
+      async ({ app }, { notePath, text }) => {
+        const file = await app.vault.create(notePath, text);
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file, { state: { mode: "source", source: false } });
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      {
+        notePath,
+        text: `---\nzotero-key: ${annotationItem.key}\n---\n![[Lab annotations.zotquery#This item]]\n\n\`\`\`zotquery\nviews:\n  - type: annotations\n    name: This item\n    from: annotations\n    filters: item == this.item\n\`\`\`\n`,
+      },
+    );
+    const embed = await revealQueryView(run.vaultId, notePath, {
+      embed: "Lab annotations.zotquery#This item",
+    });
+    const block = await revealQueryView(run.vaultId, notePath, { block: 0 });
+    const result: unknown = JSON.parse(
+      await obRun(
+        run.vaultId,
+        async ({ app, page: pageHelpers }, { embed, block, notePath }) => {
+          const leaf = app.workspace
+            .getLeavesOfType("markdown")
+            .find(
+              (candidate) =>
+                (candidate.view as import("obsidian").FileView).file?.path ===
+                notePath,
+            )!;
+          const editor =
+            leaf.view.containerEl.querySelector<HTMLElement>(".cm-content")!;
+          const keymap = app.keymap;
+          // oxlint-disable-next-line typescript/unbound-method -- the original method is restored after the focused host probe
+          const push = keymap.pushScope;
+          // oxlint-disable-next-line typescript/unbound-method -- the original method is restored after the focused host probe
+          const pop = keymap.popScope;
+          let pushes = 0;
+          let pops = 0;
+          keymap.pushScope = function (scope) {
+            pushes++;
+            return Reflect.apply(push, this, [scope]);
+          };
+          keymap.popScope = function (scope) {
+            pops++;
+            return Reflect.apply(pop, this, [scope]);
+          };
+          try {
+            const views = [
+              await pageHelpers.revealQueryView(embed),
+              await pageHelpers.revealQueryView(block),
+            ];
+            const checked = [];
+            for (const el of views) {
+              await el.zotlitQueryView!.settled;
+              const control = el.querySelector<HTMLButtonElement>("button")!;
+              const field = el.createEl("input", { type: "text" });
+              let dragged = 0;
+              el.parentElement!.addEventListener("dragstart", () => dragged++);
+              el.createEl("a", { attr: { draggable: "true" } }).dispatchEvent(
+                new DragEvent("dragstart", { bubbles: true }),
+              );
+              editor.focus();
+              const before = { pushes, pops };
+              control.focus();
+              const focused = el.ownerDocument.activeElement === control;
+              editor.focus();
+              const afterControl = { pushes, pops };
+              field.focus();
+              const afterField = { pushes, pops };
+              editor.focus();
+              checked.push({
+                interactive: el.classList.contains("interactive-child"),
+                dragged,
+                focused,
+                pushed: afterControl.pushes === before.pushes + 1,
+                popped: afterControl.pops === before.pops + 1,
+                textFieldStayedOff:
+                  afterField.pushes === afterControl.pushes &&
+                  afterField.pops === afterControl.pops,
+              });
+            }
+            editor.focus();
+            views.at(-1)!.querySelector<HTMLButtonElement>("button")!.focus();
+            const beforeModal = pops;
+            const modalContainer = activeDocument.body.createDiv({
+              cls: "modal-container",
+            });
+            const modal = modalContainer.createEl("input");
+            modal.focus();
+            const modalReleased = pops === beforeModal + 1;
+            modalContainer.remove();
+            editor.focus();
+            views.at(-1)!.querySelector<HTMLButtonElement>("button")!.focus();
+            const beforeUnload = pops;
+            leaf.detach();
+            const unloadReleased = await pageHelpers
+              .until(
+                "Query note scope leaves on unload",
+                () => pops > beforeUnload,
+                1000,
+              )
+              .then(() => true)
+              .catch(() => false);
+            return JSON.stringify({
+              checked,
+              modalReleased,
+              unloadReleased,
+            });
+          } finally {
+            keymap.pushScope = push;
+            keymap.popScope = pop;
+          }
+        },
+        { embed, block, notePath },
+      ),
+    );
+    expect(result).toEqual({
+      checked: ["embed", "block"].map(() => ({
+        interactive: true,
+        dragged: 0,
+        focused: true,
+        pushed: true,
+        popped: true,
+        textFieldStayedOff: true,
+      })),
+      modalReleased: true,
+      unloadReleased: true,
+    });
+  }, 120000);
 
   it("adds, renames and sets a default view of a Query File from the view menu, and the file keeps them", async () => {
     const path = "query-files/Reading annotations.zotquery";
@@ -3917,7 +4152,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           if (view.getViewType() !== "zotlit-query-file") return "none";
           await (
-            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.settled;
           const el = (view as import("obsidian").ItemView).contentEl;
           const cards =
@@ -4059,9 +4294,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRunUntil(
       run.vaultId,
       async (_context) => {
-        return !!activeDocument.querySelector<HTMLInputElement>(
-          "[data-query-view-list] [data-chooser-page] [data-query-view-name]",
-        )!;
+        return (
+          activeDocument.querySelector<HTMLInputElement>(
+            "[data-query-view-list] [data-chooser-page] [data-query-view-name]",
+          ) != null
+        );
       },
       undefined,
       { what: "the view name input in the Query File view chooser to open" },
@@ -4418,7 +4655,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               const view = app.workspace.getMostRecentLeaf()!.view;
               if (view.getViewType() !== "zotlit-query-file") return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -4462,9 +4699,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               .view as import("obsidian").ItemView
           ).contentEl;
           if (
-            !activeDocument.querySelector<HTMLElement>(
+            activeDocument.querySelector<HTMLElement>(
               "[data-query-view-list] [data-chooser-page]",
-            )!
+            ) == null
           )
             el.querySelector<HTMLElement>(
               "[data-query-view-menu]",
@@ -4550,7 +4787,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           for (const leaf of app.workspace.getLeavesOfType("zotlit-query-file"))
             leaf.detach();
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
           await app.workspace.changeLayout(JSON.parse(layout));
         },
         { path, layout },
@@ -4586,14 +4823,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               const view = app.workspace.getMostRecentLeaf()!.view;
               if (view.getViewType() !== "zotlit-query-file") return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const layout =
                 el
                   .querySelector<HTMLElement>("[data-query-layout]")
                   ?.getAttribute("data-query-layout") ??
-                (el.querySelector<HTMLElement>("[data-query-table]")!
+                (el.querySelector<HTMLElement>("[data-query-table]") != null
                   ? "table"
                   : "annotations");
               const rows =
@@ -4693,7 +4930,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             app.workspace.getMostRecentLeaf()!
               .view as import("obsidian").ItemView
           ).contentEl;
-          if (!el.querySelector<HTMLInputElement>("[data-query-search]")!) {
+          if (
+            el.querySelector<HTMLInputElement>("[data-query-search]") == null
+          ) {
             press(
               el.querySelector<HTMLElement>('[data-query-toolbar="search"]'),
               "Search",
@@ -4787,10 +5026,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "Table drops the columns",
           () =>
-            !el.querySelector<HTMLTableCellElement>("th[data-query-column]")!,
+            el.querySelector<HTMLTableCellElement>("th[data-query-column]") ==
+            null,
         );
         await (
-          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         return {
           header: [
@@ -4835,7 +5075,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -4882,7 +5122,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -5039,7 +5279,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           for (const path of filePaths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
         },
         { layout, filePaths: [colourPath, tagPath] },
@@ -5084,7 +5324,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const grid = (
                 view as import("obsidian").ItemView
@@ -5128,7 +5368,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }) => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           const sel = (
-            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).query.layout.store.getState().cardSelection;
           const el = (view as import("obsidian").ItemView).contentEl;
           const at = [
@@ -5166,10 +5406,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         { place },
       );
-    const press = async (key: "ArrowDown" | "ArrowUp" | "Delete") =>
+    const press = async (
+      key: "ArrowDown" | "ArrowUp" | "Delete" | "Escape" | "a" | "c",
+      modifier: "" | "Shift" | "Mod" = "",
+    ) =>
       (await obRun(
         run.vaultId,
-        async ({ app }, { entryKey }) => {
+        async ({ app }, { entryKey, modifier: pressed }) => {
+          const modifier =
+            pressed === "Mod"
+              ? process.platform === "darwin"
+                ? "Meta"
+                : "Ctrl"
+              : pressed;
           const view = app.workspace.getMostRecentLeaf()!.view;
           const el = (view as import("obsidian").ItemView).contentEl;
           const active = el.ownerDocument.activeElement;
@@ -5180,6 +5429,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const event = new KeyboardEvent("keydown", {
             key: entryKey,
             code: entryKey,
+            ctrlKey: modifier === "Ctrl",
+            metaKey: modifier === "Meta",
+            shiftKey: modifier === "Shift",
             bubbles: true,
             cancelable: true,
           });
@@ -5193,13 +5445,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ): boolean;
               }
             ).handleKey(event, {
-              modifiers: "",
+              modifiers: modifier,
               key: entryKey,
-              vkey: entryKey,
+              vkey:
+                entryKey.length === 1
+                  ? `Key${entryKey.toUpperCase()}`
+                  : entryKey,
             }) === false,
           );
         },
-        { entryKey: key },
+        { entryKey: key, modifier },
       )) === "true";
     const on = (place: string, key: string): Selection => ({
       focus: place,
@@ -5213,6 +5468,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "views:\n  - type: annotations\n    name: Colours\n    from: annotations\n    limit: 100\n    groupBy:\n      property: colorName\n      direction: ASC\n",
       (shown) => shown.headings.length > 2 && shown.cards.length > 3,
     );
+    await clickAt(colours.cards[0]!.place);
+    expect(await press("a", "Mod")).toBe(true);
+    expect((await selection()).selected).toEqual([
+      ...new Set(colours.cards.map((card) => card.key)),
+    ]);
+    expect(await press("Escape")).toBe(true);
+    expect((await selection()).selected).toEqual([]);
     const [first, second, third] = colours.headings;
     const inGroup = (shown: Shown, group: string) =>
       shown.cards.filter((card) => card.place.startsWith(`${group}\n`));
@@ -5318,6 +5580,49 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(await press("ArrowUp")).toBe(true);
     expect(await selection()).toEqual(on(before!.place, before!.key));
 
+    await clickAt(before!.place);
+    expect(await press("ArrowDown", "Shift")).toBe(true);
+    expect(await press("ArrowDown", "Shift")).toBe(true);
+    const range = [...new Set([before!.key, at!.key, after!.key])];
+    expect((await selection()).selected).toEqual(range);
+    expect((await selection()).active).toBe(after!.place);
+    const copyExpected = await obRun(
+      run.vaultId,
+      ({ app }, { keys }) => {
+        const view = app.workspace.getMostRecentLeaf()!
+          .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
+        const annotations =
+          view.query.layout.store.getState().annotations ?? [];
+        const plain = (html: string) =>
+          new DOMParser().parseFromString(html, "text/html").body.textContent;
+        const text = keys
+          .flatMap((key) => {
+            const record = annotations.find((row) => row.key === key);
+            return record?.text || record?.comment
+              ? [record.text || plain(record.comment!)]
+              : [];
+          })
+          .join("\n\n");
+        (require("electron") as typeof import("electron")).clipboard.writeText(
+          "before copying the selected cards",
+        );
+        return text;
+      },
+      { keys: range },
+    );
+    expect(copyExpected).not.toBe("");
+    expect(await press("c", "Mod")).toBe(true);
+    await obRunUntil(
+      run.vaultId,
+      () =>
+        (require("electron") as typeof import("electron")).clipboard.readText(),
+      undefined,
+      {
+        what: "the selected Annotation text in the clipboard",
+        ready: (value) => value === copyExpected,
+      },
+    );
+
     await clickAt(tags.cards[0]!.place);
     const walk = [tags.cards[0]!.place];
     while (await press("ArrowDown")) walk.push((await selection()).focus!);
@@ -5401,7 +5706,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           let tab: Pane | undefined;
           const show = async (
             el: HTMLElement,
-            query: import("@zotlit/query-views/desktop/query-view/view.tsx").QueryView,
+            query: import("@zotlit/query-views/obsidian/query-view/view.tsx").QueryView,
           ) => {
             await query.settled;
             return {
@@ -5431,7 +5736,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             tab = await show(
               (leaf.view as import("obsidian").ItemView).contentEl,
               (
-                leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query,
             );
           return Object.assign(out, { tab });
@@ -5698,16 +6003,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               hoverPopover?: { hide?: () => void; unload: () => void };
             }
           ).hoverPopover;
-          if (popover)
-            typeof popover.hide === "function"
-              ? popover.hide()
-              : popover.unload();
+          if (popover) {
+            if (typeof popover.hide === "function") popover.hide();
+            else popover.unload();
+          }
           await until(
             "hover popover closes",
             () =>
-              !leaf!.view.containerEl.doc.querySelector<HTMLElement>(
+              leaf!.view.containerEl.doc.querySelector<HTMLElement>(
                 ".hover-popover",
-              )!,
+              ) == null,
             5000,
           );
           return JSON.stringify(out);
@@ -5779,7 +6084,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, notePath }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, notePath },
       );

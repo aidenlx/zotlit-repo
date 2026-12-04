@@ -1,7 +1,7 @@
 # The Properties tab previews the note
 
 While the editor was on the Properties tab, the result pane switched to a
-third result mode, Final properties, on both hosts. The pane heading said
+third result mode, Final properties. The pane heading said
 "Final properties"; the shared `PropertiesResult` said it again in an h3
 above the same fold list the note sheet already shows at its top, then
 repeated under a "What each rule produced" disclosure the summary every
@@ -17,8 +17,8 @@ block at the top of the note is the final list, and the result modes are
 note and annotation. The pane heading stays "Note preview" with its
 "New note / Updated note" caption. In Obsidian the Properties block opens
 when the editor's tab becomes Properties and follows the reader's toggle
-after that; the open state stays local to the sheet. The Markdown view on
-both hosts prints the render's own `frontmatterBlock` in `---` fences
+after that; the open state stays local to the sheet. The Markdown view
+prints the render's own `frontmatterBlock` in `---` fences
 above the body, so one writer produces the YAML the reader sees.
 
 ## Considered options
@@ -42,9 +42,6 @@ above the body, so one writer produces the YAML the reader sees.
   in the Markdown view.
 - The Obsidian sheet takes `expandProperties`, derived from the editor's
   authoring context.
-- WORKBENCH-DESIGN.md records the rule under "Native chrome carries rare
-  choices"; ADR 0048's
-  "Final properties" heading is superseded here.
 
 The fidelity test renders one fixture Item and Profile through Preview and the actual create path over an in-memory vault. It checks the property order from the manifest and preparation stamps. A deliberately invalid draft Profile ID verifies that Preview still uses that draft's bindings even when the Workbench check refuses it.
 

@@ -1,11 +1,26 @@
-import { extendTailwindMerge } from "cn/config";
-import { createTV } from "tailwind-variants";
+import { createCn, validators } from "cn/config";
 
-const PREFIX = "zt";
+const shadow = [
+  {
+    shadow: [
+      "outline",
+      "outline-hover",
+      "outline-error",
+      "focus",
+      "focus-inset",
+    ],
+  },
+];
 
-export const twMerge = extendTailwindMerge({ prefix: PREFIX });
-
-export const tv = createTV({
-  twMerge: true,
-  twMergeConfig: { prefix: PREFIX },
+export const cn = createCn({
+  prefix: "zt",
+  extend: {
+    classGroups: {
+      shadow,
+      ease: [{ ease: ["divider"] }],
+      tracking: [{ tracking: ["label"] }],
+      leading: [{ leading: ["title"] }],
+      animate: [{ animate: [validators.isAny] }],
+    },
+  },
 });

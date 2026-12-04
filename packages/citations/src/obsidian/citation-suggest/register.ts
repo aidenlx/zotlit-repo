@@ -5,6 +5,7 @@ import type { App, Plugin } from "obsidian";
 import type { CitationVariant, CiteRef } from "@zotlit/db";
 
 import "./style.css";
+import type { WorkspaceShape } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
@@ -25,12 +26,13 @@ export interface CitationTemplate {
 
 export interface CitationSuggestDeps {
   app: App;
+  workspace: Pick<WorkspaceShape, "onEditorChange">;
   lookup: ItemLookupHandle;
   citationTemplate: CitationTemplate;
   settings: Pick<PluginSettings["Service"], "current">;
   bridge: Pick<EffectBridge, "runSync" | "runPromise" | "runPromiseExit">;
   citationLookup: Pick<CitationLookup["Service"], "read" | "current">;
-  citationIndex: Pick<CitationIndex["Service"], "getDocumentCitationSet">;
+  citationIndex: Pick<CitationIndex["Service"], "citedItems">;
   useLedger: Pick<UseLedger["Service"], "record">;
 }
 
@@ -44,6 +46,16 @@ export function registerCitationSuggest(
     name: m.command_insert_citation_name(),
     editorCallback: (editor, ctx) => {
       new InsertCitationModal(deps, editor, ctx.file).open();
+    },
+  });
+  plugin.addCommand({
+    id: "start-citation",
+    name: m.command_start_citation_name(),
+    icon: "quote",
+    editorCallback: (editor) => {
+      editor.replaceSelection("[@]", "input.type");
+      const cursor = editor.getCursor();
+      editor.setCursor({ line: cursor.line, ch: cursor.ch - 1 });
     },
   });
 }

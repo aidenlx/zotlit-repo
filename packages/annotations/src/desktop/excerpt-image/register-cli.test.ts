@@ -1,9 +1,9 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem, Layer } from "effect";
 import type { Scope } from "effect";
+import { Effect, FileSystem, Layer } from "effect";
 import { join } from "node:path";
-import { describe, expect } from "vitest";
+import { assert, describe, expect } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
@@ -66,7 +66,7 @@ const registered = (
       ),
     );
     const command = commands.get(ANNOTATION_IMAGE_COMMAND);
-    if (!command) throw new Error("the command was not registered");
+    assert(command, "the command was not registered");
     return command;
   });
 
@@ -90,14 +90,15 @@ describe("zotlit:annotation-image registration", () => {
             ZoteroReads,
             stubService<ZoteroReads["Service"]>("ZoteroReads", {
               snapshot: Effect.fail(
-                new DbUnavailable({ message: "database disk is locked" }),
+                DbUnavailable.make({ message: "database disk is locked" }),
               ),
             }),
           ),
           "/zotero",
         );
 
-        const answer = JSON.parse(yield* command.handler({ key: "ANN2IMAG" }));
+        const handler = yield* command.handler({ key: "ANN2IMAG" });
+        const answer: unknown = JSON.parse(handler);
 
         expect(answer).toMatchObject({
           ok: false,
@@ -115,13 +116,15 @@ describe("zotlit:annotation-image registration", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const dataDir = yield* fs.makeTempDirectoryScoped();
-        const command = yield* registered(yield* scenarioReads, dataDir);
+        const scenarioReadsResult = yield* scenarioReads;
+        const command = yield* registered(scenarioReadsResult, dataDir);
         const answer = () =>
           command
             .handler({ key: "ANN2IMAG" })
             .pipe(Effect.map((text) => JSON.parse(text) as unknown));
 
-        expect(yield* answer()).toMatchObject({
+        const answerResult = yield* answer();
+        expect(answerResult).toMatchObject({
           diagnostic: { code: "file-unavailable" },
         });
 
@@ -131,7 +134,8 @@ describe("zotlit:annotation-image registration", () => {
         });
         yield* fs.writeFileString(pdf, "%PDF-1.7");
 
-        expect(yield* answer()).toMatchObject({
+        const presentPdfAnswer = yield* answer();
+        expect(presentPdfAnswer).toMatchObject({
           diagnostic: { code: "render-failed" },
         });
       }).pipe(Effect.provide(NodeFileSystem.layer)),

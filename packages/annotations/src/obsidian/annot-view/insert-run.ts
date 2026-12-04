@@ -1,11 +1,12 @@
-import { Cause, Effect } from "effect";
 import type { Fiber } from "effect";
+import { Cause, Effect } from "effect";
 
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { Placement, captureInsertion } from "./async-insert.ts";
 import type {
+  AnnotationInsertFailure,
   AnnotationInsertOutcome,
   AnnotationInsertRequest,
   AnnotationInsertSubject,
@@ -16,7 +17,7 @@ export type InsertFiber = Fiber.Fiber<AnnotationInsertOutcome>;
 export interface InsertRunner<R> {
   execute: (
     request: AnnotationInsertRequest,
-  ) => Effect.Effect<AnnotationInsertOutcome, unknown, R>;
+  ) => Effect.Effect<AnnotationInsertOutcome, AnnotationInsertFailure, R>;
   run: <A, E>(effect: Effect.Effect<A, E, R>) => Fiber.Fiber<A, E>;
 }
 

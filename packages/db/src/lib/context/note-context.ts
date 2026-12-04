@@ -7,23 +7,17 @@ import type {
 } from "#lib/context/zt-template-item.ts";
 import type { Annotation } from "#lib/zt-annot.ts";
 import type { Attachment } from "#lib/zt-attach.ts";
-import type {
-  CollectionCache,
-  TemplateCollection,
-} from "#lib/zt-collection.ts";
+import type { TemplateCollection } from "#lib/zt-collection.ts";
 import type { ItemTag } from "#lib/zt-tag.ts";
 import type { Item } from "#queries/items.ts";
-import type { GroupIDMemo } from "#queries/libraries.ts";
 import type { ChildNote } from "#queries/notes.ts";
-import type { TagMemo } from "#queries/tags.ts";
-import { distinct } from "@std/collections";
 
-import { buildNoteContext } from "./zt-template-note.ts";
 import type {
   AnnotationResolvers,
   NoteTemplateContext,
   TemplateNoteLink,
 } from "./zt-template-note.ts";
+import { buildNoteContext } from "./zt-template-note.ts";
 
 import { annotationToTemplateData } from "#lib/context/zt-template-annot.ts";
 import { resolveTemplateAttachment } from "#lib/context/zt-template-attach.ts";
@@ -32,7 +26,10 @@ import {
   resolveItemCore,
   withItemPreview,
 } from "#lib/context/zt-template-item.ts";
-import { toTemplateCollection } from "#lib/zt-collection.ts";
+import {
+  getItemCollections,
+  toTemplateCollection,
+} from "#lib/zt-collection.ts";
 import { getZoteroIdentity } from "#queries/account.ts";
 import { getAnnotationsByParent } from "#queries/annotations.ts";
 import {
@@ -42,7 +39,7 @@ import {
 import { getRelatedKeysByItemID } from "#queries/item-relations.ts";
 import { getItemsByID, getItemsByKey } from "#queries/items.ts";
 import { getChildNotes } from "#queries/notes.ts";
-import { resolveItemTagsByIDs } from "#queries/tags.ts";
+import { getItemTagsByIDs } from "#queries/tags.ts";
 
 export type { AnnotationResolvers };
 
@@ -59,33 +56,20 @@ export interface ItemFacets {
 
 export function fetchItemFacets(
   client: ZoteroDatabase,
-  items: readonly Pick<Item, "itemID" | "libraryID">[],
-  memos: { tagMemo: TagMemo; collectionCache: CollectionCache },
+  items: readonly Pick<Item, "itemID">[],
 ): Map<number, ItemFacets> {
-  const tags = resolveItemTagsByIDs(
-    client,
-    items.map(({ itemID }) => itemID),
-    memos.tagMemo,
-  );
-  const facets = new Map<number, ItemFacets>();
-  for (const [libraryID, members] of Map.groupBy(
-    items,
-    ({ libraryID }) => libraryID,
-  )) {
-    const collections = memos.collectionCache.byItemIDs(
-      client,
-      libraryID,
-      members.map(({ itemID }) => itemID),
-    );
-    for (const { itemID } of members)
-      facets.set(itemID, {
+  const itemIDs = items.map(({ itemID }) => itemID);
+  const tags = getItemTagsByIDs(client, itemIDs);
+  const collections = getItemCollections(client, itemIDs);
+  return new Map(
+    itemIDs.map((itemID) => [
+      itemID,
+      {
         tags: tags.get(itemID) ?? [],
-        collections: (collections.get(itemID) ?? []).map((collection) => ({
-          ...collection,
-        })),
-      });
-  }
-  return facets;
+        collections: collections.get(itemID) ?? [],
+      },
+    ]),
+  );
 }
 
 export interface NoteSource {
@@ -102,28 +86,20 @@ export interface NoteSource {
 export function fetchNoteSource(
   client: ZoteroDatabase,
   item: Item,
-  options: {
-    username?: string | null;
-    tagMemo?: TagMemo;
-    groupIdMemo?: GroupIDMemo;
-    collectionCache: CollectionCache;
-  },
+  options: { username?: string | null } = {},
 ): NoteSource {
-  const { groupIdMemo, collectionCache } = options;
-  const tagMemo: TagMemo = options.tagMemo ?? new Map();
   const libraryID = item.libraryID;
-  const memo = { memo: groupIdMemo };
   const username =
     options.username === undefined
       ? getZoteroIdentity(client).username
       : options.username;
 
-  const attachments = getAttachmentsByParents(client, [item.itemID], memo);
+  const attachments = getAttachmentsByParents(client, [item.itemID]);
   const annotationsByAttachment = new Map<number, Annotation[]>();
   for (const attachment of attachments) {
     annotationsByAttachment.set(
       attachment.itemID,
-      getAnnotationsByParent(client, attachment.itemID, memo),
+      getAnnotationsByParent(client, attachment.itemID),
     );
   }
   const annotationIDs = [...annotationsByAttachment.values()].flatMap(
@@ -136,19 +112,14 @@ export function fetchNoteSource(
     { libraryID },
   );
 
-  const facets = fetchItemFacets(client, [item, ...relatedItems], {
-    tagMemo,
-    collectionCache,
-  });
-  const tagsByItemID = new Map([
-    ...resolveItemTagsByIDs(client, annotationIDs, tagMemo),
-    ...[...facets].map(([itemID, { tags }]) => [itemID, tags] as const),
+  const facetIDs = [item, ...relatedItems].map(({ itemID }) => itemID);
+  const tagsByItemID = getItemTagsByIDs(client, [
+    ...annotationIDs,
+    ...facetIDs,
   ]);
-  const collectionsByItemID = new Map(
-    [...facets].map(([itemID, { collections }]) => [itemID, collections]),
-  );
+  const collectionsByItemID = getItemCollections(client, facetIDs);
 
-  const childNotes = getChildNotes(client, item.itemID, memo);
+  const childNotes = getChildNotes(client, item.itemID);
 
   return {
     item,
@@ -186,14 +157,11 @@ export function fetchNoteContext(
   options: {
     resolvers: NoteResolvers;
     username: string | null;
-    tagMemo?: TagMemo;
-    groupIdMemo?: GroupIDMemo;
-    collectionCache: CollectionCache;
   },
 ): NoteTemplateContext {
-  const { resolvers, ...memos } = options;
+  const { resolvers, username } = options;
   return buildNoteContextFromSource(
-    fetchNoteSource(client, item, memos),
+    fetchNoteSource(client, item, { username }),
     resolvers,
   );
 }
@@ -215,11 +183,7 @@ export interface AnnotationSources {
 export function fetchAnnotationSources(
   client: ZoteroDatabase,
   annotations: readonly Annotation[],
-  options: {
-    tagMemo?: TagMemo;
-    groupIdMemo?: GroupIDMemo;
-    username?: string | null;
-  },
+  options: { username?: string | null },
 ): AnnotationSources {
   if (annotations.length === 0) {
     return {
@@ -231,10 +195,9 @@ export function fetchAnnotationSources(
     };
   }
 
-  const memo = { memo: options.groupIdMemo };
   const attachments: Attachment[] = [];
-  for (const itemID of distinct(annotations.map((a) => a.parentItemID))) {
-    const attachment = getAttachmentByItemId(client, itemID, memo);
+  for (const itemID of new Set(annotations.map((a) => a.parentItemID))) {
+    const attachment = getAttachmentByItemId(client, itemID);
     if (attachment) attachments.push(attachment);
   }
   return fetchParentSources(client, { annotations, attachments }, options);
@@ -243,11 +206,7 @@ export function fetchAnnotationSources(
 export function fetchAttachmentSources(
   client: ZoteroDatabase,
   attachments: readonly Attachment[],
-  options: {
-    tagMemo?: TagMemo;
-    groupIdMemo?: GroupIDMemo;
-    username?: string | null;
-  },
+  options: { username?: string | null },
 ): AnnotationSources {
   return fetchParentSources(client, { annotations: [], attachments }, options);
 }
@@ -261,27 +220,19 @@ function fetchParentSources(
     annotations: readonly Annotation[];
     attachments: readonly Attachment[];
   },
-  options: {
-    tagMemo?: TagMemo;
-    groupIdMemo?: GroupIDMemo;
-    username?: string | null;
-  },
+  options: { username?: string | null },
 ): AnnotationSources {
   const username =
     options.username === undefined
       ? getZoteroIdentity(client).username
       : options.username;
-  const tagMemo: TagMemo = options.tagMemo ?? new Map();
-  const parentIDs = distinct(attachments.map((a) => a.parentItemID));
-  const parentItems = getItemsByID(client, parentIDs, {
-    memo: options.groupIdMemo,
-  });
+  const parentIDs = [...new Set(attachments.map((a) => a.parentItemID))];
+  const parentItems = getItemsByID(client, parentIDs);
 
-  const tagsByItemID = resolveItemTagsByIDs(
-    client,
-    [...annotations.map((a) => a.itemID), ...parentIDs],
-    tagMemo,
-  );
+  const tagsByItemID = getItemTagsByIDs(client, [
+    ...annotations.map((a) => a.itemID),
+    ...parentIDs,
+  ]);
 
   return { annotations, attachments, parentItems, tagsByItemID, username };
 }
@@ -357,14 +308,12 @@ export function fetchAnnotationsTemplateData(
   annotations: readonly Annotation[],
   options: {
     resolvers: AnnotationResolvers;
-    tagMemo?: TagMemo;
-    groupIdMemo?: GroupIDMemo;
     username?: string | null;
   },
 ): Map<string, TemplateAnnotation> {
-  const { resolvers, ...memos } = options;
+  const { resolvers, ...sourceOptions } = options;
   return buildAnnotationsTemplateData(
-    fetchAnnotationSources(client, annotations, memos),
+    fetchAnnotationSources(client, annotations, sourceOptions),
     resolvers,
   );
 }

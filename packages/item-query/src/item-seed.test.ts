@@ -1,5 +1,4 @@
-import { Effect, Exit } from "effect";
-import * as v from "valibot";
+import { Effect, Exit, Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,6 +10,7 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
+import { runEffect, TEST_NOW } from "./__fixtures__/test-helpers.ts";
 import {
   collectQuery,
   ITEMS,
@@ -19,7 +19,6 @@ import {
   queryItemSeedSchema,
 } from "./index.ts";
 import { readQueryItemSeed } from "./index.ts";
-import { runEffect, TEST_NOW } from "./test-helpers.ts";
 
 const CLOCK = { now: Temporal.Instant.from(TEST_NOW), timeZone: "UTC" };
 
@@ -35,8 +34,10 @@ describe("readQueryItemSeed", () => {
         .prepare("select itemID from items where libraryID = ?")
         .all(library.libraryID) as { itemID: number }[];
       const seeded = await run(
-        Effect.forEach(rows, ({ itemID }) =>
-          readQueryItemSeed({ itemID, ...library }),
+        Effect.forEach(
+          rows,
+          ({ itemID }) => readQueryItemSeed({ itemID, ...library }),
+          { concurrency: 1 },
         ),
         scenario.db,
       );
@@ -44,7 +45,7 @@ describe("readQueryItemSeed", () => {
       expect(seeds.length).toBeGreaterThan(0);
       expect(seeds.length).toBeLessThan(rows.length);
       for (const seed of seeds)
-        expect(v.parse(queryItemSeedSchema, seed)).toEqual(seed);
+        expect(Schema.decodeSync(queryItemSeedSchema)(seed)).toEqual(seed);
       for (const filter of FILTERS) {
         const planned = planItemFilter(filter);
         if (!("matches" in planned)) throw new Error(planned.message);
@@ -63,6 +64,38 @@ describe("readQueryItemSeed", () => {
       }
     },
   );
+});
+
+describe("queryItemSeedSchema", () => {
+  it("rejects a creator whose field mode is neither 0 nor 1", () => {
+    const seed = {
+      scan: {
+        itemID: 1,
+        key: "ABCD2345",
+        itemType: "book",
+        dateAdded: null,
+        dateModified: null,
+      },
+      groupID: null,
+      fields: {},
+      custom: {},
+      customFieldNames: [],
+      creators: [
+        {
+          firstName: "Ada",
+          lastName: "Lovelace",
+          fieldMode: 2,
+          creatorType: "author",
+          primary: true,
+        },
+      ],
+      tags: [],
+      collections: [],
+    };
+    expect(Schema.decodeUnknownOption(queryItemSeedSchema)(seed)).toEqual(
+      Option.none(),
+    );
+  });
 });
 
 const FILTERS = [

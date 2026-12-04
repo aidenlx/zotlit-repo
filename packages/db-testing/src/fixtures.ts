@@ -1,7 +1,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 export function createFixtureSchema(db: { exec(sql: string): void }): void {
-  db.exec(FIXTURE_DDL);
+  db.exec(`savepoint fixture_schema; ${FIXTURE_DDL} release fixture_schema;`);
 }
 
 export function countStatements(sqlite: DatabaseSync): () => number {
@@ -80,7 +80,8 @@ const FIXTURE_DDL = `
     key text not null,
     version integer not null default 0,
     clientVersion integer not null default 0,
-    synced integer not null default 0
+    synced integer not null default 0,
+    unique (libraryID, key)
   );
   create table deletedItems (
     itemID integer primary key,

@@ -1,12 +1,12 @@
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { unstable_readConfig } from "wrangler";
 
 import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
 import { buildHeaderRules, renderHeadersFile } from "./headers.ts";
 import { chinesePrefix, unlocalizedPath } from "./i18n.ts";
 import { prerenderPages } from "./prerender-pages.ts";
+
+import cloudflareConfig from "#cloudflare-config";
 
 function matchesPath(
   pattern: string,
@@ -24,19 +24,13 @@ function matchesPath(
 
 describe("prerendered Chinese assets", () => {
   const packageRoot = getPackageRoot(import.meta.filename);
-  const config = resolve(packageRoot, "wrangler.jsonc");
   const pages = prerenderPages(packageRoot).map(({ path }) => path);
 
   it.each(["production", "beta"] as const)(
     "sets the content language on every Chinese asset on the %s line",
     (docsLine) => {
-      const workerFirst = unstable_readConfig({
-        config,
-        env: docsLine === "beta" ? "beta" : undefined,
-      }).assets?.run_worker_first;
-      if (!Array.isArray(workerFirst)) {
-        throw new Error("Expected the Worker's route patterns");
-      }
+      const workerFirst = cloudflareConfig({ isPreview: false, mode: docsLine })
+        .worker.assets.runWorkerFirst;
       const workerPatterns = workerFirst.filter(
         (path) => !path.startsWith("!"),
       );

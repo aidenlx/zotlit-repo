@@ -8,9 +8,9 @@ import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matche
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildQueryService } from "@zotlit/query-views/__fixtures__/item-query.ts";
-import { layerItemMatchQuery } from "@zotlit/query-views/desktop/item-query/item-matches.ts";
 import { queryJobRunner } from "@zotlit/query-views/desktop/item-query/job.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { layerItemMatchQuery } from "@zotlit/query-views/obsidian/item-query/item-matches.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { makeWorkbenchHost } from "@zotlit/template-workbench/__fixtures__/view.ts";
 import type { WorkbenchHostDeps } from "@zotlit/template-workbench/__fixtures__/view.ts";
 import { createMatchData } from "@zotlit/template-workbench/obsidian/view/match-data.ts";
@@ -19,15 +19,13 @@ import {
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
-import { layerUnreadViewServices } from "@/services/__fixtures__/view-atoms.ts";
+import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
 
 function itemMatchesOf(
   service: QueryService["Service"],
 ): NonNullable<WorkbenchHostDeps["query"]> {
   const port = Effect.runSync(
-    Effect.gen(function* () {
-      return yield* ItemMatchQuery;
-    }).pipe(
+    Effect.service(ItemMatchQuery).pipe(
       Effect.provide(
         layerItemMatchQuery.pipe(
           Layer.provide(Layer.succeed(QueryService, service)),
@@ -117,14 +115,17 @@ it.effect(
       const { data, dispose } = yield* Effect.promise(() =>
         openMatchData(stack),
       );
-      expect(yield* data.tags).toEqual(["Automatic", "Manual", "Other paper"]);
-      expect(yield* data.collections).toEqual([
+      const tags = yield* data.tags;
+      expect(tags).toEqual(["Automatic", "Manual", "Other paper"]);
+      const collections = yield* data.collections;
+      expect(collections).toEqual([
         ["A/B"],
         ["Project"],
         ["Project", "Drafts"],
         ["Team only"],
       ]);
-      expect(yield* data.libraries).toEqual([
+      const libraries = yield* data.libraries;
+      expect(libraries).toEqual([
         { id: "personal" },
         { id: "group:118", name: "Team" },
       ]);
@@ -135,24 +136,27 @@ it.effect(
         ['collections.contains("Project")', false],
         ['collections.within("Project")', true],
         ['tags.contains("Other paper")', false],
-      ] as const)
-        expect(yield* data.matches("BKKKK222", filter), filter).toEqual({
+      ] as const) {
+        const matches = yield* data.matches("BKKKK222", filter);
+        expect(matches, filter).toEqual({
           kind: "result",
           matched,
         });
-      expect(
-        yield* Effect.all(
-          [data.matches("BKKKK222", "true"), data.matches("BKKKK222", "false")],
-          { concurrency: "unbounded" },
-        ),
-      ).toEqual([
+      }
+      const results = yield* Effect.all(
+        [data.matches("BKKKK222", "true"), data.matches("BKKKK222", "false")],
+        { concurrency: "unbounded" },
+      );
+      expect(results).toEqual([
         { kind: "result", matched: true },
         { kind: "result", matched: false },
       ]);
-      expect(yield* data.matches("ABSENT22", "true")).toEqual({
+      const missingMatch = yield* data.matches("ABSENT22", "true");
+      expect(missingMatch).toEqual({
         kind: "missing",
       });
-      expect(yield* data.matches("BKKKK222", "tags.contain(1)")).toMatchObject({
+      const problemMatch = yield* data.matches("BKKKK222", "tags.contain(1)");
+      expect(problemMatch).toMatchObject({
         kind: "problem",
         span: { from: 5, to: 12 },
       });

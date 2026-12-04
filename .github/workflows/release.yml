@@ -13,6 +13,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  tokenizer:
+    name: Tokenizer Build
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.sha }}
+    permissions:
+      contents: read
+
+  tokenizer-store:
+    name: Store the Tokenizer Build
+    needs: tokenizer
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.tokenizer.outputs.stored == 'false'
+    uses: ./.github/workflows/tokenizer-store.yml
+    with:
+      digest: ${{ needs.tokenizer.outputs.digest }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+
   plan:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -33,9 +55,12 @@ jobs:
         run: node packages/scripts/scripts/release-plan.ts >> "$GITHUB_OUTPUT"
 
   verify:
-    needs: plan
-    if: needs.plan.outputs.obsidian == 'true' || needs.plan.outputs.zotero == 'true' || needs.plan.outputs.reader == 'true' || needs.plan.outputs.resources == 'true'
+    needs: [plan, tokenizer, tokenizer-store]
+    if: ${{ !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') && needs.plan.result == 'success' && (needs.plan.outputs.obsidian == 'true' || needs.plan.outputs.zotero == 'true' || needs.plan.outputs.reader == 'true' || needs.plan.outputs.resources == 'true') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,11 +70,13 @@ jobs:
       - uses: ./.github/actions/setup-workspace
 
       - name: Release gate
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: pnpm verify --release
 
   obsidian:
     needs: [plan, verify]
-    if: needs.plan.outputs.obsidian == 'true'
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.obsidian == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -69,7 +96,7 @@ jobs:
 
   zotero:
     needs: [plan, verify]
-    if: needs.plan.outputs.zotero == 'true'
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.zotero == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -97,7 +124,7 @@ jobs:
 
   reader:
     needs: [plan, verify]
-    if: needs.plan.outputs.reader == 'true'
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -117,7 +144,7 @@ jobs:
 
   resources:
     needs: [plan, verify]
-    if: needs.plan.outputs.resources == 'true'
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.resources == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

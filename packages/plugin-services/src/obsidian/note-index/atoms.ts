@@ -9,8 +9,8 @@ import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 import { itemKeyFromFrontmatter } from "./parse.ts";
-import { NoteIndex } from "./service.ts";
 import type { NoteIndexChange } from "./service.ts";
+import { NoteIndex } from "./service.ts";
 
 export interface ActiveNote {
   readonly path: string | null;
@@ -119,8 +119,10 @@ export const noteIndexSnapshotAtom = held<NoteIndexSnapshot>(
             const keys = yield* index.getIndexedItemKeys;
             const names = yield* index.getPropertyNames;
             const notes = new Map<string, readonly TFile[]>();
-            for (const key of keys)
-              notes.set(key, yield* index.getNotesByItemKey(key));
+            for (const key of keys) {
+              const notesByItemKey = yield* index.getNotesByItemKey(key);
+              notes.set(key, notesByItemKey);
+            }
             return { keys, names, notes, change };
           }),
         ),

@@ -4,8 +4,8 @@ import { act } from "preact/test-utils";
 import { createElement as h, createRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { PinnedPopover } from "./pinned-popover.tsx";
 import type { PageKey, PinnedPopoverHandle } from "./pinned-popover.tsx";
+import { PinnedPopover } from "./pinned-popover.tsx";
 
 import { editorApp } from "#__fixtures__/editor-app.ts";
 import { pressTop } from "#__fixtures__/keymap.ts";
@@ -168,14 +168,21 @@ it("lets the page hear its page keys, which no hotkey behind it takes", async ()
 });
 
 async function pressOutside(target: HTMLElement) {
-  await act(() => {
-    target.dispatchEvent(
-      new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
-    );
-    if (target.tabIndex >= 0) target.focus();
-    else (document.activeElement as HTMLElement | null)?.blur();
-  });
-  await new Promise((resolve) => target.win.setTimeout(resolve, 0));
+  vi.useFakeTimers();
+  try {
+    await act(() => {
+      target.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+      if (target.tabIndex >= 0) target.focus();
+      else (document.activeElement as HTMLElement | null)?.blur();
+    });
+    await act(() => {
+      vi.runOnlyPendingTimers();
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 it("closes on a press outside, and hands focus to its anchor when the press focused nothing", async () => {

@@ -1,19 +1,20 @@
-import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
 import type { MarkdownView, WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
-import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import type { DocsWalk } from "./docs-walk.ts";
 import {
   closeWelcome,
   openDocsWalk,
   readNotices,
   watchNotices,
 } from "./docs-walk.ts";
-import type { DocsWalk } from "./docs-walk.ts";
+
+import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);
@@ -234,10 +235,10 @@ function searchProperties(
         await pointer.park(b.right + 30, b.top + 20);
         await pointer.keys(
           search,
-          (ch) => document.execCommand("insertText", false, ch),
+          (ch) => page.input.insertText(document, ch),
           { speed: 3 },
         );
-      } else document.execCommand("insertText", false, search);
+      } else page.input.insertText(document, search);
       const selector = path
         ? `[data-query-property="${path}"]`
         : action
@@ -277,7 +278,7 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
         });
         const hit = hits.find((h) => h.item.key === key)!;
         const result = await zotlit.services.noteFeature.createNote(
-          hit.item,
+          (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
           {},
         );
         if (result.outcome !== "created") throw new Error("note refused");
@@ -403,9 +404,9 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
             const b = folder.getBoundingClientRect();
             await pointer.park(b.right - 20, b.top - 16);
             await pointer.keys(folderName, (ch) =>
-              document.execCommand("insertText", false, ch),
+              page.input.insertText(document, ch),
             );
-          } else document.execCommand("insertText", false, folderName);
+          } else page.input.insertText(document, folderName);
           const created = await page.until("file path", () => {
             const t = modal.querySelector("[role=status]")!.textContent;
             return t.includes(file) && t;
@@ -427,7 +428,8 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
             await new Promise((r) => setTimeout(r, 500));
             const opened = app.workspace.getMostRecentLeaf()!;
             await pointer.look([
-              (opened as unknown as { tabHeaderEl: HTMLElement }).tabHeaderEl,
+              (opened as typeof opened & { tabHeaderEl: HTMLElement })
+                .tabHeaderEl,
               ...opened.view.containerEl.querySelectorAll(
                 "[data-query-papers-row]",
               ),
@@ -716,7 +718,7 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
           page.press(add, "Add sort");
           const property = await page.until("Sort by", () =>
             popup.querySelector<HTMLButtonElement | HTMLSelectElement>(
-              "[data-sort-property]",
+              "[data-sort-row] [data-sort-property]",
             ),
           );
           await pointer?.point(property);
@@ -870,7 +872,15 @@ describe.skipIf(!reachable)("Lesson 6: Build a literature review table", () => {
               cancelable: true,
             }),
           );
-          await new Promise((r) => setTimeout(r, 1000));
+          await page.until(
+            "the pasted table",
+            () =>
+              editor
+                .getValue()
+                .split("\n")
+                .some((line) => line.startsWith("|")),
+            5000,
+          );
           await leaf.view.save();
           const heading = [
             ...leaf.view.contentEl.querySelectorAll<HTMLElement>(".cm-line"),

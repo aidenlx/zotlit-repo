@@ -1,7 +1,7 @@
+import type { SchemaIssue, Stream } from "effect";
 import { Effect, Predicate, Schema, SchemaGetter } from "effect";
-import type { SchemaIssue } from "effect";
-import { Rpc, RpcGroup } from "effect/rpc";
 import type { RpcClient, RpcClientError } from "effect/rpc";
+import { Rpc, RpcGroup } from "effect/rpc";
 import { Transferable } from "effect/workers";
 
 import type {
@@ -20,18 +20,12 @@ import type {
   Library,
   Note,
   NoteSource,
+  SearchHitItem,
   TemplateCollection,
   ZoteroDatabaseIdentity,
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
-import type {
-  SearchHit as ItemIndexHit,
-  SegmenterBinary as ItemIndexSegmenterBinary,
-} from "@zotlit/item-lookup";
-import type {
-  PackBinaryRefusal,
-  PackBinaryStatus,
-} from "@zotlit/resource-pack/status.ts";
+import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type {
@@ -39,13 +33,27 @@ import type {
   CitekeyResolution,
   SnapshotItem,
 } from "./citation-lookup.ts";
-import { DbUnavailable } from "./db-unavailable.ts";
+import { DbUnavailable, ReadTooLarge } from "./db-unavailable.ts";
 import { Instant } from "./instant-codec.ts";
-import type { ItemQueryAnswer, ItemQueryJob } from "./item-query.ts";
-import { libraryScopeWire } from "./library-scope.ts";
+import type {
+  ItemQueryAnswer,
+  ItemQueryDiagnostic,
+  ItemQueryJob,
+  ItemQueryMeasurement,
+  ItemQuerySummary,
+  ItemQueryTypedJob,
+} from "./item-query.ts";
 import type { LibraryScope } from "./library-scope.ts";
+import { libraryScopeWire } from "./library-scope.ts";
 import { DecodedQuery, DecodedValues } from "./query-codec.ts";
+import {
+  SearchComponentMissing,
+  SearchIndexBuilding,
+  SearchIndexIncomplete,
+} from "./search-index-building.ts";
+import { SearchIndexStateSchema } from "./search-index-state.ts";
 import type { ItemSnapshot } from "./snapshot/types.ts";
+import { SourceIdentitySchema } from "./source-identity.ts";
 
 type Expect<T extends true> = T;
 type Equals<A, B> = [A, B] extends [B, A] ? true : false;
@@ -86,14 +94,46 @@ function codeRequest(
   return Effect.mapError(request, (error) => error.issue);
 }
 
-export { DbUnavailable };
+export {
+  DbUnavailable,
+  ReadTooLarge,
+  SearchComponentMissing,
+  SearchIndexBuilding,
+  SearchIndexIncomplete,
+};
+export { READY, sameSearchIndexState } from "./search-index-state.ts";
+export type {
+  SearchComponentName,
+  SearchIndexState,
+} from "./search-index-state.ts";
 
 export class SnapshotExpired extends Schema.TaggedError<
   SnapshotExpired,
   { readonly brand: unique symbol }
 >()("SnapshotExpired", { snapshot: Schema.String }) {}
 
-export const ReadError = Schema.Union([DbUnavailable, SnapshotExpired]);
+export const ReadError = Schema.Union([
+  DbUnavailable,
+  ReadTooLarge,
+  SnapshotExpired,
+]);
+
+export class QueryFailed extends Schema.TaggedError<
+  QueryFailed,
+  { readonly brand: unique symbol }
+>()("QueryFailed", {
+  diagnostic: jsonObject<ItemQueryDiagnostic>(),
+  measurement: Schema.optionalKey(jsonObject<ItemQueryMeasurement>()),
+}) {}
+
+export const QueryAnswerPartSchema = Schema.Union([
+  Schema.TaggedStruct("Head", { summary: jsonObject<ItemQuerySummary>() }),
+  Schema.TaggedStruct("Chunk", { bytes: Transferable.Uint8Array }),
+  Schema.TaggedStruct("Trace", {
+    measurement: jsonObject<ItemQueryMeasurement>(),
+  }),
+]);
+export type QueryAnswerPart = typeof QueryAnswerPartSchema.Type;
 
 export const LibrarySchema = Schema.Struct({
   libraryID: Schema.Int,
@@ -304,13 +344,12 @@ export const ReaderTargetKeysSchema = Schema.Struct({
 });
 
 export const SearchHitSchema = Schema.Struct({
-  item: ItemSchema,
+  item: jsonObject<SearchHitItem>(),
   matches: Schema.mutable(
     Schema.Array(Schema.mutable(Schema.Tuple([Schema.Int, Schema.Int]))),
   ),
 });
 export type SearchHit = typeof SearchHitSchema.Type;
-type _SearchHit = Expect<Equals<SearchHit, ItemIndexHit>>;
 
 export const DatabaseIdentitySchema = Schema.Struct({
   userID: Schema.NullOr(Schema.Int),
@@ -354,13 +393,6 @@ export const ItemSnapshotRequestSchema = Schema.Struct({
   ),
 });
 
-export const SegmenterBinarySchema = Schema.Struct({
-  url: Schema.String,
-  entry: Schema.String,
-  version: Schema.String,
-});
-export type SegmenterBinary = typeof SegmenterBinarySchema.Type;
-
 export const PackBinaryRefusalSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("pack-absent") }),
   Schema.Struct({ kind: Schema.Literal("pack-outdated") }),
@@ -372,33 +404,63 @@ type _PackBinaryRefusal = Expect<
   Equals<typeof PackBinaryRefusalSchema.Type, PackBinaryRefusal>
 >;
 
-export const PackBinaryStatusSchema = Schema.Union([
-  ...PackBinaryRefusalSchema.members,
-  Schema.Struct({ kind: Schema.Literal("ready"), version: Schema.String }),
-]);
-type _PackBinaryStatus = Expect<
-  Equals<typeof PackBinaryStatusSchema.Type, PackBinaryStatus>
->;
-type _SegmenterBinary = Expect<
-  Equals<SegmenterBinary, ItemIndexSegmenterBinary>
->;
-
-export const ReadsConfigSchema = Schema.Struct({
-  databasePath: Schema.String,
-  readMode: Schema.Literals(["auto", "reflink", "copy", "immutable"]),
-  autoRefresh: Schema.Boolean,
-  locale: Schema.NullOr(Schema.String),
-  chineseSegmenter: Schema.NullOr(SegmenterBinarySchema),
+const readerConfig = {
   logLevel: Schema.NullOr(
     Schema.Literals(["trace", "debug", "info", "warning", "error", "fatal"]),
   ),
+};
+
+export const FileReadsConfigSchema = Schema.Struct({
+  source: Schema.optionalKey(Schema.Literal("file")),
+  databasePath: Schema.String,
+  sourceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  readMode: Schema.Literals(["auto", "reflink", "copy", "immutable"]),
+  autoRefresh: Schema.Boolean,
+  searchIndex: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        library: Schema.String,
+        version: Schema.Int,
+        path: Schema.String,
+      }),
+    ),
+  ),
+  ...readerConfig,
 });
+export type FileReadsConfig = typeof FileReadsConfigSchema.Type;
+
+export const ZOTERO_WEB_API_URL = "https://api.zotero.org";
+
+export const WebApiReadsConfigSchema = Schema.Struct({
+  source: Schema.Literal("web-api"),
+  apiKey: Schema.RedactedFromValue(Schema.String),
+  baseUrl: Schema.String.pipe(
+    Schema.optionalKey,
+    Schema.withDecodingDefaultKey(Effect.succeed(ZOTERO_WEB_API_URL)),
+  ),
+  poolDirectory: Schema.String,
+  zoteroLocale: Schema.optionalKey(Schema.String),
+  consentedUserID: Schema.optionalKey(Schema.Int),
+  ...readerConfig,
+});
+export type WebApiReadsConfig = typeof WebApiReadsConfigSchema.Type;
+
+export const ReadsConfigSchema = Schema.Union([
+  FileReadsConfigSchema,
+  WebApiReadsConfigSchema,
+]);
 export type ReadsConfig = typeof ReadsConfigSchema.Type;
 
-export type ConfiguredReadMode = ReadsConfig["readMode"];
+export function fileConfigOf(
+  config: ReadsConfig | null,
+): FileReadsConfig | null {
+  return config === null || config.source === "web-api" ? null : config;
+}
+
+export type ConfiguredReadMode = FileReadsConfig["readMode"];
 
 export const WorkerInitSchema = Schema.Struct({
-  ...ReadsConfigSchema.fields,
+  ...FileReadsConfigSchema.fields,
   snapshotOwner: Schema.String,
   deferOpen: Schema.Boolean,
   logs: Transferable.MessagePort,
@@ -417,15 +479,23 @@ export const ChangeEventSchema = Schema.Union([
     error: Schema.NullOr(DbUnavailable),
     ...readMode,
     moved: Schema.optional(Schema.Boolean),
+    served: Schema.optional(Schema.Boolean),
   }),
-  Schema.TaggedStruct("changed", readMode),
-  Schema.TaggedStruct("degraded", { error: DbUnavailable }),
+  Schema.TaggedStruct("changed", {
+    ...readMode,
+    items: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+  Schema.TaggedStruct("degraded", {
+    error: DbUnavailable,
+    served: Schema.optional(Schema.Boolean),
+  }),
   Schema.TaggedStruct("refresh-failed", {
     error: DbUnavailable,
     moved: Schema.Boolean,
   }),
   Schema.TaggedStruct("refreshing", { active: Schema.Boolean }),
   Schema.TaggedStruct("db-file-missing", {}),
+  Schema.TaggedStruct("search-index", { state: SearchIndexStateSchema }),
 ]);
 export type ChangeEvent = typeof ChangeEventSchema.Type;
 
@@ -482,9 +552,20 @@ export class ZoteroReads extends RpcGroup.make(
     success: Schema.Void,
   }),
   Rpc.make("ItemQuery", {
-    payload: { job: QueryJobSchema, ...snapshot },
+    payload: { job: jsonObject<ItemQueryTypedJob>(), ...snapshot },
     success: jsonObject<ItemQueryAnswer>(),
-    error: ReadError,
+    error: Schema.Union([DbUnavailable, ReadTooLarge, SnapshotExpired]),
+  }),
+  Rpc.make("QueryAnswer", {
+    payload: { job: QueryJobSchema, ...snapshot },
+    success: QueryAnswerPartSchema,
+    error: Schema.Union([
+      DbUnavailable,
+      ReadTooLarge,
+      SnapshotExpired,
+      QueryFailed,
+    ]),
+    stream: true,
   }),
   Rpc.make("CitationLookup", {
     payload: {
@@ -494,7 +575,16 @@ export class ZoteroReads extends RpcGroup.make(
       annotationKeys: Schema.optionalKey(Schema.Array(Schema.String)),
     },
     success: CitationLookupAnswerSchema,
-    error: DbUnavailable,
+    error: Schema.Union([DbUnavailable, ReadTooLarge]),
+  }),
+  Rpc.make("CitedItems", {
+    payload: {
+      scope: CitationScopeSchema,
+      citekeys: Schema.optionalKey(Schema.Array(Schema.String)),
+      annotationKeys: Schema.optionalKey(Schema.Array(Schema.String)),
+    },
+    success: Schema.Array(Schema.String),
+    error: Schema.Union([DbUnavailable, ReadTooLarge]),
   }),
   Rpc.make("Libraries", {
     payload: snapshot,
@@ -504,6 +594,11 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("ConnectionReadout", {
     payload: snapshot,
     success: Schema.Struct({ itemCount: Schema.Int }),
+    error: ReadError,
+  }),
+  Rpc.make("ItemHydrationSizes", {
+    payload: { indexedKeys: Schema.Array(Schema.String), ...snapshot },
+    success: Schema.ReadonlyMap(Schema.String, Schema.Int),
     error: ReadError,
   }),
   Rpc.make("ItemsByIndexedKeys", {
@@ -621,12 +716,8 @@ export class ZoteroReads extends RpcGroup.make(
     stream: true,
   }),
   Rpc.make("Refresh", { error: DbUnavailable }),
-  Rpc.make("NotifyExternalChange", {}),
   Rpc.make("Configure", { payload: ReadsConfigSchema }),
-  Rpc.make("CheckChineseSegmenter", {
-    payload: { binary: Schema.NullOr(SegmenterBinarySchema) },
-    success: PackBinaryStatusSchema,
-  }),
+  Rpc.make("SearchIndexStatus", { success: SearchIndexStateSchema }),
   Rpc.make("Ping", {}),
   Rpc.make("AttachmentsByKeys", {
     payload: {
@@ -646,11 +737,22 @@ export class ZoteroReads extends RpcGroup.make(
       cited: Schema.optionalKey(Schema.Array(Schema.String)),
     },
     success: Schema.Array(SearchHitSchema),
-    error: DbUnavailable,
+    error: Schema.Union([
+      DbUnavailable,
+      ReadTooLarge,
+      SearchIndexBuilding,
+      SearchIndexIncomplete,
+      SearchComponentMissing,
+    ]),
   }),
   Rpc.make("DatabaseIdentity", {
     payload: snapshot,
     success: DatabaseIdentitySchema,
+    error: ReadError,
+  }),
+  Rpc.make("SourceIdentity", {
+    payload: snapshot,
+    success: SourceIdentitySchema,
     error: ReadError,
   }),
   Rpc.make("ItemSnapshot", {
@@ -758,3 +860,9 @@ export type ZoteroReadsClient = RpcClient.RpcClient<
   RpcGroup.Rpcs<typeof ZoteroReads>,
   RpcClientError.RpcClientError
 >;
+
+export type ClientFailure<Client> = {
+  readonly [K in keyof Client]: Client[K] extends (...args: never[]) => infer R
+    ? Effect.Error<R> | Stream.Error<R>
+    : never;
+}[keyof Client];

@@ -3,11 +3,11 @@ import Link from "fumadocs-core/link";
 import type * as PageTree from "fumadocs-core/page-tree";
 import { useFooterItems } from "fumadocs-ui/utils/use-footer-items";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useMemo } from "react";
 import type { ComponentProps } from "react";
+import { useMemo } from "react";
 
-import { cn } from "@/lib/cn.ts";
-import * as m from "@/paraglide/messages.js";
+import { cn } from "#lib/cn.ts";
+import * as m from "#paraglide/messages.js";
 
 type Item = Pick<PageTree.Item, "name" | "url">;
 

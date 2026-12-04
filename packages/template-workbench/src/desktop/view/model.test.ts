@@ -2,9 +2,10 @@ import type { WorkbenchHostDeps } from "#__fixtures__/view.ts";
 import { expect, it } from "@effect/vitest";
 import { Deferred, Effect, Queue, Stream, SubscriptionRef } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { TFile } from "obsidian";
 import type { App } from "obsidian";
+import { TFile } from "obsidian";
 import { vi } from "vitest";
 
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
@@ -12,12 +13,13 @@ import { fileProfileAtom } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import { defaultBindingsAtom } from "@zotlit/notes/obsidian/profile/atoms.ts";
 import {
   partialDocumentsAtom,
+  partialNamesAtom,
   templateRevisionAtom,
 } from "@zotlit/notes/obsidian/template/atoms.ts";
 import type { MetadataEvent } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import {
@@ -37,6 +39,31 @@ import {
   setAdvanced,
   setTab,
 } from "#obsidian/workbench-ui/index.tsx";
+
+const reach = <A>(
+  registry: AtomRegistry.AtomRegistry,
+  atom: Atom.Atom<A>,
+  done: (value: A) => boolean,
+) =>
+  Effect.acquireUseRelease(
+    Effect.gen(function* () {
+      const values = yield* Queue.unbounded<A>();
+      const release = registry.subscribe(
+        atom,
+        (value) => Queue.offerUnsafe(values, value),
+        { immediate: true },
+      );
+      return { values, release };
+    }),
+    ({ values }) =>
+      Effect.gen(function* () {
+        for (;;) {
+          const item = yield* Queue.take(values);
+          if (done(item)) break;
+        }
+      }),
+    ({ release }) => Effect.sync(release),
+  );
 
 const FIRST = "FIRST234";
 const LATER = "LATER234";
@@ -114,7 +141,7 @@ const itemHost = Effect.fn(function* (
   const host = makeWorkbenchHost({ zoteroReads });
   const model = makeTemplateWorkbenchModel();
   const choose = (id: string) =>
-    host.registry.update(model.view, chooseItem({ id, title: null }));
+    host.registry.update(model.view, chooseItem({ id, title: id }));
   const hold = (): Disposable => ({
     [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
   });
@@ -141,11 +168,18 @@ it.effect("interrupts the older Item read when a newer choice is made", () =>
     const host = yield* itemHost();
     using _held = host.hold();
     host.choose(FIRST);
-    expect(yield* Queue.take(host.started)).toBe(FIRST);
+    const item = yield* Queue.take(host.started);
+    expect(item).toBe(FIRST);
     host.choose(LATER);
-    expect(yield* Queue.take(host.started)).toBe(LATER);
+    const startedLater = yield* Queue.take(host.started);
+    expect(startedLater).toBe(LATER);
     yield* host.interruptedOf(FIRST);
     expect(host.registry.get(host.model.read).status).toBe("loading");
+    expect(host.registry.get(host.model.item)).toEqual({
+      id: LATER,
+      title: LATER,
+    });
+    expect(host.registry.get(host.model.title)).toBe(LATER);
   }),
 );
 
@@ -161,9 +195,87 @@ it.effect("reads the chosen Item once for every surface that shows it", () =>
     });
     expect(host.registry.get(host.model.title)).toBe(FIRST);
     host.registry.update(host.model.view, setTab("annotation"));
-    expect(yield* Queue.takeAll(host.started)).toEqual([FIRST]);
+    const items = yield* Queue.takeAll(host.started);
+    expect(items).toEqual([FIRST]);
     expect(host.snapshots).toEqual([FIRST]);
   }),
+);
+
+it.effect("names no Shared Partial while the template folder is loading", () =>
+  Effect.gen(function* () {
+    const getPartialDocuments = vi.fn(() => {
+      throw new Error("the loading service cannot list partials");
+    });
+    const host = makeWorkbenchHost({
+      templates: stubService<WorkbenchHostDeps["templates"]>("Template", {
+        loaded: false,
+        getPartialDocuments,
+        "compile-status-changed": Stream.empty,
+      }),
+    });
+    const release = host.registry.mount(partialNamesAtom);
+    yield* reach(host.registry, partialDocumentsAtom, AsyncResult.isSuccess);
+    expect(host.registry.get(partialNamesAtom)).toEqual([]);
+    expect(getPartialDocuments).not.toHaveBeenCalled();
+    release();
+  }),
+);
+
+it.effect(
+  "reports no database problem while a degraded source still serves a client",
+  () =>
+    Effect.gen(function* () {
+      const host = makeWorkbenchHost({
+        zoteroReads: stubService<WorkbenchHostDeps["zoteroReads"]>(
+          "ZoteroReads",
+          { state: "degraded", served: true },
+        ),
+      });
+      const model = makeTemplateWorkbenchModel();
+      using _held: Disposable = {
+        [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
+      };
+      yield* reach(
+        host.registry,
+        zoteroStateAtom,
+        (reads) => reads.state === "degraded",
+      );
+      expect(host.registry.get(model.unavailable)).toEqual([]);
+    }),
+);
+
+it.effect(
+  "keeps authoring state available while the database is degraded",
+  () =>
+    Effect.gen(function* () {
+      const host = makeWorkbenchHost({
+        zoteroReads: stubService<WorkbenchHostDeps["zoteroReads"]>(
+          "ZoteroReads",
+          { state: "degraded" },
+        ),
+      });
+      const model = makeTemplateWorkbenchModel();
+      using _held: Disposable = {
+        [Symbol.dispose]: holdTemplateWorkbenchModel(host.registry, model),
+      };
+      host.registry.update(model.view, (view) =>
+        chooseItem({ id: FIRST, title: "Offline paper" })(
+          setAdvanced(true)(view),
+        ),
+      );
+      yield* reach(
+        host.registry,
+        model.unavailable,
+        (messages) => messages.length === 1,
+      );
+      expect(host.registry.get(model.view)).toMatchObject({
+        advanced: true,
+        item: { id: FIRST, title: "Offline paper" },
+      });
+      expect(host.registry.get(model.unavailable)).toEqual([
+        m.template_workbench_database_unavailable(),
+      ]);
+    }),
 );
 
 it.effect.each(["child", "missing"] as const)(
@@ -197,7 +309,8 @@ it.effect(
           Effect.onInterrupt(() => Deferred.succeed(closed, undefined)),
         ),
       );
-      expect(yield* Queue.take(host.started)).toBe(FIRST);
+      const item = yield* Queue.take(host.started);
+      expect(item).toBe(FIRST);
       held[Symbol.dispose]();
       yield* host.interruptedOf(FIRST);
       yield* Deferred.await(closed);
@@ -362,12 +475,12 @@ it.effect(
         }),
       });
       const release = host.registry.mount(partialDocumentsAtom);
-      const ready = () =>
-        waitFor(() => {
-          const result = host.registry.get(partialDocumentsAtom);
-          expect(AsyncResult.isSuccess(result) && !result.waiting).toBe(true);
-        });
-      yield* Effect.promise(() => ready());
+      const ready = reach(
+        host.registry,
+        partialDocumentsAtom,
+        (result) => AsyncResult.isSuccess(result) && !result.waiting,
+      );
+      yield* ready;
       const count = read.mock.calls.length;
       const model = makeTemplateWorkbenchModel();
       const releaseModel = holdTemplateWorkbenchModel(host.registry, model);
@@ -375,12 +488,13 @@ it.effect(
       expect(read).toHaveBeenCalledTimes(count);
       const before = host.registry.get(templateRevisionAtom);
       yield* SubscriptionRef.set(revision, 1);
-      yield* Effect.promise(() =>
-        waitFor(() =>
-          expect(host.registry.get(templateRevisionAtom)).toBe(before + 1),
-        ),
+      yield* reach(
+        host.registry,
+        templateRevisionAtom,
+        (current) => current >= before + 1,
       );
-      yield* Effect.promise(() => ready());
+      expect(host.registry.get(templateRevisionAtom)).toBe(before + 1);
+      yield* ready;
       expect(read).toHaveBeenCalledTimes(count + 1);
       releaseModel();
       release();
@@ -411,10 +525,10 @@ it.effect("keeps default bindings stable when another setting changes", () =>
       () => import("@zotlit/notes/obsidian/template/atoms.ts"),
     );
     const releaseFolder = host.registry.mount(templateFolderAtom);
-    yield* Effect.promise(() =>
-      waitFor(() =>
-        expect(host.registry.get(templateFolderAtom)).toBe("other-templates"),
-      ),
+    yield* reach(
+      host.registry,
+      templateFolderAtom,
+      (folder) => folder === "other-templates",
     );
     expect(host.registry.get(defaultBindingsAtom)).toBe(before);
     expect(values).toEqual([before]);
@@ -429,10 +543,17 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
     const events = yield* SubscriptionRef.make<MetadataEvent>({
       _tag: "resolved",
     });
+    const reads = yield* SubscriptionRef.make(0);
     const profileOf = vi.fn<
       NonNullable<WorkbenchHostDeps["profile"]>["profileOf"]
     >(() =>
-      Effect.succeed({ ok: false, stamped: { stamp: "old", id: undefined } }),
+      Effect.as(
+        SubscriptionRef.update(reads, (count) => count + 1),
+        {
+          ok: false,
+          stamped: { stamp: "old", id: undefined },
+        },
+      ),
     );
     const host = makeWorkbenchHost(
       {
@@ -450,11 +571,7 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
     );
     const atom = fileProfileAtom(file.path);
     const release = host.registry.mount(atom);
-    yield* Effect.promise(() =>
-      waitFor(() =>
-        expect(AsyncResult.isSuccess(host.registry.get(atom))).toBe(true),
-      ),
-    );
+    yield* reach(host.registry, atom, AsyncResult.isSuccess);
     const count = profileOf.mock.calls.length;
     yield* SubscriptionRef.set(events, {
       _tag: "changed",
@@ -462,9 +579,12 @@ it.effect("reads a note's Profile again when its metadata changes", () =>
       data: "",
       cache: {},
     });
-    yield* Effect.promise(() =>
-      waitFor(() => expect(profileOf).toHaveBeenCalledTimes(count + 1)),
+    yield* SubscriptionRef.changes(reads).pipe(
+      Stream.filter((read) => read >= count + 1),
+      Stream.take(1),
+      Stream.runDrain,
     );
+    expect(profileOf).toHaveBeenCalledTimes(count + 1);
     release();
   }),
 );

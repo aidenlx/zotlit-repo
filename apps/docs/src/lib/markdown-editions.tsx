@@ -2,16 +2,6 @@ import { renderToMarkdown } from "fumadocs-core/server";
 import { llms } from "fumadocs-core/source";
 import type { ComponentType, ElementType } from "react";
 
-import { ActionLink } from "@/components/action-link.tsx";
-import { Callout } from "@/components/callout.tsx";
-import { Command } from "@/components/command.tsx";
-import { ContractTable } from "@/components/contract-table.tsx";
-import { lessonMarkdownComponents } from "@/components/learn/lesson-mdx.tsx";
-import { LessonLink } from "@/components/lesson-link.tsx";
-import { SettingsPath } from "@/components/settings-path.tsx";
-import { UiLabel } from "@/components/ui-label.tsx";
-import * as m from "@/paraglide/messages.js";
-
 import type { SiteLocale } from "./i18n.ts";
 import { lessonOpeningMarkdown, lessonOpeningView } from "./lesson-opening.ts";
 import { localizeMarkdownLinks } from "./markdown-locale-links.ts";
@@ -27,6 +17,16 @@ import {
   lessonFurther,
   source,
 } from "./source.ts";
+
+import { ActionLink } from "#components/action-link.tsx";
+import { Callout } from "#components/callout.tsx";
+import { Command } from "#components/command.tsx";
+import { ContractTable } from "#components/contract-table.tsx";
+import { lessonMarkdownComponents } from "#components/learn/lesson-mdx.tsx";
+import { LessonLink } from "#components/lesson-link.tsx";
+import { SettingsPath } from "#components/settings-path.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import * as m from "#paraglide/messages.js";
 
 export const markdownHeaders = {
   "content-type": "text/markdown; charset=utf-8",

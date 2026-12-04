@@ -1,12 +1,6 @@
-import { vValidator } from "@hono/valibot-validator";
-import { Effect } from "effect";
-import type { Context, Next } from "hono";
-import { Hono } from "hono/tiny";
+import { Effect, Result, Schema } from "effect";
 
-import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import {
   batchUpdateRequestSchema,
@@ -17,13 +11,109 @@ import {
   SOURCE_MISMATCH_STATUS,
 } from "@zotlit/protocol";
 import type {
+  DbUpdated,
   ImportMode,
   NotifyEvent,
   NoteStatusResponse,
+  SourceMismatchResponse,
   UpdateScope,
 } from "@zotlit/protocol";
+import { decodeJson } from "@zotlit/shared/json";
 
-import { rejectIncompatibleProtocol } from "./protocol-compat.ts";
+import * as HttpRouter from "./http-router.ts";
+import type { HttpServerRequest } from "./http-server-request.ts";
+import { pathname, RequestError } from "./http-server-request.ts";
+import * as Response from "./http-server-response.ts";
+import { checkProtocol } from "./protocol-compat.ts";
+
+const JSON_CONTENT_TYPE =
+  /^application\/(?:[a-z.-]+\+)?json(?:;\s*[a-z0-9-]+=[^;]+)*$/i;
+
+class BrowserRequestRefused extends Schema.TaggedError<
+  BrowserRequestRefused,
+  { readonly brand: unique symbol }
+>()("BrowserRequestRefused", {}) {}
+class RouteUnavailable extends Schema.TaggedError<
+  RouteUnavailable,
+  { readonly brand: unique symbol }
+>()("RouteUnavailable", {}) {}
+class ProtocolMismatch extends Schema.TaggedError<
+  ProtocolMismatch,
+  { readonly brand: unique symbol }
+>()("ProtocolMismatch", {}) {}
+class SourceRefused extends Schema.TaggedError<
+  SourceRefused,
+  { readonly brand: unique symbol }
+>()("SourceRefused", {
+  reason: Schema.Literals(["other-database", "online-library"]),
+}) {}
+class InvalidPayload extends Schema.TaggedError<
+  InvalidPayload,
+  { readonly brand: unique symbol }
+>()("InvalidPayload", { issues: Schema.String }) {}
+
+type Failure =
+  | BrowserRequestRefused
+  | HttpRouter.RouteNotFound
+  | RouteUnavailable
+  | ProtocolMismatch
+  | SourceRefused
+  | RequestError
+  | InvalidPayload;
+
+function errorResponse(
+  error: Failure,
+  method: string,
+): Response.HttpServerResponse {
+  switch (error._tag) {
+    case "BrowserRequestRefused":
+      return Response.empty({ status: 403 });
+    case "RouteNotFound":
+      return Response.text("404 Not Found", { status: 404 });
+    case "RouteUnavailable":
+      return Response.empty({ status: 404 });
+    case "ProtocolMismatch":
+      return Response.empty({ status: 426 });
+    case "SourceRefused":
+      return method === "PUT"
+        ? Response.jsonUnsafe(
+            { reason: error.reason } satisfies SourceMismatchResponse,
+            { status: SOURCE_MISMATCH_STATUS },
+          )
+        : Response.empty();
+    case "RequestError":
+      return Response.text("Malformed JSON in request body", {
+        status: 400,
+        contentType: "text/plain;charset=UTF-8",
+      });
+    case "InvalidPayload":
+      return Response.jsonUnsafe({ issues: error.issues }, { status: 400 });
+  }
+}
+
+function jsonBody<S extends Schema.Decoder<unknown>>(
+  schema: S,
+  refusal: string,
+) {
+  const decode = Schema.decodeUnknownResult(schema);
+  return Effect.fnUntraced(function* (request: HttpServerRequest) {
+    let value: unknown = {};
+    if (JSON_CONTENT_TYPE.test(request.headers["content-type"] ?? "")) {
+      const text = yield* request.text;
+      value = yield* decodeJson(text).pipe(
+        Effect.mapError((cause) => RequestError.make({ cause })),
+      );
+    }
+    const result = decode(value);
+    if (Result.isSuccess(result)) return result.success;
+    const issues = result.failure.message;
+    yield* Effect.logWarning(refusal).pipe(
+      Effect.annotateLogs({ issues }),
+      withLogCategory("live-update"),
+    );
+    return yield* InvalidPayload.make({ issues });
+  });
+}
 
 function senderDirs(event: NotifyEvent): Record<string, string> {
   const out: Record<string, string> = {};
@@ -32,16 +122,21 @@ function senderDirs(event: NotifyEvent): Record<string, string> {
   return out;
 }
 
+export type DispatchedNotifyEvent = Exclude<NotifyEvent, DbUpdated>;
+
 export interface NoteStatusSource {
   whenIndexed(): Promise<boolean>;
   getIndexedItemKeys(): string[];
 }
 
 export interface LiveUpdateAppDeps {
+  hostname(): string;
   enabled(): boolean;
   acceptedSourceIds(): readonly string[];
+  localItemIds(): boolean;
+  refusedForSource(): void;
   noteIndex: NoteStatusSource;
-  onNotify(event: NotifyEvent): void;
+  onNotify(event: DispatchedNotifyEvent): void;
   onUpdateMany(event: {
     items: number[];
     scope: UpdateScope;
@@ -50,122 +145,100 @@ export interface LiveUpdateAppDeps {
   onImportNotes(event: { items: number[]; mode: ImportMode }): void;
 }
 
-const LIVE_UPDATE_PATHS = [
-  "/notify",
-  "/literature-notes",
-  "/zotero-notes",
-] as const;
+function dnsName(name: string): string {
+  return name.toLowerCase().replace(/\.$/, "");
+}
 
-export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
-  const app = new Hono();
+function acceptsHost(host: string | undefined, hostname: string): boolean {
+  if (host === undefined) return true;
+  const name = host.replace(/:\d+$/, "");
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(name)) return true;
+  if (/^\[[a-f\d:.]+\]$/i.test(name)) return URL.canParse(`http://${name}`);
+  const dns = dnsName(name);
+  return dns === "localhost" || dns === dnsName(hostname);
+}
 
-  const gateEnabled = async (
-    c: Context,
-    next: Next,
-  ): Promise<Response | void> => {
-    if (!deps.enabled()) return c.body(null, 404);
-    await next();
-  };
-  const gateProtocol = async (
-    c: Context,
-    next: Next,
-  ): Promise<Response | void> => {
+export function liveUpdateApp(
+  deps: LiveUpdateAppDeps,
+): HttpRouter.Handler<never> {
+  const readNotify = jsonBody(
+    notifyEventSchema,
+    "Received notify event failed validation",
+  );
+  const readUpdate = jsonBody(
+    batchUpdateRequestSchema,
+    "Received literature-notes update failed validation",
+  );
+  const readImport = jsonBody(
+    importNotesRequestSchema,
+    "Received zotero-notes import failed validation",
+  );
+
+  const guard = Effect.fnUntraced(function* (request: HttpServerRequest) {
+    if (!deps.enabled()) return yield* RouteUnavailable.make({});
     if (
-      rejectIncompatibleProtocol(
-        c.req.header(PROTOCOL_VERSION_HEADER),
+      yield* checkProtocol(
+        request.headers[PROTOCOL_VERSION_HEADER.toLowerCase()],
         "live-update",
-        {
-          transport: "http",
-        },
+        { transport: "http" },
       )
     ) {
-      return c.body(null, 426);
+      return yield* ProtocolMismatch.make({});
     }
-    await next();
-  };
-  const gateSourceId = async (
-    c: Context,
-    next: Next,
-  ): Promise<Response | void> => {
     const expected = deps.acceptedSourceIds();
-    const received = c.req.header(SOURCE_ID_HEADER);
+    const received = request.headers[SOURCE_ID_HEADER.toLowerCase()];
     if (received === undefined || !expected.includes(received)) {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning("Discarded request: source id mismatch").pipe(
+      yield* Effect.logWarning("Discarded request: source id mismatch").pipe(
+        Effect.annotateLogs({
+          expected,
+          received,
+        }),
+        withLogCategory("live-update"),
+      );
+      return yield* SourceRefused.make({
+        reason: deps.localItemIds() ? "other-database" : "online-library",
+      });
+    }
+    if (request.method !== "GET" && !deps.localItemIds()) {
+      yield* Effect.logWarning(
+        "Discarded request: it names items of Zotero on this computer, and the online library is the source",
+      ).pipe(
+        Effect.annotateLogs({ path: pathname(request) }),
+        withLogCategory("live-update"),
+      );
+      if (request.method === "PUT") deps.refusedForSource();
+      return yield* SourceRefused.make({ reason: "online-library" });
+    }
+  });
+
+  const routes: HttpRouter.Route<Failure>[] = [
+    HttpRouter.route(
+      "POST",
+      "/notify",
+      Effect.fnUntraced(function* (request: HttpServerRequest) {
+        const event = yield* readNotify(request);
+        yield* Effect.logDebug("Received notify event").pipe(
           Effect.annotateLogs({
-            expected,
-            received,
+            event: event.event,
+            ...senderDirs(event),
           }),
           withLogCategory("live-update"),
-        ),
-      );
-      return c.body(
-        null,
-        c.req.method === "PUT" ? SOURCE_MISMATCH_STATUS : 204,
-      );
-    }
-    await next();
-  };
-  for (const path of LIVE_UPDATE_PATHS) {
-    app.use(path, gateEnabled, gateProtocol, gateSourceId);
-  }
-
-  app
-    .post(
-      "/notify",
-      vValidator("json", notifyEventSchema, (result, c) => {
-        if (result.success) return;
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("Received notify event failed validation").pipe(
-            Effect.annotateLogs({
-              issues: result.issues,
-            }),
-            withLogCategory("live-update"),
-          ),
         );
-        return c.json(result, 400);
+        if (event.event !== "db/updated") deps.onNotify(event);
+        return Response.empty();
       }),
-      (c) => {
-        const event = c.req.valid("json");
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Received notify event").pipe(
-            Effect.annotateLogs({
-              event: event.event,
-              ...senderDirs(event),
-            }),
-            withLogCategory("live-update"),
-          ),
-        );
-        deps.onNotify(event);
-        return c.body(null, 204);
-      },
-    )
-    .put(
+    ),
+    HttpRouter.route(
+      "PUT",
       "/literature-notes",
-      vValidator("json", batchUpdateRequestSchema, (result, c) => {
-        if (result.success) return;
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "Received literature-notes update failed validation",
-          ).pipe(
-            Effect.annotateLogs({
-              issues: result.issues,
-            }),
-            withLogCategory("live-update"),
-          ),
-        );
-        return c.json(result, 400);
-      }),
-      (c) => {
-        const body = c.req.valid("json");
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Received literature-notes update").pipe(
-            Effect.annotateLogs({
-              items: body.items.length,
-              scope: body.scope,
-            }),
-            withLogCategory("live-update"),
-          ),
+      Effect.fnUntraced(function* (request: HttpServerRequest) {
+        const body = yield* readUpdate(request);
+        yield* Effect.logDebug("Received literature-notes update").pipe(
+          Effect.annotateLogs({
+            items: body.items.length,
+            scope: body.scope,
+          }),
+          withLogCategory("live-update"),
         );
         void yieldToMain().then(() => {
           deps.onUpdateMany({
@@ -176,55 +249,55 @@ export function createLiveUpdateApp(deps: LiveUpdateAppDeps): Hono {
               : { profileId: body.profileId }),
           });
         });
-        return c.body(null, 204);
-      },
-    )
-    .put(
-      "/zotero-notes",
-      vValidator("json", importNotesRequestSchema, (result, c) => {
-        if (result.success) return;
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "Received zotero-notes import failed validation",
-          ).pipe(
-            Effect.annotateLogs({
-              issues: result.issues,
-            }),
-            withLogCategory("live-update"),
-          ),
-        );
-        return c.json(result, 400);
+        return Response.empty();
       }),
-      (c) => {
-        const body = c.req.valid("json");
-        Effect.runSyncWith(logServices)(
-          Effect.logDebug("Received zotero-notes import").pipe(
-            Effect.annotateLogs({
-              items: body.items.length,
-              mode: body.mode,
-            }),
-            withLogCategory("live-update"),
-          ),
+    ),
+    HttpRouter.route(
+      "PUT",
+      "/zotero-notes",
+      Effect.fnUntraced(function* (request: HttpServerRequest) {
+        const body = yield* readImport(request);
+        yield* Effect.logDebug("Received zotero-notes import").pipe(
+          Effect.annotateLogs({
+            items: body.items.length,
+            mode: body.mode,
+          }),
+          withLogCategory("live-update"),
         );
         void yieldToMain().then(() => {
           deps.onImportNotes({ items: body.items, mode: body.mode });
         });
-        return c.body(null, 204);
-      },
-    )
-    .get("/literature-notes", async (c) => {
-      if (!(await deps.noteIndex.whenIndexed())) return c.body(null, 404);
-      const keys = deps.noteIndex.getIndexedItemKeys();
-      Effect.runSyncWith(logServices)(
-        Effect.logDebug("Answered literature-notes status query").pipe(
+        return Response.empty();
+      }),
+    ),
+    HttpRouter.route(
+      "GET",
+      "/literature-notes",
+      Effect.fnUntraced(function* () {
+        if (!(yield* Effect.promise(() => deps.noteIndex.whenIndexed())))
+          return yield* RouteUnavailable.make({});
+        const keys = deps.noteIndex.getIndexedItemKeys();
+        yield* Effect.logDebug("Answered literature-notes status query").pipe(
           Effect.annotateLogs({
             keys: keys.length,
           }),
           withLogCategory("live-update"),
-        ),
-      );
-      return c.json({ keys } satisfies NoteStatusResponse);
-    });
-
-  return app;
+        );
+        return Response.jsonUnsafe({ keys } satisfies NoteStatusResponse);
+      }),
+    ),
+  ];
+  const dispatch = HttpRouter.toHttpEffect(routes, { guard });
+  const handle: HttpRouter.Handler<Failure> = (request) =>
+    Object.hasOwn(request.headers, "origin") ||
+    Object.hasOwn(request.headers, "sec-fetch-site") ||
+    !acceptsHost(request.headers.host, deps.hostname())
+      ? Effect.fail(BrowserRequestRefused.make({}))
+      : dispatch(request);
+  return (request) =>
+    handle(request).pipe(
+      Effect.catch((error) =>
+        Effect.succeed(errorResponse(error, request.method)),
+      ),
+    );
 }

@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # The read engine takes a driver-neutral SQLite client
 
-Amends [ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md) and [ADR 0066](0066-item-query-is-a-deep-module-with-two-operations.md): the borrowed client of ZoteroReads and Item Query is a `ZoteroDatabase`, not the `node:sqlite` client.
+The borrowed client of ZoteroReads ([ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md)) and Item Query ([ADR 0066](0066-item-query-is-a-deep-module-with-two-operations.md)) is a `ZoteroDatabase`, not the `node:sqlite` client.
 
 `ZoteroDatabase` (`packages/db/src/client/database.ts`, exported from `@zotlit/db`) is Drizzle's `SQLiteAsyncDatabase<"sync", unknown, typeof relations>`: the SQLite database of Drizzle in the synchronous result mode, over the Zotero relations. Every query, reader, layout read and template context of `@zotlit/db`, the Item Query engine, the Template Workbench snapshot and the ZoteroReads handlers take it as a value.
 
@@ -23,7 +19,7 @@ desktop host / Node test                 mobile host (later)
 - **Adapters are leaves.** `@zotlit/db/client/node` is the one module that imports `node:sqlite`. Its `NodeDatabaseClient` is `ZoteroDatabase` plus the `$client` handle; only the code that opens or closes a connection names it: the desktop source and connection lifecycle of ZoteroReads, and Node tests.
 - **One synchronous variant.** The asynchronous `sqlocal` client and the `…Async` query twins had no reader and are gone. The asynchronous boundary stays the ZoteroReads RPC.
 - **Conformance.** `describeDriverConformance` (`@zotlit/db-testing/conformance`) states what the engine needs from a driver behind Drizzle: number, text, real and null values, bound parameters, statement reuse, `json_each`, `json_object` / `json_group_array`, `pragma_table_info` over `sqlite_schema`, and synchronous errors whose innermost cause carries the SQLite message (no such table, read-only database, locked database). The file loads no Node module, so a Worker test of a second adapter runs the same cases.
-- **Lint boundary.** The source of the engine packages (`db`, `item-query`, `item-lookup`, `filter-expression`, `zotero-types`, `shared`, `protocol`, `templates`) loads no Node built-in (`import/no-nodejs-modules`) and no `obsidian`, `electron` or `@zotlit/db/client/node` (`no-restricted-imports`). Tests, configuration and scripts are outside the rule; `src/client/node.ts` and `src/lib/zt-path.ts` of `@zotlit/db` are the two named Node files.
+- **Lint boundary.** The engine packages (`db`, `item-query`, `filter-expression`, `zotero-types`, `shared`, `protocol`, `templates`) state the Worker zone (`zotlit.layer` in each manifest), so their source loads no Node built-in (`zotlit-runtime/no-node-builtin`) and reaches no `obsidian`, Electron or desktop-zone file such as `@zotlit/db/client/node` ([ADR 0117](0117-runtime-zones-are-checked-by-the-module-graph.md)). Tests, configuration and scripts are outside the rule; `src/desktop/` of `@zotlit/db`, which holds `node-client.ts`, is its one Node folder.
 
 ## Why
 

@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import mark from "@brand/zotlit-mark-16.svg?raw";
-import wordmark from "@brand/zotlit-wordmark.svg?raw";
+
 import { expect, it } from "vitest";
+
+import mark from "@zotlit/brand/zotlit-mark-16.svg?raw";
+import wordmark from "@zotlit/brand/zotlit-wordmark.svg?raw";
 
 import { brandPaths } from "./brand.ts";
 

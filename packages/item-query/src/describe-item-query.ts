@@ -9,16 +9,16 @@ import type {
 import type { QueryDataset } from "./dataset.ts";
 import { describeQueryCustomFields } from "./describe-query-custom-fields.ts";
 import type { ValueShape } from "./fields.ts";
+import type {
+  FunctionDefinition,
+  FunctionParameter,
+} from "./filter-functions.ts";
 import {
   GLOBAL_FUNCTIONS,
   IF_FUNCTION,
   METHOD_ENTRIES,
   PROPERTY_ENTRIES,
   VALUE_TYPES,
-} from "./filter-functions.ts";
-import type {
-  FunctionDefinition,
-  FunctionParameter,
 } from "./filter-functions.ts";
 import type { FilterValueType } from "./filter-values.ts";
 import { parseProjectionPath } from "./projection-path.ts";
@@ -107,16 +107,14 @@ export interface ItemQuerySchema {
   };
 }
 
-export function describeItemQuery(): Effect.Effect<
+export const describeItemQuery: Effect.Effect<
   ItemQuerySchema,
   ItemQueryLayoutError | ItemQueryDatabaseError,
   ItemQueryDatabase
-> {
-  return describeQuery(ITEMS, {});
-}
+> = Effect.suspend(() => describeQuery(ITEMS, {}));
 
 export function describeQuery<Vocabulary extends object>(
-  dataset: QueryDataset<any>,
+  dataset: QueryDataset,
   vocabulary: Vocabulary,
 ): Effect.Effect<
   Vocabulary & ItemQuerySchema,

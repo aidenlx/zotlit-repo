@@ -1,0 +1,158 @@
+name: Local search index on Windows
+
+on:
+  pull_request:
+    paths:
+      - packages/search-tokenizer/**
+      - packages/zotero-reads/src/desktop/**
+      - .github/workflows/local-search-windows.yml
+  workflow_dispatch:
+    inputs:
+      measure:
+        description: Time each pass of a refresh at 50,000 and 100,000 items
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-search-windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows-clone-probe:
+    name: Change detection and clones on NTFS
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          install_args: node
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Install the dependencies of the tests
+        run: pnpm install --filter "@zotlit/zotero-reads..." --frozen-lockfile --ignore-scripts
+      - name: Generate the language packs
+        run: pnpm --filter @zotlit/plugin-messages generate:language-packs
+      - name: The temporary folder is on NTFS
+        shell: pwsh
+        run: |
+          $volume = fsutil fsinfo volumeinfo (Split-Path $env:RUNNER_TEMP -Qualifier)
+          $volume
+          if (-not ($volume -match 'File System Name\s*:\s*NTFS')) { exit 1 }
+      - name: Run the detection test on the product functions
+        working-directory: packages/zotero-reads
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          ZOTLIT_DETECTION_REPORT: ${{ runner.temp }}/detection.jsonl
+        run: pnpm exec vitest run src/desktop/source-detection.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/detection.json"
+      - name: Stop the check of a replaced clone and remove its folder
+        working-directory: packages/zotero-reads
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: pnpm exec vitest run src/desktop/source.test.ts -t "stops the check of a clone that a newer clone replaces"
+      - name: Every case ran
+        if: ${{ !cancelled() }}
+        run: |
+          node -e '
+          const fs = require("node:fs");
+          const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+          const cases = report.testResults.flatMap((file) => file.assertionResults);
+          const passed = cases.filter((test) => test.status === "passed");
+          const lines = fs.existsSync(process.argv[2]) ? fs.readFileSync(process.argv[2], "utf8") : "";
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Change detection on NTFS\n\n" + passed.length + " of " + cases.length + " cases passed\n\n<pre>\n" + lines + "</pre>\n");
+          console.log(passed.length + " of " + cases.length + " cases passed");
+          console.log(lines);
+          if (cases.length === 0 || passed.length !== cases.length) process.exit(1);
+          ' "$RUNNER_TEMP/detection.json" "$RUNNER_TEMP/detection.jsonl"
+      - name: Time each pass of a refresh, 3 new processes
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.measure }}
+        working-directory: packages/zotero-reads
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          ZOTLIT_CLONE_MEASURE: "1"
+          ZOTLIT_CLONE_MEASURE_DIR: ${{ runner.temp }}/clone-measure
+          ZOTLIT_CLONE_MEASURE_REPORT: ${{ runner.temp }}/clone-measure.jsonl
+        run: |
+          for _ in 1 2 3; do
+            pnpm exec vitest run src/desktop/clone-measure.test.ts
+          done
+          node -e '
+          const fs = require("node:fs");
+          const samples = fs.readFileSync(process.argv[1], "utf8").trim().split("\n").map((line) => JSON.parse(line));
+          const median = (values) => values.sort((a, b) => a - b)[values.length >> 1];
+          const passes = ["snapshotSourceMs", "copyFileMs", "prepareReadAutoMs", "quickCheckMs"];
+          const libraries = samples[0].rows.map((row) => row.library);
+          const head = "| Pass (median of " + samples.length + ", ms) | " + libraries.join(" | ") + " |";
+          const rule = "|---|" + libraries.map(() => "---:").join("|") + "|";
+          const body = passes.map((pass) => "| " + pass + " | " + libraries.map((library) => median(samples.map((s) => s.rows.find((row) => row.library === library)[pass]))).join(" | ") + " |");
+          const sizes = "| bytes / WAL bytes | " + samples[0].rows.map((row) => row.bytes + " / " + row.walBytes).join(" | ") + " |";
+          const about = samples[0].cpus + " processors (" + samples[0].cpuModel + "), image " + samples[0].image + ", Node " + samples[0].node;
+          const table = ["## Clone times on NTFS", "", about, "", head, rule, ...body, sizes, ""].join("\n");
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, table + "\n");
+          console.log(table);
+          ' "$ZOTLIT_CLONE_MEASURE_REPORT"
+
+  tokenizer:
+    name: Tokenizer Build
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+    permissions:
+      contents: read
+
+  windows-local-index:
+    name: Local search index on Windows
+    needs: tokenizer
+    if: ${{ !cancelled() && needs.tokenizer.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          install_args: node
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Install the dependencies of the tests
+        run: pnpm install --filter "@zotlit/zotero-reads..." --frozen-lockfile --ignore-scripts
+      - name: Generate the language packs
+        run: pnpm --filter @zotlit/plugin-messages generate:language-packs
+      - name: Tokenizer Build of this run
+        if: needs.tokenizer.outputs.stored == 'false'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: search-tokenizer-libraries
+          path: ${{ runner.temp }}/search-tokenizer-libraries
+      - name: The Tokenizer Build of the tree
+        env:
+          ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
+        run: node packages/search-tokenizer/scripts/tokenizer-build.ts
+      - name: Run the tests of the local search index
+        working-directory: packages/zotero-reads
+        run: pnpm exec vitest run src/desktop/local-search.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/local-search.json"
+      - name: Every case ran, the clone removal case among them
+        run: |
+          node -e '
+          const report = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+          const cases = report.testResults.flatMap((file) => file.assertionResults);
+          const passed = cases.filter((test) => test.status === "passed");
+          console.log(passed.length + " of " + cases.length + " cases passed");
+          if (cases.length === 0 || passed.length !== cases.length) process.exit(1);
+          if (!passed.some((test) => test.title.startsWith("removes the clone of each refresh"))) process.exit(1);
+          ' "$RUNNER_TEMP/local-search.json"

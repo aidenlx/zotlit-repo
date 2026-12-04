@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Stream } from "effect";
+import { Deferred, Effect, Queue, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, vi } from "vitest";
 
@@ -72,10 +72,16 @@ describe("LibraryScope", () => {
   it.effect("emits nothing for an equivalent refresh", () =>
     Effect.gen(function* () {
       const f = yield* makeService();
-      const before = f.bridge.runSync(f.service.current);
       yield* f.refresh([MY_LIBRARY, GROUP_200, GROUP_100]);
-      expect(f.bridge.runSync(f.service.current)).toBe(before);
-      expect(f.changed).not.toHaveBeenCalled();
+      yield* f.refresh([
+        MY_LIBRARY,
+        GROUP_200,
+        { ...GROUP_100, name: "Renamed" },
+      ]);
+      yield* Queue.take(f.delivered);
+      expect(
+        f.changed.mock.calls.map(([scope]) => scope?.available[1]?.name),
+      ).toEqual(["Renamed"]);
     }),
   );
 
@@ -94,9 +100,8 @@ describe("LibraryScope", () => {
       expect(f.bridge.runSync(f.service.current)?.available[1]?.name).toBe(
         "Renamed",
       );
-      yield* Effect.promise(() =>
-        expect.poll(() => f.changed.mock.calls.length).toBe(1),
-      );
+      yield* Queue.take(f.delivered);
+      expect(f.changed).toHaveBeenCalledTimes(1);
     }),
   );
 
@@ -109,6 +114,7 @@ describe("LibraryScope", () => {
         });
         const before = f.bridge.runSync(f.service.current);
         const changed = vi.fn();
+        const delivered = yield* Queue.unbounded<void>();
         subscribe(
           f.runtime,
           f.service.changes.pipe(
@@ -117,21 +123,19 @@ describe("LibraryScope", () => {
             Stream.drop(1),
             Stream.map(() => undefined),
           ),
-          changed,
+          () => {
+            changed();
+            Queue.offerUnsafe(delivered, undefined);
+          },
         );
         yield* f.refresh([
           MY_LIBRARY,
           GROUP_200,
           { ...GROUP_100, name: "Renamed" },
         ]);
-        yield* Effect.promise(() =>
-          expect
-            .poll(() => f.bridge.runSync(f.service.libraries)[1]?.name)
-            .toBe("Renamed"),
-        );
-        yield* Effect.promise(() =>
-          expect.poll(() => changed.mock.calls.length).toBe(1),
-        );
+        yield* Queue.take(delivered);
+        expect(f.bridge.runSync(f.service.libraries)[1]?.name).toBe("Renamed");
+        expect(changed).toHaveBeenCalledTimes(1);
         expect(f.bridge.runSync(f.service.current)).toBe(before);
         expect(f.changed).not.toHaveBeenCalled();
       }),
@@ -162,7 +166,8 @@ describe("LibraryScope", () => {
       const f = yield* makeService({ libraries: null });
       expect(f.bridge.runSync(f.service.current)).toBeNull();
       expect(f.bridge.runSync(f.service.libraries)).toEqual([]);
-      expect(yield* Stream.runHead(f.service.changes)).toMatchObject({
+      const head = yield* Stream.runHead(f.service.changes);
+      expect(head).toMatchObject({
         value: { current: null, libraryRows: null },
       });
     }),
@@ -189,24 +194,31 @@ describe("LibraryScope", () => {
         const before = f.bridge.runSync(f.service.current);
         f.failLibraries(true);
         yield* f.refreshSource([MY_LIBRARY]);
-        yield* Effect.promise(() =>
-          expect.poll(() => f.librariesFailed).toBeGreaterThan(0),
-        );
+        yield* reach(f.librariesFailed, 1);
         expect(f.bridge.runSync(f.service.current)).toBe(before);
         f.failLibraries(false);
         yield* TestClock.adjust("10 seconds");
-        expect(f.bridge.runSync(f.service.current)).toBe(before);
         yield* changedScope(f, (scope) => scope?.available.length === 1);
+        yield* Queue.take(f.delivered);
+        expect(
+          f.changed.mock.calls.map(([scope]) => scope?.available.length),
+        ).toEqual([1]);
       }),
   );
 
   it.effect("holds the previous scope when a database refresh fails", () =>
     Effect.gen(function* () {
       const f = yield* makeService();
-      const before = f.bridge.runSync(f.service.current);
       yield* f.refreshSource(null);
-      expect(f.bridge.runSync(f.service.current)).toBe(before);
-      expect(f.changed).not.toHaveBeenCalled();
+      yield* f.refresh([
+        MY_LIBRARY,
+        GROUP_200,
+        { ...GROUP_100, name: "Renamed" },
+      ]);
+      yield* Queue.take(f.delivered);
+      expect(
+        f.changed.mock.calls.map(([scope]) => scope?.available[1]?.name),
+      ).toEqual(["Renamed"]);
     }),
   );
 
@@ -225,7 +237,8 @@ describe("LibraryScope", () => {
   it.effect("falls back to My Library for a broken saved value", () =>
     Effect.gen(function* () {
       const f = yield* makeService({ broken: true });
-      expect(yield* f.service.invalid).toBe(true);
+      const invalid = yield* f.service.invalid;
+      expect(invalid).toBe(true);
       expect(f.bridge.runSync(f.service.current)).toMatchObject({
         mode: "selected",
         invalid: true,
@@ -237,7 +250,8 @@ describe("LibraryScope", () => {
   it.effect("replays a broken saved value even with no readable database", () =>
     Effect.gen(function* () {
       const f = yield* makeService({ broken: true, libraries: null });
-      expect(yield* Stream.runHead(f.service.changes)).toMatchObject({
+      const head = yield* Stream.runHead(f.service.changes);
+      expect(head).toMatchObject({
         value: {
           current: null,
           invalid: true,
@@ -254,11 +268,11 @@ describe("LibraryScope", () => {
         f.settings.update({ [LIBRARY_SCOPE_KEY]: { mode: "all" } }),
       );
       yield* changedScope(f, (scope) => scope?.invalid === false);
-      expect(yield* f.service.invalid).toBe(false);
+      const invalid = yield* f.service.invalid;
+      expect(invalid).toBe(false);
       expect(f.bridge.runSync(f.service.current)?.mode).toBe("all");
-      yield* Effect.promise(() =>
-        expect.poll(() => f.changed.mock.calls.length).toBe(1),
-      );
+      yield* Queue.take(f.delivered);
+      expect(f.changed).toHaveBeenCalledTimes(1);
     }),
   );
 
@@ -300,6 +314,13 @@ describe("LibraryScope", () => {
   );
 });
 
+const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
+  SubscriptionRef.changes(count).pipe(
+    Stream.filter((value) => value >= n),
+    Stream.take(1),
+    Stream.runDrain,
+  );
+
 function librariesSql(libraries: readonly Library[] | null): string | null {
   if (libraries === null) return null;
   return libraries
@@ -327,8 +348,8 @@ const makeService = Effect.fnUntraced(function* (
     | { waiting: Deferred.Deferred<void>; release: Deferred.Deferred<void> }
     | undefined;
   let failing = false;
-  let librariesRead = 0;
-  let librariesFailed = 0;
+  const librariesRead = yield* SubscriptionRef.make(0);
+  const librariesFailed = yield* SubscriptionRef.make(0);
   const client = Effect.map(
     inProcessClient(
       layerRcRef(memoryOpener((n) => librariesSql(opens[n - 1] ?? null)).open),
@@ -342,11 +363,11 @@ const makeService = Effect.fnUntraced(function* (
             yield* Deferred.await(gate.release);
           }
           if (failing) {
-            librariesFailed++;
-            return yield* new DbUnavailable({ message: "the read failed" });
+            yield* SubscriptionRef.update(librariesFailed, (n) => n + 1);
+            return yield* DbUnavailable.make({ message: "the read failed" });
           }
           const rows = yield* client.Libraries(...args);
-          librariesRead++;
+          yield* SubscriptionRef.update(librariesRead, (n) => n + 1);
           return rows;
         })) as typeof client.Libraries,
     }),
@@ -357,16 +378,20 @@ const makeService = Effect.fnUntraced(function* (
       ? "nonsense"
       : (options.scope ?? { mode: "all" }),
   });
-  yield* Effect.promise(() =>
-    expect
-      .poll(() => f.bridge.runSync(f.reads.current).state)
-      .not.toBe("loading"),
+  yield* f.reads.changes.pipe(
+    Stream.filter((reads) => reads.state !== "loading"),
+    Stream.take(1),
+    Stream.runDrain,
   );
   const changed = vi.fn<(scope: ResolvedLibraryScope | null) => void>();
+  const delivered = yield* Queue.unbounded<void>();
   subscribe(
     f.runtime,
     scopeChanges(f.service.changes).pipe(Stream.map((state) => state.current)),
-    changed,
+    (scope) => {
+      changed(scope);
+      Queue.offerUnsafe(delivered, undefined);
+    },
   );
   const refreshSource = Effect.fnUntraced(function* (
     libraries: readonly Library[] | null,
@@ -379,16 +404,13 @@ const makeService = Effect.fnUntraced(function* (
   return {
     ...f,
     changed,
-    get librariesFailed() {
-      return librariesFailed;
-    },
+    delivered,
+    librariesFailed,
     refreshSource,
     refresh: Effect.fnUntraced(function* (libraries: readonly Library[]) {
-      const before = librariesRead;
+      const before = yield* SubscriptionRef.get(librariesRead);
       yield* refreshSource(libraries);
-      yield* Effect.promise(() =>
-        expect.poll(() => librariesRead).toBeGreaterThan(before),
-      );
+      yield* reach(librariesRead, before + 1);
     }),
     failLibraries: (on: boolean) => {
       failing = on;

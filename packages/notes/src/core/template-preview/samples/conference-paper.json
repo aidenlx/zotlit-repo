@@ -994,16 +994,8 @@
       "reason": "The Attachment has no permitted vault-relative target."
     },
     {
-      "path": "zt.weblink",
-      "reason": "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots."
-    },
-    {
       "path": "annotations[0].zt.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
-    },
-    {
-      "path": "annotations[0].zt.parentItem.weblink",
-      "reason": "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots."
     },
     {
       "path": "annotations[0].zt.parentAttachment.filePath",
@@ -1016,10 +1008,6 @@
     {
       "path": "annotations[1].zt.fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
-    },
-    {
-      "path": "annotations[1].zt.parentItem.weblink",
-      "reason": "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots."
     },
     {
       "path": "annotations[1].zt.parentAttachment.filePath",
@@ -1071,5 +1059,5 @@
       ]
     ]
   },
-  "revision": "dda6f5165b070ae3dbbb3a91bc0f1b0671df0a9207872d0dec05b91a179254de"
+  "revision": "ad309ac40d529b860a549d90bc2fa66af75b7adac10a6b8176126e4945698f0d"
 }

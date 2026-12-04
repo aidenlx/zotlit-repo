@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import type { GraphColor, GraphEngine, GraphOptions } from "obsidian";
+import type {
+  GraphColor,
+  GraphColorGroupSection,
+  GraphEngine,
+  GraphOptions,
+} from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
@@ -13,7 +18,10 @@ import {
 } from "./groups.ts";
 import { GraphNodeColors } from "./node-color.ts";
 
-import { FakeColorGroupSection } from "#__fixtures__/graph-citations/test-double.ts";
+import {
+  FakeColorGroupSection,
+  isColorGroups,
+} from "#__fixtures__/graph-citations/test-double.ts";
 import {
   themeStates,
   themeStatesNothing,
@@ -44,7 +52,7 @@ function fixture() {
   section.setColorQueries([]);
   const setOptions = vi.fn((options: GraphOptions) => {
     const groups = options.colorGroups;
-    if (Array.isArray(groups)) section.setColorQueries(groups);
+    if (isColorGroups(groups)) section.setColorQueries(groups);
   });
   const engine = stubService<GraphEngine>("GraphEngine", {
     colorGroupOptions: section,
@@ -67,14 +75,10 @@ describe("installGroupsButton", () => {
 
     using _button = installGroupsButton(engine, new GraphNodeColors());
 
-    const containers = [...section.childrenEl.children].map(
-      (el) => el.className,
+    const containers = [...section.childrenEl.children].map((el) =>
+      el.matches(".graph-color-button-container"),
     );
-    expect(containers).toEqual([
-      "graph-color-groups-container",
-      "graph-color-button-container",
-      "graph-color-button-container",
-    ]);
+    expect(containers).toEqual([false, true, true]);
     expect(section.childrenEl.lastElementChild!.textContent).toBe(
       m.graph_citations_add_literature_notes_group(),
     );
@@ -204,8 +208,9 @@ describe("installGroupsButton", () => {
   });
 
   it("builds no button and reports once when the build moved a member", () => {
-    const engine: GraphEngine = Object.create(null);
-    engine.colorGroupOptions = Object.create(null);
+    const engine: GraphEngine = {};
+    const section: Partial<GraphColorGroupSection> = {};
+    engine.colorGroupOptions = section as GraphColorGroupSection;
 
     using _first = installGroupsButton(engine, new GraphNodeColors());
     using _second = installGroupsButton(engine, new GraphNodeColors());

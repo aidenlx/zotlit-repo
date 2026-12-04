@@ -11,6 +11,10 @@ export const NATIVE_DEFAULT_OPTIONS: GraphOptions = {
   showOrphans: true,
 };
 
+export function isColorGroups(value: unknown): value is GraphColorGroup[] {
+  return Array.isArray(value);
+}
+
 export class FakeControlSection implements GraphControlSection {
   readonly childrenEl: HTMLElement = createDiv();
   readonly optionListeners: Record<string, GraphOptionListener> = {};

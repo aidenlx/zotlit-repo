@@ -1,17 +1,18 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 import type { ItemBaseFieldName, ItemBaseFields } from "#lib/zt-venue.ts";
+import { sql } from "drizzle-orm";
 
 import type { ItemFields } from "@zotlit/zotero-types";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { getBaseFieldTable } from "./_base-fields.ts";
 import type { BaseFieldTable } from "./_base-fields.ts";
+import { getBaseFieldTable } from "./_base-fields.ts";
+import type { FindManyOptions, QueryRow } from "./_shared.ts";
 import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
-import type { ChildItemType, FindManyOptions, QueryRow } from "./_shared.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
-import type { GroupIDMemo } from "./libraries.ts";
+import { libraryGroupID } from "./libraries.ts";
 
+import { items } from "#drizzle/schema.ts";
 import {
   EMPTY_ITEM_BASE_FIELDS,
   ITEM_BASE_FIELDS,
@@ -44,17 +45,6 @@ export type Item = BaseItem & {
   groupID: number | null;
 };
 
-export type ChildItemFields = Extract<
-  ItemFields,
-  { readonly itemType: ChildItemType }
->;
-
-export function isChildItemFields(
-  fields: ItemFields,
-): fields is ChildItemFields {
-  return CHILD_ITEM_TYPES.some((itemType) => itemType === fields.itemType);
-}
-
 const itemFindOptions = {
   columns: {
     itemID: true,
@@ -64,6 +54,7 @@ const itemFindOptions = {
     dateModified: true,
     itemTypeID: true,
   },
+  extras: { groupID: (item) => libraryGroupID(item.libraryID) },
   with: {
     itemType: {
       columns: { typeName: true },
@@ -191,9 +182,9 @@ function toFields(
 
 function toItem(
   row: ItemRow,
-  groupID: number | null,
   baseFieldTable: BaseFieldTable<ItemBaseFieldName>,
 ): Item {
+  const { groupID } = row;
   const { namedProps, customFields, baseFields } = toFields(
     row,
     baseFieldTable,
@@ -227,26 +218,21 @@ export function getItemsByLibrary(
   db: ZoteroDatabase,
   libraryID: number,
 ): Item[] {
-  const groupId = groupIDForLibrary(db, libraryID);
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
   return itemsByLibraryQuery
     .prepared(db)
     .all({ libraryID })
-    .map((r) => toItem(r, groupId, baseFieldTable));
+    .map((r) => toItem(r, baseFieldTable));
 }
 
 export function getItemsByID(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): Item[] {
   if (itemIDs.length === 0) return [];
 
-  const memo = opts?.memo ?? new Map();
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
-  return itemsByIdsQuery(db, itemIDs).map((row) =>
-    toItem(row, resolveGroupID(db, row.libraryID, memo), baseFieldTable),
-  );
+  return itemsByIdsQuery(db, itemIDs).map((row) => toItem(row, baseFieldTable));
 }
 
 export function getItemTypeByKey(
@@ -260,17 +246,48 @@ export function getItemTypeByKey(
   );
 }
 
+const hydrationSize = defineQuery<{ libraryID: number; keys: string }>()(
+  (db, { placeholder }) =>
+    db
+      .select({
+        key: items.key,
+        bytes: sql<number>`4096 +
+      (select coalesce(sum(512 + 16 * (length(cast(v.value as blob)) + length(cast(f.fieldName as blob)))), 0)
+       from itemData d join itemDataValues v on v.valueID=d.valueID
+       join fieldsCombined f on f.fieldID=d.fieldID where d.itemID="items"."itemID") +
+      (select coalesce(sum(512 + 16 * (coalesce(length(cast(c.firstName as blob)),0) + coalesce(length(cast(c.lastName as blob)),0))), 0)
+       from itemCreators ic join creators c on c.creatorID=ic.creatorID where ic.itemID="items"."itemID")
+    `,
+      })
+      .from(items)
+      .where(
+        sql`${items.libraryID}=${placeholder("libraryID")} and ${items.key} in (select value from json_each(${placeholder("keys")}))
+          and not exists (select 1 from deletedItems d where d.itemID="items"."itemID")
+          and exists (select 1 from itemTypesCombined t where t.itemTypeID=${items.itemTypeID}
+            and t.typeName not in (select value from json_each(${JSON.stringify(CHILD_ITEM_TYPES)})))`,
+      ),
+);
+
+export function itemHydrationSizes(
+  db: ZoteroDatabase,
+  libraryID: number,
+  keys: readonly string[],
+) {
+  return hydrationSize
+    .prepared(db)
+    .all({ libraryID, keys: JSON.stringify(keys) });
+}
+
 export function getItemsByKey(
   db: ZoteroDatabase,
   keys: readonly string[],
-  opts: { libraryID: number; memo?: GroupIDMemo },
+  opts: { libraryID: number },
 ): Item[] {
   if (keys.length === 0) return [];
 
   const { libraryID } = opts;
   const rows = itemsByKeysQuery(db, keys, { params: { libraryID } });
   if (rows.length === 0) return [];
-  const groupId = resolveGroupID(db, libraryID, opts.memo ?? new Map());
   const baseFieldTable = getBaseFieldTable(db, ITEM_BASE_FIELDS);
-  return rows.map((row) => toItem(row, groupId, baseFieldTable));
+  return rows.map((row) => toItem(row, baseFieldTable));
 }

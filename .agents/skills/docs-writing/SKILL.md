@@ -27,17 +27,17 @@ An explanation lives in one of three places: one or two sentences beside the act
 
 ## Search
 
-- One page owns one search intent, in the searcher's words. Before you plan a page, search the titles and descriptions under `apps/docs/content/` for a page that owns the intent already. That page is the one you write: rewrite it into its kind; its lookup material belongs on a reference page.
-- `searchTitle` (docs pages): one plain statement of the task, at most 60 characters, naming Zotero or Obsidian where the task involves them. It is the page's H1 and `<title>`. `title` is the sidebar label: two to four words. On a branch whose `apps/docs/content.config.ts` lacks `searchTitle`, the search title goes in `title`. A lesson's title follows the same rule through its brief.
+- One page owns one search intent, in the searcher's words. Before you plan a page, search the titles and descriptions of the docs site's content pages for a page that owns the intent already. That page is the one you write: rewrite it into its kind; its lookup material belongs on a reference page.
+- `searchTitle` (docs pages): one plain statement of the task, at most 60 characters, naming Zotero or Obsidian where the task involves them. It is the page's H1 and `<title>`. `title` is the sidebar label: two to four words. On a branch whose docs page schema lacks `searchTitle`, the search title goes in `title`. A lesson's title follows the same rule through its brief.
 - `description`: at most 160 characters, with the answer in the first 120.
 
 ## Procedure
 
-Keep every working file under `apps/docs/.scratch/<page-slug>/`.
+Keep every working file under `.scratch/<page-slug>/` of the docs site workspace.
 
 1. **Place the page.** Name its job, its kind, and its search intent.
 2. **Collect the facts from the product.** Every fact comes from the product, an existing docs page on `main`, or a source you opened.
-   - A lesson's steps are its **docs walk**, `packages/e2e/src/docs-walks/<slug>.walk.ts`: one `it` per step, run through the real apps. The walk also takes the step stills and recordings; read [the docs-walk guide](../../../packages/e2e/src/docs-walks/AGENTS.md). A step the walk does not assert is a step to add to the walk first.
+   - A lesson's steps are its **docs walk**: one `it` per step, run through the real apps. The walk also takes the step stills and recordings; read [the docs-walk guide](../../../packages/e2e/src/docs-walks/AGENTS.md). A step the walk does not assert is a step to add to the walk first.
    - A recipe or answer page takes its facts from the running apps (`obsidian-debug`, `zotero-rdp-debug`), the source, and the existing page. Its screenshots come from `docs-screenshot`.
    - A ZotLit label is the exact string in `messages/en.json`; note its message key beside it. A label of Obsidian or Zotero is the string you read in the running app.
 3. **Write the fact sheet** (`facts.md`). Model: [`references/fact-sheet-model.md`](references/fact-sheet-model.md), a lesson's; the same shape serves every kind. It holds, in order:
@@ -63,7 +63,7 @@ Keep every working file under `apps/docs/.scratch/<page-slug>/`.
 
    Run one at a time; parallel runs have stalled. `< /dev/null` is required.
 
-6. **Check the draft against the fact sheet:** every label exact, every step present once, nothing added that the fact sheet does not hold, lengths within the brief. Then run `slop-check` on it. Fix a wrong fact by correcting the fact sheet and running again, or by the smallest edit to the wrong words; fix a slop flag by the smallest edit. Leave Gemini's wording alone otherwise.
+6. **Check the draft against the fact sheet:** every label exact, every step present once, nothing added that the fact sheet does not hold, lengths within the brief. Then run the `slop-check` skill on it. Fix a wrong fact by correcting the fact sheet and running again, or by the smallest edit to the wrong words; fix a slop flag by the smallest edit. Leave Gemini's wording alone otherwise.
 7. **Build the page** from the checked draft (this step covers `/docs` pages; a lesson follows "Learn" in `apps/docs/DESIGN.md`):
    - The draft's `Title` is the frontmatter `searchTitle`, its `Sidebar label` is `title`, and its `Description` is `description`.
    - Render every ZotLit label through the typed label components, as [`apps/docs/policies/ui-labels.md`](../../../apps/docs/policies/ui-labels.md) says.

@@ -10,6 +10,7 @@ import type {
 } from "#desktop/note-import/batch-import.ts";
 import type { NoteImportView } from "#desktop/note-import/view.ts";
 import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
+import type { Scope } from "effect";
 import {
   Cause,
   Effect,
@@ -21,7 +22,6 @@ import {
   Result,
   Stream,
 } from "effect";
-import type { Scope } from "effect";
 import type { ObsidianProtocolData } from "obsidian";
 
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -120,12 +120,12 @@ export function noteLinks(
     ObsidianApp | Scope.Scope
   > = noteLinkPorts,
 ) {
-  const link = <const A extends string>(
+  const link = <const A extends string, E>(
     action: A,
     handle: (
       data: ObsidianProtocolData,
       deps: NoteLinkPorts,
-    ) => Effect.Effect<NoteLinkOutcome, unknown, NoteLinkServices>,
+    ) => Effect.Effect<NoteLinkOutcome, E, NoteLinkServices>,
   ) =>
     protocolHandler(action, (data) =>
       Effect.gen(function* () {
@@ -155,13 +155,7 @@ export interface NoteLinkRequests {
 }
 
 export const registerNoteLinkRequests = Effect.fn("registerNoteLinkRequests")(
-  function* (
-    ports: Effect.Effect<
-      NoteLinkPorts,
-      never,
-      ObsidianApp | Scope.Scope
-    > = noteLinkPorts,
-  ) {
+  function* <R>(ports: Effect.Effect<NoteLinkPorts, never, R>) {
     const deps = yield* ports;
     const runs = yield* FiberSet.make();
     const outcomes = yield* PubSub.unbounded<NoteLinkOutcome>();
@@ -197,7 +191,7 @@ export const registerNoteLinkRequests = Effect.fn("registerNoteLinkRequests")(
 );
 
 export const layerNoteLinkRequests = Layer.effectDiscard(
-  registerNoteLinkRequests(),
+  registerNoteLinkRequests(noteLinkPorts),
 );
 
 function importPorts(deps: NoteLinkPorts): BatchImportPorts {

@@ -1,11 +1,14 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { CliFlag, CliFlags } from "obsidian";
 
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { readSourceIdentity } from "@zotlit/plugin-services/obsidian/library-source/identity.ts";
+import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import {
   ANNOTATION_USES_COMMAND,
@@ -24,31 +27,31 @@ import { CitationIndex } from "#obsidian/citation-index/service.ts";
 
 interface CitationsCliRegistrationDeps {
   vaultName: string;
-  basePath: string;
+  vaultDisk: Pick<VaultDisk["Service"], "basePath">;
   citationIndex: Pick<
     CitationIndex["Service"],
     "readCitedBy" | "readReferences" | "readAnnotationUses"
   >;
-  zoteroPref: {
-    readonly current: Effect.Effect<
-      Pick<ZoteroPrefSnapshot, "sourceId" | "databasePath">
-    >;
-  };
+  readSource: Effect.Effect<SourceIdentity | null>;
 }
 
 export const layerCitationsCli: Layer.Layer<
   never,
   never,
-  PluginHost | ObsidianEnv | CitationIndex | ZoteroPref
+  PluginHost | ObsidianEnv | VaultDiskOption | CitationIndex | ZoteroReads
 > = Layer.effectDiscard(
   Effect.gen(function* () {
+    const vaultDisk = yield* VaultDiskOption;
+    if (Option.isNone(vaultDisk)) return;
     const host = yield* PluginHost;
-    const { vaultName, basePath } = yield* ObsidianEnv;
+    const vaultName = (yield* ObsidianEnv).vaultName;
+    const citationIndex = yield* CitationIndex;
+    const context = yield* Effect.context<ZoteroReads>();
     registerCitationsCli(host, {
       vaultName,
-      basePath,
-      citationIndex: yield* CitationIndex,
-      zoteroPref: yield* ZoteroPref,
+      vaultDisk: vaultDisk.value,
+      citationIndex,
+      readSource: Effect.provideContext(readSourceIdentity, context),
     });
   }),
 );
@@ -90,12 +93,12 @@ export function registerCitationsCli(
 ): void {
   const handlers = createCitationsCliHandlers({
     getIdentity: () =>
-      Effect.map(deps.zoteroPref.current, ({ sourceId, databasePath }) => ({
+      Effect.map(deps.readSource, (source) => ({
         vault: {
           name: deps.vaultName,
-          path: deps.basePath,
+          path: deps.vaultDisk.basePath,
         },
-        source: { id: sourceId, databasePath },
+        source,
       })),
     index: deps.citationIndex,
   });

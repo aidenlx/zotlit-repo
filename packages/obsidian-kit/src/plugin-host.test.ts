@@ -41,7 +41,8 @@ describe("makePluginHost", () => {
     Effect.gen(function* () {
       const obsidian = fakeObsidian();
       const host = makePluginHost(obsidian.plugin);
-      const scope = yield* Scope.fork(yield* Effect.scope);
+      const scopeResult = yield* Effect.scope;
+      const scope = yield* Scope.fork(scopeResult);
 
       const command = yield* host
         .addCommand({ id: "open-release-note", name: "Open release note" })
@@ -72,7 +73,8 @@ describe("makePluginHost", () => {
         };
         const obsidian = fakeObsidian(registry);
         const host = makePluginHost(obsidian.plugin);
-        const scope = yield* Scope.fork(yield* Effect.scope);
+        const scopeResult = yield* Effect.scope;
+        const scope = yield* Scope.fork(scopeResult);
         const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
 
         const hooked = yield* host
@@ -119,7 +121,8 @@ describe("makePluginHost", () => {
         addSettingTab: (tab) => void tabs.push(tab),
       });
       const host = makePluginHost(plugin);
-      const scope = yield* Scope.fork(yield* Effect.scope);
+      const scopeResult = yield* Effect.scope;
+      const scope = yield* Scope.fork(scopeResult);
       const tab = stubService<PluginSettingTab>("PluginSettingTab", {});
       const owners: Plugin[] = [];
 

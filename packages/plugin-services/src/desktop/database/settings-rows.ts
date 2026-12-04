@@ -7,6 +7,7 @@ import type {
   SettingsKey,
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
+import { cx } from "class-variance-authority";
 import { Effect, Stream } from "effect";
 import { join } from "node:path";
 import type {
@@ -149,8 +150,8 @@ function renderDatabaseFileRow(
   desc.append(pathCode);
   const statusBr = createEl("br");
   const statusSpan = createSpan();
-  statusBr.classList.add("zt:hidden");
-  statusSpan.classList.add("zt:hidden");
+  statusBr.classList.add(cx("zt:hidden"));
+  statusSpan.classList.add(cx("zt:hidden"));
   desc.append(statusBr, statusSpan);
 
   let refreshButton: ExtraButtonComponent | undefined;
@@ -175,8 +176,8 @@ function renderDatabaseFileRow(
       !status.refreshing &&
       status.state !== "loading" &&
       (status.state === "degraded" || status.refreshFailed);
-    statusBr.classList.toggle("zt:hidden", !text);
-    statusSpan.classList.toggle("zt:hidden", !text);
+    statusBr.classList.toggle(cx("zt:hidden"), !text);
+    statusSpan.classList.toggle(cx("zt:hidden"), !text);
     statusSpan.textContent = text;
     statusSpan.classList.toggle("mod-warning", Boolean(text) && isError);
     statusSpan.ariaLabel = text ? (status.errorMessage ?? "") : null;
@@ -277,6 +278,11 @@ function renderDatabaseFileRow(
   );
 }
 
+export const showsCompanionHint = (
+  mode: EffectiveReadMode | null,
+  companionInstalled: boolean,
+): boolean => mode === "immutable" && !companionInstalled;
+
 function renderReadModeRow(
   setting: Setting,
   ctx: SettingTabContext,
@@ -300,6 +306,8 @@ function renderReadModeRow(
   desc.append(createEl("br"));
   const activeMode = createSpan();
   desc.append(activeMode);
+  const companionHint = createDiv();
+  desc.append(companionHint);
 
   const modeLabel = (mode: ConfiguredReadMode | EffectiveReadMode): string => {
     switch (mode) {
@@ -314,10 +322,27 @@ function renderReadModeRow(
     }
   };
 
-  const applyActiveMode = (mode: EffectiveReadMode | null): void => {
+  const applyActiveMode = ({
+    mode,
+    companionInstalled,
+  }: {
+    mode: EffectiveReadMode | null;
+    companionInstalled: boolean;
+  }): void => {
     activeMode.textContent = mode
       ? m.settings_db_active_read_mode({ mode: modeLabel(mode) })
       : "";
+    companionHint.replaceChildren();
+    if (!showsCompanionHint(mode, companionInstalled)) return;
+    companionHint.append(
+      m.settings_db_read_mode_companion_hint(),
+      " ",
+      createEl("a", {
+        text: m.settings_db_companion_install(),
+        href: companionDocsUrl(),
+        attr: { target: "_blank", rel: "noopener" },
+      }),
+    );
   };
 
   setting.setDesc(desc).addDropdown((dropdown) => {
@@ -342,11 +367,16 @@ function renderReadModeRow(
   return ctx.tab.mount(
     Effect.gen(function* () {
       const reads = yield* ZoteroReads;
-      const activeReadMode = Effect.map(
-        reads.current,
-        (state) => state.activeReadMode,
+      const pref = yield* ZoteroPref;
+      const activeReadMode = Effect.all(
+        {
+          mode: Effect.map(reads.current, (state) => state.activeReadMode),
+          companionInstalled: pref.companionInstalled,
+        },
+        { concurrency: "unbounded" },
       );
-      applyActiveMode(yield* activeReadMode);
+      const activeReadModeResult = yield* activeReadMode;
+      applyActiveMode(activeReadModeResult);
       yield* paintEach(
         reads.events.pipe(
           Stream.filter(
@@ -375,8 +405,8 @@ function renderProfileDirRow(
   desc.append(pathCode);
   const statusBr = createEl("br");
   const statusSpan = createSpan();
-  statusBr.classList.add("zt:hidden");
-  statusSpan.classList.add("zt:hidden");
+  statusBr.classList.add(cx("zt:hidden"));
+  statusSpan.classList.add(cx("zt:hidden"));
   desc.append(statusBr, statusSpan);
 
   let dropdown: DropdownComponent | undefined;
@@ -444,13 +474,13 @@ function renderProfileDirRow(
           ? m.settings_db_profile_status_degraded()
           : "";
     if (text) {
-      statusBr.classList.remove("zt:hidden");
-      statusSpan.classList.remove("zt:hidden");
+      statusBr.classList.remove(cx("zt:hidden"));
+      statusSpan.classList.remove(cx("zt:hidden"));
       statusSpan.textContent = text;
       statusSpan.classList.toggle("mod-warning", state === "degraded");
     } else {
-      statusBr.classList.add("zt:hidden");
-      statusSpan.classList.add("zt:hidden");
+      statusBr.classList.add(cx("zt:hidden"));
+      statusSpan.classList.add(cx("zt:hidden"));
       statusSpan.textContent = "";
       statusSpan.classList.remove("mod-warning");
     }
@@ -461,7 +491,8 @@ function renderProfileDirRow(
       const pref = yield* ZoteroPref;
       const loadProfiles = Effect.gen(function* () {
         profiles = yield* pref.listProfiles;
-        repopulate(selectedValue(yield* pref.current));
+        const current = yield* pref.current;
+        repopulate(selectedValue(current));
       });
       const prefsChanges = paintEach(
         pref.changes.pipe(

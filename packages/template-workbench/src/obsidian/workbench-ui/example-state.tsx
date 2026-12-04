@@ -8,7 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { selectionControl } from "@zotlit/obsidian-kit/components/obsidian/selection-control.ts";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { useOptionalEditor, useWorkbenchModel } from "./editor.tsx";
@@ -17,10 +17,10 @@ import { pendingView } from "./pending-view.ts";
 
 import { renderFailed } from "#core/render/index.ts";
 
-const sampleSuggesterTextTrigger = selectionControl({
-  kind: "trigger",
-  className: "zt:shrink-0",
-});
+const sampleSuggesterTextTrigger = cn(
+  selectionControl({ kind: "trigger" }),
+  "zt:shrink-0",
+);
 const sampleSuggesterTrigger = selectionControl({ kind: "icon" });
 
 type ExampleSurface = "filename" | "properties";
@@ -37,10 +37,6 @@ interface ExampleState {
   message: string | null;
   failure: RenderDiagnostic | null;
   retained: TemplateRenderResult | null;
-}
-
-export function useExampleMessage(surface: ExampleSurface): string | null {
-  return useExampleState(surface).message;
 }
 
 function produced(
@@ -126,6 +122,9 @@ export function useExampleState(surface: ExampleSurface): ExampleState {
           : m.workbench_preview_unavailable(),
         { retained: pending.shown },
       );
+    case "rendering":
+    case null:
+      break;
   }
   if (produced(result, surface)) return state("ready", null);
   const failure =

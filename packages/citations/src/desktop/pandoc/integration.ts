@@ -7,6 +7,8 @@ import {
   noCliParams,
   rejectionText,
 } from "@zotlit/obsidian-kit/cli-params.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { encodePrettyJson } from "@zotlit/shared/json";
 
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 import {
@@ -20,10 +22,6 @@ export const PANDOC_FILES_COMMAND = "zotlit:pandoc-files";
 export const PANDOC_GUIDE_COMMAND = "zotlit:pandoc-guide";
 
 export { savePandocIntegrationFiles } from "./integration-save.ts";
-export type {
-  SavePandocIntegrationOptions,
-  SavePandocIntegrationResult,
-} from "./integration-save.ts";
 
 export type PandocIntegrationHandlers = Record<
   typeof PANDOC_FILES_COMMAND | typeof PANDOC_GUIDE_COMMAND,
@@ -32,7 +30,7 @@ export type PandocIntegrationHandlers = Record<
 
 export function pandocIntegrationFiles(): Record<string, string> {
   return {
-    [PANDOC_FILTER_FILENAME]: pandocCliFilter,
+    [PANDOC_FILTER_FILENAME]: pandocCliFilter(),
     [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
   };
 }
@@ -45,16 +43,12 @@ export function createPandocIntegrationHandlers(
       params: CliData,
     ) {
       yield* assertNoParameters(PANDOC_FILES_COMMAND, params);
-      return JSON.stringify(
-        {
-          contractVersion: CONTRACT_VERSION,
-          command: PANDOC_FILES_COMMAND,
-          pluginVersion,
-          files: pandocIntegrationFiles(),
-        },
-        null,
-        2,
-      );
+      return yield* encodePrettyJson({
+        contractVersion: CONTRACT_VERSION,
+        command: PANDOC_FILES_COMMAND,
+        pluginVersion,
+        files: pandocIntegrationFiles(),
+      }).pipe(cannotFail("the Pandoc files answer is plain data"));
     }),
     [PANDOC_GUIDE_COMMAND]: Effect.fn("PandocCli.guide")(function* (
       params: CliData,
@@ -79,12 +73,11 @@ function assertNoParameters(
 ): Effect.Effect<void, PandocParamsRejected> {
   return decodeCliParams(params, noCliParams, { command }).pipe(
     Effect.asVoid,
-    Effect.mapError(
-      (rejection) =>
-        new PandocParamsRejected({
-          message: rejectionText(rejection),
-          cause: rejection,
-        }),
+    Effect.mapError((rejection) =>
+      PandocParamsRejected.make({
+        message: rejectionText(rejection),
+        cause: rejection,
+      }),
     ),
   );
 }

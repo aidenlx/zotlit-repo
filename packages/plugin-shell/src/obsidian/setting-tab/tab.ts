@@ -1,6 +1,6 @@
 import type { Feature, SettingRows } from "#obsidian/feature.ts";
-import { PluginSettingTab } from "obsidian";
 import type { Plugin, SettingDefinitionItem, SettingGroupItem } from "obsidian";
+import { PluginSettingTab } from "obsidian";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
@@ -20,7 +20,7 @@ const PAGES_GROUP = "settings_pages";
 
 export class ShellSettingTab extends PluginSettingTab {
   readonly #ctx: SettingTabContext;
-  readonly #features: readonly Feature<any, any, any>[];
+  readonly #features: readonly Feature[];
   readonly #order: SettingTabOrder;
 
   constructor(
@@ -30,7 +30,7 @@ export class ShellSettingTab extends PluginSettingTab {
       features,
       order,
     }: {
-      readonly features: readonly Feature<any, any, any>[];
+      readonly features: readonly Feature[];
       readonly order: SettingTabOrder;
     },
   ) {
@@ -59,7 +59,7 @@ export class ShellSettingTab extends PluginSettingTab {
 export function settingTabContext(
   plugin: Pick<Plugin, "app" | "manifest">,
   context: Pick<SettingTabContext, "tab">,
-  features: readonly Feature<any, any, any>[],
+  features: readonly Feature[],
 ): SettingTabContext {
   const ctx: SettingTabContext = {
     ...context,
@@ -72,7 +72,7 @@ export function settingTabContext(
 
 export function settingDefinitions(
   ctx: SettingTabContext,
-  features: readonly Feature<any, any, any>[],
+  features: readonly Feature[],
   order: SettingTabOrder,
 ): SettingDefinitionItem<SettingsKey>[] {
   const entries = new Map<string, SettingRows>();
@@ -96,13 +96,13 @@ export function settingDefinitions(
 }
 
 function slotRows(
-  features: readonly Feature<any, any, any>[],
+  features: readonly Feature[],
   id: keyof SettingTabSlots,
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {
   return features.flatMap((feature) => {
     const slots: Partial<Record<string, SettingRows>> | undefined =
       feature.settingTab.slots;
-    return slots?.[id]?.(ctx) ?? [];
+    return (slots?.[id]?.(ctx) ?? []) as SettingDefinitionItem<SettingsKey>[];
   });
 }

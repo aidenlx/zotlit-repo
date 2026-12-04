@@ -1,3 +1,4 @@
+import type { Effect } from "effect";
 import { beforeEach, expect, it } from "vitest";
 
 import {
@@ -10,12 +11,13 @@ import {
   seedBulkLibrary,
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
+import type { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { SCAN_PAGE_SIZE } from "@zotlit/db/item-query";
 
+import type { RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
+import type { CapturedLog } from "./__fixtures__/test-helpers.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
 import { ANNOTATIONS, ATTACHMENTS, collectQuery } from "./index.ts";
-import type { RunEvent } from "./test-helpers.ts";
-import { runEffect } from "./test-helpers.ts";
-import type { CapturedLog } from "./test-helpers.ts";
 import { PRODUCTION_TUNING } from "./tuning.ts";
 
 const logs: CapturedLog[] = [];
@@ -23,9 +25,9 @@ beforeEach(() => {
   logs.length = 0;
 });
 
-const runQuery = (
-  query: Parameters<typeof runEffect>[0],
-  options: Parameters<typeof runEffect>[1] = {},
+const runQuery = <A, E>(
+  query: Effect.Effect<A, E, ItemQueryDatabase>,
+  options: RunOptions = {},
 ) => runEffect(query, { ...options, logs });
 
 const planRecords = () =>

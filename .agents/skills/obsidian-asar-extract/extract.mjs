@@ -53,7 +53,7 @@ try {
 } catch (cause) {
   fail(`not a readable asar archive: ${archive}\n  ${cause.message}`);
 }
-if (!entries.includes("/app.js")) {
+if (!entries.includes(join("/", "app.js"))) {
   fail(
     `${archive} has no app.js — this looks like the launcher app.asar, not the runtime.\n\n` +
       locationHints(),

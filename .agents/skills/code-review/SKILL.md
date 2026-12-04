@@ -1,15 +1,17 @@
 ---
 name: code-review
-description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along separate axes: Standards (does the code follow this repo's documented coding standards?), Spec (does the code match what the originating issue/spec asked for?), and a Security pass when the diff touches the Zotero connection, the database, the release scripts or the Companion. Runs each axis in a parallel sub-agent and reports them side by side as finding lines. Use when the user wants to review a branch, a PR, work-in-progress changes, a review round, or asks to \"review since X\"."
+description: "Review the changes since a fixed point (commit, branch, tag, or merge-base) along separate axes: Standards (does the code follow this repo's documented coding standards?), Spec (does the code match what the originating issue/spec asked for?), Reuse (does the code use established libraries, platform APIs and repo patterns where they exist?), and a Security pass when the diff touches the Zotero connection, the database, the release scripts or the Companion. Runs each axis in a parallel sub-agent and reports them side by side as finding lines. Use when the user wants to review a branch, a PR, work-in-progress changes, the deep review of a spec, or asks to \"review since X\"."
 ---
 
 Review of the diff between `HEAD` and a fixed point the user supplies, along separate axes:
 
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
+- **Reuse**: does the code use an established library, a platform API or a pattern the repo already has, where one does the job?
 - **Security**: only when the diff touches the risky surface (step 4).
+- **Host cost**: only when the diff adds work that Obsidian pays for while ZotLit is idle (step 4).
 
-The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
+The axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window.
 
 The issue tracker should have been provided to you. If `docs/agents/issue-tracker.md` is missing, tell the user to run `/setup-matt-pocock-skills`.
 
@@ -22,8 +24,6 @@ Whatever the user said is the fixed point (a commit SHA, branch name, tag, `main
 Capture the diff command once: `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base). Also note the list of commits via `git log <fixed-point>..HEAD --oneline`.
 
 Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here, not inside two parallel sub-agents.
-
-In a later round of a review loop (`implement-spec` step 5), the fixed point is the head that the previous round read, so the round reads only the new diff. A review loop runs 3 rounds at most, and a round with no Important finding left ends it. After round 3, each finding that is still open gets the outcome `open point` ([Finding lines](#finding-lines)), and the record of the land lists it under Open points.
 
 ### 2. Identify the spec source
 
@@ -67,16 +67,18 @@ Each axis has one reviewer. A finding stands on the rule or spec line it cites.
 - The full diff command and commit list.
 - The list of standards-source files you found in step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
 - The [finding line](#finding-lines) format and its severities, pasted in full.
-- The brief: "Report each finding as one finding line, then cite under it: (a) for a place where the diff violates a documented standard, the standard (file + the rule); (b) for a baseline smell, its name and the hunk. A documented-standard breach can be Important; a baseline smell is always a Nit, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
+- The brief: "Report each finding as one finding line, then cite under it: (a) for a place where the diff violates a documented standard, the standard (file + the rule); (b) for a baseline smell, its name and the hunk. A breach is `Important` only when it is one of the three blocking kinds and carries its proof; every other breach and every baseline smell is a `Nit`. A documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
 **Spec sub-agent prompt** should include:
 
 - The diff command and commit list.
 - The path or fetched contents of the spec.
 - The [finding line](#finding-lines) format and its severities, pasted in full.
-- The brief: "Report each finding as one finding line: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line under each finding. Under 400 words."
+- The brief: "Report each finding as one finding line: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep), as a `Nit`; (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line under each finding. Under 400 words."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
+
+**Reuse sub-agent prompt** should include the diff command, the commit list, the [finding line](#finding-lines) format and its severities, pasted in full, and the brief of [`reuse.md`](reuse.md), pasted in full.
 
 **Security sub-agent**, only when the diff touches the risky surface:
 
@@ -86,26 +88,30 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 - the CI and the land's GitHub client: `.github/workflows/record-pr.yml` (it holds an OIDC token), `.github/actions/setup-workspace`, `packages/scripts/lib/land-github.ts`;
 - the Companion: `apps/zotero`.
 
-Its prompt holds the diff command, the commit list, the finding line format, and the brief: "Report each way the diff lets untrusted input, a credential, or a published artifact do harm, as one finding line with the axis `Security`, and say how it can be exploited. Under 400 words."
+Its prompt holds the diff command, the commit list, the finding line format, and the brief: "Report each way the diff lets untrusted input, a credential, or a published artifact do harm, as one finding line with the axis `Security`, and give the steps that exploit it as its reproduction. Under 400 words."
+
+**Host-cost sub-agent**, only when the diff touches a stylesheet, a class list with a `has`, `group`, `peer` or `in` variant, a listener on `window`, `document` or the workspace, an observer, a style or layout read, or a Markdown post-processor or editor extension. Its prompt holds the diff command, the commit list, the finding line format, and the brief of [`host-cost.md`](host-cost.md), pasted in full.
 
 ### 5. Aggregate
 
-Start with the counts: findings per axis, and per severity within each axis. Then present each axis's finding lines under its own `## Standards`, `## Spec` (and `## Security`) heading, in the reviewer's order. Keep the findings of each axis apart, because the axes are deliberately separate (see _Why separate axes_).
+Start with the counts: findings per axis, and per severity within each axis. Then present each axis's finding lines under its own `## Standards`, `## Spec`, `## Reuse` (and `## Security`, `## Host cost`) heading, in the reviewer's order. Keep the findings of each axis apart, because the axes are deliberately separate (see _Why separate axes_).
+
+Give each finding that stays unfixed its outcome ([Finding lines](#finding-lines)). A finding that asks for a guard, retry, lock or check against a failure that is speculative or very unlikely ([Speculative robustness](../../../AGENTS.md#speculative-robustness)) takes the outcome `waived: speculative` and nothing else: no fix, no issue, no question to the person.
 
 The record PR is public. A Security finding that stays unfixed goes to a private place, a draft GitHub security advisory or a local note under `.scratch/notes/`, and the record shows only the count of such findings.
 
 ## Finding lines
 
-Each finding is one line, and the Review section of the record file (`land` → The record file) holds these lines:
+Each finding is one line, and the Review section of the record file (`pr`) holds these lines:
 
 ```text
 <severity> · <axis> · <location> · <outcome>
 ```
 
-- **Severity:** `Important` (a breach of a documented standard, or a spec requirement that is missing, partial or wrong), `Nit` (a judgement call, such as a baseline smell), or `Pre-existing` (a defect in code the diff did not change).
-- **Axis:** `Standards`, `Spec` or `Security` from this review, `Architecture` from `improve-codebase-architecture` in the final round of `implement-spec`.
+- **Severity:** `Important` is exactly one of the three blocking kinds, with its proof: (a) a check or test that fails, shown by the command; (b) a spec or ticket line that is missing, partial or wrong, quoted; (c) a defect a user can reach, with its reproduction. Only `Important` findings block a ticket or a land. `Nit` is every other finding, such as a breach of a documented standard without such proof, a smell or a reuse suggestion. `Pre-existing` is a defect in code the diff did not change.
+- **Axis:** `Standards`, `Spec`, `Reuse`, `Security` or `Host cost` from this review, `Scan` from the ticket scan of `implement-spec`, `Architecture` from `improve-codebase-architecture` in the deep review of `implement-spec`.
 - **Location:** `path:line`, relative to the repository root.
-- **Outcome:** `fixed <sha>`, `waived: <reason>`, or `open point`. A reviewer writes the first three fields; the author who answers the finding writes the outcome.
+- **Outcome:** `fixed <sha>`, an issue link, `dropped: <reason>`, `decision: <the author's pick>`, or `waived: speculative`. A reviewer writes the first three fields; the author who answers the finding writes the outcome. The record file's Open points list each finding with an issue link, `dropped` or `decision` (`pr` → Open points). An unfixed Security finding takes the private exit of step 5. A Reuse finding about a hand-written capability that a source of [Provided capabilities](../../../policies/provided-capabilities.md) provides closes by the rule of that policy.
 
 The Review section starts with the counts: findings per severity, and per outcome.
 

@@ -3,10 +3,9 @@ import type { Annotation } from "#lib/zt-annot.ts";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { defineQuery, defineKeyedQuery } from "./_shared.ts";
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
-import type { GroupIDMemo } from "./libraries.ts";
+import { defineQuery, defineKeyedQuery } from "./_shared.ts";
+import { libraryGroupID } from "./libraries.ts";
 
 import { readDatabaseLayout } from "#layout/index.ts";
 
@@ -20,6 +19,7 @@ const annotationFindOptions = {
         dateModified: true,
         clientVersion: true,
       },
+      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
       with: {
         itemTags: {
           columns: { type: true },
@@ -78,14 +78,12 @@ const annotationsByKeysQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAnnotations.findMany({
       where: {
-        item: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (annotation) =>
+          containsItemKey(annotation.itemID, placeholder("libraryID")),
+        item: { deletedItem: false },
       },
       ...annotationFindOptions,
     }),
@@ -96,14 +94,12 @@ const legacyAnnotationsByKeysQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAnnotations.findMany({
       where: {
-        item: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (annotation) =>
+          containsItemKey(annotation.itemID, placeholder("libraryID")),
+        item: { deletedItem: false },
       },
       ...legacyAnnotationFindOptions,
     }),
@@ -116,14 +112,12 @@ const annotationParentsQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAnnotations.findMany({
       where: {
-        item: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (annotation) =>
+          containsItemKey(annotation.itemID, placeholder("libraryID")),
+        item: { deletedItem: false },
       },
       columns: {},
       with: {
@@ -158,15 +152,11 @@ export function getAnnotationParentKeys(
 export function getAnnotationsByParent(
   db: ZoteroDatabase,
   parentItemID: number,
-  opts?: { memo?: GroupIDMemo },
 ): Annotation[] {
-  const memo = opts?.memo ?? new Map();
   const rows = readDatabaseLayout(db).has("items", "clientVersion")
     ? annotationsByParentQuery.prepared(db).all({ parentItemID })
     : legacyAnnotationsByParentQuery.prepared(db).all({ parentItemID });
-  return rows.map((r) =>
-    toAnnotation(r, resolveGroupID(db, r.item.libraryID, memo)),
-  );
+  return rows.map((r) => toAnnotation(r));
 }
 
 export function getAnnotationsByKey(
@@ -176,19 +166,18 @@ export function getAnnotationsByKey(
 ): Annotation[] {
   if (keys.length === 0) return [];
 
-  const groupId = groupIDForLibrary(db, libraryID);
   const byKeys = readDatabaseLayout(db).has("items", "clientVersion")
     ? annotationsByKeysQuery
     : legacyAnnotationsByKeysQuery;
   return byKeys(db, keys, { params: { libraryID } }).flatMap((row) =>
-    row.parentAttachment ? [toAnnotation(row, groupId)] : [],
+    row.parentAttachment != null ? [toAnnotation(row)] : [],
   );
 }
 
 function toAnnotation(
   row: AnnotationRow | QueryRow<typeof legacyAnnotationsByParentQuery>,
-  groupID: number | null,
 ): Annotation {
+  const { groupID } = row.item;
   return {
     itemID: row.itemID,
     key: row.item.key,

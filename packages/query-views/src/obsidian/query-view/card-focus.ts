@@ -4,6 +4,8 @@ import type { HistorySurface } from "@zotlit/annotations/obsidian/annotation-rep
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { disposable } from "@zotlit/obsidian-kit/disposables.ts";
 
+import { keepsLastQuerySurface } from "./card-focus-state.ts";
+
 const OVER_THE_VIEW = ".modal-container";
 
 interface Held {
@@ -40,7 +42,8 @@ export class QueryCardFocus {
       const over =
         next?.instanceOf(HTMLElement) === true &&
         next.closest(OVER_THE_VIEW) !== null;
-      if (next !== null && !over && this.#last === held) this.#last = null;
+      if (!keepsLastQuerySurface(next !== null, over) && this.#last === held)
+        this.#last = null;
     };
     const onDragStart = (event: DragEvent) => event.stopPropagation();
     el.addEventListener("focusin", onFocusIn, true);

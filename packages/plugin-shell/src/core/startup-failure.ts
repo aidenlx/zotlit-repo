@@ -1,5 +1,7 @@
 import { Cause, Effect, Layer } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 export class ServiceStartupFailed extends Error {
   override readonly name = "ServiceStartupFailed";
 
@@ -13,15 +15,27 @@ export class ServiceStartupFailed extends Error {
   }
 }
 
+export function startupFailureOf(
+  error: unknown,
+): ServiceStartupFailed | undefined {
+  if (error instanceof ServiceStartupFailed) return error;
+  return error instanceof Error && error.cause instanceof ServiceStartupFailed
+    ? error.cause
+    : undefined;
+}
+
 export function startingAs(service: string) {
   return <A, R>(layer: Layer.Layer<A, never, R>): Layer.Layer<A, never, R> =>
     layer.pipe(
       Layer.catchCause((cause) =>
         Layer.effectContext<A, never, never>(
           Cause.hasInterruptsOnly(cause) ||
-            Cause.squash(cause) instanceof ServiceStartupFailed
+            startupFailureOf(Cause.squash(cause))
             ? Effect.failCause(cause)
-            : Effect.die(new ServiceStartupFailed(service, cause)),
+            : cannotFail(
+                "A service layer has no typed startup failure: a defect while it starts is named by its service",
+                new ServiceStartupFailed(service, cause),
+              ),
         ),
       ),
     );

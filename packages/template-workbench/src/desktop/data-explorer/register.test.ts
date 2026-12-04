@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
@@ -7,15 +7,6 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import { openTemplateDataExplorer } from "./register.ts";
-
-vi.mock("#desktop/view/view.tsx", () => ({
-  TEMPLATE_WORKBENCH_VIEW_TYPE: "zotlit-template-workbench",
-  TemplateWorkbenchView: class {},
-}));
-vi.mock("./view.tsx", () => ({
-  EXPLORER_VIEW_TYPE: "zotlit-template-data-explorer",
-  TemplateDataExplorerView: class {},
-}));
 
 function workspace(members: {
   leaves?: (type: string) => WorkspaceLeaf[];
@@ -158,7 +149,9 @@ it.effect("opens one Explorer when two opens run at once", () =>
   Effect.gen(function* () {
     const leaves: WorkspaceLeaf[] = [];
     const loaded = Promise.withResolvers<void>();
+    const asked = Deferred.makeUnsafe<void>();
     const getRightLeaf = vi.fn(() => {
+      Deferred.doneUnsafe(asked, Exit.void);
       const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
         group: null,
         pinned: false,
@@ -176,9 +169,7 @@ it.effect("opens one Explorer when two opens run at once", () =>
         workspace({ leaves: () => leaves, getRightLeaf, revealLeaf: vi.fn() }),
       ),
     );
-    yield* Effect.promise(() =>
-      vi.waitFor(() => expect(getRightLeaf).toHaveBeenCalled()),
-    );
+    yield* Deferred.await(asked);
     loaded.resolve();
     yield* Fiber.join(opens);
     expect(getRightLeaf).toHaveBeenCalledOnce();

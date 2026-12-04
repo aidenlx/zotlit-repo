@@ -21,7 +21,9 @@ function windowWithObservers() {
     }
   }
   return {
-    win: { ResizeObserver } as unknown as Window,
+    win: Object.assign({} satisfies Partial<Window> as Window, {
+      ResizeObserver,
+    }),
     observed,
     disconnected,
   };

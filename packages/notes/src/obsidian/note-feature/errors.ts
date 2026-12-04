@@ -33,8 +33,8 @@ export class ProfileSwitchRollbackFailed extends Schema.TaggedError<
 }) {}
 
 export function plainNoteError(error: unknown): unknown {
-  return error instanceof NoteWriteAborted ||
-    error instanceof NotePathUnavailable
+  return Schema.is(NoteWriteAborted)(error) ||
+    Schema.is(NotePathUnavailable)(error)
     ? error.cause
     : plainTemplateError(error);
 }

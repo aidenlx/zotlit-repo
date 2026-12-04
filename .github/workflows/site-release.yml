@@ -65,7 +65,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.ndjson
         run: |
-          pnpm --filter @zotlit/docs exec wrangler versions upload \
+          pnpm --filter @zotlit/docs exec cf workers versions create --prebuilt --mode production \
             --tag "$TAG" --message "$TAG $GITHUB_SHA" --preview-alias "$TAG"
           upload=$(jq -c 'select(.type == "version-upload")' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)
           echo "version-id=$(jq -r '.version_id' <<<"$upload")" >> "$GITHUB_OUTPUT"

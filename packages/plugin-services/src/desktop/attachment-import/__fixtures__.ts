@@ -1,6 +1,7 @@
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import type { FileSystem } from "effect";
 import { Context, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { join } from "node:path";
 
@@ -9,6 +10,7 @@ import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian
 import { MemoryFileManager } from "@zotlit/obsidian-kit/__fixtures__/obsidian-file-manager.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
+import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 
 import { AttachmentImport, layerAttachmentImport } from "./service.ts";
@@ -46,8 +48,9 @@ export function layerAttachmentImportOver(options: {
   readonly pref: Pick<ZoteroPref["Service"], "current" | "changes">;
   readonly host: HostSources;
   readonly basePath: string;
+  readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
 }): Layer.Layer<AttachmentImport> {
-  return layerAttachmentImport().pipe(
+  return layerAttachmentImport.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(PluginSettings, {
@@ -56,8 +59,9 @@ export function layerAttachmentImportOver(options: {
         }),
         Layer.mock(ZoteroPref, options.pref),
         layerHost(options.host),
-        layerTestObsidianEnv({ basePath: options.basePath }),
-        NodeFileSystem.layer,
+        layerTestObsidianEnv(),
+        layerTestVaultDisk({ basePath: options.basePath }),
+        options.fileSystem ?? NodeFileSystem.layer,
       ),
     ),
   );
@@ -69,6 +73,7 @@ export interface AttachmentImportFixtureOptions extends ZoteroLocation {
   readonly folderPath?: string | null;
   readonly basePath?: string;
   readonly storage?: MemoryDeviceStorage;
+  readonly fileSystem?: Layer.Layer<FileSystem.FileSystem>;
 }
 
 export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
@@ -97,6 +102,7 @@ export const attachmentImportFixture = Effect.fn("attachmentImportFixture")(
           fileManager: new MemoryFileManager(),
         },
         basePath: options.basePath ?? "/vault",
+        ...(options.fileSystem ? { fileSystem: options.fileSystem } : {}),
       }),
     );
     return {

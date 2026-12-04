@@ -1,10 +1,11 @@
 import type { RangeFetch } from "#fetch-range.ts";
+import type { AcceptedEntry } from "#pins.ts";
 import type { ReadRange } from "#reader.ts";
 import { regex } from "arkregex";
 
 import { fetchRange } from "#fetch-range.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "#format.ts";
-import { applyObsidianInstall } from "#obsidian-install.ts";
+import { applyObsidianInstall } from "#obsidian/install.ts";
 import { bytesRange, readPackEntry } from "#reader.ts";
 import { sha256Hex } from "#sha256.ts";
 import { writePack } from "#writer.ts";
@@ -24,6 +25,14 @@ function noise(length: number, seed: number): Uint8Array<ArrayBuffer> {
 const ALPHA = new TextEncoder().encode("\0asm alpha ".repeat(40));
 const BETA = noise(300_000, 42);
 
+async function accepted(
+  name: string,
+  bytes: Uint8Array,
+  version: string,
+): Promise<AcceptedEntry> {
+  return { name, version, sha256: await sha256Hex(bytes) };
+}
+
 async function fixturePack(compat?: number): Promise<Uint8Array<ArrayBuffer>> {
   return writePack({
     compat,
@@ -35,7 +44,12 @@ async function fixturePack(compat?: number): Promise<Uint8Array<ArrayBuffer>> {
         sha256: await sha256Hex(ALPHA),
         upstreamVersion: "2.4.0",
       },
-      { name: "beta", bytes: BETA, sha256: await sha256Hex(BETA) },
+      {
+        name: "beta",
+        bytes: BETA,
+        sha256: await sha256Hex(BETA),
+        upstreamVersion: "3.54.1-build1",
+      },
     ],
   });
 }
@@ -53,18 +67,24 @@ function same(left: Uint8Array, right: Uint8Array): boolean {
 
 async function outcome(
   read: ReadRange,
-  name: string,
+  entry: AcceptedEntry,
   source: Uint8Array,
 ): Promise<string> {
-  const result = await readPackEntry(read, name);
+  const result = await readPackEntry(read, entry);
   if (!result.ok) return result.failure.kind;
   return same(result.bytes, source) ? "same" : "different";
 }
 
+const alphaAccepted = () => accepted("alpha", ALPHA, "2.4.0");
+
 async function both(read: ReadRange) {
   return {
-    alpha: await outcome(read, "alpha", ALPHA),
-    beta: await outcome(read, "beta", BETA),
+    alpha: await outcome(read, await alphaAccepted(), ALPHA),
+    beta: await outcome(
+      read,
+      await accepted("beta", BETA, "3.54.1-build1"),
+      BETA,
+    ),
   };
 }
 
@@ -124,17 +144,142 @@ export const cases: readonly ContainerCase[] = [
     expected: { tail: true, sourceMapLine: false, alpha: "same", beta: "same" },
   },
   {
-    name: "reads entries with and without a recorded upstream version",
+    name: "reads an entry that records no version when its bytes have the accepted hash",
+    run: async () =>
+      outcome(
+        bytesRange(
+          await writePack({
+            entries: [
+              { name: "alpha", bytes: ALPHA, sha256: await sha256Hex(ALPHA) },
+            ],
+          }),
+        ),
+        await alphaAccepted(),
+        ALPHA,
+      ),
+    expected: "same",
+  },
+  {
+    name: "refuses bytes without the accepted hash as too old, too new or damaged by the entry's version",
     run: async () => {
       const read = bytesRange(await fixturePack());
-      const alpha = await readPackEntry(read, "alpha");
-      const beta = await readPackEntry(read, "beta");
+      const other = (version: string) => accepted("alpha", BETA, version);
       return {
-        alpha: alpha.ok && alpha.upstreamVersion,
-        beta: beta.ok && beta.upstreamVersion,
+        acceptedVersion: await outcome(read, await other("2.4.0"), ALPHA),
+        newerAccepted: await outcome(read, await other("2.10.0"), ALPHA),
+        olderAccepted: await outcome(read, await other("2.3.9"), ALPHA),
+        newerBuildAccepted: await outcome(
+          read,
+          await accepted("beta", ALPHA, "3.54.1-build10"),
+          BETA,
+        ),
+        noVersion: await outcome(
+          bytesRange(
+            await writePack({
+              entries: [
+                { name: "alpha", bytes: ALPHA, sha256: await sha256Hex(ALPHA) },
+              ],
+            }),
+          ),
+          await other("2.4.0"),
+          ALPHA,
+        ),
       };
     },
-    expected: { alpha: "2.4.0", beta: undefined },
+    expected: {
+      acceptedVersion: "entry-damaged",
+      newerAccepted: "entry-older",
+      olderAccepted: "entry-newer",
+      newerBuildAccepted: "entry-older",
+      noVersion: "entry-older",
+    },
+  },
+  {
+    name: "refuses bytes without the accepted hash as damaged when the entry's version is not a version, and orders an earlier form of the version",
+    run: async () => {
+      const recorded = async (upstreamVersion: string) =>
+        bytesRange(
+          await writePack({
+            entries: [
+              {
+                name: "beta",
+                bytes: ALPHA,
+                sha256: await sha256Hex(ALPHA),
+                upstreamVersion,
+              },
+            ],
+          }),
+        );
+      const engine = await accepted("beta", BETA, "3.54.1-search1.5");
+      return {
+        notAVersion: await outcome(await recorded("garbage"), engine, BETA),
+        earlierForm: await outcome(
+          await recorded("3.54.1-build1"),
+          engine,
+          BETA,
+        ),
+      };
+    },
+    expected: { notAVersion: "entry-damaged", earlierForm: "entry-older" },
+  },
+  {
+    name: "orders a pre-release before its release and pre-releases by their numbers, as the versions of the Resource Pack run",
+    run: async () => {
+      const recorded = async (upstreamVersion: string) =>
+        bytesRange(
+          await writePack({
+            entries: [
+              {
+                name: "beta",
+                bytes: ALPHA,
+                sha256: await sha256Hex(ALPHA),
+                upstreamVersion,
+              },
+            ],
+          }),
+        );
+      const pin = (version: string) => accepted("beta", BETA, version);
+      return {
+        betaUnderRelease: await outcome(
+          await recorded("1.0.0-beta.2"),
+          await pin("1.0.0"),
+          BETA,
+        ),
+        releaseOverBeta: await outcome(
+          await recorded("1.0.0"),
+          await pin("1.0.0-beta.2"),
+          BETA,
+        ),
+        beta2UnderBeta10: await outcome(
+          await recorded("1.0.0-beta.2"),
+          await pin("1.0.0-beta.10"),
+          BETA,
+        ),
+        beta10OverBeta2: await outcome(
+          await recorded("1.0.0-beta.10"),
+          await pin("1.0.0-beta.2"),
+          BETA,
+        ),
+      };
+    },
+    expected: {
+      betaUnderRelease: "entry-older",
+      releaseOverBeta: "entry-newer",
+      beta2UnderBeta10: "entry-older",
+      beta10OverBeta2: "entry-newer",
+    },
+  },
+  {
+    name: "takes the hash from ZotLit, and not from the pack index",
+    run: async () => {
+      const pack = await fixturePack();
+      const head = text(pack.subarray(0, PACK_INDEX_BYTES));
+      const alpha = parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries[0]!;
+      const at = head.indexOf(alpha.sha256);
+      pack.set(bytesOf("0".repeat(64)), at);
+      return outcome(bytesRange(pack), await alphaAccepted(), ALPHA);
+    },
+    expected: "same",
   },
   {
     name: "states the compatibility integer and each entry's name, offset, length and SHA-256 on line 1",
@@ -167,12 +312,18 @@ export const cases: readonly ContainerCase[] = [
     run: async () => {
       class Plugin {}
       const module: { exports: unknown } = { exports: {} };
-      // oxlint-disable-next-line typescript/no-implied-eval, no-new-func -- the case proves that the pack text runs as the CommonJS module Obsidian loads
-      new Function("require", "module", "exports", text(await fixturePack()))(
+      // oxlint-disable-next-line typescript/no-implied-eval -- the case proves that the pack text runs as the CommonJS module Obsidian loads
+      const pack = new Function(
+        "require",
+        "module",
+        "exports",
+        text(await fixturePack()),
+      );
+      Reflect.apply(pack, undefined, [
         (id: string) => (id === "obsidian" ? { Plugin } : undefined),
         module,
         module.exports,
-      );
+      ]);
       const exported = module.exports;
       return {
         extendsPlugin:
@@ -227,15 +378,27 @@ export const cases: readonly ContainerCase[] = [
   {
     name: "tells a pack that is too old from one that is too new",
     run: async () => ({
-      lower: await outcome(bytesRange(await fixturePack(0)), "alpha", ALPHA),
-      higher: await outcome(bytesRange(await fixturePack(2)), "alpha", ALPHA),
+      lower: await outcome(
+        bytesRange(await fixturePack(0)),
+        await alphaAccepted(),
+        ALPHA,
+      ),
+      higher: await outcome(
+        bytesRange(await fixturePack(2)),
+        await alphaAccepted(),
+        ALPHA,
+      ),
     }),
     expected: { lower: "pack-outdated", higher: "plugin-outdated" },
   },
   {
     name: "reports an entry the pack does not hold as missing",
     run: async () =>
-      outcome(bytesRange(await fixturePack()), "pandoc-engine", ALPHA),
+      outcome(
+        bytesRange(await fixturePack()),
+        await accepted("pandoc-engine", ALPHA, "3.10"),
+        ALPHA,
+      ),
     expected: "entry-missing",
   },
   {
@@ -243,20 +406,24 @@ export const cases: readonly ContainerCase[] = [
     run: async () => ({
       otherPlugin: await outcome(
         bytesRange(bytesOf("module.exports = class {};\n".repeat(400))),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
-      emptyFile: await outcome(bytesRange(new Uint8Array()), "alpha", ALPHA),
+      emptyFile: await outcome(
+        bytesRange(new Uint8Array()),
+        await alphaAccepted(),
+        ALPHA,
+      ),
       failedRead: await outcome(
         () => Promise.reject(new Error("EIO")),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
       serverError: await outcome(
         fetchRange("pack", {
           fetch: async () => new Response(null, { status: 500 }),
         }),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
     }),
@@ -274,7 +441,7 @@ export const cases: readonly ContainerCase[] = [
         fetchRange("pack", {
           fetch: async () => new Response(null, { status: 404 }),
         }),
-        "alpha",
+        await alphaAccepted(),
         ALPHA,
       ),
     expected: "pack-absent",

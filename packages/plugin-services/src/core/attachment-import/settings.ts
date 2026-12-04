@@ -1,12 +1,12 @@
 import type { SliceSettings } from "#core/settings/slice.ts";
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { settingsSlice } from "#core/settings/slice.ts";
 
 export const attachmentSettings = settingsSlice(
   {
-    "attachment.folder-path": v.nullable(v.string()),
-    "attachment.import": v.boolean(),
+    "attachment.folder-path": Schema.NullOr(Schema.String),
+    "attachment.import": Schema.Boolean,
   },
   {
     "attachment.folder-path": null,

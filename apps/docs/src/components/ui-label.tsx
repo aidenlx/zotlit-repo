@@ -1,6 +1,5 @@
+import type { LocalizedString } from "#paraglide/runtime.js";
 import { asMarkdown, md } from "fumadocs-core/server";
-
-import type { LocalizedString } from "@/paraglide/runtime.js";
 
 export interface UiLabelProps {
   name: LocalizedString;

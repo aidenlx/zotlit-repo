@@ -3,7 +3,6 @@ import type {
   ColorMarkKind,
   HighlightOptions,
 } from "#core/note-import/turndown/color-mark.ts";
-import { distinct } from "@std/collections";
 import { Effect } from "effect";
 import type TurndownService from "turndown";
 
@@ -129,6 +128,19 @@ export function parseNote(
   if (renderAnnotationParagraph) {
     subsumeAnnotationParagraphs(schema.container, renderAnnotationParagraph);
   }
+  const unavailableImages =
+    deps.pathContext.dataDir === null
+      ? schema.container.querySelectorAll("img[data-attachment-key]").length
+      : 0;
+  if (unavailableImages > 0)
+    Effect.runSyncWith(logServices)(
+      Effect.logInfo(
+        "Left out the images of a note; the online library holds no image files on this computer",
+      ).pipe(
+        Effect.annotateLogs({ images: unavailableImages }),
+        withLogCategory("note-import", "note-parser"),
+      ),
+    );
   const td = createNoteParser(Turndown, {
     ...parserDeps,
     citationMap: parseEmbeddedCitations(schema.container),
@@ -161,8 +173,8 @@ export function noteReferences(
     ...schema.container.querySelectorAll("img[data-attachment-key]"),
   ].flatMap((el) => el.getAttribute("data-attachment-key") || []);
   return {
-    citedIndexedKeys: distinct(citedIndexedKeys),
-    attachmentKeys: distinct(attachmentKeys),
+    citedIndexedKeys: [...new Set(citedIndexedKeys)],
+    attachmentKeys: [...new Set(attachmentKeys)],
   };
 }
 
@@ -180,11 +192,13 @@ export function noteAnnotationKeys(html: string): string[] {
   const root = new DOMParser().parseFromString(html, "text/html");
   const schema = parseNoteSchema(root);
   return schema.supported
-    ? distinct(
-        [...findAnnotationParagraphs(schema.container)].map(
-          (p) => p.annotationKey,
+    ? [
+        ...new Set(
+          [...findAnnotationParagraphs(schema.container)].map(
+            (p) => p.annotationKey,
+          ),
         ),
-      )
+      ]
     : [];
 }
 
@@ -194,9 +208,9 @@ function subsumeAnnotationParagraphs(
 ): void {
   const paragraphs = [...findAnnotationParagraphs(container)];
   if (paragraphs.length === 0) return;
-  const callouts = render(
-    distinct(paragraphs.map(({ annotationKey }) => annotationKey)),
-  );
+  const callouts = render([
+    ...new Set(paragraphs.map(({ annotationKey }) => annotationKey)),
+  ]);
   for (const { paragraph, annotationKey } of paragraphs) {
     const raw = callouts.get(annotationKey);
     if (raw === undefined) continue;
@@ -325,6 +339,7 @@ function resolveEmbeddedImage(
     const el = node as Element;
     const key = el.getAttribute("data-attachment-key");
     if (!key) return el.outerHTML;
+    if (deps.pathContext.dataDir === null) return el.getAttribute("alt") ?? "";
 
     const attachment = deps.attachments.get(key);
     if (!attachment) {

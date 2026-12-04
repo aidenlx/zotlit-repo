@@ -60,7 +60,7 @@ function losslessDimensions(
     bytes.byteOffset + payload + 1,
     4,
   ).getUint32(0, true);
-  if (bits >>> 29) return undefined;
+  if (bits >>> 29 !== 0) return undefined;
   return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
 }
 
@@ -71,7 +71,7 @@ function extendedDimensions(
 ): ExcerptImageDimensions | undefined {
   if (size < 10) return undefined;
   const flags = bytes[payload]!;
-  if (flags & (ANIMATION_FLAG | RESERVED_FLAGS)) return undefined;
+  if ((flags & (ANIMATION_FLAG | RESERVED_FLAGS)) !== 0) return undefined;
   return {
     width:
       (bytes[payload + 4]! |

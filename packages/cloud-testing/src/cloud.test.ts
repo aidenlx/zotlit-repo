@@ -1,0 +1,599 @@
+import { assert, describe, it } from "@effect/vitest";
+import { DateTime, Effect, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
+import { createHash, randomBytes } from "node:crypto";
+
+import {
+  BearerAuth,
+  layerClientVersionClient,
+  OAUTH_CLIENT_ID,
+  OAUTH_REDIRECT_URI,
+  OAUTH_SCOPES,
+  PRICING_URL,
+  ZotlitApi,
+} from "@zotlit/cloud-contract";
+
+import { startApi } from "./api.ts";
+import type { KeySetFetch } from "./auth.ts";
+import type { Cloud } from "./index.ts";
+import { completeSignIn, startCloud } from "./index.ts";
+
+const PASSWORD = "a long test password";
+const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
+const PERIOD_END = DateTime.toDateUtc(
+  DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
+);
+const PRO = {
+  plan: "pro",
+  interval: "year",
+  periodEnd: PERIOD_END,
+  ending: false,
+} as const;
+const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+
+const cloudStandIn = Effect.acquireRelease(
+  Effect.promise(() => startCloud()),
+  (cloud) => Effect.promise(() => cloud.stop()),
+);
+
+const audienceOf = (cloud: Cloud) => `${cloud.apiOrigin}/`;
+const issuerOf = (cloud: Cloud) => `${cloud.accountOrigin}/api/auth`;
+
+interface TokenAnswer {
+  readonly status: number;
+  readonly body: Record<string, unknown>;
+}
+
+async function postForm(
+  url: string,
+  params: Record<string, string>,
+): Promise<TokenAnswer> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, ...params }),
+  });
+  return {
+    status: response.status,
+    body: (await response.json()) as Record<string, unknown>,
+  };
+}
+
+const revocation = (cloud: Cloud, origin: string, token: string) =>
+  fetch(`${cloud.accountOrigin}/api/auth/oauth2/revoke`, {
+    method: "POST",
+    headers: { origin },
+    body: new URLSearchParams({
+      client_id: OAUTH_CLIENT_ID,
+      token,
+      token_type_hint: "refresh_token",
+    }),
+  });
+
+const tokenRequest = (cloud: Cloud, params: Record<string, string>) =>
+  Effect.promise(() =>
+    postForm(`${cloud.accountOrigin}/api/auth/oauth2/token`, params),
+  );
+
+const authorize = (cloud: Cloud, { consent = true, resource = true } = {}) =>
+  Effect.promise(async () => {
+    const verifier = randomBytes(32).toString("base64url");
+    const state = randomBytes(16).toString("base64url");
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: OAUTH_CLIENT_ID,
+      redirect_uri: OAUTH_REDIRECT_URI,
+      scope: OAUTH_SCOPES.join(" "),
+      state,
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+      ...(resource ? { resource: audienceOf(cloud) } : {}),
+    });
+    const callback = await completeSignIn(
+      `${cloud.accountOrigin}/api/auth/oauth2/authorize?${query.toString()}`,
+      { email: ADA.email, password: PASSWORD, consent },
+    );
+    return { verifier, state, callback };
+  });
+
+const signIn = Effect.fnUntraced(function* (cloud: Cloud) {
+  const { verifier, callback } = yield* authorize(cloud);
+  const { body } = yield* tokenRequest(cloud, {
+    grant_type: "authorization_code",
+    code: callback.searchParams.get("code") ?? "",
+    redirect_uri: OAUTH_REDIRECT_URI,
+    code_verifier: verifier,
+    resource: audienceOf(cloud),
+  });
+  return {
+    accessToken: String(body.access_token),
+    refreshToken: String(body.refresh_token),
+  };
+});
+
+async function keySetOf(cloud: Cloud) {
+  const response = await fetch(`${cloud.accountOrigin}/api/auth/jwks`);
+  return (await response.json()) as Awaited<ReturnType<KeySetFetch>>;
+}
+
+const jwtPart = (token: string, index: 0 | 1): Record<string, unknown> =>
+  JSON.parse(
+    Buffer.from(token.split(".")[index] ?? "", "base64url").toString(),
+  ) as Record<string, unknown>;
+
+const apiClient = (cloud: Cloud, token: string, version = "1.0.0") =>
+  HttpApiClient.make(ZotlitApi, { baseUrl: cloud.apiOrigin }).pipe(
+    Effect.provide([
+      FetchHttpClient.layer,
+      HttpApiMiddleware.layerClientSecurity(
+        BearerAuth,
+        "bearer",
+        Effect.succeed(Redacted.make(token)),
+      ),
+      layerClientVersionClient(version),
+    ]),
+  );
+
+describe("the cloud stand-in", () => {
+  it.live("returns api tokens from the authorization-code flow with PKCE", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+      yield* Effect.promise(() => cloud.createAccount(ADA));
+
+      const { verifier, state, callback } = yield* authorize(cloud);
+
+      assert.isTrue(callback.href.startsWith(OAUTH_REDIRECT_URI));
+      assert.strictEqual(callback.searchParams.get("state"), state);
+      assert.strictEqual(callback.searchParams.get("iss"), issuerOf(cloud));
+
+      const { status, body } = yield* tokenRequest(cloud, {
+        grant_type: "authorization_code",
+        code: callback.searchParams.get("code") ?? "",
+        redirect_uri: OAUTH_REDIRECT_URI,
+        code_verifier: verifier,
+        resource: audienceOf(cloud),
+      });
+
+      assert.strictEqual(status, 200);
+      assert.isString(body.refresh_token);
+      assert.isString(body.id_token);
+      assert.strictEqual(body.expires_in, 15 * 60);
+      const accessToken = String(body.access_token);
+      assert.strictEqual(jwtPart(accessToken, 0).typ, "at+jwt");
+      const claims = jwtPart(accessToken, 1);
+      assert.strictEqual(claims.iss, issuerOf(cloud));
+      assert.strictEqual(claims.azp, OAUTH_CLIENT_ID);
+      assert.include(claims.aud, audienceOf(cloud));
+    }),
+  );
+
+  it.live(
+    "returns access_denied to the redirect URI when consent is refused",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount(ADA));
+
+        const { callback } = yield* authorize(cloud, { consent: false });
+
+        assert.isTrue(callback.href.startsWith(OAUTH_REDIRECT_URI));
+        assert.strictEqual(callback.searchParams.get("error"), "access_denied");
+        assert.isNull(callback.searchParams.get("code"));
+      }),
+  );
+
+  it.live(
+    "answers /me and the probe with the account and its current plan",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const account = yield* Effect.promise(() =>
+          cloud.createAccount({ ...ADA, ...PRO }),
+        );
+        const { accessToken } = yield* signIn(cloud);
+        const client = yield* apiClient(cloud, accessToken);
+
+        const me = yield* client.account.me();
+        const probe = yield* client.account.probe();
+        assert.deepStrictEqual(me, { account, ...PRO });
+        assert.deepStrictEqual(probe, { plan: "pro" });
+
+        cloud.setPlan(account.id, {});
+
+        const changed = yield* client.account.me();
+        assert.deepStrictEqual(changed, {
+          account,
+          plan: "none",
+          interval: null,
+          periodEnd: null,
+          ending: false,
+        });
+        const refused = yield* Effect.flip(client.account.probe());
+        assert.deepInclude(refused, {
+          _tag: "SubscriptionRequired",
+          pricingUrl: PRICING_URL,
+        });
+      }),
+  );
+
+  it.live(
+    "exchanges a refresh token for a new access token and retires the old refresh token",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const account = yield* Effect.promise(() => cloud.createAccount(ADA));
+        const { accessToken, refreshToken } = yield* signIn(cloud);
+        const refresh = {
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          resource: audienceOf(cloud),
+        };
+
+        const { status, body } = yield* tokenRequest(cloud, refresh);
+
+        assert.strictEqual(status, 200);
+        assert.notStrictEqual(body.access_token, accessToken);
+        assert.notStrictEqual(body.refresh_token, refreshToken);
+        const client = yield* apiClient(cloud, String(body.access_token));
+        const me = yield* client.account.me();
+        assert.deepStrictEqual(me.account, account);
+
+        const replay = yield* tokenRequest(cloud, refresh);
+        assert.strictEqual(replay.status, 400);
+        assert.strictEqual(replay.body.error, "invalid_grant");
+      }),
+  );
+
+  it.live(
+    "revokes a refresh token for the page of Obsidian and refuses a refresh with it",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount(ADA));
+        const { refreshToken } = yield* signIn(cloud);
+
+        const revoked = yield* Effect.promise(() =>
+          revocation(cloud, "app://obsidian.md", refreshToken),
+        );
+
+        assert.strictEqual(revoked.status, 200);
+        assert.strictEqual(
+          revoked.headers.get("access-control-allow-origin"),
+          "app://obsidian.md",
+        );
+        const refresh = yield* tokenRequest(cloud, {
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          resource: audienceOf(cloud),
+        });
+        assert.strictEqual(refresh.status, 400);
+        assert.strictEqual(refresh.body.error, "invalid_grant");
+      }),
+  );
+
+  it.live("refuses the opaque token of an exchange without a resource", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+      yield* Effect.promise(() => cloud.createAccount(ADA));
+      const { verifier, callback } = yield* authorize(cloud, {
+        resource: false,
+      });
+      const { status, body } = yield* tokenRequest(cloud, {
+        grant_type: "authorization_code",
+        code: callback.searchParams.get("code") ?? "",
+        redirect_uri: OAUTH_REDIRECT_URI,
+        code_verifier: verifier,
+      });
+      const opaque = String(body.access_token);
+      const client = yield* apiClient(cloud, opaque);
+
+      const refused = yield* Effect.flip(client.account.me());
+
+      assert.strictEqual(status, 200);
+      assert.lengthOf(opaque.split("."), 1);
+      assert.deepInclude(refused, { _tag: "Unauthorized" });
+    }),
+  );
+
+  it.live("refuses a token that another stand-in issued", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+      const other = yield* cloudStandIn;
+      yield* Effect.promise(() => cloud.createAccount(ADA));
+      yield* Effect.promise(() => other.createAccount(ADA));
+      const { accessToken } = yield* signIn(other);
+      const client = yield* apiClient(cloud, accessToken);
+
+      const refused = yield* Effect.flip(client.account.me());
+
+      assert.deepInclude(refused, { _tag: "Unauthorized" });
+    }),
+  );
+
+  it.live(
+    "refuses a token of its own keys for another audience or issuer",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const account = yield* Effect.promise(() => cloud.createAccount(ADA));
+        const { accessToken } = yield* signIn(cloud);
+        const statusFor = (rules: { issuer: string; apiAudience: string }) =>
+          Effect.gen(function* () {
+            const api = yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                startApi({
+                  ...rules,
+                  minimumClientVersion: "0.0.0",
+                  keySet: () => keySetOf(cloud),
+                  find: () => ({ account, plan: {} }),
+                }),
+              ),
+              ({ dispose }) => Effect.promise(dispose),
+            );
+            const response = yield* Effect.promise(() =>
+              api.handler(
+                new Request(`${cloud.apiOrigin}/me`, {
+                  headers: {
+                    authorization: `Bearer ${accessToken}`,
+                    "x-zotlit-client-version": "1.0.0",
+                  },
+                }),
+              ),
+            );
+            return response.status;
+          });
+        const rules = {
+          issuer: issuerOf(cloud),
+          apiAudience: audienceOf(cloud),
+        };
+
+        const accepted = yield* statusFor(rules);
+        const otherAudience = yield* statusFor({
+          ...rules,
+          apiAudience: "http://127.0.0.1:1/",
+        });
+        const otherIssuer = yield* statusFor({
+          ...rules,
+          issuer: "http://127.0.0.1:1/api/auth",
+        });
+        assert.deepStrictEqual(
+          { accepted, otherAudience, otherIssuer },
+          { accepted: 200, otherAudience: 401, otherIssuer: 401 },
+        );
+      }),
+  );
+
+  it.live(
+    "answers UpgradeRequired to a client below its minimum client version",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* Effect.acquireRelease(
+          Effect.promise(() => startCloud({ minimumClientVersion: "2.0.0" })),
+          (started) => Effect.promise(() => started.stop()),
+        );
+        const account = yield* Effect.promise(() => cloud.createAccount(ADA));
+        const { accessToken } = yield* signIn(cloud);
+        const below = yield* apiClient(cloud, accessToken, "1.9.9");
+        const atMinimum = yield* apiClient(cloud, accessToken, "2.0.0");
+
+        const refused = yield* Effect.flip(below.account.me());
+        const me = yield* atMinimum.account.me();
+
+        assert.deepInclude(refused, {
+          _tag: "UpgradeRequired",
+          minimumVersion: "2.0.0",
+        });
+        assert.deepStrictEqual(me.account, account);
+      }),
+  );
+
+  it.live("answers the device-authorization endpoints", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+
+      const device = yield* Effect.promise(() =>
+        postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
+          scope: OAUTH_SCOPES.join(" "),
+          resource: audienceOf(cloud),
+        }),
+      );
+
+      assert.strictEqual(device.status, 200);
+      assert.isString(device.body.user_code);
+      assert.isString(device.body.verification_uri);
+
+      const poll = yield* tokenRequest(cloud, {
+        grant_type: DEVICE_CODE_GRANT,
+        device_code: String(device.body.device_code),
+        resource: audienceOf(cloud),
+      });
+      assert.strictEqual(poll.status, 400);
+      assert.strictEqual(poll.body.error, "authorization_pending");
+    }),
+  );
+});
+
+describe("the cross-origin answers of the cloud stand-in", () => {
+  const OBSIDIAN = "app://obsidian.md";
+  const tokenUrl = (cloud: Cloud) =>
+    `${cloud.accountOrigin}/api/auth/oauth2/token`;
+  const crossOrigin = (response: Response) => ({
+    status: response.status,
+    headers: Object.fromEntries(
+      [...response.headers].filter(
+        ([name]) => name.startsWith("access-control-") || name === "vary",
+      ),
+    ),
+  });
+  const answerOf = async (url: string, init: RequestInit) =>
+    crossOrigin(await fetch(url, init));
+  const ask = (url: string, init: RequestInit) =>
+    Effect.promise(() => answerOf(url, init));
+  const preflight = (url: string, origin: string, method: string) =>
+    ask(url, {
+      method: "OPTIONS",
+      headers: { origin, "access-control-request-method": method },
+    });
+
+  it.live("answers the preflight of Obsidian for the token endpoint", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+
+      const answer = yield* preflight(tokenUrl(cloud), OBSIDIAN, "POST");
+
+      assert.deepStrictEqual(answer, {
+        status: 204,
+        headers: {
+          "access-control-allow-headers": "content-type",
+          "access-control-allow-methods": "POST",
+          "access-control-allow-origin": OBSIDIAN,
+          "access-control-max-age": "7200",
+          vary: "Origin",
+        },
+      });
+    }),
+  );
+
+  it.live(
+    "answers the preflight of Obsidian for an api route, and names its origin on a refusal of the api",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const me = `${cloud.apiOrigin}/me`;
+
+        const allowed = yield* preflight(me, OBSIDIAN, "GET");
+        const unauthorized = yield* ask(me, {
+          headers: { origin: OBSIDIAN, "x-zotlit-client-version": "1.0.0" },
+        });
+
+        assert.deepStrictEqual(allowed, {
+          status: 204,
+          headers: {
+            "access-control-allow-headers":
+              "authorization,content-type,x-zotlit-client-version",
+            "access-control-allow-methods": "GET",
+            "access-control-allow-origin": OBSIDIAN,
+            "access-control-expose-headers": "Retry-After,WWW-Authenticate",
+            "access-control-max-age": "7200",
+            vary: "Origin",
+          },
+        });
+        assert.deepStrictEqual(unauthorized, {
+          status: 401,
+          headers: {
+            "access-control-allow-origin": OBSIDIAN,
+            "access-control-expose-headers": "Retry-After,WWW-Authenticate",
+            vary: "Origin",
+          },
+        });
+      }),
+  );
+
+  it.live(
+    "answers the three pages of Obsidian, and refuses a near miss, another origin, and Obsidian when the option names another",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const narrowed = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            startCloud({ allowedOrigins: ["https://app.example"] }),
+          ),
+          (started) => Effect.promise(() => started.stop()),
+        );
+        const refused = { status: 403, headers: { vary: "Origin" } };
+
+        const other = yield* preflight(
+          tokenUrl(cloud),
+          "https://evil.example",
+          "POST",
+        );
+        const answered = yield* ask(`${cloud.apiOrigin}/me`, {
+          headers: { origin: "https://evil.example" },
+        });
+        const obsidian = yield* preflight(tokenUrl(narrowed), OBSIDIAN, "POST");
+        const named = yield* preflight(
+          tokenUrl(narrowed),
+          "https://app.example",
+          "POST",
+        );
+
+        const nearMisses = yield* Effect.forEach(
+          [
+            "app://obsidian.md.evil.com",
+            "app://obsidian.md:1234",
+            "app://obsidian.md/",
+            "capacitor://localhost.evil.com",
+            "http://localhost:8898",
+          ],
+          (origin) => preflight(tokenUrl(cloud), origin, "POST"),
+          { concurrency: 1 },
+        );
+        const mobile = yield* Effect.forEach(
+          ["capacitor://localhost", "http://localhost"],
+          (origin) =>
+            Effect.map(
+              preflight(tokenUrl(cloud), origin, "POST"),
+              ({ headers }) => headers["access-control-allow-origin"],
+            ),
+          { concurrency: 1 },
+        );
+
+        assert.deepStrictEqual(other, refused);
+        assert.deepStrictEqual(
+          nearMisses,
+          nearMisses.map(() => refused),
+        );
+        assert.deepStrictEqual(mobile, [
+          "capacitor://localhost",
+          "http://localhost",
+        ]);
+        assert.deepStrictEqual(answered.headers, { vary: "Origin" });
+        assert.deepStrictEqual(obsidian, refused);
+        assert.strictEqual(
+          named.headers["access-control-allow-origin"],
+          "https://app.example",
+        );
+      }),
+  );
+
+  it.live("refuses a token request of Obsidian that carries a cookie", () =>
+    Effect.gen(function* () {
+      const cloud = yield* cloudStandIn;
+
+      const answer = yield* ask(tokenUrl(cloud), {
+        method: "POST",
+        headers: {
+          origin: OBSIDIAN,
+          cookie: "session=1",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID }),
+      });
+
+      assert.deepStrictEqual(answer, {
+        status: 403,
+        headers: { "access-control-allow-origin": OBSIDIAN, vary: "Origin" },
+      });
+    }),
+  );
+
+  it.live(
+    "gives no cross-origin answer for a route or a method outside the rule",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+
+        const route = yield* preflight(
+          `${cloud.accountOrigin}/api/auth/device/code`,
+          OBSIDIAN,
+          "POST",
+        );
+        const method = yield* ask(tokenUrl(cloud), {
+          headers: { origin: OBSIDIAN },
+        });
+
+        assert.deepStrictEqual([route.headers, method.headers], [{}, {}]);
+      }),
+  );
+});

@@ -58,8 +58,23 @@ export class CitationLookupStub implements LookupService {
         if (!answer) throw new Error("Citation Lookup is unavailable");
         return answer;
       },
-      catch: (cause) => new DbUnavailable({ message: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (cause) => DbUnavailable.make({ message: cause instanceof Error ? cause.message : String(cause) }),
     });
+  }
+
+  citedItems(request: Omit<CitationLookupRequest, "indexedKeys">) {
+    return Effect.map(this.read(request), (answer) => [
+      ...new Set([
+        ...(request.citekeys ?? []).flatMap((citekey) => {
+          const resolved = answer.resolve(citekey);
+          return resolved.kind === "unique" ? [resolved.item.indexedKey] : [];
+        }),
+        ...(request.annotationKeys ?? []).flatMap((key) => {
+          const parent = answer.parentOfAnnotation(key);
+          return parent ? [parent.indexedKey] : [];
+        }),
+      ]),
+    ]);
   }
 
   refresh(): void {
@@ -148,12 +163,20 @@ export class CitationLookupStub implements LookupService {
   }
 }
 
+const observedStubs = new Set<CitationLookupStub>();
+
+export async function lookupObservationsDelivered(): Promise<void> {
+  await Promise.all([...observedStubs].map((stub) => stub.settle()));
+}
+
 export function lookupObservation(
   answer: ConstructorParameters<typeof CitationLookupStub>[0],
   changed: () => void,
   released: () => void = () => undefined,
 ): CitationLookupObservation {
-  const observation = Effect.runSync(new CitationLookupStub(answer).observe(changed));
+  const stub = new CitationLookupStub(answer);
+  observedStubs.add(stub);
+  const observation = Effect.runSync(stub.observe(changed));
   return {
     get current() {
       return observation.current;
@@ -161,6 +184,7 @@ export function lookupObservation(
     set: (request) => observation.set(request),
     [Symbol.dispose]() {
       observation[Symbol.dispose]();
+      observedStubs.delete(stub);
       released();
     },
   };

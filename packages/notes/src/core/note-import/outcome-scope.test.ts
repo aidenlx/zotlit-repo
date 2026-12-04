@@ -11,14 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-  App,
-  FileManager,
-  MetadataCache,
-  TFile,
-  Vault,
-  Workspace,
-} from "obsidian";
+import type { App, FileManager, TFile } from "obsidian";
 import Turndown from "turndown";
 import { expect, vi } from "vitest";
 
@@ -44,6 +37,7 @@ import {
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
 
+import { hostAppParts } from "#__fixtures__/host-app.ts";
 import { diskImageHost } from "#__fixtures__/note-import/disk-image-host.ts";
 import { noteImporterOver } from "#__fixtures__/note-import/importer.ts";
 import { profileReader } from "#__fixtures__/profile/reader.ts";
@@ -103,9 +97,7 @@ async function setupFixture(
 
   const host = diskImageHost(vaultRoot);
   const app = stubService<App>("App", {
-    vault: host.app.vault as unknown as Vault,
-    metadataCache: host.app.metadataCache as unknown as MetadataCache,
-    workspace: host.app.workspace as unknown as Workspace,
+    ...hostAppParts(host.app),
     loadLocalStorage: () => null,
     saveLocalStorage: () => {},
     fileManager: stubService<FileManager>("FileManager", {
@@ -137,14 +129,13 @@ async function setupFixture(
       cache: {
         get: async (key) => entries.get(key),
         put: (key, entry) =>
-          Effect.try(() => {
-            if (options.failWrites) throw new Error("store write failed");
-            entries.set(key, entry);
-          }).pipe(
-            Effect.mapError(
-              (error) => new ExcerptCacheWriteError({ cause: error.cause }),
-            ),
-          ),
+          Effect.try({
+            try: () => {
+              if (options.failWrites) throw new Error("store write failed");
+              entries.set(key, entry);
+            },
+            catch: (cause) => ExcerptCacheWriteError.make({ cause }),
+          }),
       },
       stamp: options.unreadablePdf
         ? async () => {
@@ -273,7 +264,8 @@ it.effect(
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(f.entries.size).toBe(0);
       const [asset] = yield* Effect.promise(() => f.imageNames());
-      expect(yield* Effect.promise(() => f.imageNames())).toHaveLength(1);
+      const imageNames = yield* Effect.promise(() => f.imageNames());
+      expect(imageNames).toHaveLength(1);
       const files = f.notes();
       expect(files).toHaveLength(2);
       for (const path of files) {
@@ -282,11 +274,10 @@ it.effect(
         expect(markdown).toContain(`![[Images/${asset}]]`);
         expect(markdown).not.toContain("Images/SNAP2345-snapshot.png");
       }
-      expect(
-        yield* Effect.promise(() =>
-          readFile(join(f.vaultRoot, "Images", asset!)),
-        ),
-      ).toEqual(bluePng);
+      const file = yield* Effect.promise(() =>
+        readFile(join(f.vaultRoot, "Images", asset!)),
+      );
+      expect(file).toEqual(bluePng);
       expect(f.renderAnnotation).toHaveBeenCalledTimes(2);
       expect(f.reports.map((report) => report.at(-1))).toEqual([
         { zotero: 0, unchecked: 1, unavailable: 0 },
@@ -312,7 +303,8 @@ it.effect("reuses the bytes a store whose write failed never kept", () =>
     expect(f.notes()).toHaveLength(2);
     expect(f.entries.size).toBe(0);
     expect(f.render).toHaveBeenCalledTimes(1);
-    expect(yield* Effect.promise(() => f.imageNames())).toHaveLength(1);
+    const imageNames = yield* Effect.promise(() => f.imageNames());
+    expect(imageNames).toHaveLength(1);
   }),
 );
 

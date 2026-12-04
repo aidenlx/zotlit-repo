@@ -29,12 +29,13 @@ describe("Pandoc integration CLI", () => {
     "returns the exact installed Pandoc Integration Pair in one response",
     () =>
       Effect.gen(function* () {
-        expect(JSON.parse(yield* handlers[PANDOC_FILES_COMMAND]({}))).toEqual({
+        const response = yield* handlers[PANDOC_FILES_COMMAND]({});
+        expect(JSON.parse(response)).toEqual({
           contractVersion: 3,
           command: PANDOC_FILES_COMMAND,
           pluginVersion: PLUGIN_VERSION,
           files: {
-            [PANDOC_FILTER_FILENAME]: pandocCliFilter,
+            [PANDOC_FILTER_FILENAME]: pandocCliFilter(),
             [PANDOC_DEFAULTS_FILENAME]: pandocDefaults,
           },
         });

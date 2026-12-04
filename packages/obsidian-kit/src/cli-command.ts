@@ -6,7 +6,7 @@ import { settleAtEdge } from "@zotlit/plugin-kernel/signal-edge.ts";
 
 export type CliCommandHandler = (
   params: CliData,
-) => Effect.Effect<string, unknown>;
+) => Effect.Effect<string, Error>;
 
 export interface CliCommand {
   readonly description: string;
@@ -22,8 +22,8 @@ export type VersionedCliHost = CliHost & {
   readonly manifest: Pick<PluginManifest, "version">;
 };
 
-export type CliRunner = (
-  effect: Effect.Effect<string, unknown>,
+export type CliRunner = <E>(
+  effect: Effect.Effect<string, E>,
 ) => Promise<string>;
 
 export function cliRunner(

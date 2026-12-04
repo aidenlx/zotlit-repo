@@ -1,15 +1,26 @@
-import { Effect, Option, Result, Stream } from "effect";
+import { Effect, Option, Result, Schema, Stream } from "effect";
 import type { ObsidianProtocolData } from "obsidian";
 
 import type { ItemRef } from "@zotlit/db";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { protocolSourceMatches } from "@zotlit/protocol";
 import { readDisplayRef } from "@zotlit/zotero-reads/client/display-ref.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsReadable,
+} from "@zotlit/zotero-reads/client/service.ts";
 
 import { LinkOutcome, refuse } from "./outcome.ts";
 
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
+import { LibrarySource } from "#obsidian/library-source/service.ts";
+
+class ProtocolQueryInvalid extends Schema.TaggedError<
+  ProtocolQueryInvalid,
+  { readonly brand: unique symbol }
+>()("ProtocolQueryInvalid", {
+  cause: Schema.Defect(),
+}) {}
 
 export function parseProtocolData<Query extends { sourceId: string }>(
   data: ObsidianProtocolData,
@@ -20,7 +31,10 @@ export function parseProtocolData<Query extends { sourceId: string }>(
 ): Effect.Effect<Result.Result<Query, LinkOutcome>, never, ZoteroPref> {
   const { action, parse } = options;
   return Effect.gen(function* () {
-    const parsed = yield* Effect.try(() => parse(data)).pipe(
+    const parsed = yield* Effect.try({
+      try: () => parse(data),
+      catch: (cause) => ProtocolQueryInvalid.make({ cause }),
+    }).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Invalid protocol query").pipe(
           Effect.annotateLogs({ action, error: error.cause }),
@@ -42,6 +56,14 @@ export function parseProtocolData<Query extends { sourceId: string }>(
       return refuse(LinkOutcome.ForeignSource());
     }
 
+    const source = yield* Effect.serviceOption(LibrarySource);
+    if (Option.isSome(source) && source.value.active !== "file") {
+      yield* Effect.logWarning(
+        "A link from Zotero on this computer acts on library content, and the online library is the source",
+      ).pipe(Effect.annotateLogs({ action }));
+      return refuse(LinkOutcome.NeedsLocalZotero());
+    }
+
     return Result.succeed(parsed);
   }).pipe(withLogCategory("protocol"));
 }
@@ -53,7 +75,7 @@ export const databaseReady = Effect.fn("protocol.databaseReady")(function* (
   const settled = yield* Stream.runHead(
     Stream.filter(zoteroReads.changes, (state) => state.state !== "loading"),
   );
-  if (Option.isSome(settled) && settled.value.state === "ready") return true;
+  if (Option.isSome(settled) && readsReadable(settled.value)) return true;
   yield* Effect.logWarning("Protocol handler: database not ready").pipe(
     Effect.annotateLogs({ action }),
     withLogCategory("protocol"),

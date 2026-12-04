@@ -36,7 +36,27 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       main.setBackgroundThrottling(previous);
       delete window.__ztRestoreBackgroundThrottling;
     };
-    if (process.env.ZOTLIT_RUN_CONTAINER) {
+    if (
+      process.env.ZOTLIT_RUN_CONTAINER ||
+      process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN
+    ) {
+      if (
+        process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN &&
+        !sessionStorage.getItem("zotlit-e2e-window-sized")
+      ) {
+        sessionStorage.setItem("zotlit-e2e-window-sized", "1");
+        const win = remote.getCurrentWindow();
+        const { workArea } = remote.screen.getDisplayMatching(win.getBounds());
+        const titleBar = win.getBounds().height - win.getContentBounds().height;
+        const width = 1280;
+        const height = Math.min(1024, workArea.height - titleBar);
+        win.setContentSize(width, height);
+        const size = win.getContentSize();
+        if (size[0] !== width || size[1] !== height)
+          throw new Error(
+            `The vault window has a content size of ${size.join("x")}, not ${width}x${height}; work area ${JSON.stringify(workArea)}, title bar ${titleBar} px`,
+          );
+      }
       const ref = app.workspace.on("window-open", apply);
       apply();
       window.__ztRestoreBackgroundThrottling = () => {
@@ -105,7 +125,7 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       raised.set(win, { focus, shown, osFocus: shown?.focus, strayFocus });
       if (win !== window) win.addEventListener("focus", strayFocus);
       win.focus = () => void emulateFocus(win);
-      if (shown) shown.focus = () => void emulateFocus(win);
+      if (shown != null) shown.focus = () => void emulateFocus(win);
       win.document.hasFocus = () => win === appliedWin;
     };
     const refs = [
@@ -113,7 +133,7 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
         apply();
         followFocus(win as RunWindow);
         const shown = (win as RunWindow).electronWindow;
-        if (shown)
+        if (shown != null)
           shown.show = () => {
             page.showBehind(shown);
           };
@@ -139,7 +159,7 @@ export async function prepareRunWindow(vaultId: string): Promise<void> {
       for (const ref of refs) app.workspace.offref(ref);
       for (const [win, { focus, shown, osFocus, strayFocus }] of raised) {
         win.focus = focus;
-        if (shown) shown.focus = osFocus;
+        if (shown != null) shown.focus = osFocus;
         win.removeEventListener("focus", strayFocus);
         Reflect.deleteProperty(win.document, "hasFocus");
       }

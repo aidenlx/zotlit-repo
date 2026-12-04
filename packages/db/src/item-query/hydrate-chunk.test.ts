@@ -1,4 +1,4 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +12,7 @@ import {
 } from "@zotlit/db-testing/scenario";
 
 import { readItemAttachments } from "./attachments.ts";
+import type { HydrateFields, HydratedItem, HydrateRelation } from "./index.ts";
 import {
   HYDRATE_CHUNK_SIZE,
   ItemQueryDatabase,
@@ -20,9 +21,8 @@ import {
   readFieldVocabulary,
   readHydrateChunk,
 } from "./index.ts";
-import type { HydrateFields, HydratedItem, HydrateRelation } from "./index.ts";
 
-import { connectClient } from "#client/node.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 function runOk<A, E>(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
@@ -54,7 +54,7 @@ function hydrate(
   const ids = names.map((name) => itemID(scenario, name));
   const hydrated = runOk(
     scenario,
-    Effect.flatMap(readFieldVocabulary(), (vocabulary) =>
+    Effect.flatMap(readFieldVocabulary, (vocabulary) =>
       readHydrateChunk({ vocabulary, itemIDs: ids, fields }),
     ),
   );
@@ -70,7 +70,7 @@ function hydrateRelations(
   const hydrated = runOk(
     scenario,
     Effect.gen(function* () {
-      const vocabulary = yield* readFieldVocabulary();
+      const vocabulary = yield* readFieldVocabulary;
       const collectionPaths = yield* readCollectionPaths({ libraryID: 1 });
       return yield* readHydrateChunk({
         vocabulary,
@@ -93,7 +93,7 @@ const plain = (item: HydratedItem | undefined) =>
 describe("readFieldVocabulary", () => {
   it("lists the custom fields of the source by exact name", () => {
     using scenario = openScenarioDatabase(connectClient);
-    const vocabulary = runOk(scenario, readFieldVocabulary());
+    const vocabulary = runOk(scenario, readFieldVocabulary);
 
     expect(vocabulary.customFieldNames).toEqual([
       "review.status",
@@ -154,7 +154,7 @@ describe("readHydrateChunk", () => {
 
     runOk(
       scenario,
-      Effect.flatMap(readFieldVocabulary(), (vocabulary) =>
+      Effect.flatMap(readFieldVocabulary, (vocabulary) =>
         readHydrateChunk({
           vocabulary,
           itemIDs: [id],
@@ -340,6 +340,57 @@ describe("readHydrateChunk", () => {
     ).toEqual([]);
   });
 
+  it("binds the Item IDs of a chunk as one JSON list in each statement", () => {
+    using scenario = openScenarioDatabase(connectClient);
+    const params: Record<string, unknown>[] = [];
+    const ids = [
+      itemID(scenario, "fullDateArticle"),
+      itemID(scenario, "yearMonthBook"),
+    ];
+
+    runOk(
+      scenario,
+      Effect.gen(function* () {
+        const vocabulary = yield* readFieldVocabulary;
+        const collectionPaths = yield* readCollectionPaths({ libraryID: 1 });
+        return yield* readHydrateChunk({
+          vocabulary,
+          itemIDs: ids,
+          fields: { builtIn: ["title"], custom: [] },
+          relations: ["creators", "tags", "collections"],
+          collectionPaths,
+        });
+      }).pipe(
+        Effect.provideService(ItemQueryStatementObserver, (run) => {
+          if (run.reader === "hydrate-chunk") params.push(run.params);
+        }),
+      ),
+    );
+
+    expect(params).toHaveLength(4);
+    for (const bound of params)
+      expect(JSON.parse(String(bound.itemIDs))).toEqual(ids);
+    expect(params.map((bound) => Object.keys(bound).toSorted())).toEqual([
+      ["fieldIDs", "itemIDs"],
+      ["itemIDs"],
+      ["itemIDs"],
+      ["itemIDs"],
+    ]);
+  });
+
+  it("gives Items one shared empty custom-field map when no custom field is read", () => {
+    using scenario = openScenarioDatabase(connectClient);
+    const items = hydrate(scenario, ["fullDateArticle", "yearMonthBook"], {
+      builtIn: ["title"],
+      custom: [],
+    });
+
+    expect(items.get("fullDateArticle")?.custom.size).toBe(0);
+    expect(items.get("fullDateArticle")?.custom).toBe(
+      items.get("yearMonthBook")?.custom,
+    );
+  });
+
   it("rejects a chunk larger than the chunk size", () => {
     using scenario = openScenarioDatabase(connectClient);
     expect(HYDRATE_CHUNK_SIZE).toBe(250);
@@ -348,7 +399,7 @@ describe("readHydrateChunk", () => {
     expect(() =>
       runOk(
         scenario,
-        Effect.flatMap(readFieldVocabulary(), (vocabulary) =>
+        Effect.flatMap(readFieldVocabulary, (vocabulary) =>
           readHydrateChunk({
             vocabulary,
             itemIDs: ids,

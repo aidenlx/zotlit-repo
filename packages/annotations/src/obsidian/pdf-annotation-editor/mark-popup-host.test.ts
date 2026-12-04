@@ -81,11 +81,7 @@ function host() {
     cover(covered: boolean) {
       shown = !covered;
     },
-    popup: () =>
-      parent.hoverPopover as unknown as {
-        hoverEl: HTMLElement;
-        staticPos: Point | null;
-      } | null,
+    popup: () => parent.hoverPopover,
     [Symbol.dispose]() {
       popupHost[Symbol.dispose]();
     },

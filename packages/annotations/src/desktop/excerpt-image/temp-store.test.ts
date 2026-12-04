@@ -56,12 +56,10 @@ effectIt.effect(
         { concurrency: "unbounded" },
       );
       expect(new Set(paths).size).toBe(1);
-      expect(yield* Effect.promise(() => readFile(paths[0]!))).toEqual(
-        Buffer.from(redPng),
-      );
-      expect(yield* Effect.promise(() => readdir(directory))).toEqual([
-        basename(paths[0]!),
-      ]);
+      const file = yield* Effect.promise(() => readFile(paths[0]!));
+      expect(file).toEqual(Buffer.from(redPng));
+      const readdirResult = yield* Effect.promise(() => readdir(directory));
+      expect(readdirResult).toEqual([basename(paths[0]!)]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -85,9 +83,8 @@ effectIt.live(
         (yield* Effect.promise(() => stat(recent))).mtimeMs,
       ).toBeGreaterThan(time * 1000);
       yield* reapExcerptTemps({ parent });
-      expect(yield* Effect.promise(() => readdir(directory))).toEqual([
-        basename(recent),
-      ]);
+      const readdirResult = yield* Effect.promise(() => readdir(directory));
+      expect(readdirResult).toEqual([basename(recent)]);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -100,15 +97,16 @@ effectIt.effect(
       const original = yield* publishExcerptPng(identity, redPng, directory);
       const refreshed = yield* publishExcerptPng(identity, bluePng, directory);
       expect(refreshed).not.toBe(original);
-      expect(yield* Effect.promise(() => readFile(original))).toEqual(
-        Buffer.from(redPng),
+      const file = yield* Effect.promise(() => readFile(original));
+      expect(file).toEqual(Buffer.from(redPng));
+      const refreshedFile = yield* Effect.promise(() => readFile(refreshed));
+      expect(refreshedFile).toEqual(Buffer.from(bluePng));
+      const publishExcerptPngResult = yield* publishExcerptPng(
+        identity,
+        bluePng,
+        directory,
       );
-      expect(yield* Effect.promise(() => readFile(refreshed))).toEqual(
-        Buffer.from(bluePng),
-      );
-      expect(yield* publishExcerptPng(identity, bluePng, directory)).toBe(
-        refreshed,
-      );
+      expect(publishExcerptPngResult).toBe(refreshed);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -132,7 +130,8 @@ effectIt.effect("fails with the refused step and removes the staged file", () =>
       publishExcerptPng("a".repeat(64), redPng, directory),
     );
     expect(exit).toEqual(Exit.fail(denied));
-    expect(yield* Effect.promise(() => readdir(directory))).toEqual([]);
+    const readdirResult = yield* Effect.promise(() => readdir(directory));
+    expect(readdirResult).toEqual([]);
   }).pipe(Effect.provide(refusedLink)),
 );
 
@@ -159,11 +158,13 @@ effectIt.effect("removes the staged file when the publish is interrupted", () =>
       { startImmediately: true },
     );
     yield* Deferred.await(staged);
-    expect(yield* Effect.promise(() => readdir(directory))).toHaveLength(1);
+    const readdirResult = yield* Effect.promise(() => readdir(directory));
+    expect(readdirResult).toHaveLength(1);
 
     yield* Fiber.interrupt(publishing);
 
-    expect(yield* Effect.promise(() => readdir(directory))).toEqual([]);
+    const interruptedEntries = yield* Effect.promise(() => readdir(directory));
+    expect(interruptedEntries).toEqual([]);
   }),
 );
 
@@ -212,6 +213,7 @@ effectIt.effect(
       yield* Effect.promise(() => written.promise);
       yield* Fiber.join(interrupting);
 
-      expect(yield* Effect.promise(() => readdir(directory))).toEqual([]);
+      const readdirResult = yield* Effect.promise(() => readdir(directory));
+      expect(readdirResult).toEqual([]);
     }),
 );

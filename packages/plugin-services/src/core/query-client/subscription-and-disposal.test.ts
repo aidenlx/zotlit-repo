@@ -46,7 +46,7 @@ it.effect(
 it.effect("interrupts pending native reads when the runtime closes", () =>
   Effect.gen(function* () {
     const queries = yield* Effect.acquireDisposable(
-      Effect.tryPromise(async () => queryClientsFixture()),
+      Effect.promise(async () => queryClientsFixture()),
     );
     yield* Effect.promise(async () => {
       const gate = Promise.withResolvers<string>();
@@ -79,7 +79,7 @@ it.effect("interrupts pending native reads when the runtime closes", () =>
 it.effect("keeps released results for calls after runtime disposal", () =>
   Effect.gen(function* () {
     const queries = yield* Effect.acquireDisposable(
-      Effect.tryPromise(async () => queryClientsFixture()),
+      Effect.promise(async () => queryClientsFixture()),
     );
     yield* Effect.promise(async () => {
       await queries.bridge.runPromise(
@@ -147,7 +147,7 @@ it.effect(
           queries.bridge.runPromise(
             queries.readFresh(["failure"], () => Promise.reject(error)),
           ),
-        ).rejects.toBe(error);
+        ).rejects.toMatchObject({ _tag: "HeldReadFailed", cause: error });
       });
     }),
 );

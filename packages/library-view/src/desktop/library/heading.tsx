@@ -1,23 +1,23 @@
 import type { IconName } from "obsidian";
-import { Fragment, useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+import { Fragment, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   SaveAsButton,
   SortButton,
-} from "@zotlit/query-views/desktop/query-view/view.tsx";
-import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
+} from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 
 import type { LibraryNode, ReadingStateFacet } from "./document.ts";
-import { FACET_LABELS, nodeIcon, nodeLabel } from "./library-tree.tsx";
 import type { LibraryTree } from "./library-tree.tsx";
+import { FACET_LABELS, nodeIcon, nodeLabel } from "./library-tree.tsx";
 import { TreeModelProvider, useTreeState } from "./tree-model.ts";
 
 import { TextAction } from "#obsidian/library/text-action.tsx";
@@ -110,7 +110,7 @@ function LibraryHeading({ host }: { host: LibraryHeadingHost }) {
     );
   if (results?.truncated)
     counts.push(m.library_view_heading_first_shown({ count: results.count }));
-  if (unread && !searching)
+  if (unread !== null && unread !== 0 && !searching)
     counts.push(m.library_view_heading_unread({ count: unread }));
   return (
     <div
@@ -195,8 +195,9 @@ function onActivate(act: () => void) {
   };
 }
 
-const CHIP =
-  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)]";
+const CHIP = cn(
+  "zt:inline-flex zt:max-w-full zt:cursor-(--cursor) zt:items-center zt:gap-1 zt:rounded-(--radius-l) zt:border-(length:--border-width) zt:border-(--interactive-accent)/40 zt:bg-(--interactive-accent)/12 zt:py-(--size-2-1) zt:ps-(--size-4-2) zt:pe-(--size-2-2) zt:text-(length:--font-ui-smaller) zt:text-(--text-normal) zt:outline-hidden zt:hover:bg-(--interactive-accent)/22 zt:focus-visible:shadow-focus",
+);
 
 function FilterChip({
   hook,

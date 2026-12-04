@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, Layer, Logger, References, Stream } from "effect";
-import { ButtonComponent, ConfirmationModal, TFile } from "obsidian";
 import type { App, Workspace } from "obsidian";
+import { ButtonComponent, ConfirmationModal, TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Workspace as WorkspaceTag } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -14,6 +16,7 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -23,6 +26,7 @@ import type {
 } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import type { NoteActionPorts, NoteActionServices } from "./actions-view.ts";
 import {
   batchUpdateAllNotice,
   overwriteNote,
@@ -31,9 +35,9 @@ import {
   updateAll,
   updateNotes,
 } from "./actions-view.ts";
-import type { NoteActionPorts, NoteActionServices } from "./actions-view.ts";
 import { NoteFeature } from "./service.ts";
 import type { BatchUpdatePorts } from "./update-batch.ts";
+import { batchUpdateNotices } from "./update-single.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
 import { NoteImporter } from "#desktop/note-import/service.ts";
@@ -55,7 +59,7 @@ it.each([
   [
     "an overwrite's render",
     () => overwriteNoteToast({ app: appStub() }).error,
-    new NoteWriteAborted({
+    NoteWriteAborted.make({
       path: "Books/Paper.md",
       cause: new MissingTemplateError("venue-line"),
     }),
@@ -71,8 +75,7 @@ it.each([
     const error = make();
     const notice = typeof error === "function" ? error(failure) : error;
 
-    expect(notice).toBeInstanceOf(DocumentFragment);
-    expect((notice as DocumentFragment).textContent).toContain(
+    expect(noticeText(noticeContentOf(notice))).toContain(
       m.notice_note_missing_partial({ name: "venue-line" }),
     );
   },
@@ -86,10 +89,11 @@ function actions(
 ) {
   const reads =
     database.reads ?? stubService<ZoteroReadsApi>("ZoteroReadsApi", {});
+  const notifier = testNotifier();
   const layer: Layer.Layer<NoteActionServices> = Layer.mergeAll(
     unimplementedProfileDialogServices,
     Layer.mock(NoteFeature, feature),
-    testNotifier().layer,
+    notifier.layer,
     Layer.mock(LibraryScope, {}),
     Layer.mock(MetadataCache, {}),
     Layer.mock(NoteImporter, {}),
@@ -115,11 +119,14 @@ function actions(
     }),
     Layer.mock(ZoteroPref, {}),
   );
+  const app = appStub();
   const ports = stubService<NoteActionPorts>("NoteActionPorts", {
-    app: appStub(),
-    batchUpdate: stubService<BatchUpdatePorts>("BatchUpdatePorts", {}),
+    app,
+    batchUpdate: stubService<BatchUpdatePorts>("BatchUpdatePorts", {
+      notices: batchUpdateNotices(app),
+    }),
   });
-  return { layer, ports };
+  return { layer, ports, notices: notifier.notices };
 }
 
 const errorLogs = Effect.fnUntraced(function* <A, E, R>(
@@ -151,9 +158,9 @@ it("names the loading database that stopped an update all", () => {
   );
 });
 
-it.effect("logs an update all that failed", () =>
+it.effect("logs and shows an update all that failed", () =>
   Effect.gen(function* () {
-    const failure = new DbUnavailable({ message: "the read failed" });
+    const failure = DbUnavailable.make({ message: "the read failed" });
     const harness = actions(
       {},
       {
@@ -167,8 +174,11 @@ it.effect("logs an update all that failed", () =>
     expect(errors).toEqual([
       {
         message: "Toast reported error",
-        annotations: expect.objectContaining({ error: failure }),
+        annotations: objectContaining({ error: failure }),
       },
+    ]);
+    expect(harness.notices.map((notice) => notice.messages)).toEqual([
+      [m.batch_update_run_failed()],
     ]);
   }),
 );
@@ -210,7 +220,7 @@ it.effect("updates the full active note from the Update notes dialog", () =>
 
 it.effect("runs the library-wide update from the Update notes dialog", () =>
   Effect.gen(function* () {
-    const failure = new DbUnavailable({ message: "the read failed" });
+    const failure = DbUnavailable.make({ message: "the read failed" });
     const harness = actions(
       {},
       {
@@ -265,7 +275,7 @@ it.effect(
       const file = new TFile();
       const overwrite = vi.fn<NoteFeature["Service"]["overwriteNote"]>(() =>
         Effect.fail(
-          new NoteWriteAborted({
+          NoteWriteAborted.make({
             path: "Books/Paper.md",
             cause: new MissingTemplateError("venue-line"),
           }),

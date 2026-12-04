@@ -2,9 +2,7 @@
 
 Zotero's write dialog offers Allow, Always Allow, and Deny. Allow issues a key that Zotero spends on the first authenticated write, whether or not that write succeeds. ZotLit edits only after the researcher confirms a remembered grant in Obsidian. When Zotero answers `remember: false`, ZotLit discards the key, the Editing Capability stays at authorization required, and a notice says **To edit annotations, choose Always Allow in Zotero.** with an **Allow editing** button that asks again. The waiting state says **In Zotero, choose Always Allow, then confirm in Obsidian. ZotLit cannot edit with Allow. To decline, choose Deny.**
 
-A single-use key pays for one write request. Supporting it took its own capability state, a manual-save rule for comment drafts, and special cases in the card controls and the creation toolbar. It cannot serve a group action, which sends one request per Annotation and fails from the second. Zotero always shows Allow and gives the client no way to hide it, so ZotLit cannot prevent the choice; it refuses the key and says what to choose instead.
-
-Accepted on 2026-09-25 with [#1243](https://github.com/aidenlx/zotlit/issues/1243), before release, so no stored state needed migration. It amends [ADR 0038](0038-write-authorization-starts-only-from-a-user-gesture.md), [ADR 0048](0048-annotation-drafts-and-pending-writes-stay-in-memory.md), and [ADR 0059](0059-annotation-history-is-per-attachment-checked-by-field-value-and-restores-under-a-new-key.md).
+A single-use key pays for one write request. Supporting it took its own capability state, a manual-save rule for comment drafts, and special cases in the card controls and the creation toolbar. It cannot serve a group action, which sends one request per Annotation and fails from the second. Zotero always shows Allow and gives the client no way to hide it, so ZotLit cannot prevent the choice; it refuses the key and says what to choose instead ([#1243](https://github.com/aidenlx/zotlit/issues/1243)). The change shipped before release, so no stored state needed migration. This pairs with [ADR 0038](0038-write-authorization-starts-only-from-a-user-gesture.md), [ADR 0087](0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md), and [ADR 0059](0059-annotation-history-is-per-attachment-checked-by-field-value-and-restores-under-a-new-key.md).
 
 ## Considered Options
 
@@ -21,7 +19,7 @@ Accepted on 2026-09-25 with [#1243](https://github.com/aidenlx/zotlit/issues/124
 - Allow's key stays in Zotero's key store. An unused single-use key has no expiry, and the Local API has no revoke; Zotero's **Clear** removes it. The key permits only writes to a database every local process can already read, the reasoning of [ADR 0037](0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md).
 - When the key from Always Allow cannot be saved to SecretStorage, ZotLit discards it too and says **ZotLit could not save the permission on this device.** Zotero keeps that remembered key until it is cleared.
 - Every **Allow editing** entry reports the answer the same way: a saved grant, an Allow, or a failed save each show their notice. When the researcher denies or declines a grant, the capability returns to **Allow editing** without a notice.
-- Comment drafts always save automatically. A held draft still waits for an explicit **Save comment** (ADR 0048).
+- Comment drafts always save automatically. A held draft still waits for an explicit **Save comment** ([ADR 0087](0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md)).
 - Closing ZotLit's confirmation keeps ZotLit read-only and leaves Zotero's remembered key unused. The Local API has no revoke route. Zotero's **Clear** removes this key as it does an unused Allow key.
 
 A grant requires confirmation and a successful save. A grant discarded at either step leaves the capability at authorization required, as a denial or an Allow does. [Capability mapping](../../../../packages/annotations/src/obsidian/annotation-repository/capability.ts)
@@ -117,11 +115,11 @@ on the write path. Obtain the key from Zotero's endpoint and
 verify it is held before writing. Read the resulting record
 from Zotero.
 
-[Authorization tiers](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Authorization tiers](../../../../packages/e2e/src/paired-local-api.e2e.ts)
 
 Place the remembered-key reset case after the cases that
 use the block's key. It clears both stores and can leave a
 fresh Always Allow key. Check the settings row from the
 main window and exercise retry through the notice's button.
 
-[Paired authorization retry](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Paired authorization retry](../../../../packages/e2e/src/paired-annotation-sync.e2e.ts)

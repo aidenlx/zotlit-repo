@@ -24,7 +24,7 @@ async function wideWindow(
     async (_context) => {
       return (require("@electron/remote") as typeof import("@electron/remote"))
         .getCurrentWindow()
-        .getSize();
+        .getContentSize();
     },
     undefined,
   );
@@ -34,7 +34,7 @@ async function wideWindow(
       async (_context, { windowSize }) => {
         (require("@electron/remote") as typeof import("@electron/remote"))
           .getCurrentWindow()
-          .setSize(...(windowSize as [number, number]));
+          .setContentSize(...(windowSize as [number, number]));
       },
       { windowSize: size },
     );
@@ -46,7 +46,7 @@ async function wideWindow(
       app.workspace.rightSplit.collapse();
       (require("@electron/remote") as typeof import("@electron/remote"))
         .getCurrentWindow()
-        .setSize(1600, height);
+        .setContentSize(1600, height);
     },
     { height },
   );
@@ -54,7 +54,7 @@ async function wideWindow(
     run.vaultId,
     async ({ app }) => {
       return [
-        activeWindow.outerWidth,
+        activeWindow.innerWidth,
         ...[app.workspace.leftSplit, app.workspace.rightSplit].map((split) =>
           Math.round(
             (
@@ -392,13 +392,15 @@ async function quickSwitchCreate(
     await obRun(
       targetVaultId,
       async ({ app }) => {
-        if (app.workspace.getLeavesOfType("zotlit-template-workbench").length) {
+        if (
+          app.workspace.getLeavesOfType("zotlit-template-workbench").length > 0
+        ) {
           using resources = new DisposableStack();
           await new Promise<void>((resolve, reject) => {
             const ref = app.workspace.on("layout-change", () => {
               if (
-                !app.workspace.getLeavesOfType("zotlit-template-workbench")
-                  .length &&
+                app.workspace.getLeavesOfType("zotlit-template-workbench")
+                  .length === 0 &&
                 app.workspace.activeLeaf &&
                 app.workspace.isAttached(app.workspace.activeLeaf)
               )

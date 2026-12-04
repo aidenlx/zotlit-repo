@@ -1,7 +1,8 @@
 import { Effect } from "effect";
 
-import { readHydrateChunk } from "@zotlit/db/item-query";
+import { readActivitySignals, readHydrateChunk } from "@zotlit/db/item-query";
 import type {
+  ActivitySignals,
   CollectionPaths,
   HydratedItem,
   HydrateRelation,
@@ -16,8 +17,8 @@ import { ATTACHMENT_LOADING } from "./attachment-hydration.ts";
 import type { FieldNeeds, QueryItem } from "./fields.ts";
 import type { QueryNote } from "./note-fields.ts";
 import { NOTE_LOADING } from "./note-hydration.ts";
-import { relationList } from "./record-loader.ts";
 import type { LoadingDescriptor } from "./record-loader.ts";
+import { relationList } from "./record-loader.ts";
 import {
   relatedAttachments,
   relatedItemAnnotations,
@@ -27,6 +28,7 @@ import {
 interface ItemOwn {
   readonly lastUse?: number;
   readonly hydrated: HydratedItem;
+  readonly activity?: ActivitySignals;
   readonly customFieldNames: readonly string[];
 }
 interface ItemLinks {
@@ -45,8 +47,11 @@ export const ITEM_LOADING: LoadingDescriptor<
   own: Effect.fnUntraced(function* (needs, { sources, libraries, uses }) {
     const hydrates = needs.some(
       (need) =>
-        need.builtIn?.length || need.custom?.length || need.relations?.length,
+        (need.builtIn?.length ?? 0) > 0 ||
+        (need.custom?.length ?? 0) > 0 ||
+        (need.relations?.length ?? 0) > 0,
     );
+    const activity = needs.some((need) => need.activity);
     const vocabulary = hydrates ? yield* sources.vocabulary() : null;
     const fields = {
       builtIn: [...new Set(needs.flatMap((need) => need.builtIn ?? []))],
@@ -73,7 +78,7 @@ export const ITEM_LOADING: LoadingDescriptor<
       collectionPaths = paths;
     }
     return {
-      hydrates,
+      hydrates: hydrates || activity,
       load: Effect.fnUntraced(function* (chunk, libraryAt) {
         const loaded = vocabulary
           ? yield* readHydrateChunk({
@@ -84,9 +89,13 @@ export const ITEM_LOADING: LoadingDescriptor<
               collectionPaths,
             })
           : null;
+        const signals = activity
+          ? yield* readActivitySignals(chunk.map((row) => row.itemID))
+          : null;
         return chunk.map((row, index) => ({
           lastUse: uses?.[formatIndexedKey(row.key, libraryAt(index).groupID)],
           hydrated: loaded?.get(row.itemID) ?? NOTHING_HYDRATED,
+          ...(signals && { activity: signals.get(row.itemID) }),
           customFieldNames: vocabulary?.customFieldNames ?? [],
         }));
       }),

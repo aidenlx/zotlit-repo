@@ -41,17 +41,21 @@ as stubs that are empty for every item.
   its ten sections hold one row each in a 340 px sidebar.
 - **Raw keys outside the common fields**: keeps the key an author types
   visible, and mixes "Published in" with `containerTitle` in one category.
+- **One snippet form for both engines**: no wrapping is valid in Liquid and
+  Eta. Liquid invokes a link helper as `{{ zt.fileLink }}` and Eta needs
+  `<%= zt.fileLink() %>`, so one form is wrong in the other engine.
+- **Liquid and Eta submenus when only Liquid is permitted**: a submenu with
+  one entry adds a click for every Liquid-only author.
 
 ## Consequences
 
 - `@zotlit/zotero-types` exports `field-labels`, generated from the schema for
   the bundled locales, so a Zotero field needs no ZotLit message.
-- `@zotlit/workbench/ui` owns the taxonomy in `explorer-sections.ts`; a new
-  contract key lands in the first section until it is placed.
-- The Obsidian view persists `collapsedSections` where it persisted `variant`;
-  a saved `variant` is ignored.
-- ADR 0044's projection table names Simple/All; this decision replaces that
-  field with the closed-section set.
+- `@zotlit/template-workbench` owns the taxonomy in
+  `src/obsidian/workbench-ui/explorer-sections.ts`; a new contract key lands in
+  the first section until it is placed.
+- The Obsidian view persists `collapsedSections` where it previously persisted
+  `variant`; a saved `variant` is ignored.
 
 ## Data tree, search, and snippets
 
@@ -87,7 +91,7 @@ full tree and retain matched ancestors even when the user temporarily
 collapses a filtered branch. Search collapse state stays separate from
 the unfiltered expansion set. Changing an anchor restores the saved
 root expansion state independently of the current filter.
-[Display tree](../../packages/workbench/src/explorer/display-tree.ts) · [List values](../../packages/workbench/src/explorer/list-items.ts) · [Explorer snippets](../../packages/workbench/src/explorer/snippets.ts) · [Tree state](../../packages/workbench/src/explorer/tree-state.ts)
+[Display tree](../../packages/template-workbench/src/core/data-tree/display-tree.ts) · [List values](../../packages/template-workbench/src/core/data-tree/list-items.ts) · [Explorer snippets](../../packages/template-workbench/src/core/data-tree/snippets.ts) · [Tree state](../../packages/template-workbench/src/core/data-tree/tree-state.ts)
 
 ### Field labels and insertion
 
@@ -116,7 +120,7 @@ Opening details with Enter moves focus to the form choice or first
 available action. Tabbing out returns focus to the panel. Number
 all list values and mark missing ones in details, while the inserted
 form skips them.
-[Explorer sections](../../packages/workbench/src/ui/explorer-sections.ts) · [Field details](../../packages/workbench/src/ui/field-details.tsx) · [Field insertion](../../packages/workbench/src/ui/field-insertion.ts)
+[Explorer sections](../../packages/template-workbench/src/obsidian/workbench-ui/explorer-sections.ts) · [Field details](../../packages/template-workbench/src/obsidian/workbench-ui/field-details.tsx) · [Field insertion](../../packages/template-workbench/src/obsidian/workbench-ui/field-insertion.ts)
 
 ### Explorer presentation and scrolling
 
@@ -134,8 +138,7 @@ A click outside the details and their row closes them. Return focus
 to search if the closed details left focus at the page body. Keep
 row actions out of its accessible name. Its visible key or label
 names it and its displayed value describes it. Named rows show list
-counts in prose; raw keys can use structural count hints. The web and
-Obsidian themes share the selected attribute value. The standalone
+counts in prose; raw keys can use structural count hints. The standalone
 tree can wrap long values separately from the label. Fields keeps
 each row to one line and shows the full value in details.
 
@@ -144,7 +147,7 @@ menu button. Read the current insertion context before offering copy
 forms. Offer only engines the host currently permits in template
 source. A Properties insertion has one value form. Announce inserts
 and show why insertion is unavailable when no editor target exists.
-[Explorer presentation](../../packages/workbench/src/ui/data-explorer.tsx) · [Explorer rows](../../packages/workbench/src/ui/explorer-tree.tsx)
+[Explorer presentation](../../packages/template-workbench/src/obsidian/workbench-ui/data-explorer.tsx) · [Explorer rows](../../packages/template-workbench/src/obsidian/workbench-ui/explorer-tree.tsx)
 
 ### Native pane and export
 

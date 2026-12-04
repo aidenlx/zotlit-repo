@@ -15,6 +15,7 @@ import { attachmentAnnotations, workspaceRoot } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks } from "./e2e-run-lifecycle.ts";
 import type { ItemQueryReport } from "./e2e-run-query-types.ts";
 import { cliCommand } from "./obsidian-cli.ts";
+import { parseJson } from "./parse-json.ts";
 import { clearVault, e2eVaultDir, vaultScript } from "./vault-script.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
@@ -55,7 +56,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         });
         expect(answer).toMatchObject({
           ok: true,
-          contractVersion: 3,
+          contractVersion: 4,
           truncated: false,
         });
         expect(answer.returnedCount).toBeGreaterThan(0);
@@ -197,7 +198,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         rows: answer.rows,
         warnings: [{ code: "key-outside-target-libraries", found: outsideKey }],
       });
-      const schema = JSON.parse(
+      const schema = parseJson<{
+        datasets: Record<string, unknown>;
+        defaults: { attachments: { fields: string[] } };
+      }>(
         await cliCommand(queryVaultId, "zotlit:query-schema", {
           args: { from: "attachments" },
         }),

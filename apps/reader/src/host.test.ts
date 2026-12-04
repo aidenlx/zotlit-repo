@@ -59,9 +59,12 @@ it.effect(
     Effect.gen(function* () {
       const context = yield* Layer.build(featureServices(host.features, base));
       const fs = Context.get(context, FileSystem.FileSystem);
-      expect(yield* fs.readFileString("notes/a.md")).toBe("text");
-      expect(yield* fs.exists("notes/a.md")).toBe(true);
-      expect(yield* fs.exists("notes/b.md")).toBe(false);
+      const fileString = yield* fs.readFileString("notes/a.md");
+      expect(fileString).toBe("text");
+      const exists = yield* fs.exists("notes/a.md");
+      expect(exists).toBe(true);
+      const absentNoteExists = yield* fs.exists("notes/b.md");
+      expect(absentNoteExists).toBe(false);
       const missing = yield* Effect.flip(fs.readFileString("notes/b.md"));
       expect(missing.reason._tag).toBe("NotFound");
       const settings = yield* Context.get(context, PluginSettings).current;

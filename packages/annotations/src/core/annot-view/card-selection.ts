@@ -63,6 +63,13 @@ export function moveOrigin(
   );
 }
 
+export function cardTabStop(
+  current: CardSelection,
+  visible: readonly CardPlace[],
+): CardPlace | null {
+  return moveOrigin(current, visible) ?? visible[0] ?? null;
+}
+
 function placeOf(
   current: CardSelection,
   visible: readonly CardPlace[],

@@ -8,8 +8,8 @@ import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 
 import { readParsedNote } from "./parsed-note.ts";
 
-import { scanNote } from "#core/citation-index/scan-note.ts";
 import { CitationParse } from "#obsidian/citation-parse/service.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 function note(path: string, mtime: number): TFile {
   const file = new TFile();
@@ -37,19 +37,17 @@ describe("readParsedNote", () => {
         ),
       ).toEqual(["doe2024"]);
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(Vault, {
-            cachedRead: () => Effect.succeed("See @doe2024."),
-          }),
-          Layer.mock(CitationParse, {
-            parse: (request) => {
-              requests.push(request);
-              return scanned(request);
-            },
-          }),
-        ),
-      ),
+      Effect.provide([
+        Layer.mock(Vault, {
+          cachedRead: () => Effect.succeed("See @doe2024."),
+        }),
+        Layer.mock(CitationParse, {
+          parse: (request) => {
+            requests.push(request);
+            return scanned(request);
+          },
+        }),
+      ]),
     );
   });
 
@@ -62,24 +60,22 @@ describe("readParsedNote", () => {
       expect(reads).toEqual(["@old2020", "@new2024"]);
       expect(parsed.source).toBe("@new2024");
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(Vault, {
-            cachedRead: () =>
-              Effect.sync(() => {
-                const source = sources[reads.length]!;
-                reads.push(source);
-                return source;
-              }),
-          }),
-          Layer.mock(CitationParse, {
-            parse: (request) => {
-              if (reads.length === 1) file.stat = { ...file.stat, mtime: 2 };
-              return scanned(request);
-            },
-          }),
-        ),
-      ),
+      Effect.provide([
+        Layer.mock(Vault, {
+          cachedRead: () =>
+            Effect.sync(() => {
+              const source = sources[reads.length]!;
+              reads.push(source);
+              return source;
+            }),
+        }),
+        Layer.mock(CitationParse, {
+          parse: (request) => {
+            if (reads.length === 1) file.stat = { ...file.stat, mtime: 2 };
+            return scanned(request);
+          },
+        }),
+      ]),
     );
   });
 });

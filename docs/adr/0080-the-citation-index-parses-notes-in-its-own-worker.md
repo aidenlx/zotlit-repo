@@ -1,12 +1,8 @@
----
-status: accepted
----
-
 # The Citation Index parses notes in its own worker
 
-The Citation Index will also index every Durable Annotation Link in the vault, so "where is this Annotation used" and its backlinks can be answered. Obsidian's metadata cache cannot carry these links. Its worker drops every link whose URL contains `:` and does not start with `./` or `../` (`worker.js:7770` in 1.14.4). That happens in every form (`[p. 42](…)`, `[](…)`, `![](…)`) and in every place, and no API lists external links per file. ZotLit therefore parses notes itself. One parse finds Pandoc citations, Wikilink Citations and Annotation Occurrences. It runs in a dedicated worker over a trimmed `@lezer/markdown` grammar, and the renderer keeps the index.
+The Citation Index also indexes every Durable Annotation Link in the vault, so "where is this Annotation used" and its backlinks can be answered. Obsidian's metadata cache cannot carry these links. Its worker drops every link whose URL contains `:` and does not start with `./` or `../` (`worker.js:7770` in 1.14.4). That happens in every form (`[p. 42](…)`, `[](…)`, `![](…)`) and in every place, and no API lists external links per file. ZotLit therefore parses notes itself. One parse finds Pandoc citations, Wikilink Citations and Annotation Occurrences. It runs in a dedicated worker over a trimmed `@lezer/markdown` grammar. The worker keeps the stored records, and the renderer keeps the key maps of each note.
 
-Amends the parse side of the Citation Index. [ADR 0073](0073-the-citation-index-reads-in-the-zoteroreads-worker.md) still owns citation reads. The worker yields through bounded in-flight requests, not the 20-file chunks that follow [ADR 0050](0050-chunked-work-yields-via-messagechannel.md).
+[ADR 0073](0073-the-citation-index-reads-in-the-zoteroreads-worker.md) owns citation reads. The parse worker yields through bounded in-flight requests, not the 20-file chunks that follow [ADR 0050](0050-chunked-work-yields-via-messagechannel.md).
 
 The layer starts the parse worker at workspace layout-ready and owns it through its Scope. Keep requests untraced because the index sends one per note. In tests, drive layout readiness through the in-memory workspace and substitute the worker boundary so the harness needs no host bundle. The test owns the ManagedRuntime and disposes it through its Promise API. Fork the parse request as a child so a caller can cancel its own request while the worker continues serving other callers. [Parse service](../../packages/citations/src/obsidian/citation-parse/service.ts) · [Parse fixture](../../packages/citations/src/__fixtures__/citation-parse.ts)
 
@@ -54,25 +50,24 @@ Index delimiter runs per paragraph to avoid rescanning a suffix for repeated unm
 
 Decode Markdown link punctuation and character references in one pass so an escaped ampersand cannot start a new reference. Leave invalid percent encoding literal. Treat a no-break space before a quoted title as a separator. Give the shared Annotation classifier the destination after the caller parses the Markdown syntax. Keep a link label masked while recording any nested images or wikilinks.
 
-Return unresolved occurrences with half-open UTF-16 positions. Retain raw links before Citation eligibility and complete Pandoc groups for author-in-text rendering. Export-only ranges are transient. Preserve container prefixes when export adds a blank line before a fence. Mask code before pairing `%%` markers across quote and list boundaries, and merge overlapping ranges before copying the text so each span appears once. [Citation scanner](../../packages/citations/src/core/citation-index/scan-note.ts)
+Return unresolved occurrences with half-open UTF-16 positions. Retain raw links before Citation eligibility and complete Pandoc groups for author-in-text rendering. Export-only ranges are transient. Preserve container prefixes when export adds a blank line before a fence. Mask code before pairing `%%` markers across quote and list boundaries, and merge overlapping ranges before copying the text so each span appears once. [Citation scanner](../../packages/citations/src/worker/citation-index/scan-note.ts)
 
 ### Who owns what
 
-- **The worker is a stateless parser.** It is a new embedded worker, separate from ZoteroReads, and long-lived from layout-ready. On failure it restarts with backoff, and there is no main-thread fallback. Requests are `{path, generation, text}` in and one file's record out.
+- **The worker parses notes and keeps the store.** It is a new embedded worker, separate from ZoteroReads, and long-lived from layout-ready. On failure it restarts with backoff, and there is no main-thread fallback. An `Index` request carries `{path, generation, text}` with the file's modification time and size. The worker scans the note, compares it with the stored record, writes a changed record, and answers the key changes and a digest of the note's key set. When only positions moved, the answer also says whether the citations changed (`citationsChanged`) and, when only positions moved, carries shift runs ([#735](https://github.com/aidenlx/zotlit-repo/pull/735), [#744](https://github.com/aidenlx/zotlit-repo/pull/744)): a held answer whose anchors match the run moves by it and reads nothing, and any other held answer reads the note once ([answer](../../packages/citations/src/worker/citation-parse/rpc.ts) · [follower](../../packages/citations/src/obsidian/citation-text/service.ts)).
 - **The renderer owns everything else:**
   - intake: `changed` text, `deleted`, `rename`, and the backfill walk through `cachedRead`
   - generations: a later `changed` makes an in-flight result for that path stale
-  - the IndexedDB store, with the renderer as the only writer
-  - in-memory reverse maps rebuilt from records: citekey to files, and Annotation Indexed Key to `{path, occurrence}`
+  - the stat fields and key maps of each note, restored from the worker's store after each worker start; a reader that needs positions reads the records of the paths that the key maps name
   - The backfill keeps a bounded number of requests in flight.
 
 ### The store
 
-- **Record shape.** One record per file: `{path, mtime, size, scannerRevision, citekeys, wikilinks, annotations, malformedAnnotationCitations}`.
-- **Versioning.** `SCHEMA_VERSION` 2 discards the old records once. After that, a grammar fix bumps `scannerRevision` instead. Stale records keep serving until the backfill rescans them, the same way an mtime or size mismatch is handled.
+- **Record shape.** One record per file: `{path, mtime, size, scannerRevision, citekeys, wikilinks, malformedWikilinks, annotations, malformedAnnotationCitations, citations, citationDigest}`.
+- **Versioning.** A `SCHEMA_VERSION` bump discards the old records once. After that, a grammar fix bumps `scannerRevision` instead. Stale records keep serving until the backfill rescans them, the same way an mtime or size mismatch is handled.
 - **Clearing.** Reset Citation Index clears the store.
 
-Use one IndexedDB database per Obsidian app ID and update one path record at a time. Record the file's modification time and size at scan time. The store is derived, so a missing record costs a rescan. A schema upgrade recreates the store, and the backfill reconstructs it. Register both schema and scanner versions for the release check. [Citation store](../../packages/citations/src/core/citation-index/store.ts) · [Format version registry](../../packages/scripts/lib/format-versions.ts)
+Use one IndexedDB database per Obsidian app ID and update one path record at a time. Record the file's modification time and size at scan time. The store is derived, so a missing record costs a rescan. A schema upgrade recreates the store, and the backfill reconstructs it. Register both schema and scanner versions for the release check. [Citation store](../../packages/citations/src/worker/citation-index/store.ts) · [Format version registry](../../packages/scripts/lib/format-versions.ts)
 
 ### Resolution and membership
 
@@ -107,7 +102,7 @@ Use one IndexedDB database per Obsidian app ID and update one path record at a t
 ## Consequences
 
 - **The citation sidebars become async on first open.** References, Cited By and In-text Citation Rendering wait for the parse result of a document that has just changed. Persisted records cover cold start and worker restarts.
-- **Memory and bundle.** An extra worker costs about 18 MiB of baseline heap (measured in ADR 0072). The worker bundle carries lezer.
+- **Memory and bundle.** An extra worker costs about 18 MiB of baseline heap, the cost measured for a separate citation read worker in [ADR 0125](0125-citation-index-maps-stay-in-the-worker-and-publish-requested-answers.md). The worker bundle carries lezer.
 - **Wikilink Citations change behavior.** A wikilink inside `%%` no longer counts as a citation.
 - **Annotation embeds are indexed before they render.** `![](…)` is indexed now. How it renders stays with [#1678](https://github.com/aidenlx/zotlit/issues/1678).
 
@@ -127,7 +122,7 @@ Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotl
 
 The worker's parse duration excludes message transport. The round-trip sample includes transport. The host post-and-apply sample adds request encoding and posting to the time from reply receipt until the index returns the applied scan. It uses memory persistence and changes citation membership on every edit to exercise reverse-map updates. This sample is diagnostic. The desktop test measures renderer work with the real host and storage.
 
-Use the same CPU-time harness for unmatched math and dense Pandoc Citation scaling. Alternate input sizes and use the lowest of repeated samples to reduce timing noise. Compare the smallest input and an input eight times as large. The threshold of 20 separates the expected linear factor of eight from the quadratic factor of 64 with room for measurement variance. [Math scaling test](../../packages/citations/src/core/citation-index/scan-note-scaling.test.ts) · [Pandoc Citation scaling test](../../packages/templates/src/pandoc-citation-scaling.test.ts)
+Use the same CPU-time harness for unmatched math and dense Pandoc Citation scaling. Alternate input sizes and use the lowest of repeated samples to reduce timing noise. Compare the smallest input and an input eight times as large. The threshold of 20 separates the expected linear factor of eight from the quadratic factor of 64 with room for measurement variance. [Math scaling test](../../packages/citations/src/worker/citation-index/scan-note-scaling.test.ts) · [Pandoc Citation scaling test](../../packages/templates/src/pandoc-citation-scaling.test.ts)
 
 Generate the backfill Fixture in a Node process so the plugin TypeScript program stays outside the Fixture's Node-only dependencies. Both paths read the same warm files through the same host adapter and use memory persistence. Setup and filesystem cache warming take place before timing. Alternate the path order to reduce the effect of warm runs. The legacy loop follows the parent of `14d461b93`: read, scan, and store sequentially, yielding every 20 files. That loop read wikilinks from metadata at query time and did not maintain reverse maps or annotation records.
 
@@ -139,7 +134,7 @@ The fixture keeps Obsidian 1.14.4 Markdown verbatim and extracts the link and em
 
 Retain cases with at least one possible reference marker. The extraction omitted 836 rows without one. The corpus tests compare complete occurrence records for all retained rows. Explicit alternatives supply worked expectations for intentional differences, including hidden comment links, bare URLs, and a Pandoc Citation in the escaped email case. A record-only difference keeps the golden link facts. External URLs are absent from the Obsidian cache facts, so supplement them with Annotation cases. Insert reference payloads in upstream code and math examples to show that all forms remain hidden. Use worked coordinates and a visible tail after a closed hidden region so a test also checks where parsing resumes.
 
-The adapted scanner tests retain these source cases by topic. [Pinned parity cases](https://github.com/quartz-community/remark-obsidian/blob/a80395a3d80f351e67a0afdb63b51a604e010c8e/test/parity/corpus.ts) · [Scanner tests](../../packages/citations/src/core/citation-index/scan-note.test.ts)
+The adapted scanner tests retain these source cases by topic. [Pinned parity cases](https://github.com/quartz-community/remark-obsidian/blob/a80395a3d80f351e67a0afdb63b51a604e010c8e/test/parity/corpus.ts) · [Scanner tests](../../packages/citations/src/worker/citation-index/scan-note.test.ts)
 
 - Containers and math boundaries use `probe/math-marker/dash-then-opener`, `probe/math-unclosed/callout-title`, `probe/math-unclosed/quote-same-line`, `math/in-blockquote`, `math/text-after-close`, and `probe/math/display-same-line`.
 - Nested references use `probe/cross/highlight-wikilink`, `probe/label-wikilink/after-plain-bracket`, `probe/footnote-embed/ref-wikilink`, `context/footnote-definition/wikilink`, `probe/footnote-embed/inline-wikilink`, and `probe/label-precedence/wikilink-inside`.

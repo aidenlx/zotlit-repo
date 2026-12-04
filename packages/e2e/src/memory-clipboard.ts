@@ -62,7 +62,7 @@ export const installMemoryClipboard = (vaultId: string): Promise<void> =>
         types["text/plain"] = new Blob([store.text], { type: "text/plain" });
       if (store.html)
         types["text/html"] = new Blob([store.html], { type: "text/html" });
-      return Object.keys(types).length ? [new ClipboardItem(types)] : [];
+      return Object.keys(types).length > 0 ? [new ClipboardItem(types)] : [];
     };
   });
 

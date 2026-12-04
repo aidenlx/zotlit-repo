@@ -1,11 +1,25 @@
-import { Cause, Effect } from "effect";
+import { Cause, Effect, Schema } from "effect";
 
-import { answerAnnotationImage } from "./cli-image.ts";
 import type { AnnotationImagePorts } from "./cli-image.ts";
+import { answerAnnotationImage } from "./cli-image.ts";
 import type { ExcerptRequest } from "./contract.ts";
 
 import { check } from "#__fixtures__/excerpt-image/check.ts";
 import { encodeExcerptImage } from "#__fixtures__/excerpt-image/encode.ts";
+
+const parseAnswer = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      ok: Schema.Boolean,
+      format: Schema.optional(Schema.String),
+      provenance: Schema.optional(Schema.String),
+      path: Schema.optional(Schema.String),
+      diagnostic: Schema.optional(
+        Schema.Struct({ code: Schema.String, hint: Schema.String }),
+      ),
+    }),
+  ),
+);
 
 export async function run(): Promise<string[]> {
   const canvas = document.createElement("canvas");
@@ -79,7 +93,7 @@ export async function run(): Promise<string[]> {
     exists: () => Effect.succeed(true),
   };
   for (const provenance of ["rendered", "cache", "zotero"] as const) {
-    const answer = JSON.parse(
+    const answer = parseAnswer(
       await Effect.runPromise(
         answerAnnotationImage(
           { key: "ABCDEFGH" },
@@ -123,7 +137,7 @@ export async function run(): Promise<string[]> {
     "render-failed",
     "render-timeout",
   ]) {
-    const answer = JSON.parse(
+    const answer = parseAnswer(
       await Effect.runPromise(
         answerAnnotationImage(
           { key: "ABCDEFGH" },
@@ -154,7 +168,7 @@ export async function run(): Promise<string[]> {
     );
     check(
       answer.ok === false &&
-        answer.diagnostic.code === code &&
+        answer.diagnostic?.code === code &&
         answer.diagnostic.hint.length > 10,
       `${code} has a recovery hint`,
     );

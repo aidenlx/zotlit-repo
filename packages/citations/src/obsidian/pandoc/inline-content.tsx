@@ -132,7 +132,7 @@ function renderFlow(nodes: Inlines, context: Context): ReactNode[] {
           break;
         case "SmallCaps":
           add(
-            <span key={key++} className="zt:[font-variant:small-caps]">
+            <span key={key++} className="zt-citations-small-caps">
               {renderFlow(inline.c, context)}
             </span>,
           );
@@ -192,7 +192,7 @@ function renderFlow(nodes: Inlines, context: Context): ReactNode[] {
         }
         case "Note": {
           const { serials } = context;
-          if (!serials?.length) {
+          if (serials === undefined || serials.length === 0) {
             Effect.runSyncWith(logServices)(
               Effect.logDebug(
                 "Dropped a note with no serial to stand for it",

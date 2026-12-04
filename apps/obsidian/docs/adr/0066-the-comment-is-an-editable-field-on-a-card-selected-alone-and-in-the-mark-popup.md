@@ -1,14 +1,12 @@
 # The comment is an editable field on a card selected alone and in the Mark Popup
 
-Supersedes [ADR 0060](0060-card-text-is-edited-only-through-explicit-controls.md).
-
 On a card selected alone, and in the Mark Popup, the comment is an editable field: a click puts the caret where it lands, and an empty comment shows "Add a comment…" as the field's placeholder. A click on a card that is not selected alone only selects it, so a long list stays safe to read. The editor saves as the user types and ends on Escape, on a click elsewhere in the view, or on a change of Card Selection; it has no Done button. The Quoted Text is edited through "Edit quoted text": a pencil at the end of the quote's first line, which shows while the pointer is over the quote or the keyboard is in the card, and the same item in the card's menus. A click on the quote itself only reads, selects, and copies. This is the split Zotero's own reader makes, which is the habit ZotLit's researchers already have; the pencil is the one Obsidian shows over a rendered block it can edit.
 
-ADR 0060 gave each field an explicit control — a pencil in a gutter beside the comment, "Edit text" in the header — and a Done button to leave. Built, that put three "stop editing" signals around one short field (a form ring, a pressed pencil, and a call-to-action button), a gutter that narrowed every selected comment, and a header glyph that non-technical users did not recognise. ADR 0060's two concerns are met another way: typing is the only thing that changes text, so selecting and copying in the field stay safe; and the placeholder, a hover fill, and the text cursor show that the field is editable. A comment's Markdown shows as its source while the field is open.
+An earlier design gave each field an explicit control — a pencil in a gutter beside the comment, "Edit text" in the header — and a Done button to leave. Built, that put three "stop editing" signals around one short field (a form ring, a pressed pencil, and a call-to-action button), a gutter that narrowed every selected comment, and a header glyph that non-technical users did not recognise. Its two concerns are met another way: typing is the only thing that changes text, so selecting and copying in the field stay safe; and the placeholder, a hover fill, and the text cursor show that the field is editable. A comment's Markdown shows as its source while the field is open.
 
 ## Considered Options
 
-- **Explicit controls with Done** (ADR 0060, rejected): visible, but verbose; the controls cost more attention than the edit.
+- **Explicit controls with Done** (rejected): visible, but verbose; the controls cost more attention than the edit.
 - **Hybrid: the comment field plus a pencil shown on hover** (rejected): two ways in for one field. The Quoted Text keeps a hover pencil because a click on the quote stays a read, so the pencil is its one visible way in, and it takes the end of the first line rather than a gutter.
 - **Quoted Text through the menus alone** (rejected once built): nothing on the card said that the quote could be corrected.
 - **Quoted Text click-to-edit like the comment** (rejected): the quote is copied often and corrected rarely, so a click on it keeps reading and copying.
@@ -20,15 +18,15 @@ ADR 0060 gave each field an explicit control — a pencil in a gutter beside the
 - The creation Mark Popup keeps one primary button, named for what it creates (**Highlight** or **Underline**), because creation is a commit the user must see.
 - A held draft continues with a click on its text, the same gesture as a comment with no draft.
 
-Place the caret from the pointer coordinates when a click opens the editor. Escape restores focus to the card. Use a separate accessible label for the field because Obsidian displays an element's `aria-label` as a pointer tooltip. Treat a drag that starts in the field as a field gesture even if it ends outside it. The card list's own empty-space action closes the editor before it clears the selection. [Card tests](../../../../packages/annotations/src/desktop/annot-view/Annotation.test.ts) · [View tests](../../../../packages/annotations/src/desktop/annot-view/AnnotView.test.ts)
+Place the caret from the pointer coordinates when a click opens the editor. Escape restores focus to the card. Use a separate accessible label for the field because Obsidian displays an element's `aria-label` as a pointer tooltip. Treat a drag that starts in the field as a field gesture even if it ends outside it. The card list's own empty-space action closes the editor before it clears the selection. [Caret tests](../../../../packages/annotations/src/obsidian/annot-view/comment-entry.test.ts) · [Comment editor tests](../../../../packages/annotations/src/obsidian/annot-view/editor-sheet.test.ts) · [Outside press tests](../../../../packages/annotations/src/obsidian/annot-view/presentation.test.ts) · [Paired editor journey](../../../../packages/e2e/src/paired-card-selection.e2e.ts)
 
-When an event can come from a pop-out window, use Obsidian's cross-window `instanceOf` to check whether its target lies in the open field. Close an editor in capture before a click elsewhere reaches its target. Leave empty list space to the list's own close-and-clear action. [Annotation View events](../../../../packages/annotations/src/desktop/annot-view/AnnotView.tsx) · [Pop-out window policy](../../../../apps/obsidian/policies/popout-windows.md)
+When an event can come from a pop-out window, use Obsidian's cross-window `instanceOf` to check whether its target lies in the open field. Close an editor in capture before a click elsewhere reaches its target. Leave empty list space to the list's own close-and-clear action. [Annotation View events](../../../../packages/annotations/src/obsidian/annot-view/AnnotView.tsx) · [Pop-out window policy](../../../../apps/obsidian/policies/popout-windows.md)
 
-Open one card editor at a time. Select the card alone and save and close the previous editor before opening the next one. A text editor opens when the repository accepts the draft. Keep Edit quoted text in the card menu as a less frequent correction action and route its press through the same control as the field. [Editor actions](../../../../packages/annotations/src/desktop/annot-view/actions.tsx)
+Open one card editor at a time. Select the card alone and save and close the previous editor before opening the next one. A text editor opens when the repository accepts the draft. Keep Edit quoted text in the card menu as a less frequent correction action and route its press through the same control as the field. [Editor actions](../../../../packages/annotations/src/obsidian/annot-view/actions.tsx)
 
 Render the comment editor or the saved comment in the same slot below the excerpt. The selected card can offer the field even when the host hides ordinary comments. Quoted Text editing stays in the Excerpt Block. Show an empty placeholder when a quoted field has been cleared so its edit action remains available. The edit control occupies the end of the first line and appears on pointer hover, keyboard focus or a coarse pointer. Its wrapper owns the reveal so the button's blocked state remains visible.
 
-Submit an untouched draft on close so the repository can discard it. Read the caret coordinates once at mount when a pointer opened the field. Blur and the explicit save shortcut keep the editor open. Escape closes it, returns focus to the card, and suppresses another save from the closing blur. [Card text editor](../../../../packages/annotations/src/desktop/annot-view/Annotation.tsx)
+Submit an untouched draft on close so the repository can discard it. Read the caret coordinates once at mount when a pointer opened the field. Blur and the explicit save shortcut keep the editor open. Escape closes it, returns focus to the card, and suppresses another save from the closing blur. [Card text editor](../../../../packages/annotations/src/obsidian/annot-view/Annotation.tsx)
 
 ## Shared editor sheet and field behavior
 
@@ -63,7 +61,7 @@ page text alone does not edit the comment. An outside press
 closes the editor and saves it. Restore the empty seeded comment
 after the Reader settles.
 
-[Paired comment field case](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Paired comment field case](../../../../packages/e2e/src/paired-card-selection.e2e.ts)
 
 Observe both the Mark Popup and Annotation Card comment
 through blur and read-back. Check the frames immediately
@@ -72,7 +70,7 @@ can replace it once, while the editor becomes a clickable
 field again. Check reopening on the first render after the
 click. The press first collapses any page selection.
 
-[Paired comment transition](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Paired comment transition](../../../../packages/e2e/src/paired-annotation-history.e2e.ts)
 
 A held Query refresh leaves a published card and its editing
 capability available. Opening tags first saves and closes
@@ -86,4 +84,4 @@ and selection. Escape in the editor closes it so PDF
 selection can apply. Opening Edit quoted text selects that
 card alone and puts the caret in its Excerpt Block.
 
-[Paired editor handoff cases](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Paired editor handoff cases](../../../../packages/e2e/src/paired-card-selection.e2e.ts)

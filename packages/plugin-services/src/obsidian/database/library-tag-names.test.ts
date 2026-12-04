@@ -14,6 +14,9 @@ import { describe, expect } from "vitest";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { readsStub } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   ZoteroReadsApi,
@@ -22,6 +25,8 @@ import type {
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { libraryTagNames, libraryTagNamesOf } from "./library-tag-names.ts";
+
+import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
 
 interface Logged {
   level: string;
@@ -85,15 +90,15 @@ function snapshotOf(
   const libraryCalls: object[] = [];
   const tagNameCalls: object[] = [];
   return {
-    api: stubService<ZoteroReadsApi>("ZoteroReadsApi", {
-      Libraries: ((input: Parameters<ZoteroReadsApi["Libraries"]>[0]) => {
+    api: readsStub({
+      Libraries: (input: Parameters<ZoteroReadsApi["Libraries"]>[0]) => {
         libraryCalls.push(input);
         return libraries();
-      }) as unknown as ZoteroReadsApi["Libraries"],
-      TagNames: ((input: Parameters<ZoteroReadsApi["TagNames"]>[0]) => {
+      },
+      TagNames: (input: Parameters<ZoteroReadsApi["TagNames"]>[0]) => {
         tagNameCalls.push(input);
         return tagNames();
-      }) as unknown as ZoteroReadsApi["TagNames"],
+      },
     }),
     libraryCalls,
     tagNameCalls,
@@ -101,28 +106,68 @@ function snapshotOf(
 }
 
 describe("libraryTagNames", () => {
+  it.effect(
+    "requests refusal feedback for the tag editor's library and tag reads",
+    () =>
+      Effect.gen(function* () {
+        const snapshot = snapshotOf(
+          () =>
+            Effect.map(ReadRefusalNotice, (requested) =>
+              requested ? [{ libraryID: 7, groupID: 42 }] : [],
+            ),
+          () =>
+            Effect.map(ReadRefusalNotice, (requested) =>
+              requested ? ["visible"] : [],
+            ),
+        );
+        const libraryTagNamesResult = yield* libraryTagNames(
+          readsOf(ready, snapshot.api),
+          GROUP_KEY,
+        );
+        expect(libraryTagNamesResult).toEqual(["visible"]);
+      }),
+  );
+  it.effect(
+    "returns the tag names while a degraded source serves a client",
+    () =>
+      Effect.gen(function* () {
+        const snapshot = snapshotOf(
+          () => Effect.succeed([{ libraryID: 7, groupID: 42 }]),
+          () => Effect.succeed(["history"]),
+        );
+
+        const libraryTagNamesResult = yield* libraryTagNames(
+          readsOf({ ...degraded, served: true }, snapshot.api),
+          GROUP_KEY,
+        );
+        expect(libraryTagNamesResult).toEqual(["history"]);
+      }),
+  );
+
   it.effect("returns no tags while the database is degraded", () =>
     Effect.gen(function* () {
       const snapshot = snapshotOf(() => Effect.succeed([]));
 
-      expect(
-        yield* libraryTagNames(readsOf(degraded, snapshot.api), GROUP_KEY),
-      ).toEqual([]);
+      const libraryTagNamesResult = yield* libraryTagNames(
+        readsOf(degraded, snapshot.api),
+        GROUP_KEY,
+      );
+      expect(libraryTagNamesResult).toEqual([]);
       expect(snapshot.libraryCalls).toEqual([]);
     }),
   );
 
   it.effect("returns no tags and warns when a read fails", () =>
     Effect.gen(function* () {
-      const failure = new DbUnavailable({ message: "database unavailable" });
+      const failure = DbUnavailable.make({ message: "database unavailable" });
       const snapshot = snapshotOf(() => Effect.fail(failure));
       const { logged, layer } = captureLogs();
 
-      expect(
-        yield* libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY).pipe(
-          Effect.provide(layer),
-        ),
-      ).toEqual([]);
+      const libraryTagNamesResult = yield* libraryTagNames(
+        readsOf(ready, snapshot.api),
+        GROUP_KEY,
+      ).pipe(Effect.provide(layer));
+      expect(libraryTagNamesResult).toEqual([]);
       expect(logged).toEqual([
         {
           ...WARNING,
@@ -135,18 +180,26 @@ describe("libraryTagNames", () => {
   it.effect("returns no tags and warns when a read dies", () =>
     Effect.gen(function* () {
       const defect = new Error("read crashed");
-      const snapshot = snapshotOf(() => Effect.die(defect));
+      const snapshot = snapshotOf(() =>
+        cannotFail("The test makes the read crash", defect),
+      );
       const { logged, layer } = captureLogs();
 
-      expect(
-        yield* libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY).pipe(
-          Effect.provide(layer),
-        ),
-      ).toEqual([]);
+      const libraryTagNamesResult = yield* libraryTagNames(
+        readsOf(ready, snapshot.api),
+        GROUP_KEY,
+      ).pipe(Effect.provide(layer));
+      expect(libraryTagNamesResult).toEqual([]);
       expect(logged).toEqual([
         {
           ...WARNING,
-          annotations: { annotationKey: GROUP_KEY, error: defect },
+          annotations: {
+            annotationKey: GROUP_KEY,
+            error: objectContaining({
+              message: "The test makes the read crash",
+              cause: defect,
+            }),
+          },
         },
       ]);
     }),
@@ -159,9 +212,11 @@ describe("libraryTagNames", () => {
         () => Effect.succeed(["history", "method"]),
       );
 
-      expect(
-        yield* libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY),
-      ).toEqual(["history", "method"]);
+      const libraryTagNamesResult = yield* libraryTagNames(
+        readsOf(ready, snapshot.api),
+        GROUP_KEY,
+      );
+      expect(libraryTagNamesResult).toEqual(["history", "method"]);
       expect(snapshot.libraryCalls).toEqual([{}]);
       expect(snapshot.tagNameCalls).toEqual([{ libraryID: 7 }]);
     }),
@@ -207,7 +262,8 @@ describe("libraryTagNames", () => {
 
       yield* Fiber.interrupt(lookup);
 
-      expect(Exit.hasInterrupts(yield* Fiber.await(lookup))).toBe(true);
+      const lookupResult = yield* Fiber.await(lookup);
+      expect(Exit.hasInterrupts(lookupResult)).toBe(true);
       expect(logged).toEqual([]);
     }),
   );
@@ -220,7 +276,7 @@ it.effect("libraryTagNamesOf resolves an empty list after disposal", () =>
       () =>
         open
           ? Effect.succeed([{ libraryID: 7, groupID: 42 }])
-          : Effect.fail(new DbUnavailable({ message: "closed" })),
+          : Effect.fail(DbUnavailable.make({ message: "closed" })),
       () => Effect.succeed(["history"]),
     );
     const reads = readsOf(ready, snapshot.api);
@@ -241,17 +297,20 @@ it.effect("libraryTagNamesOf resolves an empty list after disposal", () =>
     yield* Effect.promise(() => runtime.context());
     const tagsOf = libraryTagNamesOf(reads, effectBridge(runtime));
 
-    expect(yield* Effect.promise(() => tagsOf(GROUP_KEY))).toEqual(["history"]);
+    const tags = yield* Effect.promise(() => tagsOf(GROUP_KEY));
+    expect(tags).toEqual(["history"]);
 
     yield* runtime.disposeEffect;
 
-    expect(yield* Effect.promise(() => tagsOf(GROUP_KEY))).toEqual([]);
+    const tagsAfterDispose = yield* Effect.promise(() => tagsOf(GROUP_KEY));
+    expect(tagsAfterDispose).toEqual([]);
+    const error: unknown = expect.any(DbUnavailable);
     expect(logged).toEqual([
       {
         ...WARNING,
         annotations: {
           annotationKey: GROUP_KEY,
-          error: expect.any(DbUnavailable),
+          error,
         },
       },
     ]);

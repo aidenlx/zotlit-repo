@@ -1,34 +1,35 @@
 import type { ShownCitation } from "#obsidian/citation-text/present.ts";
 import { Effect } from "effect";
-import { Menu } from "obsidian";
 import type { HoverParent, Workspace } from "obsidian";
+import { Menu } from "obsidian";
 
 import {
   menuEvent,
   menuSections,
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
   logLevelEnabled,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
-import { citationHoverIntent } from "./hover.ts";
 import type { CitationHoverIntent, HoverPreferences } from "./hover.ts";
-import {
-  citationClickIntent,
-  citationTarget,
-  navigationIntent,
-} from "./intent.ts";
+import { citationHoverIntent } from "./hover.ts";
 import type {
   CitationClickIntent,
   CitedWork,
   HoveredWork,
   NavigationPane,
 } from "./intent.ts";
-import { hoverGesture, mouseGesture, triggerCitekeyHover } from "./shell.ts";
+import {
+  citationClickIntent,
+  citationTarget,
+  navigationIntent,
+} from "./intent.ts";
 import type { GestureSurface } from "./shell.ts";
+import { hoverGesture, mouseGesture, triggerCitekeyHover } from "./shell.ts";
 
 declare module "@zotlit/obsidian-kit/menu-events.ts" {
   interface ZotLitMenuEvents {
@@ -40,7 +41,7 @@ const citedWorksMenu = menuEvent("zotlit:cited-works-menu", ["open", ""]);
 
 const SECTION = menuSections(citedWorksMenu);
 
-export interface CitationHoverTarget {
+interface CitationHoverTarget {
   workspace: Pick<Workspace, "trigger">;
   hoverParent: HoverParent;
   sourcePath: string;
@@ -75,9 +76,9 @@ export interface CitationNavigation extends CitationHover {
 export type CitationClickAffordance = "open" | "edit" | "none";
 
 const CLICK_CURSOR_CLASSES = [
-  "zt:data-[zt-click=open]:cursor-link",
-  "zt:data-[zt-click=edit]:cursor-text",
-  "zt:data-[zt-click=none]:cursor-text",
+  cn("zt:data-[zt-click=open]:cursor-link"),
+  cn("zt:data-[zt-click=edit]:cursor-text"),
+  cn("zt:data-[zt-click=none]:cursor-text"),
 ];
 
 export function markCitationClick(

@@ -21,6 +21,16 @@ The generated Obsidian vault whose Literature Notes reference only items that
 exist in the Fixture's Zotero data.
 _Avoid_: zt-vault, test vault
 
+**Mobile Fixture**:
+The Fixture Vault for the Mobile host, with its library served by the Fixture
+Web API.
+_Avoid_: phone fixture, mobile test vault
+
+**Fixture Web API**:
+The one fake Zotero Web API that serves the Fixture's library and the data sets
+of tests, benchmarks, and End-to-end Runs.
+_Avoid_: mock Zotero API
+
 **Development Vault**:
 The per-worktree Obsidian vault seeded from the Fixture Vault for manual
 development and Paired Runs.
@@ -121,6 +131,12 @@ The machine-wide check that admits a heavy run (a test invocation or an
 End-to-end Run) in arrival order while the OS reports that memory can grow. Under memory pressure a run waits only while another admitted run is still running; with none running it starts with a warning. An admitted run counts as running until its process exits.
 _Avoid_: memory lock, memory slot
 
+**Disk Gate**:
+The check that admits an End-to-end Run or a Linux test run only while the
+disk has enough free space for its caches. A run that it refuses is blocked at
+admission, not failed.
+_Avoid_: disk check, space check
+
 ## Landing
 
 **Trunk**:
@@ -131,17 +147,15 @@ PR shows as merged; a person may push one to share it.
 _Avoid_: next, primary branch, stable branch
 
 **Land**:
-The one way a change reaches the Trunk: rebase the task branch onto the newest
-`main`, pass the local quality gate on the rebased tree, open or update the
-Record PR, wait for its CI check, and push the tree to `main` as a
-fast-forward. GitHub then shows the
-Record PR as merged; no one merges it.
+The process that delivers a task branch to the Trunk. The default Land creates
+one commit from the record before verification. The landing App fast-forwards
+`main` to the verified Record PR head.
 _Avoid_: merge, PR merge, graduation
 
 **Record PR**:
 The pull request that a land opens from the record file of the task branch,
-so that the maintainer reads the change and its evidence on GitHub. It is a
-record, not a review gate: the land pushes `main` to its head.
+so that the maintainer reads the change and its evidence on GitHub. GitHub marks it
+merged when its verified head reaches `main`.
 _Avoid_: review PR, merge request
 
 **Land Queue**:
@@ -151,9 +165,8 @@ turn the next land takes over.
 _Avoid_: merge queue, land lock
 
 **Land Turn**:
-The one slot of a Land Queue. Its holder alone fetches, rebases, gates, and
-pushes, and the pre-push hook lets only a push from the Land Turn reach
-`main`.
+The one slot of a Land Queue. Its holder keeps the slot through preparation,
+verification, and the landing App’s update of `main`.
 _Avoid_: land lock, push lock
 
 ## Releasing

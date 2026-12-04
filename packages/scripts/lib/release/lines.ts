@@ -15,8 +15,8 @@ export const NPM_DIST_TAG = {
 } as const satisfies Record<ReleaseLine, string>;
 
 export const DOCS_SITE_URL = {
-  beta: "https://zotlit-beta.aidenlx.site",
-  stable: "https://zotlit.aidenlx.site",
+  beta: "https://beta.zotlit.com",
+  stable: "https://zotlit.com",
 } as const satisfies Record<ReleaseLine, string>;
 
 export const PRODUCTS = {

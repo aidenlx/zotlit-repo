@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { ATTACHMENTS } from "@zotlit/scripts/fixture";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import {
   annotationAttachment,
@@ -346,7 +347,7 @@ async function follow({
   const reply = await obRun(
     run.vaultId,
     async (
-      { app, zotlit, page },
+      { app, zotlit, page, require },
       {
         observedPdfPath,
         fileUrlPath,
@@ -755,6 +756,18 @@ async function sharedTabs(): Promise<SharedTabsOutcome> {
         };
         const besideRestored = await beside(restored, restoredCards);
         const besideSecond = await beside(second, secondCards);
+        await app.plugins.disablePlugin("zotlit");
+        await app.plugins.enablePlugin("zotlit");
+        await within(
+          services().bridge.runPromise(services().attachmentResolver.indexed),
+          deadline(),
+          "The Attachment index was not built again after the second reload",
+        );
+        await boundTo(
+          restored,
+          followedKey,
+          "The tab that followed a link, after a reload",
+        );
         outcome = {
           reads,
           restored: attachmentOf(restored),
@@ -1405,7 +1418,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
     expect(outcome).toMatchObject({
       reader: null,
-      passed: [expect.objectContaining({ url })],
+      passed: [objectContaining({ url })],
     });
   }, 120000);
 
@@ -1421,7 +1434,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
     expect(outcome).toMatchObject({
       reader: null,
-      passed: [expect.objectContaining({ url })],
+      passed: [objectContaining({ url })],
     });
   }, 120000);
 
@@ -1446,7 +1459,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
     expect(outcome).toMatchObject({
       reader: null,
-      passed: [expect.objectContaining({ url })],
+      passed: [objectContaining({ url })],
     });
   }, 120000);
 
@@ -1477,7 +1490,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
     expect(outcome.reads).toEqual([SHARED.attachmentKey]);
   }, 180000);
 
-  it("rebinds a tab ZotLit found open to the other Attachment an open names, and the Annotation View follows each of two tabs on the shared PDF", async () => {
+  it("rebinds a tab ZotLit found open to the other Attachment an open names and keeps it after a reload, and the Annotation View follows each of two tabs on the shared PDF", async () => {
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await reindexed("unresolved");
@@ -1531,7 +1544,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
         expect(outcome).toEqual({
           drawn: false,
           reader: null,
-          passed: [expect.objectContaining({ url })],
+          passed: [objectContaining({ url })],
           notices: [],
         });
       },
@@ -1550,7 +1563,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
       expect(outcome).toMatchObject({
         reader: null,
-        passed: [expect.objectContaining({ url })],
+        passed: [objectContaining({ url })],
       });
     }, 120000);
 
@@ -1566,7 +1579,7 @@ describe.skipIf(!reachable)("Annotation links", () => {
 
       expect(outcome).toMatchObject({
         reader: null,
-        passed: [expect.objectContaining({ url })],
+        passed: [objectContaining({ url })],
       });
     }, 120000);
 

@@ -11,7 +11,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import { CONTRACT_VERSION } from "#core/pandoc/contract.ts";
 
@@ -42,14 +42,14 @@ export interface CslError {
   message: string;
 }
 
-export class CslWriteError extends Schema.TaggedError<CslWriteError>()(
-  "CslWriteError",
-  {
-    styleId: Schema.String,
-    parentId: Schema.UndefinedOr(Schema.String),
-    cause: Schema.instanceOf(PlatformError.PlatformError),
-  },
-) {}
+export class CslWriteError extends Schema.TaggedError<
+  CslWriteError,
+  { readonly brand: unique symbol }
+>()("CslWriteError", {
+  styleId: Schema.String,
+  parentId: Schema.UndefinedOr(Schema.String),
+  cause: Schema.instanceOf(PlatformError.PlatformError),
+}) {}
 
 export function cslWriteFailedResponse({
   styleId,
@@ -198,13 +198,12 @@ export const resolveCslStyle = Effect.fn("Csl.resolve")(
     }
 
     const path = yield* materialize(style.xml).pipe(
-      Effect.mapError(
-        (cause) =>
-          new CslWriteError({
-            styleId,
-            parentId: style.parentId,
-            cause,
-          }),
+      Effect.mapError((cause) =>
+        CslWriteError.make({
+          styleId,
+          parentId: style.parentId,
+          cause,
+        }),
       ),
     );
     yield* Effect.logDebug("Materialized the Resolved CSL Style").pipe(
@@ -226,7 +225,7 @@ export const resolveCslStyle = Effect.fn("Csl.resolve")(
 );
 
 export const materializeCslStyle = Effect.fn("Csl.materialize")(
-  function* (xml: string, directory = cslStoreDirectory()) {
+  function* (xml: string, directory: string = cslStoreDirectory()) {
     const fs = yield* FileSystem.FileSystem;
     yield* fs.makeDirectory(directory, { recursive: true });
     const digest = createHash("sha256").update(xml).digest("hex");

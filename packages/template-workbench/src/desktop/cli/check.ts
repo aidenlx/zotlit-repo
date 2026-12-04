@@ -1,13 +1,12 @@
 import type { RenderDiagnostic, PartialContext } from "#core/render/index.ts";
 import type { ProfileCheck } from "#obsidian/cli/check-profile.ts";
-import { Clock, Effect, FileSystem, Result, Schema } from "effect";
 import type { PlatformError } from "effect";
+import { Clock, Effect, FileSystem, Result, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { isAbsolute } from "node:path";
 import type { CliData, CliFlag } from "obsidian";
 
 import { renderDiagnostic } from "@zotlit/item-query";
-import { readTemplateData } from "@zotlit/notes/desktop/template/data.ts";
 import type { TemplateDataServices } from "@zotlit/notes/desktop/template/data.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import {
@@ -32,11 +31,12 @@ import type {
   CliParamName,
   CliRejection,
 } from "@zotlit/obsidian-kit/cli-params.ts";
-import { instantClock } from "@zotlit/plugin-kernel/effect-clock.ts";
+import { instantClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 
 import { selectCheckBaseline } from "./check-baseline.ts";
 import {
   checkPlainDocument,
+  parseInspected,
   RESERVED_PARTIAL_NAME,
 } from "./check-plain-document.ts";
 import {
@@ -45,12 +45,13 @@ import {
   PROFILE_ID_MISMATCH,
 } from "./check-profile-document.ts";
 import { CONTRACT_VERSION, rejectionDiagnostic } from "./envelope.ts";
-import { createInspectHandler, sourceRevision } from "./inspect.ts";
 import type {
   InspectDocument,
   InspectServices,
   SourceVersion,
 } from "./inspect.ts";
+import { createInspectHandler, sourceRevision } from "./inspect.ts";
+import { TemplateDataRead } from "./template-data.ts";
 
 import {
   choices,
@@ -224,8 +225,6 @@ const draftReadMessage = (error: PlatformError.PlatformError): string =>
     ? error.cause.message
     : (error.reason.description ?? error.message);
 
-type CheckHandler<R> = (params: CliData) => Effect.Effect<string, unknown, R>;
-
 type AttachReport = <
   T extends RenderDiagnostic & {
     annotation?: { key: string; revision?: string };
@@ -261,7 +260,7 @@ export interface CheckBranch {
   params: CheckRequest;
   mode: "create" | "update";
   draft: { source: string; path: string } | undefined;
-  inspect: CheckHandler<InspectServices>;
+  inspect: ReturnType<typeof createInspectHandler>;
   inspectRequest: CliData;
   inspected: InspectedSource;
   source: string;
@@ -424,9 +423,16 @@ function reported(diagnostic: FaultDiagnostic): FaultDiagnostic {
 export type CheckRequest = CliOutput<typeof checkParams>;
 type CheckParam = CliParamName<typeof checkParams>;
 
-export function createCheckHandler(
-  deps: CheckDeps,
-): CheckHandler<CheckServices> {
+interface OutputAnnotation {
+  check?: { diagnostics?: { evidence?: unknown; report?: unknown }[] };
+}
+
+const isOutputAnnotations = (
+  value: unknown,
+): value is readonly (OutputAnnotation | null | undefined)[] =>
+  Array.isArray(value);
+
+export function createCheckHandler(deps: CheckDeps) {
   const attempts = new Map<string, object>();
   let sequence = 0;
   return Effect.fn("TemplateWorkbenchCli.check")(
@@ -454,7 +460,7 @@ export function createCheckHandler(
               Reflect.deleteProperty(diagnostic, "evidence");
               Reflect.deleteProperty(diagnostic, "report");
             }
-            if (Array.isArray(check.output)) {
+            if (isOutputAnnotations(check.output)) {
               for (const annotation of check.output) {
                 if (annotation?.check?.diagnostics)
                   for (const diagnostic of annotation.check.diagnostics) {
@@ -479,7 +485,7 @@ export function createCheckHandler(
           delete check.output;
         return JSON.stringify({
           ...copy,
-          ...(Object.keys(outputs).length ? { outputs } : {}),
+          ...(Object.keys(outputs).length > 0 ? { outputs } : {}),
         });
       };
       const fail = (code: string, message: string, hint: string) =>
@@ -502,7 +508,8 @@ export function createCheckHandler(
       const { mode } = params;
       const attempt = randomUUID();
       const attemptSequence = ++sequence;
-      const capturedAt = instantClock(yield* Clock.Clock)().toString();
+      const clock = yield* Clock.Clock;
+      const capturedAt = instantClock(clock)().toString();
       let sourceContext: CheckContext = {
         answer: {},
         source: "",
@@ -692,10 +699,8 @@ export function createCheckHandler(
       }
       if (mode === "update") {
         const refused = yield* Effect.gen(function* () {
-          const parent = yield* readTemplateData(
-            sourceContext.itemKey,
-            "filename",
-          );
+          const read = yield* TemplateDataRead;
+          const parent = yield* read(sourceContext.itemKey, "filename");
           if (
             parent.kind !== "data" ||
             !("indexedKey" in parent.data) ||
@@ -771,9 +776,8 @@ export function createCheckHandler(
           : {}),
         source: "full",
       };
-      const inspected = JSON.parse(
-        yield* inspect(inspectRequest),
-      ) as InspectedSource;
+      const inspectResult = yield* inspect(inspectRequest);
+      const inspected = yield* parseInspected(inspectResult);
       const { source, ...inspectedAnswer } = inspected;
       const inspectedContext: CheckContext = {
         ...sourceContext,

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+
+import type { PlainTemplateDocumentError } from "./facade.ts";
 import {
   formatPlainTemplateDocument,
   parsePlainTemplateDocument,
 } from "./facade.ts";
-import type { PlainTemplateDocumentError } from "./facade.ts";
 
 describe("plain Template Document", () => {
   it("reads a document with no manifest as Liquid source", () => {
@@ -42,10 +44,10 @@ describe("plain Template Document", () => {
       parsePlainTemplateDocument(
         "---\nlanguage: liquid\nname: Authors\n---\nA",
       ),
-    ).toThrowError(
-      expect.objectContaining<Partial<PlainTemplateDocumentError>>({
+    ).toThrow(
+      expect.objectContaining({
         code: "invalid-manifest",
-        recovery: expect.any(String),
+        recovery: anyOf(String),
       }),
     );
   });
@@ -53,7 +55,7 @@ describe("plain Template Document", () => {
   it("refuses a language the engines do not have", () => {
     expect(() =>
       parsePlainTemplateDocument("---\nlanguage: handlebars\n---\nA"),
-    ).toThrowError(
+    ).toThrow(
       expect.objectContaining<Partial<PlainTemplateDocumentError>>({
         code: "invalid-manifest",
       }),
@@ -63,7 +65,7 @@ describe("plain Template Document", () => {
   it("refuses a manifest with no closing fence", () => {
     const source = "---\nlanguage: eta\n";
 
-    expect(() => parsePlainTemplateDocument(source)).toThrowError(
+    expect(() => parsePlainTemplateDocument(source)).toThrow(
       expect.objectContaining<Partial<PlainTemplateDocumentError>>({
         code: "invalid-document",
         offset: source.length,

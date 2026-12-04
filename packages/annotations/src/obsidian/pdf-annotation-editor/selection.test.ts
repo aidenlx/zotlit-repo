@@ -15,12 +15,15 @@ import * as confirmation from "@zotlit/obsidian-kit/confirm.ts";
 import type { RangeAdjustment, SelectedText } from "@zotlit/pdf-structure";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
   libraryReadOnly,
   staleVersionPatch,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
+import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { current, update } from "./reader-surface-model.ts";
 import {
@@ -71,6 +74,13 @@ function rect({
       right: left + width,
       bottom: top + height,
     }) as DOMRect;
+}
+
+function selectionAnchoredAt(anchorNode: Node): Selection {
+  return {
+    isCollapsed: false,
+    anchorNode,
+  } satisfies Partial<Selection> as Selection;
 }
 
 async function setup(
@@ -125,7 +135,7 @@ async function setup(
     sortIndex,
     adjustRange,
     popup() {
-      return reader.parent.hoverPopover as { staticPos: unknown } | null;
+      return reader.parent.hoverPopover;
     },
     writes() {
       return reader.requests
@@ -262,7 +272,7 @@ it("steps through the stack under one point, and wraps", async () => {
 it("steps the stack forward from the popup's own stepper", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='stack']")!.click();
 
@@ -272,7 +282,7 @@ it("steps the stack forward from the popup's own stepper", async () => {
 it("opens the mark's colours under the popup verb that opened them", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const verb = popup.hoverEl.querySelector<HTMLElement>(
     "[data-zt-verb='color']",
   )!;
@@ -295,10 +305,9 @@ it("leaves a drag across a mark to the browser's own text selection", async () =
 
 it("leaves a click that left text selected alone", async () => {
   await using h = await setup();
-  vi.mocked(window.getSelection).mockReturnValue({
-    isCollapsed: false,
-    anchorNode: h.page.div,
-  } as unknown as Selection);
+  vi.mocked(window.getSelection).mockReturnValue(
+    selectionAnchoredAt(h.page.div),
+  );
 
   click(h.page.div, ON_WORD);
 
@@ -309,10 +318,9 @@ it("stands a selected mark down for a live text selection", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
 
-  vi.mocked(window.getSelection).mockReturnValue({
-    isCollapsed: false,
-    anchorNode: h.page.div,
-  } as unknown as Selection);
+  vi.mocked(window.getSelection).mockReturnValue(
+    selectionAnchoredAt(h.page.div),
+  );
   document.dispatchEvent(new Event("selectionchange"));
 
   expect(h.selection.selected.size).toBe(0);
@@ -387,7 +395,7 @@ it("leaves the selection standing for a press on a surface that drives it", asyn
 it("leaves the selection standing for a press inside the popup", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   press(popup.hoverEl, { x: 220, y: 190 });
 
@@ -467,10 +475,9 @@ it("leaves Ctrl+C to a text selection in the PDF", async () => {
     .spyOn(navigator.clipboard, "writeText")
     .mockResolvedValue(undefined);
   h.selection.selectMarks(["PARA7777"]);
-  vi.mocked(window.getSelection).mockReturnValue({
-    isCollapsed: false,
-    anchorNode: h.page.div,
-  } as unknown as Selection);
+  vi.mocked(window.getSelection).mockReturnValue(
+    selectionAnchoredAt(h.page.div),
+  );
 
   const event = h.key({ key: "c", ctrlKey: true });
 
@@ -559,7 +566,7 @@ it("leaves every key to a text field it was typed into", async () => {
 it("hands the reveal verb to the Annotation Card", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='reveal']")!.click();
 
@@ -569,7 +576,7 @@ it("hands the reveal verb to the Annotation Card", async () => {
 it("deletes from the popup's own verb", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='delete']")!.click();
 
@@ -579,7 +586,7 @@ it("deletes from the popup's own verb", async () => {
 it("closes a comment editor when a database switch hides its draft", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
   expect(commentView(popup.hoverEl)).not.toBeNull();
 
@@ -593,7 +600,7 @@ it("closes a comment editor when a database switch hides its draft", async () =>
 it("keeps a comment editor open when an ordinary draft settles", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
   const editor = commentView(popup.hoverEl)!;
   editor.dispatch({
@@ -642,7 +649,7 @@ it("leaves nothing behind once the binding disposes it", async () => {
 it("stands the selection down at once when its Annotation is deleted", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
   expect(current(h.surface).commentDrafts.has("WRDS2222")).toBe(true);
 
@@ -657,7 +664,7 @@ it("stands the selection down at once when its Annotation is deleted", async () 
 it("takes a draft typed in the Annotation View into the open editor, keeping the caret", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
   const editor = commentView(popup.hoverEl)!;
   editor.dispatch({
@@ -675,7 +682,7 @@ it("takes a draft typed in the Annotation View into the open editor, keeping the
 it("keeps the row's nodes through a write on another mark", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const del = () =>
     popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='delete']");
   const drawn = del();
@@ -699,7 +706,7 @@ it("keeps the row's nodes through a write on another mark", async () => {
 it("keeps the row as it stands while a comment write is in flight", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const verbs = () =>
     [...popup.hoverEl.querySelectorAll<HTMLElement>("[data-zt-verb]")].map(
       (el) => [
@@ -727,7 +734,7 @@ it("keeps the row as it stands while a comment write is in flight", async () => 
 it("keeps a pressed verb under the pointer through a write on its mark", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const reveal = () =>
     popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='reveal']");
   const pressed = reveal();
@@ -745,7 +752,7 @@ it("keeps a pressed verb under the pointer through a write on its mark", async (
 it("keeps the keyboard on a verb through a write on its mark", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const reveal = () =>
     popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='reveal']");
   reveal()!.focus();
@@ -762,7 +769,7 @@ it("keeps the keyboard on a verb through a write on its mark", async () => {
 it("keeps the colour menu's trigger in the popup through a write on its mark", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='color']")!.click();
   const menu = Menu.instances.at(-1)!;
   const release = h.zotero.holdWrites();
@@ -791,7 +798,7 @@ function commentField(root: HTMLElement): HTMLElement | null {
 it("shows the stored comment under the row, and none for a mark without one", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   expect(commentText(popup.hoverEl)?.textContent).toBe("<p>worth quoting</p>");
 
@@ -804,7 +811,7 @@ it("shows the stored comment under the row, and none for a mark without one", as
 it("puts the caret where the click on the comment landed, and at the end from the keyboard", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const posAtCoords = vi
     .spyOn(EditorView.prototype, "posAtCoords")
     .mockReturnValue(5);
@@ -833,7 +840,7 @@ it("puts the caret where the click on the comment landed, and at the end from th
 it("opens the comment editor in the comment's place from a click on the comment", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   commentField(popup.hoverEl)!.click();
 
@@ -845,7 +852,7 @@ it("opens the comment editor in the comment's place from a click on the comment"
 it("keeps a click that selected the comment's text a read", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const field = commentField(popup.hoverEl)!;
   const range = document.createRange();
   range.selectNodeContents(field);
@@ -862,7 +869,7 @@ it("keeps a click that selected the comment's text a read", async () => {
 it("draws the comment read-only while a write is pending on it", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   expect(commentField(popup.hoverEl)?.hasAttribute("aria-disabled")).toBe(
     false,
   );
@@ -885,7 +892,7 @@ it("keeps a blocked comment field in the tab order, and spends its press on the 
     kind: "authorization-required",
   });
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const field = commentField(popup.hoverEl)!;
   expect(field.tabIndex).toBe(0);
   expect(field.hasAttribute("data-blocked")).toBe(true);
@@ -902,7 +909,7 @@ it("keeps a blocked comment field in the tab order, and spends its press on the 
 it("adds a comment from the empty comment field, and saves and closes it on Escape", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   h.selection.select("PARA7777");
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   expect(popup.hoverEl.querySelector("[data-zt-verb='comment']")).toBeNull();
 
   commentField(popup.hoverEl)!.click();
@@ -930,8 +937,9 @@ it("keeps the comment's Write Conflict through a later conflict on the Quoted Te
   h.repository.editTextField("comment", "WRDS2222", "<p>mine</p>");
   await h.repository.submitTextField("comment", "WRDS2222");
   h.selection.select("WRDS2222");
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
-  const conflict = () => popup.hoverEl.querySelector(".zt-annot-conflict");
+  const popup = h.popup()!;
+  const conflict = () =>
+    popup.hoverEl.querySelector(`.${themeHook.annotConflict}`);
   expect(conflict()).not.toBeNull();
 
   h.zotero.changeInZotero("WRDS2222", { text: "theirs" });
@@ -948,7 +956,7 @@ it("keeps the comment's Write Conflict through a later conflict on the Quoted Te
 it("closes the open editor on Escape after editing became blocked", async () => {
   await using h = await setup([PARAGRAPH, COMMENTED]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   commentField(popup.hoverEl)!.click();
   const editor = commentView(popup.hoverEl)!;
 
@@ -986,7 +994,7 @@ function tagInput(root: HTMLElement): HTMLInputElement | null {
 it("saves a tag session once as it ends, from the tag verb or a new selection", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const verb = () =>
     popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='tags']")!;
 
@@ -1015,7 +1023,7 @@ it("saves a tag session once as it ends, from the tag verb or a new selection", 
 it("closes only the tag editor for Escape, and keeps the selection", async () => {
   await using h = await setup([PARAGRAPH, { ...WORD, tags: ["figure"] }]);
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='tags']")!.click();
   popup.hoverEl.querySelector<HTMLElement>(".zt-annot-tag-remove")!.click();
 
@@ -1032,7 +1040,7 @@ it("closes only the tag editor for Escape, and keeps the selection", async () =>
 it("takes no typed name into a tag draft a database switch hid", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='tags']")!.click();
   expect(current(h.surface).tagDrafts.has("WRDS2222")).toBe(true);
   tagInput(popup.hoverEl)!.value = "typed before the switch";
@@ -1049,7 +1057,7 @@ it("takes no typed name into a tag draft a database switch hid", async () => {
 it("opens no tag editor while no tag session can start", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   await h.bridge.runPromise(h.localApiService.forgetAuthorization);
   await h.repository.probe();
 
@@ -1064,7 +1072,7 @@ it("opens no tag editor while no tag session can start", async () => {
 it("binds the held tags panel to Save tags and Discard, and keeps it through a refresh", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const button = (label: string) =>
     [...popup.hoverEl.querySelectorAll("button")].find(
       (el) => el.textContent === label,
@@ -1134,7 +1142,7 @@ it("falls back to the comment field, and closes the editor, when no draft can be
 
   update(h.surface, setCommenting(true));
 
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   expect(commentView(popup.hoverEl)).toBeNull();
   expect(commentField(popup.hoverEl)).not.toBeNull();
   expect(current(h.surface).floating).toMatchObject({ commenting: false });
@@ -1210,19 +1218,24 @@ it("sends nothing for a Geometry Edit whose view closes while its Sort Index is 
 it("tells a Geometry Edit Zotero refused after its view closed", async () => {
   await using h = await figureSelected();
   const { promise, resolve } = Promise.withResolvers<void>();
-  const patch = vi.spyOn(h.service, "patchGeometry").mockReturnValueOnce(
-    Effect.promise(() => promise).pipe(
-      Effect.as<MutationState>({
-        kind: "failed",
-        failure: { kind: "not-found" },
-      }),
-    ),
-  );
+  const called = Promise.withResolvers<void>();
+  const patch = vi
+    .spyOn(h.service, "patchGeometry")
+    .mockImplementationOnce(() => {
+      called.resolve();
+      return Effect.promise(() => promise).pipe(
+        Effect.as<MutationState>({
+          kind: "failed",
+          failure: { kind: "not-found" },
+        }),
+      );
+    });
 
   pointer(h.page.div, "pointerdown", ON_FIGURE);
   pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
   pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
-  await vi.waitFor(() => expect(patch).toHaveBeenCalledOnce());
+  await called.promise;
+  expect(patch).toHaveBeenCalledOnce();
   h[Symbol.dispose]();
   resolve();
   await h.selection.adjusted;
@@ -1403,11 +1416,34 @@ it("drops a range the document answers after Escape took its drag back", async (
     rects: [[100, 300, 260, 312]],
     text: "the quote, one word longer",
   });
-  await Promise.resolve();
-  await Promise.resolve();
+  await h.selection.ranged;
 
   expect(current(h.surface).floating).toMatchObject({
     adjust: { phase: "pressed", proposal: QUOTE.position },
+  });
+});
+
+it("settles the dragged range once the document answers it", async () => {
+  await using h = await quoteSelected();
+  let answer!: (selected: SelectedText) => void;
+  h.adjustRange.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+
+  pointer(h.page.div, "pointerdown", QUOTE_END);
+  pointer(h.containerEl, "pointermove", { x: 260, y: 486 });
+  const ranged = h.selection.ranged;
+  answer({
+    pageIndex: 0,
+    rects: [[100, 300, 260, 312]],
+    text: "the quote, one word longer",
+  });
+  await ranged;
+
+  expect(current(h.surface).floating).toMatchObject({
+    adjust: { proposal: { pageIndex: 0, rects: [[100, 300, 260, 312]] } },
   });
 });
 
@@ -1561,7 +1597,7 @@ async function lockedSelected(
 
 it("dims the Mark Popup's colour, tag and delete verbs on a Locked Annotation, with the Lock Reason", async () => {
   await using h = await lockedSelected(LOCKED_WORD, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   const verbs = [
     ...popup.hoverEl.querySelectorAll<HTMLElement>("[data-zt-verb]"),
@@ -1575,9 +1611,9 @@ it("dims the Mark Popup's colour, tag and delete verbs on a Locked Annotation, w
   ).toEqual([
     { verb: "color", blocked: true, tooltip: LOCK_REASON },
     { verb: "tags", blocked: true, tooltip: LOCK_REASON },
-    { verb: "copy", blocked: false, tooltip: expect.any(String) },
+    { verb: "copy", blocked: false, tooltip: anyOf(String) },
     { verb: "delete", blocked: true, tooltip: LOCK_REASON },
-    { verb: "reveal", blocked: false, tooltip: expect.any(String) },
+    { verb: "reveal", blocked: false, tooltip: anyOf(String) },
   ]);
 
   verbs.find((node) => node.dataset.ztVerb === "delete")!.click();
@@ -1587,7 +1623,7 @@ it("dims the Mark Popup's colour, tag and delete verbs on a Locked Annotation, w
 
 it("spends a press on a Locked Annotation's comment on the Lock Reason, with no action", async () => {
   await using h = await lockedSelected(LOCKED_WORD, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
   const field = commentField(popup.hoverEl)!;
   expect(field.hasAttribute("data-blocked")).toBe(true);
 
@@ -1713,7 +1749,7 @@ it("answers an edit key on a Locked Annotation with the Editing Capability's blo
 
 it("keeps the tag editor closed for a press on a Locked Annotation's tag verb", async () => {
   await using h = await lockedSelected(LOCKED_WORD, ON_WORD);
-  const popup = h.popup() as unknown as { hoverEl: HTMLElement };
+  const popup = h.popup()!;
 
   popup.hoverEl.querySelector<HTMLElement>("[data-zt-verb='tags']")!.click();
 
@@ -1734,13 +1770,9 @@ it("stops a geometry edit waiting for its PDF sort index when the runtime closes
   pointer(h.containerEl, "pointermove", { x: 230, y: 382 });
   pointer(h.containerEl, "pointerup", { x: 230, y: 382 });
   await started.promise;
-  let settled = false;
-  void h.selection.adjusted.then(() => {
-    settled = true;
-  });
   try {
     await h.closeRuntime();
-    await vi.waitFor(() => expect(settled).toBe(true));
+    await h.selection.adjusted;
     expect(h.writes()).toEqual([]);
     expect(h.gestures.reportBlockedGesture).not.toHaveBeenCalled();
   } finally {
@@ -1789,10 +1821,10 @@ it("logs a grouped recolour report defect without an unhandled rejection", async
   const defect = new Error("The write notice could not open");
   const showing = Promise.withResolvers<void>();
   using _show = vi.spyOn(notifier.service, "show").mockImplementationOnce(() =>
-    Effect.sync(() => {
-      showing.resolve();
-      throw defect;
-    }),
+    Effect.andThen(
+      Effect.sync(() => showing.resolve()),
+      cannotFail("The test makes the write notice fail to open", defect),
+    ),
   );
   await using h = await setup(undefined, undefined, { notifier });
   h.selection.selectMarks(["PARA7777", "WRDS2222"]);
@@ -1813,7 +1845,9 @@ it("logs a grouped recolour report defect without an unhandled rejection", async
     expect.objectContaining({
       level: "warning",
       category: ["zotlit", "obsidian", "pdf-annotation-editor"],
-      properties: expect.objectContaining({ error: defect }),
+      properties: objectContaining({
+        error: objectContaining({ cause: defect }),
+      }),
     }),
   );
 });
@@ -1821,7 +1855,7 @@ it("logs a grouped recolour report defect without an unhandled rejection", async
 it("keeps a grouped recolour report silent when the runtime closes", async () => {
   const notifier = testNotifier();
   const showing = Promise.withResolvers<void>();
-  const interrupted = vi.fn();
+  const interrupted = vi.fn<() => void>();
   using _show = vi.spyOn(notifier.service, "show").mockImplementationOnce(() =>
     Effect.sync(() => showing.resolve()).pipe(
       Effect.andThen(Effect.never),
@@ -1947,10 +1981,9 @@ it("leaves a press beside the selected mark to the browser's text selection", as
 it("leaves a drag of text selected over the selected mark to the text", async () => {
   await using h = await setup();
   click(h.page.div, ON_WORD);
-  vi.mocked(window.getSelection).mockReturnValue({
-    isCollapsed: false,
-    anchorNode: h.page.div,
-  } as unknown as Selection);
+  vi.mocked(window.getSelection).mockReturnValue(
+    selectionAnchoredAt(h.page.div),
+  );
 
   pointer(h.page.div, "pointerdown", ON_WORD);
   dragFrom(h.page.div);

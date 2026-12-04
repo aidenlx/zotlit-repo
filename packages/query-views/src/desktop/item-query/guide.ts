@@ -4,19 +4,21 @@ import {
   ANNOTATION_GUIDE_SECTIONS,
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
+
+import { queryFlags } from "#obsidian/item-query/contract.ts";
+import { INLINE_MAX_BYTES } from "#obsidian/item-query/delivery.ts";
 import {
   DEFAULT_CLI_LIMIT,
   DIAGNOSTIC_HINTS,
   QUERY_CANCEL_COMMAND,
   QUERY_COMMAND,
-  INLINE_MAX_BYTES,
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
   QUERY_VALUES_COMMAND,
-  queryFlags,
   QUERY_ID_FORM,
+  RESULT_TOO_LARGE_HINTS,
   queryCancelledText,
-} from "./contract.ts";
+} from "#worker/item-query/contract.ts";
 
 export type GuideExample = Readonly<Record<string, string>>;
 
@@ -61,7 +63,13 @@ function querySynopsis(): string {
 }
 
 function diagnosticCodes(): string {
-  return Object.entries(DIAGNOSTIC_HINTS)
+  return [
+    ...Object.entries(DIAGNOSTIC_HINTS),
+    ...Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
+      `result-too-large from ${command}`,
+      hint,
+    ]),
+  ]
     .map(([code, hint]) => {
       const lines = [""];
       for (const word of `${code}: ${hint}`.split(" ")) {
@@ -393,7 +401,13 @@ ENVELOPE
   and ok. The guide prints text.
   On success, the query answer has identity (the vault and the Zotero
   source), libraries, request (the query after defaults), returnedCount,
-  truncated, warnings, and rows or groups. Each row is
+  truncated, warnings, and rows or groups. identity.source names the source:
+  kind "file" with id and databasePath for the local Zotero database (id is
+  null while ZotLit still reads a database that the Zotero preferences no
+  longer name; databasePath is null when ZotLit does not know the path of
+  the database it reads), or kind "web-api" with id, userID, and username
+  for the Zotero online library; its id is web-api:<userID>, or
+  web-api:unsynced before the first sync. Each row is
   {"indexedKey","values"}; values has one entry for each path in
   request.fields. Attachment Rows also have itemIndexedKey. Annotation Rows
   also have attachmentIndexedKey and itemIndexedKey.
@@ -411,7 +425,7 @@ ENVELOPE
   the groups by group ID. Each entry is {"type":"personal"} or
   {"type":"group","groupID","name"}. request.library has the same
   Libraries in the form of the library argument. request.from always names
-  the effective dataset. The contract version is 3.
+  the effective dataset.
   An Indexed Key from a group Library ends with g and the group ID.
 
 FILE EXPORTS
@@ -424,6 +438,11 @@ FILE EXPORTS
   The export becomes available when the complete file is written. An existing
   file is kept intact. Cancellation removes the unpublished file.
   Example: add output=/absolute/path/items.json to a limit=all query.
+  An export works with each Zotero source: the same command writes the
+  export from the local Zotero database and from the Zotero online library,
+  and identity.source in the CLI answer names the source. A device that
+  cannot write files answers export-unavailable; DIAGNOSTICS below gives
+  its recovery action.
   For a spreadsheet, add format=csv or format=tsv beside output. The file
   then holds one line for each row in place of the JSON envelope: a header
   line, then group (when the query groups), indexedKey, and each field in

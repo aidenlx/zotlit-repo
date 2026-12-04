@@ -1,11 +1,13 @@
 import { Effect, Exit } from "effect";
 import { beforeEach, expect, it } from "vitest";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
+import type { CapturedLog } from "./__fixtures__/test-helpers.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
 import { runCandidatePass } from "./candidate-pass.ts";
 import type { CandidateDataset } from "./dataset.ts";
 import { planFilter } from "./filter-plan.ts";
-import { runEffect } from "./test-helpers.ts";
-import type { CapturedLog } from "./test-helpers.ts";
 import { PRODUCTION_TUNING } from "./tuning.ts";
 
 const logs: CapturedLog[] = [];
@@ -19,7 +21,8 @@ function fake(
   id: "items" | "attachments" | "annotations" = "items",
 ) {
   const reads: number[] = [];
-  const dataset: CandidateDataset<string> = {
+  const limits: number[] = [];
+  const dataset: CandidateDataset = {
     id,
     lowerCandidate: (node) =>
       node.kind === "method" &&
@@ -28,11 +31,12 @@ function fake(
       node.subject.name === "tags" &&
       node.args[0]?.kind === "literal" &&
       typeof node.args[0].value === "string"
-        ? node.args[0].value
+        ? { kind: "key", value: node.args[0].value }
         : null,
     readCandidate: ({ libraryID, limit, afterItemID = 0 }) =>
       Effect.sync(() => {
         reads.push(libraryID);
+        limits.push(limit);
         return ids.filter((id) => id > afterItemID).slice(0, limit);
       }),
     readRowCount: () => Effect.succeed(count),
@@ -47,7 +51,7 @@ function fake(
           }
         : undefined,
   };
-  return { dataset, reads };
+  return { dataset, reads, limits };
 }
 
 it.each(["items", "attachments", "annotations"] as const)(
@@ -94,9 +98,16 @@ async function choose(
   text?: string,
   {
     forceScan = false,
+    capRatio = PRODUCTION_TUNING.capRatio,
     libraryID = 1,
     relationPageBudget = PRODUCTION_TUNING.relationPageBudget,
-  } = {},
+    budgetBytes,
+  }: Partial<
+    Pick<
+      typeof PRODUCTION_TUNING,
+      "forceScan" | "capRatio" | "relationPageBudget"
+    >
+  > & { libraryID?: number; budgetBytes?: number } = {},
 ) {
   const filter = text === undefined ? undefined : planFilter(text);
   if (filter && !("root" in filter)) throw new Error("Invalid test filter");
@@ -112,9 +123,9 @@ async function choose(
           collectionPaths: undefined,
         }),
       },
-      tuning: { ...PRODUCTION_TUNING, forceScan, relationPageBudget },
+      tuning: { ...PRODUCTION_TUNING, forceScan, capRatio, relationPageBudget },
     }),
-    { logs },
+    { logs, budgetBytes },
   );
   if (run.exit._tag === "Failure") throw new Error(String(run.exit.cause));
   return run.exit.value;
@@ -202,10 +213,18 @@ it.each([
       candidateRelations: {
         attachments: {
           dataset: () => dataset,
-          readParents: () => Effect.die("Unexpected relation read"),
+          readParents: () =>
+            cannotFail(
+              "A scan without candidate reads reads no relation parents",
+              "Unexpected relation read",
+            ),
         },
       },
-      readRowCount: () => Effect.die("Unexpected count"),
+      readRowCount: () =>
+        cannotFail(
+          "A scan without candidate reads counts no rows",
+          "Unexpected count",
+        ),
     };
     expect(await choose(root, text, { forceScan })).toBeNull();
     expect(reads).toEqual([]);
@@ -246,10 +265,15 @@ it.each([
   "caps composed candidate sets for $operator",
   async ({ operator, left, right, expected }) => {
     const { dataset } = fake(12, []);
-    const composed: CandidateDataset<string> = {
+    const composed: CandidateDataset = {
       ...dataset,
       readCandidate: ({ leaf, limit }) =>
-        Effect.succeed([...(leaf === "left" ? left : right)].slice(0, limit)),
+        Effect.succeed(
+          [...("value" in leaf && leaf.value === "left" ? left : right)].slice(
+            0,
+            limit,
+          ),
+        ),
     };
     expect(
       await choose(
@@ -449,12 +473,13 @@ it.each([false, true])(
   "logs a Parent Record page budget outcome (exhausted: %s)",
   async (exhausted) => {
     const { ATTACHMENTS } = await import("./query-attachments.ts");
+    const { ATTACHMENT_ENGINE } = await import("./dataset-engines.ts");
     const parent = fake(40_000, []);
     const reads: { budget: number; limit: number }[] = [];
     const dataset: CandidateDataset = {
       ...parent.dataset,
       id: "attachments",
-      candidateParents: ATTACHMENTS.candidateParents,
+      candidateParents: ATTACHMENT_ENGINE.candidateParents,
       candidateRelations: {
         item: {
           dataset: () => parent.dataset,
@@ -493,5 +518,32 @@ it.each([false, true])(
     expect(logs[0]?.properties).toMatchObject({
       reason: exhausted ? "parent-page-budget-exhausted" : null,
     });
+  },
+);
+
+it("preserves the local candidate read limit for a cap ratio above one", async () => {
+  const { dataset, limits } = fake(2, [1, 2]);
+  expect(
+    await choose(dataset, 'tags.contains("selected")', { capRatio: 2 }),
+  ).toEqual(new Set([1, 2]));
+  expect(limits).toEqual([5]);
+  expect(logs[0]?.properties).toMatchObject({
+    candidateCap: 4,
+    plan: "candidates",
+  });
+});
+
+it.each([32, 64, 128])(
+  "preserves candidate IDs as the online read cap grows at %i MiB",
+  async (mib) => {
+    const { dataset, limits } = fake(2_000_000, [1, 2]);
+    const budgetBytes = mib * 1024 ** 2;
+    expect(
+      await choose(dataset, 'tags.contains("selected")', {
+        budgetBytes,
+        capRatio: 1,
+      }),
+    ).toEqual(new Set([1, 2]));
+    expect(limits).toEqual([Math.floor(budgetBytes / 512) + 1]);
   },
 );

@@ -82,6 +82,8 @@ export type FluentMessages = {
   "zotlit-protocol-incompatible-message": never;
   "zotlit-protocol-incompatible-title": never;
   "zotlit-source-mismatch-message": never;
+  "zotlit-source-mismatch-online-message": never;
+  "zotlit-source-mismatch-online-title": never;
   "zotlit-source-mismatch-title": never;
 };
 

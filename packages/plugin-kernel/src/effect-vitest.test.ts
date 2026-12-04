@@ -1,3 +1,4 @@
+import { it as entryIt } from "@effect/vitest";
 import { Scheduler } from "effect/Scheduler";
 import { TestClock } from "effect/testing";
 
@@ -11,8 +12,14 @@ class Probe extends Context.Service<Probe, number>()(
 
 const scheduler = Effect.gen(function* () {
   yield* Effect.yieldNow;
-  expect(yield* Scheduler).toBe(browserScheduler);
+  const scheduler = yield* Scheduler;
+  expect(scheduler).toBe(browserScheduler);
 });
+
+entryIt.effect(
+  "runs it.effect from @effect/vitest with the browser scheduler",
+  () => scheduler,
+);
 
 describe("Effect tests", () => {
   it.effect("run on the browser scheduler", () => scheduler);
@@ -33,14 +40,16 @@ describe("Effect tests", () => {
   layer(Layer.succeed(Probe, 1))("in a layer", (it) => {
     it.effect("run on the browser scheduler with its services", () =>
       Effect.gen(function* () {
-        expect(yield* Probe).toBe(1);
+        const probe = yield* Probe;
+        expect(probe).toBe(1);
         yield* scheduler;
       }),
     );
     it.layer(Layer.succeed(Probe, 2))("nested", (it) => {
       it.effect("run on the browser scheduler with the inner services", () =>
         Effect.gen(function* () {
-          expect(yield* Probe).toBe(2);
+          const probe = yield* Probe;
+          expect(probe).toBe(2);
           yield* scheduler;
         }),
       );

@@ -7,20 +7,22 @@ import type {
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
 import type { ResolvedLiteratureNoteProfileBindings } from "./bindings.ts";
-import { profileControlKey } from "./setting-controls.ts";
 import type { ProfileControlKey } from "./setting-controls.ts";
+import { profileControlKey } from "./setting-controls.ts";
 import { profileSettings } from "./settings.ts";
 
 declare module "@zotlit/plugin-services/obsidian/setting-tab/context.ts" {
   interface SettingTabSlots {
     "literature-notes.citation-style": unknown;
     "literature-notes.document": unknown;
+    "literature-notes.link-notes": unknown;
   }
 }
 
 export const literatureNoteSlots = {
   citationStyle: "literature-notes.citation-style",
   document: "literature-notes.document",
+  linkNotes: "literature-notes.link-notes",
 } as const;
 
 export type SettingsControlKey = SettingsKey | ProfileControlKey;
@@ -45,6 +47,7 @@ export function literatureNoteItems(
         placeholder: defaultBinding("note.literature-folder"),
       },
     },
+    ...ctx.slot(literatureNoteSlots.linkNotes),
     {
       id: "settings_note_import_folder",
       name: m.settings_note_import_folder_name(),

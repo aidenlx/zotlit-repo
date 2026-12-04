@@ -1,3 +1,4 @@
+import type { Exit } from "effect";
 import {
   Context,
   Effect,
@@ -12,7 +13,6 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { Exit } from "effect";
 import { HttpClient, HttpClientError } from "effect/http";
 
 import {
@@ -31,14 +31,14 @@ import type {
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import {
-  releaseOrigin,
-  resourceReleaseUrl,
-} from "@zotlit/plugin-kernel/constants.ts";
-import {
   bridgeLog,
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { resolvePluginLocale } from "@zotlit/plugin-kernel/i18n/locale.ts";
+import {
+  releaseOrigin,
+  resourceReleaseUrl,
+} from "@zotlit/plugin-kernel/worker/release-url.ts";
 
 export type { LanguagePackRestartNotice, LanguagePackSituation };
 
@@ -84,6 +84,13 @@ export class LanguagePackDownloadFailed extends Schema.TaggedError<
   message: Schema.String,
   updateNeeded: Schema.Boolean,
   cause: Schema.optional(Schema.Defect()),
+}) {}
+
+class CachedPackRejected extends Schema.TaggedError<
+  CachedPackRejected,
+  { readonly brand: unique symbol }
+>()("CachedPackRejected", {
+  cause: Schema.Defect(),
 }) {}
 
 export type LanguagePackInstallError =
@@ -148,7 +155,7 @@ const deviceStorage = (storage: DeviceStorage["Service"]) => ({
 });
 
 const storageFailed = (cause: unknown) =>
-  new LanguagePackStorageFailed({
+  LanguagePackStorageFailed.make({
     message: Error.isError(cause) ? cause.message : String(cause),
     cause,
   });
@@ -159,11 +166,13 @@ export const startLanguagePack = Effect.fn("LanguagePack.start")(function* (
   plugin: string,
 ) {
   const { catalog, runtime, namespace, repository } = identity;
-  const storage = deviceStorage(yield* DeviceStorage);
+  const deviceStorageResult = yield* DeviceStorage;
+  const storage = deviceStorage(deviceStorageResult);
   const { language } = yield* ObsidianEnv;
   runtime.reset();
+  const context = yield* Effect.context();
   runtime.setLogger(
-    bridgeLog({ runSync: Effect.runSyncWith(yield* Effect.context()) }, "i18n"),
+    bridgeLog({ runSync: Effect.runSyncWith(context) }, "i18n"),
   );
   const locale = resolvePluginLocale(language, catalog);
   runtime.setTargetLocale(locale);
@@ -215,9 +224,10 @@ export const startLanguagePack = Effect.fn("LanguagePack.start")(function* (
   const cacheKey = packCacheKey(namespace, pluginVersion, locale);
   const cached = yield* storage.load(cacheKey);
   if (typeof cached === "string") {
-    const applied = yield* Effect.try(() =>
-      validateLanguagePack(cached, { expectedLocale: locale }),
-    ).pipe(
+    const applied = yield* Effect.try({
+      try: () => validateLanguagePack(cached, { expectedLocale: locale }),
+      catch: (cause) => CachedPackRejected.make({ cause }),
+    }).pipe(
       Effect.tapError((error) =>
         Effect.logWarning("Discarding the cached Language Pack").pipe(
           Effect.annotateLogs({ cacheKey, locale, error }),
@@ -280,7 +290,8 @@ export function layerLanguagePack(
   return Layer.effect(
     LanguagePack,
     Effect.gen(function* () {
-      const storage = deviceStorage(yield* DeviceStorage);
+      const deviceStorageResult = yield* DeviceStorage;
+      const storage = deviceStorage(deviceStorageResult);
       const http = yield* HttpClient.HttpClient;
       const { identity, pluginVersion, plugin, locale, endonym, remote } =
         startup;
@@ -315,7 +326,7 @@ export function layerLanguagePack(
           situation: SubscriptionRef.get(situation),
           changes: SubscriptionRef.changes(situation),
           install: Effect.fail(
-            new NoLanguagePack({
+            NoLanguagePack.make({
               message: `No Language Pack ships for locale ${locale}`,
             }),
           ),
@@ -342,10 +353,10 @@ export function layerLanguagePack(
       );
 
       const downloadFailed = (error: unknown) =>
-        error instanceof LanguagePackDownloadFailed ||
-        error instanceof LanguagePackStorageFailed
+        Schema.is(LanguagePackDownloadFailed)(error) ||
+        Schema.is(LanguagePackStorageFailed)(error)
           ? error
-          : new LanguagePackDownloadFailed({
+          : LanguagePackDownloadFailed.make({
               message: Error.isError(error) ? error.message : String(error),
               updateNeeded:
                 error instanceof LanguagePackSchemaVersionError &&
@@ -372,7 +383,7 @@ export function layerLanguagePack(
                 Effect.andThen(
                   status < 200 || status >= 300
                     ? Effect.fail(
-                        new LanguagePackDownloadFailed({
+                        LanguagePackDownloadFailed.make({
                           message: `${url} responded ${status}`,
                           updateNeeded: false,
                         }),
@@ -453,10 +464,12 @@ export function layerLanguagePack(
         }),
       );
 
+      const refreshFiber =
+        found === "refresh" ? yield* startDownload : undefined;
       const refresh =
-        found === "refresh"
-          ? Option.some(Fiber.await(yield* startDownload))
-          : Option.none();
+        refreshFiber === undefined
+          ? Option.none()
+          : Option.some(Fiber.await(refreshFiber));
 
       const install = Effect.gen(function* () {
         const running = yield* Ref.get(inFlight);
@@ -466,7 +479,8 @@ export function layerLanguagePack(
           );
           yield* storage.save(consentKey(namespace, locale), CONSENT_ACCEPTED);
         }
-        return yield* Fiber.join(yield* startDownload);
+        const startDownloadResult = yield* startDownload;
+        return yield* Fiber.join(startDownloadResult);
       }).pipe(withLogCategory("i18n"), Effect.withSpan("LanguagePack.install"));
 
       const decline = Effect.gen(function* () {

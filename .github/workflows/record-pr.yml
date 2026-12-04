@@ -12,17 +12,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tokenizer:
+    name: Tokenizer Build
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
+    permissions:
+      contents: read
+
   shard:
     name: Record PR shard ${{ matrix.shard }}
+    needs: tokenizer
+    if: ${{ !cancelled() && needs.tokenizer.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,30 +48,86 @@ jobs:
       - name: Git LFS objects
         run: git lfs pull
 
-      - name: Team of the Turborepo Remote Cache
-        id: turbo-team
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        run: echo "slug=$(jq -r '.remoteCache.teamSlug // empty' turbo.json)" >> "$GITHUB_OUTPUT"
-      - name: Set up Turborepo Remote Cache
-        if: steps.turbo-team.outputs.slug != ''
-        continue-on-error: true
-        uses: vercel/setup-turborepo-remote-cache-action@49d7b1b46ba4c9251e1977986bfe18336feabc8f # v1.1.0
-        with:
-          team: ${{ steps.turbo-team.outputs.slug }}
+      - name: Obsidian app archive of the renderer tests
+        run: |
+          version=$(sed -n 's/.*OBSIDIAN_RUNTIME_VERSION = "\(.*\)".*/\1/p' packages/scripts/lib/obsidian-runtime.ts)
+          mkdir -p ~/.config/obsidian
+          bash .github/scripts/download-gz.sh \
+            "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
+            ~/.config/obsidian/obsidian-$version.asar
+          echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $HOME/.config/obsidian/obsidian-$version.asar" | sha256sum -c -
 
+      - name: Tokenizer Build of this run
+        if: needs.tokenizer.outputs.stored == 'false'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: search-tokenizer-libraries
+          path: ${{ runner.temp }}/search-tokenizer-libraries
       - uses: ./.github/actions/setup-workspace
+        env:
+          ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
+
+      - name: Electron binary of the renderer tests
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-workspace.yaml') }}
+      - name: Let the Electron of the renderer tests start its sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Playwright version of the search parity test
+        id: playwright
+        if: matrix.shard == strategy.job-total
+        run: |
+          echo "version=$(sed -n 's/^  playwright-core: //p' pnpm-workspace.yaml)" >> "$GITHUB_OUTPUT"
+      - name: WebKit of the search parity test
+        if: matrix.shard == strategy.job-total
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: webkit-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install WebKit and its system libraries
+        if: matrix.shard == strategy.job-total
+        run: pnpm --filter @zotlit/obsidian exec playwright-core install --with-deps webkit
 
       - name: pnpm verify --pr
+        env:
+          TURBO_RUN_SUMMARY: "true"
+          ZOTLIT_TEST_WEBKIT: ${{ matrix.shard == strategy.job-total && 'required' || 'optional' }}
         run: pnpm verify --pr --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - name: Time of each task
+        if: always()
+        run: |
+          node -e '
+          const { existsSync, readdirSync, readFileSync } = require("node:fs");
+          if (!existsSync(".turbo/runs")) process.exit(0);
+          const seconds = (ms) => (ms / 1000).toFixed(1).padStart(7) + " s";
+          const runs = readdirSync(".turbo/runs")
+            .map((name) => JSON.parse(readFileSync(".turbo/runs/" + name, "utf8")))
+            .sort((a, b) => a.execution.startTime - b.execution.startTime);
+          for (const { execution, tasks } of runs) {
+            console.log(seconds(execution.endTime - execution.startTime) + "  " + execution.command);
+            for (const task of tasks
+              .filter((each) => each.execution)
+              .sort((a, b) => (b.execution.endTime - b.execution.startTime) - (a.execution.endTime - a.execution.startTime)))
+              console.log("  " + seconds(task.execution.endTime - task.execution.startTime) + "  " + task.cache.status.padEnd(4) + "  exit " + task.execution.exitCode + "  " + task.taskId);
+          }
+          '
+          rm -rf .turbo/runs
 
   tests:
     name: Record PR tests
-    needs: shard
+    needs: [tokenizer, shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
+      - name: The Tokenizer Build of the tree is in the store or in this run
+        env:
+          TOKENIZER: ${{ needs.tokenizer.result }}
+        run: test "$TOKENIZER" = success
       - name: Every shard passed
         env:
           RESULT: ${{ needs.shard.result }}

@@ -1,9 +1,9 @@
 import { getDefaultSerovalPlugins } from "@tanstack/react-start";
+import { Schema } from "effect";
 import { Book } from "lucide-react";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { isValidElement } from "react";
-import * as v from "valibot";
 import { expect, it } from "vitest";
 
 import { renderSidebarTree, sidebarTreeData } from "./sidebar-tree.ts";
@@ -17,26 +17,54 @@ const startRequire = createRequire(
 const serverRequire = createRequire(
   startRequire.resolve("@tanstack/start-server-core/package.json"),
 );
-const { createRawStreamRPCPlugin } = await import(
+interface RouterCore {
+  createRawStreamRPCPlugin: (onStream: () => void) => unknown;
+}
+interface Seroval {
+  toCrossJSONStream: (
+    value: unknown,
+    options: {
+      refs: Map<unknown, unknown>;
+      plugins: readonly unknown[];
+      onParse(value: unknown): void;
+      onError(error: unknown): void;
+    },
+  ) => void;
+  fromCrossJSON: (
+    value: unknown,
+    options: { plugins: readonly unknown[] },
+  ) => { result: unknown };
+}
+interface StartStorageContext {
+  runWithStartContext: (
+    context: object,
+    run: () => unknown,
+  ) => Promise<unknown>;
+}
+
+const { createRawStreamRPCPlugin } = (await import(
   join(
     dirname(serverRequire.resolve("@tanstack/router-core/package.json")),
-    "dist/esm/index.js",
+    "dist/esm/ssr/server.js",
   )
-);
-const { toCrossJSONStream, fromCrossJSON } = await import(
+)) as RouterCore;
+const { toCrossJSONStream, fromCrossJSON } = (await import(
   serverRequire.resolve("seroval")
-);
-const { runWithStartContext } = await import(
+)) as Seroval;
+const { runWithStartContext } = (await import(
   join(
     dirname(
       serverRequire.resolve("@tanstack/start-storage-context/package.json"),
     ),
     "dist/esm/index.js",
   )
-);
+)) as StartStorageContext;
 
-function roundTrip<T>(tree: T): Promise<T> {
-  return runWithStartContext(
+const arrayContaining = (items: readonly unknown[]): unknown =>
+  expect.arrayContaining([...items]);
+
+async function roundTrip<T>(tree: T): Promise<T> {
+  return (await runWithStartContext(
     {
       request: new Request("https://zotlit.com"),
       startOptions: {},
@@ -68,7 +96,7 @@ function roundTrip<T>(tree: T): Promise<T> {
       );
       return fromCrossJSON(serialized, { plugins }).result;
     },
-  );
+  )) as T;
 }
 
 it("serializes a sidebar with plain page labels", async () => {
@@ -82,18 +110,24 @@ it("serializes sidebar icons on a page and a folder as names", async () => {
       {
         type: "meta",
         path: "guides/meta.json",
-        data: v.parse(metaSchema, { title: "Guides", icon: "Book" }),
+        data: Schema.decodeSync(metaSchema)({
+          title: "Guides",
+          icon: "Book",
+        }),
       },
       {
         type: "page",
         path: "guides/reading.mdx",
-        data: v.parse(docsSchema, { title: "Reading", icon: "Book" }),
+        data: Schema.decodeSync(docsSchema)({
+          title: "Reading",
+          icon: "Book",
+        }),
       },
     ],
   });
   const tree = await roundTrip(sidebarTreeData(fixture.getPageTree("en")));
   expect(tree).toMatchObject({
-    children: expect.arrayContaining([
+    children: arrayContaining([
       expect.objectContaining({
         type: "folder",
         name: "Guides",
@@ -121,7 +155,9 @@ it("serializes sidebar icons on a page and a folder as names", async () => {
 it.each([docsSchema, metaSchema])(
   "accepts a supported sidebar icon and rejects an unknown name",
   (schema) => {
-    expect(v.is(schema, { title: "Reading", icon: "Book" })).toBe(true);
-    expect(v.is(schema, { title: "Reading", icon: "Unknown" })).toBe(false);
+    expect(Schema.is(schema)({ title: "Reading", icon: "Book" })).toBe(true);
+    expect(Schema.is(schema)({ title: "Reading", icon: "Unknown" })).toBe(
+      false,
+    );
   },
 );

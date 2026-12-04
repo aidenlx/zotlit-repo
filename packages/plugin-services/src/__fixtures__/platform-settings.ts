@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { attachmentSettings } from "#core/attachment-import/settings.ts";
 import { databaseSettings } from "#core/database/settings.ts";
@@ -8,7 +8,7 @@ import { serverSettings } from "#core/local-server/settings.ts";
 import { logSettings } from "#core/log/settings.ts";
 import type { Settings, SettingsDefinition } from "#core/settings/schema.ts";
 
-const schema = v.object({
+const schema = Schema.Struct({
   ...logSettings.entries,
   ...itemLookupSettings.entries,
   ...serverSettings.entries,

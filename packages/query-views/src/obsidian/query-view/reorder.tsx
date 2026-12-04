@@ -1,5 +1,5 @@
-import { useState } from "react";
 import type { DragEvent, HTMLAttributes, KeyboardEvent } from "react";
+import { useState } from "react";
 
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
@@ -49,11 +49,13 @@ export function useReorder(
       tabIndex: 0,
       "aria-label": m.query_view_drag_to_reorder(),
       "data-reorder-handle": "",
-      className:
-        "zt:flex zt:shrink-0 zt:items-center zt:self-center zt:rounded-sm zt:cursor-grab zt:text-(--text-faint) zt:hover:text-muted-foreground zt:active:cursor-grabbing zt:focus-visible:shadow-[0_0_0_var(--input-border-width-focus)_var(--background-modifier-border-focus)] zt:focus-visible:outline-none",
+      className: cn(
+        "zt:flex zt:shrink-0 zt:items-center zt:self-center zt:rounded-sm zt:cursor-grab zt:text-(--text-faint) zt:hover:text-muted-foreground zt:active:cursor-grabbing zt:focus-visible:shadow-focus zt:focus-visible:outline-none",
+      ),
       onDragStart: (event: DragEvent) => {
         event.dataTransfer?.setData(DRAG_TYPE, String(index));
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+        if (event.dataTransfer != null)
+          event.dataTransfer.effectAllowed = "move";
         setDragging(index);
       },
       onDragEnd: () => {

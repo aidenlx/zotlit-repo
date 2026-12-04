@@ -1,15 +1,10 @@
-import type { ParseRequest } from "./client.ts";
-
 export interface ScanTimings {
   intakeMs: number;
   requestMs: number;
   encodeMs: number;
   postMs: number;
   receiveMs: number;
-  decodeMs: number;
-  compareMs: number;
   updateMs: number;
-  persistMs: number;
   applyMs: number;
 }
 
@@ -56,10 +51,7 @@ export function beginMeasuredScan(
     encodeMs: 0,
     postMs: 0,
     receiveMs: 0,
-    decodeMs: 0,
-    compareMs: 0,
     updateMs: 0,
-    persistMs: 0,
     applyMs: 0,
   };
   const scan: MeasuredScan = {
@@ -69,7 +61,7 @@ export function beginMeasuredScan(
     timings,
     now: observation.now,
     finish() {
-      if (!scan.replyAt) return;
+      if (scan.replyAt === 0) return;
       timings.applyMs = scan.now() - scan.replyAt;
       observation.publish(timings);
     },
@@ -82,9 +74,19 @@ export function observedScan(path: string): MeasuredScan | undefined {
   return observations.get(path)?.scan;
 }
 
-export function measuredScan({ path, generation }: ParseRequest) {
+export function measuredScan({
+  path,
+  generation,
+  mtime,
+}: {
+  readonly path: string;
+  readonly generation: number;
+  readonly mtime?: number;
+}) {
   const scan = observedScan(path);
-  return scan?.generation === generation ? scan : undefined;
+  return mtime !== undefined && scan?.generation === generation
+    ? scan
+    : undefined;
 }
 
 export function scanMeasurementClock(

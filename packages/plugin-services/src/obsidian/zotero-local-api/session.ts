@@ -13,11 +13,12 @@ import {
   Effect,
   Exit,
   Fiber,
+  Option,
   PubSub,
   Ref,
+  Schema,
   Semaphore,
 } from "effect";
-import * as v from "valibot";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import {
@@ -30,6 +31,8 @@ import type {
   ZoteroHttp,
   ZoteroMethod,
 } from "@zotlit/plugin-kernel/zotero-http.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { encodeJson } from "@zotlit/shared/json";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { WriteAuthorizationStore } from "./write-authorization.ts";
@@ -55,16 +58,41 @@ export type {
   LocalApiFailure,
   LocalApiResult,
 } from "#core/zotero-local-api/wire.ts";
-export type {
-  SecretStore,
-  WriteAuthorizationStore,
-} from "./write-authorization.ts";
+export type { WriteAuthorizationStore } from "./write-authorization.ts";
+
+class CredentialStoreFailed extends Schema.TaggedError<
+  CredentialStoreFailed,
+  { readonly brand: unique symbol }
+>()("CredentialStoreFailed", {
+  cause: Schema.Defect(),
+}) {}
+
+const credentialStoreFailed = (cause: unknown) =>
+  CredentialStoreFailed.make({ cause });
+
+class AuthorizationUnsaved extends Schema.TaggedError<
+  AuthorizationUnsaved,
+  { readonly brand: unique symbol }
+>()("AuthorizationUnsaved", {
+  cause: Schema.Defect(),
+}) {}
 
 const LOG_CATEGORY = "zotero-local-api";
 
 const PAGE_SIZE = 100;
 
 const PROBE_TIMEOUT = Duration.seconds(5);
+
+const STORE_ANSWERS =
+  "The write authorization store answers a keychain refusal as no key";
+
+export class WriteAuthorizationNotForgotten extends Schema.TaggedError<
+  WriteAuthorizationNotForgotten,
+  { readonly brand: unique symbol }
+>()("WriteAuthorizationNotForgotten", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 export interface LocalApiSource {
   kind: "zotero-local-api";
@@ -82,6 +110,7 @@ export type LocalApiState =
 
 export interface WriteAuthorizationState {
   authorizing: boolean;
+  confirming: boolean;
   libraryReadOnly: boolean;
   cooldownUntil: DateTime.Utc | null;
 }
@@ -147,6 +176,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   const authorizing = yield* Ref.make<Deferred.Deferred<
     LocalApiResult<void>
   > | null>(null);
+  const confirming = yield* Ref.make(false);
   const readOnlyLibraries = yield* Ref.make<ReadonlySet<string>>(new Set());
   const cooldownUntil = yield* Ref.make<DateTime.Utc | null>(null);
   const readQueues = new Map<string, ReadQueue>();
@@ -155,16 +185,25 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     PubSub.publish(bus, event).pipe(Effect.asVoid);
 
   const storedKey = (serverID: string) =>
-    Effect.tryPromise(() => credentials.read(serverID)).pipe(Effect.orDie);
-  const forgetKey = Effect.tryPromise(() => credentials.forget()).pipe(
-    Effect.orDie,
-  );
+    Effect.tryPromise({
+      try: () => credentials.read(serverID),
+      catch: credentialStoreFailed,
+    }).pipe(cannotFail(STORE_ANSWERS));
+  const forgetKey = Effect.tryPromise({
+    try: () => credentials.forget(),
+    catch: (cause) =>
+      WriteAuthorizationNotForgotten.make({
+        message: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      }),
+  });
   const hasKey = (serverID: string) =>
     Effect.map(storedKey(serverID), (key) => key !== null);
   const holdsUnconfirmedKey = (serverID: string) =>
-    Effect.tryPromise(() => credentials.holdsUnconfirmed(serverID)).pipe(
-      Effect.orDie,
-    );
+    Effect.tryPromise({
+      try: () => credentials.holdsUnconfirmed(serverID),
+      catch: credentialStoreFailed,
+    }).pipe(cannotFail(STORE_ANSWERS));
 
   const heldServerID = Effect.map(Ref.get(state), (current) =>
     serverIDOf(current),
@@ -298,7 +337,8 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         ...("failure" in reply ? { answered: reply.failure } : {}),
       }),
     );
-    if (!sameProbeState(yield* Ref.get(announced), next)) {
+    const announcedValue = yield* Ref.get(announced);
+    if (!sameProbeState(announcedValue, next)) {
       yield* Ref.set(announced, next);
       yield* publish({ _tag: "capability-changed" });
     }
@@ -388,7 +428,8 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     reason: string,
     options?: { moved?: boolean; silent?: boolean; stale?: boolean },
   ) {
-    yield* Deferred.await(yield* startProbe(reason, options));
+    const probe = yield* startProbe(reason, options);
+    yield* Deferred.await(probe);
   });
 
   const refused = Effect.fnUntraced(function* (failure: LocalApiFailure) {
@@ -425,13 +466,18 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     serverID: string,
     save: () => Promise<void>,
   ): Effect.fn.Return<LocalApiResult<void>> {
+    yield* Ref.set(confirming, true);
+    yield* publish({ _tag: "capability-changed" });
     if (!(yield* confirmGrant)) {
       yield* Effect.logDebug(
         "The researcher did not confirm the write authorization",
       ).pipe(Effect.annotateLogs({ serverID }));
       return { failure: { kind: "not-confirmed" } };
     }
-    const saved = yield* Effect.tryPromise(() => save()).pipe(
+    const saved = yield* Effect.tryPromise({
+      try: () => save(),
+      catch: (cause) => AuthorizationUnsaved.make({ cause }),
+    }).pipe(
       Effect.as(true),
       Effect.catch((failure) =>
         Effect.logWarning("The write authorization could not be saved").pipe(
@@ -490,7 +536,9 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         serverID,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ appName: CLIENT_NAME }),
+        body: yield* encodeJson({ appName: CLIENT_NAME }).pipe(
+          cannotFail("the authorization request is plain data"),
+        ),
       });
       if ("failure" in reply) return { failure: yield* refused(reply.failure) };
 
@@ -519,6 +567,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* authorizeBody.pipe(
         Effect.onExit((exit) =>
           Ref.set(authorizing, null).pipe(
+            Effect.andThen(Ref.set(confirming, false)),
             Effect.andThen(Deferred.done(done, exit)),
             Effect.andThen(publish({ _tag: "capability-changed" })),
           ),
@@ -532,7 +581,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   const writeRefused = Effect.fnUntraced(function* (
     failure: LocalApiFailure,
     library: string,
-    silent = false,
+    silent: boolean = false,
   ) {
     if (!silent) yield* publish({ _tag: "write-refused", failure, library });
     if (
@@ -548,7 +597,13 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* Effect.logDebug(
         "Zotero no longer honours this write authorization",
       );
-      yield* forgetKey;
+      yield* forgetKey.pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "The refused write authorization could not be forgotten",
+          ).pipe(Effect.annotateLogs({ error: error.message })),
+        ),
+      );
       yield* setAuthorized(false);
       return;
     }
@@ -653,24 +708,23 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       }
       return;
     }
-    const item = v.safeParse(
-      v.object({
-        key: v.literal(parsed.key),
-        version: v.pipe(v.number(), v.integer(), v.minValue(0)),
-        library: v.object({ type: v.literal("user") }),
-        data: v.object({
-          itemType: v.literal("attachment"),
-          lastRead: v.optional(v.nullable(v.number())),
+    const item = Schema.decodeUnknownOption(
+      Schema.Struct({
+        key: Schema.Literal(parsed.key),
+        version: Schema.Natural,
+        library: Schema.Struct({ type: Schema.Literal("user") }),
+        data: Schema.Struct({
+          itemType: Schema.Literal("attachment"),
+          lastRead: Schema.optional(Schema.NullOr(Schema.Finite)),
         }),
       }),
-      parseJson(reply.value.text),
-    );
-    if (!item.success) {
+    )(parseJson(reply.value.text));
+    if (Option.isNone(item)) {
       yield* writeBackSkipped(attachmentKey, "malformed attachment");
       return;
     }
     const lastRead = Math.floor(DateTime.toEpochMillis(instant) / 1000);
-    if ((item.output.data.lastRead ?? 0) >= lastRead) {
+    if ((item.value.data.lastRead ?? 0) >= lastRead) {
       yield* writeBackSkipped(attachmentKey, "stored read is newer or equal");
       return;
     }
@@ -681,7 +735,9 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       silent: true,
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ version: item.output.version, lastRead }),
+      body: yield* encodeJson({ version: item.value.version, lastRead }).pipe(
+        cannotFail("the write-back request is plain data"),
+      ),
     });
     yield* Effect.logTrace("Read write-back outcome").pipe(
       Effect.annotateLogs({
@@ -740,10 +796,6 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   }, withLogCategory(LOG_CATEGORY));
 
   return {
-    freshnessSignal: Effect.asVoid(
-      startProbe("freshness signal", { moved: true }),
-    ),
-
     resolvedPathsMoved: Effect.asVoid(
       startProbe("resolved paths changed", { moved: true, stale: true }),
     ),
@@ -774,13 +826,17 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         (yield* Ref.get(readOnlyLibraries)).has(libraryPath(parsed));
       return {
         authorizing: authorizingNow,
+        confirming: yield* Ref.get(confirming),
         libraryReadOnly,
         cooldownUntil: yield* Ref.get(cooldownUntil),
       };
     }, withLogCategory(LOG_CATEGORY)),
 
-    remembered: Effect.tryPromise(() => credentials.has()).pipe(
-      Effect.orDie,
+    remembered: Effect.tryPromise({
+      try: () => credentials.has(),
+      catch: credentialStoreFailed,
+    }).pipe(
+      cannotFail(STORE_ANSWERS),
       Effect.withSpan("ZoteroLocalApi.remembered"),
       withLogCategory(LOG_CATEGORY),
     ),

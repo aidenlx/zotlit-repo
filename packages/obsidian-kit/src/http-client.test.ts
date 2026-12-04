@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Cause, Effect, Exit } from "effect";
+import { Effect } from "effect";
 import { HttpClientRequest } from "effect/http";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 import { describe, expect, vi } from "vitest";
@@ -8,7 +8,7 @@ import { requestUrlHttpClient } from "#http-client.ts";
 
 function fakeRequestUrl(status: number, body = "") {
   const bytes = new TextEncoder().encode(body);
-  return vi.fn((): Promise<RequestUrlResponse> =>
+  return vi.fn((_request: RequestUrlParam): Promise<RequestUrlResponse> =>
     Promise.resolve({
       status,
       headers: { "content-type": "text/plain" },
@@ -20,7 +20,7 @@ function fakeRequestUrl(status: number, body = "") {
 }
 
 function sent(send: ReturnType<typeof fakeRequestUrl>): RequestUrlParam {
-  return (send.mock.calls[0] as unknown as [RequestUrlParam])[0];
+  return send.mock.calls[0]![0];
 }
 
 describe("requestUrlHttpClient", () => {
@@ -34,7 +34,8 @@ describe("requestUrlHttpClient", () => {
         const response = yield* client.get("https://example.com/asset");
 
         expect(response.status).toBe(404);
-        expect(yield* response.text).toBe("Not Found");
+        const text = yield* response.text;
+        expect(text).toBe("Not Found");
         expect(sent(send)).toMatchObject({
           url: "https://example.com/asset",
           method: "GET",
@@ -67,6 +68,9 @@ describe("requestUrlHttpClient", () => {
           "content-type": "application/json",
         });
         expect(Object.keys(param.headers ?? {})).not.toContain("traceparent");
+        expect(Object.keys(param.headers ?? {})).not.toContain(
+          "content-length",
+        );
         expect(Object.keys(param.headers ?? {})).not.toContain("b3");
       }),
   );
@@ -83,21 +87,23 @@ describe("requestUrlHttpClient", () => {
     }),
   );
 
-  it.effect("dies on a form body, and sends nothing", () =>
-    Effect.gen(function* () {
-      const send = fakeRequestUrl(200);
-      const client = requestUrlHttpClient(send);
+  it.effect(
+    "fails with an encode error on a form body, and sends nothing",
+    () =>
+      Effect.gen(function* () {
+        const send = fakeRequestUrl(200);
+        const client = requestUrlHttpClient(send);
 
-      const exit = yield* Effect.exit(
-        client.execute(
-          HttpClientRequest.post("https://example.com/upload").pipe(
-            HttpClientRequest.bodyFormData(new FormData()),
+        const error = yield* Effect.flip(
+          client.execute(
+            HttpClientRequest.post("https://example.com/upload").pipe(
+              HttpClientRequest.bodyFormData(new FormData()),
+            ),
           ),
-        ),
-      );
+        );
 
-      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
-      expect(send).not.toHaveBeenCalled();
-    }),
+        expect(error.reason._tag).toBe("EncodeError");
+        expect(send).not.toHaveBeenCalled();
+      }),
   );
 });

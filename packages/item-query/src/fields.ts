@@ -5,12 +5,13 @@ import {
   tagTypeToName,
 } from "@zotlit/db";
 import type {
+  ActivitySignals,
   HydratedCreator,
   HydratedItem,
   HydrateRelation,
   ScanRow,
 } from "@zotlit/db/item-query";
-import { FIELD_ALIASES, ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
+import { ZOTERO_DATE_FIELDS } from "@zotlit/zotero-types";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
 import type { QueryAnnotation } from "./annotation-fields.ts";
@@ -26,8 +27,8 @@ import {
   timestamp,
 } from "./filter-dates.ts";
 import type { FilterRegistry } from "./filter-plan.ts";
-import { isQueryRecord } from "./filter-values.ts";
 import type { FilterValue, FilterValueType } from "./filter-values.ts";
+import { isQueryRecord } from "./filter-values.ts";
 import { keyField, indexedKeyField } from "./key-fields.ts";
 import { libraryField } from "./library-field.ts";
 import type { QueryNote } from "./note-fields.ts";
@@ -48,6 +49,7 @@ export interface QueryItem {
   readonly lastUse?: number;
   readonly groupID: number | null;
   readonly hydrated: HydratedItem;
+  readonly activity?: ActivitySignals;
   readonly customFieldNames: readonly string[];
   readonly attachments?: readonly QueryAttachment[];
   readonly annotations?: readonly QueryAnnotation[];
@@ -59,7 +61,7 @@ export type ScalarType = "string" | "number" | "boolean";
 export type ValueShape =
   | {
       readonly kind: "record";
-      readonly vocabulary: () => RecordVocabulary<any, any>;
+      readonly vocabulary: () => RecordVocabulary<never, unknown>;
     }
   | { readonly kind: "scalar"; readonly type: ScalarType }
   | { readonly kind: "json" }
@@ -74,6 +76,7 @@ export interface FieldNeeds {
   readonly builtIn?: readonly string[];
   readonly custom?: readonly string[] | "all";
   readonly relations?: readonly HydrateRelation[];
+  readonly activity?: true;
   readonly attachments?: readonly AttachmentNeeds[];
   readonly annotations?: readonly AnnotationNeeds[];
   readonly notes?: readonly NoteNeeds[];
@@ -83,7 +86,7 @@ export type SortKey = string | number | boolean | null;
 
 export interface FieldDefinition<Item = QueryItem, Needs = FieldNeeds> {
   readonly description?: string;
-  readonly relation?: () => RecordVocabulary<any, any>;
+  readonly relation?: () => RecordVocabulary<never, unknown>;
   readonly project?: (
     item: Item,
     rest: readonly PathSegment[],
@@ -206,9 +209,7 @@ function accessDateField(
 
 function isDateField(name: string): boolean {
   const dateFields: readonly string[] = ZOTERO_DATE_FIELDS;
-  return (
-    dateFields.includes(name) || dateFields.includes(FIELD_ALIASES[name] ?? "")
-  );
+  return dateFields.includes(name);
 }
 
 function dateValue(raw: string | null): ProjectionValue {
@@ -461,14 +462,13 @@ export type LastActivitySource = (typeof LAST_ACTIVITY_SOURCES)[number];
 function lastActivity(
   item: QueryItem,
 ): { readonly at: number; readonly source: LastActivitySource } | null {
+  const { read, note, annotation, added } = item.activity ?? NO_ACTIVITY;
   const signals: [number | null, LastActivitySource][] = [
-    [lastRead(item), "read"],
+    [read, "read"],
+    [note, "note"],
+    [annotation, "annotation"],
+    [added, "added"],
   ];
-  for (const note of item.notes ?? [])
-    signals.push([note.scan.dateModified, "note"]);
-  for (const annotation of item.annotations ?? [])
-    signals.push([annotation.scan.dateModified, "annotation"]);
-  signals.push([item.scan.dateAdded, "added"]);
   let latest: { at: number; source: LastActivitySource } | null = null;
   for (const [at, source] of signals)
     if (at !== null && (latest === null || at > latest.at))
@@ -482,11 +482,14 @@ function lastActivity(
 const lastActivityAt = (item: QueryItem): number | null =>
   lastActivity(item)?.at ?? null;
 
-const LAST_ACTIVITY_NEEDS = (): FieldNeeds => ({
-  attachments: [{}],
-  notes: [{}],
-  annotations: [{}],
-});
+const NO_ACTIVITY: ActivitySignals = {
+  added: null,
+  read: null,
+  note: null,
+  annotation: null,
+};
+
+const LAST_ACTIVITY_NEEDS = (): FieldNeeds => ({ activity: true });
 
 const lastActivityField: FieldDefinition = {
   description:
@@ -633,7 +636,7 @@ export function isStoredStringField(name: string): boolean {
   return (
     needs.builtIn?.length === 1 &&
     needs.builtIn[0] === name &&
-    !needs.custom &&
+    needs.custom === undefined &&
     !needs.relations
   );
 }

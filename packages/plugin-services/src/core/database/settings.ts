@@ -1,19 +1,33 @@
 import type { SliceSettings } from "#core/settings/slice.ts";
-import * as v from "valibot";
+import { Schema } from "effect";
+
+import { ZOTERO_LOCALES } from "@zotlit/zotero-compat";
 
 import { settingsSlice } from "#core/settings/slice.ts";
 
-const zoteroReadMode = v.picklist(["auto", "reflink", "copy", "immutable"]);
-export type ZoteroReadMode = v.InferOutput<typeof zoteroReadMode>;
+const zoteroReadMode = Schema.Literals([
+  "auto",
+  "reflink",
+  "copy",
+  "immutable",
+]);
+export type ZoteroReadMode = typeof zoteroReadMode.Type;
+
+export const AUTOMATIC_ZOTERO_LANGUAGE = "auto";
 
 export const databaseSettings = settingsSlice(
   {
-    "zotero.auto-refresh": v.boolean(),
+    "zotero.auto-refresh": Schema.Boolean,
     "zotero.read-mode": zoteroReadMode,
+    "zotero.language": Schema.Union([
+      Schema.Literal(AUTOMATIC_ZOTERO_LANGUAGE),
+      Schema.Literals(ZOTERO_LOCALES),
+    ]),
   },
   {
     "zotero.auto-refresh": true,
     "zotero.read-mode": "auto",
+    "zotero.language": AUTOMATIC_ZOTERO_LANGUAGE,
   },
 );
 

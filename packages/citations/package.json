@@ -8,14 +8,10 @@
     "#*": "./src/*"
   },
   "exports": {
-    "./vite": "./scripts/lua-filter.ts",
     "./*": "./src/*",
     "./package.json": "./package.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run",
     "test:lua-filter": "vitest run --project pandoc"
@@ -38,17 +34,17 @@
     "@zotlit/plugin-services": "workspace:*",
     "@zotlit/plugin-shell": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
+    "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "arkregex": "catalog:",
     "effect": "catalog:",
-    "entities": "7.0.1",
+    "entities": "catalog:",
     "idb": "catalog:",
     "monkey-around": "catalog:",
-    "preact": "catalog:",
-    "valibot": "catalog:"
+    "preact": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

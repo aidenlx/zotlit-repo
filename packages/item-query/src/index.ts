@@ -48,9 +48,9 @@ export {
 export {
   queryItemFrom,
   queryItemSeedSchema,
-  readQueryItemSeed,
   type QueryItemSeed,
 } from "./item-seed.ts";
+export { readQueryItemSeed } from "./read-item-seed.ts";
 export { ANNOTATIONS } from "./query-annotations.ts";
 export {
   ItemQueryError,
@@ -66,6 +66,8 @@ export {
   collectQuery,
   consumeQuery,
   type QueryConsumer,
+  admitCollectedQuery,
+  ItemQueryResultTooLarge,
   type QuerySummary,
 } from "./query.ts";
 export { COUNT_FIELDS, UNLIMITED_LIMIT } from "./request.ts";
@@ -121,6 +123,7 @@ export {
 export {
   diagnoseDecode,
   renderDiagnostic,
+  type DecodeFault,
   type Diagnostic,
   type DiagnosticLocation,
 } from "./diagnose.ts";

@@ -3,21 +3,35 @@ import type {
   ReaderTarget,
   UpdateManyRequest,
 } from "#core/local-server/service.ts";
-import type { NoteStatusSource } from "#obsidian/local-server/live-update-app.ts";
+import type {
+  DispatchedNotifyEvent,
+  NoteStatusSource,
+} from "#obsidian/local-server/live-update-app.ts";
 import type { Settings } from "#obsidian/settings/service.ts";
-import { serve } from "@hono/node-server";
-import type { ServerType } from "@hono/node-server";
-import { Cause, Effect, Layer, PubSub, Stream, SubscriptionRef } from "effect";
-import { Hono } from "hono/tiny";
+import {
+  Cause,
+  Effect,
+  Layer,
+  Option,
+  PubSub,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import type { Server } from "node:http";
 
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { scopedBridge, valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
-import type { DbUpdated, NotifyEvent } from "@zotlit/protocol";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import { listenForUpdates } from "./listen.ts";
+import { makeHandler } from "./node-http-server.ts";
 
 import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
-import { createLiveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
+import { LibrarySource } from "#obsidian/library-source/service.ts";
+import { liveUpdateApp } from "#obsidian/local-server/live-update-app.ts";
 import { NoteIndex } from "#obsidian/note-index/service.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
@@ -25,17 +39,19 @@ const PORT_RANGE = 10;
 
 const MAX_PORT = 65535;
 
-type BindResult = { server: ServerType; port: number } | "in-use" | "failed";
+type BindResult = { server: Server; port: number } | "in-use" | "failed";
 
 export const layerLocalServer: Layer.Layer<
   LocalServer,
   never,
-  PluginSettings | ZoteroPref | NoteIndex
+  PluginSettings | ZoteroPref | NoteIndex | Notifier
 > = Layer.effect(
   LocalServer,
   Effect.gen(function* () {
     const settings = yield* PluginSettings;
     const zoteroPref = yield* ZoteroPref;
+    const librarySource = yield* Effect.serviceOption(LibrarySource);
+    const notifier = yield* Notifier;
     const noteIndex = yield* NoteIndex;
 
     const { runSync: run, runPromiseExit } = yield* scopedBridge;
@@ -45,17 +61,15 @@ export const layerLocalServer: Layer.Layer<
     const readerTarget = yield* SubscriptionRef.make<ReaderTarget | null>(null);
     const readerClosed = yield* SubscriptionRef.make(false);
 
-    const dbUpdated = yield* PubSub.unbounded<DbUpdated>();
     const updateMany = yield* PubSub.unbounded<UpdateManyRequest>();
     const importNotes = yield* PubSub.unbounded<ImportNotesRequest>();
 
-    let server: ServerType | null = null;
+    let server: Server | null = null;
     let enabled = false;
     let liveUpdateEnabled = false;
     let port = -1;
     let hostname = "";
     let stoppedFlag = false;
-    const app = new Hono();
 
     const refreshAvailability = Effect.fn("LocalServer.refreshAvailability")(
       function* () {
@@ -81,11 +95,8 @@ export const layerLocalServer: Layer.Layer<
       );
     });
 
-    function dispatch(event: NotifyEvent): void {
+    function dispatch(event: DispatchedNotifyEvent): void {
       switch (event.event) {
-        case "db/updated":
-          PubSub.publishUnsafe(dbUpdated, event);
-          break;
         case "reader/annot-select":
         case "reader/active": {
           const target: ReaderTarget = {
@@ -107,13 +118,9 @@ export const layerLocalServer: Layer.Layer<
       Effect.callback<BindResult>((resume) => {
         let bound = false;
         try {
-          const listener = serve(
-            {
-              fetch: app.fetch,
-              port,
-              hostname,
-              overrideGlobalObjects: false,
-            },
+          const listener = listenForUpdates(
+            handleRequest,
+            { port, hostname },
             (info) => {
               bound = true;
               run(
@@ -223,16 +230,21 @@ export const layerLocalServer: Layer.Layer<
       },
     };
 
-    app.route(
-      "/",
-      createLiveUpdateApp({
+    const handleRequest = yield* makeHandler(
+      liveUpdateApp({
+        hostname: () => hostname,
         enabled: () => liveUpdateEnabled,
         acceptedSourceIds: () => run(zoteroPref.current).acceptedSourceIds,
+        refusedForSource: () =>
+          run(Effect.asVoid(notifier.show(m.notice_needs_local_zotero()))),
+        localItemIds: () =>
+          Option.isNone(librarySource) || librarySource.value.active === "file",
         noteIndex: noteStatus,
         onNotify: dispatch,
         onUpdateMany: (event) => void PubSub.publishUnsafe(updateMany, event),
         onImportNotes: (event) => void PubSub.publishUnsafe(importNotes, event),
       }),
+      { hostname: () => hostname },
     );
 
     yield* Effect.addFinalizer(() =>
@@ -247,7 +259,6 @@ export const layerLocalServer: Layer.Layer<
         yield* PubSub.shutdown(boundPort.pubsub);
         yield* PubSub.shutdown(readerTarget.pubsub);
         yield* PubSub.shutdown(readerClosed.pubsub);
-        yield* PubSub.shutdown(dbUpdated);
         yield* PubSub.shutdown(updateMany);
         yield* PubSub.shutdown(importNotes);
       }),
@@ -284,7 +295,6 @@ export const layerLocalServer: Layer.Layer<
       readerTargetChanges: SubscriptionRef.changes(readerTarget),
       readerClosed: SubscriptionRef.get(readerClosed),
       readerClosedChanges: SubscriptionRef.changes(readerClosed),
-      dbUpdated: Stream.fromPubSub(dbUpdated),
       updateManyRequests: Stream.fromPubSub(updateMany),
       importNotesRequests: Stream.fromPubSub(importNotes),
     });

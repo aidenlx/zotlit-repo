@@ -1,33 +1,36 @@
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import type { LessonOpeningView } from "#lib/lesson-opening.ts";
+import {
+  Link,
+  useHydrated,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router";
 import { ArrowRight, Check } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   use,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
-import type { ReactNode } from "react";
 
-import { cn } from "@/lib/cn.ts";
-import type { LessonOpeningView } from "@/lib/lesson-opening.ts";
-import * as m from "@/paraglide/messages.js";
-import { localizeHref } from "@/paraglide/runtime.js";
-
-import { textLinkClass } from "./action-classes.ts";
 import { DecisionOpening } from "./decision-opening.tsx";
 import {
   bodyClass,
-  buttonClass,
   displayClass,
   focusClass,
   focusPart,
   labelClass,
-  metaClass,
   TickButton,
   titleClass,
 } from "./lesson-mdx.tsx";
+import type {
+  LessonProgress,
+  LessonStepMeta,
+  LessonState,
+} from "./lesson-state.ts";
 import {
   firstOpenStep,
   LessonContext,
@@ -36,12 +39,14 @@ import {
   readProgress,
   saveTicks,
 } from "./lesson-state.ts";
-import type {
-  LessonProgress,
-  LessonStepMeta,
-  LessonState,
-} from "./lesson-state.ts";
 import { StepPicture } from "./step-picture.tsx";
+
+import { Button } from "#components/ui/button.tsx";
+import { linkVariants, TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
+import { useMediaQuery } from "#lib/use-media-query.ts";
+import * as m from "#paraglide/messages.js";
+import { localizeHref } from "#paraglide/runtime.js";
 
 export interface ChoreLink {
   slug: string;
@@ -79,20 +84,6 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-const wideQuery = "(min-width: 80rem)";
-
-function useWide() {
-  return useSyncExternalStore(
-    (change) => {
-      const query = window.matchMedia(wideQuery);
-      query.addEventListener("change", change);
-      return () => query.removeEventListener("change", change);
-    },
-    () => window.matchMedia(wideQuery).matches,
-    () => false,
-  );
-}
-
 export function LessonView({
   lesson,
   children,
@@ -103,12 +94,20 @@ export function LessonView({
   const total = lesson.steps.length;
   const hash = useLocation({ select: (location) => location.hash });
   const navigate = useNavigate();
-  const wide = useWide();
-  const [ready, setReady] = useState(false);
-  const [ticks, setTicks] = useState<ReadonlySet<number>>(new Set());
+  const wide = useMediaQuery("(min-width: 80rem)");
+  const ready = useHydrated();
+  const progress = useMemo<Record<string, LessonProgress>>(
+    () => (ready ? readProgress() : {}),
+    [ready],
+  );
+  const savedTicks = useMemo<ReadonlySet<number>>(
+    () => new Set(progress[lesson.slug]?.ticks),
+    [progress, lesson.slug],
+  );
+  const [tickedTicks, setTicks] = useState<ReadonlySet<number> | null>(null);
+  const ticks = tickedTicks ?? savedTicks;
   const [open, setOpen] = useState<number | null>(null);
   const [launched, setLaunched] = useState<number | null>(null);
-  const [progress, setProgress] = useState<Record<string, LessonProgress>>({});
   const [say, setSay] = useState("");
   const currentTicks = useRef<ReadonlySet<number>>(new Set());
   const written = useRef<string | null>(null);
@@ -119,14 +118,9 @@ export function LessonView({
   }, []);
 
   useLayoutEffect(() => {
-    const all = readProgress();
-    const saved = new Set(all[lesson.slug]?.ticks);
-    currentTicks.current = saved;
+    currentTicks.current = savedTicks;
     written.current = null;
-    setProgress(all);
-    setTicks(saved);
-    setReady(true);
-  }, [lesson.slug]);
+  }, [savedTicks]);
 
   useLayoutEffect(() => {
     if (!ready) return;
@@ -211,17 +205,13 @@ export function LessonView({
   }
   const next = ready && open === null ? firstOpenStep(ticks, total) : undefined;
   const startButton = next !== undefined && (
-    <button
-      type="button"
-      onClick={start}
-      className={cn(buttonClass, "justify-self-start")}
-    >
+    <Button variant="ink" onClick={start} className="justify-self-start">
       {m.docs_learn_start_step({
         number: next,
         begun: ticks.size > 0 ? "yes" : "no",
       })}
       <ArrowRight aria-hidden strokeWidth={2.25} className="size-4" />
-    </button>
+    </Button>
   );
 
   const state: LessonState = {
@@ -287,8 +277,7 @@ export function LessonView({
               </span>
               <p
                 className={cn(
-                  metaClass,
-                  "shrink-0 tabular-nums",
+                  "shrink-0 text-meta leading-meta tabular-nums",
                   allDone ? "text-check-label" : "text-fd-muted-foreground",
                 )}
               >
@@ -320,7 +309,7 @@ function Opener({ lesson }: { lesson: LessonViewData }) {
   return (
     <section aria-labelledby="lesson-title" className="grid gap-4">
       <div className="grid gap-2">
-        <p className={cn(metaClass, "text-fd-muted-foreground")}>
+        <p className="text-meta leading-meta text-fd-muted-foreground">
           {m.docs_learn_minutes({ minutes: lesson.minutes })}
         </p>
         <h1
@@ -331,7 +320,7 @@ function Opener({ lesson }: { lesson: LessonViewData }) {
         </h1>
       </div>
       <p className={cn(bodyClass, "text-pretty")}>{lesson.instead}</p>
-      <div className={cn(metaClass, "grid gap-1")}>
+      <div className="grid gap-1 text-meta leading-meta">
         <p>
           <span className="text-fd-muted-foreground">
             {m.docs_learn_you_need()}{" "}
@@ -384,7 +373,9 @@ function Outcome({
         >
           {lesson.end.title}
         </p>
-        {children && <div className="mt-2.5">{children}</div>}
+        {children != null && children !== false && children !== "" && (
+          <div className="mt-2.5">{children}</div>
+        )}
       </div>
       <StepPicture
         media={lesson.media}
@@ -507,7 +498,7 @@ function End({
       id="done"
       tabIndex={-1}
       aria-labelledby="lesson-end-title"
-      className="grid scroll-mt-[calc(var(--fd-banner-height,0px)+5rem)] gap-5 rounded-[14px] border border-transparent bg-fd-card p-5 shadow-ring outline-none motion-safe:animate-lesson-in min-[561px]:p-7"
+      className="grid scroll-mt-[calc(var(--fd-banner-height,0px)+5rem)] gap-5 rounded-card border border-transparent bg-fd-card p-5 shadow-ring outline-none motion-safe:animate-lesson-in min-[561px]:p-7"
     >
       <div className="flex items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-check-label text-fd-background">
@@ -522,7 +513,7 @@ function End({
       </div>
       <p className={cn(bodyClass, "text-pretty")}>{lesson.end.caption}</p>
       <div className="grid gap-3">
-        <h3 className={cn(metaClass, "font-semibold text-fd-muted-foreground")}>
+        <h3 className="text-meta leading-meta font-semibold text-fd-muted-foreground">
           {m.docs_learn_more_chores()}
         </h3>
         <ul className="grid gap-3 min-[561px]:grid-cols-2">
@@ -535,10 +526,8 @@ function End({
         <Link
           to="/learn"
           className={cn(
-            metaClass,
-            textLinkClass,
-            "justify-self-start py-1.5 font-semibold",
-            focusClass,
+            linkVariants(),
+            "justify-self-start py-1.5 text-meta leading-meta font-semibold",
           )}
         >
           {m.docs_learn_all_chores()}
@@ -550,7 +539,7 @@ function End({
 
 function ChoreCard({ chore, done }: { chore: ChoreLink; done?: boolean }) {
   return (
-    <div className="group relative grid h-full content-start gap-2.5 rounded-[12px] border border-transparent bg-fd-background p-3 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover">
+    <div className="group relative grid h-full content-start gap-2.5 rounded-xl border border-transparent bg-fd-background p-3 shadow-ring transition-shadow duration-150 hover:shadow-ring-hover">
       <StepPicture
         media={chore.media}
         n={chore.result.n}
@@ -561,24 +550,19 @@ function ChoreCard({ chore, done }: { chore: ChoreLink; done?: boolean }) {
       <p className={cn(titleClass, "font-serif font-medium text-balance")}>
         {m.docs_learn_chore_quote({ chore: chore.chore })}
       </p>
-      <h4 className={cn(metaClass, "font-semibold text-pretty")}>
+      <h4 className="text-meta leading-meta font-semibold text-pretty">
         <Link
           to="/learn/$lesson"
           params={{ lesson: chore.slug }}
           className={cn(
-            "rounded-sm after:absolute after:inset-0 after:rounded-[12px] after:content-['']",
+            "rounded-sm after:absolute after:inset-0 after:rounded-xl after:content-['']",
             focusClass,
           )}
         >
           {chore.title}
         </Link>
       </h4>
-      <p
-        className={cn(
-          metaClass,
-          "flex flex-wrap items-center gap-x-2 text-fd-muted-foreground",
-        )}
-      >
+      <p className="flex flex-wrap items-center gap-x-2 text-meta leading-meta text-fd-muted-foreground">
         {m.docs_learn_minutes({ minutes: chore.minutes })}
         {done && <DoneBadge />}
       </p>
@@ -599,12 +583,9 @@ function GoFurther({ further }: { further: FurtherLink[] }) {
       <ul className="grid gap-2.5">
         {further.map(({ title, href, when }) => (
           <li key={href} className={cn(bodyClass, "text-pretty")}>
-            <a
-              href={localizeHref(href)}
-              className={cn(textLinkClass, "font-semibold", focusClass)}
-            >
+            <TextLink href={localizeHref(href)} className="font-semibold">
               {title}
-            </a>
+            </TextLink>
             <span className="text-fd-muted-foreground">: {when}</span>
           </li>
         ))}

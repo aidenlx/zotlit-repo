@@ -21,8 +21,8 @@ import {
   noteIndexOver,
   startup,
 } from "./__fixtures__.ts";
-import { NoteIndex } from "./service.ts";
 import type { NoteIndexChange } from "./service.ts";
+import { NoteIndex } from "./service.ts";
 
 it.effect(
   "a failed metadata update leaves the next valid update consumable",
@@ -42,7 +42,8 @@ it.effect(
       );
       host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
       yield* index.whenSettled;
-      expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
+      const indexedItemKeys = yield* index.getIndexedItemKeys;
+      expect(indexedItemKeys).toEqual(["ZZZ99999"]);
     }),
 );
 
@@ -61,10 +62,12 @@ it.effect("a failed rename settles whenSettled before scope close", () =>
     );
     const file = host.vault.renameFile("paper.txt", "paper.md");
     yield* index.whenSettled;
-    expect(yield* index.getIndexedItemKeys).toEqual([]);
+    const indexedItemKeys = yield* index.getIndexedItemKeys;
+    expect(indexedItemKeys).toEqual([]);
     host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
     yield* index.whenSettled;
-    expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
+    const afterChange = yield* index.getIndexedItemKeys;
+    expect(afterChange).toEqual(["ZZZ99999"]);
   }),
 );
 
@@ -85,7 +88,8 @@ it.effect(
         cache({ itemKey: "ZZZ99999" }),
       );
       yield* index.whenSettled;
-      expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
+      const indexedItemKeys = yield* index.getIndexedItemKeys;
+      expect(indexedItemKeys).toEqual(["ZZZ99999"]);
     }),
 );
 
@@ -108,9 +112,13 @@ it.effect(
       host.vault.deleteFile("paper.md");
       host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
       yield* index.whenSettled;
-      expect(yield* index.getIndexedItemKeys).toEqual(["ZZZ99999"]);
+      const indexedItemKeys = yield* index.getIndexedItemKeys;
+      expect(indexedItemKeys).toEqual(["ZZZ99999"]);
       const received: NoteIndexChange[] = [];
-      for (let i = 0; i < 5; i++) received.push(yield* Queue.take(changes));
+      for (let i = 0; i < 5; i++) {
+        const item = yield* Queue.take(changes);
+        received.push(item);
+      }
       expect(received.map((change) => change.type)).toEqual([
         "changed",
         "frontmatter-changed",
@@ -130,14 +138,13 @@ it.effect(
         { enabledAtRuntime: true },
       );
       const stack = yield* Effect.acquireDisposable(
-        Effect.tryPromise(async () => new AsyncDisposableStack()),
+        Effect.promise(async () => new AsyncDisposableStack()),
       );
       const runtime = buildRuntime(noteIndexOver(host), stack);
       yield* Effect.promise(() => runtime.context());
       const index = runtime.runSync(NoteIndex);
-      expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([
-        host.vault.files.get("paper.md")!,
-      ]);
+      const notesByItemKey = yield* index.getNotesByItemKey("ABCD2345");
+      expect(notesByItemKey).toEqual([host.vault.files.get("paper.md")!]);
     }),
 );
 
@@ -157,9 +164,8 @@ it.effect(
       expect(pending.pollUnsafe()).toBeUndefined();
       host.metadataCache.resolve();
       yield* Fiber.join(pending);
-      expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([
-        host.vault.files.get("paper.md")!,
-      ]);
+      const notesByItemKey = yield* index.getNotesByItemKey("ABCD2345");
+      expect(notesByItemKey).toEqual([host.vault.files.get("paper.md")!]);
     }),
 );
 
@@ -176,11 +182,13 @@ it.effect("whenSettled waits for queued renames to restore their keys", () =>
     yield* index.whenSettled;
     host.vault.renameFile("first.md", "first.txt");
     host.vault.renameFile("second.md", "second.txt");
-    expect(yield* index.getIndexedItemKeys).toEqual([]);
+    const indexedItemKeys = yield* index.getIndexedItemKeys;
+    expect(indexedItemKeys).toEqual([]);
     host.vault.renameFile("first.txt", "first.md");
     host.vault.renameFile("second.txt", "second.md");
     yield* index.whenSettled;
-    expect(yield* index.getIndexedItemKeys).toEqual(["ABCD2345", "ZZZ99999"]);
+    const afterRestore = yield* index.getIndexedItemKeys;
+    expect(afterRestore).toEqual(["ABCD2345", "ZZZ99999"]);
   }),
 );
 
@@ -205,7 +213,8 @@ it.effect(
       yield* Scope.close(scope, Exit.void);
       yield* Fiber.join(pending);
       yield* index.whenSettled;
-      expect(yield* index.getIndexedItemKeys).toEqual([]);
+      const indexedItemKeys = yield* index.getIndexedItemKeys;
+      expect(indexedItemKeys).toEqual([]);
     }),
 );
 
@@ -222,12 +231,15 @@ it.effect("scope close stops metadata and vault updates", () =>
     const index = Context.get(context, NoteIndex);
     yield* index.whenIndexed;
     const file = host.vault.files.get("paper.md")!;
-    expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([file]);
+    const notesByItemKey = yield* index.getNotesByItemKey("ABCD2345");
+    expect(notesByItemKey).toEqual([file]);
     yield* Scope.close(scope, Exit.void);
     host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
     host.vault.deleteFile("paper.md");
-    expect(yield* index.getNotesByItemKey("ABCD2345")).toEqual([file]);
-    expect(yield* index.getNotesByItemKey("ZZZ99999")).toEqual([]);
+    const keptNotes = yield* index.getNotesByItemKey("ABCD2345");
+    expect(keptNotes).toEqual([file]);
+    const ignoredNotes = yield* index.getNotesByItemKey("ZZZ99999");
+    expect(ignoredNotes).toEqual([]);
   }),
 );
 
@@ -247,14 +259,18 @@ it.effect(
       ).pipe(Effect.forkScoped({ startImmediately: true }));
       const file = host.vault.files.get("paper.md")!;
       host.metadataCache.change(file, cache({ itemKey: "ABCD2345" }));
-      expect(yield* Queue.take(changes)).toEqual({ type: "changed", file });
-      expect(yield* Queue.take(changes)).toEqual({
+      const item = yield* Queue.take(changes);
+      expect(item).toEqual({ type: "changed", file });
+      const frontmatterChange = yield* Queue.take(changes);
+      expect(frontmatterChange).toEqual({
         type: "frontmatter-changed",
         file,
       });
       host.vault.deleteFile("paper.md");
-      expect(yield* Queue.take(changes)).toEqual({ type: "changed", file });
-      expect(yield* index.getIndexedItemKeys).toEqual([]);
+      const deleteChange = yield* Queue.take(changes);
+      expect(deleteChange).toEqual({ type: "changed", file });
+      const indexedItemKeys = yield* index.getIndexedItemKeys;
+      expect(indexedItemKeys).toEqual([]);
     }),
 );
 
@@ -275,7 +291,8 @@ it.effect.each(["layout", "clean-cache"] as const)(
       yield* Scope.close(scope, Exit.void);
       yield* Fiber.join(pending);
       startup(host);
-      expect(yield* index.getIndexedItemKeys).toEqual([]);
+      const indexedItemKeys = yield* index.getIndexedItemKeys;
+      expect(indexedItemKeys).toEqual([]);
     }),
 );
 
@@ -302,12 +319,15 @@ it.effect(
       yield* Effect.promise(() => started.promise);
       host.metadataCache.change(file, cache({ itemKey: "ZZZ99999" }));
       yield* index.whenSettled;
-      expect(yield* index.getNotesByItemKey("ZZZ99999")).toEqual([file]);
+      const notesByItemKey = yield* index.getNotesByItemKey("ZZZ99999");
+      expect(notesByItemKey).toEqual([file]);
 
       finish.resolve();
       yield* Effect.promise(() => disposed);
       host.metadataCache.change(file, cache({ itemKey: "QQQ77777" }));
-      expect(yield* index.getNotesByItemKey("QQQ77777")).toEqual([]);
-      expect(yield* index.getNotesByItemKey("ZZZ99999")).toEqual([file]);
+      const ignoredNotes = yield* index.getNotesByItemKey("QQQ77777");
+      expect(ignoredNotes).toEqual([]);
+      const keptNotes = yield* index.getNotesByItemKey("ZZZ99999");
+      expect(keptNotes).toEqual([file]);
     }),
 );

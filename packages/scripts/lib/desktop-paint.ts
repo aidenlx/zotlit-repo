@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { execFile, spawn } from "node:child_process";
 
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/config/memory-gate";
@@ -14,6 +15,21 @@ interface DesktopReading {
   displays: DisplayReading[];
   locked: boolean;
 }
+
+type AwakeChild = Pick<ChildProcess, "exitCode" | "signalCode" | "kill">;
+
+export interface PaintHost {
+  platform: string;
+  env: Record<string, string | undefined>;
+  uid: number;
+  pid: number;
+  run: (command: string, args: string[], input?: string) => Promise<string>;
+  spawn: (command: string, args: string[]) => AwakeChild;
+}
+
+type PaintAdmission =
+  | { outcome: "refuse" | "warn"; message: string }
+  | undefined;
 
 export type DesktopPaint =
   | { state: "paints" }
@@ -94,26 +110,42 @@ function run(command: string, args: string[], input?: string) {
   });
 }
 
-export async function readDesktopPaint(): Promise<DesktopPaint> {
-  if (process.env[DESKTOP_PAINT_ENV] === "off") {
+const PAINT_HOST: PaintHost = {
+  platform: process.platform,
+  env: process.env,
+  uid: process.getuid?.() ?? -1,
+  pid: process.pid,
+  run,
+  spawn: (command, args) => {
+    const child = spawn(command, args, { stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+    return child;
+  },
+};
+
+export async function readDesktopPaint(
+  host: PaintHost = PAINT_HOST,
+): Promise<DesktopPaint> {
+  if (host.env[DESKTOP_PAINT_ENV] === "off") {
     return { state: "unknown", why: `${DESKTOP_PAINT_ENV}=off` };
   }
-  if (process.platform !== "darwin") {
-    return { state: "unknown", why: `no probe on ${process.platform}` };
+  if (host.platform !== "darwin") {
+    return { state: "unknown", why: `no probe on ${host.platform}` };
   }
   try {
     const [displays, registry] = await Promise.all([
-      run("system_profiler", ["SPDisplaysDataType", "-json"]),
-      run("ioreg", ["-n", "Root", "-d1", "-a"]),
+      host.run("system_profiler", ["SPDisplaysDataType", "-json"]),
+      host.run("ioreg", ["-n", "Root", "-d1", "-a"]),
     ]);
-    const sessions = await run(
+    const sessions = await host.run(
       "plutil",
       ["-extract", "IOConsoleUsers", "json", "-o", "-", "-"],
       registry,
     );
     return paintVerdict({
       displays: parseDisplays(displays),
-      locked: parseLocked(sessions, process.getuid?.() ?? -1),
+      locked: parseLocked(sessions, host.uid),
     });
   } catch (error) {
     return {
@@ -123,32 +155,39 @@ export async function readDesktopPaint(): Promise<DesktopPaint> {
   }
 }
 
-export function cannotPaintMessage(machine: string): string {
+export function paintAdmission(
+  paint: DesktopPaint,
+  hold: "automated" | "manual",
+): PaintAdmission {
+  if (paint.state !== "cannot paint") return undefined;
+  return hold === "manual"
+    ? { outcome: "warn", message: cannotPaintWarning(paint.machine) }
+    : { outcome: "refuse", message: cannotPaintMessage(paint.machine) };
+}
+
+function cannotPaintMessage(machine: string): string {
   return `Desktop: this run needs a window that macOS paints, and macOS cannot paint one now: ${machine}. ${REMEDY}, then run the command again. Nothing was tested. Report this as blocked at admission, not as a test failure. Exit ${EXIT_ADMISSION_BLOCKED}.`;
 }
 
-export function cannotPaintWarning(machine: string): string {
+function cannotPaintWarning(machine: string): string {
   return `Desktop: warning: macOS cannot paint a window now: ${machine}. Obsidian draws nothing until then. ${REMEDY} if this session needs a window.`;
 }
 
-export async function paintAfterFailure(): Promise<string | undefined> {
-  const paint = await readDesktopPaint();
+export async function paintAfterFailure(
+  host: PaintHost = PAINT_HOST,
+): Promise<string | undefined> {
+  const paint = await readDesktopPaint(host);
   if (paint.state !== "cannot paint") return undefined;
   return `Desktop: at the end of this failed run macOS cannot paint a window: ${paint.machine}. Cases that need a painted window fail for that reason, not for the code. ${REMEDY}, then run it again.`;
 }
 
-export function holdDisplayAwake(): { release: () => void } {
-  if (
-    process.platform !== "darwin" ||
-    process.env[DESKTOP_PAINT_ENV] === "off"
-  ) {
+export function holdDisplayAwake(host: PaintHost = PAINT_HOST): {
+  release: () => void;
+} {
+  if (host.platform !== "darwin" || host.env[DESKTOP_PAINT_ENV] === "off") {
     return { release: () => {} };
   }
-  const child = spawn("caffeinate", ["-d", "-i", "-w", String(process.pid)], {
-    stdio: "ignore",
-  });
-  child.on("error", () => {});
-  child.unref();
+  const child = host.spawn("caffeinate", ["-d", "-i", "-w", String(host.pid)]);
   return {
     release: () => {
       if (child.exitCode === null && child.signalCode === null) child.kill();

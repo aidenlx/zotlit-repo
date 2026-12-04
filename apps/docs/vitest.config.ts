@@ -1,5 +1,4 @@
 import { fumadocsMdx } from "fumadocs-mdx/vite";
-import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
 import { testDefaults } from "@zotlit/config/vitest";
@@ -20,10 +19,5 @@ export default defineConfig({
     __MEDIA_URLS__: "{}",
   },
   test: testDefaults,
-  resolve: {
-    alias: {
-      "@": resolve(import.meta.dirname, "src"),
-    },
-  },
   plugins: [fumadocsMdx({ index: false })],
 });

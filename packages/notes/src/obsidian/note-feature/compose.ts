@@ -40,7 +40,7 @@ export interface ComposeNoteDeps {
   };
 }
 
-export type ComposeProfile = Pick<ResolvedProfile, "stamp" | "citationStyle">;
+type ComposeProfile = Pick<ResolvedProfile, "stamp" | "citationStyle">;
 
 export interface ComposeFrontmatterInput {
   context: NoteTemplateContext;
@@ -50,15 +50,12 @@ export interface ComposeFrontmatterInput {
   onConflict?: FrontmatterMergeConflictHandler;
 }
 
-export interface ComposeNoteInput extends Omit<
-  ComposeFrontmatterInput,
-  "prepared"
-> {
+interface ComposeNoteInput extends Omit<ComposeFrontmatterInput, "prepared"> {
   document: ResolvedLiteratureNoteTemplate | undefined;
   now: Temporal.Instant;
 }
 
-export interface ComposedNote {
+interface ComposedNote {
   readonly outcome: "composed";
   readonly prepared: PreparedManagedFrontmatter;
   readonly frontmatter: Record<string, unknown>;
@@ -67,7 +64,7 @@ export interface ComposedNote {
   readonly content: string;
 }
 
-export interface ComposeRefusal {
+interface ComposeRefusal {
   readonly outcome: "refused";
   readonly failures: [
     ManagedFrontmatterPreparationFailure,
@@ -77,7 +74,7 @@ export interface ComposeRefusal {
   readonly prepared: PreparedManagedFrontmatter;
 }
 
-export interface PreparedComposition {
+interface PreparedComposition {
   readonly outcome: "prepared";
   readonly prepared: PreparedManagedFrontmatter;
   readonly body: string;

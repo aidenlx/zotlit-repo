@@ -169,7 +169,7 @@ it.effect("keeps the rows when the scope save fails", () =>
         current: resolved([MY_LIBRARY, LAB_GROUP]),
         libraries: [MY_LIBRARY, LAB_GROUP],
       },
-      new SettingsMutationError({
+      SettingsMutationError.make({
         message: "Settings are read-only",
         cause: null,
       }),

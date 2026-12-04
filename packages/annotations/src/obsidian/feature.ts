@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -31,6 +32,10 @@ import {
   AnnotationRepository,
   layerAnnotationRepository,
 } from "./annotation-repository/service.ts";
+import {
+  ExcerptDisplays,
+  layerExcerptDisplays,
+} from "./excerpt-image/display.ts";
 import {
   ExcerptReaders,
   layerExcerptReaders,
@@ -67,13 +72,24 @@ export const annotations = defineFeature({
     ),
     serviceGroup(
       "ZotlitPdfReader",
-      { provides: [ZotlitPdfReader], requires: [ReaderConnection] },
+      {
+        provides: [ZotlitPdfReader],
+        requires: [ReaderConnection, AttachmentResolver],
+      },
       layerZotlitPdfReader,
     ),
     serviceGroup(
       "ExcerptReaders",
       { provides: [ExcerptReaders] },
       layerExcerptReaders,
+    ),
+    serviceGroup(
+      "ExcerptDisplays",
+      {
+        provides: [ExcerptDisplays],
+        requires: [ExcerptImageService, QueryClients],
+      },
+      layerExcerptDisplays,
     ),
     serviceGroup(
       "AnnotationRepository",
@@ -126,6 +142,7 @@ export const annotations = defineFeature({
           NoteIndex,
           ReaderConnection,
           UseLedger,
+          VaultDiskOption,
           ZoteroLocalApi,
           ZoteroPref,
           ZoteroReads,

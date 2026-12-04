@@ -6,7 +6,7 @@ import type { JsonTestResults } from "vitest/node";
 
 export const E2E_ISSUE_TITLE = "End-to-end Run fails on main";
 export const MAX_CASE_ISSUES = 5;
-const E2E_ISSUE_LABEL = "needs-triage";
+const E2E_ISSUE_LABELS = ["needs-triage", "test-failure"];
 const EXCERPT_LINES = 80;
 const EXCERPT_LENGTH = 20_000;
 const LISTED_CASES = 50;
@@ -25,7 +25,7 @@ export interface E2eIssues {
   listOpen: (repository: string) => Promise<E2eIssue[]>;
   create: (
     repository: string,
-    issue: { title: string; body: string; label: string },
+    issue: { title: string; body: string; labels: readonly string[] },
   ) => Promise<string>;
   comment: (repository: string, number: number, body: string) => Promise<void>;
 }
@@ -36,7 +36,38 @@ export interface E2eCase {
   message: string;
 }
 
+export interface RunIssue {
+  title: string;
+  maxCaseIssues: number;
+  failed: (count: number) => string;
+  none: string;
+}
+
+export const E2E_RUN_ISSUE: RunIssue = {
+  title: E2E_ISSUE_TITLE,
+  maxCaseIssues: MAX_CASE_ISSUES,
+  failed: (count) => `${count} cases failed, so they share this issue:`,
+  none: "The results name no failed case.",
+};
+
+export const TEST_RUN_ISSUE: RunIssue = {
+  title: "Nightly Test Run fails on main",
+  maxCaseIssues: 0,
+  failed: (count) =>
+    count === 1 ? "1 task failed:" : `${count} tasks failed:`,
+  none: "The log names no failed task.",
+};
+
+export const MEMORY_GATE_ISSUE: RunIssue = {
+  title: "Memory gate of the search index fails on main",
+  maxCaseIssues: 0,
+  failed: (count) =>
+    count === 1 ? "1 case failed:" : `${count} cases failed:`,
+  none: "The log names no failed case.",
+};
+
 export interface E2eFailure {
+  runIssue?: RunIssue;
   introduction: readonly string[];
   evidence: string;
   log: string;
@@ -44,6 +75,53 @@ export interface E2eFailure {
 }
 
 const E2E_PACKAGE = "packages/e2e/";
+
+export function commitRange({
+  server,
+  repository,
+  commit,
+  lastPass,
+}: {
+  server: string;
+  repository: string;
+  commit: string;
+  lastPass: string | undefined;
+}): string {
+  if (lastPass === undefined)
+    return "No earlier night passed on `main`, so this report names no commit range.";
+  if (lastPass === commit)
+    return `The last passing night ran at the same commit, so no commit came in since then.`;
+  return `Commits since the last passing night: [${lastPass.slice(0, 12)}...${commit.slice(0, 12)}](${server}/${repository}/compare/${lastPass}...${commit}).`;
+}
+
+export function failureLine({
+  name,
+  system,
+  commit,
+}: {
+  name: string;
+  system: string | undefined;
+  commit: string;
+}): string {
+  return system
+    ? `The ${name} failed on ${system}, on \`main\` at ${commit}.`
+    : `The ${name} failed on \`main\` at ${commit}.`;
+}
+
+export function onSystem(
+  system: string,
+  cases: readonly E2eCase[],
+  runIssue: RunIssue,
+): { cases: E2eCase[]; runIssue: RunIssue } {
+  return {
+    cases: cases.map(({ id, title, message }) => ({
+      id: `[${system}] ${id}`,
+      title: `[${system}] ${title}`,
+      message,
+    })),
+    runIssue: { ...runIssue, title: `${runIssue.title} on ${system}` },
+  };
+}
 
 export function failedE2eCases(results: string): E2eCase[] {
   const { testResults } = JSON.parse(results) as Pick<
@@ -78,14 +156,14 @@ export async function reportE2eFailure(
   failure: E2eFailure,
 ): Promise<string[]> {
   const open = await issues.listOpen(repository);
-  const { cases } = failure;
-  if (cases.length === 0 || cases.length > MAX_CASE_ISSUES) {
-    const run = newest(open.filter(({ title }) => title === E2E_ISSUE_TITLE));
-    const body = runBody(failure);
+  const { cases, runIssue = E2E_RUN_ISSUE } = failure;
+  if (cases.length === 0 || cases.length > runIssue.maxCaseIssues) {
+    const run = newest(open.filter(({ title }) => title === runIssue.title));
+    const body = runBody(failure, runIssue);
     return [
       await publish(issues, repository, {
         open: run,
-        title: E2E_ISSUE_TITLE,
+        title: runIssue.title,
         comment: body,
         body,
       }),
@@ -124,7 +202,7 @@ async function publish(
   return issues.create(repository, {
     title: issue.title,
     body: issue.body,
-    label: E2E_ISSUE_LABEL,
+    labels: E2E_ISSUE_LABELS,
   });
 }
 
@@ -164,13 +242,13 @@ function caseBody(failure: E2eFailure, { id, message }: E2eCase): string {
   ].join("\n");
 }
 
-function runBody(failure: E2eFailure): string {
+function runBody(failure: E2eFailure, runIssue: RunIssue): string {
   const { introduction, cases } = failure;
   return [
     ...introduction,
     ...(cases.length > 0
       ? [
-          `${cases.length} cases failed, so they share this issue:`,
+          runIssue.failed(cases.length),
           "",
           ...fenced(
             cases
@@ -183,7 +261,7 @@ function runBody(failure: E2eFailure): string {
             ? [`And ${cases.length - LISTED_CASES} more.`]
             : []),
         ]
-      : ["The results name no failed case."]),
+      : [runIssue.none]),
     "",
     ...logExcerpt(failure),
   ].join("\n");

@@ -470,6 +470,35 @@ describe("NoteIndex", () => {
   );
 
   it.effect(
+    "emits neither changed nor indexed when typing edits the body of a Literature Note or of an ordinary note",
+    () =>
+      Effect.gen(function* () {
+        const { service, vault, metadataCache, workspace } = yield* makeHarness(
+          {
+            "paper.md": cache({ itemKey: ITEM_A }),
+            "draft.md": cache({}),
+          },
+        );
+        startup({ metadataCache, workspace, vault });
+        const types: string[] = [];
+        subscribe(service.runtime, service.changes, (change) =>
+          types.push(change.type),
+        );
+
+        for (const path of ["paper.md", "draft.md"]) {
+          const file = vault.files.get(path)!;
+          file.stat = { ...file.stat, mtime: file.stat.mtime + 1, size: 10 };
+          metadataCache.change(file, {
+            ...cache(path === "paper.md" ? { itemKey: ITEM_A } : {}),
+            links: [],
+          });
+        }
+
+        expect(types).toEqual([]);
+      }),
+  );
+
+  it.effect(
     "emits frontmatter-changed for any frontmatter edit of a tracked note, beside changed for its Indexed Key",
     () =>
       Effect.gen(function* () {

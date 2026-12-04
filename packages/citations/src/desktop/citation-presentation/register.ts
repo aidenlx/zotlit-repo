@@ -101,7 +101,8 @@ const choosePresentation = Effect.fn("CitationPresentation.choose")(function* (
 ) {
   const vault = yield* settings.current;
   const { dataDir } = yield* zoteroPref.current;
-  const declared = declaredPresentation(yield* metadataCache.fileCache(file));
+  const fileCache = yield* metadataCache.fileCache(file);
+  const declared = declaredPresentation(fileCache);
   const choice = yield* awaitModal<CitationPresentationChoice | null>(
     (resolve) =>
       openCitationPresentationModal(
@@ -122,7 +123,7 @@ const choosePresentation = Effect.fn("CitationPresentation.choose")(function* (
     Effect.tryPromise({
       try: () => applyCitationPresentation(app, file, choice),
       catch: (cause) =>
-        new CitationPresentationWriteError({ path: file.path, cause }),
+        CitationPresentationWriteError.make({ path: file.path, cause }),
     }),
     {
       success: () => undefined,

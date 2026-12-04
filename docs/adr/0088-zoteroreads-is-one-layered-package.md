@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # ZoteroReads is one package with four layers
 
 ## Context
@@ -12,7 +8,7 @@ Three Obsidian plugins (desktop ZotLit, ZotLit Reader, ZotLit Mobile) will be th
 
 - **One package, `@zotlit/zotero-reads`, with one `src/` folder per layer:** `contract/` (the RpcGroup, schemas, codecs and shared value types; host-free), `worker/` (the handlers, their readers, the `Connection`, the in-process adapter and `serveZoteroReads`; host-free), `client/` (the renderer service, the Worker client, leases, events, view atoms; no Node or Electron), `desktop/` (the `node:sqlite` source: Read Modes, clones, watches, sweeps). A layer imports the layers below it: contract ← worker, contract ← client, all three ← desktop. Per-folder overrides of `oxlint.config.ts` hold each boundary.
 - **The desktop host is a subpath of this package**, not part of `@zotlit/obsidian-desktop`. The code is ZoteroReads' own (Read Mode, refresh lane, clone sweeps), and obsidian-desktop holds helpers that several units share. Only a desktop host imports `@zotlit/zotero-reads/desktop/*`.
-- **The host passes its capabilities in.** The `Connection` opens an `OpenClient` (`client` and `close`) from the host's opener. `serveZoteroReads` takes the host's `Connection` layer, its file system, its segmenter store and its Item Query adapter (`QueryJobRunner`). `connectWorker` takes the host's snapshot sweep.
+- **The host passes its capabilities in.** The `Connection` opens an `OpenClient` (`client` and `close`) from the host's opener. `serveZoteroReads` takes the host's `Connection` layer, its file system, its Item Query adapter (`QueryJobRunner`) and its Item Search layer. `connectWorker` takes the host's snapshot sweep.
 - **The Query Job types belong to the host's Item Query adapter.** The contract reads only `id`, `command` and the decoded query; the host names the full job and answer in `ItemQueryTypes` by declaration merging. The app checks at compile time that the contract carries its `QueryJob` and `QueryAnswer`.
 
 ## Considered options
@@ -28,7 +24,7 @@ Three Obsidian plugins (desktop ZotLit, ZotLit Reader, ZotLit Mobile) will be th
 
 ## Contract codecs
 
-The contract checks that decoded row types are mutually assignable with their database types. The codecs pass database-owned JSON shapes through and accept numbers for mapped Zotero integers, so a new upstream value can reach the database layer's unknown-name fallback. Encode Temporal instants as ISO strings because the worker's structured clone cannot carry a Temporal Instant. The 2026-11-23 amendment states how a malformed instant fails. [Malformed instant](https://github.com/aidenlx/zotlit-repo/issues/84)
+The contract checks that decoded row types are mutually assignable with their database types. The codecs pass database-owned JSON shapes through and accept numbers for mapped Zotero integers, so a new upstream value can reach the database layer's unknown-name fallback. Encode Temporal instants as ISO strings because the worker's structured clone cannot carry a Temporal Instant. The Instant codec gives the wire string to `Temporal.Instant.from` in a synchronous transform, so a malformed string fails the decode as a defect rather than a `SchemaError`: only the ZoteroReads RPC row schemas carry an Instant, and the bundled worker encodes those fields with the same codec, so a malformed value means a broken contract between the worker and the renderer. Rejected: a typed schema issue through `SchemaGetter.transformEffect`, which guards a path that the bundled pair cannot reach. ([Issue 84](https://github.com/aidenlx/zotlit-repo/issues/84))
 
 The host supplies full Query Job and answer types through declaration merging. The job envelope keeps ordinary data and encodes the decoded query or values listing through its own codec. Omitted arguments stay absent. A null Library argument uses the current Library Scope. The formula map crosses as a record and becomes a dictionary without a prototype, so names such as `__proto__` remain ordinary formula names. CLI answers are JSON. CSV and TSV apply to file output. The cancellation operation uses the job id, and the Query Context can supply the current item and attachment.
 
@@ -71,14 +67,5 @@ Keep serialized Template Data descriptors browser-safe. The Node Item
 Snapshot export owns its SHA-256 revision and reads the Item Query
 seed synchronously in the worker. Reject missing Library or Item
 selections and disallowed vault paths. Report redaction as explicit
-unavailable values. A personal Library's public link reveals the
-Zotero account name, so suppress it. Retain a group link derived
-from its public group ID.
-
-## Amendment (2026-11-23): a malformed instant is a defect
-
-The Instant codec gives the wire string to `Temporal.Instant.from` in a synchronous transform. A malformed string fails the decode as a defect, not as a `SchemaError`. Only the ZoteroReads RPC row schemas carry an Instant, and the bundled worker encodes those fields with the same codec. A malformed value therefore means a broken contract between the worker and the renderer.
-
-Rejected: a typed schema issue through `SchemaGetter.transformEffect`. The change is small, but it guards a path that the bundled pair cannot reach.
-
-The maintainer closed the issue with no change on 2026-11-23. [Issue 84](https://github.com/aidenlx/zotlit-repo/issues/84)
+unavailable values, such as attachment paths. Export the web link of a
+personal and of a group Library as the note builds it.

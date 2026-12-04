@@ -5,13 +5,15 @@ import { describe, expect } from "vitest";
 import { restoreTemplateData } from "@zotlit/notes/core/template-preview/restore-template-data.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { SuggestionConfig } from "./suggestions.ts";
 import {
   completionEdit,
   hoverHint,
   rootAt,
   suggestions,
 } from "./suggestions.ts";
-import type { SuggestionConfig } from "./suggestions.ts";
+
+import { matching } from "#__fixtures__/matching.ts";
 
 const note: SuggestionConfig = { root: "note", partials: ["cite", "content"] };
 const eta: SuggestionConfig = { ...note, language: "eta" };
@@ -250,7 +252,7 @@ describe("suggestions: contract roots", () => {
       hoverHint("{{ zt.annotations }}", 8, config)!.options[0],
     ).toMatchObject({
       label: "annotations",
-      example: expect.stringContaining('"$ref":"zt"'),
+      example: matching(expect.stringContaining('"$ref":"zt"')),
     });
   });
 

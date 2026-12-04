@@ -5,9 +5,10 @@ import type {
   BatchRunResult,
 } from "#obsidian/batch/batch-run.ts";
 
+import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
+
 export type {
   BatchClassifyControls,
-  BatchFailure,
   BatchRunControls,
   BatchRunResult,
 } from "#obsidian/batch/batch-run.ts";
@@ -41,11 +42,11 @@ export interface BatchManifest {
   ): void;
 }
 
-export interface BatchModalText {
+interface BatchModalText {
   title: string;
   loadingLabel: string;
   loadFailed: string;
-  runFailed: string | ((error: unknown) => string | DocumentFragment);
+  runFailed: string | ((error: unknown) => NoticeMessage);
   progressLabel: string;
   confirmIntro: (counts: BatchCounts) => string;
   confirmButton: string;

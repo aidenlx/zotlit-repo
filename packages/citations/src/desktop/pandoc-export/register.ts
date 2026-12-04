@@ -2,18 +2,22 @@ import type { CslStyleRequest } from "#core/pandoc/csl-style.ts";
 import type { BibliographyItemRef } from "#desktop/pandoc/bibliography.ts";
 import type { ExportPorts } from "#desktop/pandoc/export.ts";
 import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
-import { Cause, Effect, FileSystem, Schema } from "effect";
 import type { Context } from "effect";
+import { Cause, Effect, FileSystem, Option, Schema } from "effect";
 import { basename, join } from "node:path";
 import type { App, Plugin, TFile } from "obsidian";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Library } from "@zotlit/db";
 import { awaitModal } from "@zotlit/obsidian-kit/effect-modal.ts";
+import type { ClosableModal } from "@zotlit/obsidian-kit/effect-modal.ts";
+import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
+import { isNoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { withProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import type { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -23,6 +27,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { packReaderId } from "@zotlit/plugin-services/obsidian/managed-binary/pack-row.ts";
 import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -30,10 +35,9 @@ import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
-import type { PandocExportChoices } from "./modal.ts";
-import { openPandocExportModal } from "./modal.ts";
-import { engineMissingMessage, exportFailureMessage } from "./notices.ts";
+import type { PandocExportChoices, PandocExportModalOptions } from "./modal.ts";
 import type { ExportProblem } from "./notices.ts";
+import { engineMissingMessage, exportFailureMessage } from "./notices.ts";
 
 import { citationStyleLabel } from "#core/pandoc/citation-style.ts";
 import {
@@ -71,9 +75,15 @@ export type PandocExportServices =
 
 export interface PandocExportDeps {
   app: App;
-  vault: Pick<ObsidianEnv["Service"], "basePath" | "vaultName">;
+  vault: Pick<VaultDisk["Service"], "basePath"> &
+    Pick<ObsidianEnv["Service"], "vaultName">;
   bridge: Pick<EffectBridge, "runSync" | "runPromiseExit">;
   context: Context.Context<PandocExportServices>;
+  openModal: (
+    app: App,
+    options: PandocExportModalOptions,
+    resolve: (choices: PandocExportChoices | null) => void,
+  ) => ClosableModal;
 }
 
 export function registerPandocExport(
@@ -99,9 +109,7 @@ class PandocExportError extends Schema.TaggedError<
   PandocExportError,
   { readonly brand: unique symbol }
 >()("PandocExportError", {
-  notice: Schema.declare<DocumentFragment>(
-    (value): value is DocumentFragment => value instanceof DocumentFragment,
-  ),
+  notice: Schema.declare<NoticeContent>(isNoticeContent),
 }) {}
 
 export function runPandocExport(
@@ -118,14 +126,14 @@ export function runPandocExport(
               if (outcome.kind === "engine-missing")
                 return Effect.flatMap(packReaderId, (readerId) =>
                   Effect.fail(
-                    new PandocExportError({
+                    PandocExportError.make({
                       notice: engineMissingMessage(outcome.status, readerId),
                     }),
                   ),
                 );
               if (outcome.kind === "failed")
                 return Effect.fail(
-                  new PandocExportError({
+                  PandocExportError.make({
                     notice: exportFailureMessage(outcome.problem),
                   }),
                 );
@@ -140,7 +148,7 @@ export function runPandocExport(
                 style: outcome.styleTitle,
               }),
             error: (error) => {
-              if (!(error instanceof PandocExportError))
+              if (!Schema.is(PandocExportError)(error))
                 return exportFailureMessage({
                   kind: "engine",
                   detail: describeError(error),
@@ -186,7 +194,8 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const db = yield* ZoteroReads;
   const vault = yield* Vault;
   const pref = yield* zoteroPref.current;
-  const refusal = engineRefusal(yield* pandocEngine.current);
+  const current = yield* pandocEngine.current;
+  const refusal = engineRefusal(current);
   if (refusal)
     return {
       run: Effect.succeed({ kind: "engine-missing", status: refusal }),
@@ -194,13 +203,11 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
   const profiles = yield* ProfileStyles;
   const metadata = yield* MetadataCache;
   const cache = yield* metadata.fileCache(file);
+  const context = yield* Effect.context<never>();
   const declared = documentPresentation(
     { getFileCache: () => cache },
     file,
-    profileReaderOf(
-      profiles,
-      Effect.runSyncWith(yield* Effect.context<never>()),
-    ),
+    profileReaderOf(profiles, Effect.runSyncWith(context)),
   );
   if (declared.kind === "unusable") {
     return {
@@ -223,13 +230,14 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
       }),
     };
   }
+  const currentSettings = yield* settings.current;
   const effective = effectivePresentation(
     declared.presentation,
-    vaultPresentation(yield* settings.current, profiles),
+    vaultPresentation(currentSettings, profiles),
   );
 
   const choices = yield* awaitModal<PandocExportChoices | null>((resolve) =>
-    openPandocExportModal(
+    deps.openModal(
       app,
       {
         dataDir: pref.dataDir,
@@ -278,19 +286,25 @@ const prepareExport = Effect.fn("PandocExport.prepareExport")(function* (
         const markdown = yield* vault.cachedRead(file);
         const localApiEnabled =
           (yield* zoteroPref.get(LOCAL_API_PREF)) === true;
-        return yield* exportCitedDocument(
-          {
-            document: {
-              sourcePath: file.path,
-              links: (yield* metadata.fileCache(file))?.links ?? [],
-            },
-            markdown,
-            format: choices.format,
-            ...engineStyle,
+        const request = {
+          document: {
+            sourcePath: file.path,
+            links: (yield* metadata.fileCache(file))?.links ?? [],
           },
+          markdown,
+          format: choices.format,
+          ...engineStyle,
+        };
+        const service = yield* Effect.serviceOption(LibrarySource);
+        return yield* exportCitedDocument(
+          request,
           exportPorts(metadata, engine, {
             ...pref,
             localApiEnabled,
+            localLibraryIDs: Option.match(service, {
+              onNone: () => true,
+              onSome: (source) => source.active === "file",
+            }),
             citationLookup,
             db,
             zoteroHttp,
@@ -359,6 +373,7 @@ function exportPorts(
     dataDir: string;
     httpPort: number | null;
     localApiEnabled: boolean;
+    localLibraryIDs: boolean;
     citationLookup: CitationLookup["Service"];
     db: ZoteroReads["Service"];
     zoteroHttp: ZoteroHttp["Service"];
@@ -379,6 +394,7 @@ function exportPorts(
       fetchBibliography(refs, {
         httpPort: pref.httpPort,
         localApiEnabled: pref.localApiEnabled,
+        localLibraryIDs: pref.localLibraryIDs,
       }).pipe(Effect.provideService(ZoteroHttp, pref.zoteroHttp)),
   };
 }

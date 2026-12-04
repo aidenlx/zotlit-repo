@@ -1,3 +1,4 @@
+import type { CompletionSource } from "@codemirror/autocomplete";
 import {
   acceptCompletion,
   autocompletion,
@@ -5,10 +6,11 @@ import {
   completionKeymap,
   selectedCompletionIndex,
 } from "@codemirror/autocomplete";
-import type { CompletionSource } from "@codemirror/autocomplete";
-import { Facet, Prec } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
+import { Facet, Prec } from "@codemirror/state";
 import { EditorView, ViewPlugin, keymap } from "@codemirror/view";
+
+import { composing } from "@zotlit/ui/ime.ts";
 
 export interface FieldPopup {
   readonly accept?: (view: EditorView) => boolean;
@@ -36,7 +38,7 @@ const popupKeymap = Prec.highest(
     keydown(event, view) {
       if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)
         return false;
-      if (event.isComposing || event.keyCode === 229) return false;
+      if (composing(event)) return false;
       if (event.key === "Tab" || event.key === "Enter") return accept(view);
       if (event.key === "Escape") return close(view);
       return false;

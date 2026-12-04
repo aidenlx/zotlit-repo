@@ -26,7 +26,9 @@ export interface PackBinaryCopy {
   id: string;
   name: string;
   desc: string;
-  fallback: string;
+  fallback?: string;
+  checking?: string;
+  ready?: string;
   licence?: { text: string; source: { text: string; url: string } };
 }
 
@@ -65,12 +67,33 @@ export const packReaderId: Effect.Effect<string, never, PluginHost> =
     return (yield* PluginHost).manifest.id;
   });
 
+export type PackStatusTarget = "plugin-page" | "pack-page";
+
+export function packStatusTarget(
+  status: Pick<PackBinaryStatus, "kind"> | null,
+): PackStatusTarget {
+  return status?.kind === "plugin-outdated" ? "plugin-page" : "pack-page";
+}
+
 export function openPackStatusPage(
   status: Pick<PackBinaryStatus, "kind"> | null,
   readerId: string,
 ): void {
-  if (status?.kind === "plugin-outdated") window.open(showPluginPage(readerId));
+  if (packStatusTarget(status) === "plugin-page")
+    window.open(showPluginPage(readerId));
   else openResourcePackPage();
+}
+
+export function packRowText(
+  status: PackBinaryStatus | null,
+  copy: Pick<PackBinaryCopy, "checking" | "ready" | "fallback">,
+): string {
+  if (status === null)
+    return copy.checking ?? m.settings_resource_pack_status_checking();
+  if (status.kind === "ready") return copy.ready ?? packStatusSentence(status);
+  return copy.fallback === undefined
+    ? packStatusSentence(status)
+    : `${packStatusSentence(status)} ${copy.fallback}`;
 }
 
 function renderStatus(
@@ -83,7 +106,7 @@ function renderStatus(
 ): () => void {
   const statusEl = createDiv({
     attr: { role: "status" },
-    text: m.settings_resource_pack_status_checking(),
+    text: packRowText(null, copy),
   });
   const desc = createFragment();
   desc.append(copy.desc);
@@ -109,11 +132,7 @@ function renderStatus(
       yield* Effect.forkScoped(api.check);
       yield* paintEach(api.changes, (status) => {
         shown = status;
-        statusEl.setText(
-          status.kind === "ready"
-            ? packStatusSentence(status)
-            : `${packStatusSentence(status)} ${copy.fallback}`,
-        );
+        statusEl.setText(packRowText(status, copy));
       });
     }),
   );

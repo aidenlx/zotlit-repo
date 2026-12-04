@@ -1,10 +1,10 @@
 import { it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
-import * as v from "valibot";
+import { Effect, Option, Schema } from "effect";
 import { describe, expect } from "vitest";
 
 import type { Library } from "@zotlit/db";
 
+import type { LibraryScope, ResolvedLibraryScope } from "./library-scope.ts";
 import {
   DEFAULT_LIBRARY_SCOPE,
   libraryScopeSchema,
@@ -12,7 +12,6 @@ import {
   sameResolution,
   selectorKeySchema,
 } from "./library-scope.ts";
-import type { LibraryScope, ResolvedLibraryScope } from "./library-scope.ts";
 
 const MY_LIBRARY: Library = {
   libraryID: 1,
@@ -41,8 +40,9 @@ const GROUP_100: Library = {
 const ALL_LIBRARIES = [GROUP_200, MY_LIBRARY, GROUP_100];
 
 function parse(value: unknown): LibraryScope | null {
-  const result = v.safeParse(libraryScopeSchema, value);
-  return result.success ? result.output : null;
+  return Option.getOrNull(
+    Schema.decodeUnknownOption(libraryScopeSchema)(value),
+  );
 }
 
 describe("library scope validity", () => {
@@ -263,7 +263,8 @@ describe("selectorKeySchema", () => {
     ["group:4815", { type: "group", groupID: 4815 }],
   ] as const)("decodes %s to its selector", ([text, selector]) =>
     Effect.gen(function* () {
-      expect(yield* decode(text)).toEqual(selector);
+      const decodeResult = yield* decode(text);
+      expect(decodeResult).toEqual(selector);
     }),
   );
 

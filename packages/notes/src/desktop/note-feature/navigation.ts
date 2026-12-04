@@ -2,25 +2,28 @@ import type { ProfileDialogServices } from "#desktop/profile/dialogs.ts";
 import type { ProfileOperationError } from "#obsidian/profile/service.ts";
 import type { TemplateFailure } from "#obsidian/template/service.ts";
 import { Effect } from "effect";
-import type { Cause } from "effect";
 import type { RpcClientError } from "effect/rpc";
 import type { PaneType, TFile, WorkspaceLeaf } from "obsidian";
 
 import type { Item } from "@zotlit/db";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import type { OpenLinkFailed } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type {
+  OpenLinkFailed,
+  RevealLeafFailed,
+} from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
   DbUnavailable,
+  ReadTooLarge,
   SnapshotExpired,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import type { CompanionLinkOptions } from "./companion-view.ts";
-import { createNoteInteractively } from "./creation-view.ts";
 import type { InteractiveCreationPorts } from "./creation-view.ts";
+import { createNoteInteractively } from "./creation-view.ts";
 import type { CompanionNoteTarget } from "./operations.ts";
 import { NoteFeature } from "./service.ts";
 import {
@@ -60,11 +63,12 @@ export const openLiteratureNote = Effect.fn("LiteratureNoteNavigation.open")(
     LiteratureNoteOutcome,
     | ProfileOperationError
     | DbUnavailable
+    | ReadTooLarge
     | SnapshotExpired
     | RpcClientError.RpcClientError
     | TemplateFailure
     | OpenLinkFailed
-    | Cause.UnknownError,
+    | RevealLeafFailed,
     Workspace | NoteIndex | UseLedger | ZoteroReads | ProfileDialogServices
   > {
     const workspace = yield* Workspace;
@@ -78,7 +82,7 @@ export const openLiteratureNote = Effect.fn("LiteratureNoteNavigation.open")(
         beside ||
         (options.source === "interactive" &&
           "paneType" in options &&
-          !options.paneType)
+          options.paneType === false)
       ) {
         const existing = (yield* workspace.leavesOfType("markdown")).find(
           (leaf) => leaf.getViewState().state?.file === file.path,
@@ -103,23 +107,24 @@ export const openLiteratureNote = Effect.fn("LiteratureNoteNavigation.open")(
         ? (yield* UseLedger).withoutNoteUse(file, navigate)
         : navigate;
     });
+    const targetEffect = Effect.gen(function* () {
+      const index = yield* NoteIndex;
+      yield* index.whenIndexed;
+      const files = yield* index.getNotesByItemKey(indexedKey);
+      const [file, ...rest] = files;
+      return file
+        ? {
+            outcome: "existing" as const,
+            files: [file, ...rest] as const,
+          }
+        : { outcome: "create" as const };
+    });
     const target: CompanionNoteTarget =
       options.source === "companion"
         ? yield* noteFeature.resolveCompanionNote(indexedKey, {
             profile: options.profile,
           })
-        : yield* Effect.gen(function* () {
-            const index = yield* NoteIndex;
-            yield* index.whenIndexed;
-            const files = yield* index.getNotesByItemKey(indexedKey);
-            const [file, ...rest] = files;
-            return file
-              ? {
-                  outcome: "existing" as const,
-                  files: [file, ...rest] as const,
-                }
-              : { outcome: "create" as const };
-          });
+        : yield* targetEffect;
     if (target.outcome === "refused") return { outcome: "refused", target };
     if (target.outcome === "existing") {
       const file = resolveLiteratureNoteWithWarning(target.files)!;

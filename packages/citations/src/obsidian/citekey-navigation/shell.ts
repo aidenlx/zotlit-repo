@@ -1,8 +1,8 @@
+import type { HoverParent, Workspace } from "obsidian";
 import { Keymap } from "obsidian";
-import type { App, HoverParent, Workspace } from "obsidian";
 
-import { CITEKEY_HOVER_SOURCE, hoverEditingMode } from "./hover.ts";
 import type { CitationHoverGesture } from "./hover.ts";
+import { CITEKEY_HOVER_SOURCE, hoverEditingMode } from "./hover.ts";
 import type { NavigationAction, NavigationGesture } from "./intent.ts";
 
 export type GestureSurface = Pick<NavigationGesture, "surface" | "editorMode">;
@@ -37,7 +37,7 @@ export function hoverGesture(
   };
 }
 
-export interface CitekeyHoverLink {
+interface CitekeyHoverLink {
   event: MouseEvent;
   hoverParent: HoverParent;
   targetEl: HTMLElement;
@@ -50,20 +50,4 @@ export function triggerCitekeyHover(
   link: CitekeyHoverLink,
 ): void {
   workspace.trigger("hover-link", { ...link, source: CITEKEY_HOVER_SOURCE });
-}
-
-interface PagePreviewPlugin {
-  options: Record<string, boolean>;
-}
-
-export function pagePreviewRequiresMod(app: App): boolean {
-  const plugin = app.internalPlugins.getEnabledPluginById(
-    "page-preview",
-  ) as PagePreviewPlugin | null;
-  const options = plugin?.options ?? {};
-  if (Object.hasOwn(options, CITEKEY_HOVER_SOURCE))
-    return options[CITEKEY_HOVER_SOURCE]!;
-  return (
-    app.workspace.hoverLinkSources[CITEKEY_HOVER_SOURCE]?.defaultMod ?? true
-  );
 }

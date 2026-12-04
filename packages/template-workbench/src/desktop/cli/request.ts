@@ -1,11 +1,12 @@
 import type { RenderTemplate } from "#core/cli/vocabulary.ts";
 import type { PartialContext } from "#core/render/index.ts";
-import { Schema } from "effect";
+import type { WorkbenchIdentity } from "#worker/cli/workbench-identity.ts";
 import type { Effect } from "effect";
+import { Schema } from "effect";
 import type { CliData } from "obsidian";
 
 import { DEFAULT_CITATION_VARIANT } from "@zotlit/db";
-import type { CitationVariant, ContractRoot, TemplateSlot } from "@zotlit/db";
+import type { CitationVariant, ContractRoot } from "@zotlit/db";
 import { isPartialNameShape } from "@zotlit/notes/core/template/defaults.ts";
 import {
   cliDefault,
@@ -29,10 +30,10 @@ import type {
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import { isIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { Diagnostic } from "./envelope.ts";
 import { diagnostic } from "./envelope.ts";
-import type { Diagnostic, WorkbenchIdentity } from "./envelope.ts";
-import { GUIDE_TOPIC_NAMES } from "./guide.ts";
 import type { GuideTopic } from "./guide.ts";
+import { GUIDE_TOPIC_NAMES } from "./guide.ts";
 
 import { CONTRACT_ROOT_NAMES } from "#core/cli/schema.ts";
 import {
@@ -351,14 +352,7 @@ const renderParams = cliVariants(
   },
 );
 
-export type RenderRequest = CliOutput<typeof renderParams>;
 export type RenderParam = CliParamName<typeof renderParams>;
-
-export function parseRenderRequest(
-  params: CliData,
-): Effect.Effect<RenderRequest, CliRejection> {
-  return decodeCliParams(params, renderParams, { command: "template-render" });
-}
 
 const notOtherDocument = cliNotApplicable(
   "Provide exactly one of profile, document, or source.",
@@ -418,19 +412,6 @@ export function parseDocumentRenderRequest(
 
 const noParams = noCliParams.pipe(cliMap(() => null));
 
-export function parseSchemaRequest(
-  params: CliData,
-): Effect.Effect<null, CliRejection> {
-  return decodeCliParams(params, noParams, {
-    command: "template-schema",
-    misplaced: {
-      key: "template-schema does not accept an item selector.",
-      root: SCHEMA_LISTS_EVERY_ROOT_MESSAGE,
-      template: SCHEMA_LISTS_EVERY_ROOT_MESSAGE,
-    },
-  });
-}
-
 const templateSlotMessage = `template must be ${quotedList(TEMPLATE_SLOT_NAMES)}.`;
 
 const sourceParams = cliParams(
@@ -439,18 +420,6 @@ const sourceParams = cliParams(
 ).pipe(cliMap((input) => input.template));
 
 export type SourceParam = CliParamName<typeof sourceParams>;
-
-export function parseSourceRequest(
-  params: CliData,
-): Effect.Effect<TemplateSlot, CliRejection> {
-  return decodeCliParams(params, sourceParams, {
-    command: "template-source",
-    misplaced: {
-      key: "template-source does not accept an item selector.",
-      root: slotCommandRootHint(),
-    },
-  });
-}
 
 const guideParams = cliParams({
   topic: Schema.optionalKey(
@@ -473,12 +442,6 @@ export function parseStatusRequest(
   params: CliData,
 ): Effect.Effect<null, CliRejection> {
   return decodeCliParams(params, noParams, { command: "template-status" });
-}
-
-export function parseFrontmatterStatusRequest(
-  params: CliData,
-): Effect.Effect<null, CliRejection> {
-  return decodeCliParams(params, noParams, { command: "frontmatter-status" });
 }
 
 const language = cliLiterals(
@@ -519,16 +482,7 @@ const frontmatterEvalParams = cliVariants(
   },
 );
 
-export type FrontmatterEvalRequest = CliOutput<typeof frontmatterEvalParams>;
 export type FrontmatterEvalParam = CliParamName<typeof frontmatterEvalParams>;
-
-export function parseFrontmatterEvalRequest(
-  params: CliData,
-): Effect.Effect<FrontmatterEvalRequest, CliRejection> {
-  return decodeCliParams(params, frontmatterEvalParams, {
-    command: "frontmatter-eval",
-  });
-}
 
 const fieldKey = trimmedText("field must not be empty.");
 
@@ -555,35 +509,13 @@ const frontmatterSetParams = cliParams({
   })),
 );
 
-export type FrontmatterSetRequest = CliOutput<typeof frontmatterSetParams>;
-
 export type FrontmatterSetParam = CliParamName<typeof frontmatterSetParams>;
 
-export function parseFrontmatterSetRequest(
-  params: CliData,
-): Effect.Effect<FrontmatterSetRequest, CliRejection> {
-  return decodeCliParams(params, frontmatterSetParams, {
-    command: "frontmatter-set",
-  });
-}
-
 const frontmatterRemoveParams = cliParams({ field: fieldKey });
-
-export type FrontmatterRemoveRequest = CliOutput<
-  typeof frontmatterRemoveParams
->;
 
 export type FrontmatterRemoveParam = CliParamName<
   typeof frontmatterRemoveParams
 >;
-
-export function parseFrontmatterRemoveRequest(
-  params: CliData,
-): Effect.Effect<FrontmatterRemoveRequest, CliRejection> {
-  return decodeCliParams(params, frontmatterRemoveParams, {
-    command: "frontmatter-remove",
-  });
-}
 
 const frontmatterReorderParams = cliParams({
   order: Schema.String.pipe(
@@ -597,35 +529,24 @@ const frontmatterReorderParams = cliParams({
   ),
 });
 
-export type FrontmatterReorderRequest = CliOutput<
-  typeof frontmatterReorderParams
->;
-
 export type FrontmatterReorderParam = CliParamName<
   typeof frontmatterReorderParams
 >;
-
-export function parseFrontmatterReorderRequest(
-  params: CliData,
-): Effect.Effect<FrontmatterReorderRequest, CliRejection> {
-  return decodeCliParams(params, frontmatterReorderParams, {
-    command: "frontmatter-reorder",
-  });
-}
 
 export function targetMismatch(
   params: CliData,
   identity: WorkbenchIdentity,
 ): Diagnostic | null {
   const expectedSource = params["expect-source"];
-  if (expectedSource !== undefined && expectedSource !== identity.source.id) {
+  const actual = identity.source?.id ?? null;
+  if (expectedSource !== undefined && expectedSource !== actual) {
     return diagnostic(
       "TARGET_MISMATCH",
-      `Expected Zotero source '${expectedSource}', connected to '${identity.source.id ?? "unresolved"}'.`,
+      `Expected Zotero source '${expectedSource}', connected to '${actual ?? "unresolved"}'.`,
       {
         target: "source",
         expected: expectedSource,
-        actual: identity.source.id,
+        actual,
       },
     );
   }
@@ -636,19 +557,9 @@ function rootVocabulary(): string {
   return `root must be ${quotedList(CONTRACT_ROOT_NAMES)}.`;
 }
 
-function slotCommandRootHint(): string {
-  return (
-    `template-source selects a Template slot; use template=${choices(TEMPLATE_SLOT_NAMES)}. ` +
-    `root=${choices(CONTRACT_ROOT_NAMES)} selects a data root, on template-data.`
-  );
-}
-
 function dataCommandTemplateHint(): string {
   return (
     `template-data selects a data root; use root=${choices(CONTRACT_ROOT_NAMES)}. ` +
     `template=${choices(TEMPLATE_SLOT_NAMES)} selects a Template slot, on template-render or template-source.`
   );
 }
-
-const SCHEMA_LISTS_EVERY_ROOT_MESSAGE =
-  "template-schema takes no parameters; it answers with the schema of every data root, keyed by root under 'schemas'.";

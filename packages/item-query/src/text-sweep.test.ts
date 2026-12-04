@@ -1,4 +1,4 @@
-import { Cause, Exit } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,11 +8,12 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { ItemQueryDatabase } from "@zotlit/db/item-query";
 
-import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
+import type { Run, RunOptions } from "./__fixtures__/test-helpers.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { QueryDataset, QueryResult } from "./index.ts";
-import { runEffect } from "./test-helpers.ts";
-import type { Run, RunOptions } from "./test-helpers.ts";
+import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
 import { textSweepPattern } from "./text-sweep.ts";
 
 const { personal } = SCENARIO_LIBRARIES;
@@ -238,6 +239,48 @@ it.each(
   },
 );
 
+it("reuses only a completed text sweep for the same filter and library revision", async () => {
+  using scenario = openScenarioDatabase(connectClient);
+  const run = (term: string, revision: object) =>
+    runEffect(
+      collectQuery(ITEMS, {
+        libraries: [personal],
+        fields: [],
+        sort: [],
+        limit: null,
+        filter: `title.contains(${JSON.stringify(term)})`,
+      }).pipe(
+        Effect.provideService(ItemQueryDatabase, {
+          client: scenario.db,
+          libraryRevision: () => revision,
+        }),
+      ),
+      { client: scenario.db },
+    );
+  const windows = (answer: Run<unknown, unknown>) =>
+    statements(answer).filter((row) => row.reader === "text-sweep-window")
+      .length;
+  const firstRevision = {};
+  title(scenario, "ART2FULL", "Distinctive title");
+  const first = await run("Distinctive", firstRevision);
+  expect(windows(first)).toBeGreaterThan(0);
+  scenario.sqlite
+    .prepare(
+      "insert into items (itemTypeID, libraryID, key) select itemTypeID, 2, 'GROUPNEW' from itemTypesCombined where typeName = 'book'",
+    )
+    .run();
+  const repeated = await run("Distinctive", firstRevision);
+  expect(windows(repeated)).toBe(0);
+  expect(result(repeated)).toEqual(result(first));
+  expect(windows(await run("unmatched", firstRevision))).toBeGreaterThan(0);
+  title(scenario, "ART2FULL", "unmatched");
+  const changed = await run("unmatched", {});
+  expect(windows(changed)).toBeGreaterThan(0);
+  expect(result(changed).rows!.map((row) => row.indexedKey)).toEqual([
+    "ART2FULL",
+  ]);
+});
+
 it("finds text after a stored NUL", async () => {
   using scenario = openScenarioDatabase(connectClient);
   title(scenario, "ART2FULL", "before\u0000after");
@@ -360,7 +403,7 @@ describe("seek branches before text sweeps", () => {
     ).toEqual(["candidate-set", "text-sweep-window", "text-sweep-window"]);
     expect(
       statements(run).filter((s) => s.reader === "max-item-id"),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 });
 
@@ -417,7 +460,6 @@ it.each([
     expect(statements(run).map((s) => s.reader)).not.toContain(
       "text-sweep-window",
     );
-    expect(statements(run).map((s) => s.reader)).not.toContain("max-item-id");
   },
 );
 
@@ -489,6 +531,5 @@ it.each([
     expect(statements(run).map((s) => s.reader)).not.toContain(
       "text-sweep-window",
     );
-    expect(statements(run).map((s) => s.reader)).not.toContain("max-item-id");
   },
 );

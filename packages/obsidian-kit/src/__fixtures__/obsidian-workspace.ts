@@ -176,7 +176,7 @@ export class MemoryWorkspace implements WorkspaceSource {
   }
 
   offref(ref: EventRef): void {
-    const { name, fn } = ref as unknown as { name: string; fn: Callback };
+    const { name, fn } = ref as { name: string; fn: Callback };
     this.#listeners.get(name)?.delete(fn);
   }
 

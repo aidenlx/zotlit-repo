@@ -62,7 +62,7 @@ export function registerWelcomeView(
   };
   const apply = (signal: NotFoundSignal) => {
     const change = notFoundNoticeChange(signal, {
-      shown: notice?.noticeEl.isConnected ?? false,
+      shown: notice?.messageEl.isConnected ?? false,
       libraryOpen:
         runner.runSync(workspace.leavesOfType(LIBRARY_VIEW_TYPE)).length > 0,
     });
@@ -105,12 +105,10 @@ export function watchNotFound(
 
 function notFoundNotice(locate: () => void): BaseNotice {
   return new BaseNotice(
-    BaseNotice.render((renderer) => {
-      renderer.setTitle(m.notice_db_not_found_on_device());
-      renderer.addAction((button) => {
-        button.setButtonText(m.notice_db_not_found_action()).onClick(locate);
-      });
-    }),
+    {
+      title: m.notice_db_not_found_on_device(),
+      actions: [{ label: m.notice_db_not_found_action(), run: locate }],
+    },
     0,
   );
 }

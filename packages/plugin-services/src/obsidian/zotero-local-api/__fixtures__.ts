@@ -10,14 +10,12 @@ import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { layerZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
-import type { DbUpdated } from "@zotlit/protocol";
 
 import { layerZoteroLocalApi, ZoteroLocalApi } from "./service.ts";
 
-import { LocalServer } from "#core/local-server/service.ts";
 import { ZoteroPref } from "#core/zotero-pref/service.ts";
 
-export const SERVER_ID = "A8sf5Zsz8ySw";
+export const SERVER_ID = "XmplSrv00Id1";
 
 export const ATTACHMENT_KEY = "RGRPDF24";
 
@@ -170,12 +168,32 @@ const ITEM_PATH = /^\/api\/(?:users|groups)\/\d+\/items\/[^/]+$/;
 export function fakeZotero(answers: ZoteroAnswers = {}): {
   http: Layer.Layer<ZoteroHttp>;
   requests: ZoteroRequest[];
+  requested: (
+    ready: (requests: readonly ZoteroRequest[]) => boolean,
+  ) => Promise<void>;
 } {
   const requests: ZoteroRequest[] = [];
+  const arrivals = new Set<() => void>();
+  const requested = (ready: (requests: readonly ZoteroRequest[]) => boolean) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (!ready(requests)) return;
+        arrivals.delete(check);
+        resolve();
+      };
+      arrivals.add(check);
+      check();
+    });
   const http = layerZoteroHttp.pipe(
     Layer.provide(
       layerFakeFetch(async (input, init) => {
-        const url = new URL(String(input));
+        const url = new URL(
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url,
+        );
         const request: ZoteroRequest = {
           url,
           headers: new Headers(init?.headers),
@@ -183,6 +201,7 @@ export function fakeZotero(answers: ZoteroAnswers = {}): {
           body: typeof init?.body === "string" ? init.body : null,
         };
         requests.push(request);
+        for (const check of arrivals) check();
         if (url.pathname === "/api/") return (answers.root ?? rootOk)();
         if (url.pathname === "/api/local/authorize") {
           const authorize =
@@ -205,7 +224,7 @@ export function fakeZotero(answers: ZoteroAnswers = {}): {
       }),
     ),
   );
-  return { http, requests };
+  return { http, requests, requested };
 }
 
 export function rootOk(
@@ -307,6 +326,13 @@ export function notFound(): Response {
   });
 }
 
+export function patchedItemGone(): Response {
+  return new Response("itemType property not provided", {
+    status: 400,
+    headers: { ...API_HEADERS, "Content-Type": "text/plain" },
+  });
+}
+
 export function serverChanged(serverID = "Zzzz11119999"): Response {
   return new Response("Zotero-Server-ID does not match this server", {
     status: 412,
@@ -316,20 +342,6 @@ export function serverChanged(serverID = "Zzzz11119999"): Response {
       "Content-Type": "text/plain",
     },
   });
-}
-
-export function unauthorized(): Response {
-  return new Response(
-    "API key required -- POST /api/local/authorize to obtain one",
-    {
-      status: 401,
-      headers: {
-        "X-Zotero-Version": "10.0",
-        "Content-Type": "text/plain",
-        "WWW-Authenticate": 'Zotero-API-Key realm="Zotero Local API"',
-      },
-    },
-  );
 }
 
 export function rateLimited(
@@ -360,8 +372,8 @@ export function authorized(
   const key =
     options.key ??
     (remember
-      ? "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf"
-      : "zaxj2JbsV79sbQDXS7REpa3Z3kRDIory");
+      ? "XmplApiKey0000000000000000000001"
+      : "XmplApiKey0000000000000000000002");
   return new Response(JSON.stringify({ key, remember }), {
     status: 200,
     headers: { ...API_HEADERS, "Content-Type": "application/json" },
@@ -513,17 +525,8 @@ export async function localApiClient(
   answers: ZoteroAnswers = {},
   options: ClientOptions = {},
 ) {
-  const { http, requests } = fakeZotero(answers);
+  const { http, requests, requested } = fakeZotero(answers);
   const stack = new AsyncDisposableStack();
-  const dbUpdated = Effect.runSync(PubSub.unbounded<DbUpdated>());
-  stack.defer(() => {
-    Effect.runSync(PubSub.shutdown(dbUpdated));
-  });
-  const serverEvents = {
-    emit: () => {
-      PubSub.publishUnsafe(dbUpdated, { event: "db/updated" });
-    },
-  };
   const prefChanges = Effect.runSync(PubSub.unbounded<ZoteroPrefSnapshot>());
   stack.defer(() => {
     Effect.runSync(PubSub.shutdown(prefChanges));
@@ -573,21 +576,12 @@ export async function localApiClient(
       Stream.fromPubSub(prefChanges),
     ),
   });
-  const server = stubService<LocalServer["Service"]>("LocalServer", {
-    dbUpdated: Stream.fromPubSub(dbUpdated),
-  });
   const localApiLayer = layerZoteroLocalApi({
     credentials,
     confirmGrant: Effect.promise(async () => options.confirmGrant?.() ?? true),
   }).pipe(
     Layer.provideMerge(testClockAtNow),
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(ZoteroPref, pref),
-        Layer.succeed(LocalServer, server),
-        http,
-      ),
-    ),
+    Layer.provide(Layer.mergeAll(Layer.succeed(ZoteroPref, pref), http)),
   );
   const runtime = buildRuntime(localApiLayer, stack);
   await runtime.context();
@@ -599,17 +593,11 @@ export async function localApiClient(
     runtime,
     bridge,
     requests,
+    requested,
     credentials,
     zoteroPref,
     prefEvents,
-    serverEvents,
   };
-}
-
-export function freshnessSignal(
-  serverEvents: Awaited<ReturnType<typeof localApiClient>>["serverEvents"],
-): void {
-  serverEvents.emit();
 }
 
 function wireItem(

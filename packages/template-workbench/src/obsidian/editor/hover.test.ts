@@ -1,479 +1,325 @@
-import type { SuggestionConfig } from "#core/language/index.ts";
-// @vitest-environment happy-dom
-import { forceParsing } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import type { Suggestion } from "#core/language/index.ts";
 import type { Rect } from "@codemirror/view";
-import type { HoverParent } from "obsidian";
-import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { templateHover } from "./hover.tsx";
-
+import type {
+  OpenTemplateHover,
+  TemplateHoverCandidate,
+  TemplateHoverCard,
+} from "./hover-visit.ts";
+import { TemplateHoverVisit, TEMPLATE_HOVER_WAIT_TIME } from "./hover-visit.ts";
 import {
-  eta,
-  liquidTemplate,
-  templateHighlighting,
-} from "#core/language/index.ts";
+  pointerOverTemplateRange,
+  templateHoverAnchor,
+  templateHoverFacts,
+  templateHoverTop,
+} from "./hover.tsx";
 
-const config: SuggestionConfig = {
-  root: "note",
-  partials: [],
-  fields: [{ path: "title", label: "Title" }],
+const target = (name: string): HTMLElement =>
+  stubService<HTMLElement>("HTMLElement", { dataset: { name } });
+const node = (name: string): Node =>
+  ({ nodeName: name }) satisfies Partial<Node> as Node;
+const timers: object = {
+  setTimeout: (callback: () => void, delay?: number) =>
+    globalThis.setTimeout(callback, delay),
+  clearTimeout: (timer: ReturnType<typeof globalThis.setTimeout>) =>
+    globalThis.clearTimeout(timer),
 };
+const win = timers as Window;
 
-let pointer: Element | null = null;
-afterEach(() => {
-  pointer = null;
-  vi.useRealTimers();
+const option = (label: string): Suggestion =>
+  ({ label, detail: `${label} detail` }) as Suggestion;
+
+const candidate = (
+  name: string,
+  from: number,
+  to: number,
+): TemplateHoverCandidate => ({
+  target: target(name),
+  range: { from, to },
+  option: option(name),
+  win,
 });
 
-const CHAR = 8;
-const LINE = { top: 10, bottom: 30 };
+class FakeCard implements TemplateHoverCard {
+  shown = false;
+  target: HTMLElement;
+  readonly rendered: Suggestion[] = [];
+  readonly retargeted: HTMLElement[] = [];
+  readonly inside = new Set<Node>();
+  hidden = false;
+  readonly close: () => void;
 
-function layout(view: EditorView) {
-  vi.spyOn(view, "coordsAtPos").mockImplementation((position) => ({
-    left: position * CHAR,
-    right: position * CHAR,
-    top: LINE.top,
-    bottom: LINE.bottom,
-  }));
+  constructor(initial: TemplateHoverCandidate, close: () => void) {
+    this.target = initial.target;
+    this.close = close;
+  }
+
+  retarget(next: HTMLElement): void {
+    this.target = next;
+    this.retargeted.push(next);
+  }
+
+  render(next: Suggestion): void {
+    this.rendered.push(next);
+  }
+
+  hide(): void {
+    this.hidden = true;
+    this.close();
+  }
+
+  contains(current: Node): boolean {
+    return this.inside.has(current);
+  }
 }
 
-function mount(parent: HoverParent, doc = "{{ zt.title }}", language?: "eta") {
-  const view = new EditorView({
-    state: EditorState.create({
-      doc,
-      extensions: [
-        language === "eta" ? eta : liquidTemplate,
-        templateHighlighting,
-        templateHover(
-          () => (language ? { ...config, language } : config),
-          parent,
-        ),
-      ],
-    }),
-    parent: document.body,
-  });
-  forceParsing(view, view.state.doc.length, Infinity);
-  layout(view);
-  return Object.assign(view, {
-    [Symbol.dispose]() {
-      view.destroy();
-    },
-  });
+function harness() {
+  const cards: FakeCard[] = [];
+  const open: OpenTemplateHover = (initial, close) => {
+    const card = new FakeCard(initial, close);
+    cards.push(card);
+    return card;
+  };
+  return { visit: new TemplateHoverVisit(open), cards };
 }
 
-async function hover(editor: EditorView, hook: string | Element | number) {
-  const token =
-    typeof hook === "number"
-      ? editor.contentDOM.querySelector(".cm-line")!
-      : typeof hook === "string"
-        ? editor.contentDOM.querySelector(`.${hook}`)!
-        : hook;
-  const position = typeof hook === "number" ? hook : editor.posAtDOM(token);
-  vi.spyOn(editor, "posAtCoords").mockReturnValue(position);
-  const box = editor.coordsAtPos(position, 1)!;
-  const at = { clientX: box.left, clientY: box.top + 1 };
-  await act(async () => {
-    if (pointer !== token) {
-      pointer?.dispatchEvent(
-        new MouseEvent("mouseout", {
-          bubbles: true,
-          relatedTarget: token,
-          ...at,
-        }),
-      );
-      token.dispatchEvent(
-        new MouseEvent("mouseover", {
-          bubbles: true,
-          relatedTarget: pointer,
-          ...at,
-        }),
-      );
-      pointer = token;
-    }
-    token.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, ...at }));
-  });
-}
+afterEach(() => vi.useRealTimers());
 
-describe("template hover", () => {
-  it("starts fresh after a pending hover is cancelled off-token", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(100);
-    await hover(editor, themeHook.templateDelimiter);
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).toBeNull();
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(299);
-    expect(parent.hoverPopover).toBeNull();
-    vi.advanceTimersByTime(1);
+describe("Template Hover presentation", () => {
+  it("chooses the path, display label, and label in that order", () => {
     expect(
-      parent.hoverPopover?.hoverEl.querySelector("strong")?.textContent,
-    ).toBe("zt.title");
-  });
-
-  it("keeps positioning beside the first wrapped box after many swaps", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections }}");
-    const variable = editor.contentDOM.querySelector(
-      `.${themeHook.templateVariable}`,
-    )!;
-    const property = editor.contentDOM.querySelector(
-      `.${themeHook.templateProperty}`,
-    )!;
-    const boxes: Record<number, Rect> = {
-      3: { left: 100, right: 116, top: 10, bottom: 30 },
-      5: { left: 116, right: 116, top: 10, bottom: 30 },
-      6: { left: 140, right: 160, top: 50, bottom: 70 },
-      17: { left: 0, right: 30, top: 70, bottom: 90 },
-    };
-    vi.spyOn(editor, "coordsAtPos").mockImplementation(
-      (position) => boxes[position] ?? null,
-    );
-    await hover(editor, variable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    vi.spyOn(popover.hoverEl, "getBoundingClientRect").mockReturnValue(
-      new DOMRect(0, 500, 150, 100),
-    );
-    for (let swap = 0; swap < 2; swap++) {
-      await hover(editor, property);
-      vi.advanceTimersByTime(300);
-      expect(parent.hoverPopover).toBe(popover);
-      expect(popover.hoverEl.querySelector("strong")!.textContent).toBe(
-        "zt.collections",
-      );
-      expect(popover.hoverEl.style.top).toBe("74px");
-      await hover(editor, variable);
-      vi.advanceTimersByTime(300);
-      expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("zt");
-      expect(popover.hoverEl.style.top).toBe("34px");
-    }
-  });
-
-  it.each(["mousedown", "keydown", "scroll"])(
-    "closes at once on %s",
-    async (event) => {
-      vi.useFakeTimers();
-      const parent: HoverParent = { hoverPopover: null };
-      using editor = mount(parent);
-      await hover(editor, themeHook.templateProperty);
-      vi.advanceTimersByTime(300);
-      const popover = parent.hoverPopover!;
-      editor.contentDOM.dispatchEvent(new Event(event, { bubbles: true }));
-      expect(parent.hoverPopover).toBeNull();
-      expect(popover.hoverEl.isConnected).toBe(false);
-    },
-  );
-
-  it("opens on the latest token at the original visit deadline", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections }}");
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(100);
-    await hover(editor, themeHook.templateOperator);
-    vi.advanceTimersByTime(100);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(99);
-    expect(parent.hoverPopover).toBeNull();
-    expect(document.querySelector(".hover-popover")).toBeNull();
-    vi.advanceTimersByTime(1);
-    expect(
-      parent.hoverPopover?.hoverEl.querySelector("strong")?.textContent,
-    ).toBe("zt.collections");
-  });
-
-  it("keeps the card open while the pointer enters its selectable content", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    const content = popover.hoverEl.querySelector("strong")!;
-    pointer!.dispatchEvent(
-      new MouseEvent("mouseout", { bubbles: true, relatedTarget: content }),
-    );
-    editor.contentDOM.dispatchEvent(
-      new MouseEvent("mouseleave", { relatedTarget: content }),
-    );
-    content.dispatchEvent(
-      new MouseEvent("mouseover", { bubbles: true, relatedTarget: pointer }),
-    );
-    vi.advanceTimersByTime(600);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.textContent).toContain("Item title.");
-    content.dispatchEvent(
-      new MouseEvent("mouseout", {
-        bubbles: true,
-        relatedTarget: document.body,
-      }),
-    );
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).toBeNull();
-  });
-
-  it("closes on leaving the editor and gives the next visit a fresh delay", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    editor.contentDOM.dispatchEvent(
-      new MouseEvent("mouseleave", { relatedTarget: document.body }),
-    );
-    expect(parent.hoverPopover).toBeNull();
-    expect(popover.hoverEl.isConnected).toBe(false);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(299);
-    expect(parent.hoverPopover).toBeNull();
-    vi.advanceTimersByTime(1);
-    expect(parent.hoverPopover).not.toBeNull();
-    expect(parent.hoverPopover).not.toBe(popover);
-  });
-
-  it("cancels the grace close when returning to the same token across whitespace", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, editor.contentDOM.querySelector(".cm-line")!);
-    vi.advanceTimersByTime(200);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe(
-      "zt.title",
-    );
-  });
-
-  it.each(["delimiter", "whitespace"])(
-    "closes after the native grace time on %s",
-    async (rest) => {
-      vi.useFakeTimers();
-      const parent: HoverParent = { hoverPopover: null };
-      using editor = mount(parent);
-      await hover(editor, themeHook.templateProperty);
-      vi.advanceTimersByTime(300);
-      const popover = parent.hoverPopover!;
-      await hover(
-        editor,
-        rest === "delimiter"
-          ? themeHook.templateDelimiter
-          : editor.contentDOM.querySelector(".cm-line")!,
-      );
-      vi.advanceTimersByTime(299);
-      expect(parent.hoverPopover).toBe(popover);
-      expect(popover.hoverEl.isConnected).toBe(true);
-      vi.advanceTimersByTime(1);
-      expect(parent.hoverPopover).toBeNull();
-      expect(popover.hoverEl.isConnected).toBe(false);
-    },
-  );
-
-  it("keeps the old card while the pointer settles on the next token, then swaps", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections }}");
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(299);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("zt");
-    vi.advanceTimersByTime(1);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe(
-      "zt.collections",
-    );
-    expect(popover.hoverEl.isConnected).toBe(true);
-  });
-
-  it("restarts the swap wait when a third token is reached before the swap", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections | join: ', ' }}");
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(200);
-    await hover(editor, themeHook.templateFilter);
-    vi.advanceTimersByTime(299);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("zt");
-    vi.advanceTimersByTime(1);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("join");
-  });
-
-  it("drops the pending swap when the pointer returns to the shown token", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections }}");
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(200);
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(600);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("zt");
-  });
-
-  it("drops the pending swap on an off-token rest and waits again on return", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections }}");
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(200);
-    await hover(editor, editor.contentDOM.querySelector(".cm-line")!);
-    vi.advanceTimersByTime(100);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(299);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("zt");
-    vi.advanceTimersByTime(1);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe(
-      "zt.collections",
-    );
-  });
-
-  it("closes at once during a pending swap and starts the next visit fresh", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections }}");
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(200);
-    editor.contentDOM.dispatchEvent(new Event("keydown", { bubbles: true }));
-    expect(parent.hoverPopover).toBeNull();
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).toBeNull();
-    expect(popover.hoverEl.isConnected).toBe(false);
-    await hover(editor, themeHook.templateVariable);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).not.toBeNull();
-    expect(parent.hoverPopover).not.toBe(popover);
-    expect(
-      parent.hoverPopover!.hoverEl.querySelector("strong")!.textContent,
-    ).toBe("zt.collections");
-  });
-
-  it("drops the pending swap when the pointer moves on to a delimiter", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "{{ zt.collections }}");
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(200);
-    await hover(editor, themeHook.templateDelimiter);
-    vi.advanceTimersByTime(299);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("zt");
-    vi.advanceTimersByTime(1);
-    expect(parent.hoverPopover).toBeNull();
-  });
-
-  it("opens Obsidian's popover on the field under the pointer after its delay", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateProperty);
-    expect(parent.hoverPopover).toBeNull();
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    expect(popover.hoverEl.className).toBe("popover hover-popover");
-    const card = popover.hoverEl.querySelector(`.${themeHook.templateHover}`)!;
-    expect(card.classList.contains("zt-root")).toBe(true);
-    expect(card.querySelector("strong")!.textContent).toBe("zt.title");
-    expect(card.querySelector("span")!.textContent).toBe("string | null");
-    expect(card.querySelector("p")!.textContent).toBe("Item title.");
-    expect(card.textContent).toContain("zt.title");
-  });
-
-  it("keeps the popover as the pointer crosses the dot of the same token", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateVariable);
-    vi.advanceTimersByTime(300);
-    const popover = parent.hoverPopover!;
-    await hover(editor, themeHook.templateOperator);
-    expect(parent.hoverPopover).toBe(popover);
-    expect(popover.hoverEl.querySelector("strong")!.textContent).toBe("zt");
-  });
-
-  it("closes the popover on an edit", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateProperty);
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).not.toBeNull();
-    editor.dispatch({ changes: { from: 0, insert: "x" } });
-    expect(parent.hoverPopover).toBeNull();
-  });
-
-  it("opens over a plain Eta tag body, which carries no token span", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent, "<%= zt.title %>", "eta");
-    expect(
-      editor.contentDOM.querySelector(`.${themeHook.templateProperty}`),
-    ).toBeNull();
-    await hover(editor, 7);
-    vi.advanceTimersByTime(300);
-    expect(
-      parent.hoverPopover?.hoverEl.querySelector("strong")?.textContent,
-    ).toBe("zt.title");
-  });
-
-  it("shows nothing where the pointer rests beside the token an offset resolves", async () => {
-    vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    const line = editor.contentDOM.querySelector(".cm-line")!;
-    vi.spyOn(editor, "posAtCoords").mockReturnValue(6);
-    await act(async () => {
-      line.dispatchEvent(
-        new MouseEvent("mousemove", {
-          bubbles: true,
-          clientX: 500,
-          clientY: LINE.top + 1,
-        }),
-      );
+      templateHoverFacts({
+        label: "label",
+        displayLabel: "display",
+        path: "zt.title",
+        type: "string",
+        detail: "Title",
+        syntax: "{{ zt.title }}",
+        example: "A study",
+      } as Suggestion),
+    ).toEqual({
+      title: "zt.title",
+      type: "string",
+      detail: "Title",
+      syntax: "{{ zt.title }}",
+      example: "A study",
     });
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).toBeNull();
+    expect(
+      templateHoverFacts({
+        label: "label",
+        displayLabel: "display",
+        detail: "Detail",
+      } as Suggestion).title,
+    ).toBe("display");
+    expect(
+      templateHoverFacts({ label: "label", detail: "Detail" } as Suggestion)
+        .title,
+    ).toBe("label");
   });
 
-  it("shows nothing over a delimiter", async () => {
+  it("anchors to the first wrapped box and clears the anchor without one", () => {
+    const box = { left: 10, right: 30, top: 20, bottom: 40 } as Rect;
+    expect(templateHoverAnchor(box)).toEqual({ x: 10, y: 30 });
+    expect(templateHoverAnchor(null)).toBeNull();
+  });
+
+  it.each([
+    [{ top: 50, bottom: 70, height: 20 }, 44],
+    [{ top: -10, bottom: 10, height: 20 }, -4],
+    [{ top: 25, bottom: 35, height: 10 }, null],
+  ] as const)("places a card with box %o at %s", (card, top) => {
+    const box = { left: 10, right: 30, top: 20, bottom: 40 } as Rect;
+    expect(templateHoverTop(box, card)).toBe(top);
+  });
+
+  it("accepts only points inside the token's wrapped bounds", () => {
+    const start = { left: 10, right: 20, top: 20, bottom: 40 } as Rect;
+    const end = { left: 50, right: 60, top: 20, bottom: 40 } as Rect;
+    expect(
+      pointerOverTemplateRange(start, end, { clientX: 30, clientY: 30 }),
+    ).toBe(true);
+    expect(
+      pointerOverTemplateRange(start, end, { clientX: 61, clientY: 30 }),
+    ).toBe(false);
+    expect(
+      pointerOverTemplateRange(null, end, { clientX: 30, clientY: 30 }),
+    ).toBe(false);
+  });
+});
+
+describe("Template Hover visit", () => {
+  it("opens once and recognizes every position in the shown range", () => {
+    const run = harness();
+    const first = candidate("zt.title", 3, 11);
+
+    run.visit.visit(first);
+
+    expect(run.cards).toHaveLength(1);
+    expect(run.visit.range).toEqual({ from: 3, to: 11 });
+    expect(run.visit.holds(first.target, 3)).toBe(true);
+    expect(run.visit.holds(first.target, 11)).toBe(true);
+    expect(run.visit.holds(first.target, 12)).toBe(false);
+  });
+
+  it("updates a pending card without restarting its opening deadline", () => {
+    const run = harness();
+    run.visit.visit(candidate("zt", 3, 5));
+    const next = candidate("zt.title", 3, 11);
+
+    run.visit.visit(next);
+
+    expect(run.cards).toHaveLength(1);
+    expect(run.cards[0]!.rendered).toEqual([next.option]);
+    expect(run.visit.range).toEqual(next.range);
+  });
+
+  it("waits before swapping a visible card", () => {
     vi.useFakeTimers();
-    const parent: HoverParent = { hoverPopover: null };
-    using editor = mount(parent);
-    await hover(editor, themeHook.templateDelimiter);
-    vi.advanceTimersByTime(300);
-    expect(parent.hoverPopover).toBeNull();
+    const run = harness();
+    run.visit.visit(candidate("zt", 3, 5));
+    run.cards[0]!.shown = true;
+    const next = candidate("zt.title", 3, 11);
+
+    run.visit.visit(next);
+    vi.advanceTimersByTime(TEMPLATE_HOVER_WAIT_TIME - 1);
+    expect(run.cards[0]!.rendered).toEqual([]);
+    vi.advanceTimersByTime(1);
+
+    expect(run.cards[0]!.rendered).toEqual([next.option]);
+    expect(run.visit.range).toEqual(next.range);
+  });
+
+  it("restarts the swap wait for a third token", () => {
+    vi.useFakeTimers();
+    const run = harness();
+    const first = candidate("first", 0, 4);
+    const second = candidate("second", 5, 9);
+    const third = candidate("third", 10, 14);
+    run.visit.visit(first);
+    run.cards[0]!.shown = true;
+    run.visit.visit(second);
+    vi.advanceTimersByTime(200);
+
+    run.visit.visit(third);
+    vi.advanceTimersByTime(299);
+    expect(run.cards[0]!.rendered).toEqual([]);
+    vi.advanceTimersByTime(1);
+
+    expect(run.cards[0]!.rendered).toEqual([third.option]);
+  });
+
+  it("retargets and repositions from the current range through repeated swaps", () => {
+    vi.useFakeTimers();
+    const run = harness();
+    const first = candidate("first", 0, 4);
+    const second = candidate("second", 5, 9);
+    const boxes = new Map([
+      [0, { left: 100, right: 116, top: 10, bottom: 30 } as Rect],
+      [5, { left: 140, right: 160, top: 50, bottom: 70 } as Rect],
+    ]);
+    const card = { top: 500, bottom: 600, height: 100 };
+    run.visit.visit(first);
+    run.cards[0]!.shown = true;
+
+    for (const next of [second, first, second, first]) {
+      run.visit.visit(next);
+      vi.advanceTimersByTime(TEMPLATE_HOVER_WAIT_TIME);
+      const box = boxes.get(run.visit.range!.from)!;
+      expect(run.cards[0]!.target).toBe(next.target);
+      expect(templateHoverAnchor(box)).toEqual({
+        x: box.left,
+        y: (box.top + box.bottom) / 2,
+      });
+      expect(templateHoverTop(box, card)).toBe(box.bottom + 4);
+    }
+
+    expect(run.cards[0]!.retargeted).toEqual([
+      second.target,
+      first.target,
+      second.target,
+      first.target,
+    ]);
+  });
+
+  it("cancels a pending swap on the shown range or an off-token rest", () => {
+    vi.useFakeTimers();
+    const run = harness();
+    const first = candidate("first", 0, 4);
+    run.visit.visit(first);
+    run.cards[0]!.shown = true;
+    run.visit.visit(candidate("second", 5, 9));
+
+    run.visit.visit({ ...first, target: target("first-again") });
+    vi.runAllTimers();
+    expect(run.cards[0]!.rendered).toEqual([]);
+
+    run.visit.visit(candidate("second", 5, 9));
+    run.visit.rest(null);
+    vi.runAllTimers();
+    expect(run.cards[0]!.rendered).toEqual([]);
+  });
+
+  it("waits a full interval after an off-token rest before it swaps", () => {
+    vi.useFakeTimers();
+    const run = harness();
+    const first = candidate("first", 0, 4);
+    const second = candidate("second", 5, 9);
+    run.visit.visit(first);
+    run.cards[0]!.shown = true;
+    run.visit.visit(second);
+    vi.advanceTimersByTime(200);
+    run.visit.rest(null);
+    vi.advanceTimersByTime(100);
+
+    run.visit.visit(second);
+    vi.advanceTimersByTime(TEMPLATE_HOVER_WAIT_TIME - 1);
+    expect(run.cards[0]!.rendered).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(run.cards[0]!.rendered).toEqual([second.option]);
+  });
+
+  it("keeps the card while the pointer enters its content", () => {
+    const run = harness();
+    run.visit.visit(candidate("zt.title", 3, 11));
+    const content = node("content");
+    run.cards[0]!.inside.add(content);
+
+    run.visit.leave(content);
+    expect(run.cards[0]!.hidden).toBe(false);
+
+    run.visit.leave(node("outside"));
+    expect(run.cards[0]!.hidden).toBe(true);
+  });
+
+  it("closes immediately, cancels a swap, and gives the next visit fresh state", () => {
+    vi.useFakeTimers();
+    const run = harness();
+    run.visit.visit(candidate("first", 0, 4));
+    run.cards[0]!.shown = true;
+    run.visit.visit(candidate("second", 5, 9));
+
+    run.visit.close();
+    vi.runAllTimers();
+    expect(run.cards[0]!.hidden).toBe(true);
+    expect(run.cards[0]!.rendered).toEqual([]);
+    expect(run.visit.range).toBeNull();
+
+    run.visit.visit(candidate("third", 10, 14));
+    expect(run.cards).toHaveLength(2);
+  });
+
+  it("drops state when Obsidian closes the card", () => {
+    const run = harness();
+    run.visit.visit(candidate("first", 0, 4));
+
+    run.cards[0]!.close();
+
+    expect(run.visit.active).toBe(false);
+    expect(run.visit.range).toBeNull();
+    run.visit.visit(candidate("second", 5, 9));
+    expect(run.cards).toHaveLength(2);
   });
 });

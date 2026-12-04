@@ -43,7 +43,7 @@ export async function verifyAnnotationInsert(
             const [file] = args;
             if (
               file.name?.startsWith("zotlit-excerpt-") &&
-              !app.vault.getFileByPath(file.path)!
+              app.vault.getFileByPath(file.path) == null
             )
               throw new Error(
                 "Excerpt link rendered before vault registration",
@@ -220,6 +220,7 @@ export async function verifyAnnotationInsert(
           ).find((el) => el.textContent.trim() === "Insert into note");
           if (!menu || menu.classList.contains("is-disabled"))
             throw new Error("Insert menu unavailable");
+          if (host === "popout") await page.activateLeafWindow(s.viewLeaf);
           page.press(menu, "Insert into note");
         },
         { mode, host },
@@ -400,10 +401,10 @@ export async function verifyAnnotationInsert(
       vaultId,
       async ({ app, page }) => {
         const s = page.scratch.__zotlitInsertTrial!;
-        if (!s) return;
+        if (s == null) return;
         try {
           page.restoreAnnotationPreparation(s);
-          if (s.link) app.fileManager.generateMarkdownLink = s.link;
+          if (s.link != null) app.fileManager.generateMarkdownLink = s.link;
           if (s.importEnabled !== undefined)
             s.services.bridge.runSync(
               s.services.settings.update({
@@ -412,7 +413,7 @@ export async function verifyAnnotationInsert(
             );
         } finally {
           try {
-            if (s.layout) await app.workspace.changeLayout(s.layout);
+            if (s.layout != null) await app.workspace.changeLayout(s.layout);
           } finally {
             delete page.scratch.__zotlitInsertTrial;
           }

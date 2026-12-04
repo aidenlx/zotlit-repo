@@ -4,8 +4,8 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeMessage } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { LinkOutcome } from "./outcome.ts";
 import type { LinkOutcomeVariants } from "./outcome.ts";
+import { LinkOutcome } from "./outcome.ts";
 
 export function linkOutcomeNotices<R>(
   show: (message: NoticeMessage) => Effect.Effect<void, never, R>,
@@ -20,6 +20,7 @@ export function linkOutcomeNotices<R>(
   return {
     InvalidLink: () => show(m.notice_protocol_invalid()),
     ForeignSource: () => none,
+    NeedsLocalZotero: () => show(m.notice_needs_local_zotero()),
     DatabaseUnavailable: () => show(m.notice_protocol_db_unavailable()),
     ItemNotFound: () => show(m.notice_protocol_item_not_found()),
     Opened: () => none,

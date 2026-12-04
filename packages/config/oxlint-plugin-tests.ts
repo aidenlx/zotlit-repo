@@ -1,5 +1,10 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import type { Context } from "./oxlint-ast.ts";
+import { declaredName, resolveSource } from "./oxlint-ast.ts";
+import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
+import { isHostClass } from "./oxlint-host-classes.ts";
+
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
 type CallNode = Parameters<NonNullable<Visitor["CallExpression"]>>[0];
@@ -12,19 +17,24 @@ const ztClass = /(?<![\w-])zt\\*:(?=\S)/;
 const classQuery =
   /classList\.contains\(\s*["'`]zt:|\.zt\\+:|\[class[~*^$|]?=\s*["'`]?zt\\*:/;
 
-function isExpectChain(callee: CallNode["callee"]): boolean {
+function isNamed(context: Context, node: AnyNode, name: string): boolean {
+  return declaredName(context, node) === name;
+}
+
+function isExpectChain(context: Context, callee: CallNode["callee"]): boolean {
   let at: CallNode["callee"] = callee;
   for (;;) {
-    if (at.type === "Identifier") return at.name === "expect";
+    if (at.type === "Identifier") return isNamed(context, at, "expect");
     if (at.type === "MemberExpression") at = at.object;
     else if (at.type === "CallExpression") at = at.callee;
     else return false;
   }
 }
 
-function inAssertion(node: Node): boolean {
+function inAssertion(context: Context, node: Node): boolean {
   for (let at: Node["parent"] | null = node.parent; at; at = at.parent)
-    if (at.type === "CallExpression" && isExpectChain(at.callee)) return true;
+    if (at.type === "CallExpression" && isExpectChain(context, at.callee))
+      return true;
   return false;
 }
 
@@ -43,11 +53,15 @@ function inClassListContains(node: Node): boolean {
   );
 }
 
+const RULE_TESTER_MODULE = "oxlint/plugins-dev";
+const RULE_TESTER = "RuleTester";
+
 export const noClassAssertion: Rule = {
   meta: {
     type: "suggestion",
     docs: {
-      description: "Assert behavior in tests, not zt: utility classes.",
+      description:
+        "Rejects a zt: utility class in a test assertion, in classList.contains and in a class selector. A string in the cases of a RuleTester run of oxlint/plugins-dev is the input of the rule under test and passes.",
     },
     messages: {
       ztClass:
@@ -56,17 +70,62 @@ export const noClassAssertion: Rule = {
     schema: [],
   },
   create(context) {
+    const declared = (
+      node: Extract<AnyNode, { type: "Identifier" }>,
+    ): AnyNode | undefined => {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope != null;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable) return variable.defs[0]?.node;
+      }
+      return undefined;
+    };
+    const isRuleTester = (node: AnyNode): boolean => {
+      if (node.type !== "Identifier") return false;
+      const declaration = declared(node);
+      if (
+        declaration?.type !== "VariableDeclarator" ||
+        declaration.init?.type !== "NewExpression" ||
+        declaration.init.callee.type !== "Identifier"
+      )
+        return false;
+      const specifier = declared(declaration.init.callee);
+      return (
+        specifier?.type === "ImportSpecifier" &&
+        specifier.imported.type === "Identifier" &&
+        specifier.imported.name === RULE_TESTER &&
+        specifier.parent.type === "ImportDeclaration" &&
+        specifier.parent.source.value === RULE_TESTER_MODULE
+      );
+    };
+    const inRuleCases = (node: Node): boolean => {
+      for (let at: Node["parent"] | null = node.parent; at; at = at.parent)
+        if (
+          at.type === "CallExpression" &&
+          at.callee.type === "MemberExpression" &&
+          staticName(at.callee) === "run" &&
+          isRuleTester(at.callee.object)
+        )
+          return true;
+      return false;
+    };
     const check = (node: Node, text: string) => {
       if (
-        classQuery.test(text) ||
-        (ztClass.test(text) && (inClassListContains(node) || inAssertion(node)))
+        (classQuery.test(text) ||
+          (ztClass.test(text) &&
+            (inClassListContains(node) || inAssertion(context, node)))) &&
+        !inRuleCases(node)
       )
         context.report({ node, messageId: "ztClass" });
     };
     return {
       Literal(node) {
         if (typeof node.value === "string") check(node, node.value);
-        else if ("regex" in node && node.regex) check(node, node.regex.pattern);
+        else if ("regex" in node && node.regex != null)
+          check(node, node.regex.pattern);
       },
       TemplateElement(node) {
         check(node, node.value.cooked ?? node.value.raw);
@@ -103,50 +162,155 @@ const selectorMethods = new Set([
   "matches",
 ]);
 
-function selectorText(node: AnyNode | undefined): string {
+const THEME_HOOK_MODULE = "/plugin-kernel/src/theme-hooks.ts";
+const THEME_HOOK_REGISTRY = "themeHook";
+const THEME_HOOK_CLASS = "__theme_hook__";
+
+type IsThemeHook = (node: AnyNode | undefined) => boolean;
+
+function selectorText(
+  node: AnyNode | undefined,
+  isThemeHook: IsThemeHook,
+): string {
   if (node?.type === "Literal")
     return typeof node.value === "string" ? node.value : "x";
   if (node?.type === "TemplateLiteral")
     return node.quasis
-      .map((part) => part.value.cooked ?? part.value.raw)
-      .join("x");
+      .map(
+        (part, index) =>
+          (part.value.cooked ?? part.value.raw) +
+          (index < node.expressions.length
+            ? selectorText(node.expressions[index], isThemeHook)
+            : ""),
+      )
+      .join("");
   if (node?.type === "BinaryExpression" && node.operator === "+")
-    return selectorText(node.left) + selectorText(node.right);
-  return "x";
+    return (
+      selectorText(node.left, isThemeHook) +
+      selectorText(node.right, isThemeHook)
+    );
+  return isThemeHook(node) ? THEME_HOOK_CLASS : "x";
 }
 
 function isClassSelector(text: string): boolean {
   if (/\[\s*class\s*[\]~*^$|=]/.test(text)) return true;
   const bare = text.replaceAll(/"[^"]*"|'[^']*'|\[[^\]]*\]/g, "");
-  return /\.[\w\\-]/.test(bare);
+  return [...bare.matchAll(/\.((?:\\.|[\w-])+)/g)].some(
+    ([, name = ""]) =>
+      name !== THEME_HOOK_CLASS && !isHostClass(name.replaceAll("\\", "")),
+  );
 }
 
-function isClassQuery(node: CallNode): boolean {
+function isClassQuery(node: CallNode, isThemeHook: IsThemeHook): boolean {
   return (
     node.callee.type === "MemberExpression" &&
     selectorMethods.has(staticName(node.callee) ?? "") &&
-    isClassSelector(selectorText(node.arguments[0]))
+    isClassSelector(selectorText(node.arguments[0], isThemeHook))
   );
+}
+
+function hookArguments(
+  call: AnyNode | null | undefined,
+  callee: AnyNode,
+  isThemeHook: IsThemeHook,
+): boolean {
+  return (
+    call?.type === "CallExpression" &&
+    call.callee === callee &&
+    call.arguments.length > 0 &&
+    call.arguments.every((argument) => isThemeHook(argument))
+  );
+}
+
+function assertsThemeHook(
+  context: Context,
+  node: AnyNode,
+  isThemeHook: IsThemeHook,
+): boolean {
+  const { parent } = node;
+  if (parent?.type === "MemberExpression" && parent.object === node)
+    return (
+      staticName(parent) === "contains" &&
+      hookArguments(parent.parent, parent, isThemeHook)
+    );
+  if (
+    parent?.type !== "CallExpression" ||
+    parent.callee.type !== "Identifier" ||
+    !isNamed(context, parent.callee, "expect") ||
+    parent.arguments[0] !== node
+  )
+    return false;
+  for (
+    let from: AnyNode = parent, at = parent.parent;
+    at?.type === "MemberExpression" && at.object === from;
+    from = at, at = at.parent
+  )
+    if (hookArguments(at.parent, at, isThemeHook)) return true;
+  return false;
 }
 
 export const noMarkupAssertion: Rule = {
   meta: {
     type: "suggestion",
     docs: {
-      description: "Assert behavior in unit tests, not classes or markup.",
+      description:
+        "Rejects an assertion in a unit test on an element's classes: classList, className, the class attribute, and a selector by a class that Obsidian or CodeMirror does not own. A class read from the themeHook registry of the kernel passes in a selector, in classList.contains and as the value a classList or className assertion expects.",
     },
     messages: {
       markup:
-        "Assert what the element does or says (text, role, state, data attribute), not its classes; markup belongs in an *.e2e.ts test (policies/testing-strategy.md).",
+        "Assert what the element does or says (text, role, state, data attribute), not its classes; find it by role or data attribute, or by a class that Obsidian or CodeMirror owns. Read a documented theme hook from themeHook (@zotlit/plugin-kernel/theme-hooks.ts) in place of its string. Markup belongs in an *.e2e.ts test (policies/ui-testing.md).",
     },
     schema: [],
   },
   create(context) {
+    const declared = (
+      node: Extract<AnyNode, { type: "Identifier" }>,
+    ): AnyNode | undefined => {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope != null;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable) return variable.defs[0]?.node;
+      }
+      return undefined;
+    };
+    const isThemeHook = (
+      node: AnyNode | undefined,
+      seen = new Set<AnyNode>(),
+    ): boolean => {
+      if (node?.type === "MemberExpression") {
+        if (node.computed || node.object.type !== "Identifier") return false;
+        const specifier = declared(node.object);
+        return (
+          specifier?.type === "ImportSpecifier" &&
+          specifier.imported.type === "Identifier" &&
+          specifier.imported.name === THEME_HOOK_REGISTRY &&
+          specifier.parent.type === "ImportDeclaration" &&
+          resolveSource(
+            specifier.parent.source.value,
+            context.filename,
+          ).endsWith(THEME_HOOK_MODULE)
+        );
+      }
+      if (node?.type !== "Identifier") return false;
+      const declaration = declared(node);
+      if (
+        declaration?.type !== "VariableDeclarator" ||
+        declaration.parent.type !== "VariableDeclaration" ||
+        declaration.parent.kind !== "const" ||
+        seen.has(declaration)
+      )
+        return false;
+      seen.add(declaration);
+      return isThemeHook(declaration.init ?? undefined, seen);
+    };
     const asserted = (node: AnyNode, seen = new Set<AnyNode>()): boolean => {
       let direct = true;
       for (let from = node, at = node.parent; at; from = at, at = at.parent) {
         if (at.type === "CallExpression") {
-          if (isExpectChain(at.callee)) return true;
+          if (isExpectChain(context, at.callee)) return true;
           if (
             direct &&
             at.arguments.includes(from as never) &&
@@ -181,12 +345,19 @@ export const noMarkupAssertion: Rule = {
     };
     return {
       CallExpression(node) {
-        if ((isClassAttribute(node) || isClassQuery(node)) && asserted(node))
+        if (
+          (isClassAttribute(node) || isClassQuery(node, isThemeHook)) &&
+          asserted(node)
+        )
           context.report({ node, messageId: "markup" });
       },
       MemberExpression(node) {
         const name = staticName(node);
-        if ((name === "className" || name === "classList") && asserted(node))
+        if (
+          (name === "className" || name === "classList") &&
+          !assertsThemeHook(context, node, isThemeHook) &&
+          asserted(node)
+        )
           context.report({ node, messageId: "markup" });
       },
     };
@@ -244,6 +415,7 @@ const fixtureDirectories = new Set([
   "test-fixtures",
   "__snapshots__",
 ]);
+const outputDirectories = new Set([".scratch"]);
 
 function isSourceFile(path: string): boolean {
   const name = path.split("/").at(-1) ?? "";
@@ -255,45 +427,208 @@ function isSourceFile(path: string): boolean {
   );
 }
 
+interface PathRead {
+  repository: boolean;
+  parts: string[];
+}
+
+const UNTRACED: PathRead = { repository: false, parts: [] };
+const pathCalls = new Set([
+  "join",
+  "resolve",
+  "normalize",
+  "dirname",
+  "fileURLToPath",
+]);
+const modulePaths = new Set(["dirname", "filename", "url"]);
+const moduleGlobals = new Set(["__dirname", "__filename"]);
+const rootHelpers = new Set(["getWorkspaceRoot", "getPackageRoot"]);
+const ROOT_HELPER_MODULE = "/scripts/lib/package-roots.ts";
+const RAW_QUERY = "?raw";
+const shippedInput =
+  /\/packages\/templates\/defaults\/[^/]+\.(?:eta|liquid)$|\/assets\/logo\/[^/]+\.svg$|\.css$/;
+const rootedElsewhere = /^(?:[/\\]|[a-z][a-z\d+.-]*:)/i;
+
+function resolvesModule(callee: CallNode["callee"]): boolean {
+  return (
+    callee.type === "MemberExpression" &&
+    (callee.object.type === "MetaProperty" ||
+      (callee.object.type === "Identifier" && callee.object.name === "require"))
+  );
+}
+
+function isSourceRead({ repository, parts }: PathRead): boolean {
+  if (!repository) return false;
+  const paths = parts.map((part) => part.replaceAll("\\", "/"));
+  return (
+    paths.some(isSourceFile) &&
+    !paths.some((path) =>
+      path
+        .split("/")
+        .some(
+          (directory) =>
+            fixtureDirectories.has(directory) ||
+            outputDirectories.has(directory),
+        ),
+    )
+  );
+}
+
 export const noSourceText: Rule = {
   meta: {
     type: "problem",
     docs: {
-      description: "Test behavior instead of reading source files as text.",
+      description:
+        "Rejects a test that reads a repository source file as text: a read by a path that starts in the repository, and a ?raw import of a file other than a shipped asset: a default template, a brand SVG or a stylesheet.",
     },
     schema: [],
     messages: {
       sourceText:
-        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data (policies/testing-strategy.md).",
+        "Test the behavior a file produces, or enforce its static rules with lint or types; use fixtures for test data, or a ?raw import of a shipped asset: a default template, a brand SVG or a stylesheet (policies/testing-strategy.md).",
     },
   },
   create(context) {
+    const declared = (
+      node: Extract<AnyNode, { type: "Identifier" }>,
+    ): AnyNode | undefined => {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope != null;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable) return variable.defs[0]?.node;
+      }
+      return undefined;
+    };
+    const isRootHelper = (callee: CallNode["callee"]): boolean => {
+      if (callee.type !== "Identifier") return false;
+      const specifier = declared(callee);
+      return (
+        specifier?.type === "ImportSpecifier" &&
+        specifier.imported.type === "Identifier" &&
+        rootHelpers.has(specifier.imported.name) &&
+        specifier.parent.type === "ImportDeclaration" &&
+        resolveSource(specifier.parent.source.value, context.filename).endsWith(
+          ROOT_HELPER_MODULE,
+        )
+      );
+    };
+    const trace = (
+      node: AnyNode | undefined,
+      seen = new Set<AnyNode>(),
+    ): PathRead => {
+      if (!node || seen.has(node)) return UNTRACED;
+      seen.add(node);
+      const all = (nodes: readonly (AnyNode | null)[]) =>
+        nodes.flatMap((each) => trace(each ?? undefined, seen).parts);
+      switch (node.type) {
+        case "Literal":
+          return typeof node.value === "string"
+            ? {
+                repository: !rootedElsewhere.test(node.value),
+                parts: [node.value],
+              }
+            : UNTRACED;
+        case "TemplateLiteral": {
+          const head = node.quasis[0]?.value;
+          const text = head?.cooked ?? head?.raw ?? "";
+          const first = node.expressions[0];
+          const start = text === "" && first ? trace(first, seen) : undefined;
+          return {
+            repository: start?.repository ?? !rootedElsewhere.test(text),
+            parts: [
+              ...node.quasis.map((part) => part.value.cooked ?? part.value.raw),
+              ...(start?.parts ?? []),
+              ...all(node.expressions.slice(start ? 1 : 0)),
+            ],
+          };
+        }
+        case "BinaryExpression": {
+          if (node.operator !== "+") return UNTRACED;
+          const left = trace(node.left, seen);
+          return {
+            repository: left.repository,
+            parts: [...left.parts, ...trace(node.right, seen).parts],
+          };
+        }
+        case "MemberExpression":
+          return node.object.type === "MetaProperty" &&
+            modulePaths.has(staticName(node) ?? "")
+            ? { repository: true, parts: [] }
+            : UNTRACED;
+        case "Identifier": {
+          if (moduleGlobals.has(node.name))
+            return { repository: true, parts: [] };
+          const declaration = declared(node);
+          return declaration?.type === "VariableDeclarator" &&
+            declaration.id.type === "Identifier" &&
+            declaration.parent.type === "VariableDeclaration" &&
+            declaration.parent.kind === "const"
+            ? trace(declaration.init ?? undefined, seen)
+            : UNTRACED;
+        }
+        case "AwaitExpression":
+          return trace(node.argument, seen);
+        case "TSAsExpression":
+        case "TSSatisfiesExpression":
+        case "TSNonNullExpression":
+          return trace(node.expression, seen);
+        case "NewExpression": {
+          if (node.callee.type !== "Identifier" || node.callee.name !== "URL")
+            return UNTRACED;
+          const [target, base] = node.arguments;
+          const from = trace(base ?? target, seen);
+          return {
+            repository: from.repository,
+            parts: [...from.parts, ...(base ? all([target ?? null]) : [])],
+          };
+        }
+        case "CallExpression": {
+          const [first, ...rest] = node.arguments;
+          if (isRootHelper(node.callee))
+            return { repository: trace(first, seen).repository, parts: [] };
+          if (
+            node.callee.type === "MemberExpression" &&
+            node.callee.object.type === "Identifier" &&
+            node.callee.object.name === "process" &&
+            staticName(node.callee) === "cwd"
+          )
+            return { repository: true, parts: [] };
+          if (
+            !pathCalls.has(calledName(node) ?? "") ||
+            resolvesModule(node.callee)
+          )
+            return UNTRACED;
+          const start = trace(first, seen);
+          return {
+            repository: start.repository,
+            parts: [...start.parts, ...all(rest)],
+          };
+        }
+        default:
+          return UNTRACED;
+      }
+    };
+    const reads = (node: AnyNode | undefined): PathRead[] =>
+      node?.type === "ConditionalExpression"
+        ? [...reads(node.consequent), ...reads(node.alternate)]
+        : [trace(node)];
     return {
       CallExpression(node) {
-        const { callee } = node;
-        const name =
-          callee.type === "Identifier"
-            ? callee.name
-            : callee.type === "MemberExpression"
-              ? staticName(callee)
-              : undefined;
+        const name = calledName(node);
         if (name !== "readFile" && name !== "readFileSync") return;
-        const fragments = pathFragments(node.arguments[0]).map((part) =>
-          part.replaceAll("\\", "/"),
-        );
-        if (
-          fragments.some((part) =>
-            part
-              .split("/")
-              .some((directory) => fixtureDirectories.has(directory)),
-          )
-        )
-          return;
-        if (fragments.some((part) => isSourceFile(part)))
+        if (reads(node.arguments[0]).some(isSourceRead))
           context.report({ node, messageId: "sourceText" });
       },
       ImportDeclaration(node) {
-        if (node.source.value.endsWith("?raw"))
+        const source = node.source.value;
+        if (
+          source.endsWith(RAW_QUERY) &&
+          !shippedInput.test(
+            resolveSource(source.slice(0, -RAW_QUERY.length), context.filename),
+          )
+        )
           context.report({ node, messageId: "sourceText" });
       },
     };
@@ -319,12 +654,12 @@ export const noInternalMock: Rule = {
     type: "problem",
     docs: {
       description:
-        "Run repository modules for real; mock only outer boundaries.",
+        "Rejects a vi.mock or vi.doMock of a repository module other than a boundary adapter listed in oxlint-boundary-adapters.ts.",
     },
     schema: [],
     messages: {
       internalMock:
-        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects (policies/testing-strategy.md).",
+        "Run repository modules for real; mock process, network and OS boundaries and assert outputs and effects. A module that holds only a boundary call joins packages/config/oxlint-boundary-adapters.ts (policies/testing-strategy.md).",
     },
   },
   create(context) {
@@ -334,7 +669,7 @@ export const noInternalMock: Rule = {
         if (
           callee.type !== "MemberExpression" ||
           callee.object.type !== "Identifier" ||
-          callee.object.name !== "vi"
+          !isNamed(context, callee.object, "vi")
         )
           return;
         const name = staticName(callee);
@@ -352,10 +687,10 @@ export const noInternalMock: Rule = {
         if (
           parts.some(
             (part) =>
-              part.startsWith(".") ||
-              part.startsWith("#") ||
-              part.startsWith("@/") ||
-              part.startsWith("@zotlit/"),
+              (part.startsWith(".") ||
+                part.startsWith("#") ||
+                part.startsWith("@zotlit/")) &&
+              !isBoundaryAdapter(resolveSource(part, context.filename)),
           )
         )
           context.report({ node, messageId: "internalMock" });
@@ -389,7 +724,7 @@ export const noEvalCapture: Rule = {
       seen.add(node);
       for (
         let scope = context.sourceCode.getScope(node);
-        scope;
+        scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
@@ -639,7 +974,7 @@ function stringifies(node: AnyNode | undefined): boolean {
     return true;
   for (const key of Object.keys(node)) {
     if (key === "parent") continue;
-    const child = (node as unknown as Record<string, unknown>)[key];
+    const child: unknown = Reflect.get(node, key);
     for (const part of Array.isArray(child) ? child : [child])
       if (part && typeof part === "object" && "type" in part)
         if (stringifies(part as AnyNode)) return true;
@@ -696,7 +1031,7 @@ export const noStringTransport: Rule = {
               });
             for (const key of Object.keys(at)) {
               if (key === "parent") continue;
-              const child = (at as unknown as Record<string, unknown>)[key];
+              const child: unknown = Reflect.get(at, key);
               for (const part of Array.isArray(child) ? child : [child])
                 if (part && typeof part === "object" && "type" in part)
                   seek(part as AnyNode);
@@ -709,12 +1044,157 @@ export const noStringTransport: Rule = {
   },
 };
 
+const CONSOLE_OUTPUT = new Set([
+  "log",
+  "info",
+  "debug",
+  "warn",
+  "error",
+  "table",
+  "dir",
+  "trace",
+]);
+
+function isStdWrite(callee: CallNode["callee"]): boolean {
+  return (
+    callee.type === "MemberExpression" &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "write" &&
+    callee.object.type === "MemberExpression" &&
+    callee.object.object.type === "Identifier" &&
+    callee.object.object.name === "process" &&
+    callee.object.property.type === "Identifier" &&
+    (callee.object.property.name === "stdout" ||
+      callee.object.property.name === "stderr")
+  );
+}
+
+function isConsoleOutput(callee: CallNode["callee"]): boolean {
+  return (
+    callee.type === "MemberExpression" &&
+    callee.object.type === "Identifier" &&
+    callee.object.name === "console" &&
+    callee.property.type === "Identifier" &&
+    CONSOLE_OUTPUT.has(callee.property.name)
+  );
+}
+
+function inFailureHook(context: Context, node: CallNode): boolean {
+  for (let at: CallNode["parent"] | null = node.parent; at; at = at.parent)
+    if (
+      at.type === "CallExpression" &&
+      at.callee.type === "Identifier" &&
+      isNamed(context, at.callee, "onTestFailed")
+    )
+      return true;
+  return false;
+}
+
+export const noTestOutput: Rule = {
+  meta: {
+    type: "suggestion",
+    docs: {
+      description:
+        "Rejects a process.stdout or process.stderr write and a console call in a test file outside onTestFailed.",
+    },
+    messages: {
+      testOutput:
+        "Print diagnostic output inside onTestFailed(() => ...), so a passing test prints nothing and the test log stays short.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        if (
+          (isStdWrite(node.callee) || isConsoleOutput(node.callee)) &&
+          !inFailureHook(context, node)
+        )
+          context.report({ node, messageId: "testOutput" });
+      },
+    };
+  },
+};
+
+export const noMutationObserver: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects constructing MutationObserver in test files and test fixtures.",
+    },
+    messages: {
+      mutationObserver:
+        "Await a model or store completion signal in Node or obRunUntil in *.e2e.ts instead of MutationObserver; happy-dom weakly retains observer callbacks and drops wakeups on GC (policies/ui-testing.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      NewExpression(node) {
+        const { callee } = node;
+        const isObserver =
+          (callee.type === "Identifier" &&
+            callee.name === "MutationObserver") ||
+          (callee.type === "MemberExpression" &&
+            staticName(callee) === "MutationObserver");
+        if (isObserver) context.report({ node, messageId: "mutationObserver" });
+      },
+    };
+  },
+};
+
+const mountedUiPackage =
+  /^(?:react-dom(?:\/.*)?|preact(?:\/.*)?|@testing-library\/.+)$/;
+const primitiveWorkspace = /(?:^|[\\/])packages[\\/](?:ui|obsidian-kit)[\\/]/;
+
+function importsMountingApi(source: string): boolean {
+  return source !== "react-dom/server" && mountedUiPackage.test(source);
+}
+
+export const noMountedViewTest: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects mounting React or Preact components in test files and test fixtures outside packages/ui and packages/obsidian-kit.",
+    },
+    messages: {
+      mountedView:
+        "Keep feature views out of simulated DOM: test presentation decisions and store/atom transitions in Node, and prove UI wiring and host behavior in @zotlit/e2e. Mounted component tests belong only in packages/ui and packages/obsidian-kit (policies/ui-testing.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    if (primitiveWorkspace.test(context.filename)) return {};
+    return {
+      ImportDeclaration(node) {
+        if (
+          typeof node.source.value === "string" &&
+          importsMountingApi(node.source.value)
+        )
+          context.report({ node, messageId: "mountedView" });
+      },
+      ImportExpression(node) {
+        if (
+          node.source.type === "Literal" &&
+          typeof node.source.value === "string" &&
+          importsMountingApi(node.source.value)
+        )
+          context.report({ node, messageId: "mountedView" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-tests" },
   rules: {
     "no-eval-capture": noEvalCapture,
     "no-class-assertion": noClassAssertion,
     "no-markup-assertion": noMarkupAssertion,
+    "no-mounted-view-test": noMountedViewTest,
+    "no-mutation-observer": noMutationObserver,
     "no-source-text": noSourceText,
     "no-internal-mock": noInternalMock,
     "no-typed-arg-name": noTypedArgName,
@@ -722,5 +1202,6 @@ export default {
     "no-poll-wrapper": noPollWrapper,
     "no-generated-poll-label": noGeneratedPollLabel,
     "no-string-transport": noStringTransport,
+    "no-test-output": noTestOutput,
   },
 };

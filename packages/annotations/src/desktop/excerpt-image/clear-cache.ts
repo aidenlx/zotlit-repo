@@ -3,15 +3,14 @@ import type { SettingGroupItem } from "obsidian";
 
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { ExcerptDisplays } from "./display.ts";
-
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ExcerptImageService } from "#obsidian/excerpt-image/service.ts";
 
 export const clearExcerptCache = Effect.fn("SettingTab.clearExcerptCache")(

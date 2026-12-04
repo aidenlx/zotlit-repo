@@ -2,12 +2,13 @@ import type { App, Plugin } from "obsidian";
 
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
 
 import "./style.css";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { REFERENCES_VIEW_TYPE, ReferencesView } from "./view.tsx";
 import type { ReferencesViewDeps } from "./view.tsx";
+import { REFERENCES_VIEW_TYPE, ReferencesView } from "./view.tsx";
 
 type ReferencesPlugin = Pick<
   Plugin,
@@ -36,6 +37,7 @@ export function registerReferencesView(
         "settings_citation_references_style",
       );
     },
+    writeClipboard: writeClipboardRichText,
   };
 
   plugin.registerView(

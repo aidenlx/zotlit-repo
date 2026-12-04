@@ -1,6 +1,5 @@
-import { Effect } from "effect";
+import { Effect, Result, Schema } from "effect";
 import type { SecretStorage } from "obsidian";
-import * as v from "valibot";
 
 import {
   logServices,
@@ -12,14 +11,14 @@ const RECORD_ID = "zotlit-zotero-write-authorization";
 
 const RECORD_VERSION = 1;
 
-const recordSchema = v.object({
-  version: v.pipe(v.number(), v.safeInteger()),
-  serverID: v.string(),
-  key: v.optional(v.string()),
-  confirmed: v.optional(v.literal(true)),
+const recordSchema = Schema.Struct({
+  version: Schema.Int,
+  serverID: Schema.String,
+  key: Schema.optional(Schema.String),
+  confirmed: Schema.optional(Schema.Literal(true)),
 });
 
-type StoredRecord = v.InferOutput<typeof recordSchema>;
+type StoredRecord = typeof recordSchema.Type;
 
 export interface WriteAuthorizationStore {
   read(serverID: string): Promise<string | null>;
@@ -154,8 +153,8 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
     }
     if (stored === null) return null;
 
-    const parsed = v.safeParse(recordSchema, parseJson(stored));
-    if (!parsed.success) {
+    const parsed = Schema.decodeUnknownResult(recordSchema)(parseJson(stored));
+    if (Result.isFailure(parsed)) {
       Effect.runSyncWith(logServices)(
         Effect.logWarning("The stored write authorization cannot be read").pipe(
           withLogCategory("zotero-local-api", "write-authorization"),
@@ -163,19 +162,19 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
       );
       return null;
     }
-    if (parsed.output.version !== RECORD_VERSION) {
+    if (parsed.success.version !== RECORD_VERSION) {
       Effect.runSyncWith(logServices)(
         Effect.logDebug(
           "The stored write authorization is another record version",
         ).pipe(
           Effect.annotateLogs({
-            version: parsed.output.version,
+            version: parsed.success.version,
           }),
           withLogCategory("zotero-local-api", "write-authorization"),
         ),
       );
       return null;
     }
-    return parsed.output;
+    return parsed.success;
   }
 }

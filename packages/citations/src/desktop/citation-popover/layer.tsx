@@ -1,12 +1,25 @@
 import type { Inlines } from "#core/pandoc/ast.ts";
 import type { CitationPopoverBlock } from "#obsidian/citation-popover/blocks.ts";
 import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
-import type { HoverVisit } from "#obsidian/citation-popover/visits.ts";
+import type {
+  HoverPopoverFactory,
+  HoverVisit,
+} from "#obsidian/citation-popover/visits.ts";
 import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
 import type { ProfilePresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { BibliographyEntry } from "#obsidian/pandoc/engine.ts";
 import type { RenderedReference } from "#obsidian/references/entries.ts";
-import { Cause, Effect, Exit, Fiber, FiberHandle, Layer, Scope } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  FiberHandle,
+  Layer,
+  Scope,
+  Stream,
+} from "effect";
 import type { ReactNode } from "react";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -28,7 +41,10 @@ import {
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import { createCitationPopoverActions } from "./actions.ts";
@@ -96,7 +112,7 @@ interface CitationVisitState {
 
 type PopoverVisit = HoverVisit<CitationVisitState>;
 
-interface PopoverRead {
+export interface PopoverRead {
   blocks: CitationPopoverBlock[];
   note: Inlines | undefined;
   profileFailure: ProfilePresentationFailure | undefined;
@@ -104,6 +120,12 @@ interface PopoverRead {
   indexedKey?: string;
   unavailable?: "database" | "item";
 }
+
+export const CitationPopoverFactory = Context.Reference<
+  HoverPopoverFactory | undefined
+>("zotlit/citation-popover/CitationPopoverFactory", {
+  defaultValue: () => undefined,
+});
 
 export const layerCitationPopover: Layer.Layer<
   CitationPopover,
@@ -132,11 +154,11 @@ export const layerCitationPopover: Layer.Layer<
     const bridge = yield* scopedBridge;
     const layerScope = yield* Effect.scope;
     const context = yield* Effect.context<PopoverServices>();
-    const visits = new HoverVisits<CitationVisitState>(() => ({
-      content: null,
-      lead: null,
-      painted: null,
-    }));
+    const openPopover = yield* CitationPopoverFactory;
+    const visits = new HoverVisits<CitationVisitState>(
+      () => ({ content: null, lead: null, painted: null }),
+      openPopover,
+    );
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         visits.hideAll();
@@ -232,10 +254,8 @@ export const layerCitationPopover: Layer.Layer<
         );
         subscriptions.defer(
           bridge.subscribe(
-            filterTag(metadata.changes, "changed"),
-            ({ file }) => {
-              if (file.path === request.sourcePath) draw();
-            },
+            citationPopoverNoteChanges(metadata, request.sourcePath),
+            draw,
           ),
         );
       }
@@ -273,7 +293,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
   const { popover } = visit;
   const reads = yield* ZoteroReads;
   const read = yield* (
-    "work" in request ? readWork(request) : readBlocks(request)
+    "work" in request ? readCitationPopoverWork(request) : readBlocks(request)
   ).pipe(
     recover(
       (cause) =>
@@ -288,7 +308,12 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
     ),
   );
   if (read === null) return;
-  if (read.unavailable === "database" && visit.state.content) {
+  if (
+    read.unavailable === "database" &&
+    visit.state.content != null &&
+    visit.state.content !== false &&
+    visit.state.content !== ""
+  ) {
     showFailure(visit);
     return;
   }
@@ -374,7 +399,7 @@ const fill = Effect.fn("CitationPopover.fill")(function* (
 
 const readWork = Effect.fn("CitationPopover.readWork")(function* (
   request: WorkHoverRequest,
-): Effect.fn.Return<PopoverRead, unknown, PopoverServices> {
+): Effect.fn.Return<PopoverRead, never, PopoverServices> {
   const reads = yield* ZoteroReads;
   const lookup = yield* CitationLookup;
   const libraries = yield* LibraryScope;
@@ -386,8 +411,8 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
     profileFailure: undefined,
     pending: false,
   };
-  if ((yield* reads.current).state === "degraded")
-    return { ...empty, unavailable: "database" };
+  const readsNow = yield* reads.current;
+  if (readsUnavailable(readsNow)) return { ...empty, unavailable: "database" };
   if (work.kind === "citekey" && (yield* lookup.current).status === "pending") {
     return {
       ...empty,
@@ -466,7 +491,10 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
         citekey: source.citekey,
         marker: undefined,
         serial: undefined,
-        content: entry?.content.length ? entry.content : null,
+        content:
+          entry !== undefined && entry.content.length > 0
+            ? entry.content
+            : null,
         summary: source.summary,
         itemKey: source.itemKey,
         groupID: source.groupID,
@@ -476,9 +504,28 @@ const readWork = Effect.fn("CitationPopover.readWork")(function* (
   };
 });
 
+export const readCitationPopoverWork = Effect.fn(
+  "CitationPopover.readWork.public",
+)((request: WorkHoverRequest) =>
+  readWork(request).pipe(withLogCategory("citation-popover")),
+);
+
+export function citationPopoverNoteChanges(
+  metadata: MetadataCache["Service"],
+  sourcePath: string,
+) {
+  return filterTag(metadata.changes, "changed").pipe(
+    Stream.filter(({ file }) => file.path === sourcePath),
+  );
+}
+
+type DocumentCitationSetError = Effect.Error<
+  ReturnType<CitationIndex["Service"]["getDocumentCitationSet"]>
+>;
+
 const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
-  request: CitationHoverRequest,
-): Effect.fn.Return<PopoverRead, unknown, PopoverServices> {
+  request: Pick<CitationHoverRequest, "sourcePath" | "works" | "shown">,
+): Effect.fn.Return<PopoverRead, DocumentCitationSetError, PopoverServices> {
   const vault = yield* Vault;
   const metadata = yield* MetadataCache;
   const index = yield* CitationIndex;
@@ -505,7 +552,8 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
     { include: { citekeys } },
   );
   const pending = (yield* lookupService.current).status === "pending";
-  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const run = Effect.runSyncWith(context);
   const presented = documentCitationPresentation(
     documentPresentation(
       { getFileCache: (target) => run(metadata.fileCache(target)) },
@@ -558,6 +606,8 @@ const readBlocks = Effect.fn("CitationPopover.readBlocks")(function* (
     pending,
   };
 });
+
+export { readBlocks as readCitationPopover };
 
 function renderedEntries(
   entries: readonly BibliographyEntry[],

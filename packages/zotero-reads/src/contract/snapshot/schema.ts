@@ -1,127 +1,91 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { queryItemSeedSchema } from "@zotlit/item-query";
 
-const readonlyArray = <TItem extends v.GenericSchema>(item: TItem) =>
-  v.pipe(v.array(item), v.readonly());
-
-const templatePathSchema = readonlyArray(v.union([v.string(), v.number()]));
-
-const snapshotStringCoercionSchema = v.pipe(
-  v.object({ path: templatePathSchema, value: v.string() }),
-  v.readonly(),
+const templatePathSchema = Schema.Array(
+  Schema.Union([Schema.String, Schema.Finite]),
 );
-export type SnapshotStringCoercion = v.InferOutput<
-  typeof snapshotStringCoercionSchema
->;
 
-const snapshotTemporalValueSchema = v.pipe(
-  v.object({
-    path: templatePathSchema,
-    type: v.picklist([
-      "Temporal.Instant",
-      "Temporal.PlainDate",
-      "Temporal.PlainYearMonth",
-    ]),
-  }),
-  v.readonly(),
-);
-export type SnapshotTemporalValue = v.InferOutput<
-  typeof snapshotTemporalValueSchema
->;
+const snapshotStringCoercionSchema = Schema.Struct({
+  path: templatePathSchema,
+  value: Schema.String,
+});
+export type SnapshotStringCoercion = typeof snapshotStringCoercionSchema.Type;
 
-const snapshotGraphReferenceSchema = v.pipe(
-  v.object({ path: templatePathSchema, target: templatePathSchema }),
-  v.readonly(),
-);
-export type SnapshotGraphReference = v.InferOutput<
-  typeof snapshotGraphReferenceSchema
->;
-
-const snapshotRootDescriptorsSchema = v.pipe(
-  v.object({
-    stringCoercions: readonlyArray(snapshotStringCoercionSchema),
-    temporalValues: readonlyArray(snapshotTemporalValueSchema),
-    graphReferences: readonlyArray(snapshotGraphReferenceSchema),
-  }),
-  v.readonly(),
-);
-export type SnapshotRootDescriptors = v.InferOutput<
-  typeof snapshotRootDescriptorsSchema
->;
-
-export const snapshotLibrarySelectorSchema = v.pipe(
-  v.variant("type", [
-    v.object({ type: v.literal("personal") }),
-    v.object({ type: v.literal("group"), groupID: v.number() }),
+const snapshotTemporalValueSchema = Schema.Struct({
+  path: templatePathSchema,
+  type: Schema.Literals([
+    "Temporal.Instant",
+    "Temporal.PlainDate",
+    "Temporal.PlainYearMonth",
   ]),
-  v.readonly(),
-);
-export type SnapshotLibrarySelector = v.InferOutput<
-  typeof snapshotLibrarySelectorSchema
->;
+});
+export type SnapshotTemporalValue = typeof snapshotTemporalValueSchema.Type;
 
-const snapshotProvenanceSchema = v.pipe(
-  v.variant("kind", [
-    v.object({
-      kind: v.literal("sample"),
-      id: v.string(),
-      source: v.optional(v.string()),
-    }),
-    v.object({
-      kind: v.literal("connected"),
-      installationId: v.string(),
-      vault: v.string(),
-    }),
-  ]),
-  v.readonly(),
-);
-export type SnapshotProvenance = v.InferOutput<typeof snapshotProvenanceSchema>;
+const snapshotGraphReferenceSchema = Schema.Struct({
+  path: templatePathSchema,
+  target: templatePathSchema,
+});
+export type SnapshotGraphReference = typeof snapshotGraphReferenceSchema.Type;
 
-const snapshotUnavailableValueSchema = v.pipe(
-  v.object({ path: v.string(), reason: v.string() }),
-  v.readonly(),
-);
-export type SnapshotUnavailableValue = v.InferOutput<
-  typeof snapshotUnavailableValueSchema
->;
+const snapshotRootDescriptorsSchema = Schema.Struct({
+  stringCoercions: Schema.Array(snapshotStringCoercionSchema),
+  temporalValues: Schema.Array(snapshotTemporalValueSchema),
+  graphReferences: Schema.Array(snapshotGraphReferenceSchema),
+});
+export type SnapshotRootDescriptors = typeof snapshotRootDescriptorsSchema.Type;
 
-const jsonObjectSchema = v.record(v.string(), v.unknown());
+export const snapshotLibrarySelectorSchema = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("personal") }),
+  Schema.Struct({ type: Schema.Literal("group"), groupID: Schema.Finite }),
+]);
+export type SnapshotLibrarySelector = typeof snapshotLibrarySelectorSchema.Type;
 
-export const itemSnapshotSchema = v.pipe(
-  v.object({
-    contractVersion: v.number(),
-    revision: v.string(),
-    item: v.pipe(
-      v.object({
-        key: v.string(),
-        indexedKey: v.string(),
-        itemType: v.string(),
-        title: v.nullable(v.string()),
-        library: snapshotLibrarySelectorSchema,
-      }),
-      v.readonly(),
-    ),
-    provenance: snapshotProvenanceSchema,
-    roots: v.pipe(
-      v.object({
-        note: jsonObjectSchema,
-        filename: jsonObjectSchema,
-        annotations: readonlyArray(jsonObjectSchema),
-      }),
-      v.readonly(),
-    ),
-    descriptors: v.pipe(
-      v.object({
-        note: snapshotRootDescriptorsSchema,
-        filename: snapshotRootDescriptorsSchema,
-        annotations: readonlyArray(snapshotRootDescriptorsSchema),
-      }),
-      v.readonly(),
-    ),
-    unavailable: readonlyArray(snapshotUnavailableValueSchema),
-    seed: v.optional(queryItemSeedSchema),
+const snapshotProvenanceSchema = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("sample"),
+    id: Schema.String,
+    source: Schema.optional(Schema.String),
   }),
-  v.readonly(),
-);
-export type ItemSnapshot = v.InferOutput<typeof itemSnapshotSchema>;
+  Schema.Struct({
+    kind: Schema.Literal("connected"),
+    installationId: Schema.String,
+    vault: Schema.String,
+  }),
+]);
+export type SnapshotProvenance = typeof snapshotProvenanceSchema.Type;
+
+const snapshotUnavailableValueSchema = Schema.Struct({
+  path: Schema.String,
+  reason: Schema.String,
+});
+export type SnapshotUnavailableValue =
+  typeof snapshotUnavailableValueSchema.Type;
+
+const jsonObjectSchema = Schema.Record(Schema.String, Schema.Unknown);
+
+export const itemSnapshotSchema = Schema.Struct({
+  contractVersion: Schema.Finite,
+  revision: Schema.String,
+  item: Schema.Struct({
+    key: Schema.String,
+    indexedKey: Schema.String,
+    itemType: Schema.String,
+    title: Schema.NullOr(Schema.String),
+    library: snapshotLibrarySelectorSchema,
+  }),
+  provenance: snapshotProvenanceSchema,
+  roots: Schema.Struct({
+    note: jsonObjectSchema,
+    filename: jsonObjectSchema,
+    annotations: Schema.Array(jsonObjectSchema),
+  }),
+  descriptors: Schema.Struct({
+    note: snapshotRootDescriptorsSchema,
+    filename: snapshotRootDescriptorsSchema,
+    annotations: Schema.Array(snapshotRootDescriptorsSchema),
+  }),
+  unavailable: Schema.Array(snapshotUnavailableValueSchema),
+  seed: Schema.optional(queryItemSeedSchema),
+});
+export type ItemSnapshot = typeof itemSnapshotSchema.Type;

@@ -13,9 +13,6 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run"
   },
@@ -25,22 +22,27 @@
     "@zotlit/plugin-messages": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
+    "class-variance-authority": "catalog:",
     "cn": "catalog:",
+    "core-js": "catalog:",
     "effect": "catalog:",
-    "tailwind-variants": "catalog:",
-    "valibot": "catalog:"
+    "temporal-polyfill": "catalog:",
+    "urlpattern-polyfill": "catalog:"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@types/turndown": "catalog:",
+    "@zotlit/brand": "workspace:*",
     "@zotlit/config": "workspace:*",
-    "@zotlit/item-lookup": "workspace:*",
     "oxlint": "catalog:",
     "turndown": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
+  },
+  "zotlit": {
+    "layer": "host-free"
   }
 }

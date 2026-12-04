@@ -5,42 +5,42 @@ import type {
 } from "#core/data-tree/index.ts";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Effect } from "effect";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { useUniqueId } from "@zotlit/ui";
 import { composing } from "@zotlit/ui";
 
 import { useWorkbenchModel } from "./editor.tsx";
-import { explorerSections, listPropertyLabels } from "./explorer-sections.ts";
 import type { ExplorerReader } from "./explorer-sections.ts";
-import { DisplayTree } from "./explorer-tree.tsx";
+import { explorerSections, listPropertyLabels } from "./explorer-sections.ts";
 import type { DisplaySection, FieldRowState } from "./explorer-tree.tsx";
+import { DisplayTree } from "./explorer-tree.tsx";
 import { FieldDetails, placeFieldDetails } from "./field-details.tsx";
-import {
-  fieldForm,
-  fieldForms,
-  TEMPLATE_INSERTION,
-} from "./field-insertion.ts";
 import type {
   FieldForm,
   FieldInsertionContext,
   FieldInsertOptions,
 } from "./field-insertion.ts";
+import {
+  fieldForm,
+  fieldForms,
+  TEMPLATE_INSERTION,
+} from "./field-insertion.ts";
 import { useFieldsPanelRows } from "./fields-panel.tsx";
-import { useContainerName, useWorkbenchHost } from "./host.tsx";
 import type { WorkbenchClipboardError } from "./host.tsx";
-import { showWorkbenchMenu } from "./menu.ts";
+import { useContainerName, useWorkbenchHost } from "./host.tsx";
 import type { WorkbenchMenuItem, WorkbenchMenuRequest } from "./menu.ts";
-import { announceFields } from "./model.ts";
+import { showWorkbenchMenu } from "./menu.ts";
 import type { TemplateRoot } from "./model.ts";
+import { announceFields } from "./model.ts";
 
 import {
   buildDisplayTree,
@@ -51,10 +51,12 @@ import {
   toggleNode,
 } from "#core/data-tree/index.ts";
 
-const dataExplorerHeader =
-  "zt-workbench-sidebar-control zt:items-center zt:justify-between zt:gap-x-2 zt:px-3";
-const dataExplorerBody =
-  "zt:min-h-18 zt:flex-1 zt:overflow-auto zt:overscroll-contain zt:px-2 zt:pb-3";
+const dataExplorerHeader = cn(
+  "zt-workbench-sidebar-control zt:items-center zt:justify-between zt:gap-x-2 zt:px-3",
+);
+const dataExplorerBody = cn(
+  "zt:min-h-18 zt:flex-1 zt:overflow-auto zt:overscroll-contain zt:px-2 zt:pb-3",
+);
 
 interface FieldInsertRequest {
   readonly keepOpen?: boolean;
@@ -257,12 +259,16 @@ export function DataExplorer({
   }, [sections]);
   const trimSpacer = (list: HTMLElement) => {
     const room = spacer.current;
-    if (!room?.offsetHeight) return;
+    if (room?.offsetHeight === undefined || room?.offsetHeight === 0) return;
     const below = list.scrollHeight - list.scrollTop - list.clientHeight;
     room.style.height = `${Math.max(0, room.offsetHeight - below)}px`;
   };
   const openKey = rows.open?.node.key ?? null;
   const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (panelRows?.takeSearchFocus())
+      searchInput.current?.focus({ preventScroll: true });
+  }, [panelRows]);
   const shownBefore = useRef(false);
   useLayoutEffect(() => {
     const shown = openKey !== null;
@@ -294,8 +300,8 @@ export function DataExplorer({
   }, [openKey, closeDetails]);
   useLayoutEffect(() => {
     if (!panelRows) return;
-    const { escape } = panelRows;
-    escape.current = () => {
+    const { escape: escapeRef } = panelRows;
+    escapeRef.current = () => {
       if (rows.open) {
         rows.close();
         return true;
@@ -305,7 +311,7 @@ export function DataExplorer({
       return true;
     };
     return () => {
-      escape.current = () => false;
+      escapeRef.current = () => false;
     };
   });
   const insertEntry = (entry: FieldEntry, request?: FieldInsertRequest) => {
@@ -445,7 +451,7 @@ export function DataExplorer({
       }
       {...sectionsTooltip}
       data-part="sections-toggle"
-      className={iconButton({ className: "zt:shrink-0" })}
+      className={cn(iconButton(), "zt:shrink-0")}
     >
       <Icon name={allCollapsed ? "chevrons-up-down" : "chevrons-down-up"} />
     </button>

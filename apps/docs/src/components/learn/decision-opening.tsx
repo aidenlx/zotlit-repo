@@ -1,10 +1,11 @@
-import { cn } from "@/lib/cn.ts";
-import type { LessonOpeningView } from "@/lib/lesson-opening.ts";
-import { localizeHref } from "@/paraglide/runtime.js";
+import type { LessonOpeningView } from "#lib/lesson-opening.ts";
 
-import { textLinkClass } from "./action-classes.ts";
-import { bodyClass, focusClass, titleClass } from "./lesson-mdx.tsx";
+import { bodyClass, titleClass } from "./lesson-mdx.tsx";
 import { StepPicture } from "./step-picture.tsx";
+
+import { TextLink } from "#components/ui/link.tsx";
+import { cn } from "#lib/cn.ts";
+import { localizeHref } from "#paraglide/runtime.js";
 
 function openingHref(href: string) {
   return href.startsWith("#") ? href : localizeHref(href);
@@ -56,12 +57,9 @@ export function DecisionOpening({
         <ul className="grid gap-2.5">
           {opening.links.map((link) => (
             <li key={link.href} className={bodyClass}>
-              <a
-                href={openingHref(link.href)}
-                className={cn(textLinkClass, "font-semibold", focusClass)}
-              >
+              <TextLink href={openingHref(link.href)} className="font-semibold">
                 {link.title}
-              </a>
+              </TextLink>
             </li>
           ))}
         </ul>

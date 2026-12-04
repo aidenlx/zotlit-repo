@@ -60,11 +60,11 @@ it.effect("expires at the Admission Deadline on the Effect clock", () =>
         }),
       ),
     );
-    expect(yield* Queue.take(logs)).toContain(
-      "macOS memory pressure is warning",
-    );
+    const item = yield* Queue.take(logs);
+    expect(item).toContain("macOS memory pressure is warning");
     yield* TestClock.adjust(1000);
-    expect(yield* Fiber.join(fiber)).toEqual(
+    const fiberResult = yield* Fiber.join(fiber);
+    expect(fiberResult).toEqual(
       Exit.fail(
         new MemoryGateClosedError(
           "macOS memory pressure is warning, and 1 admitted run is still running",
@@ -72,7 +72,8 @@ it.effect("expires at the Admission Deadline on the Effect clock", () =>
       ),
     );
     pressure(1);
-    expect(yield* passMemoryGate({ dir })).toBe(true);
+    const passMemoryGateResult = yield* passMemoryGate({ dir });
+    expect(passMemoryGateResult).toBe(true);
   }),
 );
 
@@ -96,7 +97,8 @@ it.effect(
       yield* Queue.take(logs);
       yield* TestClock.adjust(100);
       expect(fiber.pollUnsafe()).toBeDefined();
-      expect(Exit.isFailure(yield* Fiber.join(fiber))).toBe(true);
+      const fiberResult = yield* Fiber.join(fiber);
+      expect(Exit.isFailure(fiberResult)).toBe(true);
     }),
 );
 
@@ -135,7 +137,11 @@ it.effect(
       yield* Queue.take(logs);
       yield* Fiber.interrupt(fiber);
       pressure(1);
-      expect(yield* passMemoryGate({ dir, deadline: 1000 })).toBe(true);
+      const passMemoryGateResult = yield* passMemoryGate({
+        dir,
+        deadline: 1000,
+      });
+      expect(passMemoryGateResult).toBe(true);
     }),
 );
 
@@ -159,7 +165,11 @@ it.effect(
       yield* Fiber.interrupt(fiber);
       expect(aborted).toBe(true);
       pressure(1);
-      expect(yield* passMemoryGate({ dir, deadline: 1000 })).toBe(true);
+      const passMemoryGateResult = yield* passMemoryGate({
+        dir,
+        deadline: 1000,
+      });
+      expect(passMemoryGateResult).toBe(true);
     }),
 );
 
@@ -185,6 +195,10 @@ it.effect(
       );
       expect(operation).toBe("sysctl");
       pressure(1);
-      expect(yield* passMemoryGate({ dir, deadline: 1000 })).toBe(true);
+      const passMemoryGateResult = yield* passMemoryGate({
+        dir,
+        deadline: 1000,
+      });
+      expect(passMemoryGateResult).toBe(true);
     }),
 );

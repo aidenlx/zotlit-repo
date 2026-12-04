@@ -1,15 +1,15 @@
 import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
 import { Component } from "obsidian";
 import type { ReactNode } from "react";
-import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PaneState } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { useUniqueId } from "@zotlit/ui";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -97,43 +97,34 @@ function TreeNotFound() {
 
 function RefreshFailedNote({ actions }: { actions: Actions }) {
   return (
-    <div
-      role="status"
+    <Notice
+      variant="outline"
+      tone="warning"
+      size="xs"
+      className="zt:mx-(--zt-query-toolbar-inset-start) zt:mt-(--size-4-2)"
       data-library-refresh-failed=""
-      className="zt:mx-(--zt-query-toolbar-inset-start) zt:mt-(--size-4-2) zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-4-2) zt:rounded-(--radius-m) zt:border-(length:--border-width) zt:border-(--background-modifier-border) zt:px-(--size-4-3) zt:py-(--size-4-2) zt:text-(length:--font-ui-small) zt:text-muted-foreground"
     >
-      <Icon name="triangle-alert" size="s" className="zt:text-warning" />
-      <span className="zt:min-w-0 zt:flex-1">
-        {m.library_view_refresh_failed()}
-      </span>
-      <Button icon="folder-search" onClick={actions.locateZotero}>
-        {m.library_view_locate()}
-      </Button>
-    </div>
+      <div className="zt:flex zt:flex-wrap zt:items-center zt:gap-(--size-4-2)">
+        <span className="zt:min-w-0 zt:flex-1">
+          {m.library_view_refresh_failed()}
+        </span>
+        <Button icon="folder-search" onClick={actions.locateZotero}>
+          {m.library_view_locate()}
+        </Button>
+      </div>
+    </Notice>
   );
 }
 
 function ListNotFound({ actions }: { actions: Actions }) {
-  const titleId = useUniqueId();
   return (
-    <PaneState>
-      <section
-        aria-labelledby={titleId}
-        data-library-not-found="list"
-        className="zt:w-full zt:max-w-120 zt:px-(--size-4-6) zt:py-(--size-4-12) zt:text-center"
-      >
-        <div
-          id={titleId}
-          role="heading"
-          aria-level={2}
-          className="zt:text-(length:--font-ui-medium) zt:font-(--font-semibold)"
-        >
-          {m.library_view_not_found()}
-        </div>
-        <p className="zt:mt-(--size-4-2) zt:text-sm zt:text-balance zt:text-muted-foreground">
-          {m.library_view_not_found_body()}
-        </p>
-        <div className="zt:mt-(--size-4-4) zt:flex zt:flex-wrap zt:justify-center zt:gap-(--size-4-2)">
+    <PaneState
+      className="zt:max-w-120"
+      data-library-not-found="list"
+      title={m.library_view_not_found()}
+      description={m.library_view_not_found_body()}
+      actions={
+        <>
           <Button
             variant="cta"
             icon="folder-search"
@@ -144,8 +135,8 @@ function ListNotFound({ actions }: { actions: Actions }) {
           <Button icon="settings" onClick={actions.openSettings}>
             {m.welcome_action_open_settings()}
           </Button>
-        </div>
-      </section>
-    </PaneState>
+        </>
+      }
+    />
   );
 }

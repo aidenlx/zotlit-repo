@@ -1,6 +1,6 @@
 ---
 name: inlang-i18n
-description: "Define ZotLit UI messages in the Inlang Message Format and consume them through the generated JSON Language Pack facade. Use when editing messages/*.json, adding interpolation or variants, changing locale resolution, or working with m.* calls."
+description: "Word and define ZotLit UI messages in the Inlang Message Format and consume them through the generated JSON Language Pack facade. Use when editing messages/*.json, wording a command name, label or notice, adding interpolation or variants, changing locale resolution, or working with m.* calls."
 ---
 
 # Inlang messages + JSON Language Packs
@@ -9,55 +9,56 @@ Use `messages/{locale}.json` as the source of truth. The Obsidian build compiles
 those sources into a typed message facade and bundled English Language Pack;
 the runtime interprets pack data synchronously.
 
-Pair this skill with `/i18n-ui-text` when writing English UI copy.
-
 ## Project layout
 
 - `project.inlang/settings.json` — Inlang project configuration, base locale,
   and locale list.
 - `messages/{locale}.json` — shared message sources.
-- `packages/plugin-messages/` (`@zotlit/plugin-messages`) — the package of the
-  generated Message facade; every plugin package and the app import it by
-  name.
-- `packages/plugin-messages/scripts/generate-language-packs.ts` — compiler entry point.
-- `packages/plugin-messages/generated/messages.ts` — generated typed facade
-  (`@zotlit/plugin-messages/messages.ts`).
-- `packages/plugin-messages/generated/en.json` — bundled English pack.
-- `packages/plugin-messages/generated/runtime.ts` — eval-free interpreter.
-- `packages/plugin-services/src/obsidian/language-pack/start.ts` — Obsidian Locale Alias resolution and
-  startup.
+- `@zotlit/plugin-messages` — the generated Message facade, the bundled English
+  pack and the runtime. [Its guide](../../../packages/plugin-messages/AGENTS.md)
+  names the generator, the import paths, the catalog filter, and when Turbo and
+  the app build regenerate the files.
 
-Generated files are gitignored. Run:
+Generated files are gitignored. When you run package tools directly, regenerate:
 
 ```sh
 pnpm --filter @zotlit/plugin-messages generate:language-packs
 ```
-
-Turbo runs generation (`@zotlit/plugin-messages#generate:language-packs`,
-with declared inputs and outputs) before typecheck and tests. The app's Vite
-build regenerates into the same folder at build start and watches the message sources, project settings, and generator.
 
 ## Adding or changing a message
 
 1. Add or edit the key in `messages/en.json`. Use `snake_case`; keys prefixed
    `docs_` belong only to the docs site and are excluded from plugin artifacts.
    Companion copy (Zotero preferences, menus, Database Status) goes under the
-   nested `zotero` object: inspect `apps/zotero/scripts/vite-fluent-plugin.ts` for
-   the attribute shape and Fluent ID mapping; `/i18n-ui-text` covers Title Case. The plugin carries
-   a `zotero.` message only when `apps/obsidian/vite.config.ts` names it in
-   `includeMessages`; the docs site carries every one.
-2. Regenerate the facade when running package tools directly.
-3. Import the facade and keep named-input call shapes:
+   nested `zotero` object: [Localization](../../../apps/zotero/policies/localization.md) gives
+   the attribute shape and Fluent ID mapping; [English wording](#english-wording) covers Title Case. The plugin carries
+   a `zotero.` message only when its catalog filter names it (the package guide above); the docs site carries every one.
+2. Import `m` from the facade (the package guide names the import path) and keep named-input call shapes:
 
 ```ts
-import * as m from "@zotlit/plugin-messages/messages.ts";
-
-m.welcome_view_name();
-m.annot_view_filter_count({ shown: 3, total: 8 });
+m.example_view_name();
+m.example_filter_count({ shown: 3, total: 8 });
 ```
 
 Input-free messages are functions with no arguments. Input-bearing messages
 take one object whose required properties come from `input` declarations.
+
+## English wording
+
+Write the English string in `messages/en.json` first; every other locale translates it. Follow Obsidian's style guide, section "Terminology and grammar": sentence case, "select" for a pointer action, Obsidian's nouns, `→` in a navigation path, and the keyboard shortcut form. For a term or form that these rules leave open, read the current text from its source:
+
+```sh
+gh api "repos/obsidianmd/obsidian-help/contents/en/Contributing to Obsidian/Style guide.md" --jq .content | base64 -d
+```
+
+The public page is <https://obsidian.md/help/style-guide>. ZotLit adds these rules:
+
+- **Zotero nouns.** Name a Zotero object as Zotero does: item, attachment, collection, library, citation. Write each as a common noun ("Zotero library"). Product terms come from [Vocabulary](../../../policies/vocabulary.md).
+- **Companion menu labels** use Title Case, as Zotero's menus do ([Localization](../../../apps/zotero/policies/localization.md)).
+- **Notices.** A notice is one sentence that ends with a period. Use the past tense for finished work (`"Zotero database refreshed."`) and the present continuous with the ellipsis character (U+2026) for work in progress (`"Refreshing Zotero database…"`).
+- **Setting descriptions.** The first sentence says what the setting does. An optional second sentence gives the consequence or the default.
+- **Proper nouns** stay in English in every locale: Zotero and Obsidian feature names, and citation key formats.
+- **Voice.** Match the strings beside the new one in `messages/en.json`. Ask the user about a term that stays unclear, because a rename of a visible string costs more than the question.
 
 ## Inlang Message Format
 
@@ -142,8 +143,8 @@ rejected by the compiler.
 
 ## Locale behavior
 
-`packages/plugin-services/src/obsidian/language-pack/start.ts` resolves Obsidian language codes through the
-Locale Alias table. Canonical locale names follow Inlang (`zh-CN`); unmatched
-codes resolve to English. Startup always installs bundled English first.
-Downloaded Language Packs are pure JSON data and use the same generated
-facade.
+Locale resolution, the base pack and the downloaded packs follow the terms
+**Locale Alias** and **Language Pack** of the Obsidian i18n glossary, and the
+Obsidian Plugin glossary → Localization gives ZotLit's base locale and aliases
+([GLOSSARY-MAP.md](../../../GLOSSARY-MAP.md) lists both). Canonical locale names
+follow Inlang (`zh-CN`).

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { ghLandGitHub, githubRepository } from "./land-github.ts";
+import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import type { GhRun } from "./land-github.ts";
+import { ghLandGitHub, githubRepository } from "./land-github.ts";
 
 const REPO = "aidenlx/zotlit-repo";
 
@@ -26,7 +28,128 @@ const pull = (number: number, owner: string) => ({
     nameWithOwner: `${owner}/zotlit-repo`,
   },
   headRepositoryOwner: { id: "U_1", login: owner },
+  title: `feat: pull ${number}`,
+  body: `## Summary\n\nPull ${number}.`,
+  isDraft: true,
   isCrossRepository: owner !== "aidenlx",
+});
+
+describe("advanceMain", () => {
+  it.each(["success", "failure"])(
+    "reports the dispatched landing run's %s",
+    async (conclusion) => {
+      const calls: { args: string[]; input?: unknown }[] = [];
+      const github = ghLandGitHub(REPO, async (args, input) => {
+        calls.push({ args, input: input && JSON.parse(input) });
+        return JSON.stringify(
+          input ? { workflow_run_id: 12 } : { status: "completed", conclusion },
+        );
+      });
+      const diagnostic = await github
+        .advanceMain({ number: 2, head: "head", base: "base" }, () => {})
+        .then(
+          () => "",
+          (error: Error) => error.message,
+        );
+      expect(calls).toMatchObject([
+        {
+          args: arrayContaining([
+            `repos/${REPO}/actions/workflows/land.yml/dispatches`,
+          ]),
+          input: {
+            ref: "main",
+            inputs: { pull: "2", head: "head", base: "base" },
+          },
+        },
+        { args: ["api", `repos/${REPO}/actions/runs/12`] },
+      ]);
+      expect(diagnostic).toBe(
+        conclusion === "success"
+          ? ""
+          : `Land workflow failure: https://github.com/${REPO}/actions/runs/12`,
+      );
+    },
+  );
+
+  it("asks the landing workflow to skip the CI check only when the land skips it", async () => {
+    const inputs: unknown[] = [];
+    const github = ghLandGitHub(REPO, async (_args, input) => {
+      if (input) {
+        const body: unknown = JSON.parse(input);
+        inputs.push(
+          typeof body === "object" && body !== null && "inputs" in body
+            ? body.inputs
+            : undefined,
+        );
+      }
+      return JSON.stringify(
+        input
+          ? { workflow_run_id: 12 }
+          : { status: "completed", conclusion: "success" },
+      );
+    });
+
+    await github.advanceMain(
+      { number: 2, head: "head", base: "base", skipCi: true },
+      () => {},
+    );
+    await github.advanceMain(
+      { number: 2, head: "head", base: "base" },
+      () => {},
+    );
+
+    expect(inputs).toEqual([
+      { pull: "2", head: "head", base: "base", skip_ci: "true" },
+      { pull: "2", head: "head", base: "base" },
+    ]);
+  });
+});
+
+describe("advanceMain before GitHub shows the landing run", () => {
+  const notFound = new Error(
+    "gh api repos/aidenlx/zotlit-repo/actions/runs/12 exited 1: gh: Not Found (HTTP 404)",
+  );
+
+  it("waits for the dispatched run to appear, then follows it", async () => {
+    let reads = 0;
+    const progress: string[] = [];
+    const github = ghLandGitHub(
+      REPO,
+      async (_args, input) => {
+        if (input) return JSON.stringify({ workflow_run_id: 12 });
+        reads += 1;
+        if (reads <= 2) throw notFound;
+        return JSON.stringify({ status: "completed", conclusion: "success" });
+      },
+      async () => {},
+    );
+
+    await github.advanceMain(
+      { number: 2, head: "head", base: "base" },
+      (line) => progress.push(line),
+    );
+
+    expect(progress).toEqual([
+      `Land workflow not visible yet: https://github.com/${REPO}/actions/runs/12`,
+      `Land workflow not visible yet: https://github.com/${REPO}/actions/runs/12`,
+      `Land workflow completed: https://github.com/${REPO}/actions/runs/12`,
+    ]);
+  });
+
+  it("fails when the run never appears", async () => {
+    const github = ghLandGitHub(
+      REPO,
+      async (_args, input) => {
+        if (input) return JSON.stringify({ workflow_run_id: 12 });
+        throw notFound;
+      },
+      async () => {},
+    );
+
+    await expect(
+      github.advanceMain({ number: 2, head: "head", base: "base" }, () => {}),
+    ).rejects.toBe(notFound);
+  });
 });
 
 describe("findOpenPullRequest", () => {
@@ -38,7 +161,13 @@ describe("findOpenPullRequest", () => {
 
     expect(
       await github.findOpenPullRequest({ head: "feat/a", base: "main" }),
-    ).toEqual({ number: 5, url: `https://github.com/${REPO}/pull/5` });
+    ).toEqual({
+      number: 5,
+      url: `https://github.com/${REPO}/pull/5`,
+      title: "feat: pull 5",
+      body: "## Summary\n\nPull 5.",
+      draft: true,
+    });
   });
 
   it("finds no PR when only a fork has one from that branch", async () => {
@@ -53,6 +182,29 @@ describe("findOpenPullRequest", () => {
   });
 });
 
+describe("the draft state of a record PR", () => {
+  it("opens a draft PR, marks it ready, and changes it back to a draft", async () => {
+    const calls: string[][] = [];
+    const github = ghLandGitHub(REPO, async (args) => {
+      calls.push(args);
+      return `https://github.com/${REPO}/pull/4`;
+    });
+    const pull = { head: "feat/a", base: "main", title: "feat: a", body: "" };
+
+    await github.createPullRequest({ ...pull, draft: true });
+    await github.createPullRequest({ ...pull, draft: false });
+    await github.setDraft(4, false);
+    await github.setDraft(4, true);
+
+    expect(calls[0]).toContain("--draft");
+    expect(calls[1]).not.toContain("--draft");
+    expect(calls.slice(2)).toEqual([
+      ["pr", "ready", "4", "--repo", REPO],
+      ["pr", "ready", "4", "--repo", REPO, "--undo"],
+    ]);
+  });
+});
+
 const SHA = "a".repeat(40);
 
 const RUNS = `api repos/${REPO}/actions/workflows/record-pr.yml/runs?head_sha=${SHA}`;
@@ -63,10 +215,17 @@ const workflow = (
     repo = REPO,
     status = "completed",
     branch = "feat/a",
-  }: { repo?: string; status?: string; branch?: string } = {},
+    conclusion = status === "completed" ? "success" : null,
+  }: {
+    repo?: string;
+    status?: string;
+    branch?: string;
+    conclusion?: string | null;
+  } = {},
 ) => ({
   id,
   status,
+  conclusion,
   html_url: `https://github.com/${REPO}/actions/runs/${id}`,
   head_branch: branch,
   head_repository: { full_name: repo },
@@ -182,6 +341,7 @@ describe("readCheck", () => {
       status: "completed",
       conclusion: "failure",
       url: `https://github.com/${REPO}/actions/runs/1/job/3`,
+      failedJobId: 3,
       queuedAt: "2026-11-22T10:00:01Z",
       startedAt: "2026-11-22T10:00:41Z",
       completedAt: "2026-11-22T10:09:10Z",
@@ -200,6 +360,17 @@ describe("readCheck", () => {
       conclusion: "failure",
       url: `https://github.com/${REPO}/actions/runs/1/job/2`,
     });
+  });
+
+  it("fails a completed run whose own conclusion is not success, though the gate job of an earlier attempt passed", async () => {
+    expect(
+      await readCheck({
+        [RUNS]: { workflow_runs: [workflow(10, { conclusion: "cancelled" })] },
+        [`api repos/${REPO}/actions/runs/10/jobs`]: {
+          jobs: [shard(1, "success"), gate("success")],
+        },
+      }),
+    ).toMatchObject({ status: "completed", conclusion: "cancelled" });
   });
 
   it("names the check's own log when every shard passed", async () => {
@@ -224,5 +395,20 @@ describe("githubRepository", () => {
     ["/srv/git/zotlit.git", undefined],
   ])("reads %s", (url, expected) => {
     expect(githubRepository(url)).toBe(expected);
+  });
+});
+
+describe("readJobLog", () => {
+  it("reads the raw log of one job, with its colour codes", async () => {
+    const calls: string[][] = [];
+    const github = ghLandGitHub(REPO, async (args) => {
+      calls.push(args);
+      return "log text";
+    });
+
+    expect(await github.readJobLog(3)).toBe("log text");
+    expect(calls).toEqual([
+      ["api", "--allow-escape-sequences", `repos/${REPO}/actions/jobs/3/logs`],
+    ]);
   });
 });

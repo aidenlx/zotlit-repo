@@ -1,14 +1,14 @@
+import { missingCustomField } from "./custom-field-uses.ts";
 import type { Diagnostic } from "./diagnose.ts";
-import { ItemQueryError } from "./error.ts";
 import type { ItemQueryErrorCode } from "./error.ts";
+import { ItemQueryError } from "./error.ts";
 import type { QueryItem } from "./fields.ts";
 import { matches } from "./filter-evaluate.ts";
 import { planFilter } from "./filter-plan.ts";
-import { queryItemFrom } from "./item-seed.ts";
 import type { QueryItemSeed } from "./item-seed.ts";
+import { queryItemFrom } from "./item-seed.ts";
 import type { QueryClock } from "./query-clock.ts";
 import { ITEMS } from "./query-items.ts";
-import { missingCustomField } from "./query-sources.ts";
 
 export interface ItemFilter {
   readonly matches: (item: QueryItem, clock?: QueryClock) => boolean;
@@ -27,7 +27,7 @@ export function planItemFilter(
 function plan(text: string) {
   const planned = planFilter(text);
   if ("kind" in planned)
-    return new ItemQueryError({
+    return ItemQueryError.make({
       dataset: ITEMS,
       fault: planned,
       location: {
@@ -61,7 +61,7 @@ export function testItemSeed(
   if (missing)
     return {
       kind: "problem",
-      diagnostic: new ItemQueryError({
+      diagnostic: ItemQueryError.make({
         dataset: ITEMS,
         fault: missing.fault,
         location: { argument: "filter", span: missing.at },
@@ -73,7 +73,8 @@ export function testItemSeed(
       (needs) =>
         needs.attachments !== undefined ||
         needs.annotations !== undefined ||
-        needs.notes !== undefined,
+        needs.notes !== undefined ||
+        needs.activity !== undefined,
     )
   )
     return { kind: "unavailable" };

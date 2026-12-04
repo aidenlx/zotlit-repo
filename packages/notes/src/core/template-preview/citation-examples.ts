@@ -12,7 +12,7 @@ import type {
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import { restoreTemplateData } from "./restore-template-data.ts";
-import { SAMPLE_ANNOTATIONS } from "./sample-annotations.ts";
+import { SAMPLE_ANNOTATIONS, sampleSnapshot } from "./sample-annotations.ts";
 import book from "./samples/book.json" with { type: "json" };
 import journalArticle from "./samples/journal-article.json" with { type: "json" };
 
@@ -66,8 +66,8 @@ function highlightPageLabel(): string {
   return pageLabel;
 }
 
-const article = journalArticle as unknown as ItemSnapshot;
-const monograph = book as unknown as ItemSnapshot;
+const article = sampleSnapshot(journalArticle);
+const monograph = sampleSnapshot(book);
 
 export const CITATION_EXAMPLE_ITEM: ItemSnapshot = article;
 
@@ -93,10 +93,11 @@ function citedRef(snapshot: ItemSnapshot): CiteRef {
 }
 
 function citedItem(snapshot: ItemSnapshot): TemplateCiteItemData {
-  const base = restoreTemplateData(
+  const restored: object = restoreTemplateData(
     snapshot.roots.filename,
     snapshot.descriptors.filename,
-  ) as unknown as TemplateFilenameItemData;
+  );
+  const base = restored as TemplateFilenameItemData;
   const {
     authors: _authors,
     authorsShort: _authorsShort,

@@ -4,6 +4,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { ExcerptViewport } from "./geometry.ts";
 
+import { ExcerptImageError } from "#core/excerpt-image/error.ts";
 import {
   openExcerptFile,
   pdfStamp,
@@ -86,7 +87,11 @@ export const borrowedExcerptPage = Effect.fn("ExcerptImage.borrowedPage")(
       ),
     );
     if (!verdict?.match) return null;
-    const page = yield* Effect.tryPromise(() => borrowed.page(pageIndex));
+    const page = yield* Effect.tryPromise({
+      try: () => borrowed.page(pageIndex),
+      catch: (cause) =>
+        ExcerptImageError.make({ message: "Reader page did not load", cause }),
+    });
     if (!page || !borrowed.current()) return null;
     return {
       page,
@@ -100,7 +105,8 @@ const verdictFor = Effect.fnUntraced(function* (
   borrowed: BorrowedExcerptDocument,
 ) {
   const file = yield* openExcerptFile(borrowed.path);
-  const info = pdfStamp(yield* file.stat);
+  const statResult = yield* file.stat;
+  const info = pdfStamp(statResult);
   const remembered = verdicts.get(borrowed.document);
   if (
     remembered &&
@@ -113,11 +119,19 @@ const verdictFor = Effect.fnUntraced(function* (
     verdicts.set(borrowed.document, verdict);
     return verdict;
   }
-  const data = yield* Effect.tryPromise(() => borrowed.bytes());
+  const data = yield* Effect.tryPromise({
+    try: () => borrowed.bytes(),
+    catch: (cause) =>
+      ExcerptImageError.make({
+        message: "Reader document bytes unreadable",
+        cause,
+      }),
+  });
   let match = false;
   if (data && data.byteLength === info.size) {
     const bytes = yield* readBounded(file, info.size + 1);
-    const after = pdfStamp(yield* file.stat);
+    const statResult = yield* file.stat;
+    const after = pdfStamp(statResult);
     if (
       bytes.length !== info.size ||
       after.size !== info.size ||

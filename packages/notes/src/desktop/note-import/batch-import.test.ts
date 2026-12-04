@@ -3,17 +3,20 @@ import type {
   BatchClassifyControls,
   BatchModalOptions,
   BatchRunControls,
+  FlatManifest,
   FlatTask,
+  HierarchyManifest,
 } from "#desktop/batch/modal/index.ts";
+import type { BatchManifest } from "#desktop/batch/modal/types.ts";
 import type { CreationProfileSelection } from "#desktop/note-feature/index.ts";
 import type { ProfileReader } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { TFile } from "obsidian";
 import type { App, CachedMetadata } from "obsidian";
-import { beforeEach, describe, expect, vi } from "vitest";
+import { TFile } from "obsidian";
 import type { Mock } from "vitest";
+import { beforeEach, describe, expect, vi } from "vitest";
 
 import { excerptReuseProbe } from "@zotlit/annotations/__fixtures__/excerpt-image/reuse.ts";
 import type { ExcerptSummary } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
@@ -36,11 +39,14 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessReadsService,
   recordCalls,
   sharedClientOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
+import { overridingClient } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import type { TestReads } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
@@ -60,24 +66,24 @@ import {
   batchImportToast,
   childImportToast,
 } from "./batch-import-notices.ts";
-import {
-  runBatchImport,
-  runBatchImportAll,
-  runChildImportByKey,
-} from "./batch-import.ts";
 import type {
   BatchImport,
   BatchImportPorts,
   BatchImportResult,
 } from "./batch-import.ts";
 import type { BatchImportServices } from "./batch-import.ts";
+import {
+  runBatchImport,
+  runBatchImportAll,
+  runChildImportByKey,
+} from "./batch-import.ts";
 import { importAllNotes } from "./commands.ts";
-import { NoteImporter, NoteImportProfileError } from "./service.ts";
 import type {
   ImportNoteOptions,
   PreparedExplicitImport,
   WriteOutcome,
 } from "./service.ts";
+import { NoteImporter, NoteImportProfileError } from "./service.ts";
 import type { NoteImportView } from "./view.ts";
 
 import { unimplementedProfileDialogServices } from "#__fixtures__/profile/dialogs.ts";
@@ -90,37 +96,27 @@ import { ProfileAnnotationError } from "#obsidian/template/service.ts";
 const openedModals: BatchModalOptions[] = [];
 const confirmMock = vi.fn();
 
-vi.mock("#desktop/batch/modal/index.ts", () => {
-  class FlatManifest {
-    readonly options: unknown;
-
-    constructor(options: unknown) {
-      this.options = options;
-    }
-  }
-  class HierarchyManifest {
-    readonly options: unknown;
-
-    constructor(options: unknown) {
-      this.options = options;
-    }
-  }
-  return { FlatManifest, HierarchyManifest };
-});
-
 function classifyControls(): BatchClassifyControls {
   return { onProgress: vi.fn(), signal: new AbortController().signal };
 }
 
+type ClassifiedManifest = {
+  options: FlatManifest["options"] & HierarchyManifest["options"];
+};
+
+function classifiedOf(manifest: BatchManifest): ClassifiedManifest {
+  if (!("options" in manifest))
+    throw new Error("the manifest holds no options");
+  return { options: manifest.options as ClassifiedManifest["options"] };
+}
+
 async function driveLastModal(): Promise<{
-  manifest: { options: any };
+  manifest: ClassifiedManifest;
   onItemSettled: ReturnType<typeof vi.fn>;
 }> {
   const opts = openedModals.at(-1);
   if (!opts) throw new Error("no modal was opened");
-  const manifest = (await opts.onClassify(classifyControls())) as unknown as {
-    options: any;
-  };
+  const manifest = classifiedOf(await opts.onClassify(classifyControls()));
   const onItemSettled = vi.fn();
   const controls: BatchRunControls = {
     onItemSettled,
@@ -301,9 +297,12 @@ interface ImportDeps {
 const settled = <A>(call: () => Promise<A>) =>
   Effect.promise(() => call()).pipe(
     Effect.catchDefect((defect) =>
-      defect instanceof NoteImportProfileError
+      Schema.is(NoteImportProfileError)(defect)
         ? Effect.fail(defect)
-        : Effect.die(defect),
+        : cannotFail(
+            "A rejection other than a profile error is a fault the test throws on purpose",
+            defect,
+          ),
     ),
   );
 
@@ -532,26 +531,26 @@ it("lets the batch chip change only orphans while existing and parent stamps rem
   using settingsUpdate = vi.spyOn(deps.settings, "update");
   await importOver(deps).runBatchImport("note", [1, 2, 3]);
   const options = openedModals.at(-1)!;
-  const manifest = (await options.onClassify(classifyControls())) as any;
+  const manifest = classifiedOf(await options.onClassify(classifyControls()));
   const choice = manifest.options.groups.find(
-    (group: any) => group.profileChoice,
+    (group) => group.profileChoice,
   )?.profileChoice;
-  expect(choice.label).toBe("Papers");
+  expect(choice!.label).toBe("Papers");
   expect(settingsUpdate).not.toHaveBeenCalled();
-  await choice.choose();
+  await choice!.choose();
   expect(manifest.options.tasks).toMatchObject([
     { id: 1, profile: "Books" },
     { id: 2, profile: "Papers", path: "Papers/Note2.md" },
     { id: 3, profile: "Books", path: "Books/Note3.md" },
   ]);
-  expect(choice.source).toBe("asked");
+  expect(choice!.source).toBe("asked");
   expect(chooseProfile).toHaveBeenCalledOnce();
   expect(imports).not.toHaveBeenCalled();
   expect(
-    manifest.options.groups.filter((group: any) => group.profileChoice),
+    manifest.options.groups.filter((group) => group.profileChoice),
   ).toHaveLength(1);
-  expect(manifest.options.tasks[2].kind).not.toBe(
-    manifest.options.tasks[1].kind,
+  expect(manifest.options.tasks[2]!.kind).not.toBe(
+    manifest.options.tasks[1]!.kind,
   );
   expect(settingsUpdate).not.toHaveBeenCalled();
   const result = await options.onRun({
@@ -599,9 +598,9 @@ it("keeps parent-only imports read-only without a settings write", async () => {
   using settingsUpdate = vi.spyOn(deps.settings, "update");
   await importOver(deps).runBatchImport("child", [10]);
   const options = openedModals.at(-1)!;
-  const manifest = (await options.onClassify(classifyControls())) as any;
-  expect(manifest.options.parents[0].profileChoice).toBeUndefined();
-  expect(manifest.options.parents[0].children).toMatchObject([
+  const manifest = classifiedOf(await options.onClassify(classifyControls()));
+  expect(manifest.options.parents[0]!.profileChoice).toBeUndefined();
+  expect(manifest.options.parents[0]!.children).toMatchObject([
     { profile: "Books" },
     { profile: "Books" },
   ]);
@@ -636,14 +635,14 @@ it.each([true, false])(
     seedNotes([1]);
     await importOver(deps).runBatchImport("note", [1, 2]);
     const options = openedModals.at(-1)!;
-    const manifest = (await options.onClassify(classifyControls())) as any;
+    const manifest = classifiedOf(await options.onClassify(classifyControls()));
     expect(manifest.options.tasks).toMatchObject([{ id: 1 }]);
-    expect(manifest.options.tasks[0].profile).toBe(
+    expect(manifest.options.tasks[0]!.profile).toBe(
       additionalProfiles ? stamp : undefined,
     );
-    expect(
-      manifest.options.groups.some((group: any) => group.profileChoice),
-    ).toBe(false);
+    expect(manifest.options.groups.some((group) => group.profileChoice)).toBe(
+      false,
+    );
     const onItemSettled = vi.fn();
     expect(
       await options.onRun({
@@ -690,10 +689,12 @@ describe("classify through the NoteRefs stream", () => {
 
     await importOver(deps).runBatchImport("note", [1, 2, 3]);
     const modal = openedModals.at(-1)!;
-    const manifest = (await modal.onClassify({
-      onProgress: (classified) => progress.push(classified),
-      signal: new AbortController().signal,
-    })) as any;
+    const manifest = classifiedOf(
+      await modal.onClassify({
+        onProgress: (classified) => progress.push(classified),
+        signal: new AbortController().signal,
+      }),
+    );
     const result = await modal.onRun({
       onItemSettled: vi.fn(),
       stop: Deferred.makeUnsafe<void>(),
@@ -725,25 +726,25 @@ describe("classify through the NoteRefs stream", () => {
     const { deps } = makeDeps(
       {},
       {
-        wrap: (client) => ({
-          ...client,
-          NoteRefs: ((payload: object, options?: object) =>
-            Stream.concat(
-              (
-                client.NoteRefs as unknown as (
-                  payload: object,
-                  options?: object,
-                ) => Stream.Stream<unknown>
-              )(payload, options),
-              Stream.never,
-            ).pipe(
-              Stream.onExit((exit) =>
-                Effect.sync(() => {
-                  interrupted = Exit.hasInterrupts(exit);
-                }),
+        wrap: (client) => {
+          const noteRefs = client.NoteRefs as (
+            payload: object,
+            options?: object,
+          ) => unknown;
+          return overridingClient(client, {
+            NoteRefs: (payload: object, options?: object) =>
+              Stream.concat(
+                noteRefs(payload, options) as Stream.Stream<unknown>,
+                Stream.never,
+              ).pipe(
+                Stream.onExit((exit) =>
+                  Effect.sync(() => {
+                    interrupted = Exit.hasInterrupts(exit);
+                  }),
+                ),
               ),
-            )) as unknown as ZoteroReadsClient["NoteRefs"],
-        }),
+          });
+        },
       },
     );
     seedNotes([1]);
@@ -764,25 +765,25 @@ describe("classify through the NoteRefs stream", () => {
     const { deps } = makeDeps(
       {},
       {
-        wrap: (client) => ({
-          ...client,
-          NoteRefs: ((payload: object, options?: object) =>
-            Stream.concat(
-              (
-                client.NoteRefs as unknown as (
-                  payload: object,
-                  options?: object,
-                ) => Stream.Stream<unknown>
-              )(payload, options),
-              Stream.never,
-            ).pipe(
-              Stream.onExit((exit) =>
-                Effect.sync(() => {
-                  interrupted = Exit.hasInterrupts(exit);
-                }),
+        wrap: (client) => {
+          const noteRefs = client.NoteRefs as (
+            payload: object,
+            options?: object,
+          ) => unknown;
+          return overridingClient(client, {
+            NoteRefs: (payload: object, options?: object) =>
+              Stream.concat(
+                noteRefs(payload, options) as Stream.Stream<unknown>,
+                Stream.never,
+              ).pipe(
+                Stream.onExit((exit) =>
+                  Effect.sync(() => {
+                    interrupted = Exit.hasInterrupts(exit);
+                  }),
+                ),
               ),
-            )) as unknown as ZoteroReadsClient["NoteRefs"],
-        }),
+          });
+        },
       },
     );
     seedNotes([1]);
@@ -850,7 +851,7 @@ describe("Import all notes (runBatchImportAll)", () => {
       50, 51,
     ]);
     expect(
-      manifest.options.groups.map((group: any) => group.header({ count: 1 })),
+      manifest.options.groups.map((group) => group.header({ count: 1 })),
     ).toEqual([
       "My Library · Import (1)",
       "My Library · Overwrite (1)",
@@ -868,7 +869,7 @@ describe("Import all notes (runBatchImportAll)", () => {
 
     const { manifest } = await driveLastModal();
     expect(
-      manifest.options.groups.map((group: any) => group.header({ count: 2 })),
+      manifest.options.groups.map((group) => group.header({ count: 2 })),
     ).toEqual(["Import (2)", "Overwrite (2)"]);
   });
 
@@ -1049,7 +1050,7 @@ describe("single note import (mode=note, 1 id)", () => {
     expect(openedModals).toHaveLength(0);
     expect(importNote).toHaveBeenCalledTimes(1);
     expect(importNote.mock.calls[0]![1]).toMatchObject({
-      reads: expect.any(Object),
+      reads: anyOf(Object),
     });
     expect(result).toEqual({
       outcome: "single",
@@ -1401,7 +1402,7 @@ describe("up-to-date classification", () => {
     expect(manifest.options.tasks).toHaveLength(1);
     expect(manifest.options.tasks[0]).toMatchObject({ kind: "1:create" });
     expect(manifest.options.upToDate).toHaveLength(1);
-    expect(manifest.options.upToDate[0]).toMatchObject({ label: "Note 50" });
+    expect(manifest.options.upToDate?.[0]).toMatchObject({ label: "Note 50" });
     expect(importNote).toHaveBeenCalledTimes(1);
   });
 
@@ -1475,7 +1476,7 @@ describe("child-mode modal classify", () => {
     expect(manifest.options.parents[0]).toMatchObject({
       label: "Parent paper",
     });
-    expect(manifest.options.parents[0].children).toHaveLength(2);
+    expect(manifest.options.parents[0]!.children).toHaveLength(2);
     expect(importNote).toHaveBeenCalledTimes(2);
   });
 
@@ -1529,13 +1530,13 @@ describe("Import child notes (runChildImportByKey)", () => {
     const { deps } = makeDeps(
       {},
       {
-        wrap: (client) => ({
-          ...client,
-          ItemsByIndexedKeys: (() =>
-            Effect.fail(
-              new DbUnavailable({ message: "sqlite read failed" }),
-            )) as unknown as ZoteroReadsClient["ItemsByIndexedKeys"],
-        }),
+        wrap: (client) =>
+          overridingClient(client, {
+            ItemsByIndexedKeys: () =>
+              Effect.fail(
+                DbUnavailable.make({ message: "sqlite read failed" }),
+              ),
+          }),
       },
     );
 
@@ -1574,10 +1575,12 @@ describe("Import child notes (runChildImportByKey)", () => {
     expect(
       Reflect.apply(error as (...args: unknown[]) => string, null, [
         "fallback",
-        new ProfileAnnotationError({
-          code: "missing-literature-note-template",
-          document: "missing.md",
-          hint: "Restore the document.",
+        ProfileAnnotationError.make({
+          diagnostic: {
+            code: "missing-literature-note-template",
+            document: "missing.md",
+            hint: "Restore the document.",
+          },
         }),
       ]),
     ).toContain("missing.md");

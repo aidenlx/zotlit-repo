@@ -1,7 +1,6 @@
 import type { ObsidianEventEmitter } from "#obsidian-event-source.ts";
-import { Context, Effect, Layer } from "effect";
 import type { Stream } from "effect";
-import { FileSystemAdapter, TFolder } from "obsidian";
+import { Context, Effect, Layer } from "effect";
 import type {
   App,
   DataAdapter,
@@ -10,6 +9,7 @@ import type {
   TFile,
   Vault as ObsidianVault,
 } from "obsidian";
+import { TFolder } from "obsidian";
 
 import { isErrno } from "@zotlit/plugin-kernel/errno.ts";
 import {
@@ -85,8 +85,6 @@ export interface VaultShape {
     path: string,
   ): Effect.Effect<TAbstractFile | null>;
   readonly getMarkdownFiles: Effect.Effect<TFile[]>;
-  fullPath(path: string): Effect.Effect<string | null>;
-  reconcileFile(path: string): Effect.Effect<void, VaultError>;
   readonly changes: Stream.Stream<VaultEvent>;
 }
 
@@ -161,7 +159,7 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
         try: () => source.adapter.read(path),
         catch: (cause) =>
           isErrno(cause, "ENOENT")
-            ? new FileNotFound({ path, cause })
+            ? FileNotFound.make({ path, cause })
             : vaultError("readPath", path)(cause),
       }),
     ),
@@ -171,7 +169,7 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     create: Effect.fn("Vault.create")(
       (path, data, options): Effect.Effect<TFile, FileExists | VaultError> => {
         const held = heldInAnyCase(path);
-        if (held) return Effect.fail(new FileExists({ path: held.path }));
+        if (held) return Effect.fail(FileExists.make({ path: held.path }));
         const target = underHeldParent(path);
         return call("create", target, () =>
           source.create(target, data, options),
@@ -203,20 +201,6 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     ),
     getMarkdownFiles: Effect.sync(() => source.getMarkdownFiles()).pipe(
       Effect.withSpan("Vault.getMarkdownFiles"),
-    ),
-    fullPath: Effect.fn("Vault.fullPath")((path) =>
-      Effect.sync(() =>
-        source.adapter instanceof FileSystemAdapter
-          ? source.adapter.getFullPath(path)
-          : null,
-      ),
-    ),
-    reconcileFile: Effect.fn("Vault.reconcileFile")((path) =>
-      call("reconcileFile", path, async () => {
-        if (!(source.adapter instanceof FileSystemAdapter))
-          throw new Error("The vault is not on a file system");
-        await source.adapter.reconcileInternalFile(path);
-      }),
     ),
     changes: events.stream,
   });

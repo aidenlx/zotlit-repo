@@ -1,6 +1,6 @@
 import { regex } from "arkregex";
-import { findNodeAtOffset, getLocation, parseTree } from "jsonc-parser";
 import type { Node } from "jsonc-parser";
+import { findNodeAtOffset, getLocation, parseTree } from "jsonc-parser";
 
 import type { ContractType } from "@zotlit/db/contract/ir";
 
@@ -11,8 +11,8 @@ import {
   resolve,
   sampleJson,
 } from "./contract.ts";
-import { expressionClasses } from "./expression-tokens.ts";
 import type { ExpressionRole } from "./expression-tokens.ts";
+import { expressionClasses } from "./expression-tokens.ts";
 import { templateToken } from "./highlight.ts";
 import { jsonOperators, jsonFunctions } from "./json-e-catalog.ts";
 import { rankSuggestions } from "./matching.ts";
@@ -181,9 +181,8 @@ function localScope(node: Node, key: string, outer: Scope): Scope {
   ];
   if (operator === "$map" && type?.kind === "object") {
     const options = fields(type).map((field) => field.type);
-    const value: ContractType = options.length
-      ? { kind: "union", options }
-      : { kind: "unknown" };
+    const value: ContractType =
+      options.length > 0 ? { kind: "union", options } : { kind: "unknown" };
     const keyType: ContractType = { kind: "primitive", type: "string" };
     values =
       names.length === 1
@@ -272,17 +271,22 @@ export function jsonExpressions(
       for (const property of props) {
         const [key, value] = property.children ?? [];
         if (!key) continue;
+        const name: unknown = key.value;
         visit(key, bindings, {
           expression: conditions && key.value !== "$default",
         });
         if (value)
           visit(value, localScope(node, key.value as string, bindings), {
             expression:
-              key.value === "$eval" ||
-              key.value === "$if" ||
-              (keys.includes("$find") && key.value.startsWith("each(")) ||
-              (keys.includes("$sort") && key.value.startsWith("by(")),
-            conditions: key.value === "$switch" || key.value === "$match",
+              name === "$eval" ||
+              name === "$if" ||
+              (keys.includes("$find") &&
+                typeof name === "string" &&
+                name.startsWith("each(")) ||
+              (keys.includes("$sort") &&
+                typeof name === "string" &&
+                name.startsWith("by(")),
+            conditions: name === "$switch" || name === "$match",
           });
       }
     } else for (const child of node.children ?? []) visit(child, bindings);
@@ -364,7 +368,7 @@ export function jsonSyntaxTokens(source: string) {
               )
         ) {
           const decoded = stringSource(source, key);
-          if (decoded.text.length)
+          if (decoded.text.length > 0)
             result.push({
               from: decoded.offsets[0]!,
               to: decoded.offsets.at(-1)!,
@@ -537,7 +541,7 @@ function structuralSuggestions(
     .filter((p) => p !== current)
     .map((p) => p.children?.[0]?.value as string);
   const operator = keys.find((name) => jsonOperators[name]);
-  const condition = object.parent?.children?.[0]?.value;
+  const condition: unknown = object.parent?.children?.[0]?.value;
   const catalog = operator
     ? Object.entries(jsonOperators[operator]!.siblings ?? {}).map(
         ([name, value]) =>

@@ -1,11 +1,11 @@
-import type { DocumentCitationSet } from "#obsidian/citation-index/service.ts";
 import { it as effectIt } from "@effect/vitest";
 // @vitest-environment happy-dom
 import { DateTime, Effect } from "effect";
-import { TFile } from "obsidian";
 import type { App, Editor, Modifier } from "obsidian";
+import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { makeItem } from "@zotlit/db/item-fixture";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ItemLookupHandle } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
@@ -21,6 +21,7 @@ import type { CitationSuggestDeps } from "./register.ts";
 import {
   createCitationIndexHarness,
   KEY_A,
+  KEY_B,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
@@ -30,6 +31,11 @@ beforeEach(() => {
   bridge = openTestBridge();
   return () => bridge[Symbol.asyncDispose]();
 });
+
+const FULL_ITEM = makeItem(
+  { itemType: "book", citationKey: "doe2024" },
+  { key: "ABC123", indexedKey: "ABC123" },
+);
 
 function searchHit(): SearchHit {
   return stubService<SearchHit>("SearchHit", {
@@ -53,7 +59,10 @@ function makeModal(
   const { lookup = { openSession: vi.fn() }, ...rest } = overrides;
   const deps = stubService<CitationSuggestDeps>("CitationSuggestDeps", {
     app: stubService<App>("App", {}),
-    lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", lookup),
+    lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
+      item: async () => FULL_ITEM,
+      ...lookup,
+    }),
     bridge,
     citationTemplate: stubService<CitationSuggestDeps["citationTemplate"]>(
       "CitationTemplate",
@@ -94,7 +103,7 @@ describe("InsertCitationModal keymap", () => {
   function findShiftEnter(
     modal: InsertCitationModal,
   ): ((evt: KeyboardEvent) => boolean | void) | undefined {
-    const scope = modal.scope as unknown as {
+    const scope = modal.scope as typeof modal.scope & {
       handlers: {
         modifiers: Modifier[] | null;
         key: string | null;
@@ -341,6 +350,15 @@ describe("InsertCitationModal Uses", () => {
 });
 
 describe("Insert Citation document citations", () => {
+  function observe(modal: InsertCitationModal) {
+    const refreshed = Promise.withResolvers<void>();
+    const renderSuggestions = vi.fn();
+    modal.inputEl = document.createElement("input");
+    modal.inputEl.addEventListener("input", () => refreshed.resolve());
+    modal.chooser = { values: null, renderSuggestions };
+    return { refreshed: refreshed.promise, renderSuggestions };
+  }
+
   effectIt.effect(
     "prioritizes resolved citations from the real Citation Index",
     () =>
@@ -348,6 +366,8 @@ describe("Insert Citation document citations", () => {
         await using index = await createCitationIndexHarness({
           "draft.md": "A source [@doe2024].",
         });
+        index.workspace.layoutReady();
+        await index.index.bridge.runPromise(index.index.whenIndexed);
         const search = vi.fn().mockResolvedValue([]);
         const modal = makeModal(
           {
@@ -355,6 +375,7 @@ describe("Insert Citation document citations", () => {
             lookup: {
               openSession: () => ({
                 search,
+                state: () => ({ _tag: "Ready", updating: false }),
                 close() {},
                 [Symbol.dispose]() {},
               }),
@@ -364,74 +385,121 @@ describe("Insert Citation document citations", () => {
           index.draft,
         );
         using _close = { [Symbol.dispose]: () => modal.onClose() };
+        const { refreshed } = observe(modal);
         modal.onOpen();
         await modal.getSuggestions("");
-        expect(search).toHaveBeenCalledWith("", { limit: 50, cited: [KEY_A] });
+        await refreshed;
+        await modal.getSuggestions("");
+        expect(search).toHaveBeenLastCalledWith("", {
+          limit: 50,
+          cited: [KEY_A],
+        });
+      }),
+  );
+
+  effectIt.effect.each([200, 20_000])(
+    "resolves the citekeys of a %i-line note in one Worker request for each open",
+    (lines) =>
+      Effect.promise(async () => {
+        await using index = await createCitationIndexHarness({
+          "draft.md": [
+            "[@doe2024] [@roe2025; @doe2024] @nobody2020",
+            ...Array.from(
+              { length: lines - 1 },
+              (_, line) => `Line ${line} cites @filler${line}.`,
+            ),
+          ].join("\n"),
+        });
+        index.workspace.layoutReady();
+        await index.index.bridge.runPromise(index.index.whenIndexed);
+        index.db.lookupRequests = 0;
+        index.db.citedItemsRequests = 0;
+        const search = vi.fn().mockResolvedValue([]);
+        const modal = makeModal(
+          {
+            citationIndex: index.runtime.runSync(CitationIndex),
+            lookup: {
+              openSession: () => ({
+                search,
+                state: () => ({ _tag: "Ready", updating: false }),
+                close() {},
+                [Symbol.dispose]() {},
+              }),
+            },
+          },
+          stubService<Editor>("Editor", {}),
+          index.draft,
+        );
+        using _close = { [Symbol.dispose]: () => modal.onClose() };
+        const { refreshed } = observe(modal);
+        modal.onOpen();
+        await modal.getSuggestions("");
+        await refreshed;
+        for (const query of ["", "d", "do", "doe"])
+          await modal.getSuggestions(query);
+        expect(search).toHaveBeenCalledTimes(5);
+        expect(search).toHaveBeenLastCalledWith("doe", {
+          limit: 50,
+          cited: [KEY_A, KEY_B],
+        });
+        expect(index.db.citedItemsRequests).toBe(1);
+        expect(index.db.lookupRequests).toBe(0);
       }),
   );
 
   const file = new TFile();
   file.path = "Draft.md";
-  function setup(
-    read: CitationSuggestDeps["citationIndex"]["getDocumentCitationSet"],
-  ) {
+  function setup(read: CitationSuggestDeps["citationIndex"]["citedItems"]) {
     const search = vi.fn().mockResolvedValue([]);
     const modal = makeModal(
       {
         lookup: {
           openSession: () => ({
             search,
+            state: () => ({ _tag: "Ready", updating: false }),
             close() {},
             [Symbol.dispose]() {},
           }),
         },
-        citationIndex: { getDocumentCitationSet: read },
+        citationIndex: { citedItems: read },
       },
       stubService<Editor>("Editor", {}),
       file,
     );
-    return { modal, search, [Symbol.dispose]: () => modal.onClose() };
+    return {
+      modal,
+      search,
+      ...observe(modal),
+      [Symbol.dispose]: () => modal.onClose(),
+    };
   }
 
-  effectIt.effect(
-    "reads once per open, skipping unresolved keys, and aborts on close",
-    () =>
-      Effect.promise(async () => {
-        const read = vi.fn(() =>
-          Effect.succeed(
-            stubService<DocumentCitationSet>("DocumentCitationSet", {
-              citations: [{ indexedKey: "AAAA2222" }, { indexedKey: null }].map(
-                (citation) =>
-                  stubService<DocumentCitationSet["citations"][number]>(
-                    "Citation",
-                    citation,
-                  ),
-              ),
-            }),
-          ),
-        );
-        using h = setup(read);
-        h.modal.onOpen();
-        await h.modal.getSuggestions("");
-        await h.modal.getSuggestions("Paper");
-        expect(read).toHaveBeenCalledTimes(1);
-        expect(read).toHaveBeenCalledWith(file);
-        expect(h.search).toHaveBeenLastCalledWith("Paper", {
-          limit: 50,
-          cited: ["AAAA2222"],
-        });
-        h.modal.onClose();
-        h.modal.onOpen();
-        await h.modal.getSuggestions("");
-        expect(read).toHaveBeenCalledTimes(2);
-      }),
+  effectIt.effect("reads once per open and aborts on close", () =>
+    Effect.promise(async () => {
+      const read = vi.fn(() => Effect.succeed<readonly string[]>(["AAAA2222"]));
+      using h = setup(read);
+      h.modal.onOpen();
+      await h.modal.getSuggestions("");
+      await h.refreshed;
+      await h.modal.getSuggestions("Paper");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledWith(file);
+      expect(h.search).toHaveBeenLastCalledWith("Paper", {
+        limit: 50,
+        cited: ["AAAA2222"],
+      });
+      h.modal.onClose();
+      h.modal.onOpen();
+      await h.modal.getSuggestions("");
+      expect(read).toHaveBeenCalledTimes(2);
+    }),
   );
 
   effectIt.effect("continues searching after a document read fails", () =>
     Effect.promise(async () => {
       using h = setup(
         vi.fn(() =>
-          Effect.fail(new DbUnavailable({ message: "Index unavailable" })),
+          Effect.fail(DbUnavailable.make({ message: "Index unavailable" })),
         ),
       );
       h.modal.onOpen();
@@ -447,29 +515,40 @@ describe("Insert Citation document citations", () => {
         const read = vi
           .fn()
           .mockReturnValueOnce(Effect.never)
-          .mockReturnValue(
-            Effect.succeed(
-              stubService<DocumentCitationSet>("DocumentCitationSet", {
-                citations: [
-                  stubService<DocumentCitationSet["citations"][number]>(
-                    "Citation",
-                    { indexedKey: "BBBB3333" },
-                  ),
-                ],
-              }),
-            ),
-          );
+          .mockReturnValue(Effect.succeed<readonly string[]>(["BBBB3333"]));
         using h = setup(read);
         h.modal.onOpen();
-        const pending = h.modal.getSuggestions("");
+        await h.modal.getSuggestions("");
         h.modal.onClose();
         h.modal.onOpen();
-        await expect(pending).resolves.toEqual([]);
+        await h.refreshed;
         await h.modal.getSuggestions("");
-        expect(h.search).toHaveBeenCalledExactlyOnceWith("", {
-          limit: 50,
-          cited: ["BBBB3333"],
-        });
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(h.search.mock.calls).toEqual([
+          ["", { limit: 50, cited: [] }],
+          ["", { limit: 50, cited: ["BBBB3333"] }],
+        ]);
+      }),
+  );
+
+  effectIt.effect(
+    "marks the shown rows in place when the query changed before the cited Items arrive",
+    () =>
+      Effect.promise(async () => {
+        const answer = Promise.withResolvers<readonly string[]>();
+        using h = setup(() => Effect.promise(() => answer.promise));
+        const alpha = { ...searchHit(), cited: false };
+        h.search.mockResolvedValue([alpha]);
+        h.modal.onOpen();
+        h.modal.inputEl.value = "Paper";
+        h.modal.chooser.values = await h.modal.getSuggestions("Paper");
+        const rendered = Promise.withResolvers<void>();
+        h.renderSuggestions.mockImplementation(() => rendered.resolve());
+        answer.resolve([alpha.item.indexedKey]);
+        await rendered.promise;
+        expect(h.renderSuggestions).toHaveBeenCalledOnce();
+        expect(h.modal.chooser.values).toEqual([{ ...alpha, cited: true }]);
+        expect(h.search).toHaveBeenCalledOnce();
       }),
   );
 });

@@ -1,5 +1,5 @@
-import { QueryObserver } from "@tanstack/query-core";
 import type { QueryObserverOptions } from "@tanstack/query-core";
+import { QueryObserver } from "@tanstack/query-core";
 import {
   Cause,
   Context,
@@ -7,7 +7,7 @@ import {
   Duration,
   Effect,
   Exit,
-  Fiber,
+  FiberSet,
   Layer,
   PubSub,
   Scope,
@@ -22,9 +22,13 @@ import { forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { CitationLookupRequest } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
+import type { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 export interface CitationLookupObservation extends Disposable {
@@ -49,7 +53,13 @@ export class CitationLookup extends Context.Service<
       request: CitationLookupRequest,
     ): Effect.Effect<
       CitationLookupAnswer,
-      DbUnavailable | RpcClientError.RpcClientError
+      DbUnavailable | ReadTooLarge | RpcClientError.RpcClientError
+    >;
+    citedItems(
+      request: Omit<CitationLookupRequest, "indexedKeys">,
+    ): Effect.Effect<
+      readonly string[],
+      DbUnavailable | ReadTooLarge | RpcClientError.RpcClientError
     >;
     observe(changed: () => void): Effect.Effect<CitationLookupObservation>;
     readonly whenResolved: Effect.Effect<void>;
@@ -74,6 +84,9 @@ export function lookupChanged(
     Stream.map(() => undefined),
   );
 }
+
+export const lookupAnswerKey = (state: CitationLookupState): string | null =>
+  state.status === "failed" ? "failed" : state.revision;
 
 export function lookupStatusChanged(
   lookup: Pick<CitationLookup["Service"], "changes">,
@@ -112,7 +125,7 @@ export const layerCitationLookup = Layer.effect(
     const invalidated = Stream.fromPubSub(events);
     const stop = yield* Deferred.make<never>();
     const observations = new Set<() => void>();
-    let refresh: Fiber.Fiber<void> | undefined;
+    const refreshes = yield* FiberSet.make<void>();
     const recover = <A, E>(effect: Effect.Effect<A, E>) =>
       effect.pipe(
         Effect.catchCause((cause) =>
@@ -142,9 +155,10 @@ export const layerCitationLookup = Layer.effect(
         const annotationKeys = [...new Set(request.annotationKeys ?? [])];
         while (true) {
           if ((yield* current).stopped) return yield* Effect.interrupt;
-          if ((yield* reads.current).state === "degraded") {
+          const readsNow = yield* reads.current;
+          if (readsUnavailable(readsNow)) {
             yield* setStatus("failed");
-            return yield* new DbUnavailable({
+            return yield* DbUnavailable.make({
               message: "ZoteroReads is unavailable",
             });
           }
@@ -157,11 +171,9 @@ export const layerCitationLookup = Layer.effect(
               annotationKeys,
             }),
           );
-          if (
-            JSON.stringify(selected) !==
-            JSON.stringify(yield* libraryScope.effective)
-          )
-            continue;
+          const selectedJson = JSON.stringify(selected);
+          const effective = yield* libraryScope.effective;
+          if (selectedJson !== JSON.stringify(effective)) continue;
           if (result._tag === "Failure") {
             yield* setStatus("failed");
             return yield* result.failure;
@@ -175,6 +187,34 @@ export const layerCitationLookup = Layer.effect(
               revision: answer.revision,
             }));
           return answer;
+        }
+      },
+      Effect.raceFirst(Deferred.await(stop)),
+    );
+    const citedItems = Effect.fn("CitationLookup.citedItems")(
+      function* (request: Omit<CitationLookupRequest, "indexedKeys">) {
+        const citekeys = [...new Set(request.citekeys ?? [])];
+        const annotationKeys = [...new Set(request.annotationKeys ?? [])];
+        if (citekeys.length === 0 && annotationKeys.length === 0) return [];
+        while (true) {
+          if ((yield* current).stopped) return yield* Effect.interrupt;
+          const readsNow = yield* reads.current;
+          if (readsUnavailable(readsNow))
+            return yield* DbUnavailable.make({
+              message: "ZoteroReads is unavailable",
+            });
+          const selected = yield* libraryScope.effective;
+          const result = yield* Effect.result(
+            reads.reads.CitedItems({
+              scope: selected,
+              citekeys,
+              annotationKeys,
+            }),
+          );
+          const effective = yield* libraryScope.effective;
+          if (JSON.stringify(selected) !== JSON.stringify(effective)) continue;
+          if (result._tag === "Failure") return yield* result.failure;
+          return result.success;
         }
       },
       Effect.raceFirst(Deferred.await(stop)),
@@ -319,17 +359,15 @@ export const layerCitationLookup = Layer.effect(
     const revalidate = Effect.fn("CitationLookup.revalidate")(function* () {
       if ((yield* current).stopped) return;
       yield* invalidate();
-      refresh = yield* Effect.forkIn(
-        read({}).pipe(Effect.asVoid, recover),
-        scope,
-        { startImmediately: true },
-      );
+      yield* FiberSet.run(refreshes, read({}).pipe(Effect.asVoid, recover), {
+        startImmediately: true,
+      });
     });
     yield* Stream.runForEach(reads.events, (event) =>
       recover(
         Effect.gen(function* () {
           if (event._tag === "changed") yield* revalidate();
-          else if (event._tag === "degraded") {
+          else if (event._tag === "degraded" && !event.served) {
             yield* invalidate();
             yield* setStatus("failed");
             yield* Effect.logWarning("ZoteroReads unavailable").pipe(
@@ -367,10 +405,11 @@ export const layerCitationLookup = Layer.effect(
       changes,
       invalidated,
       read,
+      citedItems,
       observe,
       whenResolved: Effect.gen(function* () {
         yield* Effect.yieldNow;
-        if (refresh) yield* Fiber.await(refresh);
+        yield* FiberSet.awaitEmpty(refreshes);
       }).pipe(Effect.withSpan("CitationLookup.whenResolved")),
     });
   }).pipe(withLogCategory("citation-index")),

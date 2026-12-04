@@ -1,5 +1,5 @@
-import { Scope } from "obsidian";
 import type { App } from "obsidian";
+import { Scope } from "obsidian";
 
 export interface PointerDrag {
   app: Pick<App, "scope" | "keymap">;
@@ -39,7 +39,9 @@ export function pointerDrag({
     // A pointer the browser does not track, as a test sends, has no capture.
   }
   handle.classList.add("is-active");
+  handle.dataset.dragging = "";
   doc.body.classList.add(cursor);
+  doc.body.dataset.ztDragging = "";
   const scope = new Scope(app.scope);
   scope.register([], "Escape", () => {
     controller.abort();
@@ -52,7 +54,9 @@ export function pointerDrag({
       app.keymap.popScope(scope);
       win.cancelAnimationFrame(frame);
       handle.classList.remove("is-active");
+      delete handle.dataset.dragging;
       doc.body.classList.remove(cursor);
+      delete doc.body.dataset.ztDragging;
       if (handle.hasPointerCapture?.(pointerId))
         handle.releasePointerCapture(pointerId);
       end();
@@ -68,7 +72,7 @@ export function pointerDrag({
       if (at(event) !== origin) moved = true;
       if (!moved) return;
       delta = at(event) - origin;
-      if (frame) return;
+      if (frame !== 0) return;
       frame = win.requestAnimationFrame(() => {
         frame = 0;
         move(delta);

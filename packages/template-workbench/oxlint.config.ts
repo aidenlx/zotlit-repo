@@ -1,144 +1,58 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, {
-  engineNodeOnlyOverride,
-  hostModulePattern,
-  testBaselineOverrides,
-} from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
+  pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
-  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
-
-const pluginLayers = {
-  group: [
-    "@zotlit/obsidian-kit",
-    "@zotlit/obsidian-kit/**",
-    "@zotlit/obsidian-desktop",
-    "@zotlit/obsidian-desktop/**",
-    "@zotlit/zotero-reads/client/**",
-    "@zotlit/zotero-reads/desktop/**",
-    "@zotlit/plugin-services/obsidian/**",
-    "@zotlit/plugin-services/desktop/**",
-    "@zotlit/annotations/obsidian/**",
-    "@zotlit/annotations/desktop/**",
-    "@zotlit/citations/obsidian/**",
-    "@zotlit/citations/desktop/**",
-    "@zotlit/notes/obsidian/**",
-    "@zotlit/notes/desktop/**",
-  ],
-  message:
-    "The host-free layer runs on every host; take the host capability as a value or a service tag, or move the file to src/obsidian/.",
-};
-const desktopModules = {
-  group: [
-    "electron",
-    "electron/**",
-    "@electron/remote",
-    "@electron/remote/**",
-    "@zotlit/db/client/node",
-    "@zotlit/obsidian-desktop",
-    "@zotlit/obsidian-desktop/**",
-    "@zotlit/zotero-reads/desktop/**",
-    "@zotlit/plugin-services/desktop/**",
-    "@zotlit/annotations/desktop/**",
-    "@zotlit/citations/desktop/**",
-    "@zotlit/notes/desktop/**",
-  ],
-  message:
-    "The Obsidian layer loads on Obsidian Mobile, where Node and Electron are absent; desktop code belongs in src/desktop/.",
-};
-const layer = (names: string[], message: string) => ({
-  group: names.map((name) => `#${name}/**`),
-  message,
-});
-const aboveCore = layer(
-  ["obsidian", "desktop", "__fixtures__"],
-  "The host-free layer is the bottom layer; move the shared type here, or take the value as a parameter.",
-);
-const aboveObsidian = layer(
-  ["desktop", "__fixtures__"],
-  "The Obsidian layer imports the host-free layer only; the desktop host passes its capabilities in.",
-);
-const aboveDesktop = layer(
-  ["__fixtures__"],
-  "Test support stays out of the plugin's code.",
-);
-
-const coreImports = withPatterns(runtimeImports, [
-  hostModulePattern,
-  pluginLayers,
-  aboveCore,
-]);
-const obsidianImports = withPatterns(runtimeImports, [
-  desktopModules,
-  aboveObsidian,
-]);
-const desktopImports = withPatterns(runtimeImports, [aboveDesktop]);
-
-const NOT_TESTS = [
-  "src/**/*.test.ts",
-  "src/**/*.browser-test.ts",
-  "src/**/__fixtures__/**",
-];
 
 const SERVICES = ["src/*/cli/**", "src/desktop/view/customize.ts"];
 
 export default defineConfig({
   extends: [baseConfig],
+  settings: pluginCodeSettings,
   jsPlugins: [...pluginCodeJsPlugins, "./src/core/lint/oxlint-plugin.ts"],
   rules: {
     ...pluginCodeRules(runtimeImports),
     "zotlit-workbench/no-controller-source-slice": "error",
-    "import/no-nodejs-modules": "error",
   },
   overrides: [
-    {
-      files: ["src/core/**"],
-      excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", coreImports] },
-    },
-    {
-      files: ["src/obsidian/**"],
-      excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", obsidianImports] },
-    },
-    {
-      files: ["src/desktop/**"],
-      excludeFiles: NOT_TESTS,
-      rules: {
-        "no-restricted-imports": ["error", desktopImports],
-        "import/no-nodejs-modules": "off",
-      },
-    },
+    // the checks compare two freshness version maps as JSON text
+    jsonWireText([
+      "src/desktop/cli/check-plain-document.ts",
+      "src/desktop/cli/check-profile-document.ts",
+    ]),
     ...pluginCodeOverrides({
       testImports: pluginTestImports,
       services: SERVICES,
     }),
-    engineNodeOnlyOverride(["src/__fixtures__/**"]),
     {
+      // The note preview uses the app's Properties classes, as the editor does.
       files: ["src/desktop/view/preview/markdown.tsx"],
-      rules: { "zotlit-css/no-obsidian-class": "off" },
+      rules: {
+        "zotlit-css/no-obsidian-class": "off",
+        "shadcn/no-unknown-classes": "off",
+      },
     },
     {
+      // The rows and value pills use the app's Properties classes, as the editor does.
       files: [
         "src/obsidian/workbench-ui/match.chips.tsx",
         "src/obsidian/workbench-ui/property-list.tsx",
       ],
-      rules: { "zotlit-css/no-obsidian-class": "off" },
+      rules: {
+        "zotlit-css/no-obsidian-class": "off",
+        "shadcn/no-unknown-classes": "off",
+      },
     },
     {
-      files: ["src/obsidian/editor/host.test.ts"],
-      rules: { "zotlit-tests/no-class-assertion": "off" },
-    },
-    {
+      // Tests read their own LF fixtures and set up state that they then check.
       files: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-workbench/no-controller-source-slice": "off" },
     },
-    ...testBaselineOverrides("packages/template-workbench"),
   ],
 });

@@ -1,3 +1,7 @@
+import type { FluentMessageArgs } from "#lib/l10n.ts";
+import type { FluentMessageId, FluentMessages } from "#types/fluent.ts";
+import { Schema } from "effect";
+
 import {
   buildBatchProtocolUrl,
   buildExploreProtocolUrl,
@@ -11,6 +15,7 @@ import {
   PROTOCOL_VERSION_HEADER,
   SOURCE_ID_HEADER,
   SOURCE_MISMATCH_STATUS,
+  sourceMismatchResponseSchema,
 } from "@zotlit/protocol";
 import type {
   BatchUpdateRequest,
@@ -20,14 +25,12 @@ import type {
   UpdateScope,
 } from "@zotlit/protocol";
 
-import { formatValue } from "@/lib/l10n.ts";
-import type { FluentMessageArgs } from "@/lib/l10n.ts";
-import { launchExternalUrl } from "@/lib/launch-url.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-import { notifyUrl } from "@/notify/shared.ts";
-import { sourceId } from "@/notify/source.ts";
-import { preferredPaneType } from "@/prefs/pane-type.ts";
-import type { FluentMessageId, FluentMessages } from "@/types/fluent.ts";
+import { formatValue } from "#lib/l10n.ts";
+import { launchExternalUrl } from "#lib/launch-url.ts";
+import { logger as appLogger } from "#lib/logger.ts";
+import { notifyUrl } from "#notify/shared.ts";
+import { sourceId } from "#notify/source.ts";
+import { preferredPaneType } from "#prefs/pane-type.ts";
 
 const logger = appLogger.getChild(["menus", "obsidian"]);
 
@@ -166,11 +169,23 @@ async function launchOrPut(
       return;
     }
     if (response.status === SOURCE_MISMATCH_STATUS) {
-      logger.warn("obsidian rejected source id", { base });
-      await settleProgress(progress, {
-        titleId: "zotlit-source-mismatch-title",
-        messageId: "zotlit-source-mismatch-message",
-      });
+      const refusal: unknown = await response.json().catch(() => undefined);
+      const reason = Schema.is(sourceMismatchResponseSchema)(refusal)
+        ? refusal.reason
+        : undefined;
+      logger.warn("obsidian rejected source id", { base, reason });
+      await settleProgress(
+        progress,
+        reason === "online-library"
+          ? {
+              titleId: "zotlit-source-mismatch-online-title",
+              messageId: "zotlit-source-mismatch-online-message",
+            }
+          : {
+              titleId: "zotlit-source-mismatch-title",
+              messageId: "zotlit-source-mismatch-message",
+            },
+      );
       return;
     }
     if (!response.ok) {

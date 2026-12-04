@@ -8,6 +8,7 @@ import { SOURCE_BRANCH, SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
 import {
+  codeRelease,
   commitOf,
   gitIn,
   isAncestor,
@@ -15,9 +16,12 @@ import {
   parseVersionDocument,
   pickOnto,
   planPicks,
+  prPicks,
   PRODUCTION_ORIGIN,
+  publishRelease,
   releaseCli,
   releaseRequest,
+  revertContent,
   revertTo,
   siteTagNumber,
   syncTo,
@@ -75,6 +79,8 @@ interface Plan {
   commit: string;
   picks: Pick[];
   notes: string[];
+  code?: string;
+  carried?: string[];
 }
 
 async function plan(
@@ -102,7 +108,13 @@ async function plan(
   const liveCommit = await commitOf(git, `refs/tags/${live}`);
   if (request.pick !== undefined) {
     const shas: string[] = [];
-    for (const pr of request.pick) shas.push(...(await prCommits(pr)));
+    const prOf = new Map<string, number>();
+    for (const pick of request.pick) {
+      for (const sha of prPicks(pick, await prCommits(pick.pr))) {
+        shas.push(sha);
+        prOf.set(sha, pick.pr);
+      }
+    }
     const { pending, live: alreadyLive } = await planPicks(git, {
       live: liveCommit,
       main,
@@ -116,7 +128,11 @@ async function plan(
           `${pick.sha.slice(0, 12)} (${pick.subject}) changes nothing on the live site.`,
       ),
     ];
-    return { mode: "pick", commit: result.commit, picks: result.picked, notes };
+    const picks = result.picked.map((pick) => ({
+      ...pick,
+      pr: prOf.get(pick.sha),
+    }));
+    return { mode: "pick", commit: result.commit, picks, notes };
   }
   if (request.revertTo !== undefined) {
     if (siteTagNumber(request.revertTo) === undefined) {
@@ -127,6 +143,39 @@ async function plan(
       commit: await revertTo(git, liveCommit, `refs/tags/${request.revertTo}`),
       picks: [],
       notes: [],
+    };
+  }
+  if (request.revertContent !== undefined) {
+    return {
+      mode: "revert",
+      commit: await revertContent(git, liveCommit, request.revertContent),
+      picks: [],
+      notes: [],
+    };
+  }
+  if (request.code !== undefined) {
+    const ref = request.code.commit ?? MAIN;
+    const code = await commitOf(git, ref);
+    if (!(await isAncestor(git, code, main))) {
+      throw new Error(`${ref} is not a commit of ${MAIN}.`);
+    }
+    const result = await codeRelease(git, {
+      live: liveCommit,
+      liveTag: live,
+      code,
+    });
+    return {
+      mode: "code",
+      commit: result.commit,
+      picks: [],
+      notes:
+        result.converted.length === 0
+          ? []
+          : [
+              `The release converts the @/ imports of ${result.converted.length} live content files to #-subpaths.`,
+            ],
+      code,
+      carried: result.carried,
     };
   }
   const target = await commitOf(git, request.to ?? MAIN);
@@ -184,6 +233,8 @@ async function release(request: ReleaseRequest): Promise<void> {
     live,
     main,
     picks: result.picks,
+    code: result.code,
+    carried: result.carried,
   });
   console.log(message);
   for (const note of result.notes) console.log(`Note: ${note}`);
@@ -191,12 +242,17 @@ async function release(request: ReleaseRequest): Promise<void> {
   console.log(
     `Changes: https://github.com/${SOURCE_REPOSITORY}/compare/${base}...${result.commit}`,
   );
-  if (request.dryRun) {
+  if (
+    !(await publishRelease(git, {
+      tag,
+      commit: result.commit,
+      message,
+      dryRun: request.dryRun,
+    }))
+  ) {
     console.log(`Dry run: ${tag} would point at ${result.commit}.`);
     return;
   }
-  await run(["tag", "-a", tag, result.commit, "-m", message]);
-  await run(["push", "--quiet", "origin", `refs/tags/${tag}`]);
   console.log(
     `Pushed ${tag}. The Site Release workflow uploads it; approve its approve job: https://github.com/${SOURCE_REPOSITORY}/actions/workflows/site-release.yml`,
   );
@@ -205,16 +261,18 @@ async function release(request: ReleaseRequest): Promise<void> {
 const epilogue = `A site release is the annotated tag site-<N> of the commit that the production docs site (${PRODUCTION_ORIGIN}) serves. Each release commit descends from the live release, and the deploy job refuses a tag that does not, so a release never drops a live change and an old job never replaces a newer site.
 
 The live release is the tag that ${PRODUCTION_ORIGIN}${VERSION_PATH} names. Modes:
-  --pick <pr...>      the live site plus the commits of these record PRs, which ${MAIN} must hold, cherry-picked in main's order
+  --pick <pr...>      the live site plus the commits of these record PRs, which ${MAIN} must hold, cherry-picked in main's order; <pr>:<commit> picks one commit of a PR, such as 478:04f807253
   --to [commit]       the content of this commit of ${MAIN} (default: its tip); refused when it lacks a commit that is live
+  --code [commit]     the site code of this commit of ${MAIN} (default: its tip) with the docs content of the live release, on top of it: apps/docs/content, its images under apps/docs/public/img (landing excepted), and skills stay live; messages come from the commit, plus the live value of each key that the live content uses and the commit lacks (named as Carried messages). Kept MDX imports of @/components/<name> and @/paraglide/messages.js become #components/<name>.tsx and #paraglide/messages.js. Refused when the commit lacks a component that the live content imports, or when a key that it uses is in neither the commit nor the live release
   --revert-to <tag>   the content of an earlier site release, on top of the live one
+  --revert-content <commit>  the docs content and messages of a prepared commit, on top of the live one, while ${MAIN} keeps that content; the commit may change nothing else
   --bootstrap         the first release, when no release is live; with --to
 
 The command fetches ${MAIN} and the tags, pushes the new tag, and prints the compare link. The Site Release workflow (.github/workflows/site-release.yml) builds the tag, uploads it as a Worker version with a version URL, and deploys it after the maintainer approves the approve job of the production environment. --dry-run prints the tag message and pushes nothing.`;
 
 const argv = await releaseCli(hideBin(process.argv), MAIN)
   .usage(
-    "pnpm site:release --pick <pr...> | --to [commit] | --revert-to <site-tag> [--bootstrap] [--dry-run]",
+    "pnpm site:release --pick <pr[:commit]...> | --to [commit] | --code [commit] | --revert-to <site-tag> | --revert-content <commit> [--bootstrap] [--dry-run]",
   )
   .epilogue(epilogue)
   .wrap(null)

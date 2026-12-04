@@ -4,8 +4,8 @@ import type {
 } from "#obsidian/citation-text/present.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { Effect, Layer } from "effect";
-import { MarkdownRenderChild } from "obsidian";
 import type { MarkdownPostProcessorContext, MarkdownView } from "obsidian";
+import { MarkdownRenderChild } from "obsidian";
 import { createRoot } from "react-dom/client";
 
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -29,8 +29,8 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { parseAnnotationOpenUri } from "@zotlit/zotero-types/uri";
 import type { AnnotationOpenUriOptions } from "@zotlit/zotero-types/uri";
 
-import { AnnotationPopover } from "./service.ts";
 import type { AnnotationHoverRequest } from "./service.ts";
+import { AnnotationPopover } from "./service.ts";
 
 import { showCitation } from "#obsidian/citation-text/present.ts";
 import { CitationText } from "#obsidian/citation-text/service.ts";
@@ -79,7 +79,7 @@ export class AnnotationLinkReadingCore implements Disposable {
 
   [Symbol.dispose](): void {
     this.#disposed = true;
-    for (const section of [...this.#sections.keys()]) section.unload();
+    for (const section of this.#sections.keys()) section.unload();
   }
 
   refresh(path?: string): void {
@@ -216,11 +216,11 @@ export const layerAnnotationLinkReading = Layer.effectDiscard(
     const citationText = yield* CitationText;
     const editor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
 
-    let showCitations = citekeyTreatment(
-      yield* settings.current,
-    ).annotationCitations;
+    const current = yield* settings.current;
+    let showCitations = citekeyTreatment(current).annotationCitations;
     const core = yield* Effect.acquireDisposable(
       Effect.sync(
         () =>

@@ -1,8 +1,7 @@
 import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { builtinModules, createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { build, parseAst } from "vite";
+import { build, parseSync } from "vite";
 
 export const HOST_MODULES = [
   "obsidian",
@@ -124,7 +123,10 @@ function lazyBuiltins() {
             if (typeof item?.type === "string") visit(item, node, childKey);
         }
       };
-      visit(parseAst(code), {}, "");
+      const parsed = parseSync("chunk.js", code);
+      const [error] = parsed.errors;
+      if (error !== undefined) throw new Error(error.message);
+      visit(parsed.program, {}, "");
       edits.sort(([a], [b]) => a - b);
       let lazy = "";
       let at = 0;
@@ -154,8 +156,8 @@ function asciiOnly(code) {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = dirname(dirname(fileURLToPath(import.meta.url)));
+if (process.argv[1] === import.meta.filename) {
+  const root = dirname(import.meta.dirname);
   const manifestPath = join(root, "package.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   const [bundle, ...others] = Object.keys(manifest.dependencies ?? {});

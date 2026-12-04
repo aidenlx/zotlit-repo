@@ -24,7 +24,8 @@ import type {
 const logged = withLogCategory("note-feature");
 
 export const composeWarn: Effect.Effect<ComposeWarn> = Effect.gen(function* () {
-  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const run = Effect.runSyncWith(context);
   return (message, annotations) =>
     run(
       Effect.logWarning(message).pipe(Effect.annotateLogs(annotations), logged),

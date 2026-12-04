@@ -3,10 +3,9 @@
 import type { DesktopSlot } from "#desktop-slot";
 import type { VaultEntry } from "#obsidian-vault-registry";
 import type { VaultPlugin } from "#vault-plugins";
+import { Schema } from "effect";
 import { access, cp, mkdir, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import * as v from "valibot";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -23,10 +22,11 @@ import {
   checkFixtureLink,
   createVaultSession,
   openRegisteredVault,
+  clearVaultStorage,
   rethrowUnreachable,
-  seedFixturePaths,
   trustVault,
 } from "#dev-vault-session";
+import { isErrnoException } from "#errno";
 import {
   buildFixture,
   DEFAULT_SCOPE_CASE,
@@ -39,7 +39,7 @@ import {
   VAULT_CASES,
 } from "#fixture";
 import { holdsZotLit } from "#fixture/layout";
-import { createObsidianCall } from "#obsidian-cli";
+import { createObsidianCall, obsidianUserData } from "#obsidian-cli";
 import {
   createObsidianHostReadiness,
   OBSIDIAN_HOST_TIMEOUT_MS,
@@ -68,39 +68,16 @@ const defaultPlugins = await resolveVaultPlugins(
 );
 const sandboxFolder = "Obsidian Sandbox";
 
-function obsidianUserData(): string {
-  if (process.platform === "win32") {
-    return join(
-      process.env.APPDATA ?? join(homedir(), "AppData", "Roaming"),
-      "obsidian",
-    );
-  }
-  if (process.platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "obsidian");
-  }
-  if (process.platform === "linux") {
-    return join(
-      process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
-      "obsidian",
-    );
-  }
-  throw new Error(
-    `unsupported platform for vault cleanup: ${process.platform}`,
-  );
-}
-
 const cli = createObsidianCall();
 const session = createVaultSession(cli);
 const { evaluate: obEval, waitFor, vaultList } = session;
 
 async function readVaultRegistry(): Promise<Record<string, VaultEntry>> {
   const configPath = join(obsidianUserData(), "obsidian.json");
-  const raw = await readFile(configPath, "utf-8").catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return undefined;
-      throw error;
-    },
-  );
+  const raw = await readFile(configPath, "utf-8").catch((error: unknown) => {
+    if (isErrnoException(error, "ENOENT")) return undefined;
+    throw error;
+  });
   if (raw === undefined) return {};
 
   const config = JSON.parse(raw) as { vaults?: Record<string, VaultEntry> };
@@ -380,14 +357,12 @@ async function sync(
       const registered = findVaultId(await vaultList(host), abs);
       await purgeVault(abs);
       if (registered) {
-        await clearVaultStorage(registered, host, { keyPrefix: pluginId });
-        if (holdsZotLit(plugins)) {
-          await seedFixturePaths(session, {
-            host,
-            vaultId: registered,
-            fixture: fixtureLayout,
-          });
-        }
+        await clearVaultStorage(session, {
+          host,
+          vaultId: registered,
+          keyPrefix: pluginId,
+          fixture: holdsZotLit(plugins) ? fixtureLayout : undefined,
+        });
       }
       await mkdir(abs, { recursive: true });
     }
@@ -584,28 +559,6 @@ function removeOffline(abs: string): Promise<string | undefined> {
   return unregisterVaultFile(obsidianUserData(), abs);
 }
 
-async function clearVaultStorage(
-  vaultId: string,
-  host: string,
-  { keyPrefix = "" }: { keyPrefix?: string } = {},
-): Promise<void> {
-  const prefix = `${vaultId}-${keyPrefix}`;
-  const cleared = await obEval(
-    `(async function(){var p=${JSON.stringify(prefix)};` +
-      `Object.keys(localStorage).filter(function(k){return k.indexOf(p)===0})` +
-      `.forEach(function(k){localStorage.removeItem(k)});` +
-      `var databases=await indexedDB.databases();` +
-      `await Promise.all(databases.filter(function(d){return d.name&&d.name.indexOf(p)===0}).map(function(d){` +
-      `return new Promise(function(resolve,reject){var r=indexedDB.deleteDatabase(d.name);` +
-      `r.onsuccess=r.onblocked=function(){resolve()};r.onerror=function(){reject(r.error)}})}));` +
-      `return 'ok'})()`,
-    host,
-  );
-  if (cleared !== "ok") {
-    throw new Error(`could not clear local storage for vault ${vaultId}`);
-  }
-}
-
 async function closeVaultWindow(
   id: string,
   closed: () => Promise<boolean>,
@@ -626,7 +579,9 @@ async function unregisterThrough(
   abs: string,
   id: string,
 ): Promise<void> {
-  await clearVaultStorage(id, host).catch(() => undefined);
+  await clearVaultStorage(session, { host, vaultId: id }).catch(
+    () => undefined,
+  );
   await obEval(
     `localStorage.removeItem('enable-plugin-'+${JSON.stringify(id)});'ok'`,
     host,
@@ -756,14 +711,13 @@ const upgraderFieldsOption = {
 async function readUpgraderFields(
   path: string | undefined,
   vaultCase: string | undefined,
-): Promise<FrontmatterField[] | undefined> {
+): Promise<readonly FrontmatterField[] | undefined> {
   if (path === undefined) return undefined;
   if (vaultCase !== "upgrader") {
     throw new Error("--upgrader-fields needs --vault-case upgrader");
   }
   const json: unknown = JSON.parse(await readFile(resolve(path), "utf-8"));
-  return v.parse(
-    v.array(frontmatterFieldSchema),
+  return Schema.decodeUnknownSync(Schema.Array(frontmatterFieldSchema))(
     Array.isArray(json)
       ? json
       : (json as Record<string, unknown>)["note.frontmatter-fields"],
@@ -828,7 +782,10 @@ const vaultCli = yargs(hideBin(process.argv))
     global: true,
   })
   .middleware(async (argv) => {
-    if (!process.env.ZOTLIT_RUN_CONTAINER) {
+    if (
+      !process.env.ZOTLIT_RUN_CONTAINER &&
+      !process.env.ZOTLIT_E2E_NATIVE_OBSIDIAN
+    ) {
       desktopSlot = await acquireDesktopSlotOrExit({
         cwd: workspaceRoot,
         command: `obsidian-vault ${String(argv._[0])}`,

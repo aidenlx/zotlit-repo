@@ -1,12 +1,13 @@
 import type { ChangeEvent } from "#contract/rpc.ts";
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Queue, Stream } from "effect";
+import { Effect, Exit, Fiber, PubSub, Queue, Stream } from "effect";
 import { expect } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 
 import { inProcessClient, memoryOpener } from "#__fixtures__/in-process.ts";
 import { readsFixture } from "#__fixtures__/reads.ts";
+import { readsUnavailable } from "#client/service.ts";
 import { DbUnavailable } from "#contract/rpc.ts";
 import { layerRcRef } from "#worker/connection.ts";
 
@@ -19,14 +20,42 @@ it.effect("answers single reads through the unbound interface", () =>
   Effect.gen(function* () {
     const { open } = memoryOpener(versioned);
     const { service } = yield* readsFixture(inProcessClient(layerRcRef(open)));
-    expect(yield* service.reads.Libraries({})).toMatchObject([
-      { libraryID: 1, type: "user" },
-    ]);
+    const libraries = yield* service.reads.Libraries({});
+    expect(libraries).toMatchObject([{ libraryID: 1, type: "user" }]);
     yield* Stream.runHead(
       Stream.filter(service.changes, (state) => state.state === "ready"),
     );
     expect((yield* service.current).state).toBe("ready");
     expect((yield* service.current).error).toBeNull();
+  }),
+);
+
+it.effect("publishes the items that a refresh changed", () =>
+  Effect.gen(function* () {
+    const { open } = memoryOpener(
+      (n) => `
+        ${versioned(1)}
+        insert into items (itemID, libraryID, key, clientDateModified) values
+          (1, 1, 'AAAA2345', '2023-01-01 00:00:00'),
+          (2, 1, 'BBBB2345', '2024-01-0${n} 00:00:00');
+      `,
+    );
+    const { service } = yield* readsFixture(inProcessClient(layerRcRef(open)));
+    yield* service.reads.Libraries({});
+    const changed = yield* Stream.filter(
+      service.events,
+      (event) => event._tag === "changed",
+    ).pipe(
+      Stream.take(2),
+      Stream.runCollect,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* service.refresh;
+    yield* service.refresh;
+    expect((yield* Fiber.join(changed)).at(-1)).toEqual({
+      _tag: "changed",
+      items: ["BBBB2345"],
+    });
   }),
 );
 
@@ -69,8 +98,10 @@ it.effect(
           (event) => event._tag === "refresh-failed",
         ),
       ).pipe(Effect.forkChild({ startImmediately: true }));
-      expect(Exit.isFailure(yield* Effect.exit(service.refresh))).toBe(true);
-      expect(yield* Fiber.join(failure)).toMatchObject({
+      const exit = yield* Effect.exit(service.refresh);
+      expect(Exit.isFailure(exit)).toBe(true);
+      const failureResult = yield* Fiber.join(failure);
+      expect(failureResult).toMatchObject({
         value: { _tag: "refresh-failed", error: { _tag: "DbUnavailable" } },
       });
       expect((yield* service.current).state).toBe("ready");
@@ -95,9 +126,45 @@ it.effect(
       expect((yield* service.current).error?.message).toBe(
         "source #1 is not readable",
       );
-      expect(
-        Exit.isFailure(yield* Effect.exit(Effect.scoped(service.snapshot))),
-      ).toBe(true);
+      const exit = yield* Effect.exit(Effect.scoped(service.snapshot));
+      expect(Exit.isFailure(exit)).toBe(true);
+    }),
+);
+
+it.effect(
+  "keeps a served client readable through degraded until a degraded event without one",
+  () =>
+    Effect.gen(function* () {
+      const { open } = memoryOpener(versioned);
+      const events = yield* PubSub.unbounded<ChangeEvent>();
+      const { service } = yield* readsFixture(
+        Effect.map(inProcessClient(layerRcRef(open)), (client) => ({
+          ...client,
+          Changes: (() =>
+            Stream.merge(
+              client.Changes(),
+              Stream.fromPubSub(events),
+            )) as typeof client.Changes,
+        })),
+      );
+      const error = DbUnavailable.make({ message: "check failed" });
+      const settled = (served: boolean | undefined) =>
+        Stream.runHead(
+          Stream.filter(
+            service.changes,
+            (reads) => reads.state === "degraded" && reads.served === served,
+          ),
+        );
+
+      yield* PubSub.publish(events, { _tag: "degraded", error, served: true });
+      yield* settled(true);
+      const whileServed = yield* service.current;
+      expect(readsUnavailable(whileServed)).toBe(false);
+
+      yield* PubSub.publish(events, { _tag: "degraded", error });
+      yield* settled(undefined);
+      const afterLoss = yield* service.current;
+      expect(readsUnavailable(afterLoss)).toBe(true);
     }),
 );
 
@@ -147,7 +214,8 @@ it.effect("reports the Read Mode of each serving connection", () =>
     );
     mode = "immutable";
     yield* service.refresh;
-    expect(yield* Queue.take(changes)).toBe("immutable");
+    const item = yield* Queue.take(changes);
+    expect(item).toBe("immutable");
   }),
 );
 

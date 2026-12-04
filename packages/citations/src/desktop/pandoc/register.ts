@@ -6,8 +6,8 @@ import type {
 } from "#obsidian/pandoc/resolve.ts";
 import { Effect, FileSystem, Layer } from "effect";
 import { isAbsolute, relative } from "node:path";
-import { normalizePath } from "obsidian";
 import type { CliData, CliFlag, CliFlags, TFile } from "obsidian";
+import { normalizePath } from "obsidian";
 
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import {
@@ -21,8 +21,8 @@ import {
   rejectionText,
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import type { CliParamName } from "@zotlit/obsidian-kit/cli-params.ts";
-import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -30,8 +30,11 @@ import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { resolveLiteratureNoteIn } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { encodePrettyJson } from "@zotlit/shared/json";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { CslResponse, DocumentStyleRead } from "./csl.ts";
 import {
   CSL_COMMAND,
   CSL_SELECTOR_MESSAGE,
@@ -40,7 +43,6 @@ import {
   resolveCslStyle,
   resolveDocumentCslStyle,
 } from "./csl.ts";
-import type { CslResponse, DocumentStyleRead } from "./csl.ts";
 import {
   createPandocIntegrationHandlers,
   PANDOC_FILES_COMMAND,
@@ -80,7 +82,7 @@ export const layerPandocResolve: Layer.Layer<
   never,
   never,
   | PluginHost
-  | ObsidianEnv
+  | VaultDisk
   | MetadataCache
   | Vault
   | ZoteroReads
@@ -95,7 +97,7 @@ export const layerPandocResolve: Layer.Layer<
     registerPandocResolve(host, {
       vault: yield* Vault,
       metadata: yield* MetadataCache,
-      basePath: (yield* ObsidianEnv).basePath,
+      basePath: (yield* VaultDisk).basePath,
       fileSystem: yield* FileSystem.FileSystem,
       reads: yield* ZoteroReads,
       zoteroPref: yield* ZoteroPref,
@@ -199,7 +201,9 @@ export function registerPandocResolve(
             },
           },
         });
-        return JSON.stringify(response, null, 2);
+        return yield* encodePrettyJson(response).pipe(
+          cannotFail("the Pandoc resolve answer is plain data"),
+        );
       },
       catchRejection((rejection) =>
         JSON.stringify(
@@ -225,7 +229,8 @@ export function registerPandocResolve(
         });
         const { dataDir } = yield* deps.zoteroPref.current;
         const settings = yield* deps.settings.current;
-        const run = Effect.runSyncWith(yield* Effect.context<never>());
+        const context = yield* Effect.context<never>();
+        const run = Effect.runSyncWith(context);
         const profile = profileReaderOf(deps.profile, run);
         const ports = {
           resolve: (styleId: string) =>
@@ -248,7 +253,9 @@ export function registerPandocResolve(
                   absolutePath,
                 ),
             });
-        return JSON.stringify(response, null, 2);
+        return yield* encodePrettyJson(response).pipe(
+          cannotFail("the Pandoc CSL answer is plain data"),
+        );
       },
       catchRejection((rejection) =>
         JSON.stringify(flagsInvalidResponse(rejectionText(rejection)), null, 2),

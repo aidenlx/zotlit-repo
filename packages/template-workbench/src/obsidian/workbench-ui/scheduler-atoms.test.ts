@@ -6,15 +6,16 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { TestClock } from "effect/testing";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 
 import { WorkbenchHostError } from "./host.tsx";
-import { makeRenderSchedulerAtoms } from "./scheduler-atoms.ts";
 import type {
   RenderSchedulerAtomsOptions,
   RenderSchedulerInput,
 } from "./scheduler-atoms.ts";
+import { makeRenderSchedulerAtoms } from "./scheduler-atoms.ts";
 
+import { whenAtom } from "#__fixtures__/atoms.ts";
 import {
   failedRender,
   formatRenderReport,
@@ -65,7 +66,7 @@ function fakeRender() {
             }),
           ),
         reject: (error) =>
-          resume(Effect.fail(new WorkbenchHostError({ cause: error }))),
+          resume(Effect.fail(WorkbenchHostError.make({ cause: error }))),
         get interrupted() {
           return interrupted;
         },
@@ -126,7 +127,11 @@ function open(
     await rendered(Math.max(taken, index + 1));
     const { attempt } = state();
     answer(host.renders[index]!);
-    await vi.waitFor(() => expect(state().attempt).toBe(attempt + 1));
+    await whenAtom(
+      registry,
+      scheduler.state,
+      (next) => next.attempt === attempt + 1,
+    );
   };
   return {
     host,

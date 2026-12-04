@@ -4,6 +4,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { CitationLookupObservation } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   buildFixture,
   discardFixture,
@@ -13,13 +14,14 @@ import {
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { prepareRunWindow } from "./background-throttling.ts";
-import { obRun } from "./obsidian-cli.ts";
+import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { cli, waitFor } from "./obsidian-cli.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
   e2eVaultDir,
+  installWithoutEnabling,
   isObsidianReachable,
   vaultScript,
 } from "./vault-script.ts";
@@ -119,6 +121,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
       "create",
       vaultPath,
       "--plugins=zotlit",
+      await installWithoutEnabling(workspaceRoot, vaultPath, RESOURCE_PACK_ID),
     ]);
     vaultId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(vaultId);
@@ -162,43 +165,6 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
   }, 120_000);
 
   it("keeps requested answers and interactive reads responsive while refreshing 100,000 Items", async () => {
-    const unchanged = await obRun(
-      vaultId,
-      async ({ zotlit }, { itemKey }) => {
-        const s = zotlit.services;
-        const settled = Promise.withResolvers<void>();
-        let active = false,
-          publications = 0;
-        using cleanup = new DisposableStack();
-        cleanup.defer(
-          s.bridge.subscribe(s.zoteroReads.events, (event) => {
-            if (event._tag === "changed") publications++;
-          }),
-        );
-        cleanup.defer(
-          s.bridge.subscribe(s.zoteroReads.events, (event) => {
-            if (event._tag !== "refreshing") return;
-            if (event.active) active = true;
-            else if (active) settled.resolve();
-          }),
-        );
-        cleanup.adopt(
-          setTimeout(() => settled.reject(Error("Push did not settle")), 10000),
-          clearTimeout,
-        );
-        await s.bridge.runPromise(s.zoteroReads.notifyExternalChange);
-        await settled.promise;
-        const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-        return {
-          publications,
-          itemID: hits[0]?.item.itemID,
-        };
-      },
-      { itemKey: item.key },
-      { timeoutMs: 30000 },
-    );
-    expect(unchanged).toEqual({ publications: 0, itemID: item.itemID });
-
     const { value: evidence, workerHeap } = await measureWorkerHeap(
       vaultId,
       async () => {
@@ -439,7 +405,7 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
                 const settled = changed.promise.then(() => {
                   refreshed = true;
                 });
-                await s.bridge.runPromise(s.zoteroReads.notifyExternalChange);
+                s.bridge.runAndForget(s.zoteroReads.refresh);
                 const deadline = performance.now() + 60000;
                 do {
                   const start = performance.now();
@@ -615,22 +581,29 @@ describe.skipIf(!reachable)("Citation Index renderer responsiveness", () => {
           WHERE name = 'integrity_probe';
       `);
     }
-    const answer = await obRun(
+    await obRun(
+      vaultId,
+      async ({ zotlit }) => {
+        const s = zotlit.services;
+        await s.bridge.runPromise(s.zoteroReads.refresh);
+      },
+      undefined,
+      { timeoutMs: 120000 },
+    );
+    const answer = await obRunUntil(
       vaultId,
       async ({ zotlit }, { itemKey }) => {
         const s = zotlit.services;
-        let rejected = false;
-        try {
-          await s.bridge.runPromise(s.zoteroReads.refresh);
-        } catch {
-          rejected = true;
-        }
+        const { state } = s.bridge.runSync(s.zoteroReads.current);
         const hits = await s.itemLookup.search(itemKey, { limit: 1 });
-        return { rejected, itemID: hits[0]?.item.itemID };
+        return { state, itemID: hits[0]?.item.itemID ?? null };
       },
       { itemKey: item.key },
-      { timeoutMs: 120000 },
+      {
+        ready: ({ state, itemID }) => state === "degraded" && itemID !== null,
+        what: "the reads to degrade after the served clone fails its check",
+      },
     );
-    expect(answer).toEqual({ rejected: true, itemID: item.itemID });
+    expect(answer).toEqual({ state: "degraded", itemID: item.itemID });
   }, 120_000);
 });

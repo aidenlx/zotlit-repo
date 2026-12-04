@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from "react";
 import type { DragEvent, FocusEvent, HTMLAttributes, MouseEvent } from "react";
+import { useSyncExternalStore } from "react";
 
 type ItemSelection = { readonly key: string | null };
 
@@ -28,12 +28,9 @@ export interface ItemRowGestures {
     ): () => void;
   };
   first(): string | null;
-  // oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
   click(key: string, event: globalThis.MouseEvent): void;
   select(key: string): void;
-  // oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
   open(key: string, event: globalThis.MouseEvent): void;
-  // oxlint-disable-next-line obsidianmd/no-global-this -- type position: React's event type shadows the DOM name
   menu(key: string, event: globalThis.MouseEvent): void;
   drag(key: string, event: DragEvent<HTMLElement>): void;
   shown(rows: ShownRows): void;

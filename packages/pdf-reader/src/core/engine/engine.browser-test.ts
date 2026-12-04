@@ -2,11 +2,14 @@ import "#test/inflate.ts";
 import type { PdfEngine } from "#/core/index.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
 import type { Inflation } from "#test/inflate.ts";
+import { Schema } from "effect";
 
 import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
 import { testFetchData } from "#test/data.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { inflateSpy, inflations } from "#test/inflate.ts";
+
+const isPdfLoadError = Schema.is(PdfLoadError);
 
 export interface EngineReport {
   readonly fonts: { readonly a: string[]; readonly b: string[] };
@@ -96,7 +99,7 @@ async function outcome(load: Promise<unknown>): Promise<string> {
       load.then(
         () => "loaded",
         (error: unknown) =>
-          error instanceof PdfLoadError ? error.reason : String(error),
+          isPdfLoadError(error) ? error.reason : String(error),
       ),
       timeout,
     ]);

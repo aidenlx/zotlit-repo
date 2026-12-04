@@ -334,6 +334,8 @@ function argumentShape(node: AstNode | undefined, context: RuleContext) {
         return "object";
       case "ArrayExpression":
         return "array";
+      default:
+        return undefined;
     }
   };
   const direct = expressionShape(node);
@@ -343,7 +345,7 @@ function argumentShape(node: AstNode | undefined, context: RuleContext) {
 
   for (
     let scope = context.sourceCode.getScope(node as never);
-    scope;
+    scope != null;
     scope = scope.upper!
   ) {
     const variable = scope.set.get(node.name);

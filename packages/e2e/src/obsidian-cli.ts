@@ -4,6 +4,7 @@ import { createObsidianCall } from "@zotlit/scripts/obsidian-cli";
 
 import type { ObsidianContext, JsonCompatible } from "./page-context.ts";
 import { createPageHelpers } from "./page-helpers.ts";
+import { createPageInput } from "./page-input.ts";
 import { createReaderHandle } from "./reader-handle.ts";
 
 const CLI_TIMEOUT_MS = 15_000;
@@ -23,7 +24,8 @@ export function refuseRunVaultCalls(check: typeof refusal): void {
 
 export function cli(args: string[], timeoutMs?: number): Promise<string> {
   const vault = args.find((arg) => arg.startsWith("vault="));
-  const refused = vault && refusal(vault.slice("vault=".length));
+  const refused =
+    vault === undefined ? undefined : refusal(vault.slice("vault=".length));
   if (refused) return Promise.reject(refused);
   const call =
     timeoutMs === undefined ? boundedCall : createObsidianCall({ timeoutMs });
@@ -134,12 +136,12 @@ export async function obRun<A = undefined, R = void>(
   args?: A & JsonCompatible<A>,
   options: { timeoutMs?: number } = {},
 ): Promise<Awaited<R>> {
-  const code = `(async()=>{const page=globalThis.__zotlitPageHelpers;if(!page)return '__zotlitHelpersMissing__';const result=await (${callback.toString()})({app,zotlit:{get services(){return app.plugins.plugins.zotlit.services;}},reader:{get services(){return app.plugins.plugins["zotlit-reader"].services;},get api(){return app.plugins.plugins["zotlit-reader"].api;}},page},${JSON.stringify(args) ?? "undefined"});return JSON.stringify({value:result});})()`;
+  const code = `(async()=>{const page=globalThis.__zotlitPageHelpers;if(!page)return '__zotlitHelpersMissing__';const result=await (${callback.toString()})({app,require,zotlit:{get services(){return app.plugins.plugins.zotlit.services;}},reader:{get services(){return app.plugins.plugins["zotlit-reader"].services;},get api(){return app.plugins.plugins["zotlit-reader"].api;}},page},${JSON.stringify(args) ?? "undefined"});return JSON.stringify({value:result});})()`;
   let reply = await obEval(vaultId, code, options.timeoutMs);
   if (reply === "__zotlitHelpersMissing__") {
     await obEval(
       vaultId,
-      `globalThis.__zotlitPageHelpers=(${createPageHelpers.toString()})(app,${createReaderHandle.toString()});true`,
+      `globalThis.__zotlitPageHelpers=(${createPageHelpers.toString()})(app,${createReaderHandle.toString()},${createPageInput.toString()});true`,
       options.timeoutMs,
     );
     reply = await obEval(vaultId, code, options.timeoutMs);
@@ -165,7 +167,7 @@ export async function obRunUntil<A = undefined, R = boolean>(
   for (let attempt = 0; attempt < tries; attempt++) {
     try {
       // oxlint-disable-next-line zotlit-tests/no-eval-capture -- Forward the caller-checked callback through the transport.
-      const value = await obRun(vaultId, callback, args);
+      const value = await obRun<A, R>(vaultId, callback, args);
       last = value;
       if (ready(value)) return value;
     } catch (error) {

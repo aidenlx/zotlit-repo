@@ -4,8 +4,8 @@ import Link from "fumadocs-core/link";
 import type * as PageTree from "fumadocs-core/page-tree";
 import * as Base from "fumadocs-ui/components/sidebar/base";
 import { createLinkItemRenderer } from "fumadocs-ui/components/sidebar/link-item";
-import { createPageTreeRenderer } from "fumadocs-ui/components/sidebar/page-tree";
 import type { SidebarPageTreeComponents } from "fumadocs-ui/components/sidebar/page-tree";
+import { createPageTreeRenderer } from "fumadocs-ui/components/sidebar/page-tree";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
 import {
   Popover,
@@ -14,9 +14,9 @@ import {
 } from "fumadocs-ui/components/ui/popover";
 import { useTreePath } from "fumadocs-ui/contexts/tree";
 import { useDocsLayout } from "fumadocs-ui/layouts/docs";
+import type { LayoutTab } from "fumadocs-ui/layouts/shared";
 import { LinkItem } from "fumadocs-ui/layouts/shared";
 import { isLayoutTabActive } from "fumadocs-ui/layouts/shared";
-import type { LayoutTab } from "fumadocs-ui/layouts/shared";
 import { SearchTrigger } from "fumadocs-ui/layouts/shared/slots/search-trigger";
 import {
   Check,
@@ -25,11 +25,11 @@ import {
   Languages,
   SidebarIcon,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 
-import { cn } from "@/lib/cn.ts";
-import { mergeRefs } from "@/lib/merge-refs.ts";
+import { cn } from "#lib/cn.ts";
+import { mergeRefs } from "#lib/merge-refs.ts";
 
 const itemVariants = cva(
   "relative flex flex-row items-center gap-2 rounded-lg p-2 text-start text-fd-muted-foreground wrap-anywhere [&_svg]:size-4 [&_svg]:shrink-0",
@@ -94,8 +94,8 @@ export function Sidebar({
       <SidebarContent {...rest}>
         <div className="flex flex-col gap-3 p-4 pb-2">
           <div className="flex">
-            {slots.navTitle && (
-              <slots.navTitle className="me-auto inline-flex items-center gap-2.5 text-[0.9375rem] font-medium" />
+            {slots.navTitle != null && (
+              <slots.navTitle className="me-auto inline-flex items-center gap-2.5 text-meta font-medium" />
             )}
             {nav?.children}
             {collapsible && (
@@ -112,19 +112,21 @@ export function Sidebar({
               </SidebarCollapseTrigger>
             )}
           </div>
-          {slots.searchTrigger && <slots.searchTrigger.full hideIfDisabled />}
+          {slots.searchTrigger !== false && (
+            <slots.searchTrigger.full hideIfDisabled />
+          )}
           {tabs.length > 0 && tabMode === "auto" && (
             <SidebarTabsDropdown tabs={tabs} />
           )}
           {banner}
         </div>
         {viewport}
-        {(slots.languageSelect ||
+        {(slots.languageSelect !== false ||
           iconLinks.length > 0 ||
-          slots.themeSwitch ||
-          footer) && (
+          slots.themeSwitch !== false ||
+          (footer != null && footer !== false && footer !== "")) && (
           <div className="flex flex-col p-4 pt-2">
-            {slots.languageSelect && (
+            {slots.languageSelect !== false && (
               <slots.languageSelect.root
                 variant="secondary"
                 className="mb-2 justify-start bg-fd-secondary/50 text-start text-fd-muted-foreground"
@@ -147,7 +149,7 @@ export function Sidebar({
                   {item.icon}
                 </LinkItem>
               ))}
-              {slots.themeSwitch && (
+              {slots.themeSwitch !== false && (
                 <slots.themeSwitch className="ms-auto rounded-none border-y-0 border-e-0 px-1 py-0 *:rounded-md" />
               )}
             </div>
@@ -176,13 +178,15 @@ export function Sidebar({
                 </LinkItem>
               ))}
             </div>
-            {slots.languageSelect && (
+            {slots.languageSelect !== false && (
               <slots.languageSelect.root>
                 <Languages className="size-4.5" />
                 <slots.languageSelect.text />
               </slots.languageSelect.root>
             )}
-            {slots.themeSwitch && <slots.themeSwitch className="p-0" />}
+            {slots.themeSwitch !== false && (
+              <slots.themeSwitch className="p-0" />
+            )}
             <SidebarTrigger
               className={cn(
                 buttonVariants({
@@ -301,7 +305,7 @@ function SidebarDrawer({
       <Base.SidebarDrawerOverlay className="fixed inset-0 z-40 backdrop-blur-xs data-[state=closed]:animate-fd-fade-out data-[state=open]:animate-fd-fade-in" />
       <Base.SidebarDrawerContent
         className={cn(
-          "fixed inset-y-0 inset-e-0 z-40 flex w-[85%] max-w-95 flex-col border-s bg-fd-background text-[0.9375rem] shadow-lg data-[state=closed]:animate-fd-sidebar-out data-[state=open]:animate-fd-sidebar-in",
+          "fixed inset-y-0 inset-e-0 z-40 flex w-[85%] max-w-95 flex-col border-s bg-fd-background text-meta shadow-lg data-[state=closed]:animate-fd-sidebar-out data-[state=open]:animate-fd-sidebar-in",
           className,
         )}
         {...props}
@@ -312,8 +316,7 @@ function SidebarDrawer({
   );
 }
 
-const linksVoice =
-  "font-mono text-[0.72rem] font-medium tracking-[0.08em] text-fd-muted-foreground uppercase";
+const linksVoice = "label-voice-sm font-medium text-fd-muted-foreground";
 
 function SidebarSeparator({
   className,
@@ -355,8 +358,8 @@ function SidebarItem({
       className={cn(
         itemVariants({ variant: "link", highlight: depth >= 1 }),
         depth === 0
-          ? "font-mono text-[0.72rem] font-semibold tracking-widest text-fd-primary uppercase"
-          : "text-[0.84rem] text-[color-mix(in_oklab,var(--color-fd-foreground)_82%,var(--color-fd-muted-foreground))]",
+          ? "label-voice text-label-sm font-semibold text-fd-primary"
+          : "text-label-lg text-near-ink",
         className,
       )}
       style={{
@@ -418,7 +421,7 @@ function SidebarFolderTrigger({
       className={(state) =>
         cn(
           itemVariants({ variant: collapsible ? "button" : null }),
-          "w-full font-mono text-[0.72rem] font-semibold tracking-widest text-fd-primary uppercase [&_svg]:text-fd-muted-foreground",
+          "w-full label-voice text-label-sm font-semibold text-fd-primary [&_svg]:text-fd-muted-foreground",
           typeof className === "function" ? className(state) : className,
         )
       }
@@ -448,7 +451,7 @@ function SidebarFolderLink({
     <Base.SidebarFolderLink
       className={cn(
         itemVariants({ variant: "link", highlight: depth > 1 }),
-        "w-full font-mono text-[0.72rem] font-semibold tracking-widest text-fd-primary uppercase [&_svg]:text-fd-muted-foreground",
+        "w-full label-voice text-label-sm font-semibold text-fd-primary [&_svg]:text-fd-muted-foreground",
         className,
       )}
       style={{
@@ -495,16 +498,17 @@ function SidebarTabsDropdown({
   tabs: LayoutTab[];
 } & ComponentProps<"button">) {
   const [open, setOpen] = useState(false);
-  const { closeOnRedirect } = useSidebar();
+  const { closeOnRedirect: closeOnRedirectRef } = useSidebar();
   const pathname = usePathname();
   const path = useTreePath();
 
-  const selected = useMemo(() => {
-    return tabs.findLast((item) => isLayoutTabActive(item, path, pathname));
-  }, [tabs, path, pathname]);
+  const selected = useMemo(
+    () => tabs.findLast((item) => isLayoutTabActive(item, path, pathname)),
+    [tabs, path, pathname],
+  );
 
   const onClick = () => {
-    closeOnRedirect.current = false;
+    closeOnRedirectRef.current = false;
     setOpen(false);
   };
 
@@ -526,7 +530,7 @@ function SidebarTabsDropdown({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      {item && (
+      {item != null && item !== false && item !== "" && (
         <PopoverTrigger
           {...props}
           className={cn(
@@ -559,7 +563,7 @@ function SidebarTabsDropdown({
               </div>
               <div>
                 <p className="text-sm leading-none font-medium">{item.title}</p>
-                <p className="mt-1 text-[0.8125rem] text-fd-muted-foreground empty:hidden">
+                <p className="mt-1 text-label-lg text-fd-muted-foreground empty:hidden">
                   {item.description}
                 </p>
               </div>

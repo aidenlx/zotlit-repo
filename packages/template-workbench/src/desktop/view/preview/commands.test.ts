@@ -1,9 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber } from "effect";
+import { Effect, Exit, Fiber, Queue } from "effect";
 import { vi } from "vitest";
 
 import { scopedViewRunner } from "@zotlit/obsidian-kit/__fixtures__/view-runner.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import type { ZoteroReadLease } from "@zotlit/zotero-reads/client/service.ts";
 
 import { makePreviewRenderer } from "./render.ts";
@@ -21,9 +20,13 @@ describe("preview render commands", () => {
         Effect.promise(() => createRenderFixture()),
       );
       const pending = Promise.withResolvers<ZoteroReadLease>();
+      const asked = yield* Queue.unbounded<void>();
       const acquire = vi
         .spyOn(fixture.deps.zoteroReads, "acquireRead")
-        .mockImplementation(() => pending.promise);
+        .mockImplementation(() => {
+          Queue.offerUnsafe(asked, undefined);
+          return pending.promise;
+        });
       const runner = yield* scopedViewRunner(fixture.deps.registry);
       const render = runner.run(
         makePreviewRenderer(fixture.deps).render({
@@ -31,14 +34,15 @@ describe("preview render commands", () => {
           snapshot: fixture.snapshot,
         }),
       );
-      yield* Effect.promise(() =>
-        waitFor(() => expect(acquire).toHaveBeenCalledTimes(2)),
-      );
+      yield* Queue.take(asked);
+      yield* Queue.take(asked);
+      expect(acquire).toHaveBeenCalledTimes(2);
       yield* Effect.promise(() => runner[Symbol.asyncDispose]());
-      expect(Exit.hasInterrupts(yield* Fiber.await(render))).toBe(true);
-      yield* Effect.promise(() =>
-        waitFor(() => expect(fixture.cancelled).toHaveLength(2)),
-      );
+      const renderResult = yield* Fiber.await(render);
+      expect(Exit.hasInterrupts(renderResult)).toBe(true);
+      yield* fixture.cancel;
+      yield* fixture.cancel;
+      expect(fixture.cancelled).toHaveLength(2);
     }),
   );
 

@@ -37,22 +37,23 @@ stamps, inheritance, preview safety, and JavaScript consent are unchanged.
 
 The Annotation tab from
 [ADR 0041](0041-annotation-format-has-its-own-workbench-tab.md) edits the final
-section independently of calls in the note. Edits use targeted source
-edits, one undo history, and the invalid-draft rules of
-[ADR 0032](0032-web-workbench-edits-one-source-document.md).
-The Workbench work under [#863](https://github.com/aidenlx/zotlit/issues/863)
-owns that UI implementation and its interaction tests.
-[ADR 0037](0037-annotation-box-opens-on-the-annotation-it-produces.md) records
-the earlier inline editor. ADR 0041 replaces that editor with an expandable
-preview placeholder and a tab action. A note without a call retains the
-insertion action recorded in ADR 0037.
+section independently of calls in the note, while calls in the Note tab appear
+as collapsed placeholders with an expandable example and an Edit format action.
+Edits use targeted source edits, one undo history, and the invalid-draft rules
+of [ADR 0032](0032-the-template-workbench-edits-one-source-document.md). The Workbench work
+under [#863](https://github.com/aidenlx/zotlit/issues/863) owns that UI and its interaction tests.
 
-This amends the annotation layout in ADRs 0027 and 0028 and the annotation
-lookup in ADR 0034. Managed Block behavior remains as recorded. The fixed
+Managed Block behavior remains as recorded in
+[ADR 0028](0028-structural-block-tags-trim-by-line-ownership.md). The fixed
 layout avoids a general multipart format and engine-aware boundary rules,
 at the cost of reserving one exact document header everywhere in the source.
 
 The built-in annotation sections live in TypeScript so Node can load the package source without a bundler's raw-import extension. The default Annotation Link uses Zotero keys so the passage can open on another computer, including in Zotero itself. The quote includes a citation and a page locator when a page label is present. The live annotation block resolves the current note through `this`, so it also shows annotations added after the note was written.
+
+## Considered options
+
+- **A designated global partial for the annotation template** (rejected): a section scoped to the Profile document travels inside the Pack and keeps the flat partial namespace ruling intact.
+- **An optional section, with an absent one meaning the embedded default** (rejected): an absent Managed Block has visible meaning (a static body), while an absent annotation section would silently substitute hidden content.
 
 ## Annotation template data
 

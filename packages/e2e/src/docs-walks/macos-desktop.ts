@@ -153,15 +153,37 @@ export async function recordDesktop<T>(
   const capture = spawn(
     "ffmpeg",
     [
-      ...["-hide_banner", "-v", "error", "-y"],
-      ...["-f", "avfoundation", "-pixel_format", "bgr0"],
-      ...["-capture_cursor", "1", "-framerate", "30"],
-      ...["-use_wallclock_as_timestamps", "1", "-i", "Capture screen 0:none"],
+      "-hide_banner",
+      "-v",
+      "error",
+      "-y",
+      "-f",
+      "avfoundation",
+      "-pixel_format",
+      "bgr0",
+      "-capture_cursor",
+      "1",
+      "-framerate",
+      "30",
+      "-use_wallclock_as_timestamps",
+      "1",
+      "-i",
+      "Capture screen 0:none",
       "-vf",
       `crop=${region.w * scale}:${region.h * scale}:${region.x * scale}:${region.y * scale},settb=1/1000`,
-      ...["-copyts", "-enc_time_base", "1/1000", "-fps_mode", "passthrough"],
-      ...["-c:v", "libx264", "-preset", "ultrafast", "-crf", "8"],
-      ...["-progress", "pipe:1"],
+      "-copyts",
+      "-enc_time_base",
+      "1/1000",
+      "-fps_mode",
+      "passthrough",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-crf",
+      "8",
+      "-progress",
+      "pipe:1",
       movie,
     ],
     { stdio: ["pipe", "pipe", "ignore"] },
@@ -255,8 +277,14 @@ export async function recordDesktop<T>(
     clearTimeout(timer);
     const stamps = (
       await execFileAsync("ffprobe", [
-        ...["-v", "error", "-select_streams", "v"],
-        ...["-show_entries", "frame=pts_time", "-of", "csv=p=0"],
+        "-v",
+        "error",
+        "-select_streams",
+        "v",
+        "-show_entries",
+        "frame=pts_time",
+        "-of",
+        "csv=p=0",
         movie,
       ])
     ).stdout
@@ -341,7 +369,7 @@ export async function typeKeys(
   pid: number,
   steps: (
     | { text: string }
-    | { keyCode: number }
+    | { virtualKey: number }
     | { key: string; modifiers: ("command" | "shift" | "option")[] }
     | { delay: number }
   )[],
@@ -350,8 +378,8 @@ export async function typeKeys(
   const lines = steps.map((step) =>
     "text" in step
       ? `keystroke ${JSON.stringify(step.text)}`
-      : "keyCode" in step
-        ? `key code ${step.keyCode}`
+      : "virtualKey" in step
+        ? `key code ${step.virtualKey}`
         : "key" in step
           ? `keystroke ${JSON.stringify(step.key)} using {${step.modifiers.map((m) => `${m} down`).join(", ")}}`
           : `delay ${step.delay}`,

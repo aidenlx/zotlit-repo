@@ -4,7 +4,7 @@ A key that more than one layer can claim — a completion list, a Signature Hint
 
 A key only the focused element handles — Escape clearing its own search box — stays an element `keydown` handler.
 
-An Obsidian `Menu` pushes its Scope as it loads, a `setTimeout(0)` after it shows, so a Scope pushed over a menu goes on as a child of the menu (`menu.addChild`), which loads after it and unloads as it hides. Follow `holdMenuKeys` in `packages/query-views/src/desktop/query-view/vault-editors.tsx`.
+An Obsidian `Menu` pushes its Scope as it loads, a `setTimeout(0)` after it shows, so a Scope pushed over a menu goes on as a child of the menu (`menu.addChild`), which loads after it and unloads as it hides. Follow `holdMenuKeys` in `packages/query-views/src/obsidian/query-view/vault-editors.tsx`.
 
 ## Tests
 
@@ -20,7 +20,7 @@ A CodeMirror 6 editor's keys are its own: bind them in its `keymap`, with `preve
 
 Reviewer checks:
 
-- A surface's key handler that inspects the DOM to decide whether some other layer is open (`aria-haspopup`, a marker attribute, `closest(...)`, a class) is a Scope missing in that other layer. `zotlit-keyboard/no-layer-check` reports a selector of another layer written in the handler itself; one the handler reaches through a helper, such as a list of controls that keep their own keys, is left to review.
+- A surface's key handler that inspects the DOM to decide whether some other layer is open (`aria-haspopup`, a marker attribute, `closest(...)`, a class) is a Scope missing in that other layer.
 - Each pushed Scope is popped on every exit path and follows the editor's window in a pop-out.
 - A Scope pushed over an Obsidian `Menu` at once, rather than as a child of the menu, ends up beneath the menu's own.
 - An element handler around a CodeMirror editor that acts on a key without checking `defaultPrevented` handles the key a second time.

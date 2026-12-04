@@ -5,19 +5,20 @@ import type { AnnotViewAttachment } from "@zotlit/db";
 import type { ItemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type {
+  FollowMenuAction,
+  FollowMenuEntry,
+  HeaderMenuEntry,
+} from "./presentation.ts";
 import {
   annotViewBody,
+  closesTextEditor,
   attachmentLine,
   followModeIcon,
   followModeMenu,
   headerIndicators,
   headerMenu,
   headerShape,
-} from "./presentation.ts";
-import type {
-  FollowMenuAction,
-  FollowMenuEntry,
-  HeaderMenuEntry,
 } from "./presentation.ts";
 import { initialAnnotState } from "./state.ts";
 import type { AnnotState } from "./store.ts";
@@ -289,7 +290,7 @@ describe("the header's indicators", () => {
   it("reports every capability that cannot write", () => {
     for (const capability of [
       { kind: "authorization-required" },
-      { kind: "authorizing" },
+      { kind: "authorizing", awaiting: "zotero" },
       { kind: "cooldown", retryAfter: RETRY_AFTER },
       { kind: "read-only", reason: "zotero-unavailable" },
       { kind: "read-only", reason: "library-read-only" },
@@ -605,7 +606,7 @@ describe("the header's menu", () => {
 
   it("reports a capability with no action, and offers none", () => {
     for (const capability of [
-      { kind: "authorizing" },
+      { kind: "authorizing", awaiting: "zotero" },
       { kind: "cooldown", retryAfter: RETRY_AFTER },
       { kind: "read-only", reason: "library-read-only" },
     ] as const) {
@@ -648,3 +649,15 @@ describe("the header's menu", () => {
     );
   });
 });
+it.each([
+  { editing: true, started: false, target: "elsewhere", closes: true },
+  { editing: true, started: true, target: "elsewhere", closes: false },
+  { editing: true, started: false, target: "field", closes: false },
+  { editing: true, started: false, target: "background", closes: false },
+  { editing: false, started: false, target: "elsewhere", closes: false },
+] as const)(
+  "closes an editor for a completed press ($editing, $started, $target)",
+  ({ editing, started, target, closes }) => {
+    expect(closesTextEditor(editing, started, target)).toBe(closes);
+  },
+);

@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import { TemplateEngine as EtaEngine } from "@zotlit/templates";
 import { createLiquidEngine } from "@zotlit/templates/liquid";
 
-import { fieldForm } from "./field-insertion.ts";
 import type { FieldInsertionContext } from "./field-insertion.ts";
+import { fieldForm } from "./field-insertion.ts";
 
 import { buildDisplayTree } from "#core/data-tree/index.ts";
 import { withText } from "#core/data-tree/test-records.ts";
@@ -76,10 +76,13 @@ describe("fieldForm", () => {
         if (creators?.kind !== "value") throw new Error("shape");
         return creators.children!.find((child) => child.label === "family")!;
       };
-      const render = async (snippet: string) =>
-        engine === "liquid"
-          ? createLiquidEngine().parseAndRender(snippet, { zt })
-          : new EtaEngine().renderString(snippet, zt);
+      const render = async (snippet: string): Promise<string> => {
+        const rendered: unknown =
+          engine === "liquid"
+            ? await createLiquidEngine().parseAndRender(snippet, { zt })
+            : new EtaEngine().renderString(snippet, zt);
+        return String(rendered);
+      };
 
       it.each([
         { kind: "joined", note: "Personal, Editor" },

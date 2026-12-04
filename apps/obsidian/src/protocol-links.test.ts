@@ -11,24 +11,25 @@ import {
   Scope,
   Stream,
 } from "effect";
-import type { App, ObsidianProtocolData, TFile } from "obsidian";
-import { beforeEach, describe, expect, it as vitestIt, vi } from "vitest";
+import type { App, ObsidianProtocolData, WorkspaceLeaf } from "obsidian";
+import { Keymap, SuggestModal, TFile } from "obsidian";
+import type { MockInstance } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it as vitestIt,
+  vi,
+} from "vitest";
 
-import { toObsidianOpenableAttachments } from "@zotlit/annotations/core/attachment-open/resolve.ts";
 import type { ObsidianOpenableAttachment } from "@zotlit/annotations/core/attachment-open/resolve.ts";
 import { attachmentLink } from "@zotlit/annotations/desktop/attachment-open/link.ts";
 import type { AttachmentLinkPorts } from "@zotlit/annotations/desktop/attachment-open/link.ts";
-import { openAttachments } from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
-import { TargetOpener } from "@zotlit/annotations/desktop/attachment-open/open-target.ts";
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { Attachment, getItemDisplayRefByID, Library } from "@zotlit/db";
 import { showInLibraryLink } from "@zotlit/library-view/obsidian/library/show-in-library-link.ts";
-import { openCompanionNote } from "@zotlit/notes/desktop/note-feature/index.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
-import {
-  runBatchUpdate,
-  runBatchUpdateAll,
-} from "@zotlit/notes/desktop/note-feature/update-batch.ts";
-import type { BatchUpdateResult } from "@zotlit/notes/desktop/note-feature/update-batch.ts";
 import { NoteImporter } from "@zotlit/notes/desktop/note-import/service.ts";
 import type { NoteImportView } from "@zotlit/notes/desktop/note-import/view.ts";
 import {
@@ -37,16 +38,21 @@ import {
 } from "@zotlit/notes/desktop/protocol/handlers.ts";
 import type { NoteLinkPorts } from "@zotlit/notes/desktop/protocol/handlers.ts";
 import { NoteLinkOutcome } from "@zotlit/notes/desktop/protocol/outcome.ts";
+import type { ResolvedProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { LiteratureNoteProfile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
+import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -59,14 +65,17 @@ import type {
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { LinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { layerProtocolHandlers } from "@zotlit/plugin-shell/obsidian/protocol.ts";
-import { openTemplateDataExplorer } from "@zotlit/template-workbench/desktop/data-explorer/register.ts";
+import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { EXPLORER_VIEW_TYPE } from "@zotlit/template-workbench/desktop/data-explorer/view.tsx";
 import { workbenchLinks } from "@zotlit/template-workbench/desktop/protocol/handlers.ts";
-import { openTemplateWorkbench } from "@zotlit/template-workbench/desktop/view/open.ts";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type {
@@ -77,75 +86,6 @@ import type {
 import { features } from "./features.ts";
 
 type LinkDeps = NoteLinkPorts & AttachmentLinkPorts;
-
-vi.mock(
-  "@zotlit/notes/desktop/note-feature/update-batch.ts",
-  async (importOriginal) => {
-    const { Effect } = await import("effect");
-    return {
-      ...(await importOriginal<
-        typeof import("@zotlit/notes/desktop/note-feature/update-batch.ts")
-      >()),
-      runBatchUpdate: vi.fn(() => Effect.succeed({ outcome: "batch-modal" })),
-      runBatchUpdateAll: vi.fn(() =>
-        Effect.succeed({ outcome: "batch-modal" }),
-      ),
-    };
-  },
-);
-
-vi.mock(
-  "@zotlit/notes/desktop/note-feature/index.ts",
-  async (importOriginal) => {
-    const { Effect } = await import("effect");
-    return {
-      ...(await importOriginal<
-        typeof import("@zotlit/notes/desktop/note-feature/index.ts")
-      >()),
-      openCompanionNote: vi.fn(() => Effect.void),
-    };
-  },
-);
-
-vi.mock(
-  "@zotlit/annotations/desktop/attachment-open/open-attachments.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/annotations/desktop/attachment-open/open-attachments.ts")
-    >()),
-    openAttachments: vi.fn(),
-  }),
-);
-
-vi.mock(
-  "@zotlit/annotations/core/attachment-open/resolve.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/annotations/core/attachment-open/resolve.ts")
-    >()),
-    toObsidianOpenableAttachments: vi.fn(),
-  }),
-);
-
-vi.mock(
-  "@zotlit/template-workbench/desktop/view/open.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/template-workbench/desktop/view/open.ts")
-    >()),
-    openTemplateWorkbench: vi.fn(() => Effect.void),
-  }),
-);
-
-vi.mock(
-  "@zotlit/template-workbench/desktop/data-explorer/register.ts",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@zotlit/template-workbench/desktop/data-explorer/register.ts")
-    >()),
-    openTemplateDataExplorer: vi.fn(async () => {}),
-  }),
-);
 
 const SOURCE_ID = "abc12345";
 
@@ -201,17 +141,15 @@ function attachmentsAt(attachments: readonly Attachment[]): void {
   reads.AttachmentsAt.mockReturnValue(Effect.succeed(attachments));
 }
 
-function attachmentOf(itemID: number): Attachment {
-  return stubService<Attachment>("Attachment", { itemID });
-}
-
-function openableAttachment(indexedKey: string): ObsidianOpenableAttachment {
-  return {
-    indexedKey,
-    label: `${indexedKey}.pdf`,
-    openPath: `attachments/${indexedKey}.pdf`,
-    absolutePath: `/vault/attachments/${indexedKey}.pdf`,
-  };
+function pdfOf(itemID: number, key: string): Attachment {
+  return stubService<Attachment>("Attachment", {
+    itemID,
+    key,
+    indexedKey: key,
+    path: `storage:${key}.pdf`,
+    linkMode: 0,
+    contentType: "application/pdf",
+  });
 }
 
 const REF: ItemDisplayRef = {
@@ -222,14 +160,32 @@ const REF: ItemDisplayRef = {
   indexedKey: "ABCD2345",
   title: "Alpha",
 };
-const { title: _title, ...ITEM_REF } = REF;
+
+const PROFILE = "Bk3Qn7XvT2Lp" as ProfileId;
+const resolveProfile = vi.fn<Profile["Service"]["resolveProfile"]>((selector) =>
+  Effect.succeed(
+    selector === PROFILE
+      ? stubService<ResolvedProfile>("ResolvedProfile", { selector })
+      : undefined,
+  ),
+);
+const noteFile = Object.assign(new TFile(), { path: "notes/alpha.md" });
+const resolveCompanionNote = vi.fn<
+  NoteFeature["Service"]["resolveCompanionNote"]
+>(() => Effect.succeed({ outcome: "existing", files: [noteFile] }));
+const updateNote = vi.fn<NoteFeature["Service"]["updateNote"]>(() =>
+  Effect.succeed({ bodyUpdated: true, duplicateRegionCount: 0 }),
+);
 
 const openBatchModal = vi.fn<NoteImportView["openBatchModal"]>();
 const noteImportView = stubService<NoteImportView>("NoteImportView", {
   openBatchModal: (options) => openBatchModal(options),
 });
 
-const handlers = new Map<string, (data: ObsidianProtocolData) => unknown>();
+const handlers = new Map<
+  string,
+  (data: ObsidianProtocolData) => Fiber.Fiber<unknown>
+>();
 
 function protocolData(
   action: string,
@@ -257,12 +213,21 @@ interface Setup {
   readonly workspace?: MemoryWorkspace;
   readonly getFileByPath?: (path: string) => Effect.Effect<TFile | null>;
   readonly whenIndexed?: Effect.Effect<void>;
+  readonly source?: LibrarySourceKind;
 }
 
 const shownInLibrary: string[] = [];
 
 function servicesFor(setup: Setup = {}) {
   return Layer.mergeAll(
+    setup.source
+      ? Layer.succeed(
+          LibrarySource,
+          stubService<LibrarySource["Service"]>("LibrarySource", {
+            active: setup.source,
+          }),
+        )
+      : Layer.empty,
     Layer.mock(Template, {}),
     Layer.mock(FileManager, {}),
     Layer.succeed(
@@ -283,11 +248,13 @@ function servicesFor(setup: Setup = {}) {
       current: Effect.succeed(
         stubService<ZoteroReadsState>("ZoteroReadsState", {
           state: setup.state ?? "ready",
+          served: false,
         }),
       ),
       changes: Stream.make(
         stubService<ZoteroReadsState>("ZoteroReadsState", {
           state: setup.state ?? "ready",
+          served: false,
         }),
       ),
       reads: readsApi,
@@ -297,7 +264,7 @@ function servicesFor(setup: Setup = {}) {
       updateManyRequests: setup.updateManyRequests ?? Stream.empty,
       importNotesRequests: setup.importNotesRequests ?? Stream.empty,
     }),
-    Layer.mock(UseLedger, {}),
+    Layer.mock(UseLedger, { withoutNoteUse: (_file, open) => open }),
     Layer.mock(ShowInLibrary, {
       show: (indexedKey) =>
         Effect.sync(() => {
@@ -307,10 +274,17 @@ function servicesFor(setup: Setup = {}) {
     Layer.mock(NoteIndex, { whenIndexed: setup.whenIndexed ?? Effect.void }),
     Layer.mock(LibraryScope, {}),
     Layer.mock(MetadataCache, {}),
-    Layer.mock(NoteFeature, {}),
+    Layer.mock(NoteFeature, { resolveCompanionNote, updateNote }),
     Layer.mock(NoteImporter, {}),
     Layer.mock(PluginSettings, {}),
-    Layer.mock(Profile, {}),
+    Layer.mock(Profile, {
+      resolveProfile,
+      profiles: Effect.succeed([
+        stubService<LiteratureNoteProfile>("LiteratureNoteProfile", {
+          id: PROFILE,
+        }),
+      ]),
+    }),
     Layer.mock(TargetOpener, setup.opener ?? {}),
     Layer.mock(Vault, {
       getFileByPath:
@@ -319,7 +293,8 @@ function servicesFor(setup: Setup = {}) {
     }),
     testNotifier().layer,
     layerWorkspaceFrom(setup.workspace ?? new MemoryWorkspace()),
-    layerTestObsidianEnv({ basePath: "/vault" }),
+    layerTestObsidianEnv({ os: "win32" }),
+    layerTestVaultDisk({ basePath: "/vault" }),
   );
 }
 
@@ -367,29 +342,30 @@ const dispatch = Effect.fn("dispatch")(function* (
   query: Record<string, string> = {},
 ) {
   const handler = handlers.get(action);
-  if (!handler) return yield* Effect.die(`no handler for ${action}`);
+  if (!handler)
+    return yield* cannotFail(
+      "The test registers each dispatched action",
+      action,
+    );
   const fiber = handler(
     protocolData(action, { "source-id": SOURCE_ID, ...query }),
   );
-  if (!Fiber.isFiber(fiber)) return yield* Effect.die("no handler fiber");
+  if (!Fiber.isFiber(fiber))
+    return yield* cannotFail("Each link handler answers with a fiber", fiber);
   return yield* Fiber.join(fiber);
 });
 
 beforeEach(() => {
   handlers.clear();
   shownInLibrary.length = 0;
-  vi.mocked(runBatchUpdate).mockClear();
-  vi.mocked(runBatchUpdateAll).mockClear();
+  resolveProfile.mockClear();
+  resolveCompanionNote.mockClear();
+  updateNote.mockClear();
   openBatchModal.mockReset();
   reads.Libraries.mockClear();
   reads.ScopeItemIDs.mockClear();
   reads.DisplayRefs.mockReset();
   reads.AttachmentsAt.mockReset();
-  vi.mocked(openCompanionNote).mockClear();
-  vi.mocked(openTemplateWorkbench).mockClear();
-  vi.mocked(openTemplateDataExplorer).mockClear();
-  vi.mocked(toObsidianOpenableAttachments).mockReset();
-  vi.mocked(openAttachments).mockReset();
 });
 
 describe("single-note protocol links", () => {
@@ -398,15 +374,23 @@ describe("single-note protocol links", () => {
     (action) =>
       Effect.gen(function* () {
         refOf(REF);
-        yield* register();
+        const workspace = new MemoryWorkspace();
+        yield* register({ workspace });
         yield* dispatch(`zotlit/${action}`, {
           item: "1",
-          profile: "Bk3Qn7XvT2Lp",
+          profile: PROFILE,
         });
-        expect(openCompanionNote).toHaveBeenCalledExactlyOnceWith(
-          expect.anything(),
-          ITEM_REF,
-          { action, profile: "Bk3Qn7XvT2Lp", scope: "full" },
+        expect(resolveCompanionNote).toHaveBeenCalledExactlyOnceWith(
+          REF.indexedKey,
+          { profile: PROFILE },
+        );
+        expect(workspace.opened.map(({ linktext }) => linktext)).toEqual([
+          noteFile.path,
+        ]);
+        expect(updateNote.mock.calls).toEqual(
+          action === "update"
+            ? [[noteFile, { indexedKey: REF.indexedKey, scope: "full" }]]
+            : [],
         );
       }),
   );
@@ -416,25 +400,31 @@ describe("paneType", () => {
   it.effect("routes an explore link's paneType to the explorer", () =>
     Effect.gen(function* () {
       refOf(REF);
-      yield* register();
+      const setViewState = vi.fn<WorkspaceLeaf["setViewState"]>(async () => {});
+      const workspace = new MemoryWorkspace();
+      workspace.getLeaf = (pane) => {
+        workspace.leafRequests.push(pane);
+        return stubService<WorkspaceLeaf>("WorkspaceLeaf", { setViewState });
+      };
+      yield* register({ workspace });
       yield* dispatch("zotlit/explore", { item: "1", paneType: "window" });
-      expect(openTemplateDataExplorer).toHaveBeenCalledExactlyOnceWith(
-        { itemIndexedKey: "ABCD2345", anchorAnnotationKey: undefined },
-        { paneType: "window" },
-      );
+      expect(workspace.leafRequests).toEqual(["window"]);
+      expect(setViewState).toHaveBeenCalledExactlyOnceWith({
+        type: EXPLORER_VIEW_TYPE,
+        active: true,
+        state: { itemIndexedKey: "ABCD2345", anchorAnnotationKey: undefined },
+      });
     }),
   );
 
   it.effect("routes the link's paneType to the Companion flow", () =>
     Effect.gen(function* () {
       refOf(REF);
-      yield* register();
+      const workspace = new MemoryWorkspace();
+      yield* register({ workspace });
       yield* dispatch("zotlit/open", { item: "1", paneType: "split" });
-      expect(openCompanionNote).toHaveBeenCalledExactlyOnceWith(
-        expect.anything(),
-        ITEM_REF,
-        { action: "open", scope: "full", paneType: "split" },
-      );
+      expect(workspace.opened.map(({ newLeaf }) => newLeaf)).toEqual(["split"]);
+      expect(updateNote).not.toHaveBeenCalled();
     }),
   );
 });
@@ -482,28 +472,28 @@ describe("open-attachment protocol link", () => {
       state,
     });
 
+  let pickers: MockInstance<
+    (this: SuggestModal<ObsidianOpenableAttachment>) => void
+  >;
+  beforeEach(() => {
+    pickers = vi.spyOn(SuggestModal.prototype, "open");
+  });
+  afterEach(() => pickers.mockRestore());
+
   it.effect("treats the id as the Attachment itself when it names one", () =>
     Effect.gen(function* () {
-      const attachment = attachmentOf(9);
-      attachmentsAt([attachment]);
-      vi.mocked(toObsidianOpenableAttachments).mockReturnValue([
-        openableAttachment("ATCH1"),
-      ]);
+      attachmentsAt([pdfOf(9, "ATCH2345")]);
       yield* registerOpener();
 
       yield* dispatch("zotlit/open-attachment", { item: "9" });
 
-      expect(toObsidianOpenableAttachments).toHaveBeenCalledExactlyOnceWith(
-        [attachment],
-        {
-          pathContext: { dataDir: "/data", baseAttachmentPath: null },
-          vaultBasePath: "/vault",
-          platform: process.platform,
-        },
-      );
       expect(reads.AttachmentsAt).toHaveBeenCalledExactlyOnceWith({
         itemID: 9,
       });
+      expect(opener.open).toHaveBeenCalledExactlyOnceWith(
+        { kind: "attachment", attachmentKey: "ATCH2345" },
+        false,
+      );
     }),
   );
 
@@ -511,39 +501,36 @@ describe("open-attachment protocol link", () => {
     "falls back to the item's own Attachments when the id names a regular item",
     () =>
       Effect.gen(function* () {
-        const attachment = attachmentOf(2);
-        attachmentsAt([attachment]);
-        vi.mocked(toObsidianOpenableAttachments).mockReturnValue([
-          openableAttachment("ATCH2"),
-        ]);
+        attachmentsAt([pdfOf(2, "ATCH6789")]);
         yield* registerOpener();
 
         yield* dispatch("zotlit/open-attachment", { item: "42" });
 
-        expect(toObsidianOpenableAttachments).toHaveBeenCalledWith(
-          [attachment],
-          expect.anything(),
-        );
         expect(reads.AttachmentsAt).toHaveBeenCalledExactlyOnceWith({
           itemID: 42,
         });
+        expect(opener.open).toHaveBeenCalledExactlyOnceWith(
+          { kind: "attachment", attachmentKey: "ATCH6789" },
+          false,
+        );
       }),
   );
 
   it.effect(
-    "hands an empty list to openAttachments when nothing resolves to an Obsidian-Openable Attachment, deferring the notice to the reader",
+    "tells the user that the item has no PDF when nothing resolves to an Obsidian-Openable Attachment",
     () =>
       Effect.gen(function* () {
         attachmentsAt([]);
-        vi.mocked(toObsidianOpenableAttachments).mockReturnValue([]);
+        const shown = Notice.instances.length;
         yield* registerOpener();
 
         yield* dispatch("zotlit/open-attachment", { item: "42" });
 
-        expect(openAttachments).toHaveBeenCalledExactlyOnceWith([], {
-          reader: expect.anything(),
-          app,
-        });
+        expect(
+          Notice.instances.slice(shown).map(({ message }) => message),
+        ).toEqual([m.notice_no_pdf_attachment()]);
+        expect(opener.open).not.toHaveBeenCalled();
+        expect(pickers).not.toHaveBeenCalled();
       }),
   );
 
@@ -551,28 +538,33 @@ describe("open-attachment protocol link", () => {
     Effect.gen(function* () {
       yield* registerOpener("degraded");
 
-      expect(yield* dispatch("zotlit/open-attachment", { item: "9" })).toEqual(
-        LinkOutcome.DatabaseUnavailable(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open-attachment", {
+        item: "9",
+      });
+      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable());
 
       expect(reads.AttachmentsAt).not.toHaveBeenCalled();
-      expect(openAttachments).not.toHaveBeenCalled();
+      expect(opener.open).not.toHaveBeenCalled();
+      expect(pickers).not.toHaveBeenCalled();
     }),
   );
 
   it.effect("offers no event, so the picker is always the Suggest modal", () =>
     Effect.gen(function* () {
-      attachmentsAt([attachmentOf(9)]);
-      const opened = openableAttachment("ATCH1");
-      vi.mocked(toObsidianOpenableAttachments).mockReturnValue([opened]);
+      attachmentsAt([pdfOf(9, "ATCH2345"), pdfOf(10, "ATCH6789")]);
       yield* registerOpener();
 
       yield* dispatch("zotlit/open-attachment", { item: "9" });
 
-      expect(openAttachments).toHaveBeenCalledExactlyOnceWith([opened], {
-        reader: expect.anything(),
-        app,
-      });
+      expect(pickers).toHaveBeenCalledOnce();
+      const [picker] = pickers.mock.contexts;
+      expect(picker!.app).toBe(app);
+      expect(
+        (yield* Effect.promise(async () => picker!.getSuggestions(""))).map(
+          ({ indexedKey }) => indexedKey,
+        ),
+      ).toEqual(["ATCH2345", "ATCH6789"]);
+      expect(opener.open).not.toHaveBeenCalled();
     }),
   );
 
@@ -580,18 +572,22 @@ describe("open-attachment protocol link", () => {
     "opens a picked row in the pane the pick asked for when the link names none",
     () =>
       Effect.gen(function* () {
-        attachmentsAt([attachmentOf(9)]);
-        const opened = openableAttachment("ATCH1");
-        vi.mocked(toObsidianOpenableAttachments).mockReturnValue([opened]);
+        attachmentsAt([pdfOf(9, "ATCH2345"), pdfOf(10, "ATCH6789")]);
+        using _pane = vi.spyOn(Keymap, "isModEvent").mockReturnValue("tab");
         yield* registerOpener();
 
         yield* dispatch("zotlit/open-attachment", { item: "9" });
 
-        expect(openAttachments).toHaveBeenCalledOnce();
-        const { reader } = vi.mocked(openAttachments).mock.calls[0]![1];
-        reader.open(opened, "tab");
+        const [picker] = pickers.mock.contexts;
+        const [, picked] = yield* Effect.promise(async () =>
+          picker!.getSuggestions(""),
+        );
+        picker!.onChooseSuggestion(
+          picked!,
+          stubService<MouseEvent>("MouseEvent", {}),
+        );
         expect(opener.open).toHaveBeenCalledExactlyOnceWith(
-          { kind: "attachment", attachmentKey: "ATCH1" },
+          { kind: "attachment", attachmentKey: "ATCH6789" },
           "tab",
         );
       }),
@@ -601,9 +597,7 @@ describe("open-attachment protocol link", () => {
     "honors the link's paneType even for a single Attachment that would open directly",
     () =>
       Effect.gen(function* () {
-        attachmentsAt([attachmentOf(9)]);
-        const opened = openableAttachment("ATCH1");
-        vi.mocked(toObsidianOpenableAttachments).mockReturnValue([opened]);
+        attachmentsAt([pdfOf(9, "ATCH2345")]);
         yield* registerOpener();
 
         yield* dispatch("zotlit/open-attachment", {
@@ -611,11 +605,8 @@ describe("open-attachment protocol link", () => {
           paneType: "split",
         });
 
-        expect(openAttachments).toHaveBeenCalledOnce();
-        const { reader } = vi.mocked(openAttachments).mock.calls[0]![1];
-        reader.open(opened, false);
         expect(opener.open).toHaveBeenCalledExactlyOnceWith(
-          { kind: "attachment", attachmentKey: "ATCH1" },
+          { kind: "attachment", attachmentKey: "ATCH2345" },
           "split",
         );
       }),
@@ -645,21 +636,25 @@ describe("layerProtocolHandlers", () => {
 
         yield* dispatch("zotlit/update-all");
 
-        expect(runBatchUpdateAll).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ view: noteImportView }),
-          { groupID: 0, collectionKey: undefined },
+        expect(reads.ScopeItemIDs).toHaveBeenCalledExactlyOnceWith({
+          kind: "literature-items",
+          libraryID: 1,
+        });
+        expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
+          objectContaining({ total: 2 }),
         );
       }),
   );
 
   vitestIt(
-    "registers every action the Zotero side and the notes link to, once",
+    "registers every action the Zotero side, the notes and the sign-in link to, once",
     () => {
       const actions = features.flatMap((feature) =>
         feature.protocol.map(({ action }) => action),
       );
       expect(actions.toSorted()).toEqual(
         [
+          "zotlit-auth/callback",
           "zotlit/explore",
           "zotlit/import-all-notes",
           "zotlit/import-note",
@@ -686,9 +681,16 @@ describe("library-wide protocol links", () => {
         collection: "ABCD2345",
       });
 
-      expect(runBatchUpdateAll).toHaveBeenCalledExactlyOnceWith(
-        expect.anything(),
-        { groupID: 7, collectionKey: "ABCD2345" },
+      expect(reads.ScopeItemIDs).toHaveBeenCalledExactlyOnceWith({
+        kind: "literature-items",
+        libraryID: 12,
+        collectionKey: "ABCD2345",
+      });
+      expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
+        objectContaining({
+          total: 2,
+          text: objectContaining({ title: m.batch_update_title() }),
+        }),
       );
     }),
   );
@@ -699,9 +701,12 @@ describe("library-wide protocol links", () => {
 
       yield* dispatch("zotlit/update-all");
 
-      expect(runBatchUpdateAll).toHaveBeenCalledExactlyOnceWith(
-        expect.anything(),
-        { groupID: 0, collectionKey: undefined },
+      expect(reads.ScopeItemIDs).toHaveBeenCalledExactlyOnceWith({
+        kind: "literature-items",
+        libraryID: 1,
+      });
+      expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
+        objectContaining({ total: 2 }),
       );
     }),
   );
@@ -710,9 +715,7 @@ describe("library-wide protocol links", () => {
     "ends an update-all link with the outcome its update ended with",
     () =>
       Effect.gen(function* () {
-        vi.mocked(runBatchUpdateAll).mockReturnValueOnce(
-          Effect.succeed<BatchUpdateResult>({ outcome: "empty-selection" }),
-        );
+        reads.ScopeItemIDs.mockReturnValueOnce(Effect.succeed([]));
         yield* register();
 
         const outcome = yield* dispatch("zotlit/update-all", { library: "7" });
@@ -727,10 +730,12 @@ describe("library-wide protocol links", () => {
 
   it.effect("ends an update-all link with its update's failure", () =>
     Effect.gen(function* () {
-      vi.mocked(runBatchUpdateAll).mockReturnValueOnce(
-        Effect.die(new Error("classify failed")),
-      );
-      yield* register();
+      yield* register({
+        whenIndexed: cannotFail(
+          "The test makes the note index fail",
+          new Error("index failed"),
+        ),
+      });
 
       const outcome = yield* dispatch("zotlit/update-all", { library: "7" });
 
@@ -756,7 +761,7 @@ describe("library-wide protocol links", () => {
         collectionKey: "ABCD2345",
       });
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ total: 2 }),
+        objectContaining({ total: 2 }),
       );
     }),
   );
@@ -774,20 +779,44 @@ describe("library-wide protocol links", () => {
           libraryID: 1,
         });
         expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ total: 2 }),
+          objectContaining({ total: 2 }),
         );
       }),
   );
 });
 
 describe("refused protocol links", () => {
+  it.effect.each([
+    ["zotlit/open", { item: "1" }],
+    ["zotlit/update", { item: "1" }],
+    ["zotlit/update-many", { items: "1,2" }],
+    ["zotlit/import-note", { item: "1", mode: "child" }],
+    ["zotlit/import-notes", { items: "1,2", mode: "child" }],
+    ["zotlit/open-attachment", { item: "9" }],
+    ["zotlit/explore", { item: "1" }],
+    ["zotlit/update-all", { library: "7" }],
+    ["zotlit/import-all-notes", { library: "7" }],
+  ] as const)(
+    "refuses %s, an action on library content launched from Zotero on this computer, while the online library is the source",
+    ([action, query]) =>
+      Effect.gen(function* () {
+        refOf(REF);
+        yield* register({ source: "web-api" });
+
+        const dispatchResult = yield* dispatch(action, query);
+        expect(dispatchResult).toEqual(LinkOutcome.NeedsLocalZotero());
+        expect(reads.DisplayRefs).not.toHaveBeenCalled();
+        expect(reads.AttachmentsAt).not.toHaveBeenCalled();
+        expect(openBatchModal).not.toHaveBeenCalled();
+      }),
+  );
+
   it.effect("reads no item for a query that does not parse", () =>
     Effect.gen(function* () {
       yield* register();
 
-      expect(yield* dispatch("zotlit/open", { item: "x" })).toEqual(
-        LinkOutcome.InvalidLink(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open", { item: "x" });
+      expect(dispatchResult).toEqual(LinkOutcome.InvalidLink());
 
       expect(reads.DisplayRefs).not.toHaveBeenCalled();
     }),
@@ -798,12 +827,14 @@ describe("refused protocol links", () => {
       refOf(REF);
       yield* register();
 
-      expect(
-        yield* dispatch("zotlit/open", { item: "1", "source-id": "ffff0000" }),
-      ).toEqual(LinkOutcome.ForeignSource());
+      const dispatchResult = yield* dispatch("zotlit/open", {
+        item: "1",
+        "source-id": "ffff0000",
+      });
+      expect(dispatchResult).toEqual(LinkOutcome.ForeignSource());
 
       expect(reads.DisplayRefs).not.toHaveBeenCalled();
-      expect(openCompanionNote).not.toHaveBeenCalled();
+      expect(resolveCompanionNote).not.toHaveBeenCalled();
     }),
   );
 
@@ -811,9 +842,8 @@ describe("refused protocol links", () => {
     Effect.gen(function* () {
       yield* register({ state: "degraded" });
 
-      expect(yield* dispatch("zotlit/open", { item: "1" })).toEqual(
-        LinkOutcome.DatabaseUnavailable(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open", { item: "1" });
+      expect(dispatchResult).toEqual(LinkOutcome.DatabaseUnavailable());
 
       expect(reads.DisplayRefs).not.toHaveBeenCalled();
     }),
@@ -823,11 +853,10 @@ describe("refused protocol links", () => {
     Effect.gen(function* () {
       yield* register();
 
-      expect(yield* dispatch("zotlit/open", { item: "5" })).toEqual(
-        LinkOutcome.ItemNotFound(),
-      );
+      const dispatchResult = yield* dispatch("zotlit/open", { item: "5" });
+      expect(dispatchResult).toEqual(LinkOutcome.ItemNotFound());
 
-      expect(openCompanionNote).not.toHaveBeenCalled();
+      expect(resolveCompanionNote).not.toHaveBeenCalled();
     }),
   );
 
@@ -847,10 +876,11 @@ describe("refused protocol links", () => {
         profileId: "not-a-profile",
       });
 
-      expect(yield* Fiber.join(outcome)).toEqual(
+      const outcomeResult = yield* Fiber.join(outcome);
+      expect(outcomeResult).toEqual(
         Option.some(NoteLinkOutcome.UnknownProfile({ text: "not-a-profile" })),
       );
-      expect(runBatchUpdate).not.toHaveBeenCalled();
+      expect(openBatchModal).not.toHaveBeenCalled();
     }),
   );
 });
@@ -868,10 +898,13 @@ describe("batch protocol links", () => {
           profile: "Bk3Qn7XvT2Lp",
         });
 
-        expect(runBatchUpdate).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ view: noteImportView }),
-          [3, 4],
-          { scope: "metadata", profile: "Bk3Qn7XvT2Lp" },
+        expect(resolveProfile).toHaveBeenCalledExactlyOnceWith(PROFILE);
+        expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
+          objectContaining({ total: 2 }),
+        );
+        const [{ text }] = openBatchModal.mock.calls[0]!;
+        expect(text.confirmIntro({ actionable: 2, notFound: 0 })).toBe(
+          m.batch_update_existing_confirm_intro({ count: 2 }),
         );
       }),
   );
@@ -880,10 +913,7 @@ describe("batch protocol links", () => {
     "ends an update-many link with the outcome its update ended with",
     () =>
       Effect.gen(function* () {
-        vi.mocked(runBatchUpdate).mockReturnValueOnce(
-          Effect.succeed<BatchUpdateResult>({ outcome: "db-unavailable" }),
-        );
-        yield* register();
+        yield* register({ state: "degraded" });
 
         const outcome = yield* dispatch("zotlit/update-many", { items: "3,4" });
 
@@ -897,10 +927,12 @@ describe("batch protocol links", () => {
 
   it.effect("ends an update-many link with its update's failure", () =>
     Effect.gen(function* () {
-      vi.mocked(runBatchUpdate).mockReturnValueOnce(
-        Effect.die(new Error("classify failed")),
-      );
-      yield* register();
+      yield* register({
+        whenIndexed: cannotFail(
+          "The test makes the note index fail",
+          new Error("index failed"),
+        ),
+      });
 
       const outcome = yield* dispatch("zotlit/update-many", { items: "3,4" });
 
@@ -918,9 +950,9 @@ describe("batch protocol links", () => {
       yield* dispatch("zotlit/import-note", { item: "8", mode: "child" });
 
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
+        objectContaining({
           total: 1,
-          text: expect.objectContaining({
+          text: objectContaining({
             title: m.batch_import_child_title(),
           }),
         }),
@@ -935,9 +967,9 @@ describe("batch protocol links", () => {
       yield* dispatch("zotlit/import-notes", { items: "8,9", mode: "note" });
 
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
+        objectContaining({
           total: 2,
-          text: expect.objectContaining({ title: m.batch_import_title() }),
+          text: objectContaining({ title: m.batch_import_title() }),
         }),
       );
     }),
@@ -963,7 +995,12 @@ describe("batch protocol links", () => {
 
   it.effect("ends a link import with the failure its run ended with", () =>
     Effect.gen(function* () {
-      yield* register({ whenIndexed: Effect.die(new Error("index failed")) });
+      yield* register({
+        whenIndexed: cannotFail(
+          "The test makes the note index fail",
+          new Error("index failed"),
+        ),
+      });
 
       const outcome = yield* dispatch("zotlit/import-note", {
         item: "8",
@@ -992,10 +1029,13 @@ describe("requests pushed over the Local Server", () => {
 
       yield* registration.idle;
 
-      expect(runBatchUpdate).toHaveBeenCalledExactlyOnceWith(
-        expect.anything(),
-        [5, 6],
-        { scope: "full", profile: "Bk3Qn7XvT2Lp" },
+      expect(resolveProfile).toHaveBeenCalledExactlyOnceWith(PROFILE);
+      expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
+        objectContaining({ total: 2 }),
+      );
+      const [{ text }] = openBatchModal.mock.calls[0]!;
+      expect(text.confirmIntro({ actionable: 2, notFound: 0 })).toBe(
+        m.batch_update_confirm_intro({ count: 2 }),
       );
     }),
   );
@@ -1012,9 +1052,9 @@ describe("requests pushed over the Local Server", () => {
       yield* registration.idle;
 
       expect(openBatchModal).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
+        objectContaining({
           total: 2,
-          text: expect.objectContaining({ title: m.batch_import_title() }),
+          text: objectContaining({ title: m.batch_import_title() }),
         }),
       );
     }),
@@ -1029,12 +1069,9 @@ describe("requests pushed over the Local Server", () => {
       }).pipe(Scope.provide(scope));
       const request: UpdateManyRequest = { items: [5], scope: "full" };
       const ran = yield* Deferred.make<void>();
-      vi.mocked(runBatchUpdate).mockImplementationOnce(() =>
-        Effect.sync((): BatchUpdateResult => {
-          Deferred.doneUnsafe(ran, Effect.void);
-          return { outcome: "batch-modal" };
-        }),
-      );
+      openBatchModal.mockImplementationOnce(() => {
+        Deferred.doneUnsafe(ran, Effect.void);
+      });
       yield* PubSub.publish(requests, request);
       yield* Deferred.await(ran);
 
@@ -1042,7 +1079,7 @@ describe("requests pushed over the Local Server", () => {
       yield* PubSub.publish(requests, request);
       yield* registration.idle;
 
-      expect(runBatchUpdate).toHaveBeenCalledOnce();
+      expect(openBatchModal).toHaveBeenCalledOnce();
     }),
   );
 });

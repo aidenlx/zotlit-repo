@@ -1,7 +1,9 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import { nodeAllowed, nonEffectConfig } from "@zotlit/config/oxlint";
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
+  // Test support, which runs in Node.
+  overrides: [nodeAllowed(["**/*"])],
 });

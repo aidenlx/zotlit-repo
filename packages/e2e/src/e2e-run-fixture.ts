@@ -16,12 +16,12 @@ import {
 import type { FixtureItem } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import type { VaultScript } from "./vault-script.ts";
 import {
   e2eVaultDir,
   isObsidianReachable,
   vaultScript,
 } from "./vault-script.ts";
-import type { VaultScript } from "./vault-script.ts";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const e2eVaultPath = e2eVaultDir(workspaceRoot, "fixture-vault");
@@ -39,13 +39,17 @@ if (offlineZoteroAddress === null || typeof offlineZoteroAddress === "string")
   throw new Error("Offline Zotero endpoint did not receive a TCP port");
 
 const PROFILE_WRITERS = new Set(["open", "sync"]);
-const fixtureVaultScript = vaultScript(workspaceRoot, e2eFixture.root);
-const runVaultScript: VaultScript = (args) =>
-  fixtureVaultScript(
-    PROFILE_WRITERS.has(args[0]!)
-      ? [...args, `--zotero-http-port=${offlineZoteroAddress.port}`]
-      : args,
-  );
+const withOfflineZotero =
+  (script: VaultScript): VaultScript =>
+  (args) =>
+    script(
+      PROFILE_WRITERS.has(args[0]!)
+        ? [...args, `--zotero-http-port=${offlineZoteroAddress.port}`]
+        : args,
+    );
+const runVaultScript = withOfflineZotero(
+  vaultScript(workspaceRoot, e2eFixture.root),
+);
 
 const targetItem = ITEMS.find((item) => item.itemID === 1)!;
 
@@ -80,6 +84,14 @@ const annotationKeysByPage = Map.groupBy(
 );
 
 afterAll(() => discardFixture(e2eFixture));
+
+function ownVaultScript(name: string): VaultScript {
+  const fixture = getFixtureLayout(
+    join(workspaceRoot, ".scratch", `e2e-${name}-fixture`),
+  );
+  afterAll(() => discardFixture(fixture));
+  return withOfflineZotero(vaultScript(workspaceRoot, fixture.root));
+}
 
 const reachable = await isObsidianReachable(workspaceRoot);
 const annotationSuggesterEnabled =
@@ -158,6 +170,7 @@ export {
   e2eFixture,
   e2eVaultPath,
   MY_LIBRARY_DOCUMENT,
+  ownVaultScript,
   positionDocumentItem,
   reachable,
   readingState,

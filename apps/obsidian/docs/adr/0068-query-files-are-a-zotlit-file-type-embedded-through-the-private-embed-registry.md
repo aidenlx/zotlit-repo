@@ -1,8 +1,6 @@
 # Query Files are a ZotLit file type, embedded through Obsidian's private embed registry
 
-A Query File is a `.zotquery` vault file that opens in a ZotLit tab view and embeds in a note with `![[file.zotquery]]` or `![[file.zotquery#View]]`. Its text keeps the shape of an Obsidian `.base` file (`filters`, `formulas`, `properties`, `summaries`, `views`), and ZotLit Query answers it. Obsidian's public API registers a file type (`registerExtensions` with a `TextFileView`), but only the private `app.embedRegistry` renders `![[x.ext]]` for that type; Bases uses the same registry. ZotLit calls it from one guarded module (`packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts`). When the registry is missing, ZotLit registers no embed and Obsidian shows its own file card, which opens the file. A Query Block saves a toolbar change through the private `ctx.replaceCode` of its code-block context, from a second guarded module (`packages/query-views/src/obsidian/query-view/block-write.ts`), so the Live Preview widget stays mounted; Bases saves its code blocks the same way. When `replaceCode` is missing, the Query Block writes through the public `getSectionInfo` and `processLiveText`, after a check for the previously rendered text at that location, and Live Preview builds a new widget.
-
-Proposed on 2026-10-14 with [#1459](https://github.com/aidenlx/zotlit/issues/1459), which replaces [#1275](https://github.com/aidenlx/zotlit/issues/1275).
+A Query File is a `.zotquery` vault file that opens in a ZotLit tab view and embeds in a note with `![[file.zotquery]]` or `![[file.zotquery#View]]`. Its text keeps the shape of an Obsidian `.base` file (`filters`, `formulas`, `properties`, `summaries`, `views`), and ZotLit Query answers it. Obsidian's public API registers a file type (`registerExtensions` with a `TextFileView`), but only the private `app.embedRegistry` renders `![[x.ext]]` for that type; Bases uses the same registry. ZotLit calls it from one guarded module (`packages/query-views/src/obsidian/query-view/obsidian-private/embed-registry.ts`). When the registry is missing, ZotLit registers no embed and Obsidian shows its own file card, which opens the file. A Query Block saves a toolbar change through the private `ctx.replaceCode` of its code-block context, from a second guarded module (`packages/query-views/src/obsidian/query-view/block-write.ts`), so the Live Preview widget stays mounted; Bases saves its code blocks the same way. When `replaceCode` is missing, the Query Block writes through the public `getSectionInfo` and `processLiveText`, after a check for the previously rendered text at that location, and Live Preview builds a new widget ([#1459](https://github.com/aidenlx/zotlit/issues/1459), which replaces [#1275](https://github.com/aidenlx/zotlit/issues/1275)).
 
 ## Considered Options
 
@@ -243,4 +241,4 @@ Live Preview can defer drawing it. Dragging an embedded
 card into the note follows the same insertion behavior
 as a sidebar card.
 
-[Paired Query View cards](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Paired Query View cards](../../../../packages/e2e/src/paired-query.e2e.ts)

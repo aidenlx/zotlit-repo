@@ -1,17 +1,29 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig from "@zotlit/config/oxlint";
+import { jsPlugin, nodeAllowed, nonEffectConfig } from "@zotlit/config/oxlint";
 
 export default defineConfig({
-  extends: [baseConfig],
-  jsPlugins: [
-    new URL("../config/oxlint-plugin-logging.ts", import.meta.url).pathname,
-  ],
+  extends: [nonEffectConfig],
+  jsPlugins: [jsPlugin("oxlint-plugin-logging.ts")],
   overrides: [
+    // The parity oracle runs in Node.
+    nodeAllowed(["oracle/**"]),
+    {
+      files: ["oracle/extract.mjs"],
+      rules: {
+        // the oracle drives the untyped pdf.js internals of a Zotero checkout outside this repository
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-argument": "off",
+      },
+    },
     {
       files: ["src/**"],
       rules: { "zotlit-logging/effect-logging-only": "error" },
     },
   ],
+  // The pinned port is upstream code, copied verbatim.
   ignorePatterns: ["src/vendor/*.js"],
 });

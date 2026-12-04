@@ -2,8 +2,9 @@ import type { WelcomeBannerDeps } from "#desktop/welcome/banner.tsx";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { debounce, ItemView, Keymap, Scope } from "obsidian";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
+import { debounce, ItemView, Keymap, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
@@ -12,12 +13,18 @@ import {
   Workspace,
   workspaceTrigger,
 } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import {
-  logServices,
-  withLogCategory,
-} from "@zotlit/plugin-kernel/effect-log.ts";
+  answerOf,
+  latestSlot,
+  makeViewRunner,
+} from "@zotlit/obsidian-kit/view-runner.ts";
+import type {
+  LatestSlot,
+  ViewRunner,
+} from "@zotlit/obsidian-kit/view-runner.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
@@ -33,16 +40,23 @@ import type {
   ItemRowGestures,
   ShownRows,
 } from "@zotlit/query-views/core/query-view/item-rows.ts";
-import { showItemInAnnotView } from "@zotlit/query-views/desktop/annot-view/register.ts";
-import { saveAsQueryFile } from "@zotlit/query-views/desktop/annot-view/save-query-file.ts";
-import type { QueryViewValue } from "@zotlit/query-views/desktop/item-query/query-view.ts";
-import { holdsPdf } from "@zotlit/query-views/desktop/query-view/papers-layout.tsx";
-import { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
-import type { QueryViewDeps } from "@zotlit/query-views/desktop/query-view/view.tsx";
+import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import { saveAsQueryFile } from "@zotlit/query-views/obsidian/annot-view/save-query-file.ts";
+import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
+import { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { QueryViewDeps } from "@zotlit/query-views/obsidian/query-view/view.tsx";
+import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import { composing } from "@zotlit/ui";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import { itemNodeAtom } from "./atoms.ts";
+import type {
+  LibraryNode,
+  LibraryViewDocument,
+  LibraryViewLabels,
+  LibraryViewQuery,
+  ReadingStateFacet,
+} from "./document.ts";
 import {
   CARD_HEIGHT_DEFAULT,
   CARD_HEIGHT_MIN,
@@ -69,13 +83,6 @@ import {
   withTreeCollapsed,
   withTreeWidth,
 } from "./document.ts";
-import type {
-  LibraryNode,
-  LibraryViewDocument,
-  LibraryViewLabels,
-  LibraryViewQuery,
-  ReadingStateFacet,
-} from "./document.ts";
 import { renderHeading } from "./heading.tsx";
 import type { ItemActions } from "./item-actions.ts";
 import { createItemDrag, refuseItemDrop } from "./item-drag.ts";
@@ -84,30 +91,34 @@ import { ZoteroNotFound } from "./not-found.tsx";
 import { PaneWidth } from "./pane-width.ts";
 import { ReadingCard } from "./reading-card.tsx";
 import { recentReason, RECENT_REASON_FIELDS } from "./reason.ts";
-import { rowMenu } from "./row-menu.ts";
 import type { MenuItem } from "./row-menu.ts";
-import { LibrarySearch } from "./search-box.tsx";
+import { rowMenu } from "./row-menu.ts";
 import type { SearchFound } from "./search-box.tsx";
+import { LibrarySearch } from "./search-box.tsx";
 import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
 
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
 import { WelcomeBanner } from "#desktop/welcome/banner.tsx";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
+import "./style.css";
+
 import {
   makeLibraryModel,
   patchSelection,
   waitForRead,
 } from "#obsidian/library/model.ts";
-import "./style.css";
 
 export const LIBRARY_VIEW_TYPE = "zotlit-library";
 
 export interface LibraryViewDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
   items: ItemActions;
-  welcome: WelcomeBannerDeps;
+  welcome: Omit<WelcomeBannerDeps, "run">;
+  annotationView: AnnotationViewLink["Service"];
 }
+
+type RevealOutcome = "listed" | "not-listed" | "not-found" | "closed";
 
 const OWN_KEYS =
   'a, button, [role="button"], [role="listbox"], [role="combobox"], [role="tree"], [data-library-card]';
@@ -131,14 +142,16 @@ export class LibraryView extends ItemView {
   readonly welcome: WelcomeBanner;
   readonly #deps: LibraryViewDeps;
   readonly #storage: LibraryViewStorage;
+  readonly #runner: ViewRunner;
   readonly #parts: Component[] = [];
-  #arrival = 0;
+  readonly #arrivals: LatestSlot<ViewServices>;
+  readonly #reveals: LatestSlot<ViewServices>;
+  readonly #moves: LatestSlot<ViewServices>;
   #arrived: Promise<void> = Promise.resolve();
   #shown: LibraryViewQuery | null = null;
   #found: SearchFound = { text: "" };
   readonly model = makeLibraryModel();
   #release: (() => void) | null;
-  readonly #waiting = new Set<() => void>();
   get selected(): LibrarySelection {
     return this.#deps.registry.get(this.model.selection);
   }
@@ -173,14 +186,9 @@ export class LibraryView extends ItemView {
   #saving: Promise<void> = Promise.resolve();
   readonly #keep = debounce(
     () => {
-      this.#saving = this.#storage.save().catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("The Library View could not keep the search").pipe(
-            Effect.annotateLogs({ error }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+      this.#saving = this.#storage.keep(
+        "The Library View could not keep the search",
+      );
     },
     500,
     true,
@@ -191,15 +199,18 @@ export class LibraryView extends ItemView {
     this.#deps = deps;
     this.#release = this.#hold();
     const runner = makeViewRunner(deps.registry);
-    this.register(() => runner[Symbol.dispose]());
+    this.#runner = runner;
+    this.#arrivals = latestSlot(runner.run);
+    this.#reveals = latestSlot(runner.run);
+    this.#moves = latestSlot(runner.run);
     const workspace = runner.runSync(Workspace);
     this.scope = new Scope(deps.app.scope);
     this.contentEl.addClass("zt-root", "zt-library-view");
     this.contentEl.dataset.libraryView = "";
     this.welcome = new WelcomeBanner(
-      deps.welcome,
+      { ...deps.welcome, run: runner.run },
       { searchLibrary: () => this.search.focus() },
-      this.contentEl.createDiv({ cls: "zt:shrink-0" }),
+      this.contentEl.createDiv({ cls: cn("zt:shrink-0") }),
     );
     this.#storage = new LibraryViewStorage(
       deps.registry,
@@ -294,25 +305,19 @@ export class LibraryView extends ItemView {
       toolbar: "host",
       layout: { onEscape },
     });
-    this.card = new ReadingCard(deps, {
+    const parts = { ...deps, run: runner.run };
+    this.card = new ReadingCard(parts, {
       menu: (item, button) => showMenuAtButton(menuOf(item), button),
-      openInSidebar: (key) => void showItemInAnnotView(deps.app, key),
+      openInSidebar: (key) => {
+        if (Option.isSome(deps.annotationView.showItem))
+          deps.annotationView.showItem.value(key);
+      },
       close: () => this.#setDetails(false),
       keepDisclosure: (name, open) => {
-        this.#storage
-          .change((doc) => withCardDisclosure(doc, name, open))
-          .catch((error: unknown) => {
-            Effect.runSyncWith(logServices)(
-              Effect.logWarning(
-                "The Library View could not keep the Reading Card",
-              ).pipe(
-                Effect.annotateLogs({
-                  error,
-                }),
-                withLogCategory("library-view"),
-              ),
-            );
-          });
+        this.#saveDocument(
+          "The Library View could not keep the Reading Card",
+          (doc) => withCardDisclosure(doc, name, open),
+        );
       },
       selectTag: (name) => {
         if (!this.tree.state.tags.includes(name)) this.tree.toggleTag(name);
@@ -321,7 +326,7 @@ export class LibraryView extends ItemView {
       stats: () => this.tree.model.stats,
       onEscape,
     });
-    this.tree = new LibraryTree(deps, {
+    this.tree = new LibraryTree(parts, {
       select: (node) => this.#select(node),
       filter: (facets) => this.#filter(facets),
       tag: (tags) => this.#tag(tags),
@@ -333,7 +338,7 @@ export class LibraryView extends ItemView {
       },
       collapse: (collapsed) => this.#collapseTree(collapsed),
     });
-    this.search = new LibrarySearch(deps, {
+    this.search = new LibrarySearch(parts, {
       node: () => this.tree.state.node,
       scope: () => this.#scope(),
       found: (found) => this.#show(found),
@@ -345,19 +350,23 @@ export class LibraryView extends ItemView {
   }
 
   arrive(): void {
-    const arrival = ++this.#arrival;
-    if (this.welcome.known) {
-      this.#arrived = Promise.resolve();
-      if (!this.welcome.shown) this.search.focus();
-      return;
-    }
+    const { known } = this.welcome;
     const { doc } = this.contentEl;
     const before = doc.activeElement;
-    this.#arrived = this.welcome.decided.then((shown) => {
-      if (shown || arrival !== this.#arrival) return;
-      if (!this.contentEl.isConnected || doc.activeElement !== before) return;
-      this.search.focus();
-    });
+    this.#arrived = answerOf(
+      this.#arrivals.run(
+        Effect.map(this.welcome.whenDecided, (shown) => {
+          if (shown) return;
+          if (
+            !known &&
+            (!this.contentEl.isConnected || doc.activeElement !== before)
+          )
+            return;
+          this.search.focus();
+        }),
+      ),
+      undefined,
+    );
   }
 
   get arrived(): Promise<void> {
@@ -409,36 +418,46 @@ export class LibraryView extends ItemView {
     this.#release ??= this.#hold();
     this.registerDomEvent(this.contentEl, "dragover", refuseItemDrop);
     const column = this.contentEl.createDiv({
-      cls: "zt:@container/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
+      cls: cn(
+        "zt:@container/column zt:flex zt:h-full zt:flex-col zt:overflow-y-auto",
+      ),
       attr: { "data-library-column": "" },
     });
     this.#columnEl = column;
     column.append(this.welcome.el);
     const shell = column.createDiv({
-      cls: "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:has-[[data-library-card]:not([hidden])]:min-h-[min(36rem,100%)]",
+      cls: cn(
+        "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:has-[[data-library-card]:not([hidden])]:min-h-[min(36rem,100%)]",
+      ),
       attr: { "data-library-shell": "" },
     });
     const frame = shell.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:@max-4xl:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:@max-4xl:flex-col"),
     });
     const top = frame.createDiv({
-      cls: "zt:relative zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1",
+      cls: cn("zt:relative zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1"),
     });
     const treePane = top.createDiv({
-      cls: "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
+      cls: cn(
+        "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
+      ),
       attr: { "data-library-tree": "" },
     });
     const treeEl = treePane.createDiv({
-      cls: "zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:scroll-gutter",
+      cls: cn("zt:min-h-0 zt:flex-1 zt:overflow-y-auto zt:scroll-gutter"),
     });
     const main = top.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:min-w-0 zt:flex-1 zt:flex-col"),
     });
-    const hidden = "zt:group-data-zotero-missing:hidden";
-    const cardEl = frame.createDiv({ cls: `zt:contents ${hidden}` }).createDiv({
-      cls: "zt:@container/card zt:relative zt:hidden zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:[&:not([hidden])]:flex zt:@max-4xl:w-auto zt:@max-4xl:h-[var(--zt-library-card-height,16rem)]",
-      attr: { "data-library-card": "", hidden: "" },
-    });
+    const hidden = cn("zt:group-data-zotero-missing:hidden");
+    const cardEl = frame
+      .createDiv({ cls: cn("zt:contents", hidden) })
+      .createDiv({
+        cls: cn(
+          "zt:@container/card zt:relative zt:hidden zt:w-[var(--zt-library-card-width,24rem)] zt:shrink-0 zt:flex-col zt:min-h-0 zt:bg-(--background-primary) zt:[&:not([hidden])]:flex zt:@max-4xl:w-auto zt:@max-4xl:h-[var(--zt-library-card-height,16rem)]",
+        ),
+        attr: { "data-library-card": "", hidden: "" },
+      });
     this.#cardEl = cardEl;
     const collapseCard = (collapsed: boolean) => {
       if (collapsed) cardEl.hidden = true;
@@ -453,7 +472,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-card-width",
         fallback: CARD_WIDTH_DEFAULT,
         min: CARD_WIDTH_MIN,
-        cls: "zt:@max-4xl/library:hidden",
+        cls: cn("zt:@max-4xl/library:hidden"),
         hint: m.library_view_card_resize_hint(),
         attr: "data-library-card-resizer",
       },
@@ -463,20 +482,10 @@ export class LibraryView extends ItemView {
         collapse: collapseCard,
         close: () => this.#setDetails(false),
         keep: (width) => {
-          this.#storage
-            .change((doc) => withCardWidth(doc, width))
-            .catch((error: unknown) => {
-              Effect.runSyncWith(logServices)(
-                Effect.logWarning(
-                  "The Library View could not keep the card's width",
-                ).pipe(
-                  Effect.annotateLogs({
-                    error,
-                  }),
-                  withLogCategory("library-view"),
-                ),
-              );
-            });
+          this.#saveDocument(
+            "The Library View could not keep the card's width",
+            (doc) => withCardWidth(doc, width),
+          );
         },
       },
     );
@@ -489,7 +498,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-card-height",
         fallback: CARD_HEIGHT_DEFAULT,
         min: CARD_HEIGHT_MIN,
-        cls: "zt:@4xl/library:hidden",
+        cls: cn("zt:@4xl/library:hidden"),
         hint: m.library_view_card_resize_hint(),
         attr: "data-library-card-height-resizer",
       },
@@ -499,20 +508,10 @@ export class LibraryView extends ItemView {
         collapse: collapseCard,
         close: () => this.#setDetails(false),
         keep: (height) => {
-          this.#storage
-            .change((doc) => withCardHeight(doc, height))
-            .catch((error: unknown) => {
-              Effect.runSyncWith(logServices)(
-                Effect.logWarning(
-                  "The Library View could not keep the card's height",
-                ).pipe(
-                  Effect.annotateLogs({
-                    error,
-                  }),
-                  withLogCategory("library-view"),
-                ),
-              );
-            });
+          this.#saveDocument(
+            "The Library View could not keep the card's height",
+            (doc) => withCardHeight(doc, height),
+          );
         },
       },
     );
@@ -525,7 +524,7 @@ export class LibraryView extends ItemView {
         property: "--zt-library-tree-width",
         fallback: TREE_WIDTH_DEFAULT,
         min: TREE_WIDTH_MIN,
-        cls: "zt:@max-xl:hidden",
+        cls: cn("zt:@max-xl:hidden"),
         hint: m.library_view_tree_resize_hint(),
         attr: "data-library-tree-resizer",
       },
@@ -539,44 +538,36 @@ export class LibraryView extends ItemView {
           ),
         close: () => this.#collapseTree(true),
         keep: (width) => {
-          this.#storage
-            .change((doc) => withTreeWidth(doc, width))
-            .catch((error: unknown) => {
-              Effect.runSyncWith(logServices)(
-                Effect.logWarning(
-                  "The Library View could not keep the tree's width",
-                ).pipe(
-                  Effect.annotateLogs({
-                    error,
-                  }),
-                  withLogCategory("library-view"),
-                ),
-              );
-            });
+          this.#saveDocument(
+            "The Library View could not keep the tree's width",
+            (doc) => withTreeWidth(doc, width),
+          );
         },
       },
     );
     const cardBody = cardEl.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col"),
     });
     const searchRow = main.createDiv({
-      cls: "zt:flex zt:items-center zt:gap-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start) zt:pe-(--zt-query-toolbar-inset-end) zt:pt-(--size-4-2)",
+      cls: cn(
+        "zt:flex zt:items-center zt:gap-(--size-2-2) zt:ps-(--zt-query-toolbar-inset-start) zt:pe-(--zt-query-toolbar-inset-end) zt:pt-(--size-4-2)",
+      ),
       attr: { "data-library-search-row": "" },
     });
-    const toggleEl = searchRow.createDiv({ cls: "zt:contents" });
+    const toggleEl = searchRow.createDiv({ cls: cn("zt:contents") });
     const searchEl = searchRow.createDiv({
-      cls: `zt:min-w-0 zt:flex-1 ${hidden}`,
+      cls: cn("zt:min-w-0 zt:flex-1", hidden),
     });
     this.#details = new DetailsToggle(
-      searchRow.createDiv({ cls: `zt:flex ${hidden}` }),
+      searchRow.createDiv({ cls: cn("zt:flex", hidden) }),
       () => this.#setDetails(this.#storage.document().cardClosed === true),
     );
     const note = main.createDiv();
     const header = main.createDiv();
     const list = main.createDiv({
-      cls: "zt:flex zt:min-h-0 zt:flex-1 zt:flex-col",
+      cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col"),
     });
-    const shown = "zt:hidden zt:group-data-zotero-missing:block";
+    const shown = cn("zt:hidden zt:group-data-zotero-missing:block");
     this.#parts.push(
       new ZoteroNotFound(
         {
@@ -587,7 +578,9 @@ export class LibraryView extends ItemView {
           shell,
           tree: treeEl.createDiv({ cls: shown }),
           list: list.createDiv({
-            cls: "zt:hidden zt:min-h-0 zt:flex-1 zt:flex-col zt:group-data-zotero-missing:flex",
+            cls: cn(
+              "zt:hidden zt:min-h-0 zt:flex-1 zt:flex-col zt:group-data-zotero-missing:flex",
+            ),
           }),
           note,
         },
@@ -632,7 +625,7 @@ export class LibraryView extends ItemView {
     this.query.load();
     this.query.render(
       list.createDiv({
-        cls: `zt:flex zt:min-h-0 zt:flex-1 zt:flex-col ${hidden}`,
+        cls: cn("zt:flex zt:min-h-0 zt:flex-1 zt:flex-col", hidden),
       }),
     );
     this.card.load();
@@ -663,7 +656,7 @@ export class LibraryView extends ItemView {
       }),
     );
 
-    await this.#storage.load();
+    if (!(await this.#storage.load())) return;
     const doc = this.#storage.document();
     this.#cardWidth?.load();
     this.#cardHeight?.load();
@@ -679,19 +672,18 @@ export class LibraryView extends ItemView {
     await this.search.open(doc.search);
   }
 
+  #saveDocument(
+    failureMessage: string,
+    change?: (doc: LibraryViewDocument) => LibraryViewDocument,
+  ): void {
+    void this.#storage.keep(failureMessage, change);
+  }
+
   #expand(change: (doc: LibraryViewDocument) => LibraryViewDocument): void {
-    this.#storage.change(change).catch((error: unknown) => {
-      Effect.runSyncWith(logServices)(
-        Effect.logWarning(
-          "The Library View could not keep the open tree nodes",
-        ).pipe(
-          Effect.annotateLogs({
-            error,
-          }),
-          withLogCategory("library-view"),
-        ),
-      );
-    });
+    this.#saveDocument(
+      "The Library View could not keep the open tree nodes",
+      change,
+    );
     this.tree.showExpanded(this.#storage.document().expanded);
   }
 
@@ -717,7 +709,7 @@ export class LibraryView extends ItemView {
   #revealCard(): void {
     const card = this.#cardEl;
     const column = this.#columnEl;
-    if (!card || !column || card.hidden) return;
+    if (!card || !column || card.hidden !== false) return;
     const below =
       card.getBoundingClientRect().bottom -
       column.getBoundingClientRect().bottom;
@@ -725,20 +717,10 @@ export class LibraryView extends ItemView {
   }
 
   #setDetails(on: boolean): void {
-    this.#storage
-      .change((doc) => withCardClosed(doc, !on))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the item details",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the item details",
+      (doc) => withCardClosed(doc, !on),
+    );
     this.#showCard();
     const row = this.#selectedRow();
     if (on) {
@@ -747,20 +729,10 @@ export class LibraryView extends ItemView {
   }
 
   #collapseTree(collapsed: boolean): void {
-    this.#storage
-      .change((doc) => withTreeCollapsed(doc, collapsed))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the tree collapsed",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the tree collapsed",
+      (doc) => withTreeCollapsed(doc, collapsed),
+    );
     this.tree.setOpen(false);
     this.tree.showCollapsed(collapsed);
   }
@@ -845,20 +817,23 @@ export class LibraryView extends ItemView {
         ? keys[0]!
         : keys[Math.min(Math.max(at + step, 0), keys.length - 1)]!;
     this.#selectRow({ key: next });
-    const row = this.#rowOf(next);
-    if (row) this.#focus(row);
-    else
-      void this.#shownRow(next).then((shown) => {
+    this.#moves.run(
+      Effect.map(this.#shownRow(next), (shown) => {
         if (shown && this.selected.key === next) this.#focus(shown);
-      });
+      }),
+    );
     return true;
   }
 
-  async #shownRow(key: string): Promise<HTMLElement | undefined> {
-    const row = this.#rowOf(key);
-    if (row) return row;
-    await yieldToMain();
-    return this.#rowOf(key);
+  #shownRow(key: string): Effect.Effect<HTMLElement | undefined> {
+    return Effect.suspend(() => {
+      const row = this.#rowOf(key);
+      if (row) return Effect.succeed(row);
+      return Effect.map(
+        Effect.promise(() => yieldToMain()),
+        () => this.#rowOf(key),
+      );
+    });
   }
 
   #focus(row: HTMLElement): void {
@@ -883,63 +858,56 @@ export class LibraryView extends ItemView {
     row.addEventListener("animationend", ended);
   }
 
-  async reveal(
-    indexedKey: string,
-  ): Promise<"listed" | "not-listed" | "not-found" | "closed"> {
-    const node = await this.#itemNode(indexedKey);
-    if (!this.#release) return "closed";
-    if (!node) return "not-found";
-    if (this.tree.state.facets.length > 0) this.#filter([]);
-    if (this.tree.state.tags.length > 0) this.#tag([]);
-    if (this.search.state.text !== "") this.search.clear();
-    this.#select(node);
-    await this.searched;
-    await this.query.settled;
-    const listed = this.query.state
-      .getState()
-      .results?.rows.some((row) => row.indexedKey === indexedKey);
-    if (!listed) {
-      this.#selectRow({ key: null });
-      return "not-listed";
-    }
-    this.#selectRow({ key: indexedKey });
-    const row = await this.#shownRow(indexedKey);
-    if (row) {
-      this.#focus(row);
-      this.#flash(row);
-    }
-    return "listed";
+  reveal(indexedKey: string): Promise<RevealOutcome> {
+    return answerOf(this.#reveals.run(this.#revealing(indexedKey)), "closed");
   }
 
-  async #itemNode(indexedKey: string): Promise<LibraryNode | null> {
+  #revealing(indexedKey: string): Effect.Effect<RevealOutcome> {
+    return Effect.gen({ self: this }, function* () {
+      const node = yield* this.#itemNode(indexedKey);
+      if (!node) return "not-found";
+      if (this.tree.state.facets.length > 0) this.#filter([]);
+      if (this.tree.state.tags.length > 0) this.#tag([]);
+      if (this.search.state.text !== "") this.search.clear();
+      this.#select(node);
+      yield* this.search.whenSettled;
+      yield* Effect.promise(() => this.query.settled);
+      const listed = this.query.state
+        .getState()
+        .results?.rows.some((row) => row.indexedKey === indexedKey);
+      if (!listed) {
+        this.#selectRow({ key: null });
+        return "not-listed";
+      }
+      this.#selectRow({ key: indexedKey });
+      const row = yield* this.#shownRow(indexedKey);
+      if (row) {
+        this.#focus(row);
+        this.#flash(row);
+      }
+      return "listed";
+    });
+  }
+
+  #itemNode(indexedKey: string): Effect.Effect<LibraryNode | null> {
     const { registry } = this.#deps;
     const atom = itemNodeAtom(indexedKey);
-    const release = registry.mount(atom);
-    try {
-      await waitForRead(registry, atom, this.#waiting);
-      if (!this.#release) return null;
-      return Option.getOrNull(AsyncResult.value(registry.get(atom)));
-    } finally {
-      release();
-    }
+    return Effect.scoped(
+      Effect.andThen(
+        AtomRegistry.mount(registry, atom),
+        Effect.map(waitForRead(registry, atom), () =>
+          Option.getOrNull(AsyncResult.value(registry.get(atom))),
+        ),
+      ),
+    );
   }
 
   #select(node: LibraryNode): void {
     this.tree.show(node);
-    this.#storage
-      .change((doc) => withNode(doc, node))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the tree selection",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the tree selection",
+      (doc) => withNode(doc, node),
+    );
     this.tree.showExpanded(this.#storage.document().expanded);
     this.#selectRow({ key: null });
     this.search.narrow();
@@ -948,53 +916,27 @@ export class LibraryView extends ItemView {
 
   #filter(facets: readonly ReadingStateFacet[]): void {
     this.tree.showFacets(facets);
-    this.#storage
-      .change((doc) => withFacets(doc, facets))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning("The Library View could not keep the facets").pipe(
-            Effect.annotateLogs({ error }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument("The Library View could not keep the facets", (doc) =>
+      withFacets(doc, facets),
+    );
     this.#show(this.#found);
   }
 
   #tag(tags: readonly string[]): void {
     this.tree.showTags(tags);
-    this.#storage
-      .change((doc) => withTags(doc, tags))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not keep the selected tags",
-          ).pipe(
-            Effect.annotateLogs({
-              error,
-            }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument(
+      "The Library View could not keep the selected tags",
+      (doc) => withTags(doc, tags),
+    );
     this.#show(this.#found);
   }
 
   #clearFilters(): void {
     this.tree.showFacets([]);
     this.tree.showTags([]);
-    this.#storage
-      .change((doc) => withTags(withFacets(doc, []), []))
-      .catch((error: unknown) => {
-        Effect.runSyncWith(logServices)(
-          Effect.logWarning(
-            "The Library View could not clear the filters",
-          ).pipe(
-            Effect.annotateLogs({ error }),
-            withLogCategory("library-view"),
-          ),
-        );
-      });
+    this.#saveDocument("The Library View could not clear the filters", (doc) =>
+      withTags(withFacets(doc, []), []),
+    );
     this.#show(this.#found);
   }
 
@@ -1045,6 +987,7 @@ export class LibraryView extends ItemView {
 
   protected override async onClose(): Promise<void> {
     if (!this.#release) return;
+    this.#runner[Symbol.dispose]();
     this.#cardWidth?.unload();
     this.#cardHeight?.unload();
     this.#treeWidth?.unload();
@@ -1062,7 +1005,6 @@ export class LibraryView extends ItemView {
     this.#storage.close();
     this.#release?.();
     this.#release = null;
-    for (const finish of this.#waiting) finish();
   }
 }
 

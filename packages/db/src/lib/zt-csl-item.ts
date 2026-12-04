@@ -8,11 +8,12 @@ import {
   CSL_TEXT_FIELD_CANDIDATES,
   ITEM_TYPE_TO_CSL_TYPE,
 } from "@zotlit/zotero-types/csl";
+import { isMultipartDate } from "@zotlit/zotero-types/date";
 
-import { parseNameParticles } from "./zt-csl-name.ts";
 import type { CslPersonName } from "./zt-csl-name.ts";
-import { parseItemDate } from "./zt-date.ts";
+import { parseNameParticles } from "./zt-csl-name.ts";
 import type { ItemDate } from "./zt-date.ts";
+import { parseItemDate } from "./zt-date.ts";
 import { extraToCsl } from "./zt-extra-to-csl.ts";
 import { itemUri } from "./zt-uri.ts";
 
@@ -120,7 +121,7 @@ function nameVariables(item: Item): Record<string, CslName[]> {
     const variable =
       CREATOR_TYPE_TO_CSL_NAME[creator.creatorType] ??
       (creator.creatorType === item.primaryCreatorType ? "author" : null);
-    const name = variable && toCslName(creator);
+    const name = variable ? toCslName(creator) : null;
     if (!variable || !name) continue;
     (variables[variable] ??= []).push(name);
   }
@@ -209,8 +210,4 @@ function yearOnlySeason(date: ItemDate): string | null {
     .join(" ")
     .trim();
   return season || null;
-}
-
-function isMultipartDate(raw: string): boolean {
-  return raw[4] === "-" && raw[7] === "-" && raw[10] === " ";
 }

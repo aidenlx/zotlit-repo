@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { plainTextHeaders } from "@/lib/markdown-editions.tsx";
-import { baseURL } from "@/lib/shared.ts";
+import { plainTextHeaders } from "#lib/markdown-editions.tsx";
+import { baseURL } from "#lib/shared.ts";
 
 const disallow = [
   "/api/",

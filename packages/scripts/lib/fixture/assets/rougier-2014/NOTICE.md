@@ -27,3 +27,8 @@ It is outside ZotLit's AGPL-3.0-or-later license grant.
 
 The cache PNGs are unmodified Zotero output derived from the CC0 PDF and the
 Fixture annotations.
+
+The positions of the demo Annotations on this PDF are recorded from Zotero. A
+demo Annotation reuses a cache PNG only when its page and rectangle match the
+Annotation that Zotero rendered the PNG for, as `2G7A4A3L` reuses
+`FDRFQ7C2.png`.

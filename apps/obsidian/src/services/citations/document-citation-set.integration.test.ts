@@ -764,7 +764,7 @@ async function sidebarEntries(
 ): Promise<ReferenceEntry[]> {
   const sources = referenceSources();
   const items = citations.flatMap(({ indexedKey }) => {
-    const source = indexedKey && sources.get(indexedKey);
+    const source = indexedKey ? sources.get(indexedKey) : undefined;
     return source ? [source.csl] : [];
   });
   const bibliography = await engine.renderBibliography({

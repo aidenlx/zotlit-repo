@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Lint and test tooling enforces repository boundaries
 
 ## Formatting and build inputs
@@ -9,7 +5,7 @@ status: accepted
 - Oxfmt selects the nearest configuration. A nested configuration with its own ignore patterns includes those from `packages/config/oxfmt.base.ts`. The shared list covers agent skills synced from upstream, whose hashes are in `skills-lock.json`. Markdown code blocks keep their original formatting because the docs quote source and output.
 - `zotlit-build/no-undeclared-env` parses the workspace imports and re-exports of the Obsidian Vite configuration. It checks environment reads for each Turbo task that builds the plugin so a changed input changes the cache key. An assignment with `=` writes the value. GitHub authentication tokens are also exempt. The rule factory accepts a small module graph and task configuration for its tests.
 - `zotlit-build/no-app-path` keeps a package buildable without its host. It checks source imports and stylesheet paths in `@import`, `@reference`, and `@source`. Feature packages read the shared Obsidian Kit theme. Each host names its own sources. [ADR 0094](0094-a-host-composes-features-on-the-plugin-shell.md)
-- Shared Oxlint configuration uses absolute plugin paths so a nested configuration can load them from its own directory. An override of `no-restricted-imports` supplies the complete list of applicable restrictions because it replaces the base entry. Test baseline overrides apply to configurations that load the rule's plugin and resolve their paths from the consumer configuration.
+- Shared Oxlint configuration uses absolute plugin paths so a nested configuration can load them from its own directory. An override of `no-restricted-imports` supplies the complete list of applicable restrictions because it replaces the base entry.
 
 ## Shared TypeScript rules
 
@@ -37,9 +33,9 @@ Tailwind v4 expands `prefix(zt)` into the class prefix. The variant builder and 
 - Effect service tag ids name their module and service because the ids also appear in spans and logs. A layer owns its resources and listeners through its Scope. The lint check examines the Effect generator's own body because a nested callback can own a separate lifetime. A plain caller can own an explicit unsubscribe for a per-call observer.
 - ZoteroReads establishes the worker transport pattern. Effect RPC supplies typed operations, typed errors, cancellation, and a worker lifetime bound to the layer. Legacy event emitters stay on the conversion backlog so new services and test fakes use streams for occurrences and a SubscriptionRef for changing state.
 - Capability errors use tags and codes because error messages can contain platform-specific paths, localized text, or wording that changes between Obsidian versions. An Effect failure boundary uses `hasInterruptsOnly` because a cause with both a failure and an interrupt still needs error handling. The shared Scope helper keeps release checks consistent.
-- Plugin Effects run through a runtime or a scoped runner so they get the plugin's services, logger, and lifetime. A captured context alone cannot stop pending work on unload. Each plugin logger applies its own level, annotations, and spans, and writes to its own destinations. The worker log port and logger console sink implement the output boundary.
+- Plugin Effects run through a runtime or a scoped runner so they get the plugin's services, logger, and lifetime. A captured context alone cannot stop pending work on unload. Each plugin logger applies its own level, annotations, and spans, and writes to its own destinations. The worker log port and logger console sink implement the output boundary. The log port reports a failure to post a record on the console, because it cannot log its own post failure through Effect without recursing, so its file is exempt from the global console rule.
 - Use `@effect/vitest` for Effect workflows and TestClock to drive their time. `it.live` covers real external asynchronous work. A Promise boundary can drive its own ManagedRuntime. Typed test fakes let the compiler report shape changes, and stubService identifies a missing member at the read. Test notices through the Notifier so the real producer remains under test. The cast rule reports the outermost cast once.
-- Each package's Vitest workers share CPU with other Turbo tasks. The hosted release has a longer test timeout because it runs the package suites on limited CPU. Turbo passes `GITHUB_ACTIONS` to the test task. Test discovery excludes scratch files so temporary probes stay outside the suites. [ADR 0077](0077-desktop-admission-is-an-exclusive-slot-plus-a-memory-gate.md) records Memory Gate admission.
+- Each package's Vitest workers share CPU with other Turbo tasks. The hosted release has a longer test timeout because it runs the package suites on limited CPU. Turbo passes `GITHUB_ACTIONS` to the test task. Test discovery excludes scratch files so temporary probes stay outside the suites. [ADR 0127](0127-host-desktop-admission-combines-fifo-queue-memory-gate-leases-and-paint-check.md) records Memory Gate admission.
 - Markup or class reads reaching a unit assertion can pin presentation. A selection used to act on an element is a valid test input. Fixtures supply data. Tests read the real module and place mocks at process, network, and OS boundaries. External snapshot size uses a separate check because Oxlint sees inline snapshots. The async assertion rule permits a stored rejection expectation that the test awaits later.
 - An End-to-end Run serializes its page callback into another window. The callback gets page globals, context, and explicit arguments, so it cannot use bindings from the test module. Type-only references disappear before serialization. The scope visitor uses the TypeScript reference flag when the reference exposes it. A nested normal function can own its receiver. An arrow inherits its receiver.
 - A poll timeout includes its description and last value. Let that error fail the test so its diagnostics survive. The typed transport preserves the value returned by the page. Tests compare that value directly. A test can also compare text read from a DOM attribute.
@@ -64,8 +60,6 @@ Controlled event fixtures flush runnable deliveries when they publish. Tests wai
 
 Obsidian and both Workbench hosts need the same CodeMirror class
 identities, so the workspace overrides the shared CodeMirror versions.
-The opt-in video clone is a workspace member when present. Its empty
-lockfile importer allows frozen installs with or without the clone.
 
 The workspace holds new registry versions for three days to reduce
 exposure to a compromised release. Two transitive overrides force
@@ -86,8 +80,7 @@ the file's own tsconfig. The Obsidian app and test programs use the same
 Effect options and allow the unstable platform APIs used for worker RPC,
 HTTP, file sweeps, and tests. The inferred span option lets
 `effect-fn-opportunity` suggest a span name derived from the service
-tag and method. Workbench Local Bridge clients and tests allow Effect
-HTTP because the bridge uses that client. Obsidian lint tests load the
+tag and method. Obsidian lint tests load the
 TypeScript rule sources through their file extensions.
 
 The mobile host program checks the Mobile entry point separately and
@@ -101,9 +94,8 @@ with a disposable polyfill. The Companion's checker also needs Temporal declarat
 for the DB source it reads. Its own runtime does not use Temporal.
 The PDF structure parity test needs those declarations for the Fixture
 Spec. The docs program includes the regular expression API for
-`RegExp.escape`, Temporal for Managed Frontmatter, and `Error.isError`
-for the Workbench code it reads. The Workbench page supplies a Temporal
-polyfill when the browser lacks it. The docs build's Node program
+`RegExp.escape` and Temporal for the `@zotlit/item-query` source that its
+query function reference reads. The docs build's Node program
 supports JSX for Takumi's Open Graph rendering.
 
 The comment ratchet reads JSON scanner token identifiers at runtime.
@@ -112,9 +104,14 @@ enum, which the workspace's verbatim module syntax cannot import.
 
 ## Pinned maintenance templates
 
-The Diagnosing Bugs and Wizard shell templates match the v1.3.1 upstream skill blobs recorded by `skills-lock.json`. Keep the pinned copies reproducible when auditing local comments. Make changes to a working copy of a template when using it, and take fixes to the pinned template through a source update. The same rule covers every upstream skill copy that `skills-lock.json` records by hash, such as Skill Creator, as the amendment "lock-recorded upstream skills are fixed upstream" states.
+Every upstream skill copy that `skills-lock.json` records by hash — including Diagnosing Bugs, Wizard, and Skill Creator — stays identical to its recorded upstream blob. Keep the pinned copies reproducible when auditing local comments. Make changes to a working copy of a template when using it, and take fixes to pinned upstream skills through a source update rather than a local patch (rejected: a local patch invalidates the lock hash and drifts from the pinned source).
 
-The diagnostic loop pauses for a human action and then prints captured observations as key-value pairs for the agent. Use the action prompt for sign-in and reserve printed captures for observations. The Wizard keeps a reusable helper section above the authoring marker. It avoids clearing piped output, offers previously saved values as defaults, and separates visible from hidden entry. It lets a human configure values during the procedure and reports actions that still need manual work. The 2026-11-23 amendment records two upstream Wizard defects. [Environment update defect](https://github.com/aidenlx/zotlit-repo/issues/77) · [GitHub write message](https://github.com/aidenlx/zotlit-repo/issues/78)
+The diagnostic loop pauses for a human action and then prints captured observations as key-value pairs for the agent. Use the action prompt for sign-in and reserve printed captures for observations. The Wizard keeps a reusable helper section above the authoring marker. It avoids clearing piped output, offers previously saved values as defaults, and separates visible from hidden entry. It lets a human configure values during the procedure and reports actions that still need manual work.
+
+Known upstream defects left unpatched locally under this rule (maintainer tools, so researchers are not affected):
+
+- **Wizard** (v1.3.1 / upstream v1.3.2): `write_env` can replace `.env` with only the new key when it cannot read the file; `set_secret` and `set_var` report "gh not ready" when GitHub refuses the write. ([Issue 77](https://github.com/aidenlx/zotlit-repo/issues/77) · [Issue 78](https://github.com/aidenlx/zotlit-repo/issues/78))
+- **Skill Creator** (`anthropics/skills` main): the review viewer sends SIGTERM to every process holding its port before binding (even non-viewer processes); the description optimizer can return a rewrite longer than 1,024 characters after its one shorten call; the viewer shows "Saved" or the completion screen when the server answers a feedback save with an error and offers no download. Accepted limit: the review viewer can stop another local service that uses its port (`3117` by default, or `--port`), so choose a free port when another service runs on it. ([Issue 62](https://github.com/aidenlx/zotlit-repo/issues/62) · [Issue 63](https://github.com/aidenlx/zotlit-repo/issues/63) · [Issue 65](https://github.com/aidenlx/zotlit-repo/issues/65))
 
 The template engine's Date lint exceptions cover conversions at the LiquidJS date filter and template output boundary. A template can return a JavaScript Date from its data or from user-authored code. Coerce it at the adapter before writing its output.
 
@@ -122,9 +119,9 @@ The ZoteroReads worker, launch, and client transport adapters own RPC worker cre
 
 ## Desktop build and test boundaries
 
-Node runs the host build scripts straight from source, so those scripts avoid the app's alias and runtime imports. The host and scripts share Managed Binary pin types through the dependency-free core contract. The mobile compiler program has a separate file-set check to detect imports from a desktop layer or Node-only host package. The lint rule tests can import the local rules they exercise. The desktop Item Query RPC tests still have a scoped Effect Vitest migration. [Item Query test runtime](https://github.com/aidenlx/zotlit-repo/issues/99)
+Node runs the host build scripts straight from source, so those scripts avoid the app's alias and runtime imports. The host and scripts share Managed Binary pin types through `@zotlit/resource-pack`. The mobile compiler program has a separate file-set check to detect imports from a desktop layer or Node-only host package. The lint rule tests can import the local rules they exercise. The desktop Item Query RPC tests still have a scoped Effect Vitest migration. [Item Query test runtime](https://github.com/aidenlx/zotlit-repo/issues/99)
 
-The test config replaces the types-only Obsidian package at runtime and stubs the canvas-based Pretext measurement. Host tests supply worker ports through service layers rather than fetching embedded scripts. Pin fixtures prevent the config from fetching binaries online. Keep suite selection on the Vitest projects because array fields from the shared Vite config are concatenated. Project selection also gives the citation suites their custom DOM environment. Inline the listed React dependencies so Vite applies its Preact alias.
+The test config replaces the types-only Obsidian package at runtime and stubs the canvas-based Pretext measurement. Host tests supply worker ports through service layers rather than fetching embedded scripts. The config takes the accepted Managed Binary hashes from the Resource Pack's pins. Keep suite selection on the Vitest projects because array fields from the shared Vite config are concatenated. Project selection also gives the citation suites their custom DOM environment. Inline the listed React dependencies so Vite applies its Preact alias.
 
 The citation tests that run the real Pandoc WASM restore Node's Response, Blob, and File in their happy-dom environment. Streaming WASM checks the native Response brand. A DOM Blob passed into the Node response can be coerced to text. Use a separate benchmark config so the Vitest project includes do not bring ordinary tests into long-running benchmark grids.
 
@@ -138,7 +135,7 @@ A release callback owns its own body. Plain callers can return a disposal stack 
 
 ## Repository entry points and exclusions
 
-Knip checks exports, types, and enum members against the baseline in `packages/scripts/unused-code.json`. An internal reference suffices to keep the symbol. The plugin source exports map does not make every export a consumer, so check entry exports in those workspaces. Mark embedded workers, Effect entry wrappers, and the standalone docs walk and clip programs as entry points because their consumers load them dynamically or through build configuration. The copied shadcn components retain their full APIs. The excerpt renderer's host stubs stand in for modules aliased by browser trials. The test wrapper mirrors the upstream Effect Vitest exports, and generated message facades expose the full catalog. Disable automatic loading of the Zotero Vite serve config and the database Drizzle config because each needs a machine-local environment file.
+Knip checks exports, types, and enum members, and the stylesheets under a workspace's `src/` that no module imports; each finding fails the check. An async `css` compiler in `knip.config.ts` runs the Tailwind compiler of `@tailwindcss/node`, which gives knip each file that the `@import` and `@reference` rules of a stylesheet resolve to. A workspace whose `exports` map publishes `./*` from `src/` makes each of its stylesheets a knip entry point, so `lint:styles` keeps its importer check for the stylesheets of those workspaces. Each exception in `knip.config.ts` has its reason in this paragraph. An internal reference suffices to keep the symbol. The plugin source exports map does not make every export a consumer, so check entry exports in those workspaces. Mark embedded workers, Effect entry wrappers, the standalone docs walk and clip programs, and the pdf-reader stylesheets that `build/build-css.ts` reads from disk as entry points because their consumers load them dynamically or through build configuration. The copied shadcn components retain their full APIs. The excerpt renderer's host stubs stand in for modules aliased by browser trials. The test wrapper mirrors the upstream Effect Vitest exports, and generated message facades expose the full catalog. Disable automatic loading of the Zotero Vite serve config and the database Drizzle config because each needs a machine-local environment file.
 
 The closest Oxfmt config owns its subtree. Keep Fixture vault notes out of formatting because end-to-end tests read them verbatim. Allow the lint rule's own fixtures to contain the patterns they test. Root release scripts can import manifest helpers across workspace boundaries while remaining subject to the date restriction. Walkthrough tests should use a behavioral or semantic assertion before the whole-file CSS class waiver can be removed. [Walkthrough waiver follow-up](https://github.com/aidenlx/zotlit-repo/issues/102)
 
@@ -170,33 +167,25 @@ Check that Chinese lessons retain the original course order, media, and numbered
 
 Media-store tests use two known video hashes calculated independently of the uploader. The S3 stub reports presence for HEAD and stores PUT bodies. Build a minimal client entry that exposes the media URL map, then check those URLs against the keys the uploader generates.
 
-## Web Workbench host tests
-
-Mount the actual Workbench in the test harness so its page effects run. Supply the bridge transport, tab storage, and optional rendering and clock layers at their service boundaries. Replace storage and reset the viewport between cases because they share a browser environment. Happy DOM has no layout engine, so supply the Workbench frame dimensions through its ResizeObserver boundary and let the real page measure and place the panels.
-
-Advance fake timers and settle dynamic imports inside React's `act` so the debounce callbacks and their React updates finish together. Check the assertion before advancing time, then double each time step up to the remaining timeout to limit the number of flushes. Use a static annotation fixture that calls the format for every annotation to exercise grouped annotation output.
-
-Simulate pointer presses in the panel tests with pointer and mouse events, the focus transfer, then release and click in a later task. Check the expanded state for a field list row because the row previews list values in both states. Run concurrent server renders in separate locales to verify shared controls use each request's locale.
-
-### Library View tests
+## Library View tests
 
 Build the Library View settings fixtures from the slices that the tests read. A test supplies its own migrations when it exercises old plugin data. Layer the unread service stubs first so a controlled service can replace one. The stub fails if the test starts reading an unprovided member.
 
-Use an in-memory query fixture to isolate Library View behavior. It delegates ordinary predicates to the Item seed evaluator and supplies explicit fixture answers for Attachment and Annotation conditions because a seed has no children. The fake returns bounded Annotation previews and leaves the live Annotation Card query to engine and integration coverage. Keep the worker search's fixture rank different from the list order so the test detects a missed reorder. Inline the React dependencies that must pass through Vite's Preact alias, and provide a Pretext stand-in for the test DOM without canvas.
+Inline the React dependencies that must pass through Vite's Preact alias, and provide a Pretext stand-in for the test DOM without canvas.
 
 The Library View's lint-waiver follow-up tracks the direct workspace accesses and Nano Events fixtures that still trigger reports. [Issue 148](https://github.com/aidenlx/zotlit-repo/issues/148)
 
 The Annotation View's own More options button creates the same menu sections and emits the same leaf-menu event as the Obsidian header. The section order was checked against `ItemView.onMoreOptions` in Obsidian 1.14.4.
 
-### Query Views
+## Query Views
 
 Enforce the import direction from desktop code to Obsidian code to host-free code. Core owns Query File data and planning. The Obsidian layer can load on mobile. Desktop owns the Item Query adapter, CLI, and desktop surfaces. Check casts at the private Obsidian API boundary and let its tests supply fake Apps. The Query Views lint follow-up records the confirmed capability, clock, event, and styling reports. [Issue 152](https://github.com/aidenlx/zotlit-repo/issues/152)
 
-The Query View fixture uses the real query layer over controlled worker reads. Decode CLI fixtures at the renderer, then pass them through the worker codec. Cut fake results to the requested Projection Paths so a missing request field produces a test failure. Supply unread service stubs first to fill the view registry, then merge the services a test uses.
+Decode CLI fixtures at the renderer, then pass them through the worker codec. Supply unread service stubs first to fill the view registry, then merge the services a test uses.
 
 Alias the types-only Obsidian package to the test host. Inline the React dependencies that need the same Preact transform as the view. Use placeholder Managed Binary metadata for tests that do not exercise pin resolution. Replace Pretext's canvas measurement in the test DOM with fixed character widths so tests can check line wrapping. The long-list End-to-end Run checks real heights in Obsidian. Run the multi-minute Query Views benchmarks with their own config.
 
-Drive the Query View tests through the host. Simulate performance-independent events such as the repository reporting an Annotation before the database can query it, the host returning the saved text, and a menu loading its key Scope on a later task. Dispatch `focusout` for a React blur test. Exercise both `isComposing` and Chromium's key code 229 so the editor leaves the input method's keys alone. Replace ResizeObserver from the destination window when testing a pop-out. A fake with an infallible Effect signature can use a defect to exercise the host's failure notice.
+Exercise both `isComposing` and Chromium's key code 229 so the editor leaves the input method's keys alone.
 
 Restore changed Template settings through Effect finalization in a test. The generator's JavaScript finally block can be skipped when a yielded Effect fails.
 
@@ -269,8 +258,8 @@ parser can supply one. Permit the Settings runner to start fibers directly
 because it registers every fiber with the tab layer's Scope through
 `onFiberStart`. The tab Scope then owns their cleanup. [Plugin Services lint config](../../packages/plugin-services/oxlint.config.ts)
 
-The plugin hosts inject the pinned Chinese Segmenter download as a build
-constant. Supply the matching constants in tests and resolve host values
+The plugin hosts inject the accepted Managed Binary hashes as a build
+constant. Supply the build constants in tests and resolve host values
 through the Obsidian mock. Apply the Preact alias to the view atom runtime.
 Keep benchmark discovery in a separate Vitest configuration and let the
 benchmark set its case timeout. [Vitest config](../../packages/plugin-services/vitest.config.ts) · [Benchmark config](../../packages/plugin-services/vitest.bench.config.ts)
@@ -279,34 +268,24 @@ Workbench panes access their document controller through `controller`
 or a property by that name. The Workbench rule checks both call shapes
 for direct source slicing. The document positions count CRLF as one
 character, so use the controller's slice or the normalized document.
-[Workbench lint rule](../../packages/workbench/src/lint/oxlint-plugin.ts)
+[Workbench lint rule](../../packages/template-workbench/src/core/lint/oxlint-plugin.ts)
 
-Run Workbench UI tests under both React and Preact. The Preact project
-uses the plugin's import aliases and inlines the atom adapter so its
-React import follows the alias. Declare each project's inclusion pattern
-on that project because a root pattern merges in and widens the scan.
-Direct Vitest runs regenerate the shared catalog artifacts when their
-inputs are newer. The English fixture uses the production pack
+Run Workbench UI tests under Preact, and inline the atom adapter so its
+React import follows the alias. Direct Vitest runs regenerate the shared
+catalog artifacts when their inputs are newer. The English fixture uses the production pack
 interpreter. The catalog generator and message files supply the types.
 
 Apply the keyboard lint policy to Workbench because its Obsidian
 adapter owns the native key scope. The document source slicing rule
 exempts tests that read their own LF fixtures.
-[Workbench Vitest config](../../packages/workbench/vitest.config.ts) · [Message setup](../../packages/workbench/scripts/message-types-setup.ts) · [Workbench lint config](../../packages/workbench/oxlint.config.ts)
+[Workbench lint config](../../packages/template-workbench/oxlint.config.ts)
 
 The shared Workbench test host records adapter calls, holds render
 responses until the test chooses when they land, and can hold other
 host requests to observe cancellation. Its disposable mount owns the
 editor and registry. Simulated nested Fields popovers preserve the
 outside-click boundary and record focus restoration.
-[Workbench test host](../../packages/workbench/src/ui/test-host.tsx)
-
-For Properties drag tests, supply the drag event properties the
-browser exposes because Preact checks them before it binds handlers.
-Provide row dimensions for the drop position because happy-dom does
-not perform layout. Workbench form tests mount panes as separate
-roots and verify label targeting without relying on simulated focus.
-[Properties tests](../../packages/workbench/src/ui/properties-tab.test.tsx) · [Form tests](../../packages/workbench/src/ui/name-folder.test.tsx)
+[Workbench test host](../../packages/template-workbench/src/obsidian/workbench-ui/__fixtures__/test-host.tsx)
 
 The Template Workbench CLI fixture supplies real service tags and
 defaults to stubs that throw when a test reads an unprovided member.
@@ -381,7 +360,7 @@ The pre-commit tree guard runs before format and lint. Type-aware lint reads wor
 
 Count both marker lines in the 600-line limit for each external snapshot entry. This limit accommodates deliberate contract snapshots such as the documentation package-swap tree while rejecting full catalog dumps. Whole-output snapshots pin the structure of unrelated data and make test changes harder to review.
 
-The test gate discovers package Vitest and Node runs plus the desktop End-to-end Run and the root runtime evaluation. Resolve each Vite configuration without starting a Vitest server. Load a project's separate extends file and merge the inline fields over it. Match files with Vitest's installed glob engine, including dotfiles, configured roots, and include and exclude sets. The test-policy baseline carries exemptions across Git renames and still reads the former flat format. Seed a rule once and compare later entries with the merge base. A clone or branch without a prior baseline can only run the current-tree checks. The directive check drops optional suppression reasons, and the configuration check replaces comment spans with whitespace to preserve token boundaries. Use the parser from the shared lint configuration so both checks see the same syntax.
+The test gate discovers package Vitest and Node runs plus the desktop End-to-end Run and the root runtime evaluation. Resolve each Vite configuration without starting a Vitest server. Load a project's separate extends file and merge the inline fields over it. Match files with Vitest's installed glob engine, including dotfiles, configured roots, and include and exclude sets. The directive check drops optional suppression reasons, and the configuration check replaces comment spans with whitespace to preserve token boundaries. Use the parser from the shared lint configuration so both checks see the same syntax.
 
 Check that the root Oxlint and Obsidian review task plans schedule the generators required by their typecheck scopes. The dry-run plan includes file inputs, so the test allocates a larger output buffer. Use GitHub's Oxlint formatter for CI annotations. The separate End-to-end Run stays outside the ordinary typecheck selection.
 
@@ -419,25 +398,3 @@ A basename-style pattern matched host-free imports and an exception
 could let real host modules through. The current pattern anchors
 module names, while the follow-up covers dependency graph enforcement.
 [Issue 121](https://github.com/aidenlx/zotlit-repo/issues/121)
-
-## Amendment (2026-11-23): Wizard defects are fixed upstream
-
-Two Wizard defects occur in the pinned template (v1.3.1) and on upstream main (v1.3.2). `write_env` can replace `.env` with only the new key when it cannot read the file. `set_secret` and `set_var` report "gh not ready" when GitHub refuses the write. The pinned copy stays identical to the blob that `skills-lock.json` records, and the fixes arrive with a source update.
-
-Rejected: a local patch. It makes the lock hash wrong and moves the copy away from its pinned source.
-
-The maintainer decided on 2026-11-23 that these defects belong upstream and closed both issues with no change. [Issue 77](https://github.com/aidenlx/zotlit-repo/issues/77) · [Issue 78](https://github.com/aidenlx/zotlit-repo/issues/78)
-
-## Amendment (2026-11-23): lock-recorded upstream skills are fixed upstream
-
-Skill Creator is an upstream copy that `skills-lock.json` records by hash. It tracks the main branch of `anthropics/skills`, and its files are identical to upstream main. The pinned-template rule of this ADR covers it, as it covers Diagnosing Bugs and Wizard: the copy stays identical to the source that the lock records, and fixes arrive with a source update. Three defects occur in the copy and on upstream main, and upstream has no fix for them:
-
-- The review viewer sends SIGTERM to every process that holds its port before it binds, also to a process that is not a viewer.
-- The description optimizer returns a rewrite longer than 1,024 characters after its one shorten call.
-- The viewer shows "Saved" or the completion screen when the server answers a feedback save with an error, and offers no download.
-
-Accepted limit: the review viewer can stop another local service that uses its port (3117 by default, or the `--port` value). Choose a free port when another service runs on it.
-
-Rejected: a local patch. It makes the lock hash wrong and moves the copy away from its source.
-
-The maintainer closed the three issues with no change on 2026-11-23, by the rule of the Wizard amendment above. These are maintainer tools, so researchers are not affected. [Issue 62](https://github.com/aidenlx/zotlit-repo/issues/62) · [Issue 63](https://github.com/aidenlx/zotlit-repo/issues/63) · [Issue 65](https://github.com/aidenlx/zotlit-repo/issues/65)

@@ -1,7 +1,24 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
-import type { Range, VirtualItem } from "@tanstack/react-virtual";
-import { defaultRangeExtractor } from "@tanstack/react-virtual";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type {
+  Range,
+  VirtualItem,
+  VirtualizerOptions,
+} from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  elementScroll,
+  observeElementOffset,
+  Virtualizer,
+} from "@tanstack/react-virtual";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 
 import { observeResize } from "@zotlit/obsidian-kit/observe-resize.ts";
 
@@ -23,6 +40,7 @@ export interface VirtualRows {
   readonly onFocus: (event: { target: EventTarget }) => void;
   readonly learned: ReadonlyMap<string, number>;
   readonly size: number | null;
+  readonly complete: boolean;
 }
 
 export function flow(
@@ -39,11 +57,52 @@ export function flow(
   return { entries, after: Math.max(0, end - at) };
 }
 
+export interface HeldRow {
+  readonly index: number;
+  readonly inside: number;
+}
+
+export function heldRow(
+  items: readonly { index: number; start: number; end: number }[],
+  offset: number,
+): HeldRow | null {
+  if (offset <= 0) return null;
+  const under = items.find((item) => item.end > offset);
+  return under ? { index: under.index, inside: offset - under.start } : null;
+}
+
 export function withPinned(range: Range, pinned: readonly number[]): number[] {
   const indexes = new Set(defaultRangeExtractor(range));
   for (const index of pinned)
     if (index >= 0 && index < range.count) indexes.add(index);
   return [...indexes].toSorted((a, b) => a - b);
+}
+
+export function screenRows(
+  count: number,
+  estimate: (index: number) => number,
+  height: number,
+): number {
+  let filled = 0;
+  for (let index = 0; index < count; index++) {
+    filled += estimate(index);
+    if (filled >= height) return index + 1;
+  }
+  return Math.max(1, count);
+}
+
+export function drawnRows({
+  count,
+  drawn,
+  step,
+  all,
+}: {
+  count: number;
+  drawn: number;
+  step: number;
+  all: boolean;
+}): number {
+  return all ? count : Math.min(count, Math.max(drawn, step));
 }
 
 const LEARN_SAMPLES = 5;
@@ -59,6 +118,57 @@ export function learn(
     heights.set(kind, sorted[Math.floor(sorted.length / 2)]!);
   }
   return heights;
+}
+
+export function heldVirtualizer<V>(
+  held: V | null,
+  enabled: boolean,
+  make: () => V,
+): V | null {
+  return held ?? (enabled ? make() : null);
+}
+
+type RowVirtualizer = Virtualizer<HTMLElement, Element>;
+
+const MEASURING = new WeakSet<RowVirtualizer>();
+
+function useLazyVirtualizer(
+  options: Omit<
+    VirtualizerOptions<HTMLElement, Element>,
+    "observeElementOffset" | "scrollToFn"
+  >,
+): RowVirtualizer | null {
+  const rerender = useReducer((count: number) => count + 1, 0)[1];
+  const resolved: VirtualizerOptions<HTMLElement, Element> = {
+    observeElementOffset,
+    scrollToFn: elementScroll,
+    ...options,
+    onChange: (instance, sync) => {
+      if (sync && !MEASURING.has(instance)) flushSync(rerender);
+      else rerender();
+      options.onChange?.(instance, sync);
+    },
+  };
+  const [held, setHeld] = useState<RowVirtualizer | null>(null);
+  const virtualizer = heldVirtualizer(held, options.enabled !== false, () => {
+    const made: RowVirtualizer = new Virtualizer(resolved);
+    const { measureElement } = made;
+    made.measureElement = (node) => {
+      MEASURING.add(made);
+      try {
+        measureElement(node);
+      } finally {
+        MEASURING.delete(made);
+      }
+    };
+    made.shouldAdjustScrollPositionOnItemSizeChange = () => false;
+    return made;
+  });
+  if (virtualizer !== held) setHeld(virtualizer);
+  virtualizer?.setOptions(resolved);
+  useLayoutEffect(() => virtualizer?._didMount(), [virtualizer]);
+  useLayoutEffect(() => virtualizer?._willUpdate());
+  return virtualizer;
 }
 
 function marginOf(scroller: HTMLElement, list: HTMLElement): number {
@@ -97,6 +207,9 @@ export function useVirtualRows({
     () => new Map(),
   );
   const samples = useRef(new Map<string, Map<VirtualItem["key"], number>>());
+  const [initialHeight] = useState(
+    () => (own?.win ?? activeWindow).innerHeight,
+  );
   const enabled = !all && count > VIRTUAL_MIN_ENTRIES;
   const scroller = own;
   const [moved, setMoved] = useState(false);
@@ -124,6 +237,7 @@ export function useVirtualRows({
     [pinned, focusedIndex],
   );
   const deferred = useRef(false);
+  const settling = useRef(false);
   const revealing = useRef(false);
   const rangeExtractor = useCallback(
     (range: Range) => withPinned(range, kept),
@@ -137,7 +251,7 @@ export function useVirtualRows({
     },
     [kindOf, learned, estimate],
   );
-  const virtualizer = useVirtualizer({
+  const virtualizer = useLazyVirtualizer({
     count,
     enabled,
     getScrollElement: () => (moved ? null : scroller),
@@ -155,7 +269,9 @@ export function useVirtualRows({
         if (deferred.current) {
           deferred.current = false;
           queueMicrotask(() => {
+            settling.current = true;
             for (const el of v.elementsCache.values()) v.measureElement(el);
+            settling.current = false;
           });
         }
       }
@@ -165,9 +281,9 @@ export function useVirtualRows({
     observeElementRect: (instance, cb) => {
       const el = instance.scrollElement;
       if (!el) return;
-      const read = () => cb({ width: el.clientWidth, height: el.clientHeight });
-      read();
-      const observing = observeResize(el, [el], read);
+      const observing = observeResize(el, [el], () =>
+        cb({ width: el.clientWidth, height: el.clientHeight }),
+      );
       return () => observing[Symbol.dispose]();
     },
     measureElement: (el, entry, instance) => {
@@ -180,17 +296,17 @@ export function useVirtualRows({
         return kept;
       }
       const size =
-        entry?.borderBoxSize[0]?.blockSize ?? el.getBoundingClientRect().height;
+        entry?.borderBoxSize[0]?.blockSize ??
+        (revealing.current || settling.current
+          ? el.getBoundingClientRect().height
+          : kept);
       return size > 0 ? size : kept;
     },
-    initialRect: { width: 0, height: (own?.win ?? activeWindow).innerHeight },
+    initialRect: { width: 0, height: initialHeight },
   });
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
-
   useLayoutEffect(() => {
     if (!enabled || !scroller || !list) return;
     const read = () => setMargin(marginOf(scroller, list));
-    read();
     const observing = observeResize(scroller, [scroller], read);
     scroller.addEventListener("scroll", read, { passive: true });
     return () => {
@@ -199,13 +315,27 @@ export function useVirtualRows({
     };
   }, [enabled, scroller, list, sticky]);
 
+  const held = useRef<HeldRow | null>(null);
+  useLayoutEffect(() => {
+    const row = held.current;
+    held.current = null;
+    const item = row && virtualizer?.measurementsCache[row.index];
+    if (scroller && item) scroller.scrollTop = item.start + row.inside;
+  }, [learned, scroller, virtualizer]);
+
   // oxlint-disable-next-line react-hooks/exhaustive-deps -- runs after each draw on purpose
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !virtualizer) return;
     for (const { index, key } of virtualizer.getVirtualItems()) {
       const kind = kindOf(index);
       const size = virtualizer.itemSizeCache.get(key);
-      if (kind === null || !size || learned.has(kind)) continue;
+      if (
+        kind === null ||
+        size === undefined ||
+        size === 0 ||
+        learned.has(kind)
+      )
+        continue;
       const sizes =
         samples.current.get(kind) ?? new Map<VirtualItem["key"], number>();
       sizes.set(key, size);
@@ -218,6 +348,8 @@ export function useVirtualRows({
     );
     if (next.size === 0) return;
     for (const kind of next.keys()) samples.current.delete(kind);
+    if (scroller)
+      held.current = heldRow(virtualizer.getVirtualItems(), scroller.scrollTop);
     setLearned(new Map([...learned, ...next]));
   });
 
@@ -228,6 +360,7 @@ export function useVirtualRows({
     measuredShape.current = heightsFollow;
     samples.current.clear();
     setLearned(new Map());
+    if (!virtualizer) return;
     virtualizer.measure();
     for (const el of virtualizer.elementsCache.values())
       virtualizer.measureElement(el);
@@ -245,9 +378,20 @@ export function useVirtualRows({
     [count, keyOf],
   );
 
+  const [drawn, setDrawn] = useState(0);
+  const step = screenRows(count, estimateSize, initialHeight);
+  const shown = enabled ? count : drawnRows({ count, drawn, step, all });
+  const complete = shown >= count;
+  useEffect(() => {
+    if (complete) return;
+    const win = own?.win ?? activeWindow;
+    const later = win.setTimeout(() => setDrawn(shown + step), 0);
+    return () => win.clearTimeout(later);
+  }, [complete, shown, step, own]);
+
   const scrollTo = useCallback(
     (index: number) => {
-      if (!enabled) return false;
+      if (!enabled || !virtualizer) return false;
       revealing.current = true;
       virtualizer.scrollToIndex(index, { align: "auto" });
       (own?.win ?? activeWindow).requestAnimationFrame(() => {
@@ -258,20 +402,24 @@ export function useVirtualRows({
     [enabled, virtualizer, own],
   );
 
-  if (!enabled) {
-    const entries = Array.from({ length: count }, (_, index) => ({
+  if (!enabled || !virtualizer) {
+    const entries = Array.from({ length: shown }, (_, index) => ({
       index,
       before: 0,
     }));
+    let after = 0;
+    for (let index = shown; index < count; index++)
+      after += estimateSize(index);
     return {
       entries,
-      after: 0,
+      after,
       measure: noMeasure,
       list: setList,
       scrollTo,
       onFocus,
       learned,
       size: null,
+      complete,
     };
   }
   const { entries, after } = flow(
@@ -288,6 +436,7 @@ export function useVirtualRows({
     onFocus,
     learned,
     size: virtualizer.getTotalSize(),
+    complete,
   };
 }
 

@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Layer } from "effect";
+import { Context, Deferred, Effect, Layer, Schema } from "effect";
 
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
@@ -10,6 +10,13 @@ import {
   OLD_STORE_ROOT,
   oldDeclinedKey,
 } from "#core/managed-binary/old-store.ts";
+
+class OldStoreRemovalFailed extends Schema.TaggedError<
+  OldStoreRemovalFailed,
+  { readonly brand: unique symbol }
+>()("OldStoreRemovalFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 export interface OldStoreDirectory {
   getDirectoryHandle(name: string): Promise<OldStoreDirectory>;
@@ -53,7 +60,10 @@ export const removeOldStore = Effect.fn("ManagedBinary.removeOldStore")(
       return "skipped" satisfies OldStoreCleanupOutcome;
     for (const id of OLD_BINARY_IDS)
       yield* storage.save(oldDeclinedKey(id), null);
-    yield* Effect.tryPromise(() => removeFolders(openRoot));
+    yield* Effect.tryPromise({
+      try: () => removeFolders(openRoot),
+      catch: (cause) => OldStoreRemovalFailed.make({ cause }),
+    });
     yield* storage.save(OLD_STORE_CLEANUP_KEY, true);
     return "removed" satisfies OldStoreCleanupOutcome;
   },

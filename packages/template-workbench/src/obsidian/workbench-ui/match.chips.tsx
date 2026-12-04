@@ -2,17 +2,19 @@ import { useRef } from "react";
 
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TagsInput, useTagsInput } from "@zotlit/ui";
 
 import { useContainerName } from "./host.tsx";
 import { useInputSuggestions } from "./match.input.tsx";
 
-const matchChips =
-  "zt:flex zt:min-h-(--input-height) zt:min-w-0 zt:flex-wrap zt:items-start zt:gap-x-1.5 zt:px-2 zt:[--metadata-divider-width:0px] zt:[--metadata-input-font-size:var(--font-ui-small)] zt:[--metadata-input-text-color:var(--text-normal)]";
-const matchChipInput =
-  "zt:[field-sizing:content] zt:w-auto zt:max-w-full zt:min-w-[2ch] zt:flex-none zt:[--background-modifier-form-field:transparent] zt:[--input-padding:0px]";
+const matchChips = cn(
+  "zt:flex zt:min-h-(--input-height) zt:min-w-0 zt:flex-wrap zt:items-start zt:gap-x-1.5 zt:px-2 zt:[--metadata-divider-width:0px] zt:[--metadata-input-font-size:var(--font-ui-small)] zt:[--metadata-input-text-color:var(--text-normal)]",
+);
+const matchChipInput = cn(
+  "zt:[field-sizing:content] zt:w-auto zt:max-w-full zt:min-w-[2ch] zt:flex-none zt:[--background-modifier-form-field:transparent] zt:[--input-padding:0px]",
+);
 export interface ChipInputProps {
   values: readonly string[];
   onChange: (values: string[]) => void;
@@ -58,9 +60,7 @@ export function ChipInput({
               />
               <TagsInput.ItemRemove
                 data-part="chip-remove"
-                className={iconButton({
-                  className: "multi-select-pill-remove-button",
-                })}
+                className={cn(iconButton(), "multi-select-pill-remove-button")}
                 {...tooltipAttrs(m.workbench_match_chip_remove({ value }))}
               >
                 <Icon name="x" />

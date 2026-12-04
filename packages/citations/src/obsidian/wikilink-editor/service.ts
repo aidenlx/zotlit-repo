@@ -37,7 +37,8 @@ export const layerWikilinkEditor = Layer.effectDiscard(
     const citationPopover = yield* CitationPopover;
     const citekeyEditor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
 
     const display = new WikilinkDisplaySettings();
 
@@ -64,8 +65,9 @@ export const layerWikilinkEditor = Layer.effectDiscard(
 
     const redraw = (path?: string) =>
       Effect.gen(function* () {
+        const markdownViews = yield* workspace.markdownViews;
         const editors = dispatchToMarkdownEditors(
-          yield* workspace.markdownViews,
+          markdownViews,
           wikilinkDecorationsChanged.of(undefined),
           { path },
         );

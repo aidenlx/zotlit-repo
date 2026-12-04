@@ -1,5 +1,5 @@
-import { Effect, Layer } from "effect";
 import type { Context } from "effect";
+import { Effect, Layer } from "effect";
 import type { App } from "obsidian";
 
 import { withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
@@ -14,8 +14,8 @@ import {
   childImportToast,
   importNotices,
 } from "./batch-import-notices.ts";
-import { runBatchImportAll, runChildImportByKey } from "./batch-import.ts";
 import type { BatchImportPorts, BatchImportServices } from "./batch-import.ts";
+import { runBatchImportAll, runChildImportByKey } from "./batch-import.ts";
 import type { NoteImportView } from "./view.ts";
 
 import { withLiteratureNote } from "#desktop/note-feature/actions.ts";
@@ -56,10 +56,8 @@ export const layerNoteImportCommands = (ports: {
     Effect.gen(function* () {
       const host = yield* PluginHost;
       const bridge = yield* scopedBridge;
-      const start = importStarter(
-        bridge,
-        yield* Effect.context<ImportCommandServices>(),
-      );
+      const context = yield* Effect.context<ImportCommandServices>();
+      const start = importStarter(bridge, context);
       const importPorts = { view: ports.view, bridge };
       yield* host.addCommand({
         id: "import-child-notes",

@@ -1,18 +1,21 @@
 // @vitest-environment happy-dom
-import { startCompletion } from "@codemirror/autocomplete";
+import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { ANNOTATIONS, ITEMS } from "@zotlit/item-query";
 
+import { editorStates } from "./__fixtures__.ts";
 import { datasetVocabulary } from "./expression-vocabulary.ts";
+import type { ExpressionVocabulary } from "./filter-expression-completion.ts";
 import {
   expressionCompletions,
   filterExpressionCompletion,
 } from "./filter-expression-completion.ts";
-import type { ExpressionVocabulary } from "./filter-expression-completion.ts";
 import { filterExpressionLanguage } from "./filter-expression.ts";
+
+import { matching } from "#__fixtures__/matching.ts";
 
 const FILTER: ExpressionVocabulary = {
   fields: [
@@ -381,6 +384,7 @@ describe("functions", () => {
 
 describe("in the editor", () => {
   function editor(doc: string, vocabulary: ExpressionVocabulary = FILTER) {
+    const states = editorStates();
     const view = new EditorView({
       state: EditorState.create({
         doc,
@@ -388,23 +392,26 @@ describe("in the editor", () => {
         extensions: [
           filterExpressionLanguage,
           filterExpressionCompletion(() => vocabulary),
+          states.extension,
         ],
       }),
       parent: document.body,
     });
-    const row = (label: string) =>
-      vi.waitFor(() => {
-        const found = [
-          ...document.querySelectorAll<HTMLElement>(
-            ".cm-tooltip-autocomplete li",
-          ),
-        ].find(
-          (row) =>
-            row.querySelector(".cm-completionLabel")?.textContent === label,
-        );
-        if (!found) throw new Error(`no ${label} yet`);
-        return found;
-      });
+    const row = async (label: string) => {
+      await states.when(view, (state) =>
+        currentCompletions(state).some((option) => option.label === label),
+      );
+      const found = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".cm-tooltip-autocomplete li",
+        ),
+      ].find(
+        (row) =>
+          row.querySelector(".cm-completionLabel")?.textContent === label,
+      );
+      if (!found) throw new Error(`no ${label} row`);
+      return found;
+    };
     return {
       view,
       row,
@@ -489,7 +496,7 @@ describe("the members a Query Dataset's planner reads", () => {
       insert: "title",
       kind: "field",
       type: "string",
-      searchTerms: expect.any(Array),
+      searchTerms: matching(expect.any(Array)),
     });
     expect(fields.map((field) => field.label)).toContain("creators");
     expect(fields.map((field) => field.label)).not.toContain("comment");

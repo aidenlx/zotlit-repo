@@ -1,6 +1,6 @@
 # The attachment source decision is synchronous over a roots snapshot; the filesystem check runs at copy time
 
-Attachment Import used to read a raw location from the Zotero database and copy from it without asking where it pointed. Every location is now approved before a copy happens, and the import seam carries the verdict rather than a path: link resolution's raw path parameter becomes an Attachment Source Decision, a discriminated union (`{ approved: true; path; origin; root }` or `{ approved: false; path }`) whose approved branch only the attachment import service can construct. The decision itself stays synchronous — the service holds a standing snapshot of canonical roots (Zotero's storage directory, its annotation cache, the configured base attachment directory, and every Approved Attachment Root), rebuilt at service start, on a settings change — the plugin's own and Zotero's resolved location alike — and at the start of each import operation, and the decision is a string containment check against that snapshot in memory. A prepared batch reads through to that snapshot rather than copying it, so a rebuild reaches the long-lived handle the annot view holds for drag-insert. The authoritative filesystem check runs at copy time: before any bytes move, the source is canonicalized, must be a regular file, and must still sit inside its origin's canonical root.
+Attachment Import used to read a raw location from the Zotero database and copy from it without asking where it pointed. Every location is now approved before a copy happens, and the import seam carries the verdict rather than a path: link resolution's raw path parameter becomes an Attachment Source Decision, a discriminated union (`{ approved: true; path; origin; root }` or `{ approved: false; path; origin; reason }`) whose approved branch only the attachment import service can construct. The decision itself stays synchronous — the service holds a standing snapshot of canonical roots (Zotero's storage directory, its annotation cache, the configured base attachment directory, and every Approved Attachment Root), rebuilt at service start, on a settings change — the plugin's own and Zotero's resolved location alike — and at the start of each import operation, and the decision is a string containment check against that snapshot in memory. A prepared batch reads through to that snapshot rather than copying it, so a rebuild reaches a batch prepared before it. The authoritative filesystem check runs at copy time: before any bytes move, the source is canonicalized, must be a regular file, and must still sit inside its origin's canonical root.
 
 That split is what lets the render path keep its shape. The attacker in this advisory controls a string in the Zotero database, and that string is judged completely by two synchronous checks — the pure lexical parse in `@zotlit/db` rejects every separator and parent segment, and snapshot containment refuses anything outside a trusted root. The one thing a string cannot express is a symbolic link on disk, and that is exactly what the copy-time confirmation catches.
 
@@ -12,14 +12,14 @@ That split is what lets the render path keep its shape. The attacker in this adv
 
 ## Consequences
 
-- Rendering performs no filesystem access, and annotation drag-insert keeps deciding inline in its own tick.
+- Rendering performs no filesystem access.
 - No caller can construct an approved source; the import service is the single enforcement point for Note Import, annotation rendering, Literature Note templates, and the template path helpers.
 - A blocked source renders a `file://` link and queues no copy — the same behavior the user already gets with Attachment Import switched off, so no new rendering path is introduced.
 - The snapshot keeps each root in two forms. The decision compares against the root as declared, so a Zotero data directory that is itself a symbolic link keeps importing exactly as before; the confirmation compares against the canonical form, so a link planted inside a trusted root cannot carry a file out of it.
 - A note can link a file whose copy the confirmation later refuses. That needs an attacker who can already plant a symbolic link inside a trusted root on the local disk, which is outside this advisory's model. The refusal is logged with its origin and reason — never the location — counted in the summary notice, and degrades to a missing embed rather than a wrong copy.
 - The set of skipped sources is known when an operation ends, which is what the single summary notice consumes. Nothing prompts, and no operation blocks.
 - The Template Data Explorer and the Template Workbench stay side-effect-free by construction: they render through inert resolvers instead of the import seam.
-- Reversing this decision means either re-synchronizing the render path back onto a raw location, or making it asynchronous and giving up drag-insert.
+- Reversing this decision means either re-synchronizing the render path back onto a raw location, or making it asynchronous, which makes the template resolvers that call it asynchronous.
 
 ## Root identity and user approval
 
@@ -73,7 +73,7 @@ models a restart while a fresh store models another vault.
 
 ## Batch lifetime and refresh
 
-Fail service acquisition if reading the stored approvals fails. Refresh the
+Log a warning and start with no approved folders if reading the stored approvals fails. Refresh the
 roots in sequence on Zotero location changes, while handling enabled plugin
 settings updates, and at the start of each enabled import. Approval and
 revocation update the roots before returning. An unresolved grant returns
@@ -84,8 +84,9 @@ summary is discarded at shutdown.
 Resolve a link during rendering and queue its copy only on the first
 invocation of the link helper. An excerpt that the template does not use
 therefore imports nothing. Let Obsidian choose the link format and fill in
-its default display text from the filename. Discard the queue when a drag
-does not land because the next drag reuses the prepared batch. Cache the
+its default display text from the filename. Discard the queue after a
+render that only evaluates the managed frontmatter keys of a note,
+because that render writes no note. Cache the
 destination folder by the note's parent directory for the duration of a
 batch update. Normalize the imported basename to one path segment using the
 note filename normalizer, then check the resolved destination against the

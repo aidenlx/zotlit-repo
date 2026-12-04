@@ -20,6 +20,12 @@ const result = await compile({
   includeMessages: INCLUDE_MESSAGES,
   targetLocaleMessagePrefixes: TARGET_LOCALE_MESSAGE_PREFIXES,
 });
+await compile({
+  root: packageRoot,
+  project: "../../project.inlang",
+  output: "generated/development",
+  includeMessagePrefixes: ["dev_replica_benchmark_"],
+});
 process.stdout.write(`Generated ${result.messageCount} Message wrappers\n`);
 if (result.warnings.length > 0) {
   process.stderr.write(`${result.warnings.join("\n")}\n`);

@@ -4,11 +4,18 @@ import {
   filterExpressionLanguage,
   highlightFilterExpression,
 } from "./filter-expression.ts";
-import { templateToken } from "./highlight.ts";
 import type { TemplateToken } from "./highlight.ts";
+import { templateToken } from "./highlight.ts";
 import { jsonSyntaxTokens } from "./json-e.ts";
-import { completionEdit, hoverHint, suggestions } from "./suggestions.ts";
 import type { SuggestionConfig } from "./suggestions.ts";
+import { completionEdit, hoverHint, suggestions } from "./suggestions.ts";
+
+import { parseJsonObject } from "#__fixtures__/json-object.ts";
+
+interface EvalRule {
+  $eval: string;
+  in: { $eval: string };
+}
 
 const config: SuggestionConfig = {
   root: "note",
@@ -160,7 +167,7 @@ it("maps escaped JSON and bracket member edits back to source offsets", () => {
     );
     const changed =
       source.slice(0, edit.from) + edit.insert + source.slice(edit.to);
-    expect(JSON.parse(changed).$eval).toBe(
+    expect(parseJsonObject<EvalRule>(changed).$eval).toBe(
       label === "family"
         ? "zt.authors[-1].family"
         : marked.includes("[\\")
@@ -197,8 +204,9 @@ it("completes and hovers non-identifier local object keys through JSON string es
     result.options.find((o) => o.label === 'quote"name')!,
   );
   expect(
-    JSON.parse(source.slice(0, edit.from) + edit.insert + source.slice(edit.to))
-      .in.$eval,
+    parseJsonObject<EvalRule>(
+      source.slice(0, edit.from) + edit.insert + source.slice(edit.to),
+    ).in.$eval,
   ).toBe("obj['quote\"name']");
   const hovered = JSON.stringify({
     ...rule,
@@ -221,8 +229,9 @@ it("replaces the actual dot when a non-identifier key follows whitespace", () =>
     result.options.find((o) => o.label === "paper-title")!,
   );
   expect(
-    JSON.parse(source.slice(0, edit.from) + edit.insert + source.slice(edit.to))
-      .in.$eval,
+    parseJsonObject<EvalRule>(
+      source.slice(0, edit.from) + edit.insert + source.slice(edit.to),
+    ).in.$eval,
   ).toBe("obj['paper-title']");
 });
 

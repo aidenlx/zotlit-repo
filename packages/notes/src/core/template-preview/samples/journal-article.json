@@ -299,10 +299,6 @@
     {
       "path": "zt.attachments[0].fileLink",
       "reason": "The Attachment has no permitted vault-relative target."
-    },
-    {
-      "path": "zt.weblink",
-      "reason": "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots."
     }
   ],
   "seed": {
@@ -338,5 +334,5 @@
       ]
     ]
   },
-  "revision": "d2d09991c0052664a82dee50d86eb9a68412b6f324f0bcc2e822e476405bd7a2"
+  "revision": "23e71c76236f0e6876eb4e1df7be887080ae48ce762c3f447d20d15a714ff38e"
 }

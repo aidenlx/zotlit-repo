@@ -4,8 +4,10 @@ The plugin shell: the plugin class a host extends, its lifecycle, the runtime, s
 
 ## Layout
 
+Each folder of `src/` is one runtime zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)), and a new file goes in the folder of what it needs from its host: `core/` host-free, `obsidian/` Obsidian, `desktop/` desktop.
+
 - `src/core/` — no Obsidian, no Node: the build order of service groups (`graph.ts`), the start-up failure that names a layer (`startup-failure.ts`), and the interrupted start-up release key (`release-key.ts`).
-- `src/obsidian/` — Obsidian, no Node (lint bans `@effect/platform-node` here):
+- `src/obsidian/` — Obsidian, no Node:
   - `feature.ts` — `defineFeature`, `serviceGroup`, `registration`, `protocolHandler`, and the `Feature` value, whose type carries the literal actions of its handlers (`LinkActionsOf`).
   - `compose.ts` — `defineHost` (with the type check of missing services; a host declaration requires `languagePack`, the Language Pack identity: catalog, runtime, storage namespace, publish repository), `settingsDefinitionOf`, `featureServices`, `pluginGraph`, `serviceOrder`, and `LinkActionsCheck`: a host that gives its entry link actions gives `shellStart` the same list, and the list does not type-check when it differs from the actions the features register (`LinkActionsOf`), and the error names each action under `missingLinkActions` or `unregisteredLinkActions`.
   - `base.ts` — the shell base every group reads without naming it (`ShellBase`): settings, logging, the Obsidian capability tags, `PluginHost`, `LanguagePack`, `GraphBuilt`.
@@ -15,11 +17,12 @@ The plugin shell: the plugin class a host extends, its lifecycle, the runtime, s
   - `platform-base.ts` — the `platformBase` feature, Zotero-free, which every host composes: the log settings slice, the Language Pack notices, the Advanced page (`setting-pages/advanced.ts`) with the logging rows and the Language Pack reset, the log level codec and the Language Pack rebuild stream. A host without `platform` fills `FileSystem` itself (the Reader: `@zotlit/obsidian-kit/vault-file-system.ts`).
   - `platform.ts` — the `platform` feature, `extendFeature(platformBase, …)` for a ZotLit host: the Zotero services (settings slices, Item Lookup, Library Scope, the Zotero Local API, the note index), the Zotero page (`setting-pages/zotero.ts`) and the Local Server group in the Advanced page's `advanced.local-server` slot. The pages' slots are what the features fill.
   - `protocol.ts` — the registration of every feature's `obsidian://` handlers. The checks every link shares (parsing, source id, database ready, item) and the shared outcomes and notices live in `@zotlit/plugin-services/obsidian/protocol/`.
-- `src/desktop/platform.ts` — the `desktopPlatform` feature: the Node-backed capabilities (file system, Zotero preferences, Zotero HTTP, the local server, attachment import).
+- `src/desktop/platform.ts` — the `desktopPlatform` feature: the Node-backed capabilities (file system, the vault on disk, Zotero preferences, Zotero HTTP, the local server, attachment import).
+- `src/desktop/vault-disk.ts` — the Layer of `VaultDisk` and `VaultDiskOption` (`@zotlit/obsidian-kit/obsidian-vault-disk.ts`) over Obsidian's file-system adapter. A Node-free host gives `VaultDiskOption` as `Option.none()`.
 
 ## A feature
 
-A feature package exports a Node-free value from `src/obsidian/feature.ts`, made with `defineFeature`, and a desktop value from `src/desktop/feature.ts`, made with `extendFeature(obsidianValue, parts)`. Each value holds the parts whose code is in its layer; an `obsidian/feature.ts` imports no `desktop/` file. A host lists one value per feature: the desktop host the desktop value, a Node-free host the Obsidian value. `extendFeature` puts the base's parts first, concatenates a slot both fill, merges the handles (`handlesOf(base)` reads the extended feature's handles) and the menus, and throws on a setting entry both give. A feature's parts:
+A feature package exports a Node-free value from `src/obsidian/feature.ts`, made with `defineFeature`, and a desktop value from `src/desktop/feature.ts`, made with `extendFeature(obsidianValue, parts)`. Each value holds the parts whose code is in its layer. A host lists one value per feature: the desktop host the desktop value, a Node-free host the Obsidian value. `extendFeature` puts the base's parts first, concatenates a slot both fill, merges the handles (`handlesOf(base)` reads the extended feature's handles) and the menus, and throws on a setting entry both give. A feature's parts:
 
 - `services` — one `serviceGroup(name, { provides, requires }, layer)` per layer. `requires` lists every tag the layer reads that the shell base does not give; a read you leave out fails the type check, and the error names it under `"~unlisted"`.
 - `registrations` — layers that provide nothing: commands, CLI handlers, notices.
@@ -44,4 +47,4 @@ A cross-feature port is a tag: the reading feature owns the tag and lists it in 
 
 ## Tests
 
-`packages/annotations/src/desktop/reader-host.test.ts` is the second host: the platform, the annotations and stub capabilities. `apps/obsidian/src/mobile-host.test.ts` is the third: the platform and every feature's Obsidian value over stub ports (`apps/obsidian/src/__fixtures__/mobile-host/`). Both build through `featureServices`, the same path the plugin graph uses. `src/obsidian/platform-base.test.ts` builds `platformBase` and a `FileSystem` group with no Zotero service; `apps/reader/src/host.test.ts` is the Reader on it.
+`packages/annotations/src/desktop/reader-host.test.ts` is the second host: the platform, the annotations and stub capabilities. `apps/obsidian/src/obsidian/mobile/host.test.ts` is the third: the Mobile host (`apps/obsidian/src/obsidian/mobile/`). Both build through `featureServices`, the same path the plugin graph uses. `src/obsidian/platform-base.test.ts` builds `platformBase` and a `FileSystem` group with no Zotero service; `apps/reader/src/host.test.ts` is the Reader on it.

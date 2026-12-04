@@ -11,10 +11,10 @@ The maintainer writes all ZotLit code. You help ZotLit most with what you know
 about research work.
 
 - **Bug reports, feature requests and questions** go to the
-  [ZotLit forum](https://zotlit-forum.aidenlx.site). Describe the research
+  [ZotLit forum](https://forum.zotlit.com). Describe the research
   task, what you expected, and what happened. GitHub Issues in
   `aidenlx/zotlit-repo` hold the defects a maintainer has confirmed. The
-  [Credits page](https://zotlit.aidenlx.site/docs/credits) lists the people
+  [Credits page](https://zotlit.com/docs/credits) lists the people
   whose ideas shipped.
 - **Templates, CSS snippets and query examples** that you share on the forum
   stay yours. Before ZotLit shows one in the docs or ships it, the maintainer
@@ -36,28 +36,29 @@ wt switch --create fix/<topic> --base origin/main   one worktree per change
   edit, commit                                   pre-commit: format, lint, messages
   pnpm verify                                    format, lint (the typecheck), tests of the
                                                  changed packages and their dependents
-pnpm land                                        rebase, verify --local, record PR,
+pnpm land                                        rebase, squash, verify --local, record PR,
                                                  wait for its CI tests, fast-forward main
-wt remove fix/<topic>
+review the task worktree                         preserve local work and evidence
+wt remove fix/<topic>                            when the checkout is ready to retire
 ```
 
 The root [`AGENTS.md`](AGENTS.md) is the reference for each step, for people
 and agents alike:
 
-| Step                         | Read                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------ |
-| Toolchain and first setup    | `AGENTS.md` "Bootstrap & toolchain"                                                              |
-| Where code goes              | `AGENTS.md` "Repo shape", then the `AGENTS.md` of the app or package: lint enforces their layers |
-| Worktrees and scratch files  | `AGENTS.md` "Worktrees" and "Working files"                                                      |
-| Checks and tests             | `AGENTS.md` "Commands" and "Testing"; `packages/e2e/AGENTS.md` for the End-to-end Run            |
-| Landing, the queue, failures | `AGENTS.md` "Landing a change"                                                                   |
-| Decisions and their reasons  | `docs/adr/`                                                                                      |
+| Step                         | Read                                                                                                                                |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Toolchain and first setup    | `AGENTS.md` "Bootstrap & toolchain"                                                                                                 |
+| Where code goes              | `AGENTS.md` "Repo shape", then the `AGENTS.md` of the app or package: lint enforces their layers                                    |
+| Worktrees and scratch files  | `AGENTS.md` "Worktrees" and "Working files", then [Retire the task worktree](.agents/skills/land/SKILL.md#retire-the-task-worktree) |
+| Checks and tests             | `AGENTS.md` "Commands" and "Testing"; `packages/e2e/AGENTS.md` for the End-to-end Run                                               |
+| Landing, the queue, failures | `AGENTS.md` "Landing a change"                                                                                                      |
+| Decisions and their reasons  | `docs/adr/`                                                                                                                         |
 
 The gate is `pnpm verify`. `pnpm land` runs `pnpm verify --local` on the tree
 it pushes, and the record pull request of the land runs `pnpm verify --pr` in
 CI before `main` moves
-([ADR 0076](docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md),
-[ADR 0084](docs/adr/0084-changes-land-on-next-through-a-serial-queue.md),
+([ADR 0126](docs/adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md),
+[ADR 0128](docs/adr/0128-changes-land-on-main-through-a-serial-land-queue.md),
 [ADR 0102](docs/adr/0102-each-land-opens-a-record-pull-request.md)).
 
 Use `pnpm e2e` for functional checks. Read timing measurements in the run evidence or the GitHub artifact. For a performance change or a timing regression, use the optional `pnpm e2e:performance` command on the reference MacBook. [Reference machine and run conditions](docs/adr/0116-e2e-timing-limits-use-a-reference-machine.md#reference-baseline)
@@ -71,29 +72,47 @@ on the beta line, any other version (`2.3.0`) on the stable line. The code of
 a release is its tag. A land pushes its task branch to `aidenlx/zotlit-repo` as
 the head of its record pull request, and deletes it once the PR shows as
 merged. See
-[ADR 0097](docs/adr/0097-main-is-the-one-trunk.md) and
+[ADR 0131](docs/adr/0131-main-is-the-one-long-lived-branch.md) and
 [ADR 0102](docs/adr/0102-each-land-opens-a-record-pull-request.md).
 
 ### Landing a change
 
 A change reaches `main` through `pnpm land`, run from the task worktree on its
 branch with a clean tree. Lands on one machine run one at a time, in a queue:
-each fetches `origin/main`, rebases the branch onto it, installs the
+each fetches `origin/main`, rebases the branch, and creates one commit using
+the record title and body. It installs the
 dependencies when the rebase changed a lockfile or manifest, runs
 `pnpm verify --local` on the rebased tree, pushes the branch and opens or
 updates its record pull request from the record file, waits for the CI check
-of the PR (`pnpm verify --pr`), and pushes the tree to `main` as a
-fast-forward. A failed check fails the land, and `main` stays as it was.
+of the PR (`pnpm verify --pr`), and dispatches the landing workflow on `main`.
+The workflow checks the PR, CI result, and the attribution and Conventional Commits subject of each incoming commit.
+The landing App fast-forwards `main` to the verified commit. A failed check fails the land, and `main` stays as it was.
 GitHub then shows the PR as merged. `pnpm land --help` names the record file
 and its sections. `pnpm land --no-verify` skips the gate; the CI check
-still runs. The pre-push hook lets only `pnpm land` push `main`.
+still runs. `pnpm land --no-ci` lands without the CI check: the land does not wait for it, and the landing workflow does not require it. Give both flags to skip every check. Use `pnpm land --no-squash` to preserve the rebased commits. `pnpm land --after-ci` is for a session whose GitHub token cannot dispatch workflows, such as a cloud agent: it marks the new record PR, the landing workflow lands that PR when its CI check passes (a `workflow_run` trigger with the same checks), or when the marker or the ready-for-review state comes after the check passed (a `pull_request_target` trigger), and the land waits for `main` to move. `pnpm land --draft` stops after it opens the record PR as a draft, for a review before the land; a later `pnpm land` marks the PR ready and lands it. Every commit that reaches `main` has a [Conventional Commits](https://www.conventionalcommits.org/) subject: the record title for a squash land, each commit subject for `--no-squash`. Releases preserve their version commit.
+
+### Landing App
+
+1. Install a dedicated GitHub App on the source repository only. Grant write
+   access to Contents and Workflows so the App can land workflow changes.
+2. Create the GitHub Actions environment `land`. Under deployment branches
+   and tags, select only the branch `main`. Set the environment variable
+   `LAND_APP_ID` and environment secret `LAND_APP_PRIVATE_KEY` there.
+3. Bootstrap the workflow onto `main` through the previous land command.
+   Land one reviewed change with the new command. Confirm that the landing run
+   succeeded and that the record PR head is the commit on `main`.
+4. Activate a separate branch ruleset targeting `main` with **Restrict updates**.
+   Give only the landing App an **Always allow** bypass on this ruleset.
+   Keep force-push and deletion protection in their existing ruleset.
+   Verify that GitHub lists the update restriction for `main` and that the App
+   is its only bypass actor.
 
 ## Releasing
 
 The source lives in `aidenlx/zotlit-repo`. Releases publish to the publish
 repository `aidenlx/zotlit`: the plugin releases, the Resource Releases, the
 Companion releases and its `zotero-release` update channel. Code reads the two
-names from `packages/config/repositories.ts`. The publish repository holds a
+names from `packages/config/src/worker/repositories.ts`. The publish repository holds a
 generated shell that builds the plugin from the npm bundle package
 ([ADR 0095](docs/adr/0095-the-publish-repository-is-a-thin-generated-shell.md)).
 
@@ -153,11 +172,43 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
                 official Obsidian action ─▶ publish the release
 ```
 
-1. Check out `main` at the tip of `origin/main`, with a clean tree.
+1. Check out `main` at the tip of `origin/main`, with a clean tree. The
+   release takes the Search Tokenizer libraries and the SQLite engine from the
+   Tokenizer Build that a run on main stored for the source digest of the tree
+   (`packages/search-tokenizer/AGENTS.md`); the release workflow builds and
+   stores it first for a new digest, and the release check verifies its
+   attestation and refuses a local build.
+   For a release that changes search, the SQLite Engine or the Worker, run
+   the phone search pass with an iPhone connected and Obsidian unlocked in
+   the foreground: `pnpm --filter @zotlit/obsidian measure:phone-search`.
+   It relaunches Obsidian for each library size, compares the phone's
+   answers with the Mac's, and fails on a difference or on a SQLite heap
+   above the search budget that the phone's Worker budget gives. Paste the `report.md` that it names into the
+   record PR of the release. `PHONE_MODE=webkit` runs the same pass in WebKit on
+   the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
+   earlier passes from the phone. Set `PHONE_VAULT` to the name of the test
+   vault: a relaunch stops when the phone opens another vault.
+   `PHONE_MODE=plugin` runs the steps that need ZotLit itself in that vault.
+   It builds ZotLit and ZotLit Resource Pack with `build:dev`, installs them
+   and keeps the earlier files aside, syncs the served library, reads the
+   "Search index" row, runs "Remove the data of this vault", syncs again, and
+   puts the earlier files, device records and key back. It writes
+   `plugin-report.md`. `PHONE_PLUGIN_SYNC` is the longest time in seconds
+   that each sync can take (900). `PHONE_MODE=restore` puts the earlier files
+   back after a plugin run that stopped before its end.
+   To run the pass on an Android phone, set `PHONE_DEVICE=android` and
+   `PHONE_SERIAL` to the serial that `adb devices -l` lists. Prepare the phone
+   as the obsidian-debug skill's Android guide says. The pass reaches the
+   Obsidian page over adb and the Chrome DevTools Protocol on
+   `PHONE_CDP_PORT` (9234), serves the library to the phone through
+   `adb reverse` on `PHONE_PORT` (8766), and starts Obsidian again with `am`.
+   Its memory column is the PSS plus swap PSS of the WebView renderer, from
+   `dumpsys meminfo`.
 2. Run `pnpm release`. The interactive script bumps the versions, syncs the
    root `manifest.json` and `versions.json` for a stable plugin release,
    refreshes the lockfile, commits on a local release branch, and lands that
-   commit onto `main` through the Land Queue. The release gate
+   version commit through the Land Queue and record PR. The landing App
+   advances `main` to that commit after CI passes. The release gate
    (`pnpm verify --release`) runs once in the Land Turn on the tree that is
    pushed. The End-to-end Run needs Docker. The start-up measurement uses
    the host Obsidian and an awake, unlocked display.
@@ -225,8 +276,7 @@ publish with local stand-ins and prints the commands a real run executes.
 2. **Iterate.** Land changes onto `main` with `pnpm land`. Run `pnpm release`
    with `prerelease` → `2.4.0-beta.1`, `.2`, …
 3. **Ship stable.** On `main`, run `pnpm release` and pick `minor` → `2.4.0`.
-   `release.yml` publishes it on the stable line and deploys the production
-   docs site from the tag `2.4.0`.
+   `release.yml` publishes it on the stable line.
 4. **Start the next beta.** Run `pnpm release` on `main` with `preminor` →
    `2.5.0-beta.0`.
 

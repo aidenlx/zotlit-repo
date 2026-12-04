@@ -1,13 +1,13 @@
 # The Annotation View is the Annotations Layout of the Query View
 
-One Query View draws a Query File in its tab, a Query File embed, a Query Block and the sidebar Annotation View. The Annotation Cards, card editing, Card Selection and the Annotation Repository stay as they are and become the Annotations Layout, next to Table, List and Cards. The sidebar Annotation View is a Query View whose Query Context is the Item and the Attachment its Follow Mode gives; its filter is `attachment == this.attachment`, so it shows the Annotations of one Attachment as before. It shows only the controls that have a meaning for one Attachment — colour, tag, search, and, in its More options menu, sort, grouping by colour or tag, and "Filter..." for the full filter — and "Save as query file" turns its current state into a Query File.
-
-Proposed on 2026-10-14 with [#1459](https://github.com/aidenlx/zotlit/issues/1459).
+One Query View draws a Query File in its tab, a Query File embed, a Query Block and the sidebar Annotation View. The Annotation Cards, card editing, Card Selection and the Annotation Repository stay as they are and become the Annotations Layout, next to Table, List and Cards. The sidebar Annotation View is a Query View whose Query Context is the Item and the Attachment its Follow Mode gives; its filter is `attachment == this.attachment`, so it shows the Annotations of one Attachment as before. It shows only the controls that have a meaning for one Attachment — colour, tag, search, and, in its More options menu, sort, grouping by colour or tag, and "Filter..." for the full filter — and "Save as query file" turns its current state into a Query File ([#1459](https://github.com/aidenlx/zotlit/issues/1459)).
 
 ## Considered Options
 
 - **A new query view next to the current Annotation View** (rejected): two card lists and two filter models for the same Annotations.
 - **The full query toolbar in the sidebar** (rejected): view switching, properties, limits and grouping by Item have no meaning for one Item.
+- **Express the paired-tag formatting rule as a filter expression for search** (rejected): one backreference pass keeps the inner markup of nested formats, and the exact form writes about 845 characters into each saved Query File.
+- **Add a new Item Query method that uses the paired-tag parser** (rejected): it expands the query language, and saved Query Files then require a plugin version that knows the method.
 
 ## Consequences
 
@@ -18,7 +18,13 @@ Proposed on 2026-10-14 with [#1459](https://github.com/aidenlx/zotlit/issues/145
 
 The Annotation Suggester reserves triggers that overlap the Citation Suggester or Obsidian's link suggester. Whitespace and the At Trigger marker are also unavailable. Match the last usable trigger before the cursor and consume the paired closing bracket when the editor inserts one. An empty setting disables the suggester.
 
-Search the readable content of Zotero annotation text and comments. Paired inline formatting contributes its contents, and ordinary angle brackets remain searchable. The amendment "three rules read annotation formatting" states how search treats an unmatched tag. [Issue 149](https://github.com/aidenlx/zotlit-repo/issues/149)
+Search the readable content of Zotero annotation text and comments. Paired inline formatting contributes its contents, and ordinary angle brackets remain searchable. Each surface reads Zotero's stored formatting by its own rule ([#149](https://github.com/aidenlx/zotlit-repo/issues/149)):
+
+- **Display.** The resting card converts the comment through Turndown with an HTML DOM, and the Quoted Text goes through `sanitizeHTMLToDom`. An unmatched tag becomes formatting.
+- **Editor and comment copy.** They use Zotero's paired-tag rule ([ADR 0066](0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md)). An unmatched or crossing tag stays literal text.
+- **Search.** The sidebar search and the Annotation Suggester remove each recognized `b`, `i`, `sub` and `sup` tag on its own ([visible text](../../../../packages/query-views/src/core/item-query/visible-text.ts)). A search for a literal unmatched tag, such as `<sub>`, finds nothing.
+
+Accepted limit: the three surfaces disagree on a literal unmatched formatting tag, and a change to search alone cannot make them agree. Literal formatting tags in comments and Quoted Text are rare.
 
 ## Sidebar filters, export, and reveal
 
@@ -50,17 +56,17 @@ The Annotation Suggester has plugin lifetime. Its inserts use the runtime Scope 
 
 The Annotation View uses a full-height flex column to keep the toolbar visible while the card list scrolls. In Annotation Cards, retain the theme's prose styling and tighten block spacing, table text, indentation and rules for the narrow dock. Restore unordered-list markers after the scoped preflight resets them. Align task checkboxes with the card's list indentation because Obsidian's checkbox alignment targets Reading view.
 
-Use unlayered overrides with scoped selectors for Obsidian's unlayered styles. Size card controls like property value controls so actions can fit on one line in a narrow dock. Drop the remove icon's padding so it fits within a tag chip in both the card and Mark Popup. Use `revert-layer` on excerpts embedded in Query Blocks, the header button, and the tag input. This lets ZotLit's utility layers supply their styles in each host. [Annotation View stylesheet](../../../../packages/annotations/src/desktop/annot-view/style.css)
+Use unlayered overrides with scoped selectors for Obsidian's unlayered styles. Size card controls like property value controls so actions can fit on one line in a narrow dock. Drop the remove icon's padding so it fits within a tag chip in both the card and Mark Popup. Use `revert-layer` on excerpts embedded in Query Blocks, the header button, and the tag input. This lets ZotLit's utility layers supply their styles in each host. [Annotation View stylesheet](../../../../packages/annotations/src/obsidian/annot-view/style.css)
 
 ## List refresh and test hosts
 
 Report membership changes only for Attachments the layout shows. Changes to an existing card's fields render from its live list. When a membership change prompts a query, hold those results while the database still lacks a newly visible Annotation. A rerun of the same query leaves that wait in place. A new request, such as a filter change, supersedes the wait when it publishes its own rows.
 
-Layout tests mount the host contract with an Obsidian app, a key Scope and Attachment rows that keep their own Editing Capability and Annotation Source. The shared registry tests accept extra services from each host. Close the mounted view before disposing those services. Editor transaction tests drive CodeMirror state without mounting its rendered view. The key test adapter records Scope handlers so tests can deliver keys through the same boundary as Obsidian. [Layout tests](../../../../packages/annotations/src/desktop/annot-view/layout.test.ts) · [Host fixture](../../../../packages/annotations/src/__fixtures__/annot-view/host.ts) · [Editor fixture](../../../../packages/annotations/src/__fixtures__/annot-view/editor.ts)
+Layout state tests load the layout in Node with a stub Obsidian app, a key Scope and Attachment rows that keep their own Editing Capability and Annotation Source, and read its store without rendering it. The shared registry fixture accepts extra services from each host. Unload the layout before disposing those services. Editor transaction tests drive CodeMirror state without mounting its rendered view. The key test adapter records Scope handlers so tests can deliver keys through the same boundary as Obsidian. [Layout state tests](../../../../packages/annotations/src/obsidian/annot-view/layout-state.test.ts) · [Host fixture](../../../../packages/annotations/src/__fixtures__/annot-view/host.ts) · [Editor fixture](../../../../packages/annotations/src/__fixtures__/annot-view/editor.ts)
 
 The layout releases the previous Attachment hold when the replacement lists arrive. Tag editors on duplicate cards read suggestions independently. Annotation insertion and citation reads use the view runner. Closing the view ends a citation read. The read returns a template diagnostic that the researcher can act on, or logs the underlying failure when it cannot read the Annotation.
 
-Annotation Cards and the Annotation Popover share the excerpt, image and page-locator components. The Annotation Suggester draws the same rich text through a DOM helper. Both paths use Obsidian's sanitizer for Zotero inline formatting such as emphasis and subscripts. Localize a numeric page locator and keep a printed label as stored. Use the excerpt as an image's alternative text when available, or supply a localized description with the page label if known. [View commands](../../../../packages/annotations/src/desktop/annot-view/atoms.ts) · [Excerpt components](../../../../packages/annotations/src/desktop/annot-view/excerpt-parts.tsx)
+Annotation Cards and the Annotation Popover share the excerpt, image and page-locator components. The Annotation Suggester draws the same rich text through a DOM helper. Both paths use Obsidian's sanitizer for Zotero inline formatting such as emphasis and subscripts. Localize a numeric page locator and keep a printed label as stored. Use the excerpt as an image's alternative text when available, or supply a localized description with the page label if known. [View commands](../../../../packages/annotations/src/obsidian/annot-view/atoms.ts) · [Excerpt components](../../../../packages/annotations/src/obsidian/annot-view/excerpt-parts.tsx)
 
 ## Annotation View presentation
 
@@ -70,21 +76,21 @@ Focus a revealed search field in a layout effect, at mount. Give it a hidden lab
 
 Use a row-major grid so widening the pane preserves reading order. Use the scroll container's own width for its responsive tracks, or the requested minimum card width when supplied. Keep each card at its content height. Leave bottom padding and scroll padding so the last or newly focused card can clear Obsidian's fixed status bar. Fade the top of cards that scroll under the filter bar. Place the fade in the scroll container so it spans the gutters and leaves the scrollbar above it. When a resize clamps scrolling back to the top, the scroll handler clears the fade.
 
-A group heading spans every track. Put the heading and its first card in a fragment keyed by Card Place so a change in the leading card does not remount its editor. A card can occur under multiple groups. Draw separators above subsequent group headings and keep the collapse chevron visible. Use Obsidian's native icon button treatment for the group toggle and style the heading text separately from the button. [Annotation View rendering](../../../../packages/annotations/src/desktop/annot-view/AnnotView.tsx)
+A group heading spans every track. Put the heading and its first card in a fragment keyed by Card Place so a change in the leading card does not remount its editor. A card can occur under multiple groups. Draw separators above subsequent group headings and keep the collapse chevron visible. Use Obsidian's native icon button treatment for the group toggle and style the heading text separately from the button. [Annotation View rendering](../../../../packages/annotations/src/obsidian/annot-view/AnnotView.tsx)
 
 ## Layout host and list lifetime
 
 The sidebar Annotation View and Query View mount the same card store, actions and selection. Host ports supply Follow Mode, pinning, the Attachment picker and the Template Data Explorer. A host that mounts controls in another root uses the layout's app and store providers. Comment links resolve relative to the note the host supplies, with an empty source path for the vault root. When an insertion menu stays open across a refresh, look up the latest record again when the user selects it.
 
-Hold new Attachment lists before releasing the previous hold. Compose rows in query order from live records, and publish the next composed view once each Attachment has answered. A later read for an Attachment supersedes its previous read. Change the host's displayed Item in the same publish as the Attachment data. A changed Attachment set clears the view selection and then applies the bound reader's current selection. When the sidebar clears cards in advance of a query, keep an in-flight read for the same sole Attachment so its rows can still appear. Put new records into their repository list positions until query results catch up. Grouped rows wait for the query to determine their groups. Refresh data redraws Excerpt Images after the lists settle if the same Attachments are still shown. [Annotations Layout](../../../../packages/annotations/src/desktop/annot-view/layout.tsx)
+Hold new Attachment lists before releasing the previous hold. Compose rows in query order from live records, and publish the next composed view once each Attachment has answered. A later read for an Attachment supersedes its previous read. Change the host's displayed Item in the same publish as the Attachment data. A changed Attachment set clears the view selection and then applies the bound reader's current selection. When the sidebar clears cards in advance of a query, keep an in-flight read for the same sole Attachment so its rows can still appear. Put new records into their repository list positions until query results catch up. Grouped rows wait for the query to determine their groups. Refresh data redraws Excerpt Images after the lists settle if the same Attachments are still shown. [Annotations Layout](../../../../packages/annotations/src/obsidian/annot-view/layout.tsx)
 
-The card overflow menu offers the same templated insertion as a drag so users can insert an Annotation from the keyboard. Each citation copy starts its own view-scoped read so concurrent copies can finish independently. Closing the view interrupts a pending read quietly. Render comments through the view's comment renderer, with its own source path and disposal. [Card actions](../../../../packages/annotations/src/desktop/annot-view/actions.tsx)
+The card overflow menu offers the same templated insertion as a drag so users can insert an Annotation from the keyboard. Each citation copy starts its own view-scoped read so concurrent copies can finish independently. Closing the view interrupts a pending read quietly. Render comments through the view's comment renderer, with its own source path and disposal. [Card actions](../../../../packages/annotations/src/obsidian/annot-view/actions.tsx)
 
 ## Annotation Card presentation
 
 Use the theme's Bases Card variables for the card surface and compose the selection accent with the focus ring. Keep card contents dense like a search match. Align the page chip and action bar on one row, with the overflow icon aligned to the text edge. Use the same icon button treatment as the Mark Popup. The overflow control remains visible while the edit controls at rest use the opacity selected by the card contrast check. That check measured 3.26:1 at 70% and 1.84:1 at 40% in the tested theme.
 
-Pass the Zotero colour as a custom property to the page chip and excerpt rule. Use the link theme variables when the page chip is an anchor so its ink, weight, and decoration match the chip. Keep the rule on a text excerpt to distinguish the document's text from the comment. Use a neutral rule when there is no Annotation colour. Give an image its own edge so a white page remains distinguishable from a light card, and retain its aspect ratio under the collapsed height cap. [Annotation Card](../../../../packages/annotations/src/desktop/annot-view/Annotation.tsx)
+Pass the Zotero colour as a custom property to the page chip and excerpt rule. Use the link theme variables when the page chip is an anchor so its ink, weight, and decoration match the chip. Keep the rule on a text excerpt to distinguish the document's text from the comment. Use a neutral rule when there is no Annotation colour. Give an image its own edge so a white page remains distinguishable from a light card, and retain its aspect ratio under the collapsed height cap. [Annotation Card](../../../../packages/annotations/src/obsidian/annot-view/Annotation.tsx)
 
 The Annotation Card sends Zotero's stored comment HTML through the same Markdown conversion as the Annotation template. The preview and Literature Note then agree on Markdown syntax entered in Zotero. Share the converter across comments in a view. Register each render as a child of the view and skip the post-processing work when a render has been disposed. Resolve links against the current Literature Note at render and click time so a note created in between can still supply the base. Route internal links through the workspace's pane gesture and leave external links to their default anchor behavior. Keep a stable sanitizer ref while an excerpt's HTML is unchanged so surrounding renders leave the sanitized fragment in place. [Comment renderer](../../../../packages/annotations/src/obsidian/annot-view/comment-render.ts) · [Excerpt sanitizer](../../../../packages/annotations/src/obsidian/annot-view/sanitize-html.ts)
 
@@ -127,18 +133,3 @@ context for `this`. Embed it in the Item's Literature Note to check
 the contextual filter.
 
 [Sidebar query cases](../../../../packages/e2e/src/annotations.e2e.ts)
-
-## Amendment: three rules read annotation formatting
-
-Accepted 2026-11-23 with [#149](https://github.com/aidenlx/zotlit-repo/issues/149). Each surface reads Zotero's stored formatting by its own rule:
-
-- **Display.** The resting card converts the comment through Turndown with an HTML DOM, and the Quoted Text goes through `sanitizeHTMLToDom`. An unmatched tag becomes formatting.
-- **Editor and comment copy.** They use Zotero's paired-tag rule ([ADR 0066](0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md)). An unmatched or crossing tag stays literal text.
-- **Search.** The sidebar search and the Annotation Suggester remove each recognized `b`, `i`, `sub` and `sup` tag on its own ([visible text](../../../../packages/query-views/src/core/item-query/visible-text.ts)). A search for a literal unmatched tag, such as `<sub>`, finds nothing.
-
-Accepted limit: the three surfaces disagree on a literal unmatched formatting tag, and a change to search alone cannot make them agree. Literal formatting tags in comments and Quoted Text are rare.
-
-Rejected:
-
-- **The paired-tag rule as a filter expression:** one backreference pass keeps the inner markup of nested formats, and the exact form writes about 845 characters into each saved Query File.
-- **A new Item Query method that uses the parser:** it adds to the query language, and saved Query Files then need a plugin version that knows the method.

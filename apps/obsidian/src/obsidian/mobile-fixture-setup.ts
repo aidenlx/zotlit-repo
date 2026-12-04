@@ -1,0 +1,44 @@
+import {
+  CONSENTED_ACCOUNT_KEY,
+  PENDING_REMOVAL_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/consent.ts";
+import {
+  LIBRARY_SOURCE_KEY,
+  WEB_API_KEY_SECRET_KEY,
+} from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import { deleteOriginDirectory } from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
+import type { StartShell } from "@zotlit/plugin-shell/obsidian/entry.ts";
+import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
+
+import { readMobileFixtureMarker } from "./mobile-fixture-marker.ts";
+import {
+  ONLINE_LIBRARY_ROOT_KEY,
+  WEB_API_URL_KEY,
+} from "./zotero-reads/storage-keys.ts";
+
+export function withMobileFixtureSetup(start: StartShell): StartShell {
+  return async (plugin) => {
+    const { app, manifest } = plugin;
+    const { adapter, configDir } = app.vault;
+    const dir = manifest.dir ?? `${configDir}/plugins/${manifest.id}`;
+    const marker = `${dir}/mobile-fixture-setup.json`;
+    if (await adapter.exists(marker)) {
+      const { address, key, reset } = readMobileFixtureMarker(
+        await adapter.read(marker),
+      );
+      if (reset) {
+        await deleteOriginDirectory(replicaDirectory(app.appId));
+        app.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
+        app.saveLocalStorage(PENDING_REMOVAL_KEY, null);
+      }
+      const secret = "zotlit-mobile-fixture";
+      app.secretStorage.setSecret(secret, key);
+      app.saveLocalStorage(WEB_API_KEY_SECRET_KEY, secret);
+      app.saveLocalStorage(WEB_API_URL_KEY, address);
+      app.saveLocalStorage(ONLINE_LIBRARY_ROOT_KEY, "web");
+      app.saveLocalStorage(LIBRARY_SOURCE_KEY, "web-api");
+      await adapter.remove(marker);
+    }
+    return start(plugin);
+  };
+}

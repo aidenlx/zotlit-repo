@@ -6,7 +6,9 @@ import {
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
+import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { ItemQueryRequest } from "./index.ts";
 import {
   ATTACHMENTS,
@@ -14,7 +16,6 @@ import {
   AttachmentFileResolver,
   collectQuery,
 } from "./index.ts";
-import { runEffect } from "./test-helpers.ts";
 
 it("returns the files of one paper with Attachment defaults and parent identity", async () => {
   using scenario = openScenarioDatabase(connectClient, { annotations: true });
@@ -401,7 +402,7 @@ it("caps parent Indexed Key expansion and falls back to the Attachment scan", as
       event.type === "statement" &&
       event.statement.reader === "parent-child-candidate-set",
   );
-  expect(candidate).toMatchObject({ statement: { rows: expect.any(Array) } });
+  expect(candidate).toMatchObject({ statement: { rows: anyOf(Array) } });
   if (candidate?.type !== "statement")
     throw new Error("Expected a parent-child candidate statement");
   expect(candidate.statement.rows).toHaveLength(2);

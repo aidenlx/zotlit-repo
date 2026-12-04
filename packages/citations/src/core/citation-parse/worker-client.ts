@@ -1,10 +1,10 @@
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
 import { Cause, Context, Effect, Layer, Option, Schema } from "effect";
-import { RpcClient, RpcClientError } from "effect/rpc";
 import type { RpcMessage } from "effect/rpc";
+import { RpcClient, RpcClientError } from "effect/rpc";
 import { Worker } from "effect/workers";
 
-import { CitationParseRpc } from "./rpc.ts";
+import { CitationParseRpc } from "#worker/citation-parse/rpc.ts";
 
 const singleWorkerProtocol = RpcClient.Protocol.make(
   Effect.fnUntraced(function* (writeResponse, clientIds) {
@@ -23,8 +23,8 @@ const singleWorkerProtocol = RpcClient.Protocol.make(
         (cause) =>
           receive({
             _tag: "ClientProtocolError",
-            error: new RpcClientError.RpcClientError({
-              reason: new RpcClientError.RpcClientDefect({
+            error: RpcClientError.RpcClientError.make({
+              reason: RpcClientError.RpcClientDefect.make({
                 message: "Parse worker protocol failed",
                 cause: Cause.squash(cause),
               }),
@@ -38,9 +38,8 @@ const singleWorkerProtocol = RpcClient.Protocol.make(
         worker
           .send(request)
           .pipe(
-            Effect.mapError(
-              (error) =>
-                new RpcClientError.RpcClientError({ reason: error.reason }),
+            Effect.mapError((error) =>
+              RpcClientError.RpcClientError.make({ reason: error.reason }),
             ),
           ),
       supportsAck: true,

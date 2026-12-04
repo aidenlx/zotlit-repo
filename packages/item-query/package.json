@@ -5,16 +5,19 @@
   "description": "Field-oriented queries over top-level Zotero Items",
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#*": "./src/*"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./library-page": "./src/__fixtures__/library-page.ts",
     "./query.schema.json": "./generated/query.schema.json",
+    "./diagnostic-reports.json": "./src/diagnostic-reports.json",
     "./package.json": "./package.json"
   },
   "scripts": {
     "generate:schema": "node scripts/write-schema.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
     "lint": "oxlint",
     "test": "vitest run"
   },
@@ -24,15 +27,18 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "arkregex": "catalog:",
-    "effect": "catalog:",
-    "valibot": "catalog:"
+    "effect": "catalog:"
   },
   "devDependencies": {
+    "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "oxlint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "zotlit": {
+    "layer": "worker"
   }
 }

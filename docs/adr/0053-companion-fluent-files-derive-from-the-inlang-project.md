@@ -6,7 +6,7 @@ and nothing else. The handwritten `apps/zotero/locale/*.ftl` files were the one
 copy source outside `project.inlang/`. We keep Fluent as the runtime and make
 FTL a build output: Companion copy is authored under a nested `zotero` object
 in `messages/{locale}.json`, and the Companion build compiles it into
-`addon/locale/{locale}/zotlit.ftl` from the same message data the Obsidian
+`locale/{locale}/zotlit.ftl` of the staged add-on (`dist/addon/`, or `dist-dev/addon/` for a development build) from the same message data the Obsidian
 compiler produces.
 
 ## Considered Options

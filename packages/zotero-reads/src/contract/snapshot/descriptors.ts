@@ -31,9 +31,12 @@ export function collectRootDescriptors(root: object): SnapshotRootDescriptors {
       temporalValues.push({ path, type: temporalType });
       return;
     }
-    const toString = Object.getOwnPropertyDescriptor(value, "toString")?.value;
+    const toString: unknown = Object.getOwnPropertyDescriptor(
+      value,
+      "toString",
+    )?.value;
     if (typeof toString === "function") {
-      const rendered = Reflect.apply(toString, value, []);
+      const rendered: unknown = Reflect.apply(toString, value, []);
       if (typeof rendered === "string") {
         stringCoercions.push({ path, value: rendered });
       }

@@ -1,9 +1,17 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { relations } from "#drizzle/relations.ts";
+import type {
+  AnyColumn,
+  DBQueryConfig,
+  Placeholder,
+  SQL,
+  SQLWrapper,
+} from "drizzle-orm";
 import { inArray, sql } from "drizzle-orm";
-import type { AnyColumn, DBQueryConfig, Placeholder, SQL } from "drizzle-orm";
 
-export { CHILD_ITEM_TYPES, type ChildItemType } from "#lib/item-types.ts";
+import { items } from "#drizzle/schema.ts";
+
+export { CHILD_ITEM_TYPES } from "#lib/item-types.ts";
 
 export type FindManyOptions<TName extends keyof typeof relations> =
   DBQueryConfig<"many", typeof relations, (typeof relations)[TName]>;
@@ -35,22 +43,22 @@ export interface QueryOperators<TParams> {
   placeholder: ParamsPlaceholder<TParams>;
 }
 
-type CacheValue =
+type BuildValue =
   | string
   | number
   | boolean
   | null
   | readonly (string | number | boolean | null)[];
 
-type CacheArgs = Readonly<Record<string, CacheValue>>;
+type BuildArgs = Readonly<Record<string, BuildValue>>;
 
-type ArgsRest<T extends CacheArgs> = [Record<string, never>] extends [T]
+type ArgsRest<T extends BuildArgs> = [Record<string, never>] extends [T]
   ? [args?: T]
   : [args: T];
 
 export interface DefinedQuery<
   TParams,
-  TBuildArgs extends CacheArgs,
+  TBuildArgs extends BuildArgs,
   TSyncResult,
 > {
   (db: ZoteroDatabase, ...rest: ArgsRest<TBuildArgs>): TSyncResult;
@@ -60,17 +68,8 @@ export interface DefinedQuery<
   ): WithParams<Prepared<TSyncResult>, TParams>;
 }
 
-function cacheKey(args: CacheArgs | undefined): string {
-  if (!args) return "";
-  const keys = Object.keys(args).sort();
-  if (keys.length === 0) return "";
-  const sorted: Record<string, CacheValue> = {};
-  for (const k of keys) sorted[k] = args[k]!;
-  return JSON.stringify(sorted);
-}
-
 export function defineQuery<TParams = Record<string, unknown>>(): <
-  TBuildArgs extends CacheArgs = Record<string, never>,
+  TBuildArgs extends BuildArgs = Record<string, never>,
   TSyncResult = unknown,
 >(
   refImpl: (
@@ -84,15 +83,13 @@ export function defineQuery<TParams = Record<string, unknown>>(): <
       sql.placeholder(name)) as ParamsPlaceholder<TParams>,
   };
 
-  return <TBuildArgs extends CacheArgs, TSyncResult>(
+  return <TBuildArgs extends BuildArgs, TSyncResult>(
     refImpl: (
       db: ZoteroDatabase,
       operators: QueryOperators<TParams>,
       args: TBuildArgs,
     ) => TSyncResult,
   ): DefinedQuery<TParams, TBuildArgs, TSyncResult> => {
-    const cache = new WeakMap<ZoteroDatabase, Map<string, unknown>>();
-
     const normalizeArgs = (args: TBuildArgs | undefined): TBuildArgs =>
       (args ?? {}) as TBuildArgs;
 
@@ -101,27 +98,13 @@ export function defineQuery<TParams = Record<string, unknown>>(): <
       args: TBuildArgs | undefined,
     ): TSyncResult => refImpl(db, operators, normalizeArgs(args));
 
-    const call = (db: ZoteroDatabase, args?: TBuildArgs) => build(db, args);
+    const prepared = (db: ZoteroDatabase, args?: TBuildArgs) =>
+      (build(db, args) as { prepare: () => unknown }).prepare();
 
-    const prepared = (db: ZoteroDatabase, args?: TBuildArgs) => {
-      let perDb = cache.get(db);
-      if (!perDb) {
-        perDb = new Map();
-        cache.set(db, perDb);
-      }
-      const key = cacheKey(args);
-      const hit = perDb.get(key);
-      if (hit) return hit;
-      const stmt = (build(db, args) as { prepare: () => unknown }).prepare();
-      perDb.set(key, stmt);
-      return stmt;
-    };
-
-    const fn = call as unknown as DefinedQuery<
-      TParams,
-      TBuildArgs,
-      TSyncResult
-    >;
+    const fn = (
+      db: ZoteroDatabase,
+      ...rest: ArgsRest<TBuildArgs>
+    ): TSyncResult => build(db, rest[0]);
     fn.prepared = prepared as DefinedQuery<
       TParams,
       TBuildArgs,
@@ -131,12 +114,21 @@ export function defineQuery<TParams = Record<string, unknown>>(): <
   };
 }
 
+export function itemIDOfKey(
+  itemID: AnyColumn,
+  libraryID: SQLWrapper,
+  keyMatch: SQL,
+): SQL {
+  return sql`${itemID} in (select i.itemID from ${items} as i
+    where i.libraryID = ${libraryID} and i.key ${keyMatch})`;
+}
+
 export type QueryRow<Q> =
-  Q extends DefinedQuery<any, infer _B, infer R>
+  Q extends DefinedQuery<infer _A, infer _B, infer R>
     ? Awaited<R> extends ArrayLike<infer E>
       ? E
       : never
-    : Q extends (db: ZoteroDatabase, ...args: any[]) => (infer R)[]
+    : Q extends (db: ZoteroDatabase, ...args: never[]) => (infer R)[]
       ? R
       : never;
 
@@ -155,11 +147,12 @@ export function defineKeyedQuery<
   K extends string | number,
   TParams extends Record<string, unknown> = Record<string, never>,
 >() {
-  return <R, TBuildArgs extends CacheArgs = Record<string, never>>(
+  return <R, TBuildArgs extends BuildArgs = Record<string, never>>(
     build: (
       db: ZoteroDatabase,
       operators: {
         contains: (column: AnyColumn) => SQL;
+        containsItemKey: (itemID: AnyColumn, libraryID: SQLWrapper) => SQL;
         placeholder: ParamsPlaceholder<TParams>;
       },
       args: TBuildArgs,
@@ -176,20 +169,19 @@ export function defineKeyedQuery<
     keys: readonly K[],
     ...options: KeyedOptionsRest<TParams, TBuildArgs>
   ) => R[]) => {
-    const query = defineQuery()((db, { placeholder }, args: TBuildArgs) =>
-      build(
+    const query = defineQuery()((db, { placeholder }, args: TBuildArgs) => {
+      const keys = sql`(select value from json_each(${placeholder("__keys")}))`;
+      return build(
         db,
         {
-          contains: (column) =>
-            inArray(
-              column,
-              sql`(select value from json_each(${placeholder("__keys")}))`,
-            ),
+          contains: (column) => inArray(column, keys),
+          containsItemKey: (itemID, libraryID) =>
+            itemIDOfKey(itemID, libraryID, sql`in ${keys}`),
           placeholder: placeholder as ParamsPlaceholder<TParams>,
         },
         args,
-      ),
-    );
+      );
+    });
     return (db, keys, ...[options]) => {
       if (keys.length === 0) return [];
       const rows = query

@@ -1,15 +1,16 @@
+import type { PageLocaleState } from "#lib/locale-state.ts";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import { Banner } from "@/components/banner.tsx";
+import { Banner } from "#components/banner.tsx";
+import { TextLink } from "#components/ui/link.tsx";
 import {
   CHINESE_READER_ATTR,
   rememberLanguageChoice,
-} from "@/lib/language-choice.ts";
-import type { PageLocaleState } from "@/lib/locale-state.ts";
-import * as m from "@/paraglide/messages.js";
-import { getLocale } from "@/paraglide/runtime.js";
+} from "#lib/language-choice.ts";
+import * as m from "#paraglide/messages.js";
+import { getLocale } from "#paraglide/runtime.js";
 
 function subscribeToHash(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -99,18 +100,15 @@ function StripText({
   action: string;
 }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-center gap-x-1.5 px-7 text-[0.8125rem] leading-snug tracking-[0.005em]">
+    <div className="flex flex-wrap items-baseline justify-center gap-x-1.5 px-7 text-label-lg leading-snug">
       <p className="text-balance">{message}</p>
-      <a
-        href={href}
-        className="font-medium whitespace-nowrap text-fd-primary underline decoration-fd-primary/40 underline-offset-[3px] transition-[text-decoration-color] hover:decoration-fd-primary"
-      >
+      <TextLink href={href} className="font-medium whitespace-nowrap">
         {action}
         <ArrowRight
           aria-hidden
           className="ms-0.5 inline size-[1.05em] shrink-0 align-[-0.14em]"
         />
-      </a>
+      </TextLink>
     </div>
   );
 }

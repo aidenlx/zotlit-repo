@@ -389,10 +389,22 @@ function ownTerms(dataset: DatasetId, name: string): readonly string[] {
   return dot < 0 ? [] : ownTerms(dataset, name.slice(0, dot));
 }
 
+const BUILT_TERMS = new Map<string, readonly string[]>();
+
 export function fieldSearchTerms(
   dataset: DatasetId,
   path: string,
 ): readonly string[] {
+  const key = `${dataset}\n${path}`;
+  let terms = BUILT_TERMS.get(key);
+  if (!terms) {
+    terms = buildTerms(dataset, path);
+    BUILT_TERMS.set(key, terms);
+  }
+  return terms;
+}
+
+function buildTerms(dataset: DatasetId, path: string): readonly string[] {
   for (const [prefix, parent] of PARENTS)
     if (dataset !== parent && path.startsWith(prefix))
       return fieldSearchTerms(parent, path.slice(prefix.length));

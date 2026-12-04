@@ -18,7 +18,7 @@ import {
   readConnectionSync,
 } from "./connection.ts";
 
-import { makeWelcomeHost, waitFor } from "#__fixtures__/welcome.ts";
+import { makeWelcomeHost, whenAtom } from "#__fixtures__/welcome.ts";
 
 function itemsSql(libraryItems: [libraryID: number, count: number][]): string {
   let itemID = 0;
@@ -43,7 +43,7 @@ ${itemsSql([[1, 2]])}`;
 
 const setup = Effect.fnUntraced(function* (
   seeds: (string | null)[],
-  dataDir = "/opt/zotero-data",
+  dataDir: string = "/opt/zotero-data",
 ) {
   const { open } = memoryOpener((n) => seeds[n - 1] ?? null);
   const { service } = yield* readsFixture(inProcessClient(layerRcRef(open)));
@@ -72,7 +72,8 @@ describe("readConnectionStatus", () => {
     Effect.gen(function* () {
       const deps = yield* setup([null]);
 
-      expect(yield* deps.read).toEqual({ status: "missing" });
+      const readResult = yield* deps.read;
+      expect(readResult).toEqual({ status: "missing" });
     }),
   );
 
@@ -86,7 +87,8 @@ describe("readConnectionStatus", () => {
         Stream.filter(deps.reads.changes, (state) => state.error !== null),
       );
 
-      expect(yield* deps.read).toEqual({ status: "missing" });
+      const readResult = yield* deps.read;
+      expect(readResult).toEqual({ status: "missing" });
     }),
   );
 
@@ -94,7 +96,8 @@ describe("readConnectionStatus", () => {
     Effect.gen(function* () {
       const deps = yield* setup([ONE_LIBRARY]);
 
-      expect(yield* deps.read).toEqual({
+      const readResult = yield* deps.read;
+      expect(readResult).toEqual({
         status: "connected",
         path: "/opt/zotero-data",
         itemCount: 2,
@@ -115,7 +118,8 @@ describe("readConnectionStatus", () => {
        ])}`,
         ]);
 
-        expect(yield* deps.read).toMatchObject({
+        const readResult = yield* deps.read;
+        expect(readResult).toMatchObject({
           status: "connected",
           itemCount: 7,
         });
@@ -126,8 +130,9 @@ describe("readConnectionStatus", () => {
     Effect.gen(function* () {
       const deps = yield* setup([ONE_LIBRARY], join(homedir(), "Zotero"));
 
-      expect(yield* deps.read).toMatchObject({
-        path: "~/Zotero",
+      const readResult = yield* deps.read;
+      expect(readResult).toMatchObject({
+        path: join("~", "Zotero"),
       });
     }),
   );
@@ -138,10 +143,12 @@ describe("readConnectionSync", () => {
     Effect.gen(function* () {
       const deps = yield* setup([ONE_LIBRARY]);
 
-      expect(yield* deps.sync).toBeNull();
+      const syncResult = yield* deps.sync;
+      expect(syncResult).toBeNull();
       yield* deps.read;
 
-      expect(yield* deps.sync).toEqual({
+      const afterRead = yield* deps.sync;
+      expect(afterRead).toEqual({
         status: "connected",
         path: "/opt/zotero-data",
         itemCount: 2,
@@ -161,17 +168,18 @@ describe("readConnectionSync", () => {
         yield* deps.read;
 
         yield* deps.reads.refresh;
-        yield* Effect.promise(() =>
-          waitFor(() =>
-            expect(
-              deps.host.registry.get(connectionLifecycleAtom).revision,
-            ).toBeGreaterThan(0),
-          ),
+        yield* whenAtom(
+          deps.host.registry,
+          connectionLifecycleAtom,
+          (lifecycle) => lifecycle.revision > 0,
         );
 
-        expect(yield* deps.sync).toMatchObject({ itemCount: 2 });
-        expect(yield* deps.read).toMatchObject({ itemCount: 5 });
-        expect(yield* deps.sync).toMatchObject({ itemCount: 5 });
+        const syncResult = yield* deps.sync;
+        expect(syncResult).toMatchObject({ itemCount: 2 });
+        const readResult = yield* deps.read;
+        expect(readResult).toMatchObject({ itemCount: 5 });
+        const afterRead = yield* deps.sync;
+        expect(afterRead).toMatchObject({ itemCount: 5 });
       }),
   );
 
@@ -180,7 +188,8 @@ describe("readConnectionSync", () => {
       const deps = yield* setup([null]);
       yield* deps.read;
 
-      expect(yield* deps.sync).toEqual({ status: "missing" });
+      const syncResult = yield* deps.sync;
+      expect(syncResult).toEqual({ status: "missing" });
     }),
   );
 });

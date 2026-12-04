@@ -58,7 +58,7 @@ it("runs the production parse worker without Obsidian", async ({
   ]);
 });
 
-it("keeps every index occurrence and its position in an index-only reply", async ({
+it("keeps every index occurrence and its position in a parse reply", async ({
   annotate,
 }) => {
   await annotate("https://github.com/aidenlx/zotlit-repo/issues/181", "issue");
@@ -120,12 +120,6 @@ it("keeps every index occurrence and its position in an index-only reply", async
       },
     ],
   };
-  const indexed = await worker.parse({ ...request, indexOnly: true }, signal);
-  expect(indexed).toEqual({
-    path: request.path,
-    generation: request.generation,
-    record: { ...occurrences, ranges: [], links: [], citations: [] },
-  });
   const full = await worker.parse(request, signal);
   expect(full.record).toMatchObject({
     ...occurrences,

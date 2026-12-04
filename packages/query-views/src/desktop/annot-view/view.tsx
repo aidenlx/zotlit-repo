@@ -1,30 +1,28 @@
 import type {
   QueryViewDeps,
   QueryViewHost,
-} from "#desktop/query-view/view.tsx";
+} from "#obsidian/query-view/view.tsx";
 import { Effect } from "effect";
-import { ItemView, Scope } from "obsidian";
 import type {
   Menu as ObsidianMenu,
   ViewStateResult,
   WorkspaceLeaf,
 } from "obsidian";
+import { ItemView, Scope } from "obsidian";
 
 import type { ReaderSession } from "@zotlit/annotations/core/reader-session/session.ts";
 import { ReaderSessionHost } from "@zotlit/annotations/core/reader-session/session.ts";
-import type { AnnotActions } from "@zotlit/annotations/desktop/annot-view/actions.tsx";
-import { AnnotView } from "@zotlit/annotations/desktop/annot-view/AnnotView.tsx";
+import type { AnnotActions } from "@zotlit/annotations/obsidian/annot-view/actions.tsx";
+import { AnnotView } from "@zotlit/annotations/obsidian/annot-view/AnnotView.tsx";
 import {
   makeTargetRead,
   readerResolutionAtom,
   resultValue,
   enableLiveUpdatesCommand,
-} from "@zotlit/annotations/desktop/annot-view/atoms.ts";
-import type { AnnotationsLayout } from "@zotlit/annotations/desktop/annot-view/layout.tsx";
-import { buildPaneMenu } from "@zotlit/annotations/desktop/annot-view/pane-menu.ts";
-import { viewTargetOpener } from "@zotlit/annotations/desktop/attachment-open/view-opener.ts";
+} from "@zotlit/annotations/obsidian/annot-view/atoms.ts";
 import { sanitizeSavedFilter } from "@zotlit/annotations/obsidian/annot-view/filter.ts";
 import type { SavedFilter } from "@zotlit/annotations/obsidian/annot-view/filter.ts";
+import type { AnnotationsLayout } from "@zotlit/annotations/obsidian/annot-view/layout.tsx";
 import {
   holdAnnotViewModel,
   observeRead,
@@ -36,6 +34,7 @@ import {
 } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { AnnotViewModel } from "@zotlit/annotations/obsidian/annot-view/model.ts";
 import type { AnnotStore } from "@zotlit/annotations/obsidian/annot-view/model.ts";
+import { buildPaneMenu } from "@zotlit/annotations/obsidian/annot-view/pane-menu.ts";
 import { resolveLoadTarget } from "@zotlit/annotations/obsidian/annot-view/resolve-target.ts";
 import type {
   ActiveLeafTarget,
@@ -65,10 +64,10 @@ import type {
   AnnotationSource,
   HistoryDirection,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { pdfSessionsAtom } from "@zotlit/annotations/obsidian/pdf-annotation-editor/atoms.ts";
 import type { AnnotViewAttachment } from "@zotlit/db";
 import { registerMigratingWindowEvent } from "@zotlit/obsidian-kit/disposables.ts";
-import { readerText } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -94,24 +93,40 @@ import {
   zoteroRevisionAtom,
   zoteroStateAtom,
 } from "@zotlit/zotero-reads/client/atoms.ts";
+import {
+  readsReadable,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { annotationOpenUri } from "@zotlit/zotero-types/uri";
 
 import { SidebarFilterModal } from "./filter-modal.tsx";
-import { saveSidebarAsQueryFile } from "./save-query-file.ts";
-import { addSidebarQueryMenu, sidebarQueryText } from "./sidebar-query.ts";
+import { annotationQueryState } from "./query-state.ts";
+import type { StagedLoadState } from "./staged-load.ts";
+import {
+  attachmentQueryAction,
+  bindStagedLoad,
+  publishStagedLoad,
+  settledAttachmentReadAction,
+  stageTimedOut,
+} from "./staged-load.ts";
 
-import { QueryView } from "#desktop/query-view/view.tsx";
+import { saveSidebarAsQueryFile } from "#obsidian/annot-view/save-query-file.ts";
+import {
+  addSidebarQueryMenu,
+  sidebarQueryText,
+} from "#obsidian/annot-view/sidebar-query.ts";
+import { QueryView } from "#obsidian/query-view/view.tsx";
 
 export const ANNOT_VIEW_TYPE = "zotero-annotation-view";
 
 const STAGED_LOADING_MS = 150;
 
-interface Staged {
+interface Staged extends StagedLoadState<
+  Partial<AnnotState>,
+  { itemKey: string | null; attachmentKey: string | null }
+> {
   load: object;
-  patch: Partial<AnnotState>;
-  bound: { itemKey: string | null; attachmentKey: string | null } | null;
-  late: boolean;
   timer: { win: Window; id: number } | null;
 }
 
@@ -135,7 +150,7 @@ const VIEW_MENU_SECTIONS = [
 
 export interface AnnotViewDeps extends QueryViewDeps {
   bridge: Pick<EffectBridge, "runSync">;
-  itemLookup: Pick<ItemLookupHandle, "openSession">;
+  itemLookup: Pick<ItemLookupHandle, "openSession" | "open">;
   settings: Pick<PluginSettings["Service"], "current">;
   registry: ViewRegistryHandle;
   explorer: WorkbenchActionDeps;
@@ -431,8 +446,8 @@ export class AnnotationView extends ItemView implements HistorySurface {
       ),
     );
     this.registerEvent(
-      this.#deps.app.workspace.on("active-leaf-change", () => {
-        if (this.#deps.app.workspace.activeLeaf === this.leaf) {
+      this.#deps.app.workspace.on("active-leaf-change", (activeLeaf) => {
+        if (activeLeaf === this.leaf) {
           this.#layout.revalidate();
         }
         if (this.#followMode === "active-tab") this.#reload();
@@ -594,10 +609,10 @@ export class AnnotationView extends ItemView implements HistorySurface {
       this.#followMode === "active-tab" ? this.#activePdfSession() : null,
     );
     this.#layout.bindReader(this.#followedSession());
-    if (this.#deps.registry.get(zoteroStateAtom).state !== "ready") {
+    const reads = this.#deps.registry.get(zoteroStateAtom);
+    if (!readsReadable(reads)) {
       this.#clearState();
-      this.#unreadable =
-        this.#deps.registry.get(zoteroStateAtom).state === "degraded";
+      this.#unreadable = readsUnavailable(reads);
       this.#syncQueryProblem();
       return;
     }
@@ -606,24 +621,9 @@ export class AnnotationView extends ItemView implements HistorySurface {
   }
 
   #syncQueryProblem(): void {
-    const { phase, failure, results } = this.#query.state.getState();
-    const failed = phase === "failed" && failure !== null;
-    const keptResults = results !== null;
-    this.#store.setState({
-      queryProblem: this.#unreadable
-        ? { message: m.annot_view_zotero_unreadable(), detail: "" }
-        : failed && !keptResults
-          ? {
-              message: m.annot_view_query_failed(),
-              detail: readerText(failure.diagnostic),
-            }
-          : null,
-      filterError:
-        !this.#unreadable &&
-        failed &&
-        keptResults &&
-        failure.filterIssue !== null,
-    });
+    this.#store.setState(
+      annotationQueryState(this.#unreadable, this.#query.state.getState()),
+    );
   }
 
   #resolveTarget(): LoadTarget | null {
@@ -736,7 +736,11 @@ export class AnnotationView extends ItemView implements HistorySurface {
       ...(!sameItem && { itemDisplay: null }),
     });
     this.#reading = read.promise.then((answer) => {
-      if (!answer || this.#loading !== load) return;
+      const action = settledAttachmentReadAction(
+        this.#loading === load,
+        answer !== null,
+      );
+      if (action !== "apply" || !answer) return;
       const { attachments, itemDisplay } = answer;
       this.#store.setState({ attachments, itemDisplay });
       const activeKey = this.#activeAttachment(target, attachments);
@@ -775,18 +779,23 @@ export class AnnotationView extends ItemView implements HistorySurface {
       win,
       id: win.setTimeout(() => {
         staged.timer = null;
-        staged.late = true;
-        if (staged.bound) this.#commitStaged(staged, true);
+        if (stageTimedOut(staged)) this.#commitStaged(staged, true);
       }, STAGED_LOADING_MS),
     };
     let attachments: AnnotViewAttachment[];
     let itemDisplay: ItemSummary | null;
     try {
       const answer = await reading;
-      if (!answer) {
-        if (this.#loading === load) this.#clearState();
+      const action = settledAttachmentReadAction(
+        this.#loading === load,
+        answer !== null,
+      );
+      if (action === "ignore") return;
+      if (action === "clear") {
+        this.#clearState();
         return;
       }
+      if (!answer) return;
       ({ itemDisplay, attachments } = answer);
     } catch (err) {
       if (this.#loading !== load) return;
@@ -802,21 +811,26 @@ export class AnnotationView extends ItemView implements HistorySurface {
       this.#clearState();
       return;
     }
-    if (this.#loading !== load) return;
     const activeKey = this.#activeAttachment(target, attachments);
-    staged.patch = {
+    const next = {
       ...staged.patch,
       itemDisplay,
       attachments,
       selectedAttachmentKey: activeKey,
     };
+    staged.patch = next;
     if (activeKey === null) {
       this.#commitStaged(staged);
       this.#query.clear();
       return;
     }
-    staged.bound = { itemKey: target.itemKey, attachmentKey: activeKey };
-    if (staged.late) this.#commitStaged(staged, true);
+    if (
+      bindStagedLoad(staged, next, {
+        itemKey: target.itemKey,
+        attachmentKey: activeKey,
+      })
+    )
+      this.#commitStaged(staged, true);
     return this.#followAttachment(target, activeKey, {
       attachments,
       memoryChanged: true,
@@ -834,7 +848,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
     if (staged.timer) staged.timer.win.clearTimeout(staged.timer.id);
     staged.timer = null;
     if (this.#staged === staged) this.#staged = null;
-    return staged.patch;
+    return publishStagedLoad(staged);
   }
 
   #commitStaged(staged: Staged, loading = false): void {
@@ -874,15 +888,16 @@ export class AnnotationView extends ItemView implements HistorySurface {
       memoryChanged,
     }: { attachments: readonly AnnotViewAttachment[]; memoryChanged: boolean },
   ): Promise<void> | undefined {
-    const memoryKey = this.#memoryKey;
-    if (activeKey === null || memoryKey === null) {
+    const query = attachmentQueryAction(activeKey, this.#memoryKey);
+    if (query.kind === "clear") {
       this.#query.clear();
       return;
     }
+    const { attachmentKey: followedAttachmentKey, memoryKey } = query;
     this.#loadDisposables?.[Symbol.dispose]();
     const load = new DisposableStack();
     this.#loadDisposables = load;
-    const reading = this.#showAnnotations(activeKey, {
+    const reading = this.#showAnnotations(followedAttachmentKey, {
       restoreFilter: memoryChanged,
     });
 
@@ -893,7 +908,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
         (attachmentKey) => {
           if (placing) {
             placing = false;
-            if (attachmentKey === activeKey) return;
+            if (attachmentKey === followedAttachmentKey) return;
           }
           if (attachmentKey === null) return;
           if (lockedAttachmentKey === null) {
@@ -1032,7 +1047,9 @@ export class AnnotationView extends ItemView implements HistorySurface {
   }
 
   #loadAttachmentSelection(memoryKey: string): string | null {
-    const raw = this.#deps.app.loadLocalStorage(STORAGE_KEY_PREFIX + memoryKey);
+    const raw: unknown = this.#deps.app.loadLocalStorage(
+      STORAGE_KEY_PREFIX + memoryKey,
+    );
     return typeof raw === "string" && raw.length > 0 ? raw : null;
   }
 
@@ -1047,7 +1064,7 @@ export class AnnotationView extends ItemView implements HistorySurface {
     memoryKey: string,
     annots: readonly AnnotationRecord[],
   ): SavedFilter | null {
-    const raw = this.#deps.app.loadLocalStorage(
+    const raw: unknown = this.#deps.app.loadLocalStorage(
       FILTER_STORAGE_KEY_PREFIX + memoryKey,
     );
     return sanitizeSavedFilter(raw, annots);

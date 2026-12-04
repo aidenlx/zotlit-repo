@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { around } from "monkey-around";
-import { Platform, setIcon, setTooltip } from "obsidian";
 import type { App, EmptyView, PlatformInternals } from "obsidian";
+import { Platform, setIcon, setTooltip } from "obsidian";
 
 import { disposable } from "@zotlit/obsidian-kit/disposables.ts";
 import {
@@ -9,6 +9,7 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { composing } from "@zotlit/ui/ime.ts";
 
 const ACTION_CLASS = "zt-empty-state-new-query";
 
@@ -80,7 +81,7 @@ function addAction(
     run(event);
   });
   button.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.defaultPrevented) return;
+    if (composing(event) || event.defaultPrevented) return;
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     run(event);

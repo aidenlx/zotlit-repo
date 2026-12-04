@@ -36,7 +36,7 @@ beforeEach(async () => {
       startCloseTimer() {}
     },
   });
-  await import("@/prefs/index.ts");
+  await import("#prefs/index.ts");
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -73,6 +73,59 @@ it("shows the source mismatch when Obsidian discards a batch import", async () =
   expect(changeHeadline).not.toHaveBeenCalledWith(
     "zotlit-batch-import-sent-title",
   );
+});
+
+it.each([
+  {
+    action: "update",
+    send: async () => {
+      const { updateManyInObsidian } = await import("./obsidian.ts");
+      await updateManyInObsidian(items);
+    },
+  },
+  {
+    action: "import",
+    send: async () => {
+      const { importManyInObsidian } = await import("./obsidian.ts");
+      await importManyInObsidian(itemIDs, "note");
+    },
+  },
+])(
+  "names the online library when Obsidian reads it and discards a batch $action",
+  async ({ send }) => {
+    fetch.mockResolvedValueOnce(
+      Response.json(
+        { reason: "online-library" },
+        { status: SOURCE_MISMATCH_STATUS },
+      ),
+    );
+
+    await send();
+
+    expect(changeHeadline).toHaveBeenLastCalledWith(
+      "zotlit-source-mismatch-online-title",
+    );
+    expect(addDescription).toHaveBeenCalledWith(
+      "zotlit-source-mismatch-online-message",
+    );
+  },
+);
+
+it("shows the source mismatch when Obsidian names a different database", async () => {
+  const { updateManyInObsidian } = await import("./obsidian.ts");
+  fetch.mockResolvedValueOnce(
+    Response.json(
+      { reason: "other-database" },
+      { status: SOURCE_MISMATCH_STATUS },
+    ),
+  );
+
+  await updateManyInObsidian(items);
+
+  expect(changeHeadline).toHaveBeenLastCalledWith(
+    "zotlit-source-mismatch-title",
+  );
+  expect(addDescription).toHaveBeenCalledWith("zotlit-source-mismatch-message");
 });
 
 it("shows the handoff when Obsidian accepts a batch update", async () => {

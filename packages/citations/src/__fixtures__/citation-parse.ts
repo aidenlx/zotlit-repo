@@ -25,9 +25,11 @@ function openParseHarness(ready: boolean) {
   };
 }
 
-export const makeParseHarness = Effect.fnUntraced(function* (ready = false) {
+export const makeParseHarness = Effect.fnUntraced(function* (
+  ready: boolean = false,
+) {
   const harness = openParseHarness(ready);
-  yield* Effect.tryPromise(() => harness.context());
+  yield* Effect.promise(() => harness.context());
   return yield* Effect.acquireRelease(
     Effect.succeed({
       runtime: harness.runtime,

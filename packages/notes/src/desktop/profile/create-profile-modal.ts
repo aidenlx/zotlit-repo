@@ -7,8 +7,8 @@ import type {
   PreparedProfileCreation,
 } from "#obsidian/profile/service.ts";
 import { Effect } from "effect";
-import { DropdownComponent, Modal, TextComponent } from "obsidian";
 import type { App } from "obsidian";
+import { DropdownComponent, Modal, TextComponent } from "obsidian";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
 import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
@@ -23,6 +23,7 @@ import {
   twoColumns,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -31,6 +32,11 @@ import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { previewPanel } from "./preview-panel.ts";
+
+import {
+  profileDraftStatus,
+  profileInheritance,
+} from "#obsidian/profile/draft-presentation.ts";
 
 export interface ProfileCreationData {
   note: NoteTemplateContext;
@@ -99,7 +105,7 @@ export class CreateProfileModal extends Modal {
       },
     );
     const differences = controls.createDiv({
-      cls: "zt:flex zt:flex-col zt:gap-4 zt:pt-2",
+      cls: cn("zt:flex zt:flex-col zt:gap-4 zt:pt-2"),
     });
     heading(differences, m.settings_profile_create_differences());
     new TextComponent(field(differences, m.settings_profile_folder_name()))
@@ -224,32 +230,20 @@ export class CreateProfileModal extends Modal {
         );
         if (revision !== this.#revision || this.#closed) return;
         draft = prepared;
-        const fields = {
-          folder: m.settings_profile_folder_name(),
-          citationStyle: m.settings_profile_citation_style_name(),
-          look: m.settings_profile_look_name(),
-        };
-        inheritance.set(
-          prepared.inherited.length
-            ? m.settings_profile_inheritance({
-                values: prepared.inherited.map((key) => fields[key]).join(", "),
-              })
-            : "",
-        );
+        inheritance.set(profileInheritance(prepared.inherited));
         if (note) {
           preview = note;
           panel.set(note);
         }
-        const problem =
-          prepared.constraint?.message ??
-          (!preview ? m.settings_profile_preview_unavailable() : undefined);
-        reason.set(
-          problem ?? "",
-          prepared.constraint?.kind === "invalid-name" && nameEdited
-            ? "error"
-            : "muted",
-        );
-        button.setDisabled(!!problem || this.#saving);
+        const status = profileDraftStatus(prepared.constraint, {
+          nameEdited,
+          saving: this.#saving,
+          previewProblem: preview
+            ? undefined
+            : m.settings_profile_preview_unavailable(),
+        });
+        reason.set(status.message, status.tone);
+        button.setDisabled(status.disabled);
       } catch (error) {
         if (revision !== this.#revision || this.#closed) return;
         Effect.runSyncWith(logServices)(

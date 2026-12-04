@@ -31,7 +31,7 @@ it.effect("runSync returns the value of a synchronous Effect", () =>
 it.effect("runPromise rejects with the Effect failure", () =>
   Effect.promise(async () => {
     await using bridge = openTestBridge();
-    const error = new BridgeError({ message: "failed" });
+    const error = BridgeError.make({ message: "failed" });
     await expect(bridge.runPromise(Effect.fail(error))).rejects.toBe(error);
   }),
 );
@@ -39,7 +39,7 @@ it.effect("runPromise rejects with the Effect failure", () =>
 it.effect("runPromiseExit resolves with a failure Exit", () =>
   Effect.promise(async () => {
     await using bridge = openTestBridge();
-    const error = new BridgeError({ message: "failed" });
+    const error = BridgeError.make({ message: "failed" });
     const exit = await bridge.runPromiseExit(Effect.fail(error));
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBe(error);
@@ -69,7 +69,7 @@ it.effect(
     Effect.promise(async () => {
       using logs = captureLogRecords();
       const bridge = openTestBridge();
-      const error = new BridgeError({ message: "callback failed" });
+      const error = BridgeError.make({ message: "callback failed" });
 
       const unhandled = await nextUnhandledRejection(async () => {
         bridge.runAndForget(Effect.fail(error));
@@ -90,7 +90,7 @@ it.effect(
     Effect.promise(async () => {
       using logs = captureLogRecords();
       const bridge = openTestBridge({ rejectsForgottenFailures: false });
-      const error = new BridgeError({ message: "callback failed" });
+      const error = BridgeError.make({ message: "callback failed" });
 
       bridge.runAndForget(Effect.fail(error));
       await bridge[Symbol.asyncDispose]();
@@ -230,7 +230,7 @@ describe("valueOr", () => {
 
   it.effect("throws the failure of a run that failed", () =>
     Effect.sync(() => {
-      const error = new BridgeError({ message: "failed" });
+      const error = BridgeError.make({ message: "failed" });
       expect(() => valueOr(Exit.fail(error), -1)).toThrow(error);
     }),
   );

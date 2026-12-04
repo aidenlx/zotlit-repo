@@ -6,9 +6,10 @@ import { parseArgs } from "node:util";
 import { prerelease, valid } from "semver";
 import { $ } from "zx";
 
-import { SOURCE_BRANCH } from "@zotlit/config/repositories";
+import { SOURCE_BRANCH, SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
-import { land, LAND_GATES } from "#land";
+import { formatLandFailure, land, LAND_GATES } from "#land";
+import { ghLandGitHub } from "#land-github";
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
 import {
@@ -160,28 +161,31 @@ async function completeRelease(): Promise<void> {
   p.log.step(
     `Land onto ${releaseBranch} with the release gate (pnpm verify --release)`,
   );
-  await landOrFail(releaseRef);
+  await landOrFail(releaseRef, summary);
 
   await returnTo(releaseRef);
   const stable = bumps.some((bump) => prerelease(bump.next) === null);
   p.outro(
-    `Landed ${summary}. release.yml publishes it from ${releaseBranch}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.${stable ? " A stable release then deploys the production docs site from its tag." : ""}`,
+    `Landed ${summary}. release.yml publishes it from ${releaseBranch}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.${stable ? " Deploy the production docs site with `pnpm site:release --to` (the site-release skill)." : ""}`,
   );
 }
 
-async function landOrFail(releaseRef: string): Promise<void> {
+async function landOrFail(releaseRef: string, summary: string): Promise<void> {
   const result = await land({
     cwd: workspaceRoot,
     gate: LAND_GATES.release,
+    squash: false,
+    github: ghLandGitHub(SOURCE_REPOSITORY),
+    record: {
+      title: `Release ${summary}`,
+      body: `Publish ${summary} after the local release gate and record PR CI pass.`,
+    },
     say: (line) => p.log.message(line),
   });
   if (result.ok) return;
   await abandon(releaseRef);
   fail(
-    [
-      `The land onto ${releaseBranch} failed at the ${result.step} step: ${result.message}`,
-      `Full log: ${result.logPath}`,
-    ].join("\n"),
+    `The land onto ${releaseBranch} did not finish.\n${formatLandFailure(result)}`,
     result.exitCode,
   );
 }
@@ -308,10 +312,23 @@ async function syncVersions(
   staged.add(versionsPath);
 }
 
+function isPackageJson(
+  value: unknown,
+): value is Record<string, unknown> & { version: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "version" in value &&
+    typeof value.version === "string"
+  );
+}
+
 async function readPackageJson(
   path: string,
 ): Promise<Record<string, unknown> & { version: string }> {
-  return JSON.parse(await readFile(path, "utf-8"));
+  const pkg: unknown = JSON.parse(await readFile(path, "utf-8"));
+  if (!isPackageJson(pkg)) throw new Error(`${path} has no version`);
+  return pkg;
 }
 
 async function writePackageVersion(

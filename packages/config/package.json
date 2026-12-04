@@ -14,8 +14,9 @@
     "./oxfmt": "./oxfmt.base.ts",
     "./vitest": "./vitest.base.ts",
     "./memory-gate": "./memory-gate.ts",
-    "./repositories": "./repositories.ts",
-    "./oxlint-plugin-code": "./oxlint-plugin-code.ts"
+    "./repositories": "./src/worker/repositories.ts",
+    "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
+    "./runtime-zones": "./runtime-zones.ts"
   },
   "scripts": {
     "test": "node --test"
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@effect/tsgo": "catalog:",
+    "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
     "arkregex": "catalog:",
     "jsonc-parser": "catalog:",

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
@@ -5,6 +6,8 @@ import {
   noEvalCapture,
   noClassAssertion,
   noMarkupAssertion,
+  noMountedViewTest,
+  noMutationObserver,
   noSourceText,
   noInternalMock,
   noTypedArgName,
@@ -12,6 +15,7 @@ import {
   noPollWrapper,
   noGeneratedPollLabel,
   noStringTransport,
+  noTestOutput,
 } from "./oxlint-plugin-tests.ts";
 
 RuleTester.describe = (name, fn) => {
@@ -27,6 +31,11 @@ const tester = new RuleTester({
 
 const ztClass = [{ messageId: "ztClass" }];
 
+const citationsTest = join(
+  import.meta.dirname,
+  "../citations/src/obsidian/citekey-reading/render.test.ts",
+);
+
 tester.run("no-class-assertion", noClassAssertion, {
   valid: [
     'expect(el.textContent).toBe("Preview unavailable")',
@@ -35,8 +44,32 @@ tester.run("no-class-assertion", noClassAssertion, {
     'render(<div className="zt:flex" />)',
     "expect(render(\"{% render 'annotation', zt: annotation %}\")).toEqual([])",
     "const data = { zt: { title: 'x' } }",
+    `import { RuleTester } from "oxlint/plugins-dev";
+     const cases = new RuleTester();
+     cases.run("rule", rule, {
+       valid: ['root.querySelector(".zt\\\\:hidden")'].map((code) => ({ code })),
+       invalid: ['expect(el.classList.contains("zt:sr-only")).toBe(true)'],
+     });`,
   ],
   invalid: [
+    {
+      code: `import { RuleTester } from "./rule-tester.ts";
+       const cases = new RuleTester();
+       cases.run("rule", rule, { valid: ['el.classList.contains("zt:sr-only")'] });`,
+      errors: ztClass,
+    },
+    {
+      code: `import { RuleTester } from "oxlint/plugins-dev";
+       const cases = { run() {} };
+       cases.run("rule", rule, { valid: ['el.classList.contains("zt:sr-only")'] });`,
+      errors: ztClass,
+    },
+    {
+      code: `import { RuleTester } from "oxlint/plugins-dev";
+       const cases = new RuleTester();
+       cases.describe('el.classList.contains("zt:sr-only")');`,
+      errors: ztClass,
+    },
     {
       code: 'expect(el.classList.contains("zt:sr-only")).toBe(true)',
       errors: ztClass,
@@ -46,6 +79,22 @@ tester.run("no-class-assertion", noClassAssertion, {
       errors: ztClass,
     },
     { code: 'expect(el).toHaveClass("zt:sr-only")', errors: ztClass },
+    {
+      code: 'import { expect as check } from "vitest";\ncheck(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
+    {
+      code: 'const check = expect;\ncheck(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
+    {
+      code: 'import expect from "./expect.ts";\nexpect(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
+    {
+      code: 'import * as expect from "./expect.ts";\nexpect(el).toHaveClass("zt:sr-only")',
+      errors: ztClass,
+    },
     { code: 'expect(el.classList).toContain("zt:px-3")', errors: ztClass },
     { code: "expect(el.className).toMatch(/zt:text-/)", errors: ztClass },
     {
@@ -91,67 +140,204 @@ tester.run("no-markup-assertion", noMarkupAssertion, {
     `const editor = EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
      expect(editor.state.doc.toString()).toBe("{{ title }}");`,
     'expect(EditorView.findFromDOM(root.querySelector(".cm-editor")!)?.state.doc.length).toBe(0)',
-  ],
-  invalid: [
-    'expect(el.classList.contains("is-active")).toBe(true)',
-    'expect(item.className).toBe("suggestion-item mod-complex")',
-    'expect(rows.map((row) => row.className)).toEqual(["mod-complex"])',
-    'expect(el.getAttribute("class")).toContain("is-active")',
-    'expect(el.classList).toContain("is-active")',
-    'expect(root.querySelector(".zt-code-pane")).toBeNull()',
-    'expect(root.querySelectorAll("li.is-selected")).toHaveLength(1)',
-    'expect(el.closest(`[class~="is-open"]`)).not.toBeNull()',
-    'expect(el.matches(".is-active")).toBe(true)',
-    'expect(root.querySelector(".tree-item-self")?.textContent).toBe("A")',
-    'expect(root.querySelector("." + CODE_PANE_CLASS)).toBeNull()',
-    "expect(root.querySelector(`.${CODE_PANE_CLASS}`)).toBeNull()",
-    `const pane = root.querySelector(".zt-code-pane");
-     expect(pane).toBeNull();`,
-    `const names = [...root.querySelectorAll(".suggestion-item")];
-     expect(names.map((item) => item.textContent)).toEqual(["A"]);`,
-    `const rows = root.querySelectorAll(".tree-item");
-     const first = rows[0];
-     expect(first?.textContent).toBe("A");`,
-    `const classes = el.className;
-     expect(classes).toBe("suggestion-item mod-complex");`,
+    'expect(view.contentEl.querySelectorAll(".cm-editor")).toHaveLength(2)',
+    'expect(host.querySelector("blockquote .cm-content")?.textContent).toBe("A")',
+    'expect(el.querySelector(".suggestion-title > span")?.textContent).toBe("A")',
+    'expect(popup.querySelector("button.mod-cta")).not.toBeNull()',
+    'expect(container.querySelector(".pane-empty")?.textContent).toBe("None")',
+    'expect(container.querySelector(".metadata-container")).toBeNull()',
+    'expect(el.querySelector(".setting-item-name")?.textContent).toBe("Folder")',
+    'expect(document.querySelectorAll(".popover.hover-popover")).toHaveLength(1)',
     `const button = root.querySelector<HTMLElement>(".mod-cta")!;
      button.click();
      expect(button.textContent).toBe("Saved");`,
-    'expect(Array.from(root.querySelectorAll(".row"), (row) => row.textContent)).toEqual(["A"])',
     `await vi.waitFor(() =>
-       expect(view.dom.querySelector(".cm-unresolved")?.textContent).toBe("@b"),
+       expect(view.dom.querySelector(".cm-underline")?.textContent).toBe("@b"),
      );`,
-    `const classes = rows.map((row) => {
+    ...[
+      "expect(el.querySelector(`.${themeHook.citation}`)).toBeNull()",
+      "expect(el.querySelector(`span.${themeHook.citation}.${themeHook.citationKey}`)).toBeNull()",
+      'expect(el.querySelector("." + themeHook.citation)).toBeNull()',
+      "expect(el.classList.contains(themeHook.citationKey)).toBe(true)",
+      "expect(el.classList).toContain(themeHook.citationKey)",
+      "expect(el.classList).not.toContain(themeHook.citationKey)",
+      'import { expect as check } from "vitest";\ncheck(el.classList).toContain(themeHook.citationKey)',
+      "expect(el.className).toBe(themeHook.citation)",
+      `const HOOK = themeHook.citation;
+       expect(el.querySelector(\`.\${HOOK}\`)).toBeNull();
+       expect(el.classList.contains(HOOK)).toBe(true);`,
+    ].map((code) => ({
+      code: `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";\n${code}`,
+      filename: citationsTest,
+    })),
+  ],
+  invalid: [
+    ...[
+      `import { themeHook } from "./theme-hooks.ts";
+       expect(el.querySelector(\`.\${themeHook.citation}\`)).toBeNull();`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.querySelector(\`.\${themeHook.citation}-key\`)).toBeNull();`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.querySelector(".zt-citation")).toBeNull();`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.classList.contains("zt-citation")).toBe(true);`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.classList.contains(themeHook.citation, "is-active")).toBe(true);`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       expect(el.classList).toHaveLength(0);`,
+      `import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+       let hook = themeHook.citation;
+       expect(el.classList.contains(hook)).toBe(true);`,
+    ].map((code) => ({
+      code,
+      filename: citationsTest,
+      errors: [{ messageId: "markup" }],
+    })),
+    ...[
+      'expect(el.classList.contains("is-active")).toBe(true)',
+      'import { expect as check } from "vitest";\ncheck(el.classList.contains("is-active")).toBe(true)',
+      'expect(item.className).toBe("suggestion-item mod-complex")',
+      'expect(rows.map((row) => row.className)).toEqual(["mod-complex"])',
+      'expect(el.getAttribute("class")).toContain("is-active")',
+      'expect(el.classList).toContain("is-active")',
+      'expect(root.querySelector(".zt-code-pane")).toBeNull()',
+      'expect(root.querySelectorAll("li.is-selected")).toHaveLength(1)',
+      'expect(el.closest(`[class~="is-open"]`)).not.toBeNull()',
+      'expect(el.matches(".is-active")).toBe(true)',
+      'expect(root.querySelector(".tree-item-self")?.textContent).toBe("A")',
+      'expect(root.querySelector("." + CODE_PANE_CLASS)).toBeNull()',
+      "expect(root.querySelector(`.${CODE_PANE_CLASS}`)).toBeNull()",
+      `const pane = root.querySelector(".zt-code-pane");
+     expect(pane).toBeNull();`,
+      `const names = [...root.querySelectorAll(".suggestion-item")];
+     expect(names.map((item) => item.textContent)).toEqual(["A"]);`,
+      `const rows = root.querySelectorAll(".tree-item");
+     const first = rows[0];
+     expect(first?.textContent).toBe("A");`,
+      `const classes = el.className;
+     expect(classes).toBe("suggestion-item mod-complex");`,
+      `const button = root.querySelector<HTMLElement>(".zt-save")!;
+     button.click();
+     expect(button.textContent).toBe("Saved");`,
+      'expect(Array.from(root.querySelectorAll(".row"), (row) => row.textContent)).toEqual(["A"])',
+      `await vi.waitFor(() =>
+       expect(view.dom.querySelector(".zt-citation-key-unresolved")?.textContent).toBe("@b"),
+     );`,
+      'expect(host.querySelector("blockquote .zt-annot-draft")).toBeNull()',
+      'expect(host.querySelector(".cm-content .zt-citation")).toBeNull()',
+      'expect(host.querySelector(".popover.zt-citation-popover")).toBeNull()',
+      'expect(el.querySelector(".zt\\\\:hidden")).toBeNull()',
+      "expect(el.querySelector(`.${themeHook.templateHover}`)).toBeNull()",
+      'expect(el.querySelector(".mod-cta." + STATE)).toBeNull()',
+      'expect(load(html).querySelectorAll("span.citation")).toHaveLength(1)',
+      'expect(el.classList.contains("mod-cta")).toBe(true)',
+      'expect(el.closest(`[class~="cm-editor"]`)).not.toBeNull()',
+      `const classes = rows.map((row) => {
        return row.className;
      });
      expect(classes).toEqual(["is-selected"]);`,
-  ].map((code) => ({ code, errors: [{ messageId: "markup" }] })),
+    ].map((code) => ({ code, errors: [{ messageId: "markup" }] })),
+  ],
 });
+
+const scriptsTest = join(
+  import.meta.dirname,
+  "../scripts/lib/turbo-root-deps.test.ts",
+);
+
+const templates = join(import.meta.dirname, "../templates");
 
 tester.run("no-source-text", noSourceText, {
   valid: [
     'readFile("./fixtures/source.ts", "utf8")',
-    'readFileSync(join(root, "__fixtures__", "tsconfig.json"))',
+    'readFileSync(join(import.meta.dirname, "__fixtures__", "tsconfig.json"))',
     'readFile(new URL("./test-fixtures/config.yml", import.meta.url))',
     'readFileSync("./__snapshots__/output.md")',
     'readFile("./data.json")',
     'readFile("ts")',
     "readFile(runtimePath)",
     'import data from "./data.json"',
+    'readFile("/tmp/zotlit/source.ts")',
+    'readFile(new URL("file:///tmp/zotlit/source.ts"))',
+    'readFile(join(layout.vaultDir, "literatures", "note.md"), "utf8")',
+    `const outputDirectory = await createTemporaryDirectory();
+     readFile(join(outputDirectory, "catalog.ts"), "utf8");`,
+    `const root = await mkdtemp(join(tmpdir(), "zotlit-"));
+     readFile(\`\${root}/Literature/Paper.md\`, "utf8");`,
+    `const built = await build(import.meta.dirname);
+     readFile(join(built, "main.js"), "utf8");`,
+    `function read(root: string) { return readFile(join(root, "main.js")); }`,
+    `let root = import.meta.dirname;
+     readFile(join(root, "view.tsx"));`,
+    `const repo = resolve(import.meta.dirname, "../../..");
+     readFile(join(repo, ".scratch", "evals", runId, "summary.md"), "utf8");`,
+    `const root = await mkdtemp(join(import.meta.dirname, ".scratch/run-"));
+     readFile(join(root, "collections.ts"));`,
+    `import { getWorkspaceRoot } from "./roots.ts";
+     const root = await getWorkspaceRoot(import.meta.dirname);
+     readFileSync(join(root, "package.json"), "utf8");`,
+    `const name = "view.tsx";
+     readFile(join(directory, name));`,
+    'readFileSync(new URL("../package.json", import.meta.resolve("jieba-wasm/web")))',
+    'readFileSync(require.resolve("jieba-wasm/package.json"))',
+    'import style from "./style.css?raw"',
+    {
+      code: 'import citation from "#defaults/citation.eta?raw"',
+      filename: join(templates, "src/citation.test.ts"),
+    },
+    {
+      code: 'import citation from "@zotlit/templates/defaults/citation.liquid?raw"',
+      filename: join(templates, "../notes/src/note-parser.test.ts"),
+    },
+    {
+      code: 'import mark from "@zotlit/brand/zotlit-mark-16.svg?raw"',
+      filename: join(templates, "../plugin-kernel/src/brand.test.ts"),
+    },
   ],
   invalid: [
     'readFile("./source.ts", "utf8")',
-    'fs.readFileSync(join(root, "src", "view.tsx"))',
+    'readFile("README.md")',
+    'fs.readFileSync(join(import.meta.dirname, "src", "view.tsx"))',
     'fs.promises.readFile(new URL("../turbo.json", import.meta.url))',
-    "readFile(`${root}/README.md`)",
-    'readFile(root + "/tsconfig.lib.json")',
-    'readFile(join(root, "package.json"))',
+    "readFile(`${import.meta.dirname}/README.md`)",
+    'readFile(import.meta.dirname + "/tsconfig.lib.json")',
+    'readFile(join(__dirname, "package.json"))',
+    'readFile(join(process.cwd(), "package.json"))',
+    'readFile(join(dirname(fileURLToPath(import.meta.url)), "style.css"))',
+    'readFile(path.resolve(import.meta.dirname, "..", "oxlint.base.ts"))',
     'readFile("./fixtures-not/source.ts")',
     ...["mts", "cts", "js", "mjs", "cjs", "yml", "yaml", "mdx", "css"].map(
       (extension) => `readFile("./file.${extension}")`,
     ),
+    `const root = resolve(import.meta.dirname, "../..");
+     const manifest = join(root, "package.json");
+     readFileSync(manifest, "utf8");`,
+    `const name = "view.tsx";
+     readFile(join(import.meta.dirname, name));`,
+    `const root = (await findRoot()) as string;
+     readFile(flag ? join(root, "main.js") : join(import.meta.dirname, "main.ts"));`,
+    {
+      code: `import { getWorkspaceRoot } from "./package-roots.ts";
+       const root = await getWorkspaceRoot(import.meta.dirname);
+       readFileSync(join(root, "packages/scripts", "package.json"), "utf8");`,
+      filename: scriptsTest,
+    },
+    {
+      code: `import { getPackageRoot } from "@zotlit/scripts/package-roots";
+       readFile(join(getPackageRoot(import.meta.filename), "content.config.ts"));`,
+      filename: scriptsTest,
+    },
     'import source from "./source.ts?raw"',
-  ].map((code) => ({ code, errors: [{ messageId: "sourceText" }] })),
+    'import mark from "./mark.svg?raw"',
+    'import defaults from "./zotlit.yaml?raw"',
+    {
+      code: 'import note from "./defaults/note.eta?raw"',
+      filename: scriptsTest,
+    },
+  ].map((test) => ({
+    ...(typeof test === "string" ? { code: test } : test),
+    errors: [{ messageId: "sourceText" }],
+  })),
 });
 
 tester.run("no-internal-mock", noInternalMock, {
@@ -162,16 +348,42 @@ tester.run("no-internal-mock", noInternalMock, {
     'vi.mock("third-party")',
     'vi.spyOn(service, "read")',
     'other.mock("./module")',
+    {
+      code: 'vi.mock("@zotlit/obsidian-desktop/reflink.ts", async (importOriginal) => ({ ...(await importOriginal()), reflink: vi.fn() }))',
+      filename: join(
+        templates,
+        "../zotero-reads/src/desktop/read-source-fallback.test.ts",
+      ),
+    },
+    {
+      code: 'vi.mock(import("./reflink.ts"))',
+      filename: join(templates, "../obsidian-desktop/src/copy.test.ts"),
+    },
   ],
   invalid: [
     'vi.mock("./module")',
+    'import { vi as mocks } from "vitest";\nmocks.mock("./module")',
+    'const mocks = vi;\nmocks.mock("./module")',
     'vi.doMock("../module")',
     'vi.mock("#module")',
-    'vi.mock("@/module")',
     'vi.mock("@zotlit/db")',
     'vi.mock(import("./module"))',
-    'vi["doMock"](`@/module`)',
-  ].map((code) => ({ code, errors: [{ messageId: "internalMock" }] })),
+    'vi["doMock"](`#module`)',
+    {
+      code: 'vi.mock("@zotlit/obsidian-desktop/temp-sweep.ts")',
+      filename: join(
+        templates,
+        "../zotero-reads/src/desktop/read-source-fallback.test.ts",
+      ),
+    },
+    {
+      code: 'vi.mock("./reflink.ts")',
+      filename: join(templates, "../zotero-reads/src/desktop/copy.test.ts"),
+    },
+  ].map((test) => ({
+    ...(typeof test === "string" ? { code: test } : test),
+    errors: [{ messageId: "internalMock" }],
+  })),
 });
 
 tester.run("no-eval-capture", noEvalCapture, {
@@ -333,6 +545,105 @@ tester.run("no-string-transport", noStringTransport, {
     {
       code: "obRunUntil(id, ({app}) => app.vault.adapter.exists(path).then(String), undefined, {what: 'x', ready: (value) => value === 'true'})",
       errors: [{ messageId: "boolean" }],
+    },
+  ],
+});
+
+tester.run("no-test-output", noTestOutput, {
+  valid: [
+    "onTestFailed(() => process.stdout.write(JSON.stringify(report)))",
+    "onTestFailed(() => { console.log(report); })",
+    'import { onTestFailed as onFail } from "vitest";\nonFail(() => { console.log(report); })',
+    "stream.write(text)",
+    "vi.spyOn(console, 'error')",
+    "logger.info('x')",
+  ],
+  invalid: [
+    {
+      code: "process.stdout.write(JSON.stringify(report, null, 2))",
+      errors: [{ messageId: "testOutput" }],
+    },
+    {
+      code: "process.stderr.write(text)",
+      errors: [{ messageId: "testOutput" }],
+    },
+    {
+      code: "console.log(JSON.stringify(report))",
+      errors: [{ messageId: "testOutput" }],
+    },
+    {
+      code: "console.error(error)",
+      errors: [{ messageId: "testOutput" }],
+    },
+  ],
+});
+
+tester.run("no-mutation-observer", noMutationObserver, {
+  valid: [
+    'const sample = "new MutationObserver(changed)"',
+    "new ResizeObserver(() => {})",
+  ],
+  invalid: [
+    {
+      code: "new MutationObserver(() => {})",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+    {
+      code: "new window.MutationObserver(cb)",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+    {
+      code: "new globalThis.MutationObserver(cb)",
+      errors: [{ messageId: "mutationObserver" }],
+    },
+  ],
+});
+
+tester.run("no-mounted-view-test", noMountedViewTest, {
+  valid: [
+    {
+      code: 'import { renderToStaticMarkup } from "react-dom/server";',
+      filename: "apps/docs/src/lib/collections.test.ts",
+    },
+    {
+      code: 'import { createRoot } from "react-dom/client";',
+      filename: "packages/ui/src/button.test.tsx",
+    },
+    {
+      code: 'import { act } from "preact/test-utils";',
+      filename: "packages/obsidian-kit/src/components/chooser.test.tsx",
+    },
+    {
+      code: 'import { describe, expect, it } from "vitest";',
+      filename: "packages/citations/src/desktop/references/model.test.ts",
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { createRoot } from "react-dom/client";',
+      filename: "packages/annotations/src/desktop/annot-view/AnnotView.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'import { act } from "preact/test-utils";',
+      filename: "packages/query-views/src/desktop/query-view/view.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'import { h, render } from "preact";',
+      filename:
+        "packages/template-workbench/src/desktop/view/preview/markdown.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'import { render } from "@testing-library/react";',
+      filename: "packages/library-view/src/desktop/welcome/Welcome.test.ts",
+      errors: [{ messageId: "mountedView" }],
+    },
+    {
+      code: 'const dom = await import("react-dom/client");',
+      filename: "apps/obsidian/src/services/citations/__fixtures__/view.ts",
+      errors: [{ messageId: "mountedView" }],
     },
   ],
 });

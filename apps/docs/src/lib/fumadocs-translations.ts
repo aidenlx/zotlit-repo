@@ -1,8 +1,8 @@
 import type { Translations } from "fumadocs-ui/i18n";
 
-import { m } from "@/paraglide/messages.js";
-
 import type { SiteLocale } from "./i18n.ts";
+
+import { m } from "#paraglide/messages.js";
 
 export function fumadocsTranslations(locale: SiteLocale): Translations {
   return {

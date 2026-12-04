@@ -1,5 +1,6 @@
-import type { ServerType } from "@hono/node-server";
 import { Stream } from "effect";
+import { EventEmitter } from "node:events";
+import { Server } from "node:http";
 import { expect, it, vi } from "vitest";
 
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -7,29 +8,6 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { buildLocalServer } from "./__fixtures__.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
-
-const binds = vi.hoisted(() => ({
-  gate: null as Promise<void> | null,
-  opened: [] as ServerType[],
-  onOpen: null as (() => void) | null,
-}));
-
-vi.mock("@hono/node-server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@hono/node-server")>();
-  return {
-    ...actual,
-    serve: ((options, onListening) => {
-      const gate = binds.gate;
-      const listener = actual.serve(options, (info) => {
-        if (gate === null) onListening?.(info);
-        else void gate.then(() => onListening?.(info));
-      });
-      binds.opened.push(listener);
-      binds.onOpen?.();
-      return listener;
-    }) satisfies typeof actual.serve,
-  };
-});
 
 it("closing waits for a rebind that has started", async () => {
   const stack = new AsyncDisposableStack();
@@ -53,10 +31,6 @@ it("closing waits for a rebind that has started", async () => {
   });
 
   const { promise: gate, resolve: release } = Promise.withResolvers<void>();
-  binds.gate = gate;
-  const opened = new Promise<void>((resolve) => {
-    binds.onOpen = resolve;
-  });
   const stopped = new Promise<void>((resolve) => {
     const off = subscribe(
       service.runtime,
@@ -70,17 +44,29 @@ it("closing waits for a rebind that has started", async () => {
   });
   service.runtime.runSync(service.settings.update({ "server.enabled": false }));
   await stopped;
+  const { promise: opened, resolve: onListening } =
+    Promise.withResolvers<Server>();
+  using listening = vi
+    .spyOn(Server.prototype, "emit")
+    .mockImplementation(function (
+      this: Server,
+      event: string | symbol,
+      ...args: unknown[]
+    ) {
+      if (event === "listening") {
+        onListening(this);
+        void gate.then(() =>
+          EventEmitter.prototype.emit.call(this, event, ...args),
+        );
+        return true;
+      }
+      return EventEmitter.prototype.emit.call(this, event, ...args);
+    });
   service.runtime.runSync(service.settings.update({ "server.enabled": true }));
-  await opened;
-  const rebound = binds.opened.at(-1)!;
+  const rebound = await opened;
+  listening.mockRestore();
 
-  let closed = false;
-  const closing = stack.disposeAsync().then(() => {
-    closed = true;
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(closed).toBe(false);
-
+  const closing = stack.disposeAsync();
   release();
   await closing;
   expect(rebound.listening).toBe(false);

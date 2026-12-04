@@ -13,7 +13,7 @@ export function isList(node: DisplayNode): boolean {
 }
 
 export function isPlainObject(value: object): boolean {
-  const proto = Object.getPrototypeOf(value);
+  const proto: unknown = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }
 

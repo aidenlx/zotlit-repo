@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # Match conditions test Tags and Collections as list fields
 
-[ADR 0038](0038-profile-selection-rules-belong-to-the-vault.md) gave the condition contract three global predicates — `hasTag(name)`, `inCollection(library, key)`, `inCollectionDirectly(library, key)` — and a Collection reference of Library selector plus Collection key. [ADR 0039](0039-a-profile-match-lives-in-the-profile-document.md) moved the match into the Profile document, made references names, and left the leaf syntax to the Filter Expression work. The grilling on 2026-09-06 settled that syntax on the [Obsidian Bases function vocabulary](https://help.obsidian.md/bases/functions), which the match editor and the Match tree already mirror.
+An earlier draft gave the condition contract three global predicates — `hasTag(name)`, `inCollection(library, key)`, `inCollectionDirectly(library, key)` — and a Collection reference of Library selector plus Collection key. [ADR 0039](0039-a-profile-match-lives-in-the-profile-document.md) moved the match into the Profile document, made references names, and left the leaf syntax to the Filter Expression work. The grilling on 2026-09-06 settled that syntax on the [Obsidian Bases function vocabulary](https://help.obsidian.md/bases/functions), which the match editor and the Match tree already mirror.
 
 **Tags and Collections are list fields.** The contract exposes `tags`, the Item's Tag names, and `collections`, the Item's Collection paths, as list-typed fields. The accepted tests are the Bases list functions on those fields — `contains`, `containsAny`, `containsAll`, `isEmpty` — plus `collections.within(path)` for filing in a Collection or any of its subcollections. `!` is the only negation, so a negated `containsAny` or `containsAll` has no labelled row and stays an expression row. The receivers and methods are hardcoded; a typed field registry is deferred until a second list field needs it. Tag matching stays exact and case-sensitive over manual and automatic Tags alike.
 
@@ -36,7 +32,7 @@ Render unsupported conditions as expression rows. Host-provided fields
 such as vault properties retain their names. Search aliases help in the
 picker without being written into the query. Use bracket access for a
 field name that cannot be written after a dot.
-[Condition fields](../../packages/workbench/src/match/fields.ts)
+[Condition fields](../../packages/template-workbench/src/core/filter-fields/fields.ts)
 
 ### Match editor round trips
 
@@ -64,7 +60,7 @@ Focus the condition picker after adding a row. Use a searchable host
 control for long choice lists, and native controls for short lists.
 Where a host has no typing popup, supply a native datalist. Commit a
 chip on comma or Enter and retain typed values that have no suggestion.
-[Match draft](../../packages/workbench/src/ui/match.draft.ts) · [Match editor](../../packages/workbench/src/ui/match.tsx)
+[Match draft](../../packages/template-workbench/src/obsidian/workbench-ui/match.draft.ts) · [Match editor](../../packages/template-workbench/src/obsidian/workbench-ui/match.tsx)
 
 The Match tab checks the selected Item independently of preview render mode.
 It uses the searchable Select for properties and operators, following Bases.

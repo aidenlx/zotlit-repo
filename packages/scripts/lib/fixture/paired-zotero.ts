@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -24,7 +24,7 @@ import { $ } from "zx";
 
 const execFileAsync = promisify(execFile);
 
-export const PINNED_ZOTERO_VERSION = "10.0";
+export const PINNED_ZOTERO_VERSION = "10.0.8";
 export const PINNED_BETTER_BIBTEX_VERSION = "9.0.64";
 
 export const ZOTERO_APP_ENV = "ZOTERO_APP";
@@ -252,7 +252,7 @@ async function download(url: string, destination: string): Promise<void> {
 
 async function sha256(path: string): Promise<string | undefined> {
   const hash = createHash("sha256");
-  const source = createReadStream(path);
+  const source: AsyncIterable<Buffer> = createReadStream(path);
   try {
     for await (const chunk of source) hash.update(chunk);
     return hash.digest("hex");

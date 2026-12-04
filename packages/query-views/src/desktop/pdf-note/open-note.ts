@@ -13,7 +13,13 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 export type PdfSessions = Stream.Stream<ReadonlyMap<View, ReaderSession>>;
 
 export const pdfNoteOpens = viewRuntime.fn(
-  (effect: Effect.Effect<void, unknown, ViewServices | Scope.Scope>) =>
+  (
+    effect: Effect.Effect<
+      void,
+      Effect.Error<ReturnType<typeof openNoteBeside>>,
+      ViewServices | Scope.Scope
+    >,
+  ) =>
     effect.pipe(
       Effect.scoped,
       recover(

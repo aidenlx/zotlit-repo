@@ -1,5 +1,7 @@
 import { Layer } from "effect";
 
+import { startingAs } from "./startup-failure.ts";
+
 export interface GroupNode {
   readonly name: string;
   readonly provides: readonly string[];
@@ -59,12 +61,22 @@ export function buildOrder<G extends GroupNode>(
   return order;
 }
 
+export function stackGroups<B, G extends NamedLayer>(
+  base: Layer.Layer<B>,
+  groups: readonly G[],
+): Layer.Layer<B | Layer.Success<G["layer"]>>;
 export function stackGroups(
-  base: Layer.Layer<any>,
-  groups: readonly Layer.Layer<any, never, any>[],
-): Layer.Layer<any> {
-  return groups.reduce<Layer.Layer<any>>(
-    (below, group) => group.pipe(Layer.provideMerge(below)),
+  base: Layer.Layer<never>,
+  groups: readonly NamedLayer[],
+): Layer.Layer<never> {
+  return groups.reduce<Layer.Layer<never>>(
+    (below, group) =>
+      group.layer.pipe(startingAs(group.name), Layer.provideMerge(below)),
     base,
   );
+}
+
+interface NamedLayer {
+  readonly name: string;
+  readonly layer: Layer.Layer<never>;
 }

@@ -52,7 +52,7 @@ export async function dragScrollBar(
 ): Promise<DragRecord> {
   const json = await obRun(
     vaultId,
-    async ({ app }, { host, boxes, path }) => {
+    async ({ app, page }, { host, boxes, path }) => {
       const remote =
         require("@electron/remote") as typeof import("@electron/remote");
       const scope = (() => {
@@ -85,10 +85,10 @@ export async function dragScrollBar(
       }
       const contents = remote.getCurrentWebContents();
       const zoom = contents.getZoomFactor();
-      const trackTop =
-        Number.parseFloat(
-          box.style.getPropertyValue("--zt-table-header-height"),
-        ) || 0;
+      const headerHeight = Number.parseFloat(
+        box.style.getPropertyValue("--zt-table-header-height"),
+      );
+      const trackTop = Number.isNaN(headerHeight) ? 0 : headerHeight;
       const geometry = (el: HTMLElement) => {
         const r = el.getBoundingClientRect();
         const bar = el.offsetWidth - el.clientWidth;
@@ -113,9 +113,10 @@ export async function dragScrollBar(
         crop: { x: number; y: number; width: number; height: number } | null;
         now: number;
       }) => {
-        const { webContents } = (
-          process as unknown as { mainModule: NodeJS.Module }
-        ).mainModule.require("electron") as typeof import("electron");
+        const mainProcess: { mainModule?: NodeJS.Module } = process;
+        const { webContents } = mainProcess.mainModule!.require(
+          "electron",
+        ) as typeof import("electron");
         const w = webContents.fromId(g.wcId)!;
         const skew = performance.timeOrigin + performance.now() - g.now;
         const clock = () => performance.timeOrigin + performance.now() - skew;
@@ -204,8 +205,17 @@ export async function dragScrollBar(
             const t0 = clock();
             const from = at;
             sends.push([t0, Math.round(g.top + g.span * from), 3]);
+            let handMoves = 0;
             await new Promise<void>((resolve) => {
               const step = () => {
+                const held = clock() - t0;
+                if (to === from && handMoves === 0 && held >= 50) {
+                  handMoves = 1;
+                  send("mouseMove", g.top + g.span * to + 1);
+                } else if (to === from && handMoves === 1 && held >= 66) {
+                  handMoves = 2;
+                  send("mouseMove", g.top + g.span * to);
+                }
                 const p = Math.min(1, (clock() - t0) / ms);
                 const eased = p * p * (3 - 2 * p);
                 if (to !== from)
@@ -325,7 +335,7 @@ export async function dragScrollBar(
         shots: [number, number, number][];
       };
       try {
-        run = JSON.parse(
+        run = page.json<typeof run>(
           await drive({
             wcId: contents.id,
             x: g.x,

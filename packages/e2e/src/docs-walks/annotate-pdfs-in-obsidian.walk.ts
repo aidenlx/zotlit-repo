@@ -1,12 +1,4 @@
-import { obRun, obRunUntil } from "@e2e/obsidian-cli.ts";
-import type { PagePdfReaderView } from "@e2e/page-notes-types.ts";
-import {
-  clickAuthorizationDialog,
-  denyAnyAuthorizationDialog,
-  waitForAuthorizationDialog,
-} from "@e2e/paired-zotero.ts";
-import { raiseWindow } from "@e2e/reader-gestures.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
+import type { PagePdfReaderView } from "#page-notes-types.ts";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { MarkdownView, SecretStorage, WorkspaceLeaf } from "obsidian";
@@ -18,6 +10,7 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { Rect } from "./camera.ts";
 import { clipSettings } from "./clip-settings.ts";
+import type { DocsWalk } from "./docs-walk.ts";
 import {
   captureRequested,
   closeWelcome,
@@ -27,13 +20,21 @@ import {
   recordRequested,
   watchNotices,
 } from "./docs-walk.ts";
-import type { DocsWalk } from "./docs-walk.ts";
 import {
   bringToFront,
   DesktopShotSpoiled,
   menuPoint,
   setAppVisible,
 } from "./macos-desktop.ts";
+
+import { obRun, obRunUntil } from "#obsidian-cli.ts";
+import {
+  clickAuthorizationDialog,
+  denyAnyAuthorizationDialog,
+  waitForAuthorizationDialog,
+} from "#paired-zotero.ts";
+import { raiseWindow } from "#reader-gestures.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
 const reachable = await isObsidianReachable(root);
@@ -153,7 +154,7 @@ describe.skipIf(!reachable)(
           const hit = hits.find((h) => h.item.key === key);
           if (!hit) throw new Error(`no item ${key}`);
           const result = await zotlit.services.noteFeature.createNote(
-            hit.item,
+            (await zotlit.services.itemLookup.item(hit.item.indexedKey))!,
             {},
           );
           if (result.outcome !== "created") throw new Error("note refused");
@@ -170,7 +171,8 @@ describe.skipIf(!reachable)(
     });
 
     afterAll(async () => {
-      if (walk) await denyAnyAuthorizationDialog(walk.zotero).catch(() => {});
+      if (walk != null)
+        await denyAnyAuthorizationDialog(walk.zotero).catch(() => {});
       await walk?.[Symbol.asyncDispose]();
     });
 
@@ -691,10 +693,10 @@ describe.skipIf(!reachable)(
               await pointer.park(b.right - 20, b.bottom + 30);
               await pointer.keys(
                 comment,
-                (ch) => document.execCommand("insertText", false, ch),
+                (ch) => page.input.insertText(document, ch),
                 { speed: 2 },
               );
-            } else document.execCommand("insertText", false, comment);
+            } else page.input.insertText(document, comment);
             await page.until(
               "comment typed",
               () => editor.innerText === comment,

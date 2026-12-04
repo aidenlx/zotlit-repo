@@ -8,8 +8,8 @@ import type {
   AnnotationRecord,
   TagDraft,
 } from "#obsidian/annotation-repository/service.ts";
-import { useMemo } from "react";
 import type { RefObject } from "react";
+import { useMemo } from "react";
 
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 
@@ -113,12 +113,14 @@ function TagSection({
       {shownTagNames(annotation, draft).map((tag) => (
         <span
           key={tag}
-          className={tagChipVariants({
-            state: "resting",
-            density: "dense",
-            truncate: true,
-            class: "zt:cursor-default",
-          })}
+          className={cn(
+            tagChipVariants({
+              state: "resting",
+              density: "dense",
+              truncate: true,
+            }),
+            "zt:cursor-default",
+          )}
         >
           {tag}
         </span>

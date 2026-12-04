@@ -1,15 +1,16 @@
-import type { ExcerptCacheWriteError } from "#core/excerpt-image/error.ts";
+import type {
+  ExcerptCacheWriteError,
+  ExcerptImageError,
+} from "#core/excerpt-image/error.ts";
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import type { ExcerptPdfQueue } from "#core/excerpt-image/pdf-queue.ts";
-import { Context } from "effect";
 import type { Cause, Effect, Scope } from "effect";
+import { Context } from "effect";
 
 import type { ExcerptRequest } from "./contract.ts";
 import type { ExcerptOutcomeScope } from "./outcome-scope.ts";
 import type { ExcerptRendererDiagnostics } from "./renderer.ts";
 export {
-  EXCERPT_RENDERER_VERSION,
-  excerptAnnotationIdentity,
   excerptAnnotationRecord,
   excerptFingerprint,
   excerptSourceIdentity,
@@ -50,7 +51,7 @@ export type ExcerptOutcome =
 
 export type AvailableExcerpt = Extract<ExcerptOutcome, { kind: "available" }>;
 
-export type ExcerptError = Cause.UnknownError | Cause.TimeoutError;
+export type ExcerptError = Cause.TimeoutError;
 
 export interface ExcerptImageOperation {
   resolve(request: ExcerptRequest): Effect.Effect<ExcerptOutcome, ExcerptError>;
@@ -67,7 +68,7 @@ export class ExcerptImageService extends Context.Service<
     operation(options?: {
       outcomes?: ExcerptOutcomeScope;
     }): Effect.Effect<ExcerptImageOperation, never, Scope.Scope>;
-    readonly clear: Effect.Effect<void, Cause.UnknownError>;
+    readonly clear: Effect.Effect<void, ExcerptImageError>;
     readonly rendererDiagnostics: ExcerptRendererDiagnostics | undefined;
     readonly queueDiagnostics: ExcerptPdfQueue["diagnostics"];
   }

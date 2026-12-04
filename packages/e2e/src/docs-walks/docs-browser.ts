@@ -398,7 +398,7 @@ function installPointer(o: {
     w: b.right - b.left,
     h: b.bottom - b.top,
   });
-  (window as unknown as { docsWalkPointer: unknown }).docsWalkPointer = {
+  (window as typeof window & { docsWalkPointer: unknown }).docsWalkPointer = {
     events,
     async point(el: Element) {
       el.scrollIntoView({ block: "nearest", behavior: "instant" });

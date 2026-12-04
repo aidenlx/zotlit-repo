@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import type { CardPlace, CardSelection } from "./card-selection.ts";
 import {
   NO_SELECTION,
   cardPlace,
+  cardTabStop,
   nextCardSelection,
 } from "./card-selection.ts";
-import type { CardPlace, CardSelection } from "./card-selection.ts";
 
 const p = (key: string) => cardPlace(key, null);
 
@@ -582,4 +583,21 @@ describe("a card shown under two group headings", () => {
       at(B, "BBBB2222"),
     );
   });
+});
+
+it("keeps one tab stop on the visible selection or the first remaining row", () => {
+  const [a, b, c] = [p("AAAA1111"), p("BBBB2222"), p("CCCC3333")] as const;
+  expect(cardTabStop(NO_SELECTION, [a, b, c])).toBe(a);
+  expect(cardTabStop(NO_SELECTION, [])).toBeNull();
+  expect(
+    cardTabStop({ selected: ["AAAA1111", "CCCC3333"], anchor: c, focus: c }, [
+      a,
+      b,
+      c,
+    ]),
+  ).toBe(c);
+  expect(
+    cardTabStop({ selected: ["CCCC3333"], anchor: a, focus: a }, [b, c]),
+  ).toBe(c);
+  expect(cardTabStop({ selected: [], anchor: a, focus: a }, [b, c])).toBe(b);
 });

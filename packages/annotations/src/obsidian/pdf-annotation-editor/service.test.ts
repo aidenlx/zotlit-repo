@@ -1,16 +1,9 @@
 import type { FakeReader } from "#__fixtures__/pdf-annotation-editor.ts";
 import type { HistoryOutcome } from "#obsidian/annotation-repository/service.ts";
 import { DateTime, Effect } from "effect";
-import { FileSystemAdapter, Scope, TExternalFile } from "obsidian";
-import type {
-  App,
-  EventRef,
-  View,
-  Vault,
-  Workspace,
-  WorkspaceLeaf,
-} from "obsidian";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { App, EventRef, View, Workspace, WorkspaceLeaf } from "obsidian";
+import { Scope, TExternalFile } from "obsidian";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 // @vitest-environment happy-dom
@@ -19,8 +12,8 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { openNoteVault } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 
@@ -38,7 +31,10 @@ import {
   readerDocument,
   readerSettings,
 } from "#__fixtures__/pdf-annotation-editor.ts";
-import { openPdfEditor } from "#__fixtures__/pdf-annotation-editor/editor.ts";
+import {
+  keptInMemory,
+  openPdfEditor,
+} from "#__fixtures__/pdf-annotation-editor/editor.ts";
 import { editingCapabilityCopy } from "#obsidian/annotation-repository/capability-copy.ts";
 
 beforeEach(() => {
@@ -79,6 +75,11 @@ function pdfView(path: string | null, reader: FakeReader = pdfReader()) {
 
 type ReaderView = ReturnType<typeof pdfView>;
 
+function asView(view: ReaderView): View {
+  const members: Partial<View> = view;
+  return members as View;
+}
+
 const openViews = new WeakMap<App, ReaderView[]>();
 
 function PdfAnnotationEditor(
@@ -92,14 +93,11 @@ function workspace(views: { view: ReaderView }[]) {
   const registered: EventRef[] = [];
   const handlers = new Map<string, ((leaf?: { view: unknown }) => void)[]>();
   const app = stubService<App>("App", {
-    vault: stubService<Vault>("Vault", {
-      adapter: new FileSystemAdapter(),
-    }),
     workspace: stubService<Workspace>("Workspace", {
       getLeavesOfType: () =>
         views.map(({ view }) =>
           stubService<WorkspaceLeaf>("WorkspaceLeaf", {
-            view: view as unknown as View,
+            view: asView(view),
           }),
         ),
       offref,
@@ -207,11 +205,11 @@ it("binds an open PDF view, resolves its vault path, and unbinds on unload", asy
   {
     await using _service = service;
 
-    expect(attachments.resolve).toHaveBeenCalledExactlyOnceWith(
-      "/vault/attachments/rougier-2014.pdf",
-      { attachmentKey: null },
-    );
+    expect(attachments.resolveFile).toHaveBeenCalledExactlyOnceWith(view.file, {
+      attachmentKey: null,
+    });
     const binding = service.bindings[0]!;
+    expect(binding.absolutePath).toBe("/vault/attachments/rougier-2014.pdf");
     expect(binding.attachment).toEqual(RESOLVED);
     expect(annotations.read).toHaveBeenCalledExactlyOnceWith("ABCD2345");
 
@@ -397,6 +395,23 @@ it("reads the text structure again once the view reopened its document", async (
   painted.cleanup();
 });
 
+it("binds a vault PDF without a path on disk where the vault has no folder on disk", async () => {
+  const view = pdfView("attachments/rougier-2014.pdf", pdfReader());
+  const attachments = attachmentReads(RESOLVED);
+  const { app } = workspace([{ view }]);
+
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments,
+    annotations: annotationReads(),
+    capabilityGestures: capabilityGestures(),
+    withoutVaultDisk: true,
+    ...(await standingDeps()),
+  });
+
+  expect(service.bindings[0]!.absolutePath).toBeNull();
+});
+
 it("reads an external file's absolute path from the file itself", async () => {
   const attachments = attachmentReads(RESOLVED);
   const file = new TExternalFile();
@@ -412,10 +427,9 @@ it("reads an external file's absolute path from the file itself", async () => {
     ...(await standingDeps()),
   });
 
-  expect(attachments.resolve).toHaveBeenCalledExactlyOnceWith(
-    "/Users/reader/Zotero/storage/ABCD2345/paper.pdf",
-    { attachmentKey: null },
-  );
+  expect(attachments.resolveFile).toHaveBeenCalledExactlyOnceWith(file, {
+    attachmentKey: null,
+  });
   expect(service.bindings[0]!.absolutePath).toBe(
     "/Users/reader/Zotero/storage/ABCD2345/paper.pdf",
   );
@@ -443,7 +457,7 @@ it("leaves a PDF Zotero does not know exactly as Obsidian opened it", async () =
   attachments.answer(RESOLVED);
   await binding.refreshed;
 
-  expect(attachments.resolve).toHaveBeenCalledOnce();
+  expect(attachments.resolveFile).toHaveBeenCalledOnce();
   expect(binding.attachment).toEqual({ kind: "unresolved" });
   expect(annotations.read).not.toHaveBeenCalled();
   expect(reader.toolbarEl.childElementCount).toBe(0);
@@ -525,8 +539,8 @@ it("rebinds a leaf that opened another PDF and unbinds a closed leaf", async () 
   service.attach(switched);
 
   expect(first.listening).toBe(0);
-  expect(attachments.resolve).toHaveBeenLastCalledWith(
-    "/vault/attachments/second.pdf",
+  expect(attachments.resolveFile).toHaveBeenLastCalledWith(
+    expect.objectContaining({ path: "attachments/second.pdf" }),
     { attachmentKey: null },
   );
   expect(second.listening).toBeGreaterThan(0);
@@ -660,9 +674,10 @@ it("paints a group a consumer selected, with no popup, and walks it down to one 
   const binding = service.bindings[0]!;
   await binding.refreshed;
   reader.renderFirstPage();
-  const popup = () => document.querySelector(".zt-pdf-mark-popup");
+  const popup = () => document.querySelector(`.${themeHook.pdfMarkPopup}`);
   const handles = () =>
-    reader.page.div.querySelectorAll(".zt-pdf-annotation-handle").length;
+    reader.page.div.querySelectorAll(`.${themeHook.pdfAnnotationHandle}`)
+      .length;
   const walk = (key: string) =>
     view.containerEl.dispatchEvent(
       new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
@@ -772,6 +787,64 @@ it("drops a Landing still waiting on its page when a consumer clears the selecti
   reader.renderFirstPage();
   expect(selectedKeys(reader.page)).toEqual([]);
   expect(binding.session.selected).toEqual([]);
+});
+
+it("drops the scroll to a landed mark when a plain page link opens before the next frame", async () => {
+  const reader = pdfReader();
+  const view = pdfView("attachments/rougier-2014.pdf", reader);
+  const { app } = workspace([{ view }]);
+  vi.useFakeTimers({
+    toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+  });
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  onTestFinished(() => {
+    vi.useRealTimers();
+    scrolled.mockRestore();
+  });
+
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments: attachmentReads(RESOLVED),
+    annotations: annotationReads([HIGHLIGHT]),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  const binding = service.bindings[0]!;
+  await binding.refreshed;
+  reader.renderFirstPage();
+
+  reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
+  await binding.refreshed;
+  expect(selectedKeys(reader.page)).toEqual(["PUPR5FG5"]);
+  expect(vi.getTimerCount()).toBe(1);
+
+  reader.navigateTo("#page=1");
+  vi.advanceTimersToNextFrame();
+  expect(scrolled).not.toHaveBeenCalled();
+});
+
+it("drops a Landing still waiting on its page when a plain page link opens", async () => {
+  const reader = pdfReader();
+  const view = pdfView("attachments/rougier-2014.pdf", reader);
+  const { app } = workspace([{ view }]);
+
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments: attachmentReads(RESOLVED),
+    annotations: annotationReads([HIGHLIGHT]),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  const binding = service.bindings[0]!;
+  await binding.refreshed;
+
+  reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
+  await binding.refreshed;
+  expect(reader.navigate).toHaveBeenCalledWith({ pageIndex: 0 });
+
+  reader.navigateTo("#page=2");
+  reader.renderFirstPage();
+  expect(selectedKeys(reader.page)).toEqual([]);
 });
 
 it("stops announcing once the view's binding is gone", async () => {
@@ -892,7 +965,10 @@ it("keeps pending authorization informational in the PDF reader", async () => {
   await using _service = await PdfAnnotationEditor({
     app,
     attachments: attachmentReads(RESOLVED),
-    annotations: annotationReads([], { kind: "authorizing" }),
+    annotations: annotationReads([], {
+      kind: "authorizing",
+      awaiting: "zotero",
+    }),
     capabilityGestures: gestures,
     ...(await standingDeps()),
   });
@@ -955,7 +1031,7 @@ it("interrupts a blocked keystroke's probe when its PDF view closes, and says no
     kind: "read-only",
     reason: "zotero-unavailable",
   });
-  const interrupted = vi.fn();
+  const interrupted = vi.fn<() => void>();
   annotations.probeRuns.mockReturnValueOnce(
     Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(interrupted))),
   );
@@ -1054,7 +1130,7 @@ it("lands on the Annotation an undo changed, and reports one Zotero moved", asyn
 
 function heldStep() {
   const { promise, resolve } = Promise.withResolvers<HistoryOutcome>();
-  const interrupted = vi.fn();
+  const interrupted = vi.fn<() => void>();
   return {
     step: Effect.promise(() => promise).pipe(
       Effect.onInterrupt(() => Effect.sync(interrupted)),
@@ -1135,12 +1211,12 @@ it("records a read of the other Attachment an open names in a restored tab", asy
     },
   });
   const attachments = attachmentReads(RESOLVED);
-  attachments.resolve.mockImplementation((_path, named) =>
+  attachments.resolveFile.mockImplementation((_file, named) =>
     Effect.succeed(
       named?.attachmentKey === SHARED.attachmentKey ? SHARED : RESOLVED,
     ),
   );
-  const recordRead = vi.fn();
+  const recordRead = vi.fn<(itemKey: string) => void>();
 
   await using service = await PdfAnnotationEditor({
     app,
@@ -1164,6 +1240,42 @@ it("records a read of the other Attachment an open names in a restored tab", asy
     RESOLVED.itemKey,
     SHARED.itemKey,
   ]);
+});
+
+it("binds a restored tab to the Attachment it kept, and keeps the Attachment of a new tab", async () => {
+  const SHARED = { ...RESOLVED, attachmentKey: "SHRDKEY2" } as const;
+  const { app } = workspace([]);
+  const attachments = attachmentReads(RESOLVED);
+  attachments.resolveFile.mockImplementation((_file, named) =>
+    Effect.succeed(
+      named?.attachmentKey === SHARED.attachmentKey ? SHARED : RESOLVED,
+    ),
+  );
+  await using editor = await openPdfEditor({
+    app,
+    attachments,
+    annotations: annotationReads(),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+
+  const restored = pdfView("attachments/rougier-2014.pdf");
+  const restoredKept = new Map([["zotlit-attachment", SHARED.attachmentKey]]);
+  editor.attach(restored, {
+    restored: true,
+    kept: keptInMemory(restoredKept),
+  });
+  const opened = pdfView("attachments/rougier-2014.pdf");
+  const openedKept = new Map<string, string>();
+  editor.attach(opened, { kept: keptInMemory(openedKept) });
+
+  expect(
+    editor.bindings.map(({ attachment }) =>
+      attachment.kind === "resolved" ? attachment.attachmentKey : null,
+    ),
+  ).toEqual([SHARED.attachmentKey, RESOLVED.attachmentKey]);
+  expect(restoredKept.get("zotlit-attachment")).toBe(SHARED.attachmentKey);
+  expect(openedKept.get("zotlit-attachment")).toBe(RESOLVED.attachmentKey);
 });
 
 async function restoredTab(reader: FakeReader) {

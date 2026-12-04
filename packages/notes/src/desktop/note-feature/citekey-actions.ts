@@ -1,10 +1,13 @@
 import { Effect, Layer } from "effect";
 
-import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
+import {
+  CitekeyNoteActions,
+  CitekeyNoteCreateError,
+} from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 
 import type { NoteCreationServices } from "./creation-handle.ts";
-import { createNoteInteractively } from "./creation-view.ts";
 import type { InteractiveCreationPorts } from "./creation-view.ts";
+import { createNoteInteractively } from "./creation-view.ts";
 import { resolveLiteratureNoteWithWarning } from "./update-single.ts";
 
 export const layerCitekeyNoteActions = (
@@ -16,10 +19,17 @@ export const layerCitekeyNoteActions = (
       const context = yield* Effect.context<NoteCreationServices>();
       return CitekeyNoteActions.of({
         pickExisting: resolveLiteratureNoteWithWarning,
-        create: (item) =>
+        create: Effect.fn("CitekeyNoteActions.create")((item) =>
           createNoteInteractively(creation, item, { direct: true }).pipe(
             Effect.provideContext(context),
+            Effect.mapError((cause) =>
+              CitekeyNoteCreateError.make({
+                indexedKey: item.indexedKey,
+                cause,
+              }),
+            ),
           ),
+        ),
       });
     }),
   );

@@ -153,7 +153,7 @@ Each entry returned by `getSettingDefinitions()` is one of the following:
 
 - A setting with a `control` — declarative binding to one settings key. Preferred for simple settings. See #Control types.
 - A setting with a `render` callback — full control over the `Setting` row. Use for side effects, derived values, or custom UI. See #Render callback.
-- A setting with an `action` callback — a clickable row that runs your function. Common inside lists. The callback receives the row's current index (`action: (index: number) => void`); see #Lists.
+- A setting with an `action` callback — a clickable row that runs your function. Common inside lists. The callback receives the row element and the row's current index (`action: (el: HTMLElement, index: number) => void`); see #Lists.
 - A setting with none of the above — a name/desc-only row, useful for headings or static informational rows.
 - A `SettingDefinitionGroup` (`type: 'group'`) — a heading and a nested list of definitions. See #Groups.
 - A `SettingDefinitionList` (`type: 'list'`) — a group with add, delete, and reorder affordances for user-managed entries. See #Lists.
@@ -180,8 +180,11 @@ A `control` definition reads and writes one key on your settings object. Obsidia
 | `file` | `string` (path) | Optional `filter: (file: TFile) => boolean`, `placeholder`. |
 | `folder` | `string` (path) | Optional `filter: (folder: TFolder) => boolean`, `includeRoot` (default `false`), `placeholder`. |
 | `color` | `string` (hex) | |
+| `secret` | `string` (secret ID) | Since 1.13.2. Stores the ID of a secret in `app.secretStorage`, not the secret value. |
 
-Every control also accepts an optional `defaultValue` (the fallback when the stored value is `undefined` or `null`) and an optional `validate` callback (see #Validating input).
+`slider` also accepts `displayFormat: (value: number) => string`.
+
+Every control also accepts an optional `defaultValue` (the fallback when the stored value is `undefined` or `null`), an optional `disabled` predicate (see #Conditional visibility and enabling), and an optional `validate` callback (see #Validating input).
 
 ### Toggle
 
@@ -505,7 +508,9 @@ A `SettingDefinitionGroup` (`type: 'group'`) gives a heading and shared layout t
 }
 ```
 
-Groups also accept a `search` callback (renders a search input in the header), an `extraButtons` array (header-level action buttons), a `cls` (extra CSS class on the group element), and a `visible` predicate to hide the group entirely.
+Groups also accept a `search` callback (since 1.13.1, renders a search input in the header), an `extraButtons` array (header-level action buttons), a `cls` (extra CSS class on the group element), and a `visible` predicate to hide the group entirely.
+
+A group holds settings and sub-pages only: groups don't nest inside groups. Use sub-pages for deeper hierarchy.
 
 For collections where the user can add, remove, or reorder entries, use `type: 'list'` instead. See #Lists.
 
@@ -565,7 +570,7 @@ items: availableCommands.map((cmd) => ({
 })),
 ```
 
-If your action depends on the row's position in the list, use the `index` it receives, read at click time (`action: (index: number) => void`). In a reorderable list, the user can move rows after the definitions are authored, so a position captured from the outer `map` would point at the wrong row:
+If your action depends on the row's position in the list, use the `index` it receives, read at click time (`action: (el, index) => void`). In a reorderable list, the user can move rows after the definitions are authored, so a position captured from the outer `map` would point at the wrong row:
 
 ```ts
 {
@@ -574,7 +579,7 @@ If your action depends on the row's position in the list, use the `index` it rec
   items: this.plugin.settings.items.map((item) => ({
     name: item.label,
     searchable: false,
-    action: (index) => this.plugin.doSomething(index),
+    action: (el, index) => this.plugin.doSomething(index),
   })),
 }
 ```
@@ -623,6 +628,8 @@ return [
 A `SettingDefinitionPage` is a navigable entry on the parent tab; clicking it slides in a sub-page with a back button. Use sub-pages sparingly: only when the parent tab is too long to scan, or the section has a self-contained scope (a dictionary, a font picker, an ignore list). If a section is just two or three settings, leave them on the parent tab.
 
 Pages can nest. Page names must be unique among their siblings at the same depth, otherwise path-based navigation breaks. Obsidian logs a console error when duplicates are detected.
+
+Since 1.13.1, a page entry also accepts `displayValue` (shows the current value on the entry) and `status: 'warning'` (adds an indicator). Call `this.update()` to refresh either after the value changes.
 
 ### Declarative pages
 

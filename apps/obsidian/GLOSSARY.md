@@ -207,7 +207,7 @@ The installable Agent Skill (`zotlit-template`) that teaches an agent the workbe
 _Avoid_: template-workbench skill (the pre-rename install name), skill docs
 
 **Template Data Explorer** _(Obsidian)_:
-The standalone view that displays the exact template data (`zt`) a Template receives for a real library Item, as an explorable tree anchored at the Note Root or an Annotation Root. Nodes offer copy-path — one `zt.…` path shared by both Liquid and Eta, since both engines bind the data to `zt` — copy-value, and per-engine Template Snippets; one filter box matches key names and values, scoped to the current root — changing roots resets it. Everything displayed is true at display time, and browsing never writes to the vault — link helpers that would queue imports show existing targets or labeled placeholders instead. It keeps its own Item and Annotation choice and has no link to any Template Workbench View: it follows no editor, shares no selection with one, and inserts into none, so its fields are copy-only. The Fields Panel is its counterpart inside the editor.
+The standalone view that displays the exact template data (`zt`) a Template receives for a real library Item, as an explorable tree anchored at the Note Root or an Annotation Root. Nodes offer copy-path — one `zt.…` path shared by both Liquid and Eta, since both engines bind the data to `zt` — copy-value, and per-engine Template Snippets; one filter box matches key names and values, scoped to the current root — changing roots resets it. Everything displayed is true at display time, and browsing never writes to the vault — the excerpt-image link, which a real render queues as a vault write, shows an existing image or a labeled placeholder instead. It keeps its own Item and Annotation choice and has no link to any Template Workbench View: it follows no editor, shares no selection with one, and inserts into none, so its fields are copy-only. The Fields Panel is its counterpart inside the editor.
 _Avoid_: item details (v1's item-centric framing), template preview / data preview (preview implies rendered output, a non-goal)
 
 **Template Snippet** _(Obsidian)_:
@@ -333,7 +333,7 @@ The raster image representation of an image or ink Annotation's PDF region, incl
 _Avoid_: cache image, cache PNG, annotation image (ambiguous with an image Annotation)
 
 **ZotLit PDF Reader**:
-The PDF reader that ZotLit Reader (`apps/reader/GLOSSARY.md`) adds to Obsidian, and the one reader that hosts ZotLit's annotation tools. While ZotLit Reader is installed, turned on and compatible, every Attachment ZotLit opens in Obsidian opens in it, and ZotLit adds its annotation tools to it through the Reader API; otherwise ZotLit opens the Attachment in Obsidian's own PDF view, with no ZotLit tools.
+The PDF reader that ZotLit Reader (`apps/reader/GLOSSARY.md`) adds to Obsidian, and the one reader that hosts ZotLit's annotation tools. While ZotLit Reader is installed, turned on and compatible, every Attachment that opens in an Obsidian tab, window, embed, hover preview or canvas card opens in it, whether ZotLit, a link or an Obsidian menu opens it and whatever the Reader's "Open all PDFs" setting is, and ZotLit adds its annotation tools to it through the Reader API; otherwise ZotLit opens the Attachment in Obsidian's own PDF view, with no ZotLit tools.
 _Avoid_: Obsidian's PDF view (Obsidian's own, which shows no ZotLit tools), PDF viewer, new reader, the overlay (the retired annotation layer on Obsidian's view), ZotLit Reader (that is the plugin)
 
 **Reader Session**:
@@ -642,7 +642,7 @@ A complete, error-free point-in-time rendering of the active Markdown file's cur
 _Avoid_: inserted bibliography, managed bibliography, bibliography export
 
 **Cited By Sidebar** _(Obsidian)_:
-The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations and Wikilink Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
+The active-Literature-Note view of every Citation Occurrence in the vault that resolves to the same Item, grouped by citing note. Each citing note contributes the occurrences its own Document Citation Set holds, so the Pandoc Citations, Wikilink Citations, and Annotation Citations choices decide membership here as they do on every other citation-aware surface, and a source change refreshes the view immediately.
 _Avoid_: backlinks (Obsidian's view omits literal Pandoc citations), reverse references, incoming citations
 
 **Citation Context** _(Obsidian)_:
@@ -693,7 +693,7 @@ The Managed Binary that formats references and runs the built-in export: the Pan
 _Avoid_: Pandoc install (Pandoc CLI is a separate, user-owned install), bundled Pandoc (ZotLit's own bundle never holds the binary; the Resource Pack does)
 
 **Managed Binary**:
-A WASM binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: one Pack Entry, pinned to one upstream version and its SHA-256. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine and the Chinese Segmenter are its two instances.
+A binary that ZotLit depends on and that ships in the Resource Pack, outside ZotLit's own bundle: a WebAssembly module or a native library, in one Pack Entry, pinned to one version and its SHA-256. Each ZotLit build states the one SHA-256 that it accepts for each Managed Binary, taken at build time from the pins of the pack, and uses only bytes with that hash: the Pandoc Engine is pinned to its upstream release, the Search Tokenizer and the SQLite engine to the Tokenizer Build of the tree. For other bytes, the version that the entry records selects the state: pack too old, pack too new, or pack damaged when the version is the accepted one. Its absence is a normal mode, and its states (pack absent, pack too old, pack too new, pack damaged, ready, failed to start) each name themselves. The Pandoc Engine, the Search Tokenizer and the SQLite engine of the online library Worker are its instances.
 _Avoid_: dependency download (ZotLit downloads no binary), plugin asset (Language Packs and schemas ship on the Resource Release instead)
 
 **Resource Pack**:
@@ -814,16 +814,20 @@ The plugin-owned, internal vault-wide index of Citation Occurrences across every
 _Avoid_: citation cache (names the persistence, not the index), citation scanner (the per-file parse step, not the index)
 
 **Item Index** _(ZoteroReads)_:
-The search index over the Items of the Libraries in Library Scope, held by the ZoteroReads worker and answered through one `SearchItems` operation. Its identity is the list of covered Libraries and the connection it was built on; the worker rebuilds it from its own change feed, serves the last complete index while a rebuild runs, and hydrates the hits before it answers. It keeps the index of the list the latest search asked for; the index of another list leaves at the next change when no search asked for it since the change before. The renderer never holds the index.
-_Avoid_: search cache, item-lookup index (names the package, not the thing), MiniSearch index (names the engine)
+The full-text search index over the Items of a library source, kept on the device by the ZoteroReads worker and answered through one `SearchItems` operation for the Libraries in Library Scope. The Search Tokenizer splits its words. The worker keeps it current from its own change feed and hydrates the hits before it answers. An index that the worker could not complete answers that it is not complete, in place of hits. The renderer never holds the index; the **Search index** settings row shows its state.
+_Avoid_: search cache, item-lookup index (names the ItemLookup service that asks it, not the thing)
 
 **Search Session**:
 The searches one search surface — a picker or the Citation Suggester — asks of the Item Index while it is open: each new keystroke replaces the search before it, and a change of the Libraries in Library Scope drops the pending one. Other sessions and one-shot searches, such as the template workbench's recent Items, run beside it and keep their own answers.
 _Avoid_: search handle (names the mechanism), query session
 
-**Chinese Segmenter**:
-The Managed Binary that cuts Chinese text into search words for the Item Index: the pinned `jieba-wasm` binary, a Pack Entry of the Resource Pack, loaded inside the ZoteroReads worker for indexing and for queries. The worker states its status, which the settings row shows. Optional; without it, Chinese runs segment through the browser's own word segmentation.
-_Avoid_: jieba plugin, cm-chs-patch (a separate third-party plugin ZotLit no longer reads), tokenizer (the whole word-splitting step, of which the segmenter is one part)
+**Search Tokenizer**:
+The Managed Binary that decides what a word is for item search and citation search, the same on every device: one Rust source with a small C shim, in `packages/search-tokenizer`. On desktop it is a SQLite extension, one Pack Entry for each desktop platform (`search-tokenizer-<os>-<arch>`). ZotLit writes the entry of its platform to `<userData>/zotlit/bin/<SHA-256>.<suffix>`, which all vaults of the device share, checks the file's hash at each load, and loads it into the SQLite connection of the replica Worker at its start. On Mobile it is a part of the SQLite engine. ZotLit accepts the hashes of the Tokenizer Build of its tree, and the version that each of these Pack Entries records is the version of the Resource Pack that carries it. A platform with no entry, and a load that the system refuses, show the failed state with the platform's name or the system's error.
+_Avoid_: search engine (the whole search), segmenter
+
+**Tokenizer Build**:
+The seven binaries that one source digest of the Search Tokenizer builds (the six desktop libraries and the SQLite engine), with the SHA-256 of each and the CI run that built them. It is kept by its source digest outside git, runs on main are the only writers, and each tree uses the Tokenizer Build of its own source digest. A pull request whose digest the store lacks builds it in its own run and tests with it.
+_Avoid_: tokenizer artifact, committed libraries, tokenizer binaries (one binary of the build)
 
 **Citekey Resolution Snapshot**:
 The point-in-time mapping of Citation Keys to Items that Citation Lookup answers from. Citation Key discovery covers the available Libraries in Library Scope; reverse lookup by exact Indexed Key covers every local Library.
@@ -926,7 +930,7 @@ One database state pinned for as long as its holder keeps it open. Every read th
 _Avoid_: lease, read lease, Item Snapshot (the Workbench's export of one Item)
 
 **Read Mode**:
-The strategy ZotLit uses to open `zotero.sqlite` while Zotero is running and holds the file exclusively. Configured per vault (synced) as one of four values: Auto, Reflink clone, Full copy, Immutable source. Auto resolves to one of the three concrete modes at runtime.
+The strategy ZotLit uses to open `zotero.sqlite` while Zotero is running and holds the file exclusively. Configured per vault (synced) as one of four values: Auto, Reflink clone, Full copy, Immutable source. Auto resolves to Reflink clone or Immutable source at runtime.
 
 **Main Identity**:
 The identity of one observed state of the main Zotero database file. It combines the file identity and size with the complete SQLite page-1 header, including the change counter that advances on rollback-journal commits.
@@ -945,6 +949,38 @@ _Avoid_: regular copy, normal copy
 **Immutable Source** _(Read Mode)_:
 Opens `zotero.sqlite` in place with SQLite's immutable flag. Skips locking and reads committed data only — recent edits not yet written to the main file are invisible until Zotero checkpoints. The fallback when cloning is unavailable; default on Windows and Linux.
 _Avoid_: direct read, read-only mode (all modes are read-only)
+
+**Library Source**:
+Where ZoteroReads gets the library on one device: the Zotero File Source or the Web API Source. It is a choice of the device, stored per vault × device and never synced, so one vault can read the Zotero database file on a desktop and the online library on another device.
+_Avoid_: data source, backend, mode (overloaded with Read Mode)
+
+**Zotero File Source** _(Library Source)_:
+The Library Source that reads the `zotero.sqlite` of the Zotero app on this computer, through a Read Mode. The default. User-facing copy calls it "Zotero on this computer".
+_Avoid_: local source, desktop source, file mode
+
+**Web API Source** _(Library Source)_:
+The Library Source that reads a Web Library Replica, kept current from the Zotero Web API with the user's API key. User-facing copy calls it the "Zotero online library". It holds metadata, notes and annotations and no attachment files, and it sends no action to Zotero.
+_Avoid_: cloud source, sync source, online mode, Zotero sync
+
+**Web Library Replica**:
+A read-only copy of a Zotero account's libraries for one vault on one device, in the layout of the Zotero database, built and kept current from the Zotero Web API. Its item IDs are its own; an item keeps its Zotero key. User-facing copy calls it "online library data".
+_Avoid_: snapshot (a Snapshot is a pinned database state), cache, mirror, local database
+
+**Replica Consent** _(Web Library Replica)_:
+The Zotero account whose libraries the device agreed to hold in its Web Library Replica. The first accepted key sets it; a key of another account leaves the replica as it is until the user chooses to replace the data, and removing the online library data clears it.
+_Avoid_: account binding, login, authorization (Write Authorization is a different grant)
+
+**Replica Store** _(Web Library Replica)_:
+The Worker module that keeps the storage rules of a Web Library Replica on its one connection: when a read may borrow the replica, the short staging writes of a download, the apply of a later sync as one transaction, the commit of each wave and each closing line of a first sync, and the last commit that the status reports.
+_Avoid_: replica cache, database manager
+
+**Replica Driver** _(Web Library Replica)_:
+The port under the Replica Store that opens, renews and removes the replica file on one platform's SQLite engine and sets that platform's pragmas: `node:sqlite` on desktop, `sqlite-wasm` on Mobile.
+_Avoid_: adapter (each platform's implementation is an adapter of the driver), backend
+
+**Replica Root** _(Web Library Replica)_:
+Where one platform keeps the Web Library Replica of this vault, and how it starts the Replica Store there: a folder in Obsidian's user data with `node:sqlite` on desktop, the origin private file system with `sqlite-wasm` on Mobile. It also lists and removes the replicas that other vaults left.
+_Avoid_: storage backend, replica location
 
 ### Releases and onboarding
 

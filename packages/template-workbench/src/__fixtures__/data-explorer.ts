@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Stream } from "effect";
+import { Effect, Layer } from "effect";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { ContractRoot } from "@zotlit/db";
@@ -7,7 +7,8 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import { waitFor } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
+import { whenAtom } from "#__fixtures__/atoms.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { TemplateRoot, WorkbenchItemChoice } from "#obsidian/workbench-ui/index.tsx";
@@ -43,11 +44,14 @@ export interface ExplorerReads {
 export interface ExplorerHost {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly cancelled: readonly string[];
+  whenRead(times: number): Promise<void>;
+  whenCancelled(times: number): Promise<void>;
   changeZotero(): void;
   zoteroSubscribers(): number;
+  whenZoteroSubscribers(ready: (count: number) => boolean): Promise<void>;
   openSession(): ExplorerSessionHandle;
   setJavascriptEnabled(enabled: boolean): void;
-  permissionSubscribers(): number;
+  whenPermissionSubscribers(ready: (count: number) => boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -61,13 +65,33 @@ export interface ExplorerSessionHandle extends Disposable {
     annotationId?: string | null,
   ): void;
   refresh(): void;
+  until(ready: (state: ExplorerState) => boolean): Promise<void>;
   ready(): Promise<void>;
+}
+
+function counter() {
+  let count = 0;
+  const waiters = new Set<{ readonly times: number; readonly resolve: () => void }>();
+  return {
+    bump() {
+      count += 1;
+      for (const waiter of waiters)
+        if (count >= waiter.times) {
+          waiters.delete(waiter);
+          waiter.resolve();
+        }
+    },
+    when: (times: number) =>
+      count >= times
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => waiters.add({ times, resolve })),
+  };
 }
 
 const fromPromise = <A>(evaluate: (signal: AbortSignal) => Promise<A>) =>
   Effect.tryPromise({
     try: (signal) => evaluate(signal),
-    catch: (cause) => new TemplateDataError({ cause }),
+    catch: (cause) => TemplateDataError.make({ cause }),
   });
 
 export async function makeExplorerHost(
@@ -75,9 +99,11 @@ export async function makeExplorerHost(
   sources: HostSources = {},
 ): Promise<ExplorerHost> {
   const stack = new AsyncDisposableStack();
-  const zotero = new Set<() => void>();
+  const zotero = testEvent<ZoteroReadsEvent>();
   const cancelled: string[] = [];
-  const permissions = new Set<() => void>();
+  const readCalls = counter();
+  const cancels = counter();
+  const permissions = testEvent<void>();
   let javascriptEnabled = false;
   const runtime = buildRuntime(
     Layer.mergeAll(
@@ -86,14 +112,20 @@ export async function makeExplorerHost(
       Layer.mock(ItemLookup, {
         search: () =>
           Effect.suspend(() => reads.recent?.() ?? Effect.succeed([])),
+        openSession: Effect.succeed({ search: () => Effect.succeed([]) }),
       }),
       Layer.mock(TemplateDataReads, {
         read: (indexedKey, root) =>
           fromPromise((signal) => {
-            signal.addEventListener("abort", () => cancelled.push(indexedKey));
-            return reads.read
+            signal.addEventListener("abort", () => {
+              cancelled.push(indexedKey);
+              cancels.bump();
+            });
+            const result = reads.read
               ? reads.read(indexedKey, root)
               : Promise.reject(new Error(`no read for ${indexedKey}`));
+            readCalls.bump();
+            return result;
           }),
         readCitation: (selector, variant) =>
           fromPromise(() =>
@@ -104,36 +136,14 @@ export async function makeExplorerHost(
       }),
       Layer.mock(Template, {
         javascriptTemplatesEnabled: Effect.sync(() => javascriptEnabled),
-        compileEvents: Stream.callback<void>((queue) =>
-          Effect.acquireRelease(
-            Effect.sync(() => {
-              const send = () => {
-                Queue.offerUnsafe(queue, undefined);
-              };
-              permissions.add(send);
-              return send;
-            }),
-            (send) => Effect.sync(() => permissions.delete(send)),
-          ),
-        ),
+        compileEvents: permissions.stream,
       }),
       Layer.mock(ZoteroReads, {
         reads: stubService<ZoteroReads["Service"]["reads"]>(
           "ZoteroReadsApi",
           {},
         ),
-        events: Stream.callback<ZoteroReadsEvent>((queue) =>
-          Effect.acquireRelease(
-            Effect.sync(() => {
-              const send = () => {
-                Queue.offerUnsafe(queue, { _tag: "changed" });
-              };
-              zotero.add(send);
-              return send;
-            }),
-            (send) => Effect.sync(() => zotero.delete(send)),
-          ),
-        ),
+        events: zotero.stream,
       }),
     ),
     stack,
@@ -142,15 +152,16 @@ export async function makeExplorerHost(
   return {
     registry,
     cancelled,
+    whenRead: readCalls.when,
+    whenCancelled: cancels.when,
     setJavascriptEnabled: (enabled) => {
       javascriptEnabled = enabled;
-      for (const send of permissions) send();
+      permissions.emit();
     },
-    permissionSubscribers: () => permissions.size,
-    changeZotero: () => {
-      for (const send of zotero) send();
-    },
-    zoteroSubscribers: () => zotero.size,
+    whenPermissionSubscribers: permissions.whenSubscribers,
+    changeZotero: () => zotero.emit({ _tag: "changed" }),
+    zoteroSubscribers: () => zotero.subscribers,
+    whenZoteroSubscribers: zotero.whenSubscribers,
     openSession: () => {
       const model = makeExplorerModel();
       const release = holdExplorerModel(registry, model);
@@ -164,11 +175,9 @@ export async function makeExplorerHost(
         setTarget: (item, root, annotationId = null) =>
           apply(setTarget(item, root, annotationId)),
         refresh: () => apply(refresh),
+        until: (ready) => whenAtom(registry, model.state, ready),
         ready: () =>
-          waitFor(() => {
-            if (registry.get(model.loaded).waiting)
-              throw new Error("The Explorer still reads its data");
-          }),
+          whenAtom(registry, model.loaded, (loaded) => !loaded.waiting),
         [Symbol.dispose]: release,
       };
     },

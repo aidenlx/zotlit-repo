@@ -1,0 +1,190 @@
+name: Nightly Test Run
+
+on:
+  schedule:
+    - cron: "37 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-tests-main
+
+jobs:
+  tokenizer:
+    name: Tokenizer Build
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.sha }}
+    permissions:
+      contents: read
+
+  tokenizer-store:
+    name: Store the Tokenizer Build
+    needs: tokenizer
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.tokenizer.outputs.stored == 'false'
+    uses: ./.github/workflows/tokenizer-store.yml
+    with:
+      digest: ${{ needs.tokenizer.outputs.digest }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+
+  test:
+    needs: [tokenizer, tokenizer-store]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
+    name: Tests of ${{ matrix.scope }} on ${{ matrix.system }}, shard ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [Linux, macOS, Windows]
+        shard: [1, 2, 3]
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+            scope: every package
+          - system: macOS
+            runner: macos-26
+            scope: the shipped code
+            verify: --shipped
+          - system: Windows
+            runner: windows-2025
+            scope: the shipped code
+            verify: --shipped
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Key of the Git LFS objects
+        id: lfs
+        run: |
+          sha256=$(command -v sha256sum || echo "shasum -a 256")
+          echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | $sha256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        with:
+          path: .git/lfs
+          key: ${{ steps.lfs.outputs.key }}
+          restore-keys: lfs-
+      - name: Git LFS objects
+        run: git lfs pull
+
+      - name: Obsidian app archive of the renderer tests
+        run: |
+          version=$(sed -n 's/.*OBSIDIAN_RUNTIME_VERSION = "\(.*\)".*/\1/p' packages/scripts/lib/obsidian-runtime.ts)
+          case "$RUNNER_OS" in
+            Linux) dir="$HOME/.config/obsidian" ;;
+            macOS) dir="$HOME/Library/Application Support/obsidian" ;;
+            Windows) dir="$(cygpath -u "$APPDATA")/obsidian" ;;
+          esac
+          sha256=$(command -v sha256sum || echo "shasum -a 256")
+          mkdir -p "$dir"
+          bash .github/scripts/download-gz.sh \
+            "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
+            "$dir/obsidian-$version.asar"
+          echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $dir/obsidian-$version.asar" | $sha256 -c -
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Electron binary of the renderer tests
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cache/electron
+            ~/Library/Caches/electron
+            ~/AppData/Local/electron/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-workspace.yaml') }}
+      - name: Let the Electron of the renderer tests start its sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Temp folder of the tests on the checkout disk
+        if: runner.os == 'Windows'
+        run: |
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: pnpm verify --pr --all
+        id: verify
+        env:
+          TURBO_FORCE: "true"
+          SHARD: ${{ matrix.shard }}/3
+          VERIFY_FLAGS: ${{ matrix.verify }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-tests"
+          pnpm verify --pr --all --shard="$SHARD" $VERIFY_FLAGS 2>&1 | tee "$RUNNER_TEMP/nightly-tests/console.log"
+
+      - name: Report failures
+        if: failure() && steps.verify.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests
+
+  release-checks:
+    needs: [tokenizer, tokenizer-store]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
+    name: Obsidian guideline review and Publish shell
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Key of the Git LFS objects
+        id: lfs
+        run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        with:
+          path: .git/lfs
+          key: ${{ steps.lfs.outputs.key }}
+          restore-keys: lfs-
+      - name: Git LFS objects
+        run: git lfs pull
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Obsidian guideline review
+        id: review
+        env:
+          TURBO_FORCE: "true"
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/nightly-tests"
+          pnpm review 2>&1 | tee "$RUNNER_TEMP/nightly-tests/review.log" ||
+            { cat "$RUNNER_TEMP/nightly-tests/review.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
+
+      - name: Publish shell
+        id: shell
+        if: "!cancelled() && steps.review.outcome != 'skipped'"
+        env:
+          TURBO_FORCE: "true"
+        shell: bash
+        run: |
+          pnpm release:check-shell 2>&1 | tee "$RUNNER_TEMP/nightly-tests/shell.log" ||
+            { cat "$RUNNER_TEMP/nightly-tests/shell.log" >> "$RUNNER_TEMP/nightly-tests/console.log"; exit 1; }
+
+      - name: Report failures
+        if: failure() && (steps.review.outcome == 'failure' || steps.shell.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packages/scripts/scripts/report-nightly-e2e.ts --run=tests

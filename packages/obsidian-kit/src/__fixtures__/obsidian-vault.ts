@@ -59,6 +59,7 @@ export class MemoryVault implements VaultSource {
   }
 
   readonly adapter = {
+    getBasePath: () => "/vault",
     getResourcePath: (path: string) => `app://test/${path}`,
     read: async (path: string): Promise<string> => {
       const text = this.contents.get(path);
@@ -107,7 +108,7 @@ export class MemoryVault implements VaultSource {
   }
 
   offref(ref: EventRef): void {
-    const { name, fn } = ref as unknown as { name: string; fn: Callback };
+    const { name, fn } = ref as { name: string; fn: Callback };
     this.#listeners.get(name)?.delete(fn);
   }
 

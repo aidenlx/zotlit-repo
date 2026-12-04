@@ -1,0 +1,101 @@
+import { it } from "@effect/vitest";
+import { Effect } from "effect";
+import { expect } from "vitest";
+
+import type { BrowserPage } from "./browser.ts";
+import { closeSignInPage, openSignInPage } from "./browser.ts";
+
+const SIGN_IN = "https://account.test/api/auth/oauth2/authorize?state=s";
+
+function page(inApp?: "answers" | "refuses") {
+  const calls: string[] = [];
+  const answer = (call: string) => {
+    calls.push(call);
+    return inApp === "refuses"
+      ? Promise.reject(new Error("refused"))
+      : Promise.resolve();
+  };
+  const value: BrowserPage = {
+    open: (url) => {
+      calls.push(`window.open ${url}`);
+      return null;
+    },
+    ...(inApp
+      ? {
+          Capacitor: {
+            Plugins: {
+              Browser: {
+                open: ({ url }: { readonly url: string }) =>
+                  answer(`in-app open ${url}`),
+                close: () => answer("in-app close"),
+              },
+            },
+          },
+        }
+      : {}),
+  };
+  return { value, calls };
+}
+
+it.effect(
+  "opens the sign-in page in the in-app browser of Obsidian Mobile, which needs no tap that is still in progress",
+  () =>
+    Effect.gen(function* () {
+      const mobile = page("answers");
+      yield* openSignInPage(mobile.value, SIGN_IN);
+      expect(mobile.calls).toEqual([`in-app open ${SIGN_IN}`]);
+    }),
+);
+
+it.effect(
+  "opens the sign-in page with window.open on a page with no in-app browser",
+  () =>
+    Effect.gen(function* () {
+      const desktop = page();
+      yield* openSignInPage(desktop.value, SIGN_IN);
+      expect(desktop.calls).toEqual([`window.open ${SIGN_IN}`]);
+    }),
+);
+
+it.effect(
+  "closes the in-app browser, and does nothing on a page with none",
+  () =>
+    Effect.gen(function* () {
+      const mobile = page("answers");
+      const desktop = page();
+      yield* closeSignInPage(mobile.value);
+      yield* closeSignInPage(desktop.value);
+      expect(mobile.calls).toEqual(["in-app close"]);
+      expect(desktop.calls).toEqual([]);
+    }),
+);
+
+it.effect(
+  "fails the open when the in-app browser refuses it, with no second page from window.open, and goes on when it refuses to close",
+  () =>
+    Effect.gen(function* () {
+      const mobile = page("refuses");
+      const opened = yield* Effect.flip(openSignInPage(mobile.value, SIGN_IN));
+      yield* closeSignInPage(mobile.value);
+      expect(opened._tag).toBe("BrowserOpenFailed");
+      expect(mobile.calls).toEqual([`in-app open ${SIGN_IN}`, "in-app close"]);
+    }),
+);
+
+it.effect(
+  "uses window.open on a page whose in-app browser has no open to call",
+  () =>
+    Effect.gen(function* () {
+      const calls: string[] = [];
+      const partial: BrowserPage = {
+        Capacitor: { Plugins: { Browser: {} } },
+        open: (url) => {
+          calls.push(`window.open ${url}`);
+          return null;
+        },
+      };
+      yield* openSignInPage(partial, SIGN_IN);
+      yield* closeSignInPage(partial);
+      expect(calls).toEqual([`window.open ${SIGN_IN}`]);
+    }),
+);

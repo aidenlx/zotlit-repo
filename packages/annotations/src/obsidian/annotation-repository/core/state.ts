@@ -1,12 +1,11 @@
 import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
 import type { AnnotationHistory } from "#obsidian/annotation-repository/history.ts";
 import type { MutationState } from "#obsidian/annotation-repository/write.ts";
-import type { DateTime, Effect, FiberMap, FiberSet } from "effect";
+import type { Effect, FiberMap, FiberSet } from "effect";
 
 import type { Held } from "@zotlit/plugin-services/core/query-client/service.ts";
 
 import { databaseRowsResolver } from "./bridge.ts";
-import { DRAFT_FIELDS, fieldMaps } from "./model.ts";
 import type {
   AnnotationConfirmation,
   AnnotationList,
@@ -17,6 +16,7 @@ import type {
   DraftFields,
   OutcomeWrite,
 } from "./model.ts";
+import { DRAFT_FIELDS, fieldMaps } from "./model.ts";
 import type { WriteRunFailed } from "./writes.ts";
 
 import { newWriteToken } from "#obsidian/annotation-repository/write.ts";
@@ -68,7 +68,6 @@ class CoreState {
   >();
   readonly publishedLists = new Map<string, AnnotationList>();
   readonly holds = new Map<string, number>();
-  readonly lastAsked = new Map<string, DateTime.Utc>();
   readonly publishedStatuses = new Map<
     string,
     Held<AnnotationList>["status"]

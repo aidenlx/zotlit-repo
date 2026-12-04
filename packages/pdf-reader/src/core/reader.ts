@@ -24,6 +24,8 @@ import type {
   ScaleEvent,
   ViewArea,
 } from "#/core/viewer/viewer.ts";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import { showPopup } from "./annotations/popup.tsx";
 import type { ChromeElements } from "./chrome/root.tsx";
@@ -37,10 +39,16 @@ import {
   showIcons,
 } from "#/core/annotations/annotations.ts";
 import { DocumentLifetime } from "#/core/document/lifetime.ts";
+import { renderPage } from "#/core/engine/render.ts";
 import { Emitter } from "#/core/extensions/events.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
+import {
+  forkIn,
+  readerServices,
+  reportFailure,
+} from "#/core/internal/scheduler.ts";
 import {
   annotationSubpath,
   builtInItems,
@@ -348,7 +356,7 @@ class Reader<H> {
       ) {
         return;
       }
-      void this.#openPopupAt(target, clientX, clientY);
+      this.#openPopupAt(target, clientX, clientY);
     };
     document.addEventListener("pointerup", up, { capture: true, signal });
     document.addEventListener("pointercancel", () => press.abort(), {
@@ -372,58 +380,60 @@ class Reader<H> {
     return this.#annotations.at(view, pagePoint(view, clientX, clientY));
   }
 
-  async #openPopupAt(
-    target: Element | null,
-    clientX: number,
-    clientY: number,
-  ): Promise<void> {
+  #openPopupAt(target: Element | null, clientX: number, clientY: number): void {
     const held = this.#lifetime.current;
     const view = this.#pageAt(target);
     if (!held || !view) return;
-    const annotation = await this.#annotationAt(view, clientX, clientY);
-    if (
-      !annotation ||
-      annotation.subtype === "Widget" ||
-      annotation.subtype === "Link" ||
-      this.#lifetime.current !== held ||
-      this.#popup?.id === annotation.id
-    ) {
-      return;
-    }
-    const pageIndex = view.id - 1;
-    const page = this.#pages.page(pageIndex);
-    if (!page) return;
-    const quote = await annotatedText(
-      held.lease.document,
-      pageIndex,
-      annotation,
-    );
-    if (this.#lifetime.current !== held) return;
-    const contents = (annotation.contentsObj?.str ?? "").replaceAll(
-      /\r\n?/g,
-      "\n",
-    );
-    const link = this.#host.link(annotationSubpath(pageIndex, annotation.id));
-    const copyText = quoteText(quote, link, contents);
-    this.#closePopup();
-    const popup = showPopup(page.layer("zpr-annotation-popup"), {
-      host: this.#host,
-      content: {
-        id: annotation.id,
-        contents,
-        title: annotation.titleObj?.str ?? "",
-        date: annotationDate(annotation),
-        copyText,
-      },
-      box: page.toBox([
-        annotation.rect[0] ?? 0,
-        annotation.rect[1] ?? 0,
-        annotation.rect[2] ?? 0,
-        annotation.rect[3] ?? 0,
-      ]),
+    const flow = Effect.gen({ self: this }, function* () {
+      const annotation = yield* Effect.promise(() =>
+        this.#annotationAt(view, clientX, clientY),
+      );
+      if (
+        !annotation ||
+        annotation.subtype === "Widget" ||
+        annotation.subtype === "Link" ||
+        this.#popup?.id === annotation.id
+      ) {
+        return;
+      }
+      const pageIndex = view.id - 1;
+      const page = this.#pages.page(pageIndex);
+      if (!page) return;
+      const quote = yield* Effect.promise(() =>
+        annotatedText(held.lease.document, pageIndex, annotation),
+      );
+      const contents = (annotation.contentsObj?.str ?? "").replaceAll(
+        /\r\n?/g,
+        "\n",
+      );
+      const link = this.#host.link(annotationSubpath(pageIndex, annotation.id));
+      const copyText = quoteText(quote, link, contents);
+      this.#closePopup();
+      const popup = showPopup(page.layer("zpr-annotation-popup"), {
+        host: this.#host,
+        content: {
+          id: annotation.id,
+          contents,
+          title: annotation.titleObj?.str ?? "",
+          date: annotationDate(annotation),
+          copyText,
+        },
+        box: page.toBox([
+          annotation.rect[0] ?? 0,
+          annotation.rect[1] ?? 0,
+          annotation.rect[2] ?? 0,
+          annotation.rect[3] ?? 0,
+        ]),
+      });
+      this.#popup = { id: annotation.id, view: popup };
+      scrollNearest(this.#chrome.scroller, popup.element, "smooth");
     });
-    this.#popup = { id: annotation.id, view: popup };
-    scrollNearest(this.#chrome.scroller, popup.element, "smooth");
+    forkIn(
+      held.scope,
+      reportFailure(flow, (error) =>
+        this.#host.report(error, { phase: "popup" }),
+      ),
+    );
   }
 
   #closePopup(): boolean {
@@ -467,27 +477,30 @@ class Reader<H> {
       }
     }
     const { clientX, clientY } = event;
-    void Promise.all([
-      textTarget,
-      this.#annotationAt(view, clientX, clientY),
-    ]).then(async ([text, annotation]) => {
-      if (this.#lifetime.current !== held) return;
+    const point = pagePoint(view, clientX, clientY);
+    const flow = Effect.gen({ self: this }, function* () {
+      const [text, annotation] = yield* Effect.promise(() =>
+        Promise.all([textTarget, this.#annotationAt(view, clientX, clientY)]),
+      );
       if (text) targets.push(text);
       let quote: string | null = null;
       if (annotation && annotation.subtype !== "Widget") {
         targets.push({ kind: "pdf-annotation", pageIndex, id: annotation.id });
-        quote = await annotatedText(held.lease.document, pageIndex, annotation);
+        quote = yield* Effect.promise(() =>
+          annotatedText(held.lease.document, pageIndex, annotation),
+        );
       }
       if (targets.length === 0) {
-        targets.push({
-          kind: "page",
-          pageIndex,
-          point: pagePoint(view, clientX, clientY),
-        });
+        targets.push({ kind: "page", pageIndex, point });
       }
-      if (this.#lifetime.current === held)
-        this.#showMenu(targets, event, quote);
+      this.#showMenu(targets, event, quote);
     });
+    forkIn(
+      held.scope,
+      reportFailure(flow, (error) =>
+        this.#host.report(error, { phase: "menu" }),
+      ),
+    );
   }
 
   async #textTarget(
@@ -556,45 +569,45 @@ class Reader<H> {
     return `#${subpath}`;
   }
 
-  async #renderThumbnail(
+  #renderThumbnail(
     pageIndex: number,
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
   ): Promise<void> {
     const { signal, theme } = options;
     const held = this.#lifetime.current;
-    const page = await held?.lease.document.page(pageIndex);
-    if (!page || signal.aborted) return;
-    const natural = page.getViewport({ scale: 1 });
-    const window = canvas.ownerDocument.defaultView;
-    const ratio = window?.devicePixelRatio ?? 1;
-    const width = Number.parseFloat(
-      window?.getComputedStyle(canvas).width ?? "",
+    if (!held) return Promise.resolve();
+    const render = Effect.gen(function* () {
+      const page = yield* Effect.promise(() =>
+        held.lease.document.page(pageIndex),
+      );
+      if (!page) return;
+      const natural = page.getViewport({ scale: 1 });
+      const window = canvas.ownerDocument.defaultView;
+      const ratio = window?.devicePixelRatio ?? 1;
+      const width = Number.parseFloat(
+        window?.getComputedStyle(canvas).width ?? "",
+      );
+      const viewport = page.getViewport({
+        scale: (width * ratio) / natural.width,
+      });
+      const drawn = canvas.ownerDocument.createElement("canvas");
+      drawn.width = Math.round(viewport.width);
+      drawn.height = Math.round(viewport.height);
+      const { background, invert } = theme;
+      yield* renderPage(page, {
+        canvas: drawn,
+        viewport,
+        invert,
+        ...(background === null ? {} : { background }),
+      });
+      canvas.width = drawn.width;
+      canvas.height = drawn.height;
+      canvas.getContext("2d")!.drawImage(drawn, 0, 0);
+    });
+    return Effect.runPromiseWith(readerServices)(
+      Fiber.join(forkIn(held.scope, render, { signal })),
     );
-    const viewport = page.getViewport({
-      scale: (width * ratio) / natural.width,
-    });
-    const drawn = canvas.ownerDocument.createElement("canvas");
-    drawn.width = Math.round(viewport.width);
-    drawn.height = Math.round(viewport.height);
-    const { background, invert } = theme;
-    const task = page.render({
-      canvas: drawn,
-      viewport,
-      invert,
-      ...(background === null ? {} : { background }),
-    });
-    const cancel = () => task.cancel();
-    signal.addEventListener("abort", cancel, { once: true });
-    try {
-      await task.promise;
-    } finally {
-      signal.removeEventListener("abort", cancel);
-    }
-    if (signal.aborted) return;
-    canvas.width = drawn.width;
-    canvas.height = drawn.height;
-    canvas.getContext("2d")!.drawImage(drawn, 0, 0);
   }
 
   #observeResize(): void {
@@ -625,21 +638,17 @@ class Reader<H> {
 
   #loadOutline(held: Held): void {
     const { outlineAtom } = this.#atoms;
-    held.headless.proxy.getOutline().then(
-      (items) => {
-        if (this.#lifetime.current !== held) return;
-        this.#atoms.write(
-          outlineAtom,
-          items?.length
-            ? outlineOf(items as unknown as readonly RawOutline[])
-            : null,
-        );
-      },
-      () => {
-        if (this.#lifetime.current === held)
-          this.#atoms.write(outlineAtom, null);
-      },
+    const load = Effect.promise(() =>
+      held.headless.proxy.getOutline().catch(() => null),
+    ).pipe(
+      Effect.map((items: readonly RawOutline[] | null) =>
+        items !== null && items.length > 0 ? outlineOf(items) : null,
+      ),
+      Effect.flatMap((outline) =>
+        Effect.sync(() => this.#atoms.write(outlineAtom, outline)),
+      ),
     );
+    forkIn(held.scope, load);
   }
 
   #closing(): void {
@@ -670,11 +679,27 @@ class Reader<H> {
     });
   }
 
+  #location(): ViewArea["location"] | undefined {
+    return this.#viewer.pdfViewer._location as ViewArea["location"] | undefined;
+  }
+
   #keepNow(): void {
-    const location = this.#viewer.pdfViewer._location as
-      | ViewArea["location"]
-      | undefined;
+    const location = this.#location();
     if (location) this.#keep({ location });
+  }
+
+  #keepLatest(): void {
+    const last = this.#location();
+    this.#viewer.refreshLocation();
+    const location = this.#location();
+    if (
+      location &&
+      (location.pageNumber !== last?.pageNumber ||
+        location.left !== last.left ||
+        location.top !== last.top)
+    ) {
+      this.#keep({ location });
+    }
   }
 
   #rendered(page: ReaderPage): void {
@@ -799,6 +824,7 @@ class Reader<H> {
 
   #dispose(): void {
     if (this.#disposed) return;
+    this.#keepLatest();
     this.#extensions[Symbol.dispose]();
     this.#disposed = true;
     this.#stopWatch();

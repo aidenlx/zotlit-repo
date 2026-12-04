@@ -11,10 +11,7 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 
 import { renderInlineContent } from "#obsidian/pandoc/inline-content.tsx";
 
-export type {
-  CitationKey,
-  CitationSource,
-} from "@zotlit/plugin-kernel/citation-source.ts";
+export type { CitationSource } from "@zotlit/plugin-kernel/citation-source.ts";
 
 export interface HeldCitation extends CitationSource {
   works?: readonly string[];

@@ -4,13 +4,12 @@ import type { PaneType } from "obsidian";
 import {
   openGesture,
   pdfPickerReader,
-} from "@zotlit/annotations/desktop/attachment-open/actions.ts";
-import type { AttachmentOpenDeps } from "@zotlit/annotations/desktop/attachment-open/actions.ts";
+} from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
+import type { AttachmentOpenDeps } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import {
   openAttachments,
   withFixedPane,
-} from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
-import type { Item } from "@zotlit/db";
+} from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
 import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
 import { openLiteratureNote } from "@zotlit/notes/desktop/note-feature/navigation.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -23,13 +22,12 @@ export interface NoteResultDeps {
 
 export function openOrCreateNote(
   deps: NoteResultDeps,
-  options: { indexedKey: string; item: Item; newPane: PaneType | boolean },
+  options: { indexedKey: string; newPane: PaneType | boolean },
 ): Promise<void> {
   const result = Promise.withResolvers<void>();
   const command = viewRuntime.fn((_input: void) =>
     openLiteratureNote(deps.creation, options.indexedKey, {
       source: "interactive",
-      item: options.item,
       paneType: options.newPane,
     }).pipe(
       Effect.onExit((exit) =>
@@ -51,12 +49,11 @@ export async function openItemPdf(
   indexedKey: string,
   pane: PaneType | boolean,
 ): Promise<void> {
-  const attachments =
-    await deps.attachments.literatureNoteAttachments(indexedKey);
-  if (!attachments) return;
-  openAttachments(attachments, {
+  const pdfs = await deps.attachments.literatureNoteAttachments(indexedKey);
+  if (!pdfs) return;
+  openAttachments(pdfs.attachments, {
     reader: withFixedPane(
-      pdfPickerReader(openGesture(deps.opener, deps.bridge.runAndForget)),
+      pdfPickerReader(openGesture(deps.opener, deps.bridge.runAndForget), pdfs),
       pane,
     ),
     app: deps.app,

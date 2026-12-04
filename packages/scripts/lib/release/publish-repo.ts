@@ -2,8 +2,8 @@ import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
-import { PUBLISH_BRANCH } from "./lines.ts";
 import type { ReleaseLine } from "./lines.ts";
+import { PUBLISH_BRANCH } from "./lines.ts";
 
 export const RELEASE_AUTHOR = {
   name: "github-actions[bot]",
@@ -30,9 +30,9 @@ export function gitConfigEnv(
   config: Readonly<Record<string, string>> = {},
 ): Record<string, string> {
   const entries = Object.entries(config);
-  return Object.fromEntries([
+  return Object.fromEntries<string>([
     ["GIT_CONFIG_COUNT", String(entries.length)],
-    ...entries.flatMap(([key, value], index) => [
+    ...entries.flatMap(([key, value], index): [string, string][] => [
       [`GIT_CONFIG_KEY_${index}`, key],
       [`GIT_CONFIG_VALUE_${index}`, value],
     ]),

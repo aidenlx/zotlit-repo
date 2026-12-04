@@ -49,7 +49,7 @@ test("refreshes locale metadata when native Chinese files are added, renamed, an
   resources.defer(() => continueRestart.resolve());
   async function state(path: string) {
     const ssr = server.environments.ssr;
-    if (!ssr || !isRunnableDevEnvironment(ssr)) {
+    if (ssr == null || !isRunnableDevEnvironment(ssr)) {
       throw new Error("The locale test requires Vite's SSR runner.");
     }
     const { getPageLocaleState } =

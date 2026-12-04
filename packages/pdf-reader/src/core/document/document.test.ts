@@ -1,11 +1,12 @@
-import type { PDFDocumentProxy, TextContent } from "#/pdfjs.ts";
+import type { PDFDocumentProxy, PDFPageProxy, TextContent } from "#/pdfjs.ts";
 import { resolve } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { DocumentReport } from "./document.browser-test.ts";
 import { manageDocument } from "./document.ts";
+import type { LifetimeReport } from "./lifetime.browser-test.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
@@ -20,7 +21,9 @@ it.skipIf(!testElectron)(
       alias: readerAlias,
       timeoutMs: 60_000,
     })) as DocumentReport;
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
 
     expect(report.form.items).toBeGreaterThan(0);
     expect(report.form.withChars).toBe(report.form.items);
@@ -33,6 +36,72 @@ it.skipIf(!testElectron)(
   90_000,
 );
 
+it.skipIf(!testElectron)(
+  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, disposes a document that loads just before a reload, stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
+  async () => {
+    const report = (await runInElectron({
+      entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
+      name: "pdfReaderLifetimeTrial",
+      marker: "PDF_READER_LIFETIME_RESULT",
+      plugins: [binaryAssets],
+      alias: readerAlias,
+      timeoutMs: 90_000,
+    })) as LifetimeReport;
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
+
+    expect(report.waiters).toEqual({
+      ready: {
+        ready: "document",
+        rendered: "page 1",
+        settled: "resolved",
+        navigate: "shown",
+      },
+      failed: {
+        ready: "null",
+        rendered: "null",
+        settled: "resolved",
+        navigate: "no-document",
+      },
+      disposed: {
+        ready: "null",
+        rendered: "null",
+        settled: "AbortError",
+        navigate: "no-document",
+      },
+      reloaded: {
+        ready: "document",
+        rendered: "null",
+        settled: "resolved",
+        navigate: "shown",
+      },
+    });
+    expect(report.load).toEqual({
+      outcome: "no-document",
+      lookups: 1,
+      ready: 0,
+    });
+    expect(report.renderWait).toEqual({ answer: "null" });
+    expect(report.disposal).toEqual({ loaded: 2, ready: [1], closed: [1, 2] });
+    expect(report.popup).toEqual({ shown: true, linked: 0, reports: [] });
+    expect(report.menu).toEqual({ before: 1, after: 1, reports: [] });
+    expect(report.outline.items).toBeGreaterThan(0);
+    expect(report.outline.rows).toBe(0);
+    for (const thumbnail of [
+      report.thumbnail.reloaded,
+      report.thumbnail.hidden,
+    ]) {
+      expect(thumbnail.tasks.length).toBeGreaterThan(0);
+      expect(new Set(thumbnail.tasks)).toEqual(
+        new Set(["RenderingCancelledException"]),
+      );
+      expect(thumbnail.painted).toBe(0);
+    }
+  },
+  120_000,
+);
+
 it("reads a page's text again after a failed read and keeps the text that succeeded", async () => {
   const failure = new Error("Text extraction failed");
   const text = { items: [], styles: {}, lang: null } as TextContent;
@@ -40,10 +109,17 @@ it("reads a page's text again after a failed read and keeps the text that succee
     .fn<() => Promise<TextContent>>()
     .mockRejectedValueOnce(failure)
     .mockResolvedValue(text);
-  const proxy = {
-    fingerprints: ["fingerprint"],
-    getPage: () => Promise.resolve({ getTextContent }),
-  } as unknown as PDFDocumentProxy;
+  const page = Object.assign(
+    {} satisfies Partial<PDFPageProxy> as PDFPageProxy,
+    { getTextContent },
+  );
+  const proxy = Object.assign(
+    {} satisfies Partial<PDFDocumentProxy> as PDFDocumentProxy,
+    {
+      fingerprints: ["fingerprint"],
+      getPage: () => Promise.resolve(page),
+    },
+  );
   const { document } = manageDocument(proxy, "key");
 
   await expect(document.textContent(0)).rejects.toBe(failure);

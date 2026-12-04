@@ -2,16 +2,17 @@ import { history, undo } from "@codemirror/commands";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, FiberSet, Scope } from "effect";
-import { MarkdownView } from "obsidian";
-import { TFile } from "obsidian";
 import type {
   App,
   Editor,
   EventRef,
   MarkdownFileInfo,
   Workspace,
+  WorkspaceContainer,
   WorkspaceLeaf,
 } from "obsidian";
+import { MarkdownView } from "obsidian";
+import { TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
@@ -26,6 +27,7 @@ import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-r
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { AnnotationInsert } from "./insert-annotation.ts";
 
@@ -112,7 +114,10 @@ function fixture() {
     EventRef,
     { name: string; callback: (...args: never[]) => unknown }
   >();
-  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {});
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    getContainer: () =>
+      stubService<WorkspaceContainer>("WorkspaceContainer", {}),
+  });
   const view = new MarkdownView(leaf);
   Object.assign(view, info, { getMode: () => "source" });
   leaf.view = view;
@@ -254,10 +259,12 @@ it.effect("keeps the established text fallback for a Profile error", () =>
       text: "Original highlight",
     });
     f.pending[0]!.reject(
-      new ProfileAnnotationError({
-        code: "missing-literature-note-template",
-        document: "missing.md",
-        hint: "Restore the document",
+      ProfileAnnotationError.make({
+        diagnostic: {
+          code: "missing-literature-note-template",
+          document: "missing.md",
+          hint: "Restore the document",
+        },
       }),
     );
     expect(await outcomeOf(operation)).toMatchObject({
@@ -289,7 +296,10 @@ it.effect(
     Effect.promise(async () => {
       await using f = fixture();
       f.prepare.mockImplementationOnce(() =>
-        Effect.die(new Error("database closed")),
+        cannotFail(
+          "The test fails the insert outside its outcome",
+          new Error("database closed"),
+        ),
       );
       expect(await outcomeOf(f.insert(card))).toEqual({ kind: "failed" });
       expect(f.notify).toHaveBeenCalledExactlyOnceWith(
@@ -453,6 +463,12 @@ function dragFixture() {
     }
   };
   const { pending, interrupted } = runner;
+  const fibers: Fiber.Fiber<AnnotationInsertOutcome>[] = [];
+  const run = ((...args: Parameters<typeof runner.run>) => {
+    const fiber = runner.run(...args);
+    fibers.push(fiber as Fiber.Fiber<AnnotationInsertOutcome>);
+    return fiber;
+  }) as typeof runner.run;
   const dragNotify = vi.fn();
   const prepare = vi.fn((input: AnnotationInsertRequest) => {
     preparing = true;
@@ -461,7 +477,7 @@ function dragFixture() {
   const handler = createDragInsertHandler({
     app: stubService<App>("App", { workspace }),
     execute: prepare,
-    run: runner.run,
+    run,
     notify: dragNotify,
     snapshot: () => ({
       source: { kind: "zotero-local-api", serverID: "SERVER000001" },
@@ -492,7 +508,7 @@ function dragFixture() {
       preventDefault() {
         defaultPrevented = true;
       },
-    } as unknown as DragEvent;
+    } satisfies Partial<DragEvent> as DragEvent;
     emit("editor-drop", event, editor, info);
     return event;
   };
@@ -503,6 +519,7 @@ function dragFixture() {
     prepare,
     pending,
     interrupted,
+    settled: (index: number) => outcomeOf(fibers[index] ?? null),
     notify: dragNotify,
     unload: runner.close,
     cleaned: cleaned.promise,
@@ -538,9 +555,8 @@ it.effect(
       f.cm.dispatch({ changes: { from: 0, insert: "user " } });
       f.cm.dispatch({ selection: { anchor: f.cm.state.doc.length } });
       f.pending[0]!.resolve(result("EXCERPT"));
-      await vi.waitFor(() =>
-        expect(f.cm.state.doc.toString()).toBe("user one EXCERPT two"),
-      );
+      await f.settled(0);
+      expect(f.cm.state.doc.toString()).toBe("user one EXCERPT two");
       expect(undo(f.cm)).toBe(true);
       expect(f.cm.state.doc.toString()).toBe("user one two");
     }),
@@ -558,9 +574,8 @@ it.effect(
       f.drop(drag.dataTransfer);
       expect(f.prepare).toHaveBeenCalledOnce();
       f.pending[0]!.resolve(result("EXCERPT"));
-      await vi.waitFor(() =>
-        expect(f.cm.state.doc.toString()).toBe("one EXCERPT two"),
-      );
+      await f.settled(0);
+      expect(f.cm.state.doc.toString()).toBe("one EXCERPT two");
     }),
 );
 
@@ -607,7 +622,8 @@ it.effect.each(["escape", "overlap", "close", "new-drag"])(
         f.emit("layout-change");
       }
       if (mode === "new-drag") f.start();
-      await vi.waitFor(() => expect(f.interrupted[0]).toBe(true));
+      await f.settled(0);
+      expect(f.interrupted[0]).toBe(true);
       f.pending[0]!.resolve(result("LATE"));
       if (mode === "new-drag") window.dispatchEvent(new DragEvent("dragend"));
       await f.cleaned;

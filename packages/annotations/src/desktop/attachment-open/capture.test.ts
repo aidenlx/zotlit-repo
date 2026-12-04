@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
@@ -20,7 +21,7 @@ describe("paneFromTarget", () => {
   );
 });
 
-const PDF_LINK = `file://${FILES.rougier}#page=7`;
+const PDF_LINK = `${pathToFileURL(FILES.rougier).href}#page=7`;
 const DURABLE =
   "zotero://open/library/items/RGRPDF24?annotation=FDRFQ7C2&page=2";
 
@@ -32,7 +33,8 @@ async function host(
   }: { enabled?: boolean; missing?: readonly string[] } = {},
 ) {
   const native = vi.fn((..._args: Parameters<Window["open"]>) => null);
-  const target = { open: native } as unknown as Window;
+  const members: Pick<Window, "open"> = { open: native };
+  const target = members as Window;
   const { opener, service, opened, bridge } = await openerHarness(stack, {
     missing,
     native: (url) => void target.open(url, EXTERNAL_TARGET),

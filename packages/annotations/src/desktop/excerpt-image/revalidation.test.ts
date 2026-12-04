@@ -15,12 +15,12 @@ import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
-import { ExcerptDisplays } from "./display.ts";
 import { layerExcerptRevalidation } from "./revalidation.ts";
 
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 
-const SERVER_ID = "A8sf5Zsz8ySw";
+const SERVER_ID = "XmplSrv00Id1";
 const source: AnnotationSource = {
   kind: "zotero-local-api",
   serverID: SERVER_ID,
@@ -97,7 +97,8 @@ it.effect("revalidates the edited Annotation's Excerpt Image", () =>
 
     yield* PubSub.publish(edits, { record, source });
 
-    expect(yield* Queue.take(revalidated)).toMatchObject({
+    const item = yield* Queue.take(revalidated);
+    expect(item).toMatchObject({
       annotation: { key: record.key },
       attachmentKey: attachment.indexedKey,
       sourceScope: "/zotero",
@@ -127,7 +128,8 @@ it.effect("interrupts an older read of the same Annotation", () =>
     yield* PubSub.publish(edits, { record, source });
     yield* Deferred.await(olderStopped);
 
-    expect(yield* Queue.take(revalidated)).toMatchObject({
+    const item = yield* Queue.take(revalidated);
+    expect(item).toMatchObject({
       annotation: { key: record.key },
     });
     expect(count).toBe(2);

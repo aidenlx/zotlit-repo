@@ -1,6 +1,4 @@
-import { obRun } from "@e2e/obsidian-cli.ts";
-import type { PageApp } from "@e2e/page-host.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
+import type { PageApp } from "#page-host.ts";
 import { execFile } from "node:child_process";
 import { mkdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,8 +11,10 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import type { DocsWalk } from "./docs-walk.ts";
 import {
   captureRequested,
   closeWelcome,
@@ -22,7 +22,9 @@ import {
   readNotices,
   watchNotices,
 } from "./docs-walk.ts";
-import type { DocsWalk } from "./docs-walk.ts";
+
+import { obRun } from "#obsidian-cli.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const execFileAsync = promisify(execFile);
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -111,6 +113,7 @@ describe.skipIf(!reachable)(
         slug: SLUG,
         collection: `learn/${SLUG}`,
         vaultCase: "docs",
+        install: RESOURCE_PACK_ID,
       });
       vaultPath = await obRun(walk.vaultId, ({ app }) =>
         (app.vault.adapter as FileSystemAdapter).getBasePath(),
@@ -225,11 +228,11 @@ describe.skipIf(!reachable)(
               await pointer.park(b.right + 40, b.top);
               await pointer.keys(
                 command,
-                (ch) => document.execCommand("insertText", false, ch),
+                (ch) => page.input.insertText(document, ch),
                 { speed: 2 },
               );
               await new Promise((r) => setTimeout(r, 500));
-            } else document.execCommand("insertText", false, command);
+            } else page.input.insertText(document, command);
             const item = await page.until(
               "the command",
               () =>
@@ -405,14 +408,20 @@ describe.skipIf(!reachable)(
       ENTRIES.forEach((entry, i) => expect(entries[i]).toContain(entry));
       const explorer = await obRun(
         walk.vaultId,
-        async ({ app }, { exported }) => {
+        async ({ app, page }, { exported, draft }) => {
           app.workspace.leftSplit.expand();
           const ex = app.workspace.getLeavesOfType(
             "file-explorer",
           )[0] as ExplorerLeaf;
           const folder = ex.view.fileItems["Thesis"]!;
           if (folder.collapsed) folder.setCollapsed!(false);
-          await new Promise((r) => setTimeout(r, 300));
+          await page.until(
+            "the draft in the expanded folder",
+            () =>
+              (ex.view.fileItems[draft]?.selfEl.getBoundingClientRect()
+                .height ?? 0) > 0,
+            5000,
+          );
           const row = ex.view.fileItems[exported]?.selfEl;
           return {
             showAll: (app.vault as ConfigVault).getConfig(
@@ -423,7 +432,7 @@ describe.skipIf(!reachable)(
             inVault: !!app.vault.getFileByPath(exported),
           };
         },
-        { exported: EXPORTED },
+        { exported: EXPORTED, draft: DRAFT },
       );
       console.log("[walk] explorer", JSON.stringify(explorer));
       expect(explorer).toEqual({

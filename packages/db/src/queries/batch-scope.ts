@@ -1,9 +1,9 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { and, asc, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, notInArray, sql } from "drizzle-orm";
 
-import { CHILD_ITEM_TYPES, defineQuery } from "./_shared.ts";
 import type { ParamsPlaceholder } from "./_shared.ts";
+import { CHILD_ITEM_TYPES, defineQuery } from "./_shared.ts";
 
 import {
   collectionItems,
@@ -34,8 +34,8 @@ function collectionScopeItemIDs(
         join zt_subtree parent on child.parentCollectionID = parent.collectionID
         where child.collectionID not in (select dc.collectionID from ${deletedCollections} dc)
     )
-    select ${collectionItems.itemID} from ${collectionItems}
-      join zt_subtree on ${collectionItems.collectionID} = zt_subtree.collectionID
+    select ${collectionItems.itemID} from zt_subtree
+      cross join ${collectionItems} on ${collectionItems.collectionID} = zt_subtree.collectionID
       where ${collectionItems.itemID} not in (select di.itemID from ${deletedItems} di)
   )`;
 }
@@ -94,7 +94,7 @@ const noteItemIDsByCollectionQuery = defineQuery<CollectionScope>()(
       .where(
         and(
           isNull(deletedItems.itemID),
-          sql`coalesce(${itemNotes.parentItemID}, ${itemNotes.itemID}) in ${collectionScopeItemIDs(placeholder)}`,
+          sql`((${itemNotes.parentItemID} is null and ${itemNotes.itemID} in ${collectionScopeItemIDs(placeholder)}) or ${itemNotes.parentItemID} in ${collectionScopeItemIDs(placeholder)})`,
         ),
       )
       .orderBy(asc(itemNotes.itemID)),

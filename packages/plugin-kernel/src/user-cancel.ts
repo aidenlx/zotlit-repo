@@ -7,6 +7,8 @@ export class UserCancelled extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("UserCancelled", {}) {}
 
+const isUserCancelled = Schema.is(UserCancelled);
+
 export function isUserStop(error: unknown): boolean {
-  return AbortError.test(error) || error instanceof UserCancelled;
+  return AbortError.test(error) || isUserCancelled(error);
 }

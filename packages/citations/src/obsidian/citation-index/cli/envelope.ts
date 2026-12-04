@@ -2,7 +2,6 @@ import type {
   AnnotationOccurrence,
   AnnotationUse,
   CitationCoverage,
-  CitationKeyResolution,
   CitationOccurrence,
   CitationSyntax,
   CitationSyntaxes,
@@ -14,20 +13,18 @@ import type { Loc } from "obsidian";
 import {
   INVALID_ARGUMENT_HINT,
   createCliDiagnostics,
-} from "@zotlit/obsidian-kit/cli-diagnostic.ts";
+} from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
 import type { SnapshotItem } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
+import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
-export const CONTRACT_VERSION = 4;
+export const CONTRACT_VERSION = 5;
 
 export interface CitationsIdentity {
   vault: {
     name: string;
     path: string;
   };
-  source: {
-    id: string | null;
-    databasePath: string;
-  };
+  source: SourceIdentity | null;
 }
 
 export const DIAGNOSTIC_HINTS = {
@@ -166,12 +163,14 @@ export function reportAnnotationUses(
   return [...groups].map(([path, occurrences]) => ({ path, occurrences }));
 }
 
+export type ReportedResolution = "fresh";
+
 interface CitedByPayload {
   item: CitedItem;
   groups: readonly ReportedGroup[];
   omittedSyntaxes: readonly CitationSyntax[];
   coverage: CitationCoverage;
-  resolution: CitationKeyResolution;
+  resolution: ReportedResolution;
   syntaxes: CitationSyntaxes;
 }
 
@@ -202,7 +201,7 @@ interface ReferencesPayload {
   entries: readonly ReferenceEntry[];
   omittedSyntaxes: readonly CitationSyntax[];
   database: DatabaseReadability;
-  resolution: CitationKeyResolution;
+  resolution: ReportedResolution;
   syntaxes: CitationSyntaxes;
 }
 

@@ -1,9 +1,10 @@
-import { DateTime, Duration } from "effect";
+import { DateTime, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, it, vi } from "vitest";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
+import type { ClientOptions, ZoteroAnswers } from "./__fixtures__.ts";
 import {
   authorized,
   denied,
@@ -18,7 +19,6 @@ import {
   writeAccepted,
   SERVER_ID,
 } from "./__fixtures__.ts";
-import type { ClientOptions, ZoteroAnswers } from "./__fixtures__.ts";
 import type { ZoteroLocalApi } from "./service.ts";
 
 const ITEM_PATH = "/api/users/0/items/PUPR5FG5";
@@ -125,7 +125,7 @@ it("writes an Always Allow to the store and never holds it in memory", async () 
   expect(grant).toEqual({ value: undefined });
   expect(credentials.record).toEqual({
     serverID: SERVER_ID,
-    key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf",
+    key: "XmplApiKey0000000000000000000001",
   });
   expect(credentials.read).toHaveBeenCalledTimes(3);
   expect(
@@ -133,8 +133,8 @@ it("writes an Always Allow to the store and never holds it in memory", async () 
       .filter(({ method }) => method === "PATCH")
       .map(({ headers }) => headers.get("zotero-api-key")),
   ).toEqual([
-    "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf",
-    "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf",
+    "XmplApiKey0000000000000000000001",
+    "XmplApiKey0000000000000000000001",
   ]);
 });
 
@@ -143,7 +143,7 @@ it("raises no second dialog once an authorization is remembered", async () => {
   const { requests, service, bridge } = await setup(
     stack,
     { authorize: () => authorized({ remember: true }) },
-    { key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf" },
+    { key: "XmplApiKey0000000000000000000001" },
   );
 
   const grant = await bridge.runPromise(service.authorize);
@@ -157,7 +157,7 @@ const rememberedGrants: [string, () => Response][] = [
   [
     "a dismissed dialog",
     () =>
-      authorized({ remember: true, key: "4zQONVs9iqR87qvc4istHwfQ3oUp1Ygi" }),
+      authorized({ remember: true, key: "XmplApiKey0000000000000000000003" }),
   ],
 ];
 
@@ -203,9 +203,8 @@ it.each(rememberedGrants)(
       value: undefined,
     });
     expect(confirmGrant).toHaveBeenCalledOnce();
-    expect(credentials.writes).toEqual([
-      { serverID: SERVER_ID, key: expect.any(String) },
-    ]);
+    const anyKey: unknown = expect.any(String);
+    expect(credentials.writes).toEqual([{ serverID: SERVER_ID, key: anyKey }]);
     expect(await bridge.runPromise(service.remembered)).toBe(true);
     expect(capabilityInput(service, bridge).authorized).toBe(true);
   },
@@ -214,7 +213,11 @@ it.each(rememberedGrants)(
 it("keeps one authorization request in flight while the confirmation waits", async () => {
   await using stack = new AsyncDisposableStack();
   const pending = Promise.withResolvers<boolean>();
-  const confirmGrant = vi.fn(() => pending.promise);
+  const asked = Promise.withResolvers<void>();
+  const confirmGrant = vi.fn(() => {
+    asked.resolve();
+    return pending.promise;
+  });
   const { service, bridge, requests, credentials } = await setup(
     stack,
     {},
@@ -222,7 +225,8 @@ it("keeps one authorization request in flight while the confirmation waits", asy
   );
 
   const first = bridge.runPromise(service.authorize);
-  await vi.waitFor(() => expect(confirmGrant).toHaveBeenCalledOnce());
+  await asked.promise;
+  expect(confirmGrant).toHaveBeenCalledOnce();
   expect(credentials.writes).toEqual([]);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(true);
   const second = bridge.runPromise(service.authorize);
@@ -278,7 +282,7 @@ it("asks to confirm an earlier saved grant once, without a Zotero dialog", async
     stack,
     {},
     {
-      key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf",
+      key: "XmplApiKey0000000000000000000001",
       unconfirmed: true,
       confirmGrant,
     },
@@ -293,7 +297,7 @@ it("asks to confirm an earlier saved grant once, without a Zotero dialog", async
   expect(again).toEqual({ value: undefined });
   expect(confirmGrant).toHaveBeenCalledOnce();
   expect(credentials.writes).toEqual([
-    { serverID: SERVER_ID, key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf" },
+    { serverID: SERVER_ID, key: "XmplApiKey0000000000000000000001" },
   ]);
   expect(capabilityInput(service, bridge).authorized).toBe(true);
   expect(
@@ -308,7 +312,7 @@ it("keeps editing off and the earlier key unused when the researcher declines it
     stack,
     {},
     {
-      key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf",
+      key: "XmplApiKey0000000000000000000001",
       unconfirmed: true,
       confirmGrant,
     },
@@ -324,7 +328,7 @@ it("keeps editing off and the earlier key unused when the researcher declines it
   expect(credentials.writes).toEqual([]);
   expect(credentials.record).toEqual({
     serverID: SERVER_ID,
-    key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf",
+    key: "XmplApiKey0000000000000000000001",
     unconfirmed: true,
   });
   expect(capabilityInput(service, bridge).authorized).toBe(false);
@@ -537,7 +541,7 @@ it("invalidates the record keyless when Zotero rejects the key", async () => {
   const { service, bridge, credentials } = await setup(
     stack,
     { write: () => keyRejected() },
-    { key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf" },
+    { key: "XmplApiKey0000000000000000000001" },
   );
   await bridge.runPromise(service.probe);
 
@@ -558,13 +562,13 @@ it("invalidates the record keyless when Zotero rejects the key", async () => {
 it("serves two presses of Allow editing with one request", async () => {
   await using stack = new AsyncDisposableStack();
   const pending = Promise.withResolvers<Response>();
-  const { requests, service, bridge } = await setup(stack, {
+  const { requests, requested, service, bridge } = await setup(stack, {
     authorize: () => pending.promise,
   });
 
   const view = bridge.runPromise(service.authorize);
   const settings = bridge.runPromise(service.authorize);
-  await atTheDialog(requests);
+  await requested(atTheDialog);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(true);
   pending.resolve(authorized({ remember: true }));
 
@@ -597,8 +601,12 @@ it("clears the slot of a request that finishes without suspending", async () => 
   const { service, bridge, zoteroPref } = await setup(stack);
   zoteroPref.httpPort = null;
   let changes = 0;
+  const fifth = Promise.withResolvers<void>();
   stack.defer(
-    bridge.subscribe(service.capabilityChanges, () => (changes += 1)),
+    bridge.subscribe(service.capabilityChanges, () => {
+      changes += 1;
+      if (changes === 5) fifth.resolve();
+    }),
   );
 
   const first = await bridge.runPromise(service.authorize);
@@ -606,25 +614,97 @@ it("clears the slot of a request that finishes without suspending", async () => 
 
   expect(first).toEqual({ failure: { kind: "unreachable" } });
   expect(second).toEqual({ failure: { kind: "unreachable" } });
-  await vi.waitFor(() => expect(changes).toBe(5));
+  await fifth.promise;
+  expect(changes).toBe(5);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(false);
 });
 
 it("says a request is in flight only while Zotero's dialog waits", async () => {
   await using stack = new AsyncDisposableStack();
   const pending = Promise.withResolvers<Response>();
-  const { requests, service, bridge } = await setup(stack, {
+  const { requested, service, bridge } = await setup(stack, {
     authorize: () => pending.promise,
   });
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(false);
 
   const gesture = bridge.runPromise(service.authorize);
-  await atTheDialog(requests);
+  await requested(atTheDialog);
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(true);
 
   pending.resolve(denied());
   await gesture;
   expect(bridge.runSync(service.writeStateFor(null)).authorizing).toBe(false);
+});
+
+it("moves the wait from Zotero's dialog to the confirmation in Obsidian", async () => {
+  await using stack = new AsyncDisposableStack();
+  const reply = Promise.withResolvers<Response>();
+  const confirmation = Promise.withResolvers<boolean>();
+  const { requested, service, bridge } = await setup(
+    stack,
+    { authorize: () => reply.promise },
+    { confirmGrant: () => confirmation.promise },
+  );
+  const moved = Promise.withResolvers<void>();
+  stack.defer(
+    bridge.subscribe(service.capabilityChanges, () => {
+      if (bridge.runSync(service.writeStateFor(null)).confirming)
+        moved.resolve();
+    }),
+  );
+
+  const gesture = bridge.runPromise(service.authorize);
+  await requested(atTheDialog);
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: true,
+    confirming: false,
+  });
+
+  reply.resolve(authorized({ remember: true }));
+  await moved.promise;
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: true,
+    confirming: true,
+  });
+
+  confirmation.resolve(true);
+  expect(await gesture).toEqual({ value: undefined });
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: false,
+    confirming: false,
+  });
+});
+
+it("waits in Obsidian alone to confirm an earlier saved grant", async () => {
+  await using stack = new AsyncDisposableStack();
+  const confirmation = Promise.withResolvers<boolean>();
+  const asked = Promise.withResolvers<void>();
+  const { service, bridge, requests } = await setup(
+    stack,
+    {},
+    {
+      key: "XmplApiKey0000000000000000000001",
+      unconfirmed: true,
+      confirmGrant: () => {
+        asked.resolve();
+        return confirmation.promise;
+      },
+    },
+  );
+
+  const gesture = bridge.runPromise(service.authorize);
+  await asked.promise;
+  expect(bridge.runSync(service.writeStateFor(null))).toMatchObject({
+    authorizing: true,
+    confirming: true,
+  });
+  confirmation.resolve(false);
+
+  expect(await gesture).toEqual({ failure: { kind: "not-confirmed" } });
+  expect(bridge.runSync(service.writeStateFor(null)).confirming).toBe(false);
+  expect(
+    requests.filter(({ url }) => url.pathname === "/api/local/authorize"),
+  ).toEqual([]);
 });
 
 it("answers a write with no session without reaching Zotero", async () => {
@@ -651,7 +731,7 @@ it("drops the Remembered Authorization when the settings row forgets it", async 
     stack,
     {},
     {
-      key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf",
+      key: "XmplApiKey0000000000000000000001",
     },
   );
   await bridge.runPromise(service.probe);
@@ -664,12 +744,34 @@ it("drops the Remembered Authorization when the settings row forgets it", async 
   expect(await bridge.runPromise(service.remembered)).toBe(false);
 });
 
+it("keeps the Remembered Authorization when the keychain refuses to forget it", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { service, bridge, credentials } = await setup(
+    stack,
+    {},
+    {
+      key: "XmplApiKey0000000000000000000001",
+    },
+  );
+  await bridge.runPromise(service.probe);
+  credentials.forget.mockRejectedValueOnce(new Error("The keychain is locked"));
+
+  const failure = await bridge.runPromise(
+    Effect.flip(service.forgetAuthorization),
+  );
+
+  expect(failure._tag).toBe("WriteAuthorizationNotForgotten");
+  expect(failure.message).toBe("The keychain is locked");
+  expect(capabilityInput(service, bridge).authorized).toBe(true);
+  expect(await bridge.runPromise(service.remembered)).toBe(true);
+});
+
 it("disables editing when a remembered grant was removed outside ZotLit", async () => {
   await using stack = new AsyncDisposableStack();
   const { credentials, requests, service, bridge } = await setup(
     stack,
     {},
-    { key: "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf" },
+    { key: "XmplApiKey0000000000000000000001" },
   );
   await bridge.runPromise(service.probe);
   await credentials.forget();
@@ -686,13 +788,8 @@ it("disables editing when a remembered grant was removed outside ZotLit", async 
   expect(requests.slice(sent)).toEqual([]);
 });
 
-function atTheDialog(requests: readonly { url: URL }[]): Promise<void> {
-  return vi.waitFor(() => {
-    const asked = requests.some(
-      ({ url }) => url.pathname === "/api/local/authorize",
-    );
-    if (!asked) throw new Error("No authorization request yet");
-  });
+function atTheDialog(requests: readonly { url: URL }[]): boolean {
+  return requests.some(({ url }) => url.pathname === "/api/local/authorize");
 }
 
 function capabilityInput(

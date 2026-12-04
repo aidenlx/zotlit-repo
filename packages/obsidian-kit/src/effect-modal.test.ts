@@ -39,7 +39,8 @@ it.effect("awaitModal opens the modal and completes with the choice", () =>
     );
     expect(modal.isOpen).toBe(true);
     modal.choose("picked");
-    expect(yield* Fiber.join(fiber)).toBe("picked");
+    const fiberResult = yield* Fiber.join(fiber);
+    expect(fiberResult).toBe("picked");
     expect(modal.closes).toBe(1);
   }),
 );
@@ -51,7 +52,8 @@ it.effect("awaitModal completes with the dismiss value on close", () =>
       Effect.forkChild({ startImmediately: true }),
     );
     modal.close();
-    expect(yield* Fiber.join(fiber)).toBeNull();
+    const fiberResult = yield* Fiber.join(fiber);
+    expect(fiberResult).toBeNull();
   }),
 );
 
@@ -77,7 +79,8 @@ it.effect("awaitModal keeps a choice that settles after the modal closed", () =>
     }).pipe(Effect.forkChild({ startImmediately: true }));
     closes++;
     settle("picked");
-    expect(yield* Fiber.join(fiber)).toBe("picked");
+    const fiberResult = yield* Fiber.join(fiber);
+    expect(fiberResult).toBe("picked");
     expect(closes).toBe(1);
   }),
 );

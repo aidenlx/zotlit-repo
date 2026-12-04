@@ -74,7 +74,6 @@ export function testReads(
         "Changes",
         "Snapshot",
         "Refresh",
-        "NotifyExternalChange",
         "Configure",
         "Ping",
       ].includes(tag)
@@ -100,7 +99,7 @@ export function testReads(
             invoke(...args) as Effect.Effect<Effect.Effect<unknown>>,
           );
   }
-  const api = reads as unknown as ZoteroReadsApi;
+  const api = reads as ZoteroReadsApi;
   return {
     ready: loaded.then(() => ({ reads: api, client: api })),
     reads: api,
@@ -117,10 +116,6 @@ export function testReads(
     ),
     snapshot: Effect.flatMap(service, (reads) => reads.snapshot),
     refresh: Effect.flatMap(service, (reads) => reads.refresh),
-    notifyExternalChange: Effect.flatMap(
-      service,
-      (reads) => reads.notifyExternalChange,
-    ),
     changes: Stream.unwrap(Effect.map(service, (reads) => reads.changes)),
     events: Stream.unwrap(Effect.map(service, (reads) => reads.events)),
     acquireRead: async () => acquireReadLease(await loaded, bridge),
@@ -140,6 +135,32 @@ export type ReadsAnswers = {
     input: Parameters<ZoteroReadsApi[K]>[0],
   ) => ReturnType<ZoteroReadsApi[K]>;
 };
+
+export type ClientOverrides = {
+  readonly [K in keyof ZoteroReadsClient]?: (...args: never[]) => unknown;
+};
+
+export function clientOf(overrides: ClientOverrides): ZoteroReadsClient {
+  return overrides as ZoteroReadsClient;
+}
+
+export function overridingClient(
+  client: ZoteroReadsClient,
+  overrides: ClientOverrides,
+): ZoteroReadsClient {
+  return { ...client, ...overrides } as ZoteroReadsClient;
+}
+
+export type ApiOverrides = {
+  readonly [K in keyof ZoteroReadsApi]?: (...args: never[]) => unknown;
+};
+
+export function readsStub(overrides: ApiOverrides): ZoteroReadsApi {
+  return stubService<ZoteroReadsApi>(
+    "ZoteroReadsApi",
+    overrides as Partial<ZoteroReadsApi>,
+  );
+}
 
 export function readsAnswering(answers: ReadsAnswers): ZoteroReadsApi {
   return stubService<ZoteroReadsApi>(

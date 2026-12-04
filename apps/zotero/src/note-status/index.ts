@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import {
   noteStatusResponseSchema,
@@ -7,13 +7,13 @@ import {
   SOURCE_ID_HEADER,
 } from "@zotlit/protocol";
 
-import { formatObjectKeys, identityForObject } from "@/lib/indexed-key.ts";
-import { formatValue, registerMenu } from "@/lib/l10n.ts";
-import { logger as appLogger } from "@/lib/logger.ts";
-import { notifyUrl } from "@/notify/shared.ts";
-import { sourceId } from "@/notify/source.ts";
-
 import obsidianLogo from "./obsidian-logo.svg?inline";
+
+import { formatObjectKeys, identityForObject } from "#lib/indexed-key.ts";
+import { formatValue, registerMenu } from "#lib/l10n.ts";
+import { logger as appLogger } from "#lib/logger.ts";
+import { notifyUrl } from "#notify/shared.ts";
+import { sourceId } from "#notify/source.ts";
 
 const logger = appLogger.getChild(["note-status"]);
 
@@ -29,7 +29,7 @@ export interface NoteStatus extends Disposable {
 type ItemTreeColumnOptions = _ZoteroTypes.ItemTreeManager.ItemTreeColumnOptions;
 
 type FetchOutcome =
-  | { ok: true; keys: string[] }
+  | { ok: true; keys: readonly string[] }
   | { ok: false; reason: "protocol-mismatch" | "failed"; error?: unknown };
 
 async function fetchNoteStatus(base: string): Promise<FetchOutcome> {
@@ -44,7 +44,9 @@ async function fetchNoteStatus(base: string): Promise<FetchOutcome> {
       return { ok: false, reason: "protocol-mismatch" };
     if (response.status === 204) return { ok: false, reason: "failed" };
     if (!response.ok) return { ok: false, reason: "failed" };
-    const body = v.parse(noteStatusResponseSchema, await response.json());
+    const body = Schema.decodeUnknownSync(noteStatusResponseSchema)(
+      await response.json(),
+    );
     return { ok: true, keys: body.keys };
   } catch (error) {
     return { ok: false, reason: "failed", error };

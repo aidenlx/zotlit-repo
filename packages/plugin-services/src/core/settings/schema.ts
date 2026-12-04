@@ -1,5 +1,5 @@
 import type { logSettings } from "#core/log/settings.ts";
-import type * as v from "valibot";
+import type { Schema } from "effect";
 
 import type { SliceSettings } from "./slice.ts";
 
@@ -9,9 +9,9 @@ export interface SettingsRegistry extends SliceSettings<typeof logSettings> {}
 export type Settings = SettingsRegistry;
 
 export interface SettingsDefinition {
-  readonly schema: v.GenericSchema<unknown, Settings> & {
-    readonly entries: {
-      readonly [K in keyof Settings]: v.GenericSchema<unknown, Settings[K]>;
+  readonly schema: Schema.Decoder<Settings> & {
+    readonly fields: {
+      readonly [K in keyof Settings]: Schema.Decoder<Settings[K]>;
     };
   };
   readonly defaults: Readonly<Settings>;

@@ -98,8 +98,12 @@ export function onlyLinksTo(
   return dropped ? stripped : base;
 }
 
-function forward(target: object, key: string | symbol, receiver: unknown) {
-  const value = Reflect.get(target, key, receiver);
+function forward(
+  target: object,
+  key: string | symbol,
+  receiver: unknown,
+): unknown {
+  const value: unknown = Reflect.get(target, key, receiver);
   return typeof value === "function" ? value.bind(target) : value;
 }
 

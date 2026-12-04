@@ -1,4 +1,5 @@
 import type { ConfiguredReadMode, EffectiveReadMode } from "#contract/rpc.ts";
+import type { Scope, PlatformError } from "effect";
 import {
   Cause,
   Deferred,
@@ -9,10 +10,9 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import type { Scope, PlatformError } from "effect";
 import { createHash } from "node:crypto";
-import { open, stat } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,23 +22,26 @@ import {
   ReflinkUnsupportedError,
 } from "@zotlit/obsidian-desktop/reflink.ts";
 import { ZOTERO_DB_READ_TEMP_PREFIX } from "@zotlit/plugin-kernel/constants.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
 import {
   isNotFound,
   isPlatformErrno,
   nodeFileSystemCall,
 } from "@zotlit/plugin-kernel/errno.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 
 import { planReadParents } from "./read-parent.ts";
-import { verifySnapshotInProcess } from "./snapshot-integrity-check.ts";
 import type { VerifySnapshot } from "./snapshot-integrity.ts";
 
 import { DbUnavailable } from "#contract/rpc.ts";
 
+const isReflinkUnsupported = Schema.is(ReflinkUnsupportedError);
+
 const CLONE_ATTEMPTS = 3;
 const RETRY_BACKOFF_MS = 25;
 const WAL_HEADER_BYTES = 32;
+const MAIN_HEADER_BYTES = 100;
 const JOURNAL_HEADER_BYTES = 8;
+const JOURNAL_PREFIX_BYTES = 128 * 1024;
 const HOT_JOURNAL_MIN_BYTES = 512n;
 const JOURNAL_MAGIC = Buffer.from([
   0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7,
@@ -56,10 +59,12 @@ export interface PreparedRead {
   path: string;
   uriOptions: SqliteUriOptions;
   effectiveMode: EffectiveReadMode;
+  fingerprint: SourceFingerprint;
+  reflinked: boolean;
   fallbackReason?: ReadFallbackReason;
 }
 
-export type MainIdentity =
+type MainState =
   | { exists: false }
   | {
       exists: true;
@@ -68,8 +73,11 @@ export type MainIdentity =
       size: bigint;
       mtimeNs: bigint;
       ctimeNs: bigint;
-      digest: string;
     };
+
+export type MainIdentity =
+  | { exists: false }
+  | (Extract<MainState, { exists: true }> & { header: Buffer });
 
 export type WalGeneration =
   | { state: "absent" }
@@ -90,10 +98,11 @@ interface JournalIdentity {
   mtimeNs: bigint;
   ctimeNs: bigint;
   header: Buffer;
+  prefixDigest: string;
 }
 
-interface SourcePair {
-  main: MainIdentity;
+interface SourcePair<Main extends MainState = MainIdentity> {
+  main: Main;
   wal: WalGeneration;
   journal: JournalGeneration;
 }
@@ -134,6 +143,8 @@ class UnstableSnapshotError extends Schema.TaggedError<
   }
 }
 
+const isUnstableSnapshotError = Schema.is(UnstableSnapshotError);
+
 class ReadSnapshotError extends Schema.TaggedError<
   ReadSnapshotError,
   { readonly brand: unique symbol }
@@ -144,7 +155,7 @@ function toDbUnavailable(cause: unknown): DbUnavailable {
   while (error instanceof Error && error.cause instanceof Error) {
     error = error.cause;
   }
-  return new DbUnavailable({
+  return DbUnavailable.make({
     message: error instanceof Error ? error.message : String(error),
   });
 }
@@ -168,8 +179,11 @@ export const prepareRead = Effect.fnUntraced(function* (
   sourcePath: string,
   {
     owner,
-    verifySnapshot = verifySnapshotInProcess,
-  }: { owner?: string; verifySnapshot?: VerifySnapshot } = {},
+    fingerprint = null,
+  }: {
+    owner?: string;
+    fingerprint?: SourceFingerprint | null;
+  } = {},
 ): Effect.fn.Return<
   PreparedRead,
   DbUnavailable,
@@ -178,7 +192,10 @@ export const prepareRead = Effect.fnUntraced(function* (
   const pending = yield* makePendingRead();
   yield* Effect.addFinalizer(() => pending.cancel);
   yield* Effect.forkDetach(
-    acquireRead(configuredMode, sourcePath, { owner, verifySnapshot }).pipe(
+    acquireRead(configuredMode, sourcePath, {
+      owner,
+      fingerprint,
+    }).pipe(
       Effect.matchEffect({
         onFailure: (error) => pending.fail(error),
         onSuccess: (acquired) => pending.complete(acquired),
@@ -225,7 +242,7 @@ const makePendingRead = Effect.fnUntraced(function* () {
 
 interface SnapshotOptions {
   readonly owner: string | undefined;
-  readonly verifySnapshot: VerifySnapshot;
+  readonly fingerprint: SourceFingerprint | null;
 }
 
 function acquireRead(
@@ -247,11 +264,19 @@ function acquireRead(
     if (configuredMode === "copy")
       return yield* prepareTempRead("copy", sourcePath, snapshot);
 
-    return yield* prepareTempRead("reflink", sourcePath, snapshot).pipe(
-      Effect.catchIf(
-        (error) => error instanceof ReflinkUnsupportedError,
-        () =>
-          prepareTempRead("copy", sourcePath, snapshot).pipe(
+    const cloneFallback =
+      configuredMode === "auto"
+        ? Effect.gen(function* () {
+            const fallbackReason: ReadFallbackReason =
+              (yield* staleWalReason(sourcePath)) ?? "reflink-unsupported";
+            const acquired = yield* prepareTempRead("copy", sourcePath, {
+              ...snapshot,
+              includeWal: false,
+              immutable: true,
+            });
+            return { ...acquired, read: { ...acquired.read, fallbackReason } };
+          })
+        : prepareTempRead("copy", sourcePath, snapshot).pipe(
             Effect.map((acquired) => ({
               ...acquired,
               read: {
@@ -259,7 +284,11 @@ function acquireRead(
                 fallbackReason: "reflink-unsupported" as const,
               },
             })),
-          ),
+          );
+    return yield* prepareTempRead("reflink", sourcePath, snapshot).pipe(
+      Effect.catchIf(
+        (error) => isReflinkUnsupported(error),
+        () => cloneFallback,
       ),
     );
   });
@@ -285,7 +314,7 @@ const prepareImmutableRead = Effect.fnUntraced(function* (
     immutable: true,
   }).pipe(
     Effect.catchIf(
-      (error) => error instanceof ReflinkUnsupportedError,
+      (error) => isReflinkUnsupported(error),
       () =>
         prepareTempRead("copy", sourcePath, {
           ...snapshot,
@@ -308,7 +337,7 @@ const prepareTempRead = Effect.fnUntraced(function* (
     const parent = plan.parents[index];
     if (parent === undefined)
       return Effect.fail(
-        new ReadSnapshotError({
+        ReadSnapshotError.make({
           message: "No database read snapshot parent was available",
         }),
       );
@@ -323,8 +352,7 @@ const prepareTempRead = Effect.fnUntraced(function* (
       ),
       Effect.catchIf(
         (error) =>
-          index < plan.parents.length - 1 &&
-          error instanceof SnapshotParentError,
+          index < plan.parents.length - 1 && isSnapshotParentError(error),
         (error) =>
           logDebug("Database read snapshot parent unusable, falling back", {
             error,
@@ -346,6 +374,8 @@ class SnapshotParentError extends Schema.TaggedError<
   }
 }
 
+const isSnapshotParentError = Schema.is(SnapshotParentError);
+
 type PrepareReadError =
   | DbUnavailable
   | ReadSnapshotError
@@ -354,10 +384,10 @@ type PrepareReadError =
   | PlatformError.PlatformError;
 
 const planParents = Effect.fnUntraced(function* (sourcePath: string) {
-  const [tempDevice, databaseDevice] = yield* Effect.all([
-    deviceId(tmpdir()),
-    deviceId(dirname(sourcePath)),
-  ]);
+  const [tempDevice, databaseDevice] = yield* Effect.all(
+    [deviceId(tmpdir()), deviceId(dirname(sourcePath))],
+    { concurrency: 1 },
+  );
   return planReadParents({
     databasePath: sourcePath,
     tempDevice,
@@ -384,7 +414,7 @@ const cloneInto = Effect.fnUntraced(function* (
     includeWal = true,
     immutable = false,
     owner,
-    verifySnapshot,
+    fingerprint,
   }: SnapshotOptions & {
     parent: string;
     mode: TempReadMode;
@@ -392,49 +422,62 @@ const cloneInto = Effect.fnUntraced(function* (
     immutable?: boolean;
   },
 ) {
-  const attempt = Effect.gen(function* () {
-    const dir = yield* createSnapshotDir(parent, owner);
-    return yield* cloneAttempt(sourcePath, {
-      dir,
-      mode,
-      includeWal,
-      immutable,
-      verifySnapshot,
-    }).pipe(
-      Effect.onError(() => removeAttemptDir(dir)),
-      Effect.catch((error) =>
-        Effect.gen(function* () {
-          const cloneUnsupported =
-            mode === "reflink" && isNativeCloneCapabilityError(error);
-          yield* logDebug("Database read snapshot attempt failed", {
-            error,
-            mode,
-            parent,
-            cloneUnsupported,
-          });
-          if (cloneUnsupported)
-            return yield* new ReflinkUnsupportedError({ cause: error });
-          if (isParentWriteFailure(error))
-            return yield* new SnapshotParentError({ parent, cause: error });
-          return yield* error;
-        }),
-      ),
-    );
-  });
-  return yield* attempt.pipe(
-    Effect.retry({
-      schedule: Schedule.spaced(Duration.millis(RETRY_BACKOFF_MS)),
-      times: CLONE_ATTEMPTS - 1,
-      while: (error) => error instanceof UnstableSnapshotError,
-    }),
-    Effect.catchIf(
-      (error) => error instanceof UnstableSnapshotError,
-      () =>
-        Effect.fail(
-          new ReadSnapshotError({
-            message: "Zotero database changed while preparing a read snapshot",
+  const usable =
+    fingerprint?.path === sourcePath &&
+    journalIsSafe(fingerprint.journal) &&
+    (!includeWal || fingerprint.wal.state !== "unstable")
+      ? fingerprint
+      : null;
+  const isUnstable = (error: unknown) => isUnstableSnapshotError(error);
+  const attempt = (known: SourceFingerprint | null) =>
+    Effect.gen(function* () {
+      const dir = yield* createSnapshotDir(parent, owner);
+      return yield* cloneAttempt(sourcePath, {
+        dir,
+        mode,
+        includeWal,
+        immutable,
+        known,
+      }).pipe(
+        Effect.onError(() => removeAttemptDir(dir)),
+        Effect.catch((error) =>
+          Effect.gen(function* () {
+            const cloneUnsupported =
+              mode === "reflink" && isNativeCloneCapabilityError(error);
+            yield* logDebug("Database read snapshot attempt failed", {
+              error,
+              mode,
+              parent,
+              cloneUnsupported,
+            });
+            if (cloneUnsupported)
+              return yield* ReflinkUnsupportedError.make({ cause: error });
+            if (isParentWriteFailure(error))
+              return yield* SnapshotParentError.make({ parent, cause: error });
+            return yield* error;
           }),
         ),
+      );
+    });
+  return yield* attempt(usable).pipe(
+    Effect.catchIf(isUnstable, () =>
+      Effect.andThen(
+        Effect.sleep(Duration.millis(RETRY_BACKOFF_MS)),
+        attempt(null).pipe(
+          Effect.retry({
+            schedule: Schedule.spaced(Duration.millis(RETRY_BACKOFF_MS)),
+            times: CLONE_ATTEMPTS - 2,
+            while: isUnstable,
+          }),
+        ),
+      ),
+    ),
+    Effect.catchIf(isUnstable, () =>
+      Effect.fail(
+        ReadSnapshotError.make({
+          message: "Zotero database changed while preparing a read snapshot",
+        }),
+      ),
     ),
   );
 });
@@ -446,25 +489,31 @@ const cloneAttempt = Effect.fnUntraced(function* (
     mode,
     includeWal,
     immutable,
-    verifySnapshot,
+    known,
   }: {
     dir: string;
     mode: TempReadMode;
     includeWal: boolean;
     immutable: boolean;
-    verifySnapshot: VerifySnapshot;
+    known: SourceFingerprint | null;
   },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = join(dir, basename(sourcePath));
   const walPath = `${sourcePath}-wal`;
   const journalPath = `${sourcePath}-journal`;
-  const before = yield* snapshotPair(sourcePath, {
-    walPath,
-    journalPath,
-    includeWal,
-  });
-  const observed = yield* Effect.gen(function* () {
+  const before: SourcePair = known
+    ? {
+        main: known.main,
+        wal: includeWal ? known.wal : { state: "absent" },
+        journal: known.journal,
+      }
+    : yield* snapshotPair(sourcePath, {
+        walPath,
+        journalPath,
+        includeWal,
+      });
+  const observedEffect = Effect.gen(function* () {
     if (!journalIsSafe(before.journal)) return {};
     yield* Effect.all(
       [
@@ -475,7 +524,7 @@ const cloneAttempt = Effect.fnUntraced(function* (
       ],
       { concurrency: "unbounded" },
     );
-    const acquired = yield* snapshotPair(path, {
+    const acquired = yield* snapshotStates(path, {
       walPath: `${path}-wal`,
       journalPath: `${path}-journal`,
       includeWal,
@@ -484,13 +533,14 @@ const cloneAttempt = Effect.fnUntraced(function* (
       walPath,
       journalPath,
       includeWal,
-    });
+    }).pipe(Effect.catchTag("ReadSnapshotError", () => Effect.undefined));
     return { acquired, after };
   });
+  const observed = yield* observedEffect;
   const matches =
     observed.after !== undefined &&
     observed.acquired !== undefined &&
-    sourcePairsEqual(before, observed.after) &&
+    sourcePairsEqual(before, observed.after, mainIdentitiesEqual) &&
     sourcePairContentsEqual(before, observed.acquired);
   yield* logDebug("Database read snapshot fingerprint checked", {
     verdict: matches ? "unchanged" : "changed",
@@ -503,8 +553,7 @@ const cloneAttempt = Effect.fnUntraced(function* (
     afterWalState: observed.after?.wal.state,
     afterWalSize: walGenerationSize(observed.after?.wal),
   });
-  if (!matches) return yield* new UnstableSnapshotError();
-  yield* verifySnapshot(path);
+  if (!matches) return yield* UnstableSnapshotError.make();
   const uriOptions: SqliteUriOptions = immutable
     ? { mode: "ro", immutable: true }
     : { mode: "ro" };
@@ -514,6 +563,8 @@ const cloneAttempt = Effect.fnUntraced(function* (
       path,
       uriOptions,
       effectiveMode,
+      fingerprint: known ?? { path: sourcePath, ...before },
+      reflinked: mode === "reflink",
     },
     release: removeReadDir(dir).pipe(
       Effect.provideService(FileSystem.FileSystem, fs),
@@ -533,7 +584,7 @@ const createSnapshotDir = Effect.fnUntraced(function* (
         prefix: `${ZOTERO_DB_READ_TEMP_PREFIX}${process.pid}-${owner ? `${owner}-` : ""}`,
       }),
     ),
-    Effect.mapError((cause) => new SnapshotParentError({ parent, cause })),
+    Effect.mapError((cause) => SnapshotParentError.make({ parent, cause })),
   );
 });
 
@@ -556,10 +607,23 @@ const copySource = Effect.fnUntraced(function* (
     reflink(sourcePath, targetPath),
   ).pipe(
     Effect.mapError((error) =>
-      error.cause instanceof ReflinkUnsupportedError ? error.cause : error,
+      isReflinkUnsupported(error.cause) ? error.cause : error,
     ),
   );
 });
+
+export const checkClone = (
+  read: PreparedRead,
+  verifySnapshot: VerifySnapshot,
+): Effect.Effect<void, DbUnavailable> =>
+  Effect.andThen(
+    read.reflinked
+      ? readThrough(read.path).pipe(
+          Effect.mapError((cause) => toDbUnavailable(cause)),
+        )
+      : Effect.void,
+    verifySnapshot(read.path, "quick"),
+  );
 
 export const snapshotSource = Effect.fnUntraced(
   function* (sourcePath: string) {
@@ -576,28 +640,44 @@ export function sourceFingerprintsEqual(
   a: SourceFingerprint,
   b: SourceFingerprint,
 ): boolean {
-  return a.path === b.path && sourcePairsEqual(a, b);
+  return a.path === b.path && sourcePairsEqual(a, b, mainIdentitiesEqual);
 }
 
-const snapshotPair = Effect.fnUntraced(function* (
+function observePair<Main extends MainState, E>(
   sourcePath: string,
   {
     walPath,
     journalPath,
     includeWal = true,
   }: { walPath: string; journalPath: string; includeWal?: boolean },
+  observeMain: (path: string) => Effect.Effect<Main, E>,
 ) {
-  const journalBefore = yield* journalGeneration(journalPath);
-  const [main, wal] = yield* Effect.all([
-    mainIdentity(sourcePath),
-    includeWal
-      ? walGeneration(walPath)
-      : Effect.succeed({ state: "absent" } as const),
-  ]);
-  const journalAfter = yield* journalGeneration(journalPath);
-  const journal = bracketedJournal(journalBefore, journalAfter);
-  return { main, wal, journal };
-});
+  return Effect.gen(function* () {
+    const journalBefore = yield* journalGeneration(journalPath);
+    const [main, wal] = yield* Effect.all(
+      [
+        observeMain(sourcePath),
+        includeWal
+          ? walGeneration(walPath)
+          : Effect.succeed({ state: "absent" } as const),
+      ],
+      { concurrency: 1 },
+    );
+    const journalAfter = yield* journalGeneration(journalPath);
+    const journal = bracketedJournal(journalBefore, journalAfter);
+    return { main, wal, journal };
+  });
+}
+
+const snapshotPair = (
+  sourcePath: string,
+  options: { walPath: string; journalPath: string; includeWal?: boolean },
+) => observePair(sourcePath, options, mainIdentity);
+
+const snapshotStates = (
+  sourcePath: string,
+  options: { walPath: string; journalPath: string; includeWal?: boolean },
+) => observePair(sourcePath, options, mainState);
 
 function bracketedJournal(
   before: JournalGeneration,
@@ -608,9 +688,13 @@ function bracketedJournal(
     : { state: "unstable" };
 }
 
-function sourcePairsEqual(a: SourcePair, b: SourcePair): boolean {
+function sourcePairsEqual<Main extends MainState = MainIdentity>(
+  a: SourcePair<Main>,
+  b: SourcePair<Main>,
+  mainsEqual: (a: Main, b: Main) => boolean,
+): boolean {
   return (
-    mainIdentitiesEqual(a.main, b.main) &&
+    mainsEqual(a.main, b.main) &&
     walGenerationsEqual(a.wal, b.wal) &&
     journalIsSafe(a.journal) &&
     journalIsSafe(b.journal) &&
@@ -618,7 +702,10 @@ function sourcePairsEqual(a: SourcePair, b: SourcePair): boolean {
   );
 }
 
-function sourcePairContentsEqual(a: SourcePair, b: SourcePair): boolean {
+function sourcePairContentsEqual(
+  a: SourcePair<MainState>,
+  b: SourcePair<MainState>,
+): boolean {
   return (
     mainContentsEqual(a.main, b.main) &&
     walGenerationsEqual(a.wal, b.wal) &&
@@ -627,15 +714,37 @@ function sourcePairContentsEqual(a: SourcePair, b: SourcePair): boolean {
   );
 }
 
+const mainState = Effect.fnUntraced(function* (path: string) {
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const file = yield* openFile(path);
+      const stats = yield* fileStat(file);
+      return {
+        exists: true as const,
+        dev: stats.dev,
+        ino: stats.ino,
+        size: stats.size,
+        mtimeNs: stats.mtimeNs,
+        ctimeNs: stats.ctimeNs,
+      };
+    }),
+  ).pipe(
+    Effect.catchReason("PlatformError", "NotFound", () =>
+      Effect.succeed({ exists: false as const }),
+    ),
+  );
+});
+
 const mainIdentity = Effect.fnUntraced(function* (path: string) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const file = yield* openFile(path);
       const before = yield* fileStat(file);
-      const digest = yield* fileDigest(file);
+      const header = Buffer.alloc(MAIN_HEADER_BYTES);
+      const { bytesRead } = yield* fileRead(file, header, 0);
       const stats = yield* fileStat(file);
       if (!sameFileState(before, stats))
-        return yield* new ReadSnapshotError({
+        return yield* ReadSnapshotError.make({
           message: "SQLite database changed while it was fingerprinted",
         });
       return {
@@ -645,7 +754,7 @@ const mainIdentity = Effect.fnUntraced(function* (path: string) {
         size: stats.size,
         mtimeNs: stats.mtimeNs,
         ctimeNs: stats.ctimeNs,
-        digest,
+        header: header.subarray(0, bytesRead),
       };
     }),
   ).pipe(
@@ -656,20 +765,26 @@ const mainIdentity = Effect.fnUntraced(function* (path: string) {
 });
 
 function mainIdentitiesEqual(a: MainIdentity, b: MainIdentity): boolean {
+  return (
+    mainStatesEqual(a, b) &&
+    (!a.exists || !b.exists || a.header.equals(b.header))
+  );
+}
+
+function mainStatesEqual(a: MainState, b: MainState): boolean {
   if (!a.exists || !b.exists) return a.exists === b.exists;
   return (
     a.dev === b.dev &&
     a.ino === b.ino &&
     a.size === b.size &&
     a.mtimeNs === b.mtimeNs &&
-    a.ctimeNs === b.ctimeNs &&
-    a.digest === b.digest
+    a.ctimeNs === b.ctimeNs
   );
 }
 
-function mainContentsEqual(a: MainIdentity, b: MainIdentity): boolean {
+function mainContentsEqual(a: MainState, b: MainState): boolean {
   if (!a.exists || !b.exists) return a.exists === b.exists;
-  return a.size === b.size && a.digest === b.digest;
+  return a.size === b.size;
 }
 
 const walGeneration = Effect.fnUntraced(function* (path: string) {
@@ -733,6 +848,7 @@ const journalGeneration = Effect.fnUntraced(function* (path: string) {
       const header = Buffer.alloc(JOURNAL_HEADER_BYTES);
       const verification = Buffer.alloc(JOURNAL_HEADER_BYTES);
       const firstRead = yield* fileRead(file, header, 0);
+      const prefixDigest = yield* fileDigest(file, JOURNAL_PREFIX_BYTES);
       const secondRead = yield* fileRead(file, verification, 0);
       const after = yield* fileStat(file);
       const pathAfter = yield* bigintStat(path);
@@ -758,6 +874,7 @@ const journalGeneration = Effect.fnUntraced(function* (path: string) {
         mtimeNs: after.mtimeNs,
         ctimeNs: after.ctimeNs,
         header: observedHeader,
+        prefixDigest,
       };
     }),
   ).pipe(
@@ -788,7 +905,8 @@ function journalGenerationsEqual(
     a.size === b.size &&
     a.mtimeNs === b.mtimeNs &&
     a.ctimeNs === b.ctimeNs &&
-    a.header.equals(b.header)
+    a.header.equals(b.header) &&
+    a.prefixDigest === b.prefixDigest
   );
 }
 
@@ -841,12 +959,34 @@ function fileRead(file: FileHandle, buffer: Buffer, position: number) {
   );
 }
 
-const fileDigest = Effect.fnUntraced(function* (file: FileHandle) {
+const readThrough = Effect.fnUntraced(function* (path: string) {
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const file = yield* openFile(path);
+      const buffer = Buffer.allocUnsafe(HASH_BUFFER_BYTES);
+      let position = 0;
+      while (true) {
+        const { bytesRead } = yield* fileRead(file, buffer, position);
+        if (bytesRead === 0) break;
+        position += bytesRead;
+      }
+    }),
+  );
+});
+
+const fileDigest = Effect.fnUntraced(function* (
+  file: FileHandle,
+  limit = Number.POSITIVE_INFINITY,
+) {
   const hash = createHash("sha256");
   const buffer = Buffer.allocUnsafe(HASH_BUFFER_BYTES);
   let position = 0;
-  while (true) {
-    const { bytesRead } = yield* fileRead(file, buffer, position);
+  while (position < limit) {
+    const { bytesRead } = yield* fileRead(
+      file,
+      buffer.subarray(0, Math.min(HASH_BUFFER_BYTES, limit - position)),
+      position,
+    );
     if (bytesRead === 0) break;
     hash.update(buffer.subarray(0, bytesRead));
     position += bytesRead;
@@ -861,7 +1001,7 @@ export function walGenerationSize(
 }
 
 function isNativeCloneCapabilityError(error: unknown): boolean {
-  if (error instanceof ReflinkUnsupportedError) return true;
+  if (isReflinkUnsupported(error)) return true;
   if (process.platform !== "darwin" && process.platform !== "linux") {
     return true;
   }

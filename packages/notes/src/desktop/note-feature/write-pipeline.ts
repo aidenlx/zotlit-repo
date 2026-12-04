@@ -4,9 +4,18 @@ import type {
 } from "#obsidian/note-feature/compose.ts";
 import type { ResolvedProfile } from "#obsidian/profile/bindings.ts";
 import type { ResolvedLiteratureNoteTemplate } from "#obsidian/template/service.ts";
-import { Cause, DateTime, Effect, Fiber, Option, Result, Stream } from "effect";
-import { getFrontMatterInfo } from "obsidian";
+import {
+  Cause,
+  DateTime,
+  Effect,
+  Fiber,
+  Option,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import type { TFile } from "obsidian";
+import { getFrontMatterInfo } from "obsidian";
 
 import {
   nonEmptySummary,
@@ -46,13 +55,14 @@ import {
   FIELD_ZOTERO_KEY,
 } from "@zotlit/plugin-kernel/constants.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
-import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import {
   itemKeyFromFrontmatter,
   noteKeyFromFrontmatter,
@@ -65,8 +75,8 @@ import { replaceManagedRegion } from "@zotlit/templates/obsidian";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
 
-import { buildNoteResolvers, itemFacets } from "./context.ts";
 import type { NoteResolverServices } from "./context.ts";
+import { buildNoteResolvers, itemFacets } from "./context.ts";
 import {
   composeWarn,
   frontmatterRefusal,
@@ -164,21 +174,19 @@ const noteResolvers = Effect.fnUntraced(function* (
     "zoteroPref" | "link"
   >,
 ) {
-  const { dataDir, baseAttachmentPath } = yield* (yield* ZoteroPref).current;
-  return buildNoteResolvers(
-    Effect.runSyncWith(yield* Effect.context<NoteResolverServices>()),
-    {
-      ...options,
-      zoteroPref: { dataDir, baseAttachmentPath },
-      link: yield* markdownLinker,
-    },
-  );
+  const { dataDir, baseAttachmentPath } = yield* libraryFilePaths;
+  const context = yield* Effect.context<NoteResolverServices>();
+  return buildNoteResolvers(Effect.runSyncWith(context), {
+    ...options,
+    zoteroPref: { dataDir, baseAttachmentPath },
+    link: yield* markdownLinker,
+  });
 });
 
 const aborted = (path: string, cause: unknown) =>
-  cause instanceof InertTemplateError
+  Schema.is(InertTemplateError)(cause)
     ? cause
-    : new NoteWriteAborted({ path, cause });
+    : NoteWriteAborted.make({ path, cause });
 
 const renderFor = (path: string, render: () => string) =>
   Effect.try({ try: render, catch: (cause) => aborted(path, cause) });
@@ -235,7 +243,7 @@ export const createNote = Effect.fnUntraced(function* (
         username: options.username,
       });
       if (!source)
-        return yield* new ItemNotFound({
+        return yield* ItemNotFound.make({
           indexedKey: item.indexedKey,
           message: `Zotero item not found: ${item.indexedKey}`,
         });
@@ -307,7 +315,8 @@ const writeNewNote = Effect.fnUntraced(function* <E>(
       yield* excerptImages.prepare;
       const template = yield* syncTemplate;
       const warn = yield* composeWarn;
-      const now = toInstant(yield* DateTime.now);
+      const nowResult = yield* DateTime.now;
+      const now = toInstant(nowResult);
       const composed = yield* Effect.try({
         try: () =>
           composeLiteratureNote(
@@ -483,10 +492,11 @@ const readReplacedKeys = Effect.fnUntraced(function* (
         sourcePath: file.path,
         settings: profile.settings,
       });
+      const now = yield* DateTime.now;
       const evaluation = evalManagedFrontmatterEntries(
         spreads,
         context,
-        toInstant(yield* DateTime.now),
+        toInstant(now),
       );
       for (const { key } of evaluation.values) keys.add(key);
     }),
@@ -533,11 +543,11 @@ export const switchNoteProfile = Effect.fnUntraced(function* (
     return refusedUpdateMissingDocument(profile.document!, file.path);
   }
   const previousPath = file.path;
-  const imported =
-    noteKeyFromFrontmatter(yield* (yield* MetadataCache).fileCache(file)) !==
-    null;
+  const fileCache = yield* (yield* MetadataCache).fileCache(file);
+  const imported = noteKeyFromFrontmatter(fileCache) !== null;
+  const profileResult = yield* profiles.profileOf(file);
   const targetPath = relocatedNotePath(file, {
-    from: relocationSource(yield* profiles.profileOf(file)),
+    from: relocationSource(profileResult),
     to: profile,
     imported,
   });
@@ -555,12 +565,11 @@ export const switchNoteProfile = Effect.fnUntraced(function* (
         Effect.catch((error) =>
           move
             ? fileManager.renameFile(file, previousPath).pipe(
-                Effect.mapError(
-                  (rollbackError) =>
-                    new ProfileSwitchRollbackFailed({
-                      message: "Profile switch and folder move rollback failed",
-                      cause: new AggregateError([error, rollbackError]),
-                    }),
+                Effect.mapError((rollbackError) =>
+                  ProfileSwitchRollbackFailed.make({
+                    message: "Profile switch and folder move rollback failed",
+                    cause: new AggregateError([error, rollbackError]),
+                  }),
                 ),
                 Effect.andThen(Effect.fail(error)),
               )
@@ -594,23 +603,24 @@ const stampNoteFamily = Effect.fnUntraced(function* (
       stampNoteProfile(file, stamp, (previousStamp) => {
         previous[index] = { file, stamp: previousStamp };
       }),
-    { discard: true },
+    { concurrency: 1, discard: true },
   ).pipe(
     Effect.catch((error) =>
       Effect.gen(function* () {
         const rollbacks = yield* Effect.forEach(
           previous.toReversed(),
           ({ file, stamp }) => Effect.result(stampNoteProfile(file, stamp)),
+          { concurrency: 1 },
         );
         const rollbackErrors = rollbacks.flatMap((rollback) =>
           Result.isFailure(rollback) ? [rollback.failure] : [],
         );
         if (rollbackErrors.length > 0)
-          return yield* new ProfileSwitchRollbackFailed({
+          return yield* ProfileSwitchRollbackFailed.make({
             message: "Note Profile switch and rollback failed",
             cause: new AggregateError([error, ...rollbackErrors]),
           });
-        return yield* Effect.fail(error);
+        return yield* error;
       }),
     ),
   );
@@ -675,7 +685,7 @@ export const writeNoteUpdate = Effect.fnUntraced(function* (
         username: options.username,
       });
       if (!source)
-        return yield* new ItemNotFound({
+        return yield* ItemNotFound.make({
           indexedKey: options.item.indexedKey,
           message: `Zotero item not found: ${options.item.indexedKey}`,
         });
@@ -921,7 +931,7 @@ const contextForIndexedKey = Effect.fnUntraced(function* (
   const item = yield* readItem(reads, indexedKey);
   const source = item && (yield* readNoteSource(reads, item.itemID));
   if (!source)
-    return yield* new ItemNotFound({
+    return yield* ItemNotFound.make({
       indexedKey,
       message: `Zotero item not found: ${indexedKey}`,
     });
@@ -1019,10 +1029,11 @@ const prepareFrontmatter = Effect.fnUntraced(function* (input: {
   document: ResolvedLiteratureNoteTemplate | undefined;
   diagnosticContext: { path?: string; indexedKey?: string };
 }) {
+  const now = yield* DateTime.now;
   const result = prepareManagedFrontmatter(
     input.document?.frontmatter,
     input.context,
-    toInstant(yield* DateTime.now),
+    toInstant(now),
   );
   if ("prepared" in result) return result.prepared;
   return { diagnostic: yield* frontmatterRefusal(result.failures, input) };
@@ -1033,7 +1044,8 @@ function conversionRequired(
   selector: ProfileSelector,
 ): selector is ProfileId {
   return (
-    settings["note.template-conversion-pending"] && selector !== DEFAULT_PROFILE
+    settings["note.template-conversion-pending"] === true &&
+    selector !== DEFAULT_PROFILE
   );
 }
 

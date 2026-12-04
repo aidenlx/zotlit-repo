@@ -75,7 +75,7 @@ function createSettingsModal(items = settingItems) {
   const setting = {
     open: vi.fn(),
     openTabById: vi.fn((id: string) => (id === TAB_ID ? tab : null)),
-    navigateToSearchResult: vi.fn(),
+    navigateToSearchResult: vi.fn<SettingsModal["navigateToSearchResult"]>(),
     scrollToDefinition: vi.fn(),
   };
   return {
@@ -102,7 +102,7 @@ function resolvePage(
     }
     const hit =
       "items" in item && item.items && resolvePage(item.items, pagePath);
-    if (hit) return hit;
+    if (hit != null && hit !== false) return hit;
   }
   return null;
 }

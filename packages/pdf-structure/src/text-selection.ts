@@ -106,7 +106,7 @@ export function offsetsByRects(
 ): { from: number; to: number } | null {
   const [first] = rects;
   const last = rects.at(-1);
-  if (!first || !last || !chars.length) return null;
+  if (!first || !last || chars.length === 0) return null;
   let from = chars.findIndex((char) => intersects(centreOf(char.rect), first));
   if (from === -1) from = Number.POSITIVE_INFINITY;
   const to =
@@ -194,10 +194,10 @@ export function selectText(
       const page = pages.get(layer.pageIndex);
       return page ? [{ layer, chars: page.chars }] : [];
     });
-  if (!layers.length) return null;
+  if (layers.length === 0) return null;
 
   const quoted = (ranges: readonly PageRange[] | null) => {
-    if (!ranges?.length) return null;
+    if (ranges === null || ranges.length === 0) return null;
     const placed = ranges.map((range) => ({
       pageIndex: range.pageIndex,
       ...textRange(range.chars, range.from, range.to),
@@ -278,7 +278,7 @@ function offsetAtPoint(
   const midX = rect[0] + (rect[2] - rect[0]) / 2;
   const midY = rect[1] + (rect[3] - rect[1]) / 2;
   const past =
-    (!rotation && x > midX) ||
+    (rotation === 0 && x > midX) ||
     (rotation === 90 && y > midY) ||
     (rotation === 180 && x < midX) ||
     (rotation === 270 && y < midY);
@@ -350,7 +350,7 @@ function steppedHead(
     return moved === null ? head : base + moved;
   }
   if (local === chars.length) {
-    return !onNext && next.length ? head + 1 : head;
+    return !onNext && next.length > 0 ? head + 1 : head;
   }
   if (step === "right") return head + 1;
   const moved = nextLineOffset(chars, local);
@@ -385,7 +385,7 @@ export function adjustRange(
   if (point) {
     let head: number;
     if (point.pageIndex === pageIndex) head = offsetAtPoint(first, point);
-    else if (next.length) head = first.length + offsetAtPoint(next, point);
+    else if (next.length > 0) head = first.length + offsetAtPoint(next, point);
     else return null;
     if (end === "end") stop = Math.max(head, from + 1);
     else {
@@ -413,8 +413,8 @@ export function adjustRange(
   const onPage = textRange(first, start, Math.min(stop, first.length));
   const spill =
     stop > first.length ? textRange(next, 0, stop - first.length) : null;
-  if (!onPage.rects.length) return null;
-  return spill?.rects.length
+  if (onPage.rects.length === 0) return null;
+  return spill !== null && spill.rects.length > 0
     ? {
         pageIndex,
         rects: stored?.rects ?? onPage.rects,

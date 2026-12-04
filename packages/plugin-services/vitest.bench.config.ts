@@ -1,10 +1,10 @@
 import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
-import { buildConstants, pluginCode } from "./vitest.config.ts";
+import { pluginCode } from "./vitest.config.ts";
 
 export default defineConfig({
   resolve: { alias: { obsidian: obsidianMock } },

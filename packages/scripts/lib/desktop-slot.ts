@@ -1,3 +1,4 @@
+import type { PaintHost } from "#desktop-paint";
 import { regex } from "arkregex";
 import { Effect } from "effect";
 import { execFile } from "node:child_process";
@@ -18,6 +19,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
+import { constants } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -33,11 +35,11 @@ import {
 } from "@zotlit/config/memory-gate";
 
 import {
-  cannotPaintMessage,
-  cannotPaintWarning,
   holdDisplayAwake,
+  paintAdmission,
   readDesktopPaint,
 } from "#desktop-paint";
+import { isErrnoException } from "#errno";
 
 export { paintAfterFailure } from "#desktop-paint";
 export {
@@ -99,12 +101,52 @@ export function formatDuration(ms: number): string {
   return `${ms} ms`;
 }
 
+export function removedExtend(args: readonly string[]): string | undefined {
+  if (args[0] !== "extend") return undefined;
+  return `extend is gone: no Lease needs it. An automated holder renews its Lease on each sign of progress, and a manual hold has no end until a run waits for the slot. To give the slot back sooner, end the command, or run pnpm desktop-slot evict <token|pid>.`;
+}
+
 export function removedLeaseFlag(args: readonly string[]): string | undefined {
   const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
   if (!own.some((arg) => arg === "--for" || arg.startsWith("--for="))) {
     return undefined;
   }
   return `--for is gone: a manual hold states no duration. It keeps its Desktop Slot until its command exits. When a run waits for the slot, the hold gets ${formatDuration(NOTICE_MS)} of notice and then ends with exit ${EXIT_LEASE_ENDED}. Run the command again without --for.`;
+}
+
+export function runExitCode(end: {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  leaseOver: boolean;
+}): number {
+  if (end.leaseOver) return EXIT_LEASE_ENDED;
+  return end.code ?? 128 + (end.signal ? constants.signals[end.signal] : 0);
+}
+
+interface ProcessInfo {
+  start?: string;
+  pgid?: number;
+}
+
+export interface SlotHost {
+  pid: number;
+  env: Record<string, string | undefined>;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  every: (ms: number, task: () => Promise<void>) => () => void;
+  processInfo: (pid: number) => Promise<ProcessInfo>;
+  alive: (target: number) => boolean;
+  signal: (target: number, signal: NodeJS.Signals) => void;
+  worktree: (cwd?: string) => Promise<string>;
+  memoryGate: (options: {
+    dir: string;
+    waitMs: number;
+    pollMs: number;
+    log: (message: string) => void;
+  }) => Promise<boolean>;
+  onExit: (release: () => void) => () => void;
+  onSignal: (handler: (signal: NodeJS.Signals) => void) => () => void;
+  exit: (code: number) => never;
 }
 
 export interface QueueTicket {
@@ -167,8 +209,9 @@ export type DesktopSlotOptions = HoldKind & {
   remindMs?: number;
   graceMs?: number;
   killAfterMs?: number;
-  now?: () => number;
   log?: (message: string) => void;
+  host?: SlotHost;
+  paintHost?: PaintHost;
   signals?: boolean;
   onLeaseEnd?: (owner: SlotOwner) => void;
 };
@@ -187,7 +230,8 @@ export async function acquireDesktopSlot(
   const admission = options.admission ?? DESKTOP_ADMISSION;
   const { slotName, queueName } = admission;
   const dir = options.dir ?? admission.dir();
-  const now = options.now ?? epochMs;
+  const host = options.host ?? SLOT_HOST;
+  const { now } = host;
   const log = options.log ?? ((message: string) => console.error(message));
   const pollMs = options.pollMs ?? 2000;
   const remindMs = options.remindMs ?? 5 * MINUTE;
@@ -197,19 +241,18 @@ export async function acquireDesktopSlot(
     ? undefined
     : Math.min(options.silenceMs, MAX_LEASE_MS);
   const waitMs = options.waitMs ?? admissionWaitMs();
-  const cwd = options.cwd ?? process.cwd();
   const watch: LeaseWatch = {
     dir,
-    now,
+    host,
     pollMs,
     log,
     slotName,
-    onEnd: options.onLeaseEnd ?? leaseEnded(log, slotName, now),
+    onEnd: options.onLeaseEnd ?? leaseEnded(log, slotName, host),
   };
 
-  const inherited = process.env[admission.tokenEnv];
+  const inherited = host.env[admission.tokenEnv];
   if (inherited) {
-    const holder = await findLiveHolder(inherited, { dir, now });
+    const holder = await findLiveHolder(inherited, { dir, host });
     if (holder) {
       if (admission.display && !holder.exclusive) {
         throw new DesktopSlotBlockedError(
@@ -221,25 +264,26 @@ export async function acquireDesktopSlot(
   }
 
   if (admission.display) {
-    const paint = await readDesktopPaint();
-    if (paint.state === "cannot paint") {
-      if (!options.manual) {
-        throw new DesktopCannotPaintError(cannotPaintMessage(paint.machine));
-      }
-      log(cannotPaintWarning(paint.machine));
+    const paint = paintAdmission(
+      await readDesktopPaint(options.paintHost),
+      options.manual ? "manual" : "automated",
+    );
+    if (paint?.outcome === "refuse") {
+      throw new DesktopCannotPaintError(paint.message);
     }
+    if (paint) log(paint.message);
   }
 
   await mkdir(join(dir, QUEUE), { recursive: true });
-  const self = await processInfo(process.pid);
+  const self = await host.processInfo(host.pid);
   const start = now();
   const deadline = start + waitMs;
-  let ticket = await enqueue(dir, {
+  let ticket = await enqueue(dir, host, {
     token: randomUUID(),
-    pid: process.pid,
+    pid: host.pid,
     processStart: self.start,
     command: options.command ?? process.argv.slice(1).join(" "),
-    worktree: options.worktree ?? (await gitToplevel(cwd)),
+    worktree: options.worktree ?? (await host.worktree(options.cwd)),
     enqueuedAt: isoOf(start),
     deadline: isoOf(deadline),
     ...(admission.display ? { exclusive: true } : {}),
@@ -252,11 +296,11 @@ export async function acquireDesktopSlot(
   let owner: SlotOwner | undefined;
   try {
     for (;;) {
-      const waiters = await liveTickets(dir, ticket.token);
+      const waiters = await liveTickets(dir, host, { self: ticket.token });
       const position = waiters.findIndex((each) => each.token === ticket.token);
       if (position === -1) {
         await mkdir(join(dir, QUEUE), { recursive: true });
-        ticket = await enqueue(dir, record);
+        ticket = await enqueue(dir, host, record);
         log(
           `${slotName}: this waiter's ticket was removed; joining the back of the ${queueName}.`,
         );
@@ -273,7 +317,7 @@ export async function acquireDesktopSlot(
             ...(silenceMs === undefined
               ? { manual: true }
               : { silenceMs, leaseEndsAt: isoOf(deadline + silenceMs) }),
-            ...(self.pgid === process.pid
+            ...(self.pgid === host.pid
               ? { pgid: self.pgid, pgidStart: self.start }
               : {}),
           },
@@ -283,62 +327,60 @@ export async function acquireDesktopSlot(
           owner = claimed;
           break;
         }
-        let cleared = false;
-        const alive: SlotOwner[] = [];
+        const seen: SeenHolder[] = [];
         for (const holder of holders) {
-          if (!(await isHolderAlive(holder))) {
-            log(
-              `${slotName}: pid ${holder.pid} (${holder.command}) is gone; taking over ${holder.slots.map((index) => slotPath(dir, index)).join(", ")}.`,
-            );
-            await endOrphanGroup(holder, {
-              ownPgid: self.pgid,
-              killAfterMs,
-              log,
-            });
-            await takeOver(dir, holder);
-            cleared = true;
-            continue;
-          }
-          alive.push(holder);
-          if (now() > epochOf(holder.leaseEndsAt) + graceMs) {
-            const signalled = evicting.get(holder.token);
-            if (!signalled) {
-              log(
-                `${slotName}: the Lease of pid ${holder.pid} (${holder.command}) ended at ${holder.leaseEndsAt}, and the holder is still running ${formatDuration(graceMs)} later; evicting pid ${holder.pid}.`,
-              );
-              await signalHolder(holder, "SIGTERM", self.pgid);
-              evicting.set(holder.token, { at: now(), killed: false });
-            } else if (
-              !signalled.killed &&
-              now() - signalled.at >= killAfterMs
-            ) {
-              await signalHolder(holder, "SIGKILL", self.pgid);
-              signalled.killed = true;
-            }
-          }
+          seen.push({ ...holder, alive: await isHolderAlive(holder, host) });
         }
+        const orphans: OrphanSlot[] = [];
         for (const index of slots.orphans) {
-          if ((await age(slotPath(dir, index))) > ORPHAN_MS) {
-            await takeOverSlot(dir, index, undefined);
-            cleared = true;
-          }
+          orphans.push({ index, age: await age(slotPath(dir, index), host) });
         }
-        if (cleared) continue;
-        const own = alive[0];
-        if (
-          options.insideOwnHold &&
-          own &&
-          alive.every(
-            (holder) => holder.manual && holder.worktree === record.worktree,
-          )
-        ) {
+        const plan = headPlan({
+          holders: seen,
+          orphans,
+          evicting,
+          now: now(),
+          graceMs,
+          killAfterMs,
+          insideOwnHold: options.insideOwnHold ?? false,
+          worktree: record.worktree,
+        });
+        for (const holder of plan.takeOver) {
+          log(
+            `${slotName}: pid ${holder.pid} (${holder.command}) is gone; taking over ${holder.slots.map((index) => slotPath(dir, index)).join(", ")}.`,
+          );
+          await endOrphanGroup(holder, {
+            host,
+            ownPgid: self.pgid,
+            killAfterMs,
+            log,
+          });
+          await takeOver(dir, host, holder);
+        }
+        for (const { holder, signal } of plan.evict) {
+          if (signal === "SIGTERM") {
+            log(
+              `${slotName}: the Lease of pid ${holder.pid} (${holder.command}) ended at ${holder.leaseEndsAt}, and the holder is still running ${formatDuration(graceMs)} later; evicting pid ${holder.pid}.`,
+            );
+          }
+          await signalHolder(holder, signal, { host, ownPgid: self.pgid });
+          evicting.set(holder.token, {
+            at: evicting.get(holder.token)?.at ?? now(),
+            killed: signal === "SIGKILL",
+          });
+        }
+        for (const index of plan.clear) {
+          await takeOverSlot(dir, host, { index });
+        }
+        if (plan.takeOver.length > 0 || plan.clear.length > 0) continue;
+        const own = plan.refuse;
+        if (own) {
           throw new DesktopSlotBlockedError(
             `${slotName}: the manual hold of pid ${own.pid} (${own.command}) in this worktree has the ${slotName}, so ${record.command} would wait behind it. Run the command inside that hold: prefix it with ${admission.tokenEnv}=${own.token}.`,
           );
         }
         let noticed = false;
-        for (const holder of alive) {
-          if (!holder.manual || holder.notice) continue;
+        for (const holder of plan.notify) {
           const notice: HoldNotice = {
             startedAt: isoOf(now()),
             endsAt: isoOf(now() + NOTICE_MS),
@@ -366,18 +408,26 @@ export async function acquireDesktopSlot(
             deadline,
             holders,
             ahead: waiters.slice(0, position),
+            now: now(),
           }),
         );
       }
       const key = `${holders.map((holder) => holder.token).join()}:${position}`;
       if (reported?.key !== key || now() - reported.at >= remindMs) {
         log(
-          waitingMessage({ admission, position, waiters, holders, deadline }),
+          waitingMessage({
+            admission,
+            position,
+            waiters,
+            holders,
+            deadline,
+            now: now(),
+          }),
         );
         reported = { key, at: now() };
       }
       await options.whileWaiting?.();
-      await delay(Math.min(pollMs, deadline - now()));
+      await host.sleep(Math.min(pollMs, deadline - now()));
     }
   } finally {
     dropTicket();
@@ -386,14 +436,12 @@ export async function acquireDesktopSlot(
   let gateAdmitted = false;
   try {
     if (admission.memoryGate) {
-      gateAdmitted = await Effect.runPromise(
-        passMemoryGate({
-          dir,
-          deadline: epochMs() + (deadline - now()),
-          pollMs: Math.max(pollMs, 100),
-          log,
-        }),
-      );
+      gateAdmitted = await host.memoryGate({
+        dir,
+        waitMs: deadline - now(),
+        pollMs: Math.max(pollMs, 100),
+        log,
+      });
     }
   } catch (error) {
     releaseIfHeld(dir, owner.token);
@@ -406,6 +454,7 @@ export async function acquireDesktopSlot(
         holders: [],
         ahead: [],
         gate: error.reason,
+        now: now(),
       }),
     );
   }
@@ -425,18 +474,19 @@ export async function acquireDesktopSlot(
     gateAdmitted,
     tokenEnv: admission.tokenEnv,
     display: admission.display,
+    paintHost: options.paintHost,
   });
 }
 
 export async function findLiveHolder(
   token: string,
-  options: { dir: string; now?: () => number },
+  options: { dir: string; host?: SlotHost },
 ): Promise<SlotOwner | undefined> {
-  const now = options.now ?? epochMs;
+  const host = options.host ?? SLOT_HOST;
   const holder = await findHolder(options.dir, token);
   return holder &&
-    now() < epochOf(holder.leaseEndsAt) &&
-    (await isHolderAlive(holder))
+    host.now() < epochOf(holder.leaseEndsAt) &&
+    (await isHolderAlive(holder, host))
     ? holder
     : undefined;
 }
@@ -449,7 +499,7 @@ export async function acquireDesktopSlotOrExit(
   } catch (error) {
     if (!(error instanceof DesktopSlotBlockedError)) throw error;
     console.error(error.message);
-    process.exit(EXIT_ADMISSION_BLOCKED);
+    return (options.host ?? SLOT_HOST).exit(EXIT_ADMISSION_BLOCKED);
   }
 }
 
@@ -467,19 +517,19 @@ export interface DesktopSlotStatus {
 }
 
 export async function readDesktopSlotStatus(
-  options: { admission?: Admission; dir?: string; now?: () => number } = {},
+  options: { admission?: Admission; dir?: string; host?: SlotHost } = {},
 ): Promise<DesktopSlotStatus> {
   const admission = options.admission ?? DESKTOP_ADMISSION;
   const dir = options.dir ?? admission.dir();
-  const now = options.now ?? epochMs;
+  const host = options.host ?? SLOT_HOST;
   const { holders: owners, taken } = await readSlots(dir);
   const holders: HolderStatus[] = [];
   for (const owner of owners) {
     holders.push({
       ...owner,
       kind: owner.manual ? "manual" : "automated",
-      alive: await isHolderAlive(owner),
-      overdue: now() > epochOf(owner.leaseEndsAt),
+      alive: await isHolderAlive(owner, host),
+      overdue: host.now() > epochOf(owner.leaseEndsAt),
     });
   }
   const count = Math.max(1, ...[...taken].map((index) => index + 1));
@@ -489,9 +539,22 @@ export async function readDesktopSlotStatus(
       holder: holders.find((holder) => holder.slots.includes(index)),
     })),
     holders,
-    waiters: await liveTickets(dir, undefined, false),
+    waiters: await liveTickets(dir, host, { reap: false }),
     lastGateStart: lastGateStart(dir)?.toString(),
   };
+}
+
+export function describeStatus(status: DesktopSlotStatus, now: number): string {
+  return [
+    ...status.slots.map(
+      ({ index, holder }) =>
+        `Slot ${index + 1}: ${holder ? `${describeHolder(holder, now)}${holder.alive ? "" : " (process gone)"}` : "free"}`,
+    ),
+    status.waiters.length > 0
+      ? `Desktop Queue:\n${describeWaiters(status.waiters)}`
+      : "Desktop Queue: empty.",
+    `Memory Gate: last admitted start ${status.lastGateStart ?? "none recorded"}.`,
+  ].join("\n");
 }
 
 export async function evictDesktopSlot(options: {
@@ -499,7 +562,9 @@ export async function evictDesktopSlot(options: {
   dir?: string;
   killAfterMs?: number;
   log?: (message: string) => void;
+  host?: SlotHost;
 }): Promise<SlotOwner> {
+  const host = options.host ?? SLOT_HOST;
   const dir = options.dir ?? desktopStateDir();
   const log = options.log ?? ((message: string) => console.error(message));
   const killAfterMs = options.killAfterMs ?? KILL_AFTER_MS;
@@ -513,31 +578,33 @@ export async function evictDesktopSlot(options: {
       `Desktop Slot: ${options.target} names no holder${holders.length > 0 ? ` (${holders.map((holder) => `pid ${holder.pid}, token ${holder.token}`).join("; ")})` : "; the slot is free"}.`,
     );
   }
-  const self = await processInfo(process.pid);
+  const self = await host.processInfo(host.pid);
   const holds = async () =>
-    Boolean(await findHolder(dir, owner.token)) && (await isHolderAlive(owner));
-  log(`Desktop Slot: evicting ${describeHolder(owner, epochMs())}.`);
+    Boolean(await findHolder(dir, owner.token)) &&
+    (await isHolderAlive(owner, host));
+  log(`Desktop Slot: evicting ${describeHolder(owner, host.now())}.`);
   for (const [signal, waitMs] of [
     ["SIGTERM", killAfterMs],
     ["SIGKILL", 5 * SECOND],
   ] as const) {
     if (!(await holds())) break;
-    await signalHolder(owner, signal, self.pgid);
-    const until = epochMs() + waitMs;
-    while (epochMs() < until && (await holds())) await delay(100);
+    await signalHolder(owner, signal, { host, ownPgid: self.pgid });
+    const until = host.now() + waitMs;
+    while (host.now() < until && (await holds())) await host.sleep(100);
   }
-  await endOrphanGroup(owner, { ownPgid: self.pgid, killAfterMs, log });
-  await takeOver(dir, owner);
+  await endOrphanGroup(owner, { host, ownPgid: self.pgid, killAfterMs, log });
+  await takeOver(dir, host, owner);
   return owner;
 }
 
 export async function recordDesktopSlotGroup(
   token: string,
   pgid: number,
-  dir: string = desktopStateDir(),
+  options: { dir?: string; host?: SlotHost } = {},
 ): Promise<void> {
-  const { start } = await processInfo(pgid);
-  updateOwnerSync(dir, token, (owner) => ({
+  const host = options.host ?? SLOT_HOST;
+  const { start } = await host.processInfo(pgid);
+  updateOwnerSync(options.dir ?? desktopStateDir(), token, (owner) => ({
     ...owner,
     pgid,
     ...(start === undefined ? {} : { pgidStart: start }),
@@ -574,14 +641,12 @@ function roundToSecond(ms: number): number {
   return Math.max(0, Math.round(ms / SECOND) * SECOND);
 }
 
-function renewDesktopSlot(
-  token: string,
+export function renewLease(
+  owner: SlotOwner,
   what: string,
-  options: { dir?: string; now?: () => number } = {},
-): SlotOwner | undefined {
-  const dir = options.dir ?? desktopStateDir();
-  const at = (options.now ?? epochMs)();
-  return updateOwnerSync(dir, token, (owner) => ({
+  at: number,
+): SlotOwner {
+  return {
     ...owner,
     progress: { at: isoOf(at), what },
     ...(owner.manual || owner.silenceMs === undefined
@@ -594,12 +659,93 @@ function renewDesktopSlot(
             ),
           ),
         }),
-  }));
+  };
 }
 
-export function reportDesktopProgress(what: string): void {
-  const token = process.env[DESKTOP_SLOT_ENV];
-  if (token) renewDesktopSlot(token, what);
+export function leaseVerdict(
+  owner: SlotOwner,
+  now: number,
+): "holds" | "yields" | "ends" {
+  if (now < epochOf(owner.leaseEndsAt)) return "holds";
+  return owner.notice ? "yields" : "ends";
+}
+
+type SeenHolder = SlotOwner & { alive: boolean };
+
+interface OrphanSlot {
+  index: number;
+  age: number;
+}
+
+interface Eviction {
+  at: number;
+  killed: boolean;
+}
+
+export interface HeadPlan {
+  takeOver: SlotOwner[];
+  evict: { holder: SlotOwner; signal: "SIGTERM" | "SIGKILL" }[];
+  clear: number[];
+  refuse?: SlotOwner;
+  notify: SlotOwner[];
+}
+
+export function headPlan(seen: {
+  holders: readonly SeenHolder[];
+  orphans: readonly OrphanSlot[];
+  evicting: ReadonlyMap<string, Eviction>;
+  now: number;
+  graceMs: number;
+  killAfterMs: number;
+  insideOwnHold: boolean;
+  worktree: string;
+}): HeadPlan {
+  const alive = seen.holders.filter((holder) => holder.alive);
+  const plan: HeadPlan = {
+    takeOver: seen.holders.filter((holder) => !holder.alive),
+    evict: [],
+    clear: seen.orphans
+      .filter((orphan) => orphan.age > ORPHAN_MS)
+      .map((orphan) => orphan.index),
+    notify: [],
+  };
+  for (const holder of alive) {
+    if (seen.now <= epochOf(holder.leaseEndsAt) + seen.graceMs) continue;
+    const signalled = seen.evicting.get(holder.token);
+    if (!signalled) {
+      plan.evict.push({ holder, signal: "SIGTERM" });
+    } else if (
+      !signalled.killed &&
+      seen.now - signalled.at >= seen.killAfterMs
+    ) {
+      plan.evict.push({ holder, signal: "SIGKILL" });
+    }
+  }
+  if (plan.takeOver.length > 0 || plan.clear.length > 0) return plan;
+  const own = alive[0];
+  if (
+    seen.insideOwnHold &&
+    own &&
+    alive.every((holder) => holder.manual && holder.worktree === seen.worktree)
+  ) {
+    return { ...plan, refuse: own };
+  }
+  return {
+    ...plan,
+    notify: alive.filter((holder) => holder.manual && !holder.notice),
+  };
+}
+
+export function reportDesktopProgress(
+  what: string,
+  options: { dir?: string; host?: SlotHost } = {},
+): void {
+  const host = options.host ?? SLOT_HOST;
+  const token = host.env[DESKTOP_SLOT_ENV];
+  if (!token) return;
+  updateOwnerSync(options.dir ?? desktopStateDir(), token, (owner) =>
+    renewLease(owner, what, host.now()),
+  );
 }
 
 export function throttledProgress(
@@ -621,9 +767,12 @@ function describeHolders(holders: readonly SlotOwner[], now: number): string {
     .join("\n");
 }
 
-function heldBy(holders: readonly SlotOwner[]): string | undefined {
+function heldBy(
+  holders: readonly SlotOwner[],
+  now: number,
+): string | undefined {
   return holders.length > 0
-    ? `slots held by:\n${describeHolders(holders, epochMs())}`
+    ? `slots held by:\n${describeHolders(holders, now)}`
     : undefined;
 }
 
@@ -642,15 +791,18 @@ function waitingMessage({
   waiters,
   holders,
   deadline,
+  now,
 }: {
   admission: Admission;
   position: number;
   waiters: readonly QueueTicket[];
   holders: readonly SlotOwner[];
   deadline: number;
+  now: number;
 }): string {
   const place = `position ${position + 1} of ${waiters.length} in the ${admission.queueName}`;
-  const held = heldBy(holders) ?? "the slot is free for the head of the queue.";
+  const held =
+    heldBy(holders, now) ?? "the slot is free for the head of the queue.";
   return `${admission.slotName}: waiting at ${place}, Admission Deadline ${isoOf(deadline)}; ${held}`;
 }
 
@@ -661,6 +813,7 @@ function blockedMessage({
   holders,
   ahead,
   gate,
+  now,
 }: {
   admission: Admission;
   waitMs: number;
@@ -668,9 +821,10 @@ function blockedMessage({
   holders: readonly SlotOwner[];
   ahead: readonly QueueTicket[];
   gate?: string;
+  now: number;
 }): string {
   const by =
-    heldBy(holders) ??
+    heldBy(holders, now) ??
     (gate
       ? `this run held a slot, but the Memory Gate stayed closed: ${gate}.`
       : "the slot changed hands as the deadline passed.");
@@ -748,11 +902,13 @@ async function writeAtomic(path: string, text: string): Promise<void> {
 
 async function enqueue(
   dir: string,
+  host: SlotHost,
   record: Omit<QueueTicket, "seq">,
 ): Promise<QueueTicket> {
-  using _mutex = await mutex(join(dir, `${QUEUE}.lock`));
+  using _mutex = await mutex(join(dir, `${QUEUE}.lock`), host);
   const seqPath = join(dir, QUEUE_SEQ);
-  const last = Number(await readFile(seqPath, "utf8").catch(() => "0")) || 0;
+  const stored = Number(await readFile(seqPath, "utf8").catch(() => "0"));
+  const last = Number.isNaN(stored) ? 0 : stored;
   const ticket = { ...record, seq: last + 1 };
   await writeAtomic(seqPath, String(ticket.seq));
   await writeAtomic(ticketPath(dir, ticket), JSON.stringify(ticket));
@@ -761,8 +917,8 @@ async function enqueue(
 
 async function mutex(
   path: string,
-  staleMs = STALE_QUEUE_LOCK_MS,
-  pollMs = 5,
+  host: SlotHost,
+  { staleMs = STALE_QUEUE_LOCK_MS, pollMs = 5 } = {},
 ): Promise<Disposable> {
   const tokenPath = join(path, "token");
   const token = randomUUID();
@@ -781,28 +937,31 @@ async function mutex(
         },
       };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if ((await age(path)) > staleMs) {
+      if (!isErrnoException(error, "EEXIST")) throw error;
+      if ((await age(path, host)) > staleMs) {
         await rm(path, { recursive: true, force: true });
       }
-      await delay(pollMs);
+      await host.sleep(pollMs);
     }
   }
 }
 
 export async function holdDesktopMutex(
   name: string,
-  options: { dir?: string; staleMs?: number } = {},
+  options: { dir?: string; staleMs?: number; host?: SlotHost } = {},
 ): Promise<Disposable> {
   const dir = options.dir ?? desktopStateDir();
   await mkdir(dir, { recursive: true });
-  return await mutex(join(dir, name), options.staleMs ?? 30 * SECOND, 20);
+  return await mutex(join(dir, name), options.host ?? SLOT_HOST, {
+    staleMs: options.staleMs ?? 30 * SECOND,
+    pollMs: 20,
+  });
 }
 
 async function liveTickets(
   dir: string,
-  self?: string,
-  reap = true,
+  host: SlotHost,
+  { self, reap = true }: { self?: string; reap?: boolean } = {},
 ): Promise<QueueTicket[]> {
   const names = await readdir(join(dir, QUEUE)).catch(() => []);
   const tickets: QueueTicket[] = [];
@@ -812,7 +971,7 @@ async function liveTickets(
       await readFile(path, "utf8").catch(() => ""),
     );
     if (!ticket) continue;
-    if (ticket.token !== self && !(await isHolderAlive(ticket))) {
+    if (ticket.token !== self && !(await isHolderAlive(ticket, host))) {
       if (reap) await rm(path, { force: true });
       continue;
     }
@@ -830,7 +989,7 @@ async function tryClaim(
   try {
     await mkdir(slotPath(dir, 0));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return undefined;
+    if (isErrnoException(error, "EEXIST")) return undefined;
     throw error;
   }
   const claimed = { ...owner, slots: [0] };
@@ -874,7 +1033,7 @@ function updateOwnerSync(
       written = true;
     } catch (error) {
       rmSync(draft, { force: true });
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!isErrnoException(error, "ENOENT")) throw error;
     }
   }
   return written ? next : undefined;
@@ -938,29 +1097,17 @@ function readOwnerSync(dir: string, index: number): SlotOwner | undefined {
   }
 }
 
-async function age(path: string): Promise<number> {
+async function age(path: string, host: SlotHost): Promise<number> {
   try {
-    return epochMs() - (await stat(path)).mtimeMs;
+    return host.now() - (await stat(path)).mtimeMs;
   } catch {
     return 0;
   }
 }
 
-function isAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 const PS_LINE = regex("^\\s*(?<pgid>\\d+)\\s+(?<start>.+?)\\s*$");
 
-async function processInfo(
-  pid: number,
-): Promise<{ start?: string; pgid?: number }> {
+async function processInfo(pid: number): Promise<ProcessInfo> {
   try {
     const { stdout } = await promisify(execFile)(
       "ps",
@@ -981,55 +1128,107 @@ export interface ProcessRecord {
   processStart?: string;
 }
 
+export const SLOT_HOST: SlotHost = {
+  pid: process.pid,
+  env: process.env,
+  now: epochMs,
+  sleep: (ms) => delay(ms),
+  every: (ms, task) => {
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      void task().finally(() => {
+        busy = false;
+      });
+    }, ms);
+    timer.unref();
+    return () => clearInterval(timer);
+  },
+  processInfo,
+  alive: (target) => {
+    try {
+      process.kill(target, 0);
+      return true;
+    } catch (error) {
+      return isErrnoException(error, "EPERM");
+    }
+  },
+  signal: (target, signal) => {
+    process.kill(target, signal);
+  },
+  worktree: (cwd = process.cwd()) => gitToplevel(cwd),
+  memoryGate: ({ dir, waitMs, pollMs, log }) =>
+    Effect.runPromise(
+      passMemoryGate({ dir, deadline: epochMs() + waitMs, pollMs, log }),
+    ),
+  onExit: (release) => {
+    process.on("exit", release);
+    return () => process.off("exit", release);
+  },
+  onSignal: (handler) => {
+    const listener = (signal: NodeJS.Signals) => {
+      handler(signal);
+      if (process.listenerCount(signal) === 0) {
+        process.kill(process.pid, signal);
+      }
+    };
+    for (const signal of SIGNALS) process.on(signal, listener);
+    return () => {
+      for (const signal of SIGNALS) process.off(signal, listener);
+    };
+  },
+  exit: (code) => process.exit(code),
+};
+
 export async function processRecord(
-  pid: number = process.pid,
+  of?: number,
+  host: SlotHost = SLOT_HOST,
 ): Promise<ProcessRecord> {
-  const { start } = await processInfo(pid);
+  const pid = of ?? host.pid;
+  const { start } = await host.processInfo(pid);
   return start === undefined ? { pid } : { pid, processStart: start };
 }
 
-export async function isHolderAlive(record: ProcessRecord): Promise<boolean> {
-  if (!isAlive(record.pid)) return false;
+export async function isHolderAlive(
+  record: ProcessRecord,
+  host: SlotHost = SLOT_HOST,
+): Promise<boolean> {
+  if (!Number.isInteger(record.pid) || record.pid <= 0) return false;
+  if (!host.alive(record.pid)) return false;
   if (record.processStart === undefined) return true;
-  const { start } = await processInfo(record.pid);
+  const { start } = await host.processInfo(record.pid);
   return start === undefined || start === record.processStart;
 }
 
 async function signalHolder(
   holder: SlotOwner,
   signal: NodeJS.Signals,
-  ownPgid: number | undefined,
+  { host, ownPgid }: { host: SlotHost; ownPgid: number | undefined },
 ): Promise<void> {
-  if (holder.pid === process.pid || !(await isHolderAlive(holder))) return;
+  if (holder.pid === host.pid || !(await isHolderAlive(holder, host))) return;
   const targets =
     holder.pgid !== undefined && holder.pgid !== ownPgid
       ? [-holder.pgid, holder.pid]
       : [holder.pid];
   for (const target of targets) {
     try {
-      process.kill(target, signal);
+      host.signal(target, signal);
     } catch {
       // Gone already.
     }
   }
 }
 
-function groupAlive(pgid: number): boolean {
-  try {
-    process.kill(-pgid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 async function endOrphanGroup(
   holder: SlotOwner,
   {
+    host,
     ownPgid,
     killAfterMs,
     log,
   }: {
+    host: SlotHost;
     ownPgid: number | undefined;
     killAfterMs: number;
     log: (message: string) => void;
@@ -1037,7 +1236,7 @@ async function endOrphanGroup(
 ): Promise<void> {
   const { pgid, pgidStart } = holder;
   if (pgid === undefined || pgidStart === undefined || pgid === ownPgid) return;
-  const { start } = await processInfo(pgid);
+  const { start } = await host.processInfo(pgid);
   if (start === undefined || start !== pgidStart) return;
   log(
     `Desktop Slot: the process group ${pgid} of pid ${holder.pid} (${holder.command}) is still running; ending it.`,
@@ -1046,33 +1245,39 @@ async function endOrphanGroup(
     ["SIGTERM", killAfterMs],
     ["SIGKILL", 0],
   ] as const) {
-    if (!groupAlive(pgid)) return;
+    if (!host.alive(-pgid)) return;
     try {
-      process.kill(-pgid, signal);
+      host.signal(-pgid, signal);
     } catch {
       return;
     }
-    const until = epochMs() + waitMs;
-    while (epochMs() < until && groupAlive(pgid)) await delay(100);
+    const until = host.now() + waitMs;
+    while (host.now() < until && host.alive(-pgid)) await host.sleep(100);
   }
 }
 
-async function takeOver(dir: string, seen: SlotOwner): Promise<void> {
-  for (const index of seen.slots) await takeOverSlot(dir, index, seen.token);
+async function takeOver(
+  dir: string,
+  host: SlotHost,
+  seen: SlotOwner,
+): Promise<void> {
+  for (const index of seen.slots) {
+    await takeOverSlot(dir, host, { index, token: seen.token });
+  }
 }
 
 async function takeOverSlot(
   dir: string,
-  index: number,
-  token: string | undefined,
+  host: SlotHost,
+  { index, token }: { index: number; token?: string },
 ): Promise<void> {
   const path = slotPath(dir, index);
   const lock = `${path}.takeover`;
   try {
     await mkdir(lock);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    if ((await age(lock)) > STALE_TAKEOVER_MS) {
+    if (!isErrnoException(error, "EEXIST")) throw error;
+    if ((await age(lock, host)) > STALE_TAKEOVER_MS) {
       await rm(lock, { recursive: true, force: true });
     }
     return;
@@ -1083,7 +1288,7 @@ async function takeOverSlot(
     );
     const unchanged = token
       ? current?.token === token
-      : !current && (await age(path)) > ORPHAN_MS;
+      : !current && (await age(path, host)) > ORPHAN_MS;
     if (unchanged) await rm(path, { recursive: true, force: true });
   } finally {
     await rm(lock, { recursive: true, force: true });
@@ -1106,7 +1311,7 @@ function releaseIfHeld(dir: string, token: string): void {
 
 interface LeaseWatch {
   dir: string;
-  now: () => number;
+  host: SlotHost;
   pollMs: number;
   log: (message: string) => void;
   slotName: string;
@@ -1114,14 +1319,12 @@ interface LeaseWatch {
 }
 
 function watchLease(
-  { dir, now, pollMs, log, slotName, onEnd }: LeaseWatch,
+  { dir, host, pollMs, log, slotName, onEnd }: LeaseWatch,
   owner: SlotOwner,
   { reused }: { reused: boolean },
 ): () => void {
   let announced: string | undefined;
-  let busy = false;
-  const stop = () => clearInterval(timer);
-  const check = async () => {
+  const stop = host.every(pollMs, async () => {
     const current = readOwnerSync(dir, owner.slots[0]!);
     if (current?.token !== owner.token) return stop();
     if (current.manual && reused) return;
@@ -1129,11 +1332,15 @@ function watchLease(
     if (notice && announced !== notice.endsAt) {
       announced = notice.endsAt;
       log(
-        `${slotName}: ${notice.waiter} waits for a slot. This manual hold ends at ${notice.endsAt}, in ${formatDuration(roundToSecond(epochOf(notice.endsAt) - now()))}; save your work. It then ends its command's process group with exit ${EXIT_LEASE_ENDED}.`,
+        `${slotName}: ${notice.waiter} waits for a slot. This manual hold ends at ${notice.endsAt}, in ${formatDuration(roundToSecond(epochOf(notice.endsAt) - host.now()))}; save your work. It then ends its command's process group with exit ${EXIT_LEASE_ENDED}.`,
       );
     }
-    if (now() < epochOf(current.leaseEndsAt)) return;
-    if (notice && (await liveTickets(dir, undefined, false)).length === 0) {
+    const verdict = leaseVerdict(current, host.now());
+    if (verdict === "holds") return;
+    if (
+      verdict === "yields" &&
+      (await liveTickets(dir, host, { reap: false })).length === 0
+    ) {
       const { notice: _gone, leaseEndsAt: _end, ...rest } = current;
       if (updateOwnerSync(dir, owner.token, () => ({ ...rest }))) {
         announced = undefined;
@@ -1145,28 +1352,20 @@ function watchLease(
     }
     stop();
     onEnd(current);
-  };
-  const timer = setInterval(() => {
-    if (busy) return;
-    busy = true;
-    void check().finally(() => {
-      busy = false;
-    });
-  }, pollMs);
-  timer.unref();
+  });
   return stop;
 }
 
 function leaseEnded(
   log: (message: string) => void,
   slotName: string,
-  now: () => number,
+  host: SlotHost,
 ) {
   return (owner: SlotOwner) => {
     log(
-      `${slotName}: the Lease of pid ${owner.pid} (${owner.command}) ended: ${describeLeaseEnd(owner, now())}. Ending this run with exit ${EXIT_LEASE_ENDED}.`,
+      `${slotName}: the Lease of pid ${owner.pid} (${owner.command}) ended: ${describeLeaseEnd(owner, host.now())}. Ending this run with exit ${EXIT_LEASE_ENDED}.`,
     );
-    process.exit(EXIT_LEASE_ENDED);
+    host.exit(EXIT_LEASE_ENDED);
   };
 }
 
@@ -1178,7 +1377,7 @@ function reusedSlot(watch: LeaseWatch, owner: SlotOwner): DesktopSlot {
     reused: true,
     release: stop,
     progress: (what) => {
-      renewDesktopSlot(owner.token, what, watch);
+      renew(watch, owner.token, what);
     },
     [Symbol.dispose]: stop,
   };
@@ -1192,46 +1391,48 @@ function heldSlot(
     gateAdmitted,
     tokenEnv,
     display,
+    paintHost,
   }: {
     signals: boolean;
     gateAdmitted: boolean;
     tokenEnv: string;
     display: boolean;
+    paintHost?: PaintHost;
   },
 ): DesktopSlot {
-  const { dir } = watch;
+  const { dir, host } = watch;
   let released = false;
   const stopLease = watchLease(watch, owner, { reused: false });
-  const awake = display ? holdDisplayAwake() : undefined;
-  const onSignal = (signal: NodeJS.Signals) => {
-    release();
-    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
-  };
+  const awake = display ? holdDisplayAwake(paintHost) : undefined;
   function release() {
     if (released) return;
     released = true;
     stopLease();
     awake?.release();
-    process.off("exit", release);
-    for (const signal of SIGNALS) process.off(signal, onSignal);
-    if (process.env[tokenEnv] === owner.token) delete process.env[tokenEnv];
-    if (gateAdmitted) delete process.env[MEMORY_GATE_ADMITTED_ENV];
+    offExit();
+    offSignal?.();
+    if (host.env[tokenEnv] === owner.token) delete host.env[tokenEnv];
+    if (gateAdmitted) delete host.env[MEMORY_GATE_ADMITTED_ENV];
     releaseIfHeld(dir, owner.token);
   }
-  process.on("exit", release);
-  if (signals) {
-    for (const signal of SIGNALS) process.on(signal, onSignal);
-  }
-  process.env[tokenEnv] = owner.token;
-  if (gateAdmitted) process.env[MEMORY_GATE_ADMITTED_ENV] = "1";
+  const offExit = host.onExit(release);
+  const offSignal = signals ? host.onSignal(release) : undefined;
+  host.env[tokenEnv] = owner.token;
+  if (gateAdmitted) host.env[MEMORY_GATE_ADMITTED_ENV] = "1";
   return {
     dir,
     owner,
     reused: false,
     release,
     progress: (what) => {
-      if (!released) renewDesktopSlot(owner.token, what, watch);
+      if (!released) renew(watch, owner.token, what);
     },
     [Symbol.dispose]: release,
   };
+}
+
+function renew(watch: LeaseWatch, token: string, what: string): void {
+  updateOwnerSync(watch.dir, token, (owner) =>
+    renewLease(owner, what, watch.host.now()),
+  );
 }

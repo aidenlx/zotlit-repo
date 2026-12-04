@@ -1,6 +1,6 @@
 import { cp, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { MarkdownView } from "obsidian";
+import type { MarkdownView, View } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
@@ -11,6 +11,7 @@ import {
   LIBRARY_SCOPE_SETTING_KEY,
 } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { revealQueryView } from "./note-query-view.ts";
@@ -18,8 +19,12 @@ import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
 import type { QueryViewElement } from "./page-helpers.ts";
 import type { QueryPrintModal } from "./page-query-types.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
-import { dragScrollBar } from "./scroll-drag.ts";
 import type { DragHost } from "./scroll-drag.ts";
+import { dragScrollBar } from "./scroll-drag.ts";
+import {
+  openTableScrolledAtFirstRow,
+  topEdgeThroughLearnedHeights,
+} from "./top-edge-row.ts";
 import { expectEditorSide, openEditorAt } from "./vault-editor-side.ts";
 import {
   clearVault,
@@ -422,9 +427,17 @@ describe.skipIf(!reachable)("Library View long lists", () => {
       await openLibrary(layout);
       const parts = await obRunUntil(
         vaultId,
-        async ({ app }, { box, layout }) => {
-          const remote =
-            require("@electron/remote") as typeof import("@electron/remote");
+        (
+          { app },
+          { box, layout },
+        ): {
+          row: number;
+          gutter: number | null;
+          parts: Record<
+            string,
+            { outline: Record<string, number>; row: Record<string, number> }
+          >;
+        } | null => {
           const view = app.workspace.getLeavesOfType("zotlit-library")[0]!
             .view as LibraryView;
           const list = view.contentEl.querySelector<HTMLElement>(box);
@@ -435,13 +448,14 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             style.getPropertyValue("--zt-virtual-row"),
           );
           const bounds = list.getBoundingClientRect();
+          const headerHeight = Number.parseFloat(
+            list.style.getPropertyValue("--zt-table-header-height"),
+          );
           const origin =
             bounds.top +
             list.clientTop +
             Number.parseFloat(style.paddingTop) +
-            (Number.parseFloat(
-              list.style.getPropertyValue("--zt-table-header-height"),
-            ) || 0);
+            (Number.isNaN(headerHeight) ? 0 : headerHeight);
           const entries = [
             ...list.querySelectorAll<HTMLElement>("[data-index]"),
           ];
@@ -467,92 +481,114 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             };
           };
           const at = rect(entry);
-          const frame = () =>
-            new Promise((resolve) => requestAnimationFrame(resolve));
-          for (const el of entries) el.style.visibility = "hidden";
-          const contents = remote.getCurrentWebContents();
-          const zoom = contents.getZoomFactor();
-          const image = await (async () => {
-            try {
-              await frame();
-              await frame();
-              return await contents.capturePage({
-                x: Math.round(bounds.left * zoom),
-                y: Math.round(at.top * zoom),
-                width: Math.round((bounds.right - bounds.left) * zoom),
-                height: Math.round((at.bottom - at.top + 2) * zoom),
-              });
-            } finally {
-              for (const el of entries) el.style.visibility = "";
-            }
-          })();
-          const size = image.getSize();
-          const bmp = image.toBitmap();
-          const k = Math.sqrt(bmp.length / 4 / (size.width * size.height));
-          const W = Math.round(size.width * k);
-          const H = Math.round(size.height * k);
-          const scale = W / (bounds.right - bounds.left);
-          const lum = (x: number, y: number) => {
-            const i = (y * W + x) * 4;
-            return (bmp[i]! + bmp[i + 1]! * 2 + bmp[i + 2]!) >> 2;
-          };
-          const hist = new Uint32Array(256);
-          for (let y = 0; y < H; y++)
-            for (let x = 0; x < W; x++) hist[lum(x, y)]!++;
-          let bg = 0;
-          for (let i = 1; i < 256; i++) if (hist[i]! > hist[bg]!) bg = i;
-          const ink = ({
-            left,
-            right,
-            top,
-            bottom,
-          }: {
-            left: number;
-            right: number;
-            top: number;
-            bottom: number;
-          }) => {
-            const x0 = Math.max(0, Math.round((left - bounds.left) * scale));
-            const x1 = Math.min(W, Math.round((right - bounds.left) * scale));
-            const y0 = Math.max(0, Math.round((top - at.top) * scale));
-            const y1 = Math.min(H, Math.round((bottom - at.top) * scale));
-            let found = null as null | {
-              left: number;
-              top: number;
-              right: number;
-              bottom: number;
-            };
-            for (let y = y0; y < y1; y++)
-              for (let x = x0; x < x1; x++) {
-                if (Math.abs(lum(x, y) - bg) < 8) continue;
-                found ??= { left: x, top: y, right: x + 1, bottom: y + 1 };
-                found.left = Math.min(found.left, x);
-                found.top = Math.min(found.top, y);
-                found.right = Math.max(found.right, x + 1);
-                found.bottom = Math.max(found.bottom, y + 1);
-              }
-            return (
-              found && {
-                left: found.left / scale + bounds.left,
-                top: found.top / scale + at.top,
-                right: found.right / scale + bounds.left,
-                bottom: found.bottom / scale + at.top,
-              }
-            );
-          };
           const middle = (r: { top: number; bottom: number }) =>
             (r.top + r.bottom) / 2;
-          const end = bounds.left + list.clientLeft + list.clientWidth;
-          const line = ink({
-            left: end - 40,
-            right: end - 20,
-            top: at.bottom - 6,
-            bottom: at.bottom,
+          const split = (text: string, by: string) => {
+            const out: string[] = [];
+            let depth = 0;
+            let start = 0;
+            for (let i = 0; i < text.length; i++) {
+              const c = text[i];
+              if (c === "(") depth++;
+              else if (c === ")") depth--;
+              else if (c === by && depth === 0) {
+                out.push(text.slice(start, i).trim());
+                start = i + 1;
+              }
+            }
+            out.push(text.slice(start).trim());
+            return out.filter((part) => part !== "");
+          };
+          const length = (value: string, basis: number) => {
+            const tokens = value.match(
+              /min\(|max\(|calc\(|[\d.]+(?:e-?\d+)?(?:px|%)?|[-+*/(),]/g,
+            )!;
+            let i = 0;
+            const sum = (): number => {
+              let total = product();
+              while (tokens[i] === "+" || tokens[i] === "-")
+                total += tokens[i++] === "+" ? product() : -product();
+              return total;
+            };
+            const product = (): number => {
+              let total = unit();
+              while (tokens[i] === "*" || tokens[i] === "/")
+                total = tokens[i++] === "*" ? total * unit() : total / unit();
+              return total;
+            };
+            const unit = (): number => {
+              const token = tokens[i++]!;
+              if (token === "-") return -unit();
+              if (token === "min(" || token === "max(") {
+                const args = [sum()];
+                while (tokens[i++] === ",") args.push(sum());
+                return token === "min(" ? Math.min(...args) : Math.max(...args);
+              }
+              if (token === "calc(" || token === "(") {
+                const inner = sum();
+                i++;
+                return inner;
+              }
+              const number = Number.parseFloat(token);
+              return token.endsWith("%") ? (number * basis) / 100 : number;
+            };
+            return sum();
+          };
+          const tileOrigin = style.backgroundOrigin.split(",")[0]!.trim();
+          const inset = (side: "Left" | "Top" | "Right") =>
+            tileOrigin === "border-box"
+              ? -Number.parseFloat(style[`border${side}Width`])
+              : tileOrigin === "content-box"
+                ? Number.parseFloat(style[`padding${side}`])
+                : 0;
+          const area = {
+            left: bounds.left + list.clientLeft + inset("Left"),
+            top: bounds.top + list.clientTop + inset("Top"),
+            width: list.clientWidth - inset("Left") - inset("Right"),
+          };
+          const sizes = split(style.backgroundSize, ",");
+          const positions = split(style.backgroundPosition, ",");
+          const layers = split(style.backgroundImage, ",").map((image, i) => {
+            const [width, height] = split(sizes[i]!, " ");
+            const tile = length(height!, 0);
+            const [x, y] = split(positions[i]!, " ");
+            const left = area.left + length(x!, area.width);
+            const offset = area.top + length(y!, 0);
+            const top = offset + Math.round((at.top - offset) / tile) * tile;
+            const stops = split(image.slice(image.indexOf("(") + 1, -1), ",")
+              .filter((stop) => !/^to |deg$/.test(stop))
+              .map((stop) => {
+                const words = split(stop, " ");
+                const color = words.shift()!;
+                return {
+                  shown: !/^(transparent|rgba\(.*,\s*0\))$/.test(color),
+                  at: words.map((word) => length(word, tile)),
+                };
+              });
+            let last = 0;
+            const clamped = stops.map((stop) =>
+              stop.at.map((p) => (last = Math.max(last, p))),
+            );
+            const shown = stops.findIndex((stop) => stop.shown);
+            const from = clamped[shown]!;
+            const to =
+              from.length > 1
+                ? from.at(-1)!
+                : (clamped[shown + 1]?.[0] ?? tile);
+            return {
+              left,
+              right: left + length(width!, area.width),
+              top: top + from[0]!,
+              bottom: top + to,
+            };
           });
           const border = Number.parseFloat(
-            getComputedStyle(entry).borderBottomWidth,
+            getComputedStyle(
+              layout === "table" ? entry.querySelector("td")! : entry,
+            ).borderBottomWidth,
           );
-          const under = line && {
+          const line = layers.at(-1)!;
+          const under = {
             outline: { top: line.top },
             row: { top: at.bottom - border },
           };
@@ -562,17 +598,12 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             const padding = Number.parseFloat(
               getComputedStyle(cell).paddingLeft,
             );
-            const bar = ink({
-              left: gutter.right - 2,
-              right: gutter.right + 60,
-              top: at.top + 2,
-              bottom: at.bottom - 3,
-            });
+            const bar = layers[0]!;
             return {
               row,
               gutter: gutter.right,
               parts: {
-                bar: bar && {
+                bar: {
                   outline: { left: bar.left, middle: middle(bar) },
                   row: { left: rect(cell).left + padding, middle: middle(at) },
                 },
@@ -584,35 +615,18 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           const shape = rect(icon.querySelector("svg") ?? icon);
           const title = rect(entry.querySelector("[data-query-papers-title]")!);
           const meta = rect(entry.querySelector("[data-query-papers-meta]")!);
-          const iconInk = ink({
-            left: shape.left - 3,
-            right: shape.right + 2,
-            top: at.top + 2,
-            bottom: at.bottom - 3,
-          });
-          const titleInk = ink({
-            left: title.left - 3,
-            right: title.left + 40,
-            top: at.top + 2,
-            bottom: title.bottom,
-          });
-          const metaInk = ink({
-            left: meta.left - 3,
-            right: meta.left + 40,
-            top: meta.top,
-            bottom: at.bottom - 3,
-          });
+          const [iconBar, titleBar, metaBar] = layers;
           return {
             row,
             gutter: null,
             parts: {
-              icon: iconInk && { outline: iconInk, row: shape },
-              title: titleInk && {
-                outline: { left: titleInk.left, middle: middle(titleInk) },
+              icon: { outline: iconBar!, row: shape },
+              title: {
+                outline: { left: titleBar!.left, middle: middle(titleBar!) },
                 row: { left: title.left, middle: middle(title) },
               },
-              meta: metaInk && {
-                outline: { left: metaInk.left, middle: middle(metaInk) },
+              meta: {
+                outline: { left: metaBar!.left, middle: middle(metaBar!) },
                 row: { left: meta.left, middle: middle(meta) },
               },
               line: under,
@@ -635,7 +649,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           part,
           pair != null &&
             Object.entries(pair.outline).every(
-              ([key, value]) => Math.abs(value - pair.row[key]!) <= 1,
+              ([key, value]) => Math.abs(value - pair.row[key]!) <= 0.5,
             ),
         ]),
       );
@@ -666,7 +680,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
     expect(drag.columnWidths).toHaveLength(1);
     const [first, ...later] = drag.columnWidths[0]!.split(" ").map(Number);
     expect(first).toBe(300);
-    expect(new Set(later)).toEqual(new Set([150]));
+    expect(new Set(later)).toEqual(new Set([200]));
     const wide = await obRun(
       vaultId,
       async ({ app }, { box }) => {
@@ -950,11 +964,12 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           modalProto.open = new Proxy(open, {
             apply(target, receiver: QueryPrintModal, args) {
               capture.modal = receiver;
-              return Reflect.apply(target, receiver, args);
+              const opened: unknown = Reflect.apply(target, receiver, args);
+              return opened;
             },
           });
           try {
-            (leaf.view as unknown as { printToPdf(): void }).printToPdf();
+            (leaf.view as View & { printToPdf(): void }).printToPdf();
           } finally {
             modalProto.open = open;
           }
@@ -1610,7 +1625,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             `${root} .callout [data-query-table]`,
           );
           const cell = table?.tHead?.rows[0]?.cells[1];
-          if (!table || !cell || !table.tBodies.length) return null;
+          if (!table || !cell || table.tBodies.length === 0) return null;
           table.closest<HTMLElement>(".zt-table-scroller")!.scrollTop = 600;
           const style = getComputedStyle(cell);
           return {
@@ -1628,6 +1643,82 @@ describe.skipIf(!reachable)("Library View long lists", () => {
       );
       expect(header!.color).toMatch(/^rgb\(/);
       expect(header!.tint).toContain("linear-gradient");
+    },
+    120_000,
+  );
+
+  it.each(
+    (["list", "papers"] as const).flatMap((layout) =>
+      NOTE_MODES.map((mode) => [layout, mode] as const),
+    ),
+  )(
+    "draws the rows of a long %s embed in a callout in %s in the callout's tint",
+    async (layout, mode) => {
+      const queryPath = `Long callout ${layout}.zotquery`;
+      const notePath = `Long callout ${layout}.md`;
+      await using cleanup = new AsyncDisposableStack();
+      await createFiles(cleanup, {
+        [queryPath]: [
+          "views:",
+          `  - type: ${layout}`,
+          "    name: All",
+          "    from: items",
+          '    filters: library == "personal"',
+          "",
+        ].join("\n"),
+        [notePath]: [
+          "# Callout",
+          "",
+          `> [!note] A ${layout}`,
+          `> ![[${queryPath}]]`,
+          "",
+        ].join("\n"),
+      });
+      await obRun(
+        vaultId,
+        async ({ app }, { notePath, mode }) => {
+          const leaf = app.workspace.getLeaf("tab");
+          await leaf.openFile(app.vault.getFileByPath(notePath)!, {
+            state: { mode },
+          });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+        },
+        { notePath, mode },
+      );
+      const row = await obRunUntil(
+        vaultId,
+        ({ app }, { notePath, root, box, rowSelector }) => {
+          const leaf = app.workspace
+            .getLeavesOfType("markdown")
+            .find((l) => (l.view as MarkdownView).file?.path === notePath)!;
+          const scroller = leaf.view.containerEl.querySelector<HTMLElement>(
+            `${root} .callout :is(${box})`,
+          );
+          const li = scroller
+            ?.querySelector<HTMLElement>(rowSelector)
+            ?.closest<HTMLElement>("li");
+          if (!scroller || !li) return null;
+          const style = getComputedStyle(li);
+          return {
+            windowed:
+              scroller.style.getPropertyValue("--zt-virtual-size") !== "",
+            color: style.backgroundColor,
+            tint: style.backgroundImage,
+          };
+        },
+        {
+          notePath,
+          root: MODE_ROOT[mode],
+          box: EMBED_BOX,
+          rowSelector: ROWS[layout],
+        },
+        {
+          what: `the callout's ${layout} rows drawn in a window`,
+          ready: (r) => r !== null && r.windowed,
+        },
+      );
+      expect(row!.color).toMatch(/^rgb\(/);
+      expect(row!.tint).toContain("linear-gradient");
     },
     120_000,
   );
@@ -1939,7 +2030,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           ready: (result) => result !== null,
         },
       );
-      expect(geometry).toMatchObject({ cells: [expect.any(String)] });
+      expect(geometry).toMatchObject({ cells: [anyString] });
     },
     120_000,
   );
@@ -1966,21 +2057,19 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         "",
       ].join("\n"),
     });
-    await obRun(
-      vaultId,
-      async ({ app }, { path }) => {
-        const leaf = app.workspace.getLeaf("tab");
-        await leaf.openFile(app.vault.getFileByPath(path)!);
-        app.workspace.setActiveLeaf(leaf, { focus: true });
-      },
-      { path },
-    );
+    await openTableScrolledAtFirstRow(vaultId, path, cleanup);
+    const held = await topEdgeThroughLearnedHeights(vaultId);
+    expect(
+      held.after.index,
+      "the row under the top edge after the heights are learned",
+    ).toBe(held.before.index);
+    expect(held.after.offset).toBeCloseTo(held.before.offset, 0);
     const [middle, last] = await obRunUntil(
       vaultId,
       async ({ app }) => {
         const view = app.workspace.getLeavesOfType("zotlit-query-file")[0]
-          ?.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
-        if (!view) return [];
+          ?.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
+        if (view == null) return [];
         await view.query.settled;
         const keys =
           view.query.state.getState().results?.rows.map((r) => r.indexedKey) ??
@@ -1988,8 +2077,13 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         const box =
           view.contentEl.querySelector<HTMLElement>(".zt-table-scroller");
         if (!box || keys.length <= 100) return [];
+        const from = box.scrollTop;
         box.scrollTop = box.scrollHeight / 2;
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        if (box.scrollTop !== from)
+          await new Promise((resolve) =>
+            box.addEventListener("scroll", resolve, { once: true }),
+          );
+        await new Promise((resolve) => requestAnimationFrame(resolve));
         const under =
           box.getBoundingClientRect().top +
           box.querySelector("thead")!.offsetHeight;

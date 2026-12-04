@@ -1,6 +1,26 @@
+import { createRequire } from "node:module";
+import { dirname, resolve, sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 
 export type Rule = Parameters<RuleTester["run"]>[1];
+export type Context = Parameters<NonNullable<Rule["create"]>>[0];
+export type OxcNode = Parameters<Context["sourceCode"]["getScope"]>[0];
+
+export function resolveSource(specifier: string, importer: string): string {
+  try {
+    return createRequire(importer).resolve(specifier).split(sep).join("/");
+  } catch {
+    return specifier.startsWith(".")
+      ? resolve(dirname(importer), specifier).split(sep).join("/")
+      : specifier;
+  }
+}
+
+const TEST_FILE = /\.test(?=\.[cm]?tsx?$)/u;
+
+export function subjectOf(filename: string): string {
+  return filename.split(sep).join("/").replace(TEST_FILE, "");
+}
 
 export interface AstNode {
   readonly type: string;
@@ -17,6 +37,15 @@ export interface AstNode {
   readonly superClass?: AstNode | null;
 }
 
+export function isAstNode(value: unknown): value is AstNode {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof value.type === "string"
+  );
+}
+
 export function isMemberOf(
   node: AstNode | undefined,
   objects: ReadonlySet<string>,
@@ -31,6 +60,96 @@ export function isMemberOf(
     typeof node.property.name === "string" &&
     name(node.property.name)
   );
+}
+
+export interface Definition {
+  readonly type: string;
+  readonly name?: AstNode;
+  readonly node: AstNode & {
+    readonly id?: AstNode;
+    readonly init?: AstNode | null;
+    readonly importKind?: string;
+    readonly imported?: AstNode;
+  };
+  readonly parent?: (AstNode & ModuleStatement) | null;
+}
+
+function isDefinition(value: unknown): value is Definition {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof value.type === "string" &&
+    "node" in value &&
+    isAstNode(value.node)
+  );
+}
+
+export function definitionOf(
+  context: Context,
+  node: AstNode,
+): Definition | undefined {
+  for (
+    let scope = context.sourceCode.getScope(node as never);
+    scope != null;
+    scope = scope.upper!
+  ) {
+    const variable = scope.set.get(node.name as string);
+    if (variable) {
+      const definition: unknown = variable.defs[0];
+      return isDefinition(definition) ? definition : undefined;
+    }
+  }
+  return undefined;
+}
+
+export function importOf(
+  definition: Definition | undefined,
+): { readonly source: string; readonly name: string } | undefined {
+  const source = definition?.parent?.source?.value;
+  if (
+    definition?.type !== "ImportBinding" ||
+    definition.parent?.importKind === "type" ||
+    definition.node.importKind === "type" ||
+    typeof source !== "string"
+  )
+    return undefined;
+  const { node } = definition;
+  if (node.type === "ImportNamespaceSpecifier") return { source, name: "*" };
+  const name =
+    node.type === "ImportDefaultSpecifier"
+      ? "default"
+      : (node.imported?.name ?? node.imported?.value);
+  return typeof name === "string" ? { source, name } : undefined;
+}
+
+export function constOf(
+  definition: Definition | undefined,
+): { readonly id: AstNode; readonly init: AstNode } | undefined {
+  const { id, init } = definition?.node ?? {};
+  return definition?.type === "Variable" &&
+    definition.parent?.kind === "const" &&
+    id &&
+    init
+    ? { id, init }
+    : undefined;
+}
+
+export function declaredName(
+  context: Context,
+  node: AstNode | undefined,
+  seen = new Set<AstNode>(),
+): string | undefined {
+  if (node?.type !== "Identifier" || seen.has(node)) return undefined;
+  seen.add(node);
+  const definition = definitionOf(context, node);
+  const alias = constOf(definition);
+  if (alias?.id.type === "Identifier" && alias.init.type === "Identifier")
+    return declaredName(context, alias.init, seen);
+  const imported = importOf(definition)?.name;
+  return imported && imported !== "*" && imported !== "default"
+    ? imported
+    : (node.name as string);
 }
 
 export interface ModuleStatement extends AstNode {
@@ -56,43 +175,47 @@ export function hasSource(node: ModuleStatement): boolean {
   );
 }
 
-const EFFECT_HELPER_MODULE =
-  /^(?:@zotlit\/(?:plugin-kernel|obsidian-kit|obsidian-desktop)\/|#)effect-/u;
+const EFFECT_HELPER_MODULE = /\/src\/(?:worker\/)?effect-[^/]+$/u;
+const BRIDGE_MODULE = "/plugin-kernel/src/effect-bridge.ts";
+const LOG_MODULE = "/plugin-kernel/src/effect-log.ts";
+const WRAPPER_MODULE = "/plugin-kernel/src/effect.ts";
 
-function isEffectModule(source: string): boolean {
+export function isEffectEntry(source: string, importer: string): boolean {
+  return (
+    source === "effect" ||
+    resolveSource(source, importer).endsWith(WRAPPER_MODULE)
+  );
+}
+
+function isEffectModule(source: string, path: string): boolean {
   return (
     source === "effect" ||
     source.startsWith("effect/") ||
-    EFFECT_HELPER_MODULE.test(source)
+    path.endsWith(WRAPPER_MODULE) ||
+    EFFECT_HELPER_MODULE.test(path)
   );
 }
 
-function isBridgeType(statement: ModuleStatement, source: string): boolean {
+function isBridgeType(statement: ModuleStatement, path: string): boolean {
   return (
     statement.type === "ImportDeclaration" &&
     statement.importKind === "type" &&
-    (source === "@zotlit/plugin-kernel/effect-bridge.ts" ||
-      source === "#effect-bridge.ts")
+    path.endsWith(BRIDGE_MODULE)
   );
 }
 
-export function importsEffect(statements: readonly ModuleStatement[]): boolean {
+export function importsEffect(
+  statements: readonly ModuleStatement[],
+  importer: string,
+): boolean {
   return statements.some((statement) => {
     if (!hasSource(statement)) return false;
     const source = statement.source?.value;
-    return (
-      typeof source === "string" &&
-      isEffectModule(source) &&
-      !isBridgeType(statement, source)
-    );
+    if (typeof source !== "string") return false;
+    const path = resolveSource(source, importer);
+    return isEffectModule(source, path) && !isBridgeType(statement, path);
   });
 }
-
-const LOGGING_SOURCES = new Set([
-  "effect",
-  "@zotlit/plugin-kernel/effect-log.ts",
-  "#effect-log.ts",
-]);
 
 const LOGGING_NAMES = new Set([
   "Effect",
@@ -104,22 +227,25 @@ const LOGGING_NAMES = new Set([
 const LOGGING_EFFECT_MEMBER =
   /^(?:log(?:Trace|Debug|Info|Warning|Error|Fatal|WithLevel)?|annotateLogs|withLogSpan|runSyncWith)$/u;
 
-const EFFECT_MEMBER = /\bEffect\.(\w+)/gu;
+function isLoggingSource(source: string, path: string): boolean {
+  return source === "effect" || path.endsWith(LOG_MODULE);
+}
 
-function importsOnlyLogging(statements: readonly ModuleStatement[]): boolean {
+function importsOnlyLogging(
+  statements: readonly ModuleStatement[],
+  importer: string,
+): boolean {
   return statements.every((statement) => {
     if (!hasSource(statement)) return true;
     const source = statement.source?.value;
-    if (
-      typeof source !== "string" ||
-      !isEffectModule(source) ||
-      isBridgeType(statement, source)
-    )
+    if (typeof source !== "string") return true;
+    const path = resolveSource(source, importer);
+    if (!isEffectModule(source, path) || isBridgeType(statement, path))
       return true;
     return (
       statement.type === "ImportDeclaration" &&
       statement.importKind !== "type" &&
-      LOGGING_SOURCES.has(source) &&
+      isLoggingSource(source, path) &&
       (statement.specifiers ?? []).every(
         (specifier) =>
           specifier.type === "ImportSpecifier" &&
@@ -129,15 +255,42 @@ function importsOnlyLogging(statements: readonly ModuleStatement[]): boolean {
   });
 }
 
+function effectMembers(
+  statements: readonly ModuleStatement[],
+  context: Context,
+): string[] {
+  return statements
+    .flatMap((statement) =>
+      statement.type === "ImportDeclaration"
+        ? (statement.specifiers ?? [])
+        : [],
+    )
+    .filter(
+      (specifier) =>
+        specifier.type === "ImportSpecifier" &&
+        specifier.imported?.name === "Effect",
+    )
+    .flatMap((specifier) =>
+      context.sourceCode.scopeManager.getDeclaredVariables(specifier as never),
+    )
+    .flatMap((variable) => variable.references)
+    .flatMap(({ identifier }) => {
+      const member = identifier.parent;
+      return member.type === "MemberExpression" &&
+        !member.computed &&
+        member.object === identifier
+        ? [member.property.name]
+        : [];
+    });
+}
+
 export function isEffectCode(
   statements: readonly ModuleStatement[],
-  sourceText: string,
+  context: Context,
 ): boolean {
-  if (!importsEffect(statements)) return false;
-  if (!importsOnlyLogging(statements)) return true;
-  const members = [...sourceText.matchAll(EFFECT_MEMBER)].map(
-    ([, member]) => member!,
-  );
+  if (!importsEffect(statements, context.filename)) return false;
+  if (!importsOnlyLogging(statements, context.filename)) return true;
+  const members = effectMembers(statements, context);
   return (
     members.length === 0 ||
     members.some((member) => !LOGGING_EFFECT_MEMBER.test(member))

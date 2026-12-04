@@ -10,13 +10,13 @@ import type { ReferenceEntry } from "#obsidian/references/entries.ts";
 import type { ReferencesCopyTarget } from "#obsidian/references/state.ts";
 import { Effect } from "effect";
 import type { App } from "obsidian";
-import { createContext, useContext } from "react";
 import type { MouseEvent } from "react";
+import { createContext, useContext } from "react";
 
 import {
   openAttachments,
   zoteroAttachmentReader,
-} from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
+} from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
 import { requestProfileSwitch } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import type { ClipboardRepresentation } from "@zotlit/plugin-kernel/clipboard.ts";
 import {

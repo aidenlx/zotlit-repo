@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # The ZotLit Query first author is the first Primary Creator
 
-Amends [ADR 0071](0071-zotlit-query-is-one-command-over-three-datasets-with-relation-lists.md). Decides [#1420](https://github.com/aidenlx/zotlit/issues/1420).
+Decides [#1420](https://github.com/aidenlx/zotlit/issues/1420).
 
 ## Decision
 

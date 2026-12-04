@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # The Companion observes reader focus and selection at their source
 
 A Zotero reader can be a main-window tab or a top-level window. Subscribe to tab selection for the tab path. Subscribe to DOM activation on reader windows and main windows for the window path. Returning to a main window can focus its already-selected reader without another tab change. Track new windows through the window mediator and check the reader as it loads because its activation may have fired by then. At startup use the current focus or mediator recency. A reader window supplies a back-reference after the reader loads. [Zotero reader windows](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/xpcom/reader.js) · [Zotero tab notification](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/tabs.js)
@@ -22,14 +18,14 @@ attachment Item, and selected annotation Item IDs. Use the attachment ID
 to distinguish a document switch from a selection update. Report reader
 closure separately and keep the target when the reader goes inactive or
 the listener becomes unavailable. A later reader push clears the closed
-state. The Freshness Signal carries no data and asks subscribers to refresh.
+state.
 [Local Server contract](../../packages/plugin-services/src/core/local-server/service.ts)
 
 The Live Updates switch sits with the Companion on the Zotero page.
 The server transports the notifications.
 
-The Local Server owns one Hono application and one loopback listener.
-Mount Live Updates once and gate the routes on their own toggle. The
+The Local Server owns one dispatcher for the four Live Updates routes
+and one loopback listener. Gate the routes on their own toggle. The
 listener setting opens the port. Serialize enable and address changes
 with listener closure. Changing only Live Updates refreshes
 availability while keeping the listener. The Advanced page exposes

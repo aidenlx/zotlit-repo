@@ -1,17 +1,17 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Cause, DateTime, Effect, Exit, Fiber } from "effect";
+import { Cause, DateTime, Deferred, Effect, Exit, Fiber } from "effect";
 import { mkdtemp, rm, truncate, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, vi } from "vitest";
 
-import { MAX_PDF_BYTES, borrowedExcerptPage } from "./reader-borrow.ts";
 import type {
   BorrowedExcerptDocument,
   ExcerptCropPage,
   ExcerptReaderDocuments,
 } from "./reader-borrow.ts";
+import { MAX_PDF_BYTES, borrowedExcerptPage } from "./reader-borrow.ts";
 
 const folders: string[] = [];
 
@@ -32,6 +32,17 @@ async function pdfFile(bytes: Uint8Array): Promise<string> {
   const path = join(folder, "paper.pdf");
   await writeFile(path, bytes);
   return path;
+}
+
+function entering<A>(answer: Promise<A>) {
+  const entered = Deferred.makeUnsafe<void>();
+  return {
+    entered: Deferred.await(entered),
+    answer: () => {
+      Deferred.doneUnsafe(entered, Effect.void);
+      return answer;
+    },
+  };
 }
 
 function readerDocument(options: {
@@ -96,13 +107,12 @@ it.effect(
         bytes: new Uint8Array([9, 9, 9, 9]),
       });
 
-      expect(
-        yield* borrowedExcerptPage({
-          readers: reader.readers,
-          path,
-          pageIndex: 0,
-        }),
-      ).toBeNull();
+      const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+        readers: reader.readers,
+        path,
+        pageIndex: 0,
+      });
+      expect(borrowedExcerptPageResult).toBeNull();
       expect(reader.page).not.toHaveBeenCalled();
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -125,8 +135,10 @@ it.effect(
           path,
           pageIndex: 0,
         });
-      expect(yield* borrow()).toBeNull();
-      expect(yield* borrow()).toBeNull();
+      const borrowResult = yield* borrow();
+      expect(borrowResult).toBeNull();
+      const rememberedRefusal = yield* borrow();
+      expect(rememberedRefusal).toBeNull();
 
       expect(reader.bytes).toHaveBeenCalledTimes(1);
     }).pipe(Effect.provide(NodeFileSystem.layer)),
@@ -147,14 +159,16 @@ it.effect("proves again once the file moves past the remembered revision", () =>
         path,
         pageIndex: 0,
       });
-    expect(yield* borrow()).toMatchObject({ page: reader.answered });
+    const borrowResult = yield* borrow();
+    expect(borrowResult).toMatchObject({ page: reader.answered });
 
     yield* Effect.promise(() => writeFile(path, new Uint8Array([5, 6, 7, 8])));
     yield* Effect.promise(() =>
       utimes(path, LATER_MTIME_SECONDS, LATER_MTIME_SECONDS),
     );
 
-    expect(yield* borrow()).toBeNull();
+    const borrowAfterMove = yield* borrow();
+    expect(borrowAfterMove).toBeNull();
     expect(reader.page).toHaveBeenCalledTimes(1);
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -170,25 +184,25 @@ it.effect(
         path,
         bytes: new Uint8Array([9, 9, 9, 9]),
       });
-      expect(
-        yield* borrowedExcerptPage({
-          readers: stale.readers,
-          path,
-          pageIndex: 0,
-        }),
-      ).toBeNull();
+      const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+        readers: stale.readers,
+        path,
+        pageIndex: 0,
+      });
+      expect(borrowedExcerptPageResult).toBeNull();
 
       const reloaded = readerDocument({
         path,
         bytes: new Uint8Array([1, 2, 3, 4]),
       });
-      expect(
-        yield* borrowedExcerptPage({
-          readers: reloaded.readers,
-          path,
-          pageIndex: 0,
-        }),
-      ).toMatchObject({ page: reloaded.answered });
+      const reloadedPage = yield* borrowedExcerptPage({
+        readers: reloaded.readers,
+        path,
+        pageIndex: 0,
+      });
+      expect(reloadedPage).toMatchObject({
+        page: reloaded.answered,
+      });
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -208,13 +222,12 @@ it.effect(
         utimes(path, LATER_MTIME_SECONDS, LATER_MTIME_SECONDS),
       );
 
-      expect(
-        yield* borrowedExcerptPage({
-          readers: reader.readers,
-          path,
-          pageIndex: 0,
-        }),
-      ).toBeNull();
+      const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+        readers: reader.readers,
+        path,
+        pageIndex: 0,
+      });
+      expect(borrowedExcerptPageResult).toBeNull();
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -225,13 +238,12 @@ it.effect("refuses a document whose bytes the host cannot answer", () =>
     );
     const reader = readerDocument({ path, bytes: null });
 
-    expect(
-      yield* borrowedExcerptPage({
-        readers: reader.readers,
-        path,
-        pageIndex: 0,
-      }),
-    ).toBeNull();
+    const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+      readers: reader.readers,
+      path,
+      pageIndex: 0,
+    });
+    expect(borrowedExcerptPageResult).toBeNull();
     expect(reader.page).not.toHaveBeenCalled();
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -240,13 +252,12 @@ it.effect("refuses a reader that holds no document for the file", () =>
   Effect.gen(function* () {
     const readers: ExcerptReaderDocuments = { borrow: vi.fn(() => null) };
 
-    expect(
-      yield* borrowedExcerptPage({
-        readers,
-        path: "/vault/missing.pdf",
-        pageIndex: 0,
-      }),
-    ).toBeNull();
+    const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+      readers,
+      path: "/vault/missing.pdf",
+      pageIndex: 0,
+    });
+    expect(borrowedExcerptPageResult).toBeNull();
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -263,13 +274,12 @@ it.effect(
       });
       reader.page.mockResolvedValue(null);
 
-      expect(
-        yield* borrowedExcerptPage({
-          readers: reader.readers,
-          path,
-          pageIndex: 0,
-        }),
-      ).toBeNull();
+      const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+        readers: reader.readers,
+        path,
+        pageIndex: 0,
+      });
+      expect(borrowedExcerptPageResult).toBeNull();
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -285,20 +295,21 @@ it.effect(
         bytes: new Uint8Array([1, 2, 3, 4]),
       });
       const reading = Promise.withResolvers<ExcerptCropPage | null>();
-      reader.page.mockImplementation(() => reading.promise);
+      const page = entering(reading.promise);
+      reader.page.mockImplementation(page.answer);
 
       const pending = yield* borrowedExcerptPage({
         readers: reader.readers,
         path,
         pageIndex: 0,
       }).pipe(Effect.forkChild);
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(reader.page).toHaveBeenCalledTimes(1)),
-      );
+      yield* page.entered;
+      expect(reader.page).toHaveBeenCalledTimes(1);
       reader.current.mockReturnValue(false);
       reading.resolve(reader.answered);
 
-      expect(yield* Fiber.join(pending)).toBeNull();
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toBeNull();
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
@@ -312,16 +323,16 @@ it.effect("stops waiting on a borrowed document read that never settles", () =>
       bytes: new Uint8Array([1, 2, 3, 4]),
     });
     const reading = Promise.withResolvers<Uint8Array | null>();
-    reader.bytes.mockImplementation(() => reading.promise);
+    const bytes = entering(reading.promise);
+    reader.bytes.mockImplementation(bytes.answer);
 
     const pending = yield* borrowedExcerptPage({
       readers: reader.readers,
       path,
       pageIndex: 0,
     }).pipe(Effect.forkChild);
-    yield* Effect.promise(() =>
-      vi.waitFor(() => expect(reader.bytes).toHaveBeenCalledTimes(1)),
-    );
+    yield* bytes.entered;
+    expect(reader.bytes).toHaveBeenCalledTimes(1);
     yield* Fiber.interrupt(pending);
 
     const exit = yield* Fiber.await(pending);
@@ -352,16 +363,16 @@ it.effect("stops waiting on a borrowed page read that never settles", () =>
       page: answered,
     });
     const reading = Promise.withResolvers<ExcerptCropPage | null>();
-    reader.page.mockImplementation(() => reading.promise);
+    const page = entering(reading.promise);
+    reader.page.mockImplementation(page.answer);
 
     const pending = yield* borrowedExcerptPage({
       readers: reader.readers,
       path,
       pageIndex: 0,
     }).pipe(Effect.forkChild);
-    yield* Effect.promise(() =>
-      vi.waitFor(() => expect(reader.page).toHaveBeenCalledTimes(1)),
-    );
+    yield* page.entered;
+    expect(reader.page).toHaveBeenCalledTimes(1);
     yield* Fiber.interrupt(pending);
     const exit = yield* Fiber.await(pending);
     expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(
@@ -386,13 +397,12 @@ it.effect(
         bytes: new Uint8Array([1, 2, 3, 4]),
       });
 
-      expect(
-        yield* borrowedExcerptPage({
-          readers: reader.readers,
-          path,
-          pageIndex: 0,
-        }),
-      ).toBeNull();
+      const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+        readers: reader.readers,
+        path,
+        pageIndex: 0,
+      });
+      expect(borrowedExcerptPageResult).toBeNull();
       expect(reader.bytes).not.toHaveBeenCalled();
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
@@ -403,12 +413,11 @@ it.effect("answers null while no reader documents are wired", () =>
       pdfFile(new Uint8Array([1, 2, 3, 4])),
     );
 
-    expect(
-      yield* borrowedExcerptPage({
-        readers: undefined,
-        path,
-        pageIndex: 0,
-      }),
-    ).toBeNull();
+    const borrowedExcerptPageResult = yield* borrowedExcerptPage({
+      readers: undefined,
+      path,
+      pageIndex: 0,
+    });
+    expect(borrowedExcerptPageResult).toBeNull();
   }).pipe(Effect.provide(NodeFileSystem.layer)),
 );

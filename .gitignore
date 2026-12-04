@@ -10,6 +10,7 @@ output-file.txt
 a-different-file.txt
 dist
 dist-dev
+dist-mobile
 !packages/pdfjs/dist/
 
 npm-debug.log*
@@ -35,4 +36,4 @@ project.inlang/*
 
 .humanlayer
 
-/video/
+packages/search-tokenizer/libraries/

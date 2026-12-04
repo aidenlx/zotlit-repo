@@ -8,8 +8,16 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import {
+  anyOf,
+  objectContaining,
+  stringMatching,
+} from "@zotlit/shared/__fixtures__/matchers";
 
-import { ItemQueryError } from "./error.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import type { ItemQueryError } from "./error.ts";
+import { isItemQueryError } from "./error.ts";
+import type { ItemQueryRequest, QueryDataset, QueryResult } from "./index.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -17,8 +25,6 @@ import {
   formulaReferences,
   ITEMS,
 } from "./index.ts";
-import type { ItemQueryRequest, QueryDataset, QueryResult } from "./index.ts";
-import { runEffect } from "./test-helpers.ts";
 
 const { personal } = SCENARIO_LIBRARIES;
 let scenario: ScenarioDatabase<NodeDatabaseClient>;
@@ -168,7 +174,7 @@ async function failure(
   );
   if (exit._tag === "Success") throw new Error("The query succeeded.");
   const error = Cause.squash(exit.cause);
-  if (!(error instanceof ItemQueryError)) throw error;
+  if (!isItemQueryError(error)) throw error;
   return error;
 }
 
@@ -409,8 +415,8 @@ it("warns about a comparison in the text of a Formula, at the Formula", async ()
     })),
   ).toEqual([
     {
-      code: expect.stringMatching(/^(never|always)-true$/),
-      message: expect.stringMatching(
+      code: stringMatching(/^(never|always)-true$/),
+      message: stringMatching(
         /^In formula\.x: date is a date and "2019" is a string/,
       ),
       location: { argument: "formulas", path: "x", span: { from: 0, to: 13 } },
@@ -554,7 +560,7 @@ describe('onFormulaFault: "leave-out"', () => {
       onFormulaFault: "leave-out",
     });
     expect(result.rows!.map((row) => row.values)).toEqual([
-      { title: expect.any(String), "formula.year": 2019 },
+      { title: anyOf(String), "formula.year": 2019 },
     ]);
     expect(result.query.fields).toEqual([
       "title",
@@ -563,10 +569,10 @@ describe('onFormulaFault: "leave-out"', () => {
     ]);
     expect(result.warnings).toEqual([]);
     expect(result.formulaDiagnostics).toEqual({
-      bad: expect.objectContaining({
+      bad: objectContaining({
         code: "wrong-operand-type",
         severity: "error",
-        message: expect.stringMatching(/^In formula\.bad: /),
+        message: stringMatching(/^In formula\.bad: /),
         location: {
           argument: "formulas",
           path: "bad",

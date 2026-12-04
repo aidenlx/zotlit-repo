@@ -1,5 +1,4 @@
-// @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   CHINESE_READER_ATTR,
@@ -8,18 +7,38 @@ import {
   rememberLanguageChoice,
 } from "./language-choice.ts";
 
-function runHeadScript(languages: string[]) {
-  vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
-  // oxlint-disable-next-line typescript/no-implied-eval -- the script ships as an inline <script> string; this runs that exact string.
-  new Function(chineseReaderScript)();
-  return document.documentElement.hasAttribute(CHINESE_READER_ATTR);
+function pageRoot(...marks: string[]) {
+  const attributes = new Set(marks);
+  return {
+    setAttribute: (name: string) => void attributes.add(name),
+    removeAttribute: (name: string) => void attributes.delete(name),
+    hasAttribute: (name: string) => attributes.has(name),
+  };
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  localStorage.clear();
-  document.documentElement.removeAttribute(CHINESE_READER_ATTR);
-});
+const blocked = () => {
+  throw new DOMException("Storage blocked", "SecurityError");
+};
+
+function runHeadScript(
+  languages: string[],
+  getItem: (key: string) => string | null = () => null,
+) {
+  const root = pageRoot();
+  // oxlint-disable-next-line typescript/no-implied-eval -- the script ships as an inline <script> string; this runs that exact string.
+  const headScript = new Function(
+    "localStorage",
+    "navigator",
+    "document",
+    chineseReaderScript,
+  );
+  Reflect.apply(headScript, undefined, [
+    { getItem },
+    { languages },
+    { documentElement: root },
+  ]);
+  return root.hasAttribute(CHINESE_READER_ATTR);
+}
 
 describe("chineseReaderScript", () => {
   it.each([
@@ -32,27 +51,25 @@ describe("chineseReaderScript", () => {
   });
 
   it("respects a reader who chose English", () => {
-    localStorage.setItem(LANGUAGE_CHOICE_KEY, "en");
-    expect(runHeadScript(["zh-CN"])).toBe(false);
+    expect(
+      runHeadScript(["zh-CN"], (key) =>
+        key === LANGUAGE_CHOICE_KEY ? "en" : null,
+      ),
+    ).toBe(false);
   });
 
   it("marks a Chinese reader when the storage read is blocked", () => {
-    vi.spyOn(localStorage, "getItem").mockImplementation(() => {
-      throw new DOMException("Storage blocked", "SecurityError");
-    });
-    expect(runHeadScript(["zh-TW"])).toBe(true);
+    expect(runHeadScript(["zh-TW"], blocked)).toBe(true);
   });
 });
 
 it("dismisses the suggestion for this page when saving English is blocked", () => {
-  document.documentElement.setAttribute(CHINESE_READER_ATTR, "");
-  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
-    throw new DOMException("Storage blocked", "SecurityError");
+  const root = pageRoot(CHINESE_READER_ATTR);
+
+  rememberLanguageChoice("en", {
+    localStorage: { setItem: blocked },
+    document: { documentElement: root },
   });
 
-  rememberLanguageChoice("en");
-
-  expect(document.documentElement.hasAttribute(CHINESE_READER_ATTR)).toBe(
-    false,
-  );
+  expect(root.hasAttribute(CHINESE_READER_ATTR)).toBe(false);
 });

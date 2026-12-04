@@ -3,9 +3,9 @@ import type {
   ShownCitation,
 } from "#obsidian/citation-text/present.ts";
 import type { CitationHover } from "#obsidian/citekey-navigation/index.ts";
-import { Effect, Layer } from "effect";
-import { setTooltip } from "obsidian";
+import { Effect, Exit, Layer, Scope } from "effect";
 import type { MarkdownPostProcessorContext } from "obsidian";
+import { setTooltip } from "obsidian";
 
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
@@ -46,13 +46,13 @@ import {
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
+import type { RenderedRuns, SectionRuns } from "./render.ts";
 import {
   hasInternalLink,
   renderCitationRuns,
   sectionCitationRuns,
   sectionLinktexts,
 } from "./render.ts";
-import type { RenderedRuns, SectionRuns } from "./render.ts";
 
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
 import {
@@ -82,7 +82,8 @@ export const layerWikilinkReading = Layer.effectDiscard(
     const citationPopover = yield* CitationPopover;
     const citekeyEditor = yield* CitekeyEditor;
     const bridge = yield* scopedBridge;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
 
     const display = new WikilinkDisplaySettings();
     const sections = new LiveSections();
@@ -108,13 +109,15 @@ export const layerWikilinkReading = Layer.effectDiscard(
       for (const linktext of sectionLinktexts(el, renderedAnchors)) {
         const target = citationTarget(linktext);
         if (target === null || targets.has(target.linkpath)) continue;
-        targets.set(
+        const literatureNoteTargetInResult = yield* literatureNoteTargetIn(
+          metadata,
           target.linkpath,
-          yield* literatureNoteTargetIn(metadata, target.linkpath, {
+          {
             sourcePath,
             lookup,
-          }),
+          },
         );
+        targets.set(target.linkpath, literatureNoteTargetInResult);
       }
       return targets;
     });
@@ -262,12 +265,12 @@ export const layerWikilinkReading = Layer.effectDiscard(
       if (!hasInternalLink(el)) return;
       const rendered: RenderedRuns = new Map();
       const diagnosedAnchors = new Set<HTMLAnchorElement>();
-      let gestures = new AbortController();
+      let gestures: Scope.Closeable | undefined;
       const rewrite = Effect.gen(function* () {
         if (retired) return;
-        gestures.abort();
-        gestures = new AbortController();
-        const signal = gestures.signal;
+        if (gestures !== undefined) yield* Scope.close(gestures, Exit.void);
+        gestures = yield* Scope.make();
+        const signal = yield* Effect.abortSignal.pipe(Scope.provide(gestures));
         const file = yield* vault.getFileByPath(ctx.sourcePath);
         const text = file === null ? null : yield* citationText.peek(file.path);
         if (text === null) return;
@@ -324,7 +327,7 @@ export const layerWikilinkReading = Layer.effectDiscard(
 
 function documentOrder(a: Node, b: Node): number {
   if (a === b) return 0;
-  return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+  return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
     ? -1
     : 1;
 }

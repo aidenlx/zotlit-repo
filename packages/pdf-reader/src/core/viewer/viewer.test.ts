@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { ViewerReport } from "./viewer.browser-test.ts";
 
@@ -18,7 +18,9 @@ it.skipIf(!testElectron)(
       alias: readerAlias,
       timeoutMs: 90_000,
     })) as ViewerReport;
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
 
     expect(report.textLayer.pages).toBe(1);
     expect(report.textLayer.textLayers).toBe(1);
@@ -104,7 +106,7 @@ it.skipIf(!testElectron)(
     expect(afterOne).toBe(start);
     expect(afterAll).toBe(start);
     expect(report.redraw.changes).toBe(0);
-    expect(report.redraw.repainted[0]).toBe(1);
+    expect(report.redraw.repaintedByOne).toContain(1);
     expect(report.redraw.repainted.length).toBeGreaterThan(1);
     expect(report.redraw.settled).toBe(true);
 

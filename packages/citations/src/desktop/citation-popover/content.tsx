@@ -51,7 +51,7 @@ export function CitationPopoverContent({
       {profileFailure && (
         <ProfileFailure failure={profileFailure} actions={actions} />
       )}
-      {note?.length ? (
+      {note !== undefined && note.length > 0 ? (
         <NoteCitation
           note={note}
           blocks={blocks}
@@ -171,23 +171,21 @@ function Broken({
   pending: boolean;
 }) {
   if (block.kind === "unresolved") {
-    if (pending) {
-      return (
-        <div className={cn(entryTextClass, "zt:text-muted-foreground")}>
-          {m.references_citekey_pending({ citekey: block.citekey })}
-        </div>
-      );
-    }
     return (
-      <div className={cn(entryTextClass, "zt:text-destructive")}>
-        {m.references_citekey_unresolved({ citekey: block.citekey })}
+      <div
+        className={cn(
+          entryTextClass,
+          pending ? "zt:text-muted-foreground" : "zt:text-destructive",
+        )}
+      >
+        {brokenCitationMessage(block, pending)}
       </div>
     );
   }
   return (
     <div className="zt:flex zt:flex-col zt:gap-1">
       <div className={cn(entryTextClass, "zt:text-destructive")}>
-        {m.references_citekey_ambiguous({ citekey: block.citekey })}
+        {brokenCitationMessage(block, pending)}
       </div>
       <AmbiguousCandidates
         candidates={block.candidates}
@@ -197,21 +195,39 @@ function Broken({
   );
 }
 
-function serialLabel(block: CitationPopoverBlock, pending: boolean): ReactNode {
+export function brokenCitationMessage(
+  block: UnresolvedCitationBlock | AmbiguousCitationBlock,
+  pending: boolean,
+): string {
+  if (block.kind === "ambiguous") {
+    return m.references_citekey_ambiguous({ citekey: block.citekey });
+  }
+  return pending
+    ? m.references_citekey_pending({ citekey: block.citekey })
+    : m.references_citekey_unresolved({ citekey: block.citekey });
+}
+
+export function serialLabel(
+  block: CitationPopoverBlock,
+  pending: boolean,
+): ReactNode {
   const serial = block.kind === "entry" ? block.serial : undefined;
   return (
     serial ?? (pending && block.kind === "unresolved" ? PENDING : NO_ENTRY)
   );
 }
 
-const blockClass =
-  "zt-citation-popover-block zt:flex zt:flex-col zt:gap-1 zt:border-t zt:border-border zt:px-3 zt:py-2 zt:first:border-t-0";
+const blockClass = cn(
+  "zt-citation-popover-block zt:flex zt:flex-col zt:gap-1 zt:border-t zt:border-border zt:px-3 zt:py-2 zt:first:border-t-0",
+);
 
-const entryTextClass =
-  "zt:font-content zt:text-sm zt:leading-snug zt:break-words";
+const entryTextClass = cn(
+  "zt:font-content zt:text-sm zt:leading-snug zt:break-words",
+);
 
-const gutterClass =
-  "zt:min-w-5 zt:text-right zt:text-xs zt:text-muted-foreground zt:tabular-nums";
+const gutterClass = cn(
+  "zt:min-w-5 zt:text-right zt:text-xs zt:text-muted-foreground zt:tabular-nums",
+);
 
 const NO_ENTRY = "⚠";
 
@@ -228,7 +244,11 @@ function Entry({ block }: { block: CitationEntryBlock }) {
           : "zt:grid-cols-[max-content_minmax(0,1fr)]",
       )}
     >
-      {gutter !== null && <span className={gutterClass}>{gutter}</span>}
+      {gutter !== null && (
+        <span className={gutterClass}>
+          {isInlineGutter(gutter) ? <InlineContent nodes={gutter} /> : gutter}
+        </span>
+      )}
       <div className={cn(entryTextClass, "zt:text-foreground zt:select-text")}>
         {block.content === null ? (
           block.summary
@@ -240,9 +260,14 @@ function Entry({ block }: { block: CitationEntryBlock }) {
   );
 }
 
-function entryGutter(block: CitationEntryBlock): ReactNode {
-  if (block.marker) return <InlineContent nodes={block.marker} />;
-  return block.serial ?? null;
+export function entryGutter(
+  block: CitationEntryBlock,
+): Inlines | number | null {
+  return block.marker ?? block.serial ?? null;
+}
+
+function isInlineGutter(gutter: Inlines | number): gutter is Inlines {
+  return Array.isArray(gutter);
 }
 
 function EntryActions({
@@ -260,42 +285,74 @@ function EntryActions({
       <EntryAction
         icon="file-text"
         label={m.references_open_note()}
-        onClick={(event) => {
-          actions.onOpenNote(block, event);
-          actions.onDone();
-        }}
+        onClick={(event) => runEntryAction("note", block, { actions, event })}
       />
       <EntryAction
         icon="external-link"
         label={m.references_open_in_zotero()}
-        onClick={() => {
-          actions.onOpenInZotero(block);
-          actions.onDone();
-        }}
+        onClick={(event) => runEntryAction("zotero", block, { actions, event })}
       />
       <EntryAction
         icon="library"
         label={m.library_view_show_in_library()}
-        onClick={() => {
-          actions.onShowInLibrary(block);
-          actions.onDone();
-        }}
+        onClick={(event) =>
+          runEntryAction("library", block, { actions, event })
+        }
       />
       {(block.attachments === "unreadable" || block.attachments.length > 0) && (
         <EntryAction
           icon="paperclip"
           label={m.references_open_attachment()}
-          onClick={(event) => {
-            actions.onOpenAttachment(block, event);
-            actions.onDone();
-          }}
+          onClick={(event) =>
+            runEntryAction("attachment", block, { actions, event })
+          }
         />
       )}
     </div>
   );
 }
 
-const compactIconButton = "zt:p-1 zt:[--icon-size:var(--icon-xs)]";
+export type CitationPopoverEntryAction =
+  | "note"
+  | "zotero"
+  | "library"
+  | "attachment";
+
+export function entryActions(
+  block: CitationEntryBlock,
+): readonly CitationPopoverEntryAction[] {
+  return block.attachments === "unreadable" || block.attachments.length > 0
+    ? ["note", "zotero", "library", "attachment"]
+    : ["note", "zotero", "library"];
+}
+
+export function runEntryAction(
+  action: CitationPopoverEntryAction,
+  block: CitationEntryBlock,
+  options: {
+    readonly actions: CitationPopoverActions;
+    readonly event: MouseEvent<HTMLElement>;
+  },
+): void {
+  const { actions, event } = options;
+  switch (action) {
+    case "note":
+      actions.onOpenNote(block, event);
+      break;
+    case "zotero":
+      actions.onOpenInZotero(block);
+      break;
+    case "library":
+      actions.onShowInLibrary(block);
+      break;
+    case "attachment":
+      actions.onOpenAttachment(block, event);
+      break;
+  }
+  actions.onDone();
+}
+
+const compactIconButton = cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]");
 
 function EntryAction({
   icon,

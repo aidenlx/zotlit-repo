@@ -1,6 +1,6 @@
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer, Schema, Stream } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
@@ -10,6 +10,7 @@ import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import {
+  HeldReadFailed,
   QueryClients,
   layerQueryClients,
 } from "@zotlit/plugin-services/core/query-client/service.ts";
@@ -20,17 +21,16 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import type { CitationEngine } from "#obsidian/pandoc/engine.ts";
-import { BibliographyRender, BibliographyRenderError } from "#obsidian/pandoc/render-cache.ts";
+import { BibliographyRender } from "#obsidian/pandoc/render-cache.ts";
+import type { RenderReadError } from "#obsidian/pandoc/render-cache.ts";
 import { layerBibliographyRender } from "#desktop/pandoc/render-cache-layer.ts";
 import { PandocEngine } from "#obsidian/pandoc/service.ts";
 import { ProfileStyles } from "#obsidian/pandoc/profile-styles.ts";
 
-export function renderFailure(
-  error: unknown,
-): BibliographyRenderError | DOMException {
-  if (error instanceof BibliographyRenderError || AbortError.test(error))
-    return error;
-  return new BibliographyRenderError({
+export function renderFailure(error: unknown): RenderReadError {
+  if (Schema.is(HeldReadFailed)(error)) return error;
+  if (AbortError.test(error)) return new AbortError(error.message);
+  return HeldReadFailed.make({
     message: Error.isError(error) ? error.message : String(error),
     cause: error,
   });

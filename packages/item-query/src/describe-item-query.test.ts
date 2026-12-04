@@ -13,18 +13,9 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryLayoutError } from "@zotlit/db/item-query";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
-import {
-  ANNOTATIONS,
-  ATTACHMENTS,
-  describeQueryCustomFields,
-  GLOBAL_FUNCTIONS,
-  IF_FUNCTION,
-  ITEMS,
-  METHOD_ENTRIES,
-  parameterAt,
-  PROPERTY_ENTRIES,
-} from "./index.ts";
+import { faultCode, runEffect } from "./__fixtures__/test-helpers.ts";
 import type {
   FilterValueType,
   FunctionDefinition,
@@ -36,6 +27,17 @@ import type {
   SchemaParameter,
 } from "./index.ts";
 import {
+  ANNOTATIONS,
+  ATTACHMENTS,
+  describeQueryCustomFields,
+  GLOBAL_FUNCTIONS,
+  IF_FUNCTION,
+  ITEMS,
+  METHOD_ENTRIES,
+  parameterAt,
+  PROPERTY_ENTRIES,
+} from "./index.ts";
+import {
   describeAnnotationQuery,
   describeAttachmentQuery,
   describeItemQuery,
@@ -43,7 +45,6 @@ import {
   describeQuery,
   describeQueryVocabulary,
 } from "./schema.ts";
-import { faultCode, runEffect } from "./test-helpers.ts";
 
 it("generates field capabilities from the supplied Query Dataset descriptor", async () => {
   using scenario = openScenarioDatabase(connectClient);
@@ -85,7 +86,7 @@ it("generates field capabilities from the supplied Query Dataset descriptor", as
 async function schema(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
 ): Promise<ItemQuerySchema> {
-  const { exit } = await runEffect(describeItemQuery(), {
+  const { exit } = await runEffect(describeItemQuery, {
     client: scenario.db,
   });
   if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
@@ -220,7 +221,7 @@ describe("describeItemQuery fields", () => {
       filter: "date",
       projection: true,
       sort: true,
-      description: expect.stringContaining("this device's Uses"),
+      description: stringContaining("this device's Uses"),
     });
     expect(entry("lastActivitySource")).toMatchObject({
       type: "string",
@@ -309,7 +310,7 @@ describe("describeItemQuery on the layout of the Zotero database", () => {
     using scenario = openScenarioDatabase(connectClient);
     scenario.sqlite.exec('alter table "fieldsCombined" drop column "custom"');
 
-    const { exit } = await runEffect(describeItemQuery(), {
+    const { exit } = await runEffect(describeItemQuery, {
       client: scenario.db,
     });
 
@@ -492,9 +493,9 @@ it("publishes one catalog of the executed dataset schemas and the shared languag
   using scenario = openScenarioDatabase(connectClient);
   const catalog = describeQueryVocabulary();
   const described = {
-    items: describeItemQuery(),
-    attachments: describeAttachmentQuery(),
-    annotations: describeAnnotationQuery(),
+    items: describeItemQuery,
+    attachments: describeAttachmentQuery,
+    annotations: describeAnnotationQuery,
   };
   const items = await schema(scenario);
 

@@ -1,17 +1,14 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createFixtureSchema } from "@zotlit/db-testing";
+import { countStatements, createFixtureSchema } from "@zotlit/db-testing";
 
-import {
-  collectionIDsByItemQuery,
-  collectionNodesByLibraryQuery,
-} from "./collections.ts";
+import { collectionNodesByLibraryQuery } from "./collections.ts";
 
 import { relations } from "#drizzle/relations.ts";
-import { CollectionCache } from "#lib/zt-collection.ts";
+import { getItemCollections } from "#lib/zt-collection.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -26,24 +23,6 @@ afterEach(() => {
   sqlite.close();
 });
 
-describe("collectionIDsByItemQuery", () => {
-  it("excludes memberships in trashed collections", () => {
-    const ids = collectionIDsByItemQuery
-      .prepared(db)
-      .all({ itemID: 1 })
-      .map((row) => row.collectionID)
-      .toSorted((a, b) => a - b);
-
-    expect(ids).toEqual([100, 101, 103]);
-  });
-
-  it("excludes memberships when the item itself is trashed", () => {
-    expect(collectionIDsByItemQuery.prepared(db).all({ itemID: 3 })).toEqual(
-      [],
-    );
-  });
-});
-
 describe("collectionNodesByLibraryQuery", () => {
   it("returns only non-trashed nodes in the library", () => {
     const ids = collectionNodesByLibraryQuery
@@ -56,10 +35,9 @@ describe("collectionNodesByLibraryQuery", () => {
   });
 });
 
-describe("CollectionCache.byItemIDs", () => {
+describe("getItemCollections", () => {
   it("resolves root→leaf paths, sorted by name within each item", () => {
-    const cache = new CollectionCache();
-    const result = cache.byItemIDs(db, 1, [1, 2, 3]);
+    const result = getItemCollections(db, [1, 2, 3]);
 
     expect(result.get(1)?.map((c) => [c.name, c.path])).toEqual([
       ["Deep", ["Deep"]],
@@ -73,39 +51,66 @@ describe("CollectionCache.byItemIDs", () => {
   });
 
   it("truncates a live collection's path at a trashed ancestor", () => {
-    const deep = new CollectionCache().byItemIDs(db, 1, [1]).get(1)?.[0];
+    const deep = getItemCollections(db, [1]).get(1)?.[0];
 
-    expect(deep).toMatchObject({ name: "Deep", path: ["Deep"] });
+    expect(deep).toEqual({ key: "COLL0103", name: "Deep", path: ["Deep"] });
   });
 
-  it("reuses one node load across items (library cached on the instance)", () => {
-    const cache = new CollectionCache();
-    cache.byItemIDs(db, 1, [1]);
-    expect(
-      cache
-        .byItemIDs(db, 1, [2])
-        .get(2)
-        ?.map((c) => c.name),
-    ).toEqual(["Standalone"]);
+  it("reads the paths of every requested item, across Libraries, in one statement", () => {
+    sqlite.exec(`
+      insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+        values (4, 1, '2024-01-04 00:00:00', '2024-01-04 00:00:00', 2, 'ITEM4');
+      insert into collections (collectionID, collectionName, parentCollectionID, libraryID, key)
+        values (201, 'Other child', 200, 2, 'COLL0201');
+      insert into collectionItems (collectionID, itemID) values (201, 4);
+    `);
+    const statements = countStatements(sqlite);
+
+    const result = getItemCollections(db, [4, 2, 1]);
+
+    expect(statements()).toBe(1);
+    expect([...result.keys()]).toEqual([4, 2, 1]);
+    expect(result.get(4)?.map((c) => c.path)).toEqual([
+      ["Other library", "Other child"],
+    ]);
+    expect(result.get(1)?.map((c) => c.name)).toEqual([
+      "Deep",
+      "Reading",
+      "Research",
+    ]);
   });
 
-  it("memoizes per itemID: a repeat call skips the membership query", () => {
-    const cache = new CollectionCache();
-    expect(
-      cache
-        .byItemIDs(db, 1, [1])
-        .get(1)
-        ?.map((c) => c.name),
-    ).toEqual(["Deep", "Reading", "Research"]);
+  it("reads the memberships again on each call", () => {
+    expect(getItemCollections(db, [1]).get(1)).toHaveLength(3);
 
     sqlite.exec("delete from collectionItems where itemID = 1");
 
-    expect(
-      cache
-        .byItemIDs(db, 1, [1])
-        .get(1)
-        ?.map((c) => c.name),
-    ).toEqual(["Deep", "Reading", "Research"]);
+    expect(getItemCollections(db, [1]).get(1)).toEqual([]);
+  });
+
+  it("returns the whole path of a collection 70 levels deep", () => {
+    const levels = Array.from({ length: 70 }, (_, n) => 300 + n);
+    const rows = levels.map(
+      (id, n) =>
+        `insert into collections (collectionID, collectionName, parentCollectionID, libraryID, key)
+          values (${id}, 'L${n}', ${n === 0 ? "null" : id - 1}, 2, 'DEEP${String(n).padStart(4, "0")}');`,
+    );
+    sqlite.exec(
+      `${rows.join("\n")}\ninsert into collectionItems (collectionID, itemID) values (369, 2);`,
+    );
+
+    const deep = getItemCollections(db, [2])
+      .get(2)
+      ?.find((collection) => collection.key === "DEEP0069");
+
+    expect(deep?.path).toEqual(levels.map((_, n) => `L${n}`));
+  });
+
+  it("executes no statement for an empty list", () => {
+    const statements = countStatements(sqlite);
+
+    expect(getItemCollections(db, [])).toEqual(new Map());
+    expect(statements()).toBe(0);
   });
 });
 

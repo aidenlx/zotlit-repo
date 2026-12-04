@@ -1,7 +1,7 @@
 import type {
   ExcerptDisplayDemand,
   ExcerptImageDisplay,
-} from "#desktop/excerpt-image/display.ts";
+} from "#obsidian/excerpt-image/display.ts";
 
 export function settledDisplay(
   demand: ExcerptDisplayDemand,

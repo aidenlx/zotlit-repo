@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { missingReleaseResponse } from "@/lib/beta-fallback.ts";
-import { ogImageUrl } from "@/lib/shared.ts";
+import { missingReleaseResponse } from "#lib/beta-fallback.ts";
+import { ogImageUrl } from "#lib/shared.ts";
 
 const cardFile = "image.webp";
 

@@ -11,14 +11,10 @@ An Annotation View instance shows the Attachment its Follow Mode selects: Active
 
 ## Consequences
 
-- Pinned is one shape: an Item plus a remembered attachment choice. A pin taken from an Obsidian PDF view releases that view's attachment lock; the attachment line becomes a live picker that starts on the Attachment the PDF showed.
+- Pinned is one shape: an Item plus a remembered attachment choice. A pin taken from an Obsidian PDF view releases that view's attachment lock; the attachment line becomes a live picker that starts on the Attachment the PDF showed. The Reading Card's "Open in the annotation view" is also a user gesture that pins the sidebar to the card's Item until the researcher unpins it ([#1552](https://github.com/aidenlx/zotlit/issues/1552)).
 - Active Tab adds to the view only what the active leaf cannot show. With a Literature Note or an Obsidian PDF view in front, the Item title and creators stay hidden, and the attachment picker appears only when a note's Item has more than one attachment. Zotero Reader and Pinned show the identity block, because nothing else on screen names the Item.
 - "Zotero reader closed" needs a Companion event the notify protocol does not carry today: `reader/inactive`, sent when the focused Zotero tab or window is no longer a reader. The Obsidian side keeps the last Reader Session target and flags it closed.
 - Mode and pin persist in the view's workspace state, so each Annotation View instance keeps its own choice across restarts; no plugin setting holds a default.
-
-## Amendment ([#1552](https://github.com/aidenlx/zotlit/issues/1552))
-
-The Reading Card's "Open in the annotation view" is a user gesture that pins the sidebar to the card's Item. The sidebar stays pinned until the researcher unpins it.
 
 Expose the same Follow Mode gestures in the view and command palette. Commands target the focused Annotation View, or the first open one, and appear only when the gesture applies. Give each command a unique ID and name because the host keys registration by ID. Returning from a non-file pane can reactivate the same note key, so activation and note identity are separate signals.
 
@@ -26,9 +22,9 @@ Save the workspace when a user gesture changes Follow Mode. On restore, keep a s
 
 Pinning from a PDF releases the Attachment lock and preserves the active choice for the Item. Prefer the bound Attachment, then the stored choice, then the first available Attachment. A mode change clears Card Selection before the new reader publishes its own. Revealing an Annotation acts on the current list. An explicit pin from the Reading Card is a Follow Mode gesture.
 
-The pane menu reuses the header menu's groups. It adds the Query View controls and puts the less frequent Refresh data action in the pane menu. Refresh remains a user gesture when the source stops answering. [Pane menu](../../../../packages/annotations/src/desktop/annot-view/pane-menu.ts)
+The pane menu reuses the header menu's groups. It adds the Query View controls and puts the less frequent Refresh data action in the pane menu. Refresh remains a user gesture when the source stops answering. [Pane menu](../../../../packages/annotations/src/obsidian/annot-view/pane-menu.ts)
 
-Pinning the current Item releases the bound PDF lock. Unpinning returns to the prior Follow Mode. The user can enable Live updates so reader updates reach the view. [Follow Mode actions](../../../../packages/annotations/src/desktop/annot-view/actions.tsx)
+Pinning the current Item releases the bound PDF lock. Unpinning returns to the prior Follow Mode. The user can enable Live updates so reader updates reach the view. [Follow Mode actions](../../../../packages/annotations/src/obsidian/annot-view/actions.tsx)
 
 Pin an Item with its remembered Attachment choice. A standalone Attachment can show without an Item, so in that state offer the Item picker instead of pinning the current view. Keep the current pin when its Item cannot resolve, and give that state its own message. The header menu reports Pinned as the current mode and offers pin or unpin actions separately. An existing ZotLit PDF Reader already identifies its locked Attachment. For a lock held by the Zotero Reader, show the Attachment and who holds the choice. Offer a picker when more than one Attachment can be chosen. [View presentation](../../../../packages/annotations/src/obsidian/annot-view/presentation.ts)
 

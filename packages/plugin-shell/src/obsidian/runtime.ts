@@ -1,4 +1,4 @@
-import type { ManagedRuntime } from "effect";
+import type { Effect, ManagedRuntime } from "effect";
 
 import { cliRunner } from "@zotlit/obsidian-kit/cli-command.ts";
 import type { CliRunner } from "@zotlit/obsidian-kit/cli-command.ts";
@@ -17,18 +17,20 @@ import type {
 import type { LanguagePackStartup } from "@zotlit/plugin-services/obsidian/language-pack/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
-import { pluginGraph } from "./compose.ts";
 import type { HostDeclaration } from "./compose.ts";
+import { pluginGraph } from "./compose.ts";
 import type {
   Feature,
   FeatureContext,
   HandlesOf,
+  ServiceGroup,
   ShellPluginInstance,
 } from "./feature.ts";
+import { shellProvided } from "./feature.ts";
 import { makeGraphBuilt } from "./graph-built.ts";
 
 export interface ShellHandles {
-  readonly runtime: ManagedRuntime.ManagedRuntime<any, never>;
+  readonly runtime: ManagedRuntime.ManagedRuntime<never, never>;
   readonly bridge: EffectBridge;
   readonly runCli: CliRunner;
   readonly settings: PluginSettings["Service"];
@@ -38,17 +40,15 @@ export interface ShellHandles {
   readonly viewRegistry: ViewRegistry["Service"];
 }
 
-export type ShellServices<F extends readonly Feature<any, any, any>[]> =
-  ShellHandles & HandlesOf<F>;
+export type ShellServices<F extends readonly Feature[]> = ShellHandles &
+  HandlesOf<F>;
 
-export interface ShellRuntime<F extends readonly Feature<any, any, any>[]> {
+export interface ShellRuntime<F extends readonly Feature[]> {
   readonly services: ShellServices<F>;
   readonly context: FeatureContext;
 }
 
-export async function createShellRuntime<
-  F extends readonly Feature<any, any, any>[],
->(
+export async function createShellRuntime<F extends readonly Feature[]>(
   plugin: ShellPluginInstance,
   stack: AsyncDisposableStack,
   {
@@ -72,7 +72,7 @@ export async function createShellRuntime<
     stack.use(new DisposableAbortController()).signal,
   );
 
-  const handles = new Map<Feature<any, any, any>, unknown>();
+  const handles = new Map<Feature, unknown>();
   const context: FeatureContext = {
     plugin,
     app: plugin.app,
@@ -80,8 +80,9 @@ export async function createShellRuntime<
     stack,
     runtime,
     bridge,
-    read: (effect) => runtime.runSync(effect),
-    handlesOf: <H>(feature: Feature<any, any, H>): H => {
+    read: <A, R>(effect: Effect.Effect<A, never, R>) =>
+      runtime.runSync(shellProvided(effect)),
+    handlesOf: <H>(feature: Feature<ServiceGroup, unknown, H>): H => {
       if (!handles.has(feature))
         throw new Error(`The host does not compose ${feature.name}`);
       return handles.get(feature) as H;
@@ -101,18 +102,14 @@ export async function createShellRuntime<
   for (const feature of host.features) {
     const value = feature.handles(context);
     made.push(value);
-    for (
-      let named: Feature<any, any, any> | undefined = feature;
-      named;
-      named = named.base
-    )
+    for (let named: Feature | undefined = feature; named; named = named.base)
       handles.set(named, value);
   }
   const services = Object.assign({}, shell, ...made) as ShellServices<F>;
   return { services, context };
 }
 
-export function runFeatureHooks<F extends readonly Feature<any, any, any>[]>(
+export function runFeatureHooks<F extends readonly Feature[]>(
   host: HostDeclaration<F>,
   context: FeatureContext,
 ): {

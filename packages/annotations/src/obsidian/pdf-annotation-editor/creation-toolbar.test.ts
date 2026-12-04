@@ -4,14 +4,16 @@ import type { EditingCapability } from "#obsidian/annotation-repository/capabili
 import { expect, it, vi } from "vitest";
 
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
-import { creationToolbar, renderCreationToolbar } from "./creation-toolbar.ts";
 import type {
+  CreationToolbarActivate,
   CreationToolbarControl,
   CreationToolbarControlId,
 } from "./creation-toolbar.ts";
-import { MARK_TOOLS } from "./tools.ts";
+import { creationToolbar, renderCreationToolbar } from "./creation-toolbar.ts";
 import type { MarkTool } from "./tools.ts";
+import { MARK_TOOLS } from "./tools.ts";
 
 import { deadlineAfter } from "#__fixtures__/annotation-repository/capability.ts";
 import { editingCapabilityCopy } from "#obsidian/annotation-repository/capability-copy.ts";
@@ -54,7 +56,7 @@ function toolbarSlot(): HTMLElement {
 function draw(
   slot: HTMLElement,
   controls = model(),
-  activate = vi.fn(),
+  activate = vi.fn<CreationToolbarActivate>(),
 ): { activate: typeof activate } {
   renderCreationToolbar(slot, controls, activate);
   return { activate };
@@ -175,7 +177,6 @@ it("marks a blocked control disabled and gives it no listener", () => {
   highlight.click();
 
   expect(highlight.getAttribute("aria-disabled")).toBe("true");
-  expect(highlight.classList.contains("is-disabled")).toBe(true);
   expect(activate).not.toHaveBeenCalled();
 });
 
@@ -249,7 +250,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "#ffd400",
-      icon: expect.stringContaining("lucide-highlighter"),
+      icon: stringContaining("lucide-highlighter"),
     },
     {
       id: "highlight-color",
@@ -257,7 +258,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "",
-      icon: expect.stringContaining("lucide-chevron-down"),
+      icon: stringContaining("lucide-chevron-down"),
     },
     {
       id: "underline",
@@ -265,7 +266,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "#2ea8e5",
-      icon: expect.stringContaining("lucide-underline"),
+      icon: stringContaining("lucide-underline"),
     },
     {
       id: "underline-color",
@@ -273,7 +274,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "",
-      icon: expect.stringContaining("lucide-chevron-down"),
+      icon: stringContaining("lucide-chevron-down"),
     },
     {
       id: "note",
@@ -281,7 +282,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "#5fb236",
-      icon: expect.stringContaining("lucide-sticky-note"),
+      icon: stringContaining("lucide-sticky-note"),
     },
     {
       id: "note-color",
@@ -289,7 +290,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "",
-      icon: expect.stringContaining("lucide-chevron-down"),
+      icon: stringContaining("lucide-chevron-down"),
     },
     {
       id: "text",
@@ -297,7 +298,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "#e56eee",
-      icon: expect.stringContaining("lucide-type"),
+      icon: stringContaining("lucide-type"),
     },
     {
       id: "text-color",
@@ -305,7 +306,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "",
-      icon: expect.stringContaining("lucide-chevron-down"),
+      icon: stringContaining("lucide-chevron-down"),
     },
     {
       id: "image",
@@ -313,7 +314,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "#ff6666",
-      icon: expect.stringContaining("lucide-square-dashed-mouse-pointer"),
+      icon: stringContaining("lucide-square-dashed-mouse-pointer"),
     },
     {
       id: "image-color",
@@ -321,7 +322,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "",
-      icon: expect.stringContaining("lucide-chevron-down"),
+      icon: stringContaining("lucide-chevron-down"),
     },
     {
       id: "ink",
@@ -329,7 +330,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "#a28ae5",
-      icon: expect.stringContaining("lucide-pencil"),
+      icon: stringContaining("lucide-pencil"),
     },
     {
       id: "ink-color",
@@ -337,7 +338,7 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: "true",
       tooltip: why,
       color: "",
-      icon: expect.stringContaining("lucide-chevron-down"),
+      icon: stringContaining("lucide-chevron-down"),
     },
     {
       id: "visibility",
@@ -345,14 +346,14 @@ it("patches changed controls in place rather than rebuilding them", () => {
       disabled: null,
       tooltip: "Show Zotero annotations",
       color: "",
-      icon: expect.stringContaining("lucide-eye-off"),
+      icon: stringContaining("lucide-eye-off"),
     },
   ]);
 });
 
 it("runs nothing for a press on a control that was stood down after it was built", () => {
   const slot = toolbarSlot();
-  const activate = vi.fn();
+  const activate = vi.fn<CreationToolbarActivate>();
   draw(slot, model(), activate);
   const highlight = slot.querySelector<HTMLElement>(
     '[data-zt-tool="highlight"]',

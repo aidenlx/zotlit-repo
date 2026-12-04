@@ -1,5 +1,5 @@
-import { Modal, Setting } from "obsidian";
 import type { App, ButtonComponent, TextComponent } from "obsidian";
+import { Modal, Setting } from "obsidian";
 import inc from "semver/functions/inc";
 
 import {
@@ -9,6 +9,7 @@ import {
   heading,
   note,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { isUserStop } from "@zotlit/plugin-kernel/user-cancel.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -57,7 +58,7 @@ export class ShareProfileModal extends Modal {
       .setName(m.profile_share_version())
       .addText((text) => {
         version = text;
-        text.inputEl.addClass("zt:w-28");
+        text.inputEl.addClass(cn("zt:w-28"));
         text.setValue(this.#options.version).onChange((value) => {
           this.#options.version = value;
           this.#refresh();
@@ -84,15 +85,15 @@ export class ShareProfileModal extends Modal {
     const description = new Setting(this.contentEl)
       .setName(m.profile_share_description())
       .addTextArea((text) => {
-        text.inputEl.addClass("zt:w-full", "zt:resize-y");
+        text.inputEl.addClass(cn("zt:w-full"), cn("zt:resize-y"));
         text.inputEl.rows = 3;
         text.setValue(this.#options.description).onChange((value) => {
           this.#options.description = value;
           this.#refresh();
         });
       });
-    description.settingEl.addClasses(["zt:flex-col", "zt:gap-2"]);
-    description.controlEl.addClass("zt:w-full");
+    description.settingEl.addClasses([cn("zt:flex-col"), cn("zt:gap-2")]);
+    description.controlEl.addClass(cn("zt:w-full"));
     this.#partialChecklist(this.contentEl);
     new Setting(this.contentEl)
       .setName(m.profile_share_folders())
@@ -132,11 +133,12 @@ export class ShareProfileModal extends Modal {
   }
 
   #partialChecklist(parent: HTMLElement): void {
-    heading(parent, m.profile_share_partials()).addClass("zt:pt-3");
+    heading(parent, m.profile_share_partials()).addClass(cn("zt:pt-3"));
     note(parent, {
-      text: this.#plan.partials.length
-        ? m.profile_share_partials_desc()
-        : m.profile_share_no_partials(),
+      text:
+        this.#plan.partials.length > 0
+          ? m.profile_share_partials_desc()
+          : m.profile_share_no_partials(),
     });
     if (this.#plan.missing.length > 0)
       note(parent, {

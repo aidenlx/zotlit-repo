@@ -96,6 +96,38 @@ export async function seedFixturePaths(
   }
 }
 
+export async function clearVaultStorage(
+  session: VaultSession,
+  {
+    host,
+    vaultId,
+    keyPrefix = "",
+    fixture,
+  }: {
+    host: string;
+    vaultId: string;
+    keyPrefix?: string;
+    fixture?: FixturePaths;
+  },
+): Promise<void> {
+  const prefix = `${vaultId}-${keyPrefix}`;
+  const cleared = await session.evaluate(
+    `(async function(){var p=${JSON.stringify(prefix)};` +
+      `Object.keys(localStorage).filter(function(k){return k.indexOf(p)===0})` +
+      `.forEach(function(k){localStorage.removeItem(k)});` +
+      `var databases=await indexedDB.databases();` +
+      `await Promise.all(databases.filter(function(d){return d.name&&d.name.indexOf(p)===0}).map(function(d){` +
+      `return new Promise(function(resolve,reject){var r=indexedDB.deleteDatabase(d.name);` +
+      `r.onsuccess=r.onblocked=function(){resolve()};r.onerror=function(){reject(r.error)}})}));` +
+      `return 'ok'})()`,
+    host,
+  );
+  if (cleared !== "ok") {
+    throw new Error(`could not clear local storage for vault ${vaultId}`);
+  }
+  if (fixture) await seedFixturePaths(session, { host, vaultId, fixture });
+}
+
 interface PluginStart {
   host: string;
   vaultId: string;

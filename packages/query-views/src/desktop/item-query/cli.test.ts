@@ -1,5 +1,7 @@
+import type { Diagnostic } from "#worker/item-query/contract.ts";
 import { it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Scheduler } from "effect";
+import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
@@ -11,27 +13,37 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
+import {
+  anyOf,
+  arrayContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
-import { answer } from "./answer.ts";
 import {
   createQueryCancelHandler,
+  decodeGuideArguments,
   guideHandler,
   registerQueryCli,
 } from "./cli.ts";
+import { GUIDE_EXAMPLES, GUIDE_FILTERS, renderGuide } from "./guide.ts";
+
+import { answerText } from "#__fixtures__/item-query/answer-text.ts";
+import { queryDecoder } from "#obsidian/item-query/decode.ts";
 import {
   DIAGNOSTIC_HINTS,
+  RESULT_TOO_LARGE_HINTS,
+  deliveryDiagnostic,
   diagnostic,
   failure,
   QUERY_CANCEL_COMMAND,
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
   QUERY_SCHEMA_COMMAND,
-} from "./contract.ts";
-import type { Diagnostic } from "./contract.ts";
-import { decodeQuery } from "./decode.ts";
-import { GUIDE_EXAMPLES, GUIDE_FILTERS } from "./guide.ts";
+  QUERY_VALUES_COMMAND,
+  rejectionDiagnostic,
+} from "#worker/item-query/contract.ts";
 
 const itemQueryGuideHandler = guideHandler;
 
@@ -40,9 +52,9 @@ function answerTextOf(
   scope: LibraryScope = MY_LIBRARY_SCOPE,
 ) {
   return (params: CliData = {}) =>
-    decodeQuery(params).pipe(
+    queryDecoder(isAbsolute)(params).pipe(
       Effect.flatMap((query) =>
-        answer(
+        answerText(
           {
             schema: false,
             dataset: query.from,
@@ -51,20 +63,20 @@ function answerTextOf(
             scope,
           },
           {
-            identity: {
+            identity: Effect.succeed({
               vault: { name: "Research", path: "/vaults/research" },
               source: {
+                kind: "file" as const,
                 id: "source-1",
                 databasePath: "/zotero/zotero.sqlite",
               },
-            },
+            }),
           },
         ),
       ),
       Effect.scoped,
       Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
       Effect.provideService(Scheduler.Scheduler, new ItemQueryScheduler()),
-      Effect.map((reply) => reply.answer),
     );
 }
 
@@ -109,7 +121,7 @@ describe("zotlit:query-cancel", () => {
       const answer = yield* run({ id: "export-a" });
 
       expect(answer).toEqual({
-        contractVersion: 3,
+        contractVersion: 4,
         command: QUERY_CANCEL_COMMAND,
         ok: true,
         id: "export-a",
@@ -125,8 +137,9 @@ describe("zotlit:query-cancel", () => {
       Effect.gen(function* () {
         const { run } = cancelOf(["export-a"]);
 
-        expect(yield* run({ id: "export-b" })).toEqual({
-          contractVersion: 3,
+        const answer = yield* run({ id: "export-b" });
+        expect(answer).toEqual({
+          contractVersion: 4,
           command: QUERY_CANCEL_COMMAND,
           ok: true,
           id: "export-b",
@@ -144,7 +157,8 @@ describe("zotlit:query-cancel", () => {
     Effect.gen(function* () {
       const { run, requested } = cancelOf(["export-a"]);
 
-      expect(yield* run(params)).toMatchObject({
+      const paramsResult = yield* run(params);
+      expect(paramsResult).toMatchObject({
         command: QUERY_CANCEL_COMMAND,
         ok: false,
         diagnostic: { code: "invalid-argument", details: { parameter } },
@@ -159,7 +173,8 @@ describe("zotlit:query formulas", () => {
     "answers formula.<name> in each row and echoes formulas in the request",
     () =>
       Effect.gen(function* () {
-        const run = answerOf(yield* scenarioOf());
+        const scenario = yield* scenarioOf();
+        const run = answerOf(scenario);
 
         const answer = yield* run({
           filter: 'indexedKey == "BK2MNTH2"',
@@ -186,7 +201,8 @@ describe("zotlit:query formulas", () => {
 
   it.effect("fails a wrong Formula with a diagnostic that names it", () =>
     Effect.gen(function* () {
-      const run = answerOf(yield* scenarioOf());
+      const scenario = yield* scenarioOf();
+      const run = answerOf(scenario);
 
       const answer = yield* run({
         formulas: '{"short":"title.nope()"}',
@@ -198,9 +214,7 @@ describe("zotlit:query formulas", () => {
         diagnostic: {
           code: "unknown-function",
           location: { argument: "formulas", path: "short" },
-          report: expect.arrayContaining([
-            expect.stringContaining("formula.short"),
-          ]),
+          report: arrayContaining([stringContaining("formula.short")]),
         },
       });
     }),
@@ -244,20 +258,41 @@ describe("zotlit:query formula answer text", () => {
     Effect.gen(function* () {
       const scenario = yield* scenarioOf();
 
-      expect(yield* answerTextOf(scenario)(params)).toMatchSnapshot();
+      const formulaAnswer = yield* answerTextOf(scenario)(params);
+      expect(formulaAnswer).toMatchSnapshot();
     }),
   );
 });
 
 describe("zotlit:query-guide", () => {
+  it.effect("decodes the guide topic, or null for the quickstart", () =>
+    Effect.gen(function* () {
+      const guideArguments = yield* decodeGuideArguments({ topic: "filter" });
+      expect(guideArguments).toBe("filter");
+      const quickstartTopic = yield* decodeGuideArguments({});
+      expect(quickstartTopic).toBeNull();
+      for (const [params, parameter] of [
+        [{ topic: "nope" }, "topic"],
+        [{ "--topic": "filter" }, "--topic"],
+      ] as const) {
+        const error = yield* Effect.flip(decodeGuideArguments(params));
+        expect(rejectionDiagnostic(error)).toMatchObject({
+          code: "invalid-argument",
+          details: { parameter },
+        });
+      }
+    }),
+  );
+
   it.effect("answers an unknown topic with the diagnostic envelope", () =>
     Effect.gen(function* () {
-      const answer = JSON.parse(
-        yield* itemQueryGuideHandler({ topic: "bogus" }),
-      );
+      const itemQueryGuideHandlerResult = yield* itemQueryGuideHandler({
+        topic: "bogus",
+      });
+      const answer: unknown = JSON.parse(itemQueryGuideHandlerResult);
 
       expect(answer).toMatchObject({
-        contractVersion: 3,
+        contractVersion: 4,
         command: QUERY_GUIDE_COMMAND,
         ok: false,
         diagnostic: {
@@ -296,10 +331,36 @@ describe("zotlit:query-guide", () => {
     }),
   );
 
-  it("shows each example where a shell passes it through unchanged", () => {
-    const quoted = GUIDE_EXAMPLES.flatMap(Object.values).filter((value) =>
-      value.includes("'"),
+  it("prints each diagnostic code of the adapter with its recovery text", () => {
+    const [, list] = renderGuide("results").split(
+      "a diagnostic can give a more specific action:\n",
     );
+    const printed = Object.fromEntries(
+      list!
+        .trim()
+        .split(/\n {2}(?! )/)
+        .map((entry) => {
+          const text = entry.replaceAll(/\n {4}/g, " ");
+          const at = text.indexOf(": ");
+          return [text.slice(0, at), text.slice(at + 2)];
+        }),
+    );
+
+    expect(printed).toEqual({
+      ...DIAGNOSTIC_HINTS,
+      ...Object.fromEntries(
+        Object.entries(RESULT_TOO_LARGE_HINTS).map(([command, hint]) => [
+          `result-too-large from ${command}`,
+          hint,
+        ]),
+      ),
+    });
+  });
+
+  it("shows each example where a shell passes it through unchanged", () => {
+    const quoted = GUIDE_EXAMPLES.flatMap((example) =>
+      Object.values(example),
+    ).filter((value) => value.includes("'"));
 
     expect(quoted).toEqual([]);
   });
@@ -329,40 +390,42 @@ describe("registerQueryCli", () => {
 
         expect(command(QUERY_COMMAND).flags).toEqual(
           expect.objectContaining({
-            filter: expect.any(Object),
-            fields: expect.any(Object),
-            sort: expect.any(Object),
-            limit: expect.any(Object),
-            library: expect.any(Object),
-            from: expect.any(Object),
-            id: expect.any(Object),
+            filter: anyOf(Object),
+            fields: anyOf(Object),
+            sort: anyOf(Object),
+            limit: anyOf(Object),
+            library: anyOf(Object),
+            from: anyOf(Object),
+            id: anyOf(Object),
           }),
         );
         expect(command(QUERY_CANCEL_COMMAND).flags).toEqual(
-          expect.objectContaining({ id: expect.any(Object) }),
+          expect.objectContaining({ id: anyOf(Object) }),
         );
         expect(command("zotlit:query-values").flags).toEqual(
           expect.objectContaining({
-            kind: expect.any(Object),
-            library: expect.any(Object),
-            match: expect.any(Object),
-            limit: expect.any(Object),
+            kind: anyOf(Object),
+            library: anyOf(Object),
+            match: anyOf(Object),
+            limit: anyOf(Object),
           }),
         );
         const handlerFor = (name: string) => command(name).handler;
-        expect(
-          yield* handlerFor("zotlit:query-values")({ kind: "collections" }),
-        ).toBe("values");
-        expect(
-          JSON.parse(
-            yield* handlerFor(QUERY_CANCEL_COMMAND)({ id: "export-a" }),
-          ),
-        ).toMatchObject({ cancelRequested: true });
+        const valuesAnswer = yield* handlerFor("zotlit:query-values")({
+          kind: "collections",
+        });
+        expect(valuesAnswer).toBe("values");
+        const cancelAnswer = yield* handlerFor(QUERY_CANCEL_COMMAND)({
+          id: "export-a",
+        });
+        expect(JSON.parse(cancelAnswer)).toMatchObject({
+          cancelRequested: true,
+        });
         expect(command(QUERY_SCHEMA_COMMAND).flags).toEqual(
-          expect.objectContaining({ from: expect.any(Object) }),
+          expect.objectContaining({ from: anyOf(Object) }),
         );
         expect(command(QUERY_GUIDE_COMMAND).flags).toEqual(
-          expect.objectContaining({ topic: expect.any(Object) }),
+          expect.objectContaining({ topic: anyOf(Object) }),
         );
         expect([...commands.keys()]).toEqual([
           "zotlit:query",
@@ -373,9 +436,11 @@ describe("registerQueryCli", () => {
         ]);
         const run = yield* Effect.forkChild(handlerFor(QUERY_COMMAND)({}));
         yield* Deferred.await(started);
-        expect(yield* Deferred.isDone(interrupted)).toBe(false);
+        const isDone = yield* Deferred.isDone(interrupted);
+        expect(isDone).toBe(false);
         yield* Fiber.interrupt(run);
-        expect(yield* Deferred.isDone(interrupted)).toBe(true);
+        const doneAfterInterrupt = yield* Deferred.isDone(interrupted);
+        expect(doneAfterInterrupt).toBe(true);
       }),
   );
 });
@@ -395,5 +460,22 @@ it.each(Object.keys(DIAGNOSTIC_HINTS) as (keyof typeof DIAGNOSTIC_HINTS)[])(
     });
     expect(answer.diagnostic.report).toEqual([value.message, value.hint]);
     expect(answer.diagnostic.excerpt).toBeUndefined();
+  },
+);
+
+it.each([
+  [QUERY_COMMAND, DIAGNOSTIC_HINTS["result-too-large"]],
+  [QUERY_VALUES_COMMAND, RESULT_TOO_LARGE_HINTS[QUERY_VALUES_COMMAND]],
+  [QUERY_SCHEMA_COMMAND, RESULT_TOO_LARGE_HINTS[QUERY_SCHEMA_COMMAND]],
+] as const)(
+  "gives result-too-large of %s the recovery action of that command",
+  (command, hint) => {
+    const value = deliveryDiagnostic(
+      "result-too-large",
+      "The JSON response exceeds the inline limit.",
+      command,
+    );
+    expect(value).toMatchObject({ code: "result-too-large", hint });
+    expect(value.report.at(-1)).toBe(hint);
   },
 );

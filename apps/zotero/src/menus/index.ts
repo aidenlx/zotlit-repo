@@ -1,9 +1,9 @@
-import { logger as appLogger } from "@/lib/logger.ts";
-
 import { registerCollectionMenu } from "./collection.ts";
 import { registerItemMenu } from "./item.ts";
 import { registerReaderAnnotationMenu } from "./reader-annotation.ts";
 import { registerReaderPageMenu } from "./reader-page.ts";
+
+import { logger as appLogger } from "#lib/logger.ts";
 
 const logger = appLogger.getChild("menus");
 

@@ -213,8 +213,7 @@ export async function expectEditorKeepsSelections(
     const type = () =>
       obRun(vaultId, ({ page }) => {
         page.popupEditor()!.focus();
-        document.execCommand("selectAll");
-        document.execCommand("insertText", false, "hello world");
+        page.input.replaceText(document, "hello world");
       });
     const gesture = async (kind: "double" | "drag" | "context" | "all") => {
       await obRun(

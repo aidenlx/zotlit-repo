@@ -1,4 +1,5 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import type { ReactNode, RefObject } from "react";
 import {
   createContext,
   useContext,
@@ -7,10 +8,10 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ReactNode, RefObject } from "react";
 
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
+import { surface } from "@zotlit/obsidian-kit/components/surface.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
@@ -18,18 +19,19 @@ import { composing } from "@zotlit/ui";
 
 import { useWorkbenchEditor, useWorkbenchModel } from "./editor.tsx";
 import { useWorkbenchHost } from "./host.tsx";
-import { pressFieldsPin } from "./model.ts";
+import type { FieldsFocusHolder } from "./model.ts";
+import { moveFieldsFocus, pressFieldsPin } from "./model.ts";
 import type { FieldsPlacement } from "./panel-layout.ts";
 
 const fieldsPanelPanel = cn(
   "zt:flex zt:h-full zt:min-w-0 zt:flex-col zt:text-foreground",
-  "zt:data-[state=popover]:w-80 zt:data-[state=popover]:max-w-full zt:data-[state=popover]:rounded-(--radius-m) zt:data-[state=popover]:border zt:data-[state=popover]:border-border zt:data-[state=popover]:bg-(--background-secondary) zt:data-[state=popover]:shadow-(--shadow-l) zt:data-[state=popover]:[--zt-pane-ground:var(--background-secondary)]",
+  "zt:data-[state=popover]:w-80 zt:data-[state=popover]:max-w-full",
   "zt:data-[state=popover]:transition-[translate,opacity] zt:data-[state=popover]:duration-150 zt:data-[state=popover]:ease-out zt:motion-reduce:transition-none zt:data-[state=popover]:starting:translate-x-2 zt:data-[state=popover]:starting:opacity-0",
 );
-const fieldsPanelPin = iconButton({
-  className:
-    "zt:shrink-0 zt:aria-disabled:cursor-not-allowed zt:aria-disabled:opacity-50",
-});
+const fieldsPanelPin = cn(
+  iconButton(),
+  "zt:shrink-0 zt:aria-disabled:cursor-not-allowed zt:aria-disabled:opacity-50",
+);
 
 interface FieldsPanelContent {
   readonly label: string;
@@ -63,9 +65,19 @@ export interface FieldsPanelRows {
   readonly escape: RefObject<() => boolean>;
   readonly panel: RefObject<HTMLElement | null>;
   readonly actions: HTMLElement | null;
+  readonly takeSearchFocus: () => boolean;
 }
 
 const FieldsPanelRowsContext = createContext<FieldsPanelRows | null>(null);
+
+function focusHolder(panel: HTMLElement): FieldsFocusHolder {
+  const doc = panel.ownerDocument;
+  const active = doc.activeElement;
+  if (active === null || active === doc.body) return "free";
+  return panel.contains(active) && active.matches("[data-part=pin]")
+    ? "pin"
+    : "other";
+}
 
 export function useFieldsPanelRows(): FieldsPanelRows | null {
   return useContext(FieldsPanelRowsContext);
@@ -123,8 +135,18 @@ function FieldsPanelBody({
   const panel = useRef<HTMLDivElement>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const rows = useMemo<FieldsPanelRows>(
-    () => ({ escape, panel, actions }),
-    [escape, actions],
+    () => ({
+      escape,
+      panel,
+      actions,
+      takeSearchFocus: () =>
+        panel.current !== null &&
+        moveFieldsFocus(registry, model, {
+          moment: "search",
+          holder: focusHolder(panel.current),
+        }) === "search",
+    }),
+    [escape, actions, registry, model],
   );
   const closeLabel = m.workbench_fields_close();
   const closeTooltip = tooltipAttrs(closeLabel);
@@ -135,13 +157,18 @@ function FieldsPanelBody({
       : m.workbench_fields_pin();
   const pinTooltip = tooltipAttrs(pinLabel);
   useLayoutEffect(() => {
-    if (placement === "docked") {
-      if (!registry.get(model.fieldsFocus)) return;
-      registry.set(model.fieldsFocus, false);
-    }
-    (
+    const search =
       panel.current?.querySelector<HTMLElement>("[data-part=body] input") ??
-      panel.current?.querySelector<HTMLElement>("[data-part=pin]")
+      null;
+    const move = moveFieldsFocus(registry, model, {
+      moment: "open",
+      search: search !== null,
+    });
+    (move === "search"
+      ? search
+      : move === "pin"
+        ? panel.current?.querySelector<HTMLElement>("[data-part=pin]")
+        : null
     )?.focus({ preventScroll: true });
   }, [placement, registry, model]);
   return (
@@ -149,7 +176,10 @@ function FieldsPanelBody({
       ref={panel}
       data-part="panel"
       data-state={placement}
-      className={fieldsPanelPanel}
+      className={cn(
+        fieldsPanelPanel,
+        placement === "popover" && surface({ variant: "panel" }),
+      )}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         if (composing(event)) return;
@@ -195,7 +225,7 @@ function FieldsPanelBody({
             onClick={() => setState("closed")}
             {...closeTooltip}
             data-part="close"
-            className={iconButton({ className: "zt:shrink-0" })}
+            className={cn(iconButton(), "zt:shrink-0")}
           >
             <Icon name="x" />
           </button>

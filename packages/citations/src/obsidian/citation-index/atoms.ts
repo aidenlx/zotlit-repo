@@ -6,8 +6,8 @@ import { held, viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { activeKeyAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
 
 import { CitationLookup } from "./lookup-service.ts";
-import { CitationIndex } from "./service.ts";
 import type { CitedBySnapshot } from "./service.ts";
+import { CitationIndex } from "./service.ts";
 
 const citedBy = (key: string) =>
   Stream.unwrap(
@@ -33,27 +33,4 @@ export const activeCitedByAtom: Atom.Atom<CitedBySnapshot | null> = Atom.make(
 export const citationLookupStateAtom = held(
   Stream.unwrap(Effect.map(CitationLookup, (lookup) => lookup.changes)),
   { status: "pending", revision: null, stopped: false },
-);
-
-export const documentRevisionsAtom = held(
-  Stream.unwrap(
-    Effect.map(CitationIndex, (index) =>
-      Stream.scan(
-        index.events,
-        (): Readonly<Record<string, number>> => ({}),
-        (revisions, event) => {
-          const path =
-            event.type === "changed"
-              ? event.path
-              : event.type === "membership-changed"
-                ? "*"
-                : null;
-          return path === null
-            ? revisions
-            : { ...revisions, [path]: (revisions[path] ?? 0) + 1 };
-        },
-      ),
-    ),
-  ),
-  {},
 );

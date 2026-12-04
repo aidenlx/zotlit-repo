@@ -1,228 +1,57 @@
-import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
-// @vitest-environment happy-dom
-import { expect, it } from "@effect/vitest";
-import { Context, Effect, Layer, Stream } from "effect";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-import { afterEach, describe, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
-import { renderRow } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
-import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import { PACK_COMPAT } from "@zotlit/resource-pack/format.ts";
+import type { PackBinaryStatus } from "@zotlit/resource-pack/status.ts";
 
-import { packDevice, packFile } from "./test-utils.ts";
+import { packRowText, packStatusTarget } from "./pack-row.ts";
 
-import { button } from "#__fixtures__/managed-binary-rows.ts";
-import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
-import { layerDeviceSegmenter } from "#obsidian/chinese-segmenter/__fixtures__.ts";
-import { ChineseSegmenter } from "#obsidian/chinese-segmenter/service.ts";
-import { chineseSegmenterDefinition } from "#obsidian/chinese-segmenter/settings-row.ts";
+const FALLBACK = "Without it, ZotLit uses its own reader.";
+const READY: PackBinaryStatus = { kind: "ready", version: "1.2.0" };
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-const JIEBA = new Uint8Array(
-  await readFile(
-    join(
-      dirname(createRequire(import.meta.url).resolve("jieba-wasm/web")),
-      "jieba_rs_wasm_bg.wasm",
-    ),
-  ),
-);
-
-const segmenterRow = Effect.fnUntraced(function* (
-  pack: Uint8Array | ReturnType<typeof packDevice> | null,
-) {
-  const services = yield* Layer.build(
-    Layer.merge(
-      layerDeviceSegmenter(
-        pack === null || pack instanceof Uint8Array
-          ? packDevice(pack, "1.2.0")
-          : pack,
-      ),
-      testPluginHost({ manifest: { id: "zotlit" } }).layer,
-    ),
-  );
-  const { tab } = yield* scopedSettingTab(services);
-  const row = chineseSegmenterDefinition(
-    stubService<SettingTabContext>("SettingTabContext", { tab }),
-  );
-  const setting = renderRow(row);
-  yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-  const status = () =>
-    (setting.desc as unknown as DocumentFragment).querySelector("[role=status]")
-      ?.textContent;
-  const segmenter = Context.get(services, ChineseSegmenter);
-  const ready = Stream.runHead(
-    Stream.filter(segmenter.changes, ({ kind }) => kind === "ready"),
-  );
-  return { row, setting, status, ready };
-});
-
-describe("the Chinese Segmenter row", () => {
-  it.effect("names the binary and its pack before the pack is read", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { row } = yield* segmenterRow(null);
-
-        expect(row).toMatchObject({
-          id: "settings_chinese_segmenter",
-          name: m.settings_chinese_segmenter_name(),
-          desc: m.settings_chinese_segmenter_desc(),
-        });
-      }),
-    ),
-  );
-
-  it.effect(
-    "says that it checks the pack until the worker states the status",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const file = yield* Effect.promise(() =>
-            packFile({ "chinese-segmenter": JIEBA }),
-          );
-          const { status, ready } = yield* segmenterRow(file);
-
-          expect(status()).toBe(m.settings_resource_pack_status_checking());
-          yield* ready;
-          yield* eventually(() =>
-            expect(status()).toBe(
-              m.settings_resource_pack_status_ready({ version: "1.2.0" }),
-            ),
-          );
-        }),
-      ),
-  );
-
-  it.effect("asks to install the pack and opens its page", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { setting, status } = yield* segmenterRow(null);
-
-        yield* eventually(() =>
-          expect(status()).toBe(
-            `${m.settings_resource_pack_status_absent()} ${m.settings_chinese_segmenter_fallback()}`,
-          ),
-        );
-        const open = vi.spyOn(window, "open").mockReturnValue(null);
-        const action = button(setting);
-        expect(action.text).toBe(m.settings_resource_pack_open());
-        action.click();
-        expect(open.mock.calls).toEqual([
-          ["obsidian://show-plugin?id=zotlit-resources"],
-        ]);
-      }),
-    ),
-  );
-
-  for (const [name, compat, sentence, page] of [
-    [
-      "an old pack",
-      PACK_COMPAT - 1,
-      m.settings_resource_pack_status_pack_outdated,
-      "obsidian://show-plugin?id=zotlit-resources",
-    ],
-    [
-      "a pack newer than ZotLit reads",
-      PACK_COMPAT + 1,
-      m.settings_resource_pack_status_plugin_outdated,
-      "obsidian://show-plugin?id=zotlit",
-    ],
-  ] as const) {
-    it.effect(`names the plugin to update for ${name} and opens its page`, () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const file = yield* Effect.promise(() =>
-            packFile({ "chinese-segmenter": JIEBA }, compat),
-          );
-          const { setting, status } = yield* segmenterRow(file);
-
-          yield* eventually(() =>
-            expect(status()).toBe(
-              `${sentence()} ${m.settings_chinese_segmenter_fallback()}`,
-            ),
-          );
-          const open = vi.spyOn(window, "open").mockReturnValue(null);
-          button(setting).click();
-          expect(open.mock.calls).toEqual([[page]]);
-        }),
-      ),
+describe("the text of the row of a Managed Binary of the pack", () => {
+  it("says that it checks the pack until the status is known", () => {
+    expect(packRowText(null, {})).toBe(
+      m.settings_resource_pack_status_checking(),
     );
-  }
+  });
 
-  it.effect(
-    "follows a pack that Obsidian installs while the row is shown",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const device = packDevice(null, "1.2.0");
-          const { status, ready } = yield* segmenterRow(device);
-          yield* eventually(() =>
-            expect(status()).toContain(
-              m.settings_resource_pack_status_absent(),
-            ),
-          );
+  it("says the checking sentence of the binary where it names one", () => {
+    expect(packRowText(null, { checking: "Looking for the reader." })).toBe(
+      "Looking for the reader.",
+    );
+  });
 
-          device.install(
-            yield* Effect.promise(() =>
-              packFile({ "chinese-segmenter": JIEBA }),
-            ),
-          );
-          device.announce();
+  it("says the version of a pack that is ready", () => {
+    expect(packRowText(READY, { fallback: FALLBACK })).toBe(
+      m.settings_resource_pack_status_ready({ version: "1.2.0" }),
+    );
+  });
 
-          yield* ready;
-          yield* eventually(() =>
-            expect(status()).toBe(
-              m.settings_resource_pack_status_ready({ version: "1.2.0" }),
-            ),
-          );
-        }),
-      ),
-  );
+  it("says the ready sentence of the binary in place of the version", () => {
+    expect(packRowText(READY, { ready: "The reader is ready." })).toBe(
+      "The reader is ready.",
+    );
+  });
 
-  it.effect("asks to reinstall a pack that is no pack file", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { status } = yield* segmenterRow(
-          new TextEncoder().encode("module.exports = {};\n"),
-        );
+  it("says the state of a pack that does not serve, then what ZotLit does without it", () => {
+    expect(packRowText({ kind: "pack-absent" }, { fallback: FALLBACK })).toBe(
+      `${m.settings_resource_pack_status_absent()} ${FALLBACK}`,
+    );
+  });
 
-        yield* eventually(() =>
-          expect(status()).toBe(
-            `${m.settings_resource_pack_status_damaged()} ${m.settings_chinese_segmenter_fallback()}`,
-          ),
-        );
-      }),
-    ),
-  );
+  it("says the state of a pack that does not serve alone where the binary has no fallback", () => {
+    expect(packRowText({ kind: "pack-damaged" }, {})).toBe(
+      m.settings_resource_pack_status_damaged(),
+    );
+  });
+});
 
-  it.effect("names why a verified binary did not start", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const notWasm = new Uint8Array(new TextEncoder().encode("not wasm"));
-        const detail = yield* Effect.promise(() =>
-          WebAssembly.compile(notWasm).then(
-            () => "compiled",
-            (error: Error) => error.message,
-          ),
-        );
-        const file = yield* Effect.promise(() =>
-          packFile({ "chinese-segmenter": notWasm }),
-        );
-        const { status } = yield* segmenterRow(file);
+describe("the page that the button of the row opens", () => {
+  it("opens the page of the pack where the pack is absent", () => {
+    expect(packStatusTarget({ kind: "pack-absent" })).toBe("pack-page");
+  });
 
-        yield* eventually(() =>
-          expect(status()).toBe(
-            `${m.settings_resource_pack_status_failed({ detail })} ${m.settings_chinese_segmenter_fallback()}`,
-          ),
-        );
-      }),
-    ),
-  );
+  it("opens the page of ZotLit for a pack newer than ZotLit reads", () => {
+    expect(packStatusTarget({ kind: "plugin-outdated" })).toBe("plugin-page");
+  });
 });

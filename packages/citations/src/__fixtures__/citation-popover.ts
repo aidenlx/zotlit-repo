@@ -36,7 +36,16 @@ import type { ProfileStyleReader } from "#obsidian/pandoc/profile-styles.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 
 import { CitationPopover } from "#obsidian/citation-popover/service.ts";
-import { layerCitationPopover } from "#desktop/citation-popover/layer.tsx";
+import type { WorkHoverRequest } from "#obsidian/citation-popover/service.ts";
+import type { CitationHoverRequest } from "#obsidian/citekey-navigation/index.ts";
+import {
+  CitationPopoverFactory,
+  layerCitationPopover,
+  readCitationPopover,
+  readCitationPopoverWork,
+} from "#desktop/citation-popover/layer.tsx";
+import type { PopoverRead } from "#desktop/citation-popover/layer.tsx";
+import type { HoverPopoverFactory } from "#obsidian/citation-popover/visits.ts";
 
 export interface CitationPopoverFixtureDeps {
   host: HostSources;
@@ -98,11 +107,19 @@ export interface CitationPopoverFixtureDeps {
 export interface CitationPopoverFixture extends AsyncDisposable {
   service: CitationPopover["Service"];
   runtime: ManagedRuntime.ManagedRuntime<CitationPopover, never>;
+  read(
+    request: Pick<CitationHoverRequest, "sourcePath" | "works" | "shown">,
+  ): Promise<PopoverRead>;
+  readWork(request: WorkHoverRequest): Promise<PopoverRead>;
 }
 
 export function citationPopoverFixture(
   deps: CitationPopoverFixtureDeps,
-  options: { logs?: Layer.Layer<never>; notifier?: Layer.Layer<Notifier> } = {},
+  options: {
+    logs?: Layer.Layer<never>;
+    notifier?: Layer.Layer<Notifier>;
+    openPopover?: HoverPopoverFactory;
+  } = {},
 ): CitationPopoverFixture {
   const stack = new AsyncDisposableStack();
   const citationLookup = deps.citationLookup ?? { status: "fresh" as const };
@@ -113,11 +130,12 @@ export function citationPopoverFixture(
     revision: String(revision),
     stopped: false,
   });
-  const layer = layerCitationPopover.pipe(
-    Layer.provide(
-      Layer.mergeAll(
+  const services = Layer.mergeAll(
         options.logs ?? Layer.empty,
         options.notifier ?? testNotifier().layer,
+    options.openPopover
+      ? Layer.succeed(CitationPopoverFactory, options.openPopover)
+      : Layer.empty,
         layerHost(deps.host),
         Layer.succeed(
           ShowInLibrary,
@@ -139,7 +157,7 @@ export function citationPopoverFixture(
               Effect.tryPromise({
                 try: () => deps.db.acquireRead(),
                 catch: (error) =>
-                  new DbUnavailable({
+                  DbUnavailable.make({
                     message:
                       error instanceof Error ? error.message : String(error),
                   }),
@@ -254,8 +272,10 @@ export function citationPopoverFixture(
               Effect.sync(() => deps.profile.profileOf(file)),
           }),
         ),
-      ),
-    ),
+  );
+  const layer = Layer.merge(
+    layerCitationPopover.pipe(Layer.provide(services)),
+    services,
   );
   const runtime = buildRuntime(layer, stack);
   const service = runtime.runSync(CitationPopover);
@@ -263,6 +283,9 @@ export function citationPopoverFixture(
   return {
     service,
     runtime,
+    read: (request) => runtime.runPromise(readCitationPopover(request)),
+    readWork: (request) =>
+      runtime.runPromise(readCitationPopoverWork(request)),
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
   };
 }

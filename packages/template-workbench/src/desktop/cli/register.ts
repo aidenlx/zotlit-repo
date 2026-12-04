@@ -8,18 +8,17 @@ import {
 } from "@zotlit/notes/desktop/template/data.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import { templateCall } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 
+import type { CheckServices } from "./check.ts";
 import {
   createCheckHandler,
   checkFlags,
   TEMPLATE_CHECK_COMMAND,
 } from "./check.ts";
-import type { CheckServices } from "./check.ts";
 import {
   createTemplateWorkbenchHandlers,
   FRONTMATTER_EVAL_COMMAND,
@@ -35,8 +34,8 @@ import {
   TEMPLATE_SOURCE_COMMAND,
   TEMPLATE_STATUS_COMMAND,
 } from "./cli.ts";
-import { diagnostic, envelope } from "./envelope.ts";
 import type { WorkbenchCommand } from "./envelope.ts";
+import { diagnostic, envelope } from "./envelope.ts";
 import { GUIDE_TOPIC_NAMES } from "./guide.ts";
 import { readWorkbenchIdentity } from "./identity.ts";
 import {
@@ -45,15 +44,6 @@ import {
   inspectFlags,
   TEMPLATE_INSPECT_COMMAND,
 } from "./inspect.ts";
-import {
-  CITATION_EXAMPLE_NAMES,
-  CITATION_VARIANT_NAMES,
-  FRONTMATTER_LANGUAGE_NAMES,
-  FRONTMATTER_MERGE_NAMES,
-  PARTIAL_CONTEXT_NAMES,
-  RENDER_TEMPLATE_NAMES,
-  TEMPLATE_SLOT_NAMES,
-} from "./request.ts";
 import type {
   DataParam,
   DocumentRenderParam,
@@ -64,6 +54,15 @@ import type {
   GuideParam,
   RenderParam,
   SourceParam,
+} from "./request.ts";
+import {
+  CITATION_EXAMPLE_NAMES,
+  CITATION_VARIANT_NAMES,
+  FRONTMATTER_LANGUAGE_NAMES,
+  FRONTMATTER_MERGE_NAMES,
+  PARTIAL_CONTEXT_NAMES,
+  RENDER_TEMPLATE_NAMES,
+  TEMPLATE_SLOT_NAMES,
 } from "./request.ts";
 
 import { CONTRACT_ROOT_NAMES } from "#core/cli/schema.ts";
@@ -77,10 +76,9 @@ export const layerTemplateWorkbenchCli: Layer.Layer<
   PluginHost | WorkbenchServices
 > = Layer.effectDiscard(
   Effect.gen(function* () {
-    registerTemplateWorkbench(
-      yield* PluginHost,
-      yield* Effect.context<WorkbenchServices>(),
-    );
+    const pluginHost = yield* PluginHost;
+    const context = yield* Effect.context<WorkbenchServices>();
+    registerTemplateWorkbench(pluginHost, context);
   }),
 );
 
@@ -332,13 +330,18 @@ export function registerTemplateWorkbench(
       readProfiles: Effect.gen(function* () {
         const resolve = (selector: ProfileSelector) =>
           profile.resolveProfile(selector);
+        const resolveResult = yield* resolve("default");
+        const profiles = yield* profile.profiles;
         return {
-          defaultProfile: yield* resolve("default"),
-          profiles: yield* Effect.forEach(yield* profile.profiles, (entry) =>
-            Effect.map(resolve(entry.id), (resolved) => ({
-              ...entry,
-              bindings: resolved!.bindings,
-            })),
+          defaultProfile: resolveResult,
+          profiles: yield* Effect.forEach(
+            profiles,
+            (entry) =>
+              Effect.map(resolve(entry.id), (resolved) => ({
+                ...entry,
+                bindings: resolved!.bindings,
+              })),
+            { concurrency: 1 },
           ),
           diagnostics: yield* profile.diagnostics,
         };
@@ -346,10 +349,9 @@ export function registerTemplateWorkbench(
       getDocumentStatuses: Effect.suspend(
         () => template.getLiteratureNoteTemplateStatuses,
       ),
-      getDocument: (reference) =>
-        templateCall(template.getLiteratureNoteTemplate(reference)),
+      getDocument: (reference) => template.getLiteratureNoteTemplate(reference),
       renderSource: (source, data) =>
-        templateCall(template.renderLiteratureNoteTemplateSource(source, data)),
+        template.renderLiteratureNoteTemplateSource(source, data),
     },
   });
 

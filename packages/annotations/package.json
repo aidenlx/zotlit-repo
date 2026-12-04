@@ -12,9 +12,6 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run"
   },
@@ -41,12 +38,12 @@
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "arkregex": "catalog:",
+    "class-variance-authority": "catalog:",
     "effect": "catalog:",
     "idb": "catalog:",
     "monkey-around": "catalog:",
     "nanoid": "catalog:",
-    "preact": "catalog:",
-    "valibot": "catalog:"
+    "preact": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
@@ -58,6 +55,7 @@
     "@types/react-dom": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
+    "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/pdf-reader": "workspace:*",
     "@zotlit/pdfjs": "workspace:*",
     "@zotlit/scripts": "workspace:*",

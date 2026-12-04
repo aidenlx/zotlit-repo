@@ -28,15 +28,15 @@ import { editorApp } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
 import { dispatchKey } from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { PdfPosition, PdfTextStructure } from "@zotlit/pdf-structure";
+import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { passAborted } from "@zotlit/plugin-kernel/abort-error.ts";
 import { withRecentColor } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
+import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { AttachmentResolution } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { freshnessSignal } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 import type { WireAnnotation } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
 import {
@@ -176,16 +176,20 @@ export function viewport({
   };
 }
 
+type FakeTextContent = typeof GLYPH_CONTENT;
+
 export interface FakePageView {
   div: HTMLElement;
   viewport: FakeViewport;
   pdfPage: {
     view: number[];
-    getTextContent: Mock;
+    getTextContent: Mock<() => Promise<FakeTextContent>>;
   };
 }
 
-export function pageView(content: unknown = GLYPH_CONTENT): FakePageView {
+export function pageView(
+  content: FakeTextContent = GLYPH_CONTENT,
+): FakePageView {
   return {
     div: createDiv(),
     viewport: viewport({ scale: 1.5 }),
@@ -203,7 +207,9 @@ export function readerDocument(
   let live = true;
   const whileLive = <A>(value: () => A) =>
     vi.fn(async (pageIndex?: number) =>
-      live && (pageIndex === undefined || pageIndex === 0) ? value() : null,
+      live && (pageIndex === undefined || pageIndex === 0)
+        ? await value()
+        : null,
     );
   const document_ = stubService<ReaderDocument>("ReaderDocument", {
     proxy: stubService<ReaderDocument["proxy"]>("PDFDocumentProxy", {
@@ -214,8 +220,10 @@ export function readerDocument(
     key: "attachments/rougier-2014.pdf",
     current: () => live,
     bytes: whileLive(() => bytes),
-    page: whileLive(() => page.pdfPage) as unknown as ReaderDocument["page"],
-    textContent: whileLive(() => page.pdfPage.getTextContent()),
+    page: whileLive(() => page.pdfPage) as ReaderDocument["page"],
+    textContent: whileLive(() =>
+      page.pdfPage.getTextContent(),
+    ) as ReaderDocument["textContent"],
   });
   return {
     document: document_,
@@ -399,13 +407,13 @@ export function annotation(
 export function attachmentReads(
   resolution: AttachmentResolution = { kind: "pending" },
 ): AttachmentReads & {
-  resolve: Mock<AttachmentReads["resolve"]>;
+  resolveFile: Mock<AttachmentReads["resolveFile"]>;
   answer(next: AttachmentResolution): void;
 } {
   const changes = Effect.runSync(PubSub.unbounded<void>());
   let current = resolution;
   return {
-    resolve: vi.fn<AttachmentReads["resolve"]>(() =>
+    resolveFile: vi.fn<AttachmentReads["resolveFile"]>(() =>
       Effect.sync(() => current),
     ),
     resolutionsChanged: Stream.fromPubSub(changes),
@@ -420,7 +428,7 @@ export function annotationReads(
   records: readonly AnnotationRecord[] = [],
   capability: EditingCapability = { kind: "writable" },
 ) {
-  const events = Effect.runSync(PubSub.unbounded<AnnotationRepositoryEvent>());
+  const events = testEvent<AnnotationRepositoryEvent>();
   const databaseSource = {
     kind: "zotero-db" as const,
     database: { userID: null, localUserKey: null, serverID: null },
@@ -433,7 +441,7 @@ export function annotationReads(
   };
   let current = capability;
   const histories = new Map<string, number>();
-  const eventStream = Stream.fromPubSub(events);
+  const eventStream = events.stream;
   const probeRuns = vi.fn(() => Effect.void);
   return {
     read: vi.fn(() => Effect.succeed(list)),
@@ -537,11 +545,11 @@ export function annotationReads(
     ),
     setCapability(next: EditingCapability): void {
       current = next;
-      PubSub.publishUnsafe(events, { _tag: "capability-changed" });
+      events.emit({ _tag: "capability-changed" });
     },
     replace(attachmentKey: string, next: readonly AnnotationRecord[]): void {
       list = { source: databaseSource, annotations: next };
-      PubSub.publishUnsafe(events, {
+      events.emit({
         _tag: "annotations-changed",
         attachmentKey,
       });
@@ -867,13 +875,15 @@ export async function repositoryOver(
     requests,
     client,
     dbEvents,
-    serverEvents,
+    prefEvents,
     localApiService,
     runtime,
     adjustLayerClock,
+    held,
   } = await writable(stack, zotero.answers, { external });
   const list = await repository.read("RGRPDF24");
   return {
+    held,
     repository,
     service,
     bridge,
@@ -891,7 +901,7 @@ export async function repositoryOver(
     async switchDatabase(): Promise<void> {
       zotero.quit();
       const lost = nextChange(repository);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       await lost;
       client.$client.exec(
         "update settings set value = 'Zzzz11119999' where setting = 'localAPI' and key = 'serverID'",
@@ -914,7 +924,7 @@ export async function readerOverZotero(
   const zoteroSide = await repositoryOver(stack, options.records, {
     external,
   });
-  const { repository, service, bridge, list } = zoteroSide;
+  const { repository, service, bridge, list, held } = zoteroSide;
   const reader = stack.use(
     readerSurfaces({
       ...options,
@@ -923,6 +933,7 @@ export async function readerOverZotero(
       bridge,
     }),
   );
+  held[Symbol.dispose]();
   let open = true;
   stack.defer(() => {
     open = false;

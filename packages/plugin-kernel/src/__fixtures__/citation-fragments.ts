@@ -1,4 +1,4 @@
-import type { CitationFragment } from "#citation-fragment.ts";
+import type { CitationFragment } from "#worker/citation-fragment.ts";
 
 export interface CitationFragmentFixture {
   name: string;

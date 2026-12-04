@@ -1,8 +1,8 @@
+import type { PlatformError, Scope } from "effect";
 import { Effect, FileSystem } from "effect";
-import type { Scope } from "effect";
 import { join } from "node:path";
 
-export type SavePandocIntegrationResult =
+type SavePandocIntegrationResult =
   | { kind: "cancelled" }
   | { kind: "saved"; folder: string }
   | {
@@ -12,12 +12,12 @@ export type SavePandocIntegrationResult =
       backups: readonly string[];
     };
 
-export interface SavePandocIntegrationOptions {
+interface SavePandocIntegrationOptions<E> {
   folder: string;
   files: Readonly<Record<string, string>>;
   confirmReplacement: (
     filenames: readonly string[],
-  ) => Effect.Effect<boolean, unknown>;
+  ) => Effect.Effect<boolean, E>;
 }
 
 interface PairEntry {
@@ -28,16 +28,16 @@ interface PairEntry {
 }
 
 export const savePandocIntegrationFiles = Effect.fn("PandocIntegration.save")(
-  function* ({
+  function* <E>({
     folder,
     files,
     confirmReplacement,
-  }: SavePandocIntegrationOptions) {
+  }: SavePandocIntegrationOptions<E>) {
     const fs = yield* FileSystem.FileSystem;
     return yield* Effect.scoped(
       Effect.gen(function* (): Effect.fn.Return<
         SavePandocIntegrationResult,
-        unknown,
+        E | PlatformError.PlatformError,
         Scope.Scope
       > {
         const entries = yield* Effect.forEach(
@@ -79,7 +79,7 @@ export const savePandocIntegrationFiles = Effect.fn("PandocIntegration.save")(
                 fs
                   .remove(join(path, entry.filename), { force: true })
                   .pipe(Effect.ignore),
-              { discard: true },
+              { concurrency: 1, discard: true },
             );
           },
         );

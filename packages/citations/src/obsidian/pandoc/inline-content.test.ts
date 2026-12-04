@@ -1,8 +1,5 @@
 // @vitest-environment happy-dom
 import type { Attr, Inline, Inlines } from "#core/pandoc/ast.ts";
-import { act } from "preact/test-utils";
-import { createElement } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const logRecords: { level: string; message: string; fields: unknown }[] = [];
@@ -23,11 +20,7 @@ import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { InlineContentProps } from "./inline-content.tsx";
-import {
-  InlineContent,
-  noteContent,
-  renderInlineContent,
-} from "./inline-content.tsx";
+import { noteContent, renderInlineContent } from "./inline-content.tsx";
 
 const NO_ATTR: Attr = ["", [], []];
 
@@ -46,9 +39,7 @@ function span(classes: readonly string[], content: Inlines): Inline {
 function attached(props: InlineContentProps): HTMLElement {
   const container = document.createElement("div");
   document.body.append(container);
-  void act(() => {
-    createRoot(container).render(createElement(InlineContent, props));
-  });
+  renderInlineContent(container, props);
   return container;
 }
 
@@ -121,10 +112,15 @@ describe("InlineContent element vocabulary", () => {
       ],
     });
 
-    expect(container.querySelector("[id]")).toBeNull();
-    expect(container.querySelector("[data-x]")).toBeNull();
-    expect(container.querySelector(".nocase")).toBeNull();
-    expect(container.querySelector("code")!.className).toBe("");
+    expect(
+      [...container.querySelectorAll("*")].map((element) => [
+        element.localName,
+        element.getAttributeNames(),
+      ]),
+    ).toEqual([
+      ["code", []],
+      ["a", ["href"]],
+    ]);
   });
 
   it("renders a citation's own content transparently", () => {
@@ -264,8 +260,10 @@ describe("InlineContent links", () => {
       const anchor = container.querySelector("a")!;
       expect(anchor.getAttribute("href")).toBe(url);
       expect(anchor.getAttribute("aria-label")).toBe("Open it");
-      expect(anchor.className).toBe("");
-      expect(anchor.getAttribute("target")).toBeNull();
+      expect(anchor.getAttributeNames().toSorted()).toEqual([
+        "aria-label",
+        "href",
+      ]);
       expect(anchor.textContent).toBe("source");
     },
   );

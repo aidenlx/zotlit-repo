@@ -1,10 +1,10 @@
 import { Context, Effect, Layer } from "effect";
-import { normalizePath } from "obsidian";
 import type {
   FileManager as ObsidianFileManager,
   TAbstractFile,
   TFile,
 } from "obsidian";
+import { normalizePath } from "obsidian";
 
 import { FileExists, vaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
 import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
@@ -69,7 +69,7 @@ export const makeFileManager = Effect.fnUntraced(function* (
       const path = normalizePath(newPath);
       const held = yield* vault.getAbstractFileByPath(path);
       if (held !== null && held !== file)
-        return yield* new FileExists({ path });
+        return yield* FileExists.make({ path });
       const target = yield* vault.underHeldParent(path);
       yield* Effect.tryPromise({
         try: () => source.renameFile(file, target),
@@ -123,7 +123,8 @@ export const layerFileManager: Layer.Layer<
 
 export const markdownLinker: Effect.Effect<MarkdownLinker, never, FileManager> =
   Effect.gen(function* () {
-    const run = Effect.runSyncWith(yield* Effect.context<FileManager>());
+    const context = yield* Effect.context<FileManager>();
+    const run = Effect.runSyncWith(context);
     return (file, sourcePath, options) =>
       run(
         Effect.flatMap(FileManager, (fileManager) =>

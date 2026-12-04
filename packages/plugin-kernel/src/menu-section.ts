@@ -7,5 +7,3 @@ export const MENU_SECTION = {
   view: "view",
   danger: "danger",
 } as const;
-
-export type MenuSection = (typeof MENU_SECTION)[keyof typeof MENU_SECTION];

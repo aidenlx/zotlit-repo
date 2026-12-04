@@ -1,5 +1,5 @@
 import type { BatchUpdateResult } from "#desktop/note-feature/update-batch.ts";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { App } from "obsidian";
 
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
@@ -46,7 +46,7 @@ const batchUpdateToast: OutcomeCopy<BatchUpdateResult> = {
 };
 
 function batchUpdateErrorNotice(error: unknown): string {
-  return error instanceof BatchUpdateRefusedError
+  return Schema.is(BatchUpdateRefusedError)(error)
     ? error.message
     : m.batch_update_run_failed();
 }

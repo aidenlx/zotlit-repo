@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 
+import {
+  anyOf,
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+
 import { TemplateFacade } from "./facade.ts";
+import type { FrontmatterMergeConflict } from "./frontmatter-merge.ts";
 import {
   FRONTMATTER_ABSENT,
   mergeManagedFrontmatterEntries,
 } from "./frontmatter-merge.ts";
-import type { FrontmatterMergeConflict } from "./frontmatter-merge.ts";
 import {
   evalManagedFrontmatterEntries,
   stringifyFrontmatterInOrder,
@@ -141,9 +147,9 @@ describe("Spread entries", () => {
       expect(result.errors).toEqual([
         expect.objectContaining({
           key: "entry #2",
-          error: expect.objectContaining({
-            message: expect.stringContaining("entry #2"),
-            recovery: expect.any(String),
+          error: objectContaining({
+            message: stringContaining("entry #2"),
+            recovery: anyOf(String),
           }),
         }),
       ]);
@@ -162,8 +168,8 @@ describe("Spread entries", () => {
       );
       expect(result.errors[0]?.key).toBe(`'${key}' (entry #2)`);
       expect(result.errors[0]?.error).toMatchObject({
-        message: expect.stringContaining(`field '${key}' (entry #2)`),
-        recovery: expect.any(String),
+        message: stringContaining(`field '${key}' (entry #2)`),
+        recovery: anyOf(String),
       });
     },
   );
@@ -179,11 +185,11 @@ describe("Spread entries", () => {
     ],
     [[{ key: "zotero-key", value: "bad" }], "key 'zotero-key' is reserved"],
   ])("rejects invalid document entries %j", (entries, diagnostic) => {
-    expect(() => render(entries)).toThrowError(
+    expect(() => render(entries)).toThrow(
       expect.objectContaining({
         code: "invalid-manifest",
-        message: expect.stringContaining(diagnostic),
-        recovery: expect.any(String),
+        message: stringContaining(diagnostic),
+        recovery: anyOf(String),
       }),
     );
   });
@@ -217,8 +223,8 @@ describe("Spread entries", () => {
       });
       expect(result.errors[0]?.key).toBe("'invalid' (entry #2)");
       expect(result.errors[0]?.error).toMatchObject({
-        message: expect.stringContaining("field 'invalid' (entry #2)"),
-        recovery: expect.any(String),
+        message: stringContaining("field 'invalid' (entry #2)"),
+        recovery: anyOf(String),
       });
     },
   );
@@ -248,8 +254,8 @@ describe("Spread entries", () => {
       expect(result.errors[0]).toMatchObject({
         key: "entry #2",
         error: {
-          message: expect.stringContaining("entry #2"),
-          recovery: expect.any(String),
+          message: stringContaining("entry #2"),
+          recovery: anyOf(String),
         },
       });
     },

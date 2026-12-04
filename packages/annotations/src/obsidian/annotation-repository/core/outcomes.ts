@@ -4,8 +4,8 @@ import type {
 } from "#obsidian/annotation-repository/write.ts";
 import { Effect } from "effect";
 
-import { ANNOTATIONS } from "./model.ts";
 import type { AnnotationMutation, OutcomeWrite } from "./model.ts";
+import { ANNOTATIONS } from "./model.ts";
 import type { CoreState } from "./state.ts";
 
 import { IDLE } from "#obsidian/annotation-repository/write.ts";
@@ -39,7 +39,8 @@ function leave(
   annotationKey: string,
   { write, state }: Outcome,
 ): MutationState {
-  const outcomes = core.outcomes.get(annotationKey) ?? new Map();
+  const outcomes =
+    core.outcomes.get(annotationKey) ?? new Map<OutcomeWrite, MutationState>();
   outcomes.delete(write);
   if (state.kind === "failed" || state.kind === "conflict") {
     outcomes.set(write, state);

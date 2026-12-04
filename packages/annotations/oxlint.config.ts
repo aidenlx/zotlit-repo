@@ -1,50 +1,18 @@
-import { defineConfig } from "oxlint";
 import type { OxlintOverride } from "oxlint";
+import { defineConfig } from "oxlint";
 
-import baseConfig, {
-  engineNodeOnlyOverride,
-  hostModulePattern,
-  testBaselineOverrides,
-} from "@zotlit/config/oxlint";
+import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
+  pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
   withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
 import type { RestrictedImports } from "@zotlit/config/oxlint-plugin-code";
 
-const pluginLayers = {
-  group: [
-    "@zotlit/obsidian-kit",
-    "@zotlit/obsidian-kit/**",
-    "@zotlit/obsidian-desktop",
-    "@zotlit/obsidian-desktop/**",
-    "@zotlit/zotero-reads/client/**",
-    "@zotlit/zotero-reads/desktop/**",
-    "@zotlit/plugin-services/obsidian/**",
-    "@zotlit/plugin-services/desktop/**",
-  ],
-  message:
-    "The host-free layer runs on every host; take the host capability as a value or a service tag, or move the file to src/obsidian/.",
-};
-const desktopModules = {
-  group: [
-    "electron",
-    "electron/**",
-    "@electron/remote",
-    "@electron/remote/**",
-    "@zotlit/db/client/node",
-    "@zotlit/obsidian-desktop",
-    "@zotlit/obsidian-desktop/**",
-    "@zotlit/zotero-reads/desktop/**",
-    "@zotlit/plugin-services/desktop/**",
-  ],
-  message:
-    "The Obsidian layer loads on Obsidian Mobile, where Node and Electron are absent; desktop code belongs in src/desktop/.",
-};
 const readerModules = {
   group: [
     "@zotlit/pdf-reader",
@@ -56,38 +24,7 @@ const readerModules = {
   message:
     "ZotLit Reader owns the PDF reader and pdf.js; reach them through ReaderConnection and @zotlit/reader-api.",
 };
-const layer = (names: string[], message: string) => ({
-  group: names.map((name) => `#${name}/**`),
-  message,
-});
-const aboveCore = layer(
-  ["obsidian", "desktop", "__fixtures__"],
-  "The host-free layer is the bottom layer; move the shared type here, or take the value as a parameter.",
-);
-const aboveObsidian = layer(
-  ["desktop", "__fixtures__"],
-  "The Obsidian layer imports the host-free layer only; the desktop host passes its capabilities in.",
-);
-const aboveDesktop = layer(
-  ["__fixtures__"],
-  "Test support stays out of the plugin's code.",
-);
-
-const coreImports = withPatterns(runtimeImports, [
-  hostModulePattern,
-  pluginLayers,
-  readerModules,
-  aboveCore,
-]);
-const obsidianImports = withPatterns(runtimeImports, [
-  desktopModules,
-  readerModules,
-  aboveObsidian,
-]);
-const desktopImports = withPatterns(runtimeImports, [
-  readerModules,
-  aboveDesktop,
-]);
+const featureImports = withPatterns(runtimeImports, [readerModules]);
 
 const NOT_TESTS = [
   "src/**/*.test.ts",
@@ -134,35 +71,38 @@ const SERVICES = [
 
 export default defineConfig({
   extends: [baseConfig],
+  settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
-  rules: {
-    ...pluginCodeRules(runtimeImports),
-    "import/no-nodejs-modules": "error",
-  },
+  rules: pluginCodeRules(runtimeImports),
   overrides: [
+    // the cache and pending-request keys and the write scope id are JSON arrays of strings and numbers, which cannot fail to encode
+    jsonWireText([
+      "src/desktop/excerpt-image/layer.ts",
+      "src/obsidian/annotation-repository/core/writes.ts",
+      "src/obsidian/excerpt-image/renderer.ts",
+    ]),
+    // canvas.toBlob reports through a callback inside Effect.tryPromise; Effect.callback would change the error type.
+    promiseBridge([
+      "src/core/excerpt-image/encode.ts",
+      "src/obsidian/excerpt-image/cli-image.ts",
+    ]),
+    // The view registry commands settle Promises that the Preact view awaits.
+    promiseBridge(["src/obsidian/annot-view/layout.tsx"]),
     {
-      files: ["src/core/**"],
-      excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", coreImports] },
+      // The Promise-based queue under test is driven with Promise.all.
+      files: ["src/core/excerpt-image/pdf-queue.test.ts"],
+      rules: { "effecttsgo/promise-all-in-effect": "off" },
     },
     {
-      files: ["src/obsidian/**"],
+      files: ["src/**"],
       excludeFiles: NOT_TESTS,
-      rules: { "no-restricted-imports": ["error", obsidianImports] },
-    },
-    {
-      files: ["src/desktop/**"],
-      excludeFiles: NOT_TESTS,
-      rules: {
-        "no-restricted-imports": ["error", desktopImports],
-        "import/no-nodejs-modules": "off",
-      },
+      rules: { "no-restricted-imports": ["error", featureImports] },
     },
     ...pluginCodeOverrides({
       testImports: pluginTestImports,
       services: SERVICES,
+      imports: featureImports,
     }),
-    engineNodeOnlyOverride(["src/__fixtures__/**", "src/**/*.browser-test.ts"]),
     {
       files: ["src/*/annot-view/**"],
       rules: { "zotlit-obsidian/no-global-timer": "error" },
@@ -172,11 +112,11 @@ export default defineConfig({
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: { "zotlit-design/annotation-view": "error" },
     },
-    indexedDbYield("src/obsidian/excerpt-image/store.ts", obsidianImports),
+    // IndexedDB transactions must finish before a yield: allow the yield guards.
+    indexedDbYield("src/obsidian/excerpt-image/store.ts", featureImports),
     indexedDbYield(
       "src/obsidian/excerpt-image/store.browser-test.ts",
       runtimeImports,
     ),
-    ...testBaselineOverrides("packages/annotations"),
   ],
 });

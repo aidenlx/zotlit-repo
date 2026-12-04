@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/denoland/std",
+  "package": "jsr:@std/ini@0.225.2",
+  "licence": "MIT, Copyright 2018-2024 the Deno authors (header kept in each file)",
+  "ported": "implementation and tests only",
+  "files": {
+    "parse.ts": "parse.ts",
+    "ini-map.ts": "ini_map.ts",
+    "parse.test.ts": "parse_test.ts"
+  },
+  "changes": "Ported to the repository's TypeScript and Vitest: the Deno.test cases and @std/assert calls become it and expect, and the prototype-pollution case that ran a Deno subprocess runs in-process with the __proto__ setter replaced for the test. Kept: parse and the IniMap it calls. Removed: stringify, mod.ts, the ini_map tests, the doc comments, the browser-compatibility and deno-lint comments. The upstream package is no longer maintained, so this copy is the maintained one."
+}

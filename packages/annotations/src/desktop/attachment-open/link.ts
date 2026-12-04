@@ -1,13 +1,15 @@
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
-import { Effect, Result } from "effect";
+import type { AttachmentReader } from "#obsidian/attachment-open/open-attachments.ts";
 import type { Scope } from "effect";
+import { Effect, Result } from "effect";
 import type { App, ObsidianProtocolData, PaneType } from "obsidian";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { libraryFilePaths } from "@zotlit/plugin-services/obsidian/library-source/paths.ts";
 import {
   databaseReady,
   parseProtocolData,
@@ -21,12 +23,16 @@ import {
 } from "@zotlit/protocol";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
-import { openGesture, pdfPickerReader } from "./actions.ts";
-import { openAttachments, withFixedPane } from "./open-attachments.ts";
-import type { AttachmentReader } from "./open-attachments.ts";
-import { TargetOpener } from "./open-target.ts";
-
 import { toObsidianOpenable } from "#core/attachment-open/openable.ts";
+import {
+  openGesture,
+  pdfPickerReader,
+} from "#obsidian/attachment-open/actions.ts";
+import {
+  openAttachments,
+  withFixedPane,
+} from "#obsidian/attachment-open/open-attachments.ts";
+import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
 
 export interface AttachmentLinkPorts {
   readonly app: App;
@@ -76,15 +82,18 @@ const handleOpenAttachmentProtocol = Effect.fn(
     itemID: query.item,
   });
 
-  const openable = toObsidianOpenable(attachments, {
-    vaultBasePath: (yield* ObsidianEnv).basePath,
-    zoteroPref: yield* (yield* ZoteroPref).current,
+  const pdfs = toObsidianOpenable(attachments, {
+    vaultBasePath: (yield* VaultDisk).basePath,
+    platform: (yield* ObsidianEnv).os,
+    zoteroPref: yield* libraryFilePaths,
   });
 
-  openAttachments(openable, {
+  const targetOpener = yield* TargetOpener;
+  openAttachments(pdfs.attachments, {
     reader: withPaneOverride(
       pdfPickerReader(
-        openGesture(yield* TargetOpener, deps.bridge.runAndForget),
+        openGesture(targetOpener, deps.bridge.runAndForget),
+        pdfs,
       ),
       query.paneType,
     ),

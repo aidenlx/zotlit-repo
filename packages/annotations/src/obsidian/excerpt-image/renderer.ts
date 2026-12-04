@@ -8,19 +8,19 @@ import type {
   LoadOptions,
 } from "@zotlit/reader-api";
 
-import { excerptSourceIdentity } from "./contract.ts";
 import type { ExcerptRequest } from "./contract.ts";
+import { excerptSourceIdentity } from "./contract.ts";
 import {
   clipExcerptBounds,
   excerptBounds,
   paintInk,
   viewportBounds,
 } from "./geometry.ts";
-import { MAX_PDF_BYTES, borrowedExcerptPage } from "./reader-borrow.ts";
 import type {
   ExcerptCropPage,
   ExcerptReaderDocuments,
 } from "./reader-borrow.ts";
+import { MAX_PDF_BYTES, borrowedExcerptPage } from "./reader-borrow.ts";
 
 import { encodeExcerptImage } from "#core/excerpt-image/encode.ts";
 import { ExcerptImageError } from "#core/excerpt-image/error.ts";
@@ -46,6 +46,23 @@ export interface ExcerptEngine {
 interface PdfPage extends ExcerptCropPage {
   cleanup(): boolean;
 }
+interface SchedulingSlot {
+  task: unknown;
+  _useRequestAnimationFrame: boolean;
+}
+function isSchedulingSlot(
+  candidate: unknown,
+  task: ExcerptRenderTask,
+): candidate is SchedulingSlot {
+  return (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    "task" in candidate &&
+    candidate.task === task &&
+    "_useRequestAnimationFrame" in candidate &&
+    typeof candidate._useRequestAnimationFrame === "boolean"
+  );
+}
 export function usePromiseScheduling(
   page: unknown,
   task: ExcerptRenderTask,
@@ -58,15 +75,19 @@ export function usePromiseScheduling(
   ) {
     throw new Error("Unsupported PDF.js intent state");
   }
-  const matches: { task: unknown; _useRequestAnimationFrame: boolean }[] = [];
-  for (const state of page._intentStates.values()) {
-    if (!state || !(state.renderTasks instanceof Set)) continue;
-    for (const candidate of state.renderTasks) {
-      if (
-        candidate?.task === task &&
-        typeof candidate._useRequestAnimationFrame === "boolean"
-      )
-        matches.push(candidate);
+  const matches: SchedulingSlot[] = [];
+  const intentStates: Map<unknown, unknown> = page._intentStates;
+  for (const state of intentStates.values()) {
+    if (
+      typeof state !== "object" ||
+      state === null ||
+      !("renderTasks" in state) ||
+      !(state.renderTasks instanceof Set)
+    )
+      continue;
+    const renderTasks: Set<unknown> = state.renderTasks;
+    for (const candidate of renderTasks) {
+      if (isSchedulingSlot(candidate, task)) matches.push(candidate);
     }
   }
   if (matches.length !== 1) throw new Error("Unsupported PDF.js render task");
@@ -100,6 +121,7 @@ export interface ExcerptRendererDiagnosticSnapshot {
 interface DiagnosticGate {
   phase: ExcerptRendererPhase;
   release: PromiseWithResolvers<void>;
+  reached: PromiseWithResolvers<void>;
 }
 
 const logged = withLogCategory("excerpt-image", "renderer");
@@ -139,7 +161,18 @@ export class ExcerptRendererDiagnostics {
 
   hold(phase: ExcerptRendererPhase): void {
     if (this.#gate) throw new Error("Excerpt renderer diagnostic gate is busy");
-    this.#gate = { phase, release: Promise.withResolvers<void>() };
+    this.#gate = {
+      phase,
+      release: Promise.withResolvers<void>(),
+      reached: Promise.withResolvers<void>(),
+    };
+  }
+
+  reached(phase: ExcerptRendererPhase): Promise<void> {
+    const gate = this.#gate;
+    if (gate?.phase !== phase)
+      throw new Error("Excerpt renderer diagnostic gate holds another phase");
+    return gate.reached.promise;
   }
 
   release(): void {
@@ -155,9 +188,9 @@ export class ExcerptRendererDiagnostics {
     return Effect.suspend(() => {
       this.#phase = phase;
       const gate = this.#gate;
-      return gate?.phase === phase
-        ? Effect.promise(() => gate.release.promise)
-        : Effect.void;
+      if (gate?.phase !== phase) return Effect.void;
+      gate.reached.resolve();
+      return Effect.promise(() => gate.release.promise);
     });
   }
 
@@ -241,9 +274,14 @@ export class ExcerptRenderer {
   readonly #close = Effect.gen({ self: this }, function* () {
     const session = this.#session;
     if (!session) return;
-    yield* Effect.tryPromise(() =>
-      session.document[Symbol.asyncDispose](),
-    ).pipe(
+    yield* Effect.tryPromise({
+      try: () => session.document[Symbol.asyncDispose](),
+      catch: (cause) =>
+        ExcerptImageError.make({
+          message: "Excerpt document teardown failed",
+          cause,
+        }),
+    }).pipe(
       Effect.timeout(5_000),
       Effect.catch((error) => {
         const transitionedToUnusable = !this.#unusable;
@@ -280,11 +318,11 @@ export class ExcerptRenderer {
         Effect.suspend(() => {
           if (this.#unusable)
             return Effect.fail(
-              new ExcerptImageError({ message: "Excerpt renderer is closed" }),
+              ExcerptImageError.make({ message: "Excerpt renderer is closed" }),
             );
           if (this.#active)
             return Effect.fail(
-              new ExcerptImageError({ message: "Excerpt renderer is busy" }),
+              ExcerptImageError.make({ message: "Excerpt renderer is busy" }),
             );
           return Effect.sync(() => {
             this.#active = true;
@@ -316,13 +354,14 @@ export class ExcerptRenderer {
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => this.diagnostics.file(false)),
     );
-    const info = pdfStamp(yield* file.stat);
+    const statResult = yield* file.stat;
+    const info = pdfStamp(statResult);
     if (
       !Number.isSafeInteger(info.size) ||
       info.size < 0 ||
       info.size > MAX_PDF_BYTES
     )
-      return yield* new ExcerptImageError({
+      return yield* ExcerptImageError.make({
         message: "PDF exceeds excerpt byte limit",
       });
     const key = JSON.stringify([
@@ -338,7 +377,7 @@ export class ExcerptRenderer {
     if (this.#session?.key !== key) {
       yield* this.#close;
       if (this.#unusable)
-        return yield* new ExcerptImageError({
+        return yield* ExcerptImageError.make({
           message: "Excerpt renderer is closed",
         });
       const data = yield* this.diagnostics
@@ -349,35 +388,42 @@ export class ExcerptRenderer {
             Effect.sync(() => this.diagnostics.leave("pdf-reading")),
           ),
         );
-      const after = pdfStamp(yield* file.stat);
+      const statResult = yield* file.stat;
+      const after = pdfStamp(statResult);
       if (
         data.length !== info.size ||
         after.size !== info.size ||
         after.mtimeMs !== info.mtimeMs
       )
-        return yield* new ExcerptImageError({
+        return yield* ExcerptImageError.make({
           message: "PDF changed while reading",
         });
       const path = request.pdfPath!;
       const bridge = yield* scopedBridge;
       this.diagnostics.document(true);
       this.diagnostics.loadedDocument(engine.id);
-      const document = yield* Effect.tryPromise((signal) =>
-        engine.load(
-          {
-            key: path,
-            name: path,
-            read: (readSignal) =>
-              bridge.runPromise(
-                this.diagnostics
-                  .enter("document-loading")
-                  .pipe(Effect.as(data)),
-                { signal: readSignal },
-              ),
-          },
-          { signal },
-        ),
-      ).pipe(
+      const document = yield* Effect.tryPromise({
+        try: (signal) =>
+          engine.load(
+            {
+              key: path,
+              name: path,
+              read: (readSignal) =>
+                bridge.runPromise(
+                  this.diagnostics
+                    .enter("document-loading")
+                    .pipe(Effect.as(data)),
+                  { signal: readSignal },
+                ),
+            },
+            { signal },
+          ),
+        catch: (cause) =>
+          ExcerptImageError.make({
+            message: "PDF document did not load",
+            cause,
+          }),
+      }).pipe(
         Effect.onError(() =>
           Effect.sync(() => this.diagnostics.document(false)),
         ),
@@ -404,7 +450,7 @@ export class ExcerptRenderer {
         (request.annotation.type === "ink" && position.kind === "pdf-ink")
       )
     )
-      return yield* new ExcerptImageError({ message: "Unsupported excerpt" });
+      return yield* ExcerptImageError.make({ message: "Unsupported excerpt" });
     const borrowed = engine.borrows
       ? yield* borrowedExcerptPage({
           readers: this.#host.readers,
@@ -431,13 +477,15 @@ export class ExcerptRenderer {
     }
     const pdf = yield* this.#document(request, engine);
     if (this.#unusable)
-      return yield* new ExcerptImageError({
+      return yield* ExcerptImageError.make({
         message: "Excerpt renderer is closed",
       });
     const page = yield* Effect.acquireRelease(
-      Effect.tryPromise(
-        () => pdf.page(position.pageIndex) as Promise<PdfPage | null>,
-      ),
+      Effect.tryPromise({
+        try: () => pdf.page(position.pageIndex) as Promise<PdfPage | null>,
+        catch: (cause) =>
+          ExcerptImageError.make({ message: "PDF page did not load", cause }),
+      }),
       (page) =>
         Effect.sync(() => {
           page?.cleanup();
@@ -445,7 +493,7 @@ export class ExcerptRenderer {
       { interruptible: true },
     );
     if (!page)
-      return yield* new ExcerptImageError({
+      return yield* ExcerptImageError.make({
         message: "Excerpt renderer is closed",
       });
     const image = yield* this.#crop(request, page);
@@ -467,7 +515,7 @@ export class ExcerptRenderer {
     let scale = 4;
     let box = bounds(scale);
     if (!box.every(Number.isFinite) || box[2]! <= 0 || box[3]! <= 0)
-      return yield* new ExcerptImageError({
+      return yield* ExcerptImageError.make({
         message: "Invalid PDF excerpt bounds",
       });
     scale *= Math.min(
@@ -492,16 +540,22 @@ export class ExcerptRenderer {
     this.diagnostics.canvas(canvas);
     const context = canvas.getContext("2d", { alpha: false });
     if (!context)
-      return yield* new ExcerptImageError({ message: "Canvas unavailable" });
+      return yield* ExcerptImageError.make({ message: "Canvas unavailable" });
     const viewport = page.getViewport({
       scale,
       offsetX: -box[0]!,
       offsetY: -box[1]!,
     });
     const task = yield* Effect.acquireRelease(
-      Effect.try(() =>
-        page.render({ canvasContext: context, viewport, intent: "display" }),
-      ),
+      Effect.try({
+        try: () =>
+          page.render({ canvasContext: context, viewport, intent: "display" }),
+        catch: (cause) =>
+          ExcerptImageError.make({
+            message: "PDF page render did not start",
+            cause,
+          }),
+      }),
       (task) =>
         Effect.sync(() => {
           task.cancel();
@@ -510,7 +564,14 @@ export class ExcerptRenderer {
     );
     this.diagnostics.renderTask(true);
     void task.promise.catch(() => undefined);
-    yield* Effect.try(() => usePromiseScheduling(page, task));
+    yield* Effect.try({
+      try: () => usePromiseScheduling(page, task),
+      catch: (cause) =>
+        ExcerptImageError.make({
+          message: "PDF page render did not start",
+          cause,
+        }),
+    });
     const bridge = yield* scopedBridge;
     if (this.diagnostics.held("page-rendering")) {
       task.onContinue = (continueCallback) => {
@@ -523,7 +584,11 @@ export class ExcerptRenderer {
     } else {
       yield* this.diagnostics.enter("page-rendering");
     }
-    yield* Effect.tryPromise(() => task.promise).pipe(
+    yield* Effect.tryPromise({
+      try: () => task.promise,
+      catch: (cause) =>
+        ExcerptImageError.make({ message: "PDF page render failed", cause }),
+    }).pipe(
       Effect.ensuring(
         Effect.sync(() => this.diagnostics.leave("page-rendering")),
       ),

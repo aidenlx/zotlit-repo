@@ -43,7 +43,9 @@
   --shadow-thumbnail: var(--zpr-thumbnail-shadow);
 }
 
-@import "tailwindcss/utilities.css" layer(utilities) prefix(zpr);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(zpr) source(none);
+@source "../**/*.{ts,tsx}";
+@source not "../**/*.{test,browser-test}.{ts,tsx}";
 
 @layer base {
   .zpr-root {

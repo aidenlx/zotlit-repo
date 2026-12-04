@@ -1,5 +1,4 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -13,12 +12,12 @@ import {
   getItemsByID,
   getItemsByKey,
   getItemsByLibrary,
-  isChildItemFields,
+  itemHydrationSizes,
 } from "./items.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { parseItemLanguage } from "#lib/zt-lang.ts";
+import { isChildItemFields } from "#lib/item-types.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -26,11 +25,26 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seedFixture(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
   sqlite.close();
+});
+
+it("charges only fields of the requested eligible items before hydration", () => {
+  const size = (keys: string[]) =>
+    itemHydrationSizes(db, USER_LIBRARY_ID, keys).reduce(
+      (n, r) => n + Number(r.bytes),
+      0,
+    );
+  const one = size(["USER1"]);
+  expect(one).toBeGreaterThan(4096);
+  expect(size(["DELETED", "ATTACH", "NOTE", "ANNOT"])).toBe(0);
+  sqlite
+    .prepare("update itemDataValues set value=? where valueID=107")
+    .run("名".repeat(50_000));
+  expect(size(["USER1", "DELETED", "NOTE"])).toBe(one);
 });
 
 describe("isChildItemFields", () => {
@@ -219,21 +233,13 @@ describe("getItemsByLibrary", () => {
     ).toEqual(["USER2", "USER1"]);
   });
 
-  it("returns raw language so consumers can parse with their own lookup", () => {
+  it("returns the raw language", () => {
     const [, item] = getItemsByLibrary(db, USER_LIBRARY_ID);
     if (!item || !("language" in item.fields)) {
       throw new Error("expected USER1 to have a language field");
     }
-    const parsed = parseItemLanguage(item.fields.language, (input) =>
-      input.toLowerCase() === "english" ? "en" : null,
-    );
 
     expect(item.fields.language).toBe("English");
-    expect(parsed).toEqual({
-      kind: "iso6391",
-      code: "en",
-      raw: "English",
-    });
   });
 });
 

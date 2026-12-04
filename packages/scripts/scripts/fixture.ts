@@ -4,8 +4,8 @@ import type { DesktopSlot } from "#desktop-slot";
 import type { VaultPlugin } from "#vault-plugins";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import yargs from "yargs";
 import type { Argv } from "yargs";
+import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import {
@@ -39,8 +39,11 @@ import {
   VAULT_CASES,
   writePairedRunState,
 } from "#fixture";
+import { withApiControlCommand } from "#fixture/api-control-cli";
 import { forkFixtureData, removeFixtureFork } from "#fixture/fork";
 import { renderGuide } from "#fixture/guide";
+import { withLibraryChangeCommand } from "#fixture/library-change-cli";
+import { withMobileFixtureCommands } from "#fixture/mobile-cli";
 import { runPairedRun } from "#fixture/paired-run";
 import {
   createNodePairedRunPorts,
@@ -153,7 +156,7 @@ function printPaths(): void {
 function printLibraries(): void {
   for (const library of LIBRARIES) {
     const selector = library.groupID ?? PERSONAL_SELECTOR;
-    const membership = library.editable ? "editable" : "read-only";
+    const membership = library.editable === 1 ? "editable" : "read-only";
     console.log(
       `  ${String(selector).padEnd(10)} libraryID ${library.libraryID}  ${membership}  ${library.name ?? "My Library"}`,
     );
@@ -239,8 +242,26 @@ if (removed) {
   process.exit(2);
 }
 
-const cli = yargs(hideBin(process.argv))
-  .scriptName("fixture.ts")
+const cli = withMobileFixtureCommands(
+  withApiControlCommand(
+    withLibraryChangeCommand(
+      yargs(hideBin(process.argv)).scriptName("fixture.ts"),
+    ),
+  ),
+  layout,
+  {
+    resolveBundles: async () => {
+      const plugins = await resolveVaultPlugins(
+        workspaceRoot,
+        "zotlit,zotlit-resources",
+      );
+      return plugins.map(({ id, devBundleDir }) => ({
+        id,
+        bundleDir: devBundleDir,
+      }));
+    },
+  },
+)
   .command(
     ["build [scope-case]", "$0"],
     "rebuild the Fixture from the Fixture Spec",

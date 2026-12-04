@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import {
   jsonValueSchema,
@@ -8,7 +8,9 @@ import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.
 
 export const librarySettings = settingsSlice(
   {
-    "library.document": v.nullable(v.record(v.string(), jsonValueSchema)),
+    "library.document": Schema.NullOr(
+      Schema.Record(Schema.String, jsonValueSchema),
+    ),
   },
   { "library.document": null },
 );

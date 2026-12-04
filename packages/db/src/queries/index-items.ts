@@ -1,25 +1,16 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
-import {
-  and,
-  count,
-  eq,
-  gte,
-  inArray,
-  isNull,
-  lt,
-  notInArray,
-  sql,
-} from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import type { AnySQLiteTable } from "drizzle-orm/sqlite-core";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { getBaseFieldTable } from "./_base-fields.ts";
 import type { BaseFieldTable } from "./_base-fields.ts";
-import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
+import { getBaseFieldTable } from "./_base-fields.ts";
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
-import type { GroupIDMemo } from "./libraries.ts";
+import { CHILD_ITEM_TYPES, defineQuery, defineKeyedQuery } from "./_shared.ts";
+import { libraryGroupID } from "./libraries.ts";
 
 import { deletedItems, items, itemTypes, libraries } from "#drizzle/schema.ts";
 
@@ -48,7 +39,7 @@ export interface IndexedItem {
   date: string | null;
 }
 
-const INDEXED_FIELD_NAMES = [
+export const INDEXED_FIELD_NAMES = [
   "title",
   "publicationTitle",
   "shortTitle",
@@ -69,6 +60,7 @@ function indexedItemRelations(indexedFieldIDs: readonly number[]) {
       dateModified: true,
       itemTypeID: true,
     },
+    extras: { groupID: (item) => libraryGroupID(item.libraryID) },
     with: {
       itemType: {
         columns: { typeName: true },
@@ -175,28 +167,68 @@ const indexedItemsByIdsQuery = defineKeyedQuery<number>()(
   { keyOf: (row) => row.itemID },
 );
 
-const zoteroActivity = sql<number | null>`(select max(activity) from (
-  select unixepoch(${items}."dateAdded") * 1000 as activity
-  union all
-  select a.lastRead * 1000 from itemAttachments a
-    where a.parentItemID = ${items}."itemID" and a.linkMode in (0, 1, 2, 3)
-      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)
-  union all
-  select unixepoch(n.dateModified) * 1000 from itemNotes r join items n on n.itemID = r.itemID
-    where r.parentItemID = ${items}."itemID"
-      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)
-  union all
-  select unixepoch(n.dateModified) * 1000 from itemAttachments a
+const CHILD_ACTIVITY = {
+  read: {
+    parent: sql`a.parentItemID`,
+    value: sql`a.lastRead * 1000`,
+    from: sql`itemAttachments a
+    where a.linkMode in (0, 1, 2, 3)
+      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)`,
+  },
+  note: {
+    parent: sql`r.parentItemID`,
+    value: sql`unixepoch(n.dateModified) * 1000`,
+    from: sql`itemNotes r join items n on n.itemID = r.itemID
+    where not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
+  },
+  annotation: {
+    parent: sql`a.parentItemID`,
+    value: sql`unixepoch(n.dateModified) * 1000`,
+    from: sql`itemAttachments a
     join itemAnnotations r on r.parentItemID = a.itemID join items n on n.itemID = r.itemID
-    where a.parentItemID = ${items}."itemID"
-      and not exists (select 1 from deletedItems d where d.itemID = a.itemID)
-      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)
-))`;
+    where not exists (select 1 from deletedItems d where d.itemID = a.itemID)
+      and not exists (select 1 from deletedItems d where d.itemID = n.itemID)`,
+  },
+} as const;
+
+type ChildActivity = (typeof CHILD_ACTIVITY)[keyof typeof CHILD_ACTIVITY];
+
+const ofItem = (
+  { parent, value, from }: ChildActivity,
+  item: SQL | AnySQLiteTable,
+) =>
+  sql`select ${value} as activity from ${from} and ${parent} = ${item}."itemID"`;
+
+export const zoteroActivity = (item: SQL | AnySQLiteTable) =>
+  sql<number | null>`(select max(activity) from (
+  select unixepoch(${item}."dateAdded") * 1000 as activity
+  ${sql.join(
+    Object.values(CHILD_ACTIVITY).map(
+      (branch) => sql`union all ${ofItem(branch, item)}`,
+    ),
+    sql`\n  `,
+  )}
+))`.mapWith(Number);
+
+export const activitySignals = (item: SQL | AnySQLiteTable) => {
+  const newest = (branch: ChildActivity) =>
+    sql<
+      number | null
+    >`(select max(activity) from (${ofItem(branch, item)}))`.mapWith(Number);
+  return {
+    added: sql<number | null>`unixepoch(${item}."dateAdded") * 1000`.mapWith(
+      Number,
+    ),
+    read: newest(CHILD_ACTIVITY.read),
+    note: newest(CHILD_ACTIVITY.note),
+    annotation: newest(CHILD_ACTIVITY.annotation),
+  };
+};
 
 const activityByIDs = defineKeyedQuery<number>()(
   (db, { contains }) =>
     db
-      .select({ itemID: items.itemID, lastActivity: zoteroActivity })
+      .select({ itemID: items.itemID, lastActivity: zoteroActivity(items) })
       .from(items)
       .where(contains(items.itemID)),
   { keyOf: (row) => row.itemID },
@@ -212,7 +244,6 @@ export function getIndexedItemsByLibrary(
   const rows = indexedItemsQuery
     .prepared(db, { indexedFieldIDs: table.fieldIDs })
     .all({ libraryID });
-  const groupID = groupIDForLibrary(db, libraryID);
   const activity = new Map(
     activityByIDs(
       db,
@@ -222,7 +253,6 @@ export function getIndexedItemsByLibrary(
   return rows.map((row) =>
     toIndexedItem(
       { ...row, lastActivity: activity.get(row.itemID) ?? null },
-      groupID,
       table,
     ),
   );
@@ -241,11 +271,9 @@ export function getIndexedItemIDsByLibrary(
 export function getIndexedItemsByID(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): IndexedItem[] {
   if (itemIDs.length === 0) return [];
   const table = getBaseFieldTable(db, INDEXED_FIELD_NAMES);
-  const memo = opts?.memo ?? new Map();
   const activity = new Map(
     activityByIDs(db, itemIDs).map((row) => [row.itemID, row.lastActivity]),
   );
@@ -254,7 +282,6 @@ export function getIndexedItemsByID(
   }).map((row) =>
     toIndexedItem(
       { ...row, lastActivity: activity.get(row.itemID) ?? null },
-      resolveGroupID(db, row.libraryID, memo),
       table,
     ),
   );
@@ -280,46 +307,12 @@ export function getIndexedItemCount(db: ZoteroDatabase): number {
   return indexedItemCountQuery.prepared(db).get()?.count ?? 0;
 }
 
-export interface IndexSignature {
-  count: number;
-  checksum: number;
-}
-
-const checksumTerm = sql<number>`unixepoch(${items.dateModified})
-  + coalesce(unixepoch(${items.clientDateModified}), 0)
-  + ${items.itemID}
-  + (coalesce(${zoteroActivity} / 1000, 0) * ((${items.itemID} % 997) + 1) % 2147483647)`;
-
-const indexSignatureRangeQuery = defineQuery<{
-  libraryID: number;
-  from: number;
-  to: number;
-}>()((db, { placeholder }) =>
-  db
-    .select({
-      count: count(),
-      checksum: sql<number>`coalesce(sum(${checksumTerm}), 0)`,
-    })
-    .from(items)
-    .innerJoin(itemTypes, eq(itemTypes.itemTypeID, items.itemTypeID))
-    .leftJoin(deletedItems, eq(deletedItems.itemID, items.itemID))
-    .where(
-      and(
-        sql`+${items.libraryID} = ${placeholder("libraryID")}`,
-        gte(items.itemID, placeholder("from")),
-        lt(items.itemID, placeholder("to")),
-        notInArray(itemTypes.typeName, [...CHILD_ITEM_TYPES]),
-        isNull(deletedItems.itemID),
-      ),
-    ),
-);
-
 const itemIDBoundsQuery = defineQuery<{ libraryID: number }>()(
   (db, { placeholder }) =>
     db
       .select({
-        min: sql<number | null>`min(${items.itemID})`,
-        max: sql<number | null>`max(${items.itemID})`,
+        min: sql<number | null>`min(${items.itemID})`.mapWith(Number),
+        max: sql<number | null>`max(${items.itemID})`.mapWith(Number),
       })
       .from(items)
       .where(eq(items.libraryID, placeholder("libraryID"))),
@@ -334,79 +327,20 @@ export function getItemIDBounds(
   return { min: row.min, max: row.max };
 }
 
-export function getIndexSignatureRange(
-  db: ZoteroDatabase,
-  libraryID: number,
-  { from, to }: ItemIDRange,
-): IndexSignature {
-  const row = indexSignatureRangeQuery
-    .prepared(db)
-    .get({ libraryID, from, to });
-  return {
-    count: row?.count ?? 0,
-    checksum: Number(row?.checksum ?? 0),
-  };
-}
-
 export interface ItemIDRange {
   from: number;
   to: number;
 }
 
-export function* sumSignatureRanges(
-  bounds: { min: number; max: number } | null,
-  size: number,
-): Generator<ItemIDRange, IndexSignature, IndexSignature> {
-  const total: IndexSignature = { count: 0, checksum: 0 };
-  if (!bounds) return total;
-  for (let from = bounds.min; from <= bounds.max; from += size) {
-    const part = yield { from, to: from + size };
-    total.count += part.count;
-    total.checksum += part.checksum;
-  }
-  return total;
-}
-
-const indexSignatureQuery = defineQuery<{ libraryID: number }>()(
-  (db, { placeholder }) =>
-    db
-      .select({
-        count: count(),
-        checksum: sql<number>`coalesce(sum(${checksumTerm}), 0)`,
-      })
-      .from(items)
-      .innerJoin(itemTypes, eq(itemTypes.itemTypeID, items.itemTypeID))
-      .leftJoin(deletedItems, eq(deletedItems.itemID, items.itemID))
-      .where(
-        and(
-          eq(items.libraryID, placeholder("libraryID")),
-          notInArray(itemTypes.typeName, [...CHILD_ITEM_TYPES]),
-          isNull(deletedItems.itemID),
-        ),
-      ),
-);
-
-export function getIndexSignature(
-  db: ZoteroDatabase,
-  libraryID: number,
-): IndexSignature {
-  const row = indexSignatureQuery.prepared(db).get({ libraryID });
-  return {
-    count: row?.count ?? 0,
-    checksum: Number(row?.checksum ?? 0),
-  };
-}
-
 function toIndexedItem(
   row: IndexedItemRow & { lastActivity: number | null },
-  groupID: number | null,
   table: BaseFieldTable<IndexedFieldName>,
 ): IndexedItem {
   const item: IndexedItem = {
     itemID: row.itemID,
     libraryID: row.libraryID,
     key: row.key,
-    indexedKey: formatIndexedKey(row.key, groupID),
+    indexedKey: formatIndexedKey(row.key, row.groupID),
     dateModified: row.dateModified,
     lastActivity: row.lastActivity,
     itemType: row.itemType.typeName ?? "",

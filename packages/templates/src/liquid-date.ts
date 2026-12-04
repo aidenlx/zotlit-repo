@@ -39,6 +39,8 @@ export function toLiquidDate(v: unknown): unknown {
         return localDate(v.year!, v.month!, 1);
       case "year":
         return localDate(v.year!, 1, 1);
+      case "text":
+        break;
     }
   }
   return v;

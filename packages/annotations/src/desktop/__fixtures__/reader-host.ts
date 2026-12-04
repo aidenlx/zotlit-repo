@@ -2,6 +2,11 @@ import { Effect, FileSystem, Layer, Stream } from "effect";
 import type { Context } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
+import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
+import {
+  VaultDisk,
+  VaultDiskOption,
+} from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { catalog } from "@zotlit/plugin-messages/catalog.ts";
@@ -9,6 +14,11 @@ import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import {
+  layerSearchComponentInEngine,
+  SearchComponent,
+} from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import {
   defineHost,
@@ -20,7 +30,7 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { annotations } from "#desktop/feature.ts";
 
-import { PdfTargetReader } from "#desktop/attachment-open/open-target.ts";
+import { PdfTargetReader } from "#obsidian/attachment-open/open-target.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "#obsidian/annot-view/view-reveal.ts";
 
@@ -57,11 +67,22 @@ export const readerCapabilities = defineFeature({
       reads: stubService("ZoteroReadsApi", {}),
     }),
     stub(FileSystem.FileSystem),
+    serviceGroup(
+      "stub VaultDisk",
+      { provides: [VaultDisk, VaultDiskOption] },
+      layerTestVaultDisk({ basePath: "/vault" }),
+    ),
     stub(ZoteroPref, {
       current: Effect.succeed(LOADING),
       changes: Stream.never,
     }),
     stub(ZoteroHttp),
+    stub(LibrarySource, { active: "file", viewChanges: Stream.never }),
+    serviceGroup(
+      "stub SearchComponent",
+      { provides: [SearchComponent] },
+      layerSearchComponentInEngine,
+    ),
     stub(LocalServer, {
       available: Effect.succeed(false),
       availableChanges: Stream.never,
@@ -71,7 +92,6 @@ export const readerCapabilities = defineFeature({
       readerTargetChanges: Stream.never,
       readerClosed: Effect.succeed(true),
       readerClosedChanges: Stream.never,
-      dbUpdated: Stream.never,
       updateManyRequests: Stream.never,
       importNotesRequests: Stream.never,
     }),

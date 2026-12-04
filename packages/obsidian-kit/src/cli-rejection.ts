@@ -5,7 +5,7 @@ export function printableCliHandler(handler: CliHandler): CliHandler {
     try {
       return await handler(params);
     } catch (error) {
-      // oxlint-disable-next-line no-throw-literal, typescript/only-throw-error -- Obsidian prints only a string rejection.
+      // oxlint-disable-next-line typescript/only-throw-error -- Obsidian prints only a string rejection.
       throw rejectionText(error);
     }
   };

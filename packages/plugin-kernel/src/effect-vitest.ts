@@ -5,12 +5,12 @@ import { runtimeServices } from "./effect-services.ts";
 
 export * from "@effect/vitest";
 
-type Body = (...args: unknown[]) => NativeEffect.Effect<unknown, unknown>;
-type Test = (name: string, self: Body, timeout?: unknown) => void;
+type Body<E> = (...args: unknown[]) => NativeEffect.Effect<unknown, E>;
+type Test = <E>(name: string, self: Body<E>, timeout?: unknown) => void;
 type Describe = (...args: unknown[]) => void;
 
 const provide =
-  (self: Body): Body =>
+  <E>(self: Body<E>): Body<E> =>
   (...args) =>
     NativeEffect.provideContext(self(...args), runtimeServices);
 
@@ -27,8 +27,13 @@ function tester<T>(base: T): T {
     skipIf: (condition: unknown) => run(t["skipIf"]!(condition) as Test),
     runIf: (condition: unknown) => run(t["runIf"]!(condition) as Test),
     each: (cases: unknown) => run(t["each"]!(cases) as Test),
-    prop: (
-      ...[name, arbitraries, self, timeout]: [string, unknown, Body, unknown?]
+    prop: <E>(
+      ...[name, arbitraries, self, timeout]: [
+        string,
+        unknown,
+        Body<E>,
+        unknown?,
+      ]
     ) => t["prop"]!(name, arbitraries, provide(self), timeout),
   }) as T;
 }

@@ -1,6 +1,6 @@
 import { Context, Deferred, Effect, Layer, PubSub, Stream } from "effect";
-import { TFile } from "obsidian";
 import type { CachedMetadata, TAbstractFile } from "obsidian";
+import { TFile } from "obsidian";
 
 import { obsidianEvents } from "@zotlit/obsidian-kit/effect-obsidian-events.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
@@ -24,6 +24,7 @@ import { heldCitekeyOf } from "@zotlit/zotero-reads/contract/citation-lookup.ts"
 import type { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
 import { literatureNoteOf } from "./literature-note.ts";
+import type { ContribDiff, FileContributions } from "./parse.ts";
 import {
   diffContributions,
   EMPTY_CONTRIBUTIONS,
@@ -31,14 +32,9 @@ import {
   itemKeyFromFrontmatter,
   noteKeyFromFrontmatter,
 } from "./parse.ts";
-import type { ContribDiff, FileContributions } from "./parse.ts";
 
 export { itemKeyFromFrontmatter, noteKeyFromFrontmatter };
-export {
-  isLiteratureNote,
-  resolveIndexedKey,
-  type ResolvedLiteratureNote,
-} from "./literature-note.ts";
+export { isLiteratureNote, resolveIndexedKey } from "./literature-note.ts";
 
 const UNREAD = Symbol("unread");
 interface Read {
@@ -59,7 +55,8 @@ export const resolveLiteratureNoteIn = Effect.fnUntraced(function* (
 ) {
   const dest = yield* metadata.firstLinkpathDest(linkpath, sourcePath);
   if (!dest) return null;
-  return literatureNoteOf(dest, yield* metadata.fileCache(dest));
+  const fileCache = yield* metadata.fileCache(dest);
+  return literatureNoteOf(dest, fileCache);
 });
 
 export const literatureNoteTargetIn = Effect.fnUntraced(function* (
@@ -165,7 +162,8 @@ const makeNoteIndex = Effect.gen(function* () {
         const literatureNotes: TFile[] = [];
         const importedNotes: TFile[] = [];
         for (const [file, contribution] of contribByFile) {
-          const stamp = profileStampOf(yield* metadata.fileCache(file));
+          const fileCache = yield* metadata.fileCache(file);
+          const stamp = profileStampOf(fileCache);
           const profile = stamp === undefined ? DEFAULT_PROFILE : stamp.id;
           if (profile !== selector) continue;
           if (contribution.noteKey !== null) importedNotes.push(file);
@@ -205,6 +203,7 @@ const makeNoteIndex = Effect.gen(function* () {
       [...pendingRenames],
       (deferred) => Deferred.await(deferred),
       {
+        concurrency: 1,
         discard: true,
       },
     );
@@ -369,7 +368,8 @@ const makeNoteIndex = Effect.gen(function* () {
       clear();
 
       for (const file of yield* vault.getMarkdownFiles) {
-        settle(file, yield* read(file));
+        const reading = yield* read(file);
+        settle(file, reading);
       }
 
       yield* Effect.logDebug("Note index scanned").pipe(
@@ -429,8 +429,10 @@ function serializeFrontmatter(cache: CachedMetadata | null): string {
 
 function sortNotes(files: Set<TFile> | undefined): TFile[] {
   if (!files) return [];
-  return [...files].sort(
-    (a, b) => b.stat.mtime - a.stat.mtime || a.path.localeCompare(b.path),
+  return [...files].sort((a, b) =>
+    b.stat.mtime - a.stat.mtime !== 0
+      ? b.stat.mtime - a.stat.mtime
+      : a.path.localeCompare(b.path),
   );
 }
 

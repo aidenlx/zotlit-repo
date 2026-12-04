@@ -21,7 +21,8 @@ describe("layerPluginData", () => {
         ),
       );
 
-      expect(yield* data.load).toEqual({ theme: "dark" });
+      const loadResult = yield* data.load;
+      expect(loadResult).toEqual({ theme: "dark" });
       yield* data.save({ theme: "light" });
       expect(saved).toEqual({ theme: "light" });
     }),
@@ -39,10 +40,10 @@ describe("layerPluginData", () => {
         ),
       );
 
-      const load = yield* Effect.flip(data.load);
+      const load = yield* Effect.flip(Effect.asVoid(data.load));
       const save = yield* Effect.flip(data.save({}));
-      expect(load).toMatchObject({ _tag: "UnknownError", cause: disk });
-      expect(save).toMatchObject({ _tag: "UnknownError", cause: disk });
+      expect(load).toMatchObject({ _tag: "PluginDataError", cause: disk });
+      expect(save).toMatchObject({ _tag: "PluginDataError", cause: disk });
     }),
   );
 });
@@ -53,7 +54,8 @@ describe("testPluginData", () => {
       const data = testPluginData({ version: 1 });
 
       yield* data.service.save({ version: 2 });
-      expect(yield* data.service.load).toEqual({ version: 2 });
+      const loadResult = yield* data.service.load;
+      expect(loadResult).toEqual({ version: 2 });
       expect(data.store.saved).toEqual([{ version: 2 }]);
     }),
   );

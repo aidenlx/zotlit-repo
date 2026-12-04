@@ -4,9 +4,9 @@ import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 
-import { runCli } from "./cli.ts";
 import type { CliIo } from "./cli.ts";
-import { addLocale, createFixtureProject } from "./test-fixtures.ts";
+import { runCli } from "./cli.ts";
+import { addLocale, createFixtureProject, readPack } from "./test-fixtures.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const cliMainPath = resolve(packageRoot, "src", "cli-main.ts");
@@ -71,9 +71,7 @@ describe("runCli", () => {
     );
 
     expect(stdout()).toBe("Generated 2 Message wrappers\n");
-    const pack = JSON.parse(
-      await readFile(join(root, "generated", "en.json"), "utf8"),
-    );
+    const pack = await readPack(join(root, "generated", "en.json"));
     expect(Object.keys(pack.messages).sort()).toEqual([
       "reader_message",
       "shell_notice",
@@ -105,8 +103,12 @@ describe("runCli", () => {
       join(root, "generated", "messages.ts"),
       "utf8",
     );
-    expect(facade).toContain('translateTarget("notice_pack_offer")');
-    expect(facade).toContain('translate("plugin_message")');
+    expect(facade).toContain(
+      "export const notice_pack_offer = (): string => translateTarget(0);",
+    );
+    expect(facade).toContain(
+      "export const plugin_message = (): string => translate(1);",
+    );
   });
 
   test("rejects on an unknown option without compiling", async () => {

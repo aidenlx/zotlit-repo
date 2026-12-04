@@ -1,5 +1,5 @@
-import { Clock, Deferred, Duration, Effect, Schema, Stream } from "effect";
 import type { Scope } from "effect";
+import { Clock, Deferred, Duration, Effect, Schema, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { basename, join } from "node:path/posix";
 import type { CliData } from "obsidian";
@@ -41,6 +41,7 @@ import type {
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -50,10 +51,10 @@ import type {
   FileNotFound,
   VaultError,
 } from "@zotlit/plugin-kernel/vault-errors.ts";
-import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { itemKeyFromFrontmatter } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { formatPlainTemplateDocument } from "@zotlit/templates/facade";
+import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { CONTRACT_VERSION, rejectionDiagnostic } from "./envelope.ts";
 import { readWorkbenchIdentity } from "./identity.ts";
@@ -114,22 +115,28 @@ export const verifySavedSources = Effect.fn(
     const finish = (state: FreshnessState, versions: SourceVersion[]) =>
       Effect.logDebug("Saved source verification completed").pipe(
         Effect.annotateLogs({ state, paths, versions, errors }),
-        Effect.as({ state, versions, ...(errors.length ? { errors } : {}) }),
+        Effect.as({
+          state,
+          versions,
+          ...(errors.length > 0 ? { errors } : {}),
+        }),
       );
     const read = (path: string) =>
       deps.read(path).pipe(
-        Effect.catchTag("FileNotFound", () => Effect.void),
-        Effect.catchTag("VaultError", ({ message, cause }) => {
-          errors.push({
-            path,
-            message,
-            ...(cause instanceof Error &&
-            "code" in cause &&
-            typeof cause.code === "string"
-              ? { code: cause.code }
-              : {}),
-          });
-          return Effect.void;
+        Effect.catchTags({
+          FileNotFound: () => Effect.void,
+          VaultError: ({ message, cause }) => {
+            errors.push({
+              path,
+              message,
+              ...(cause instanceof Error &&
+              "code" in cause &&
+              typeof cause.code === "string"
+                ? { code: cause.code }
+                : {}),
+            });
+            return Effect.void;
+          },
         }),
       );
     const readAll = Effect.forEach(paths, (path) => read(path), {
@@ -138,9 +145,11 @@ export const verifySavedSources = Effect.fn(
     const requested = yield* readAll;
     while (true) {
       const changed = wake;
-      const disk = errors.length ? requested : yield* readAll;
-      const loadedSources = yield* Effect.forEach(paths, (path) =>
-        deps.loaded(path),
+      const disk = errors.length > 0 ? requested : yield* readAll;
+      const loadedSources = yield* Effect.forEach(
+        paths,
+        (path) => deps.loaded(path),
+        { concurrency: 1 },
       );
       const versions = paths.map((path, index) => {
         const loaded = loadedSources[index];
@@ -154,7 +163,7 @@ export const verifySavedSources = Effect.fn(
           loaded: loaded === undefined ? null : sourceRevision(loaded),
         };
       });
-      if (errors.length) return yield* finish("read-failed", versions);
+      if (errors.length > 0) return yield* finish("read-failed", versions);
       if (versions.some((entry) => entry.disk !== entry.requested))
         return yield* finish("superseded", versions);
       if (
@@ -189,7 +198,8 @@ export type InspectServices =
   | MetadataCache
   | Workspace
   | ObsidianEnv
-  | ZoteroPref;
+  | VaultDisk
+  | ZoteroReads;
 
 export interface InspectDiagnostic {
   code: InspectDiagnosticCode;
@@ -240,11 +250,13 @@ export const inspectInventory = Effect.fnUntraced(function* () {
   const resolve = (selector: ProfileSelector) =>
     profileStore.resolveProfile(selector);
   const diagnostics = yield* profileStore.diagnostics;
+  const resolveResult = yield* resolve("default");
+  const profilesResult = yield* profileStore.profiles;
   const profiles = [
-    yield* resolve("default"),
-    ...(yield* Effect.forEach(yield* profileStore.profiles, (entry) =>
-      resolve(entry.id),
-    )),
+    resolveResult,
+    ...(yield* Effect.forEach(profilesResult, (entry) => resolve(entry.id), {
+      concurrency: 1,
+    })),
   ].filter((entry) => entry !== undefined);
   const documents: InspectDocument[] =
     (yield* template.getLiteratureNoteTemplateStatuses).map((entry) => {
@@ -282,13 +294,15 @@ export const inspectInventory = Effect.fnUntraced(function* () {
   for (const profile of profiles) {
     if (documents.some((entry) => entry.profile?.id === profile.selector))
       continue;
+    const folder = profile.document ? yield* templateFolder : null;
     documents.push({
       kind: "profile",
       id: profile.document ?? "default",
       label: profile.label ?? "Default",
-      path: profile.document
-        ? join(yield* templateFolder, profile.document)
-        : null,
+      path:
+        profile.document && folder !== null
+          ? join(folder, profile.document)
+          : null,
       profile: profileRow(profile),
       problems: profile.document
         ? [
@@ -349,7 +363,7 @@ export function selectInspectDocument(
       (entry) =>
         (entry.profile?.id ?? entry.profileIdentity?.id) === params.profile,
     );
-    if (exact.length || options.profileIdentityOnly) return exact;
+    if (exact.length > 0 || options.profileIdentityOnly) return exact;
     return inventory.filter(
       (entry) =>
         (entry.profile?.label ?? entry.profileIdentity?.label) ===
@@ -360,7 +374,9 @@ export function selectInspectDocument(
     (entry) =>
       entry.id === params.document ||
       entry.path === params.document ||
-      (entry.path && basename(entry.path) === params.document),
+      (entry.path != null &&
+        entry.path !== "" &&
+        basename(entry.path) === params.document),
   );
 }
 
@@ -419,18 +435,16 @@ export const selectInspectionNote = Effect.fnUntraced(function* (
 > {
   const files = yield* (yield* Vault).getMarkdownFiles;
   const exact = files.filter((file) => file.path === name);
-  const candidates = exact.length
-    ? exact
-    : files.filter((file) => file.basename === name);
+  const candidates =
+    exact.length > 0 ? exact : files.filter((file) => file.basename === name);
   if (candidates.length !== 1)
     return {
-      error: candidates.length ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
+      error: candidates.length > 0 ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
       matches: candidates.map((file) => file.path),
     };
   const file = candidates[0]!;
-  const key = itemKeyFromFrontmatter(
-    yield* (yield* MetadataCache).fileCache(file),
-  );
+  const fileCache = yield* (yield* MetadataCache).fileCache(file);
+  const key = itemKeyFromFrontmatter(fileCache);
   if (!key) return { error: "NOT_LITERATURE_NOTE" };
   const owner = yield* (yield* Profile).profileOf(file);
   const profile = owner.ok
@@ -443,7 +457,13 @@ export const selectInspectionNote = Effect.fnUntraced(function* (
 export function createInspectHandler(
   draft?: { source: string; path: string },
   replacedDependency?: string,
-): (params: CliData) => Effect.Effect<string, unknown, InspectServices> {
+): (
+  params: CliData,
+) => Effect.Effect<
+  string,
+  ProfileOperationError | TemplateFailure,
+  InspectServices
+> {
   return Effect.fn("TemplateWorkbenchCli.inspect")(function* (params: CliData) {
     const identity = yield* readWorkbenchIdentity;
     const profileStore = yield* Profile;
@@ -481,7 +501,7 @@ export function createInspectHandler(
       });
       if (
         query["expect-source"] !== undefined &&
-        query["expect-source"] !== identity.source.id
+        query["expect-source"] !== identity.source?.id
       )
         return yield* fail("TARGET_MISMATCH");
       const draftDocument: InspectDocument | undefined =
@@ -536,7 +556,7 @@ export function createInspectHandler(
       );
       if (matches.length !== 1)
         return yield* fail(
-          matches.length ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
+          matches.length > 0 ? "AMBIGUOUS_TARGET" : "TARGET_NOT_FOUND",
           { matches },
         );
       let document = matches[0]!;
@@ -640,17 +660,15 @@ export function createInspectHandler(
         problems: document.problems,
       });
     }).pipe(
-      Effect.catchIf(
-        (error): error is CliRejection => error instanceof CliRejection,
-        (error) =>
-          answer({
-            ok: false,
-            diagnostic: rejectionDiagnostic(
-              amendRejection(error, {
-                hint: error.hint ?? INSPECT_DIAGNOSTICS.INVALID_SELECTOR.hint,
-              }),
-            ),
-          }),
+      Effect.catchIf(Schema.is(CliRejection), (error) =>
+        answer({
+          ok: false,
+          diagnostic: rejectionDiagnostic(
+            amendRejection(error, {
+              hint: error.hint ?? INSPECT_DIAGNOSTICS.INVALID_SELECTOR.hint,
+            }),
+          ),
+        }),
       ),
     );
   });

@@ -1,0 +1,230 @@
+import { Effect } from "effect";
+import { useLayoutEffect, useRef, useState } from "react";
+
+import { GhostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
+import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
+import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
+import { saveFile } from "@zotlit/obsidian-kit/file-save.ts";
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
+import {
+  logServices,
+  withLogCategory,
+} from "@zotlit/plugin-kernel/effect-log.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import { useUniqueId } from "@zotlit/ui";
+import { composing } from "@zotlit/ui";
+
+import {
+  defaultsOf,
+  matchedOf,
+  phaseOf,
+  resultsOf,
+  shownView,
+  useQueryViewState,
+} from "./model.ts";
+import { resultCountText } from "./results.ts";
+import { toCSV, toHTML, toTSV } from "./table.ts";
+import type { QueryView } from "./view.tsx";
+
+import { ToolbarButtonContent } from "#obsidian/query-view/toolbar-button.tsx";
+import {
+  PopoverAction,
+  PopoverActions,
+  PopoverSection,
+} from "#obsidian/query-view/toolbar-popover.tsx";
+
+export async function copyResults(view: QueryView): Promise<void> {
+  const table = view.table();
+  try {
+    await writeClipboardRichText({ html: toHTML(table), text: toTSV(table) });
+    new BaseNotice(m.query_view_copied());
+  } catch (error) {
+    Effect.runSyncWith(logServices)(
+      Effect.logWarning("The Query View could not copy its results").pipe(
+        Effect.annotateLogs({ error }),
+        withLogCategory("views", "query-view", "results"),
+      ),
+    );
+    new BaseNotice(m.query_view_copy_failed());
+  }
+}
+
+export function exportResults(view: QueryView): void {
+  const name = view.state.getState().view?.name || m.query_view_results_menu();
+  saveFile(
+    new Blob([toCSV(view.table())], { type: "text/csv" }),
+    `${name}.csv`,
+  );
+}
+
+function CountText({ view }: { view: QueryView }) {
+  const phase = useQueryViewState(view, phaseOf);
+  const results = useQueryViewState(view, resultsOf);
+  const text = resultCountText(phase, results);
+  if (text === null) return null;
+  if (!results) return <span data-query-count="">{text}</span>;
+  const { count, matched } = results;
+  return (
+    <span
+      className="zt:tabular-nums"
+      data-query-count={count}
+      data-query-matched={matched}
+    >
+      {text}
+    </span>
+  );
+}
+
+function LimitField({ view, close }: { view: QueryView; close: () => void }) {
+  const limit = useQueryViewState(view, (s) => s.view?.limit);
+  const [text, setText] = useState(limit === undefined ? "" : String(limit));
+  const [invalid, setInvalid] = useState(false);
+  const id = useUniqueId();
+  return (
+    <PopoverSection className="zt:px-(--size-4-2) zt:pt-(--size-4-1) zt:pb-(--size-4-2) zt:text-sm">
+      <label htmlFor={id} className="zt:px-(--size-2-1) zt:py-(--size-2-2)">
+        {m.query_view_limit()}
+      </label>
+      <input
+        id={id}
+        type="number"
+        min={1}
+        step={1}
+        value={text}
+        placeholder={m.query_view_limit_placeholder()}
+        data-query-limit=""
+        aria-invalid={invalid || undefined}
+        className="zt:w-full zt:aria-invalid:[--background-modifier-border-focus:var(--background-modifier-error)] zt:aria-invalid:[--background-modifier-border-hover:var(--background-modifier-error)] zt:aria-invalid:[--background-modifier-border:var(--background-modifier-error)]"
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          setText(next);
+          if (next === "") {
+            setInvalid(false);
+            view.document.editView({ limit: undefined }, { typed: true });
+            return;
+          }
+          const value = Number(next);
+          const valid = Number.isInteger(value) && value > 0;
+          setInvalid(!valid);
+          if (valid) view.document.editView({ limit: value }, { typed: true });
+        }}
+        onKeyDown={(event) => {
+          if (composing(event) || event.key !== "Enter") return;
+          event.preventDefault();
+          close();
+        }}
+      />
+    </PopoverSection>
+  );
+}
+
+function ShowAll({
+  view,
+  limited,
+  close,
+}: {
+  view: QueryView;
+  limited: boolean;
+  close: () => void;
+}) {
+  const phase = useQueryViewState(view, phaseOf);
+  const matched = useQueryViewState(view, matchedOf);
+  return (
+    <PopoverAction
+      icon="rotate-ccw"
+      data-query-show-all=""
+      disabled={!limited || phase !== "ready"}
+      className="zt:disabled:cursor-default zt:disabled:text-faint zt:disabled:hover:bg-transparent zt:disabled:[&_svg]:text-faint"
+      onClick={() => {
+        view.document.editView({ limit: undefined });
+        close();
+      }}
+    >
+      {m.query_view_show_all({ count: matched })}
+    </PopoverAction>
+  );
+}
+
+export function ResultsMenu({ view }: { view: QueryView }) {
+  const current = useQueryViewState(view, shownView);
+  useQueryViewState(view, defaultsOf);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const handle = useRef<PinnedPopoverHandle>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const close = () => handle.current?.hide();
+  useLayoutEffect(() => {
+    if (open)
+      popup.current
+        ?.querySelector<HTMLInputElement>("[data-query-limit]")
+        ?.focus();
+  }, [open]);
+  if (!current) return null;
+  return (
+    <>
+      <GhostButton
+        ref={button}
+        onClick={() => handle.current?.toggle()}
+        aria-expanded={open}
+        data-query-results=""
+        active={view.setByResearcher(current).limit !== undefined}
+        open={open}
+        hook={themeHook.queryToolbarButton}
+        className="zt:me-auto zt:shrink"
+      >
+        <ToolbarButtonContent
+          label={<CountText view={view} />}
+          keepLabel
+          labelClassName={cn("zt:text-xs")}
+        />
+      </GhostButton>
+      <PinnedPopover
+        ref={popup}
+        anchor={button}
+        handle={handle}
+        data-query-results-popup=""
+        onOpenChange={setOpen}
+        variant="chooser-menu"
+        className="zt:flex zt:max-h-[min(--spacing(120),calc(100vh_-_--spacing(2)))] zt:max-w-80 zt:min-w-60 zt:flex-col"
+      >
+        {open && (
+          <>
+            {view.can.limit && <LimitField view={view} close={close} />}
+            <PopoverActions>
+              {view.can.limit && (
+                <ShowAll
+                  view={view}
+                  limited={current.limit !== undefined}
+                  close={close}
+                />
+              )}
+              <PopoverAction
+                icon="copy"
+                data-query-copy=""
+                onClick={() => {
+                  close();
+                  void copyResults(view);
+                }}
+              >
+                {m.query_view_copy()}
+              </PopoverAction>
+              <PopoverAction
+                icon="file-down"
+                data-query-export=""
+                onClick={() => {
+                  close();
+                  exportResults(view);
+                }}
+              >
+                {m.query_view_export_csv()}
+              </PopoverAction>
+            </PopoverActions>
+          </>
+        )}
+      </PinnedPopover>
+    </>
+  );
+}

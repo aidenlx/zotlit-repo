@@ -32,7 +32,7 @@ export async function reflink(
     );
     return;
   }
-  throw new ReflinkUnsupportedError();
+  throw ReflinkUnsupportedError.make();
 }
 
 async function reflinkMac(
@@ -43,7 +43,7 @@ async function reflinkMac(
     await execFileAsync("cp", ["-c", "-n", sourcePath, newTargetPath]);
   } catch (error) {
     if (isClonefileUnsupported(error))
-      throw new ReflinkUnsupportedError({ cause: error });
+      throw ReflinkUnsupportedError.make({ cause: error });
     throw error;
   }
 }

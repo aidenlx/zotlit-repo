@@ -12,9 +12,6 @@
     "./package.json": "./package.json"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.lib.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run",
     "bench": "vitest run --config vitest.bench.config.ts"
@@ -28,6 +25,7 @@
     "@zotlit/filter-expression": "workspace:*",
     "@zotlit/item-query": "workspace:*",
     "@zotlit/notes": "workspace:*",
+    "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/plugin-messages": "workspace:*",
@@ -43,7 +41,6 @@
     "effect": "catalog:",
     "monkey-around": "catalog:",
     "preact": "catalog:",
-    "valibot": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {
@@ -51,7 +48,6 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@preact/preset-vite": "catalog:",
-    "@std/async": "catalog:",
     "@types/node": "catalog:",
     "@types/node-24": "catalog:",
     "@types/react": "catalog:",
@@ -59,8 +55,8 @@
     "@zotlit/citations": "workspace:*",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
-    "@zotlit/obsidian-desktop": "workspace:*",
     "@zotlit/scripts": "workspace:*",
+    "@zotlit/web-library": "workspace:*",
     "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",

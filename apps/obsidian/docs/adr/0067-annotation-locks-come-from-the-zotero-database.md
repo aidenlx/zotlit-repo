@@ -2,7 +2,7 @@
 
 Zotero's reader locks an Annotation that is External or that another user created in a group library (`annotations.js`: `readOnly = isExternal || !isAuthor`), but the Local API does not enforce this: it checks only that the library is editable, so a write to an External Annotation succeeds and a PATCH to another user's Annotation fails as a bare `500`. ZotLit therefore applies the lock itself, as a Locked Annotation with a Lock Reason, separate from the Editing Capability: the capability describes the connection to an Attachment and changes with probes and authorization, while a lock is a fixed fact about one Annotation. A verb acts only when both allow it. The lock facts — `itemAnnotations.isExternal`, and `groupItems.createdByUserID` compared with the account `userID` in `settings` — are read from the Zotero database even when the Local API is the Annotation Source, because Zotero's item JSON carries neither `annotationIsExternal` nor the creator.
 
-Accepted on 2026-09-26 with [#1233](https://github.com/aidenlx/zotlit/issues/1233). The lock facts sit beside the record set, so [ADR 0034](0034-the-annotation-source-is-atomic-per-attachment.md)'s atomic Annotation Source still holds for the Annotation data.
+The lock facts sit beside the record set, so [ADR 0034](0034-the-annotation-source-is-atomic-per-attachment.md)'s atomic Annotation Source still holds for the Annotation data ([#1233](https://github.com/aidenlx/zotlit/issues/1233)).
 
 ## Considered Options
 
@@ -20,7 +20,7 @@ Accepted on 2026-09-26 with [#1233](https://github.com/aidenlx/zotlit/issues/123
 
 The sidebar header reports the Editing Capability of the displayed Attachment and updates when either the Attachment or its probe changes. Use the session-level capability while no Attachment is displayed.
 
-Place the Lock Reason beside the page chip where readers can see it before attempting an edit. Use the reason as the lock mark's tooltip and accessible name. [Card lock mark](../../../../packages/annotations/src/desktop/annot-view/Annotation.tsx)
+Place the Lock Reason beside the page chip where readers can see it before attempting an edit. Use the reason as the lock mark's tooltip and accessible name. [Card lock mark](../../../../packages/annotations/src/obsidian/annot-view/Annotation.tsx)
 
 Apply the Attachment's Editing Capability before checking individual Lock Reasons so the user can see and resolve an authorization requirement first. Each verb then uses its own lock rule. A Geometry Edit shares the color gate. Use the first applicable block for a group. Another user's Annotation can still permit Delete, so a different selected record can supply the reason that blocks a group delete. [Lock controls](../../../../packages/annotations/src/obsidian/annot-view/card-controls.ts)
 
@@ -67,4 +67,4 @@ Wait for the Annotation Card to show the blocked capability
 before checking that the Edit quoted text action opens no
 editor.
 
-[Blocked edit case](../../../../packages/e2e/src/paired-run.e2e.ts)
+[Blocked edit case](../../../../packages/e2e/src/paired-query.e2e.ts)

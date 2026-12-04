@@ -24,9 +24,9 @@ export type SubscriptionRuntime = Pick<
   "runFork" | "scope"
 >;
 
-export function forkEach<A, R, R2 = never>(
+export function forkEach<A, R, E = never, R2 = never>(
   stream: Stream.Stream<A, never, R>,
-  handle: (value: A) => Effect.Effect<unknown, unknown, R2> | void,
+  handle: (value: A) => Effect.Effect<unknown, E, R2> | void,
 ) {
   return Stream.runForEach(stream, (value) =>
     Effect.suspend(() => handle(value) ?? Effect.void).pipe(

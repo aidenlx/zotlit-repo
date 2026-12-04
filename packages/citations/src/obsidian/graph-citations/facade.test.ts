@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { citedWorkNodeId } from "./adapter.ts";
 import type { GraphCitationAdditions } from "./adapter.ts";
+import { citedWorkNodeId } from "./adapter.ts";
+import type { FacadeEngine } from "./facade.ts";
 import {
   facadeApp,
   mergeLinkMaps,
@@ -12,7 +13,6 @@ import {
   renderWithFacade,
   withoutLinks,
 } from "./facade.ts";
-import type { FacadeEngine } from "./facade.ts";
 
 function additionsOf(
   overrides: Partial<GraphCitationAdditions>,
@@ -82,11 +82,10 @@ describe("facadeApp", () => {
       "Draft.md": { missing: 1 },
       "Other.md": { [citedWorkNodeId("typo2024")]: 1 },
     });
-    expect(
-      (
-        facade.metadataCache as unknown as { getCachedFiles(): string[] }
-      ).getCachedFiles(),
-    ).toEqual(["Draft.md", "Other.md"]);
+    expect(facade.metadataCache.getCachedFiles!()).toEqual([
+      "Draft.md",
+      "Other.md",
+    ]);
     expect(facade.vault).toBe(app.vault);
     expect(cache.resolvedLinks).toEqual({ "Draft.md": { "Other.md": 1 } });
   });
@@ -197,11 +196,7 @@ describe("facadeApp under the Filters rows", () => {
       additionsOf({ survivingPaths: new Set(["Draft.md"]) }),
     );
 
-    expect(
-      (
-        facade.metadataCache as unknown as { getCachedFiles(): string[] }
-      ).getCachedFiles(),
-    ).toEqual(["Draft.md"]);
+    expect(facade.metadataCache.getCachedFiles!()).toEqual(["Draft.md"]);
   });
 
   it("answers no metadata while Citation-connected only is on, so a surviving note's tags draw no node", () => {

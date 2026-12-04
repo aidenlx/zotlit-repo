@@ -1,17 +1,16 @@
-import { Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
 import type { Exit } from "effect";
+import { Effect, Fiber, FiberSet, Layer, Option, Schema, Stream } from "effect";
 
-import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier, reportProgress } from "@zotlit/obsidian-kit/notifier.ts";
 import type { NoticeHandle } from "@zotlit/obsidian-kit/notifier.ts";
 import { logAndContinue } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { LanguagePack } from "./service.ts";
 import type {
   LanguagePackInstallError,
   LanguagePackRestartNotice,
 } from "./service.ts";
+import { LanguagePack } from "./service.ts";
 
 const RESTART_NOTICE_DURATION = "10 seconds";
 
@@ -24,7 +23,7 @@ class LanguagePackInstallCopy extends Schema.TaggedError<
 }) {}
 
 const failWithCopy = (message: string, cause: LanguagePackInstallError) =>
-  Effect.fail(new LanguagePackInstallCopy({ message, cause }));
+  Effect.fail(LanguagePackInstallCopy.make({ message, cause }));
 
 const downloadFailedCopy = (plugin: string, cause: LanguagePackInstallError) =>
   failWithCopy(
@@ -85,41 +84,32 @@ export const layerLanguagePackNotices: Layer.Layer<
 const showInstallOffer = Effect.gen(function* () {
   const pack = yield* LanguagePack;
   const notifier = yield* Notifier;
-  const scope = yield* Effect.scope;
-  const run = Effect.runForkWith(
-    yield* Effect.context<LanguagePack | Notifier>(),
-  );
+  const run = yield* FiberSet.makeRuntime<LanguagePack | Notifier>();
   const notice: NoticeHandle = yield* notifier.show(
-    BaseNotice.render((renderer) => {
-      renderer.setTitle(
-        m.notice_language_pack_install({
-          plugin: pack.plugin,
-          language: pack.endonym,
-        }),
-      );
-      renderer.addAction((button) => {
-        button
-          .setButtonText(m.notice_language_pack_decline_action())
-          .onClick(() => {
+    {
+      title: m.notice_language_pack_install({
+        plugin: pack.plugin,
+        language: pack.endonym,
+      }),
+      actions: [
+        {
+          label: m.notice_language_pack_decline_action(),
+          run: () => {
             run(
-              Effect.forkIn(
-                pack.decline.pipe(
-                  logAndContinue("Language Pack decline failed", "i18n"),
-                ),
-                scope,
+              pack.decline.pipe(
+                logAndContinue("Language Pack decline failed", "i18n"),
               ),
             );
-          });
-      });
-      renderer.addAction((button) => {
-        button
-          .setButtonText(m.notice_language_pack_install_action())
-          .setCta()
-          .onClick(() => {
-            run(Effect.forkIn(toastLanguagePackInstall, scope));
-          });
-      });
-    }),
+          },
+        },
+        {
+          label: m.notice_language_pack_install_action(),
+          run: () => {
+            run(toastLanguagePackInstall);
+          },
+        },
+      ],
+    },
     { duration: 0 },
   );
   yield* Effect.addFinalizer(() => notice.hide);

@@ -1,21 +1,20 @@
-import type {
-  CitationKeyResolution,
-  DocumentCitationSet,
-} from "#obsidian/citation-index/service.ts";
+import type { CitationKeyResolution } from "#obsidian/citation-index/service.ts";
 import { Text } from "@codemirror/state";
 import { it as effectIt } from "@effect/vitest";
-import { DateTime, Effect } from "effect";
-import { TestClock } from "effect/testing";
-import { TFile } from "obsidian";
+import { DateTime, Deferred, Effect, Exit } from "effect";
 import type {
   App,
   Editor,
   EditorPosition,
   EditorSuggestContext,
+  MarkdownFileInfo,
 } from "obsidian";
+import { TFile } from "obsidian";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { placeInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
+import { makeItem } from "@zotlit/db/item-fixture";
+import type { WorkspaceShape } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -24,6 +23,12 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { LogRecord } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { buildItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/__fixtures__.ts";
+import type {
+  SearchRow,
+  SearchTarget,
+} from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchSessionOptions } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { UseKind } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
@@ -35,17 +40,20 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { readDocumentCitedKeys } from "./document-citations.ts";
+import { CitedItemsAnswer, readCitedItems } from "./cited-items.ts";
 import {
   CitationEditorSuggest,
+  CitationRenderError,
   resolveCitationInsert,
   resolveCitationTrigger,
 } from "./editor-suggest.ts";
 import type { CitationSuggestDeps } from "./register.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import {
   createCitationIndexHarness,
   KEY_A,
+  KEY_B,
 } from "#__fixtures__/citation-index/test-harness.ts";
 import { defaults } from "#__fixtures__/settings.ts";
 import { CitationIndex } from "#obsidian/citation-index/service.ts";
@@ -64,6 +72,73 @@ const suggestDebug = (records: readonly LogRecord[]) =>
         record.category.join(".") === "zotlit.obsidian.views.citation-suggest",
     )
     .map((record) => record.properties);
+
+function editorChanges() {
+  const handlers = new Set<
+    (editor: Editor, info: MarkdownFileInfo) => Effect.Effect<void>
+  >();
+  const workspace: Pick<WorkspaceShape, "onEditorChange"> = {
+    onEditorChange: (handler) =>
+      Effect.contextWith((context) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            const held = (editor: Editor, info: MarkdownFileInfo) =>
+              Effect.provide(handler(editor, info), context);
+            handlers.add(held);
+            return held;
+          }),
+          (held) => Effect.sync(() => void handlers.delete(held)),
+        ),
+      ),
+  };
+  return {
+    workspace,
+    listening: () => handlers.size,
+    change: (editor: Editor, file: TFile | null) => {
+      for (const handler of handlers)
+        Effect.runSync(
+          handler(
+            editor,
+            stubService<MarkdownFileInfo>("MarkdownFileInfo", { file }),
+          ),
+        );
+    },
+  };
+}
+
+function composition() {
+  const ended = new Set<EventListenerOrEventListenerObject>();
+  const state = { composing: false };
+  return {
+    state,
+    cm: stubService<Editor["cm"]>("EditorView", {
+      get compositionStarted() {
+        return state.composing;
+      },
+      contentDOM: stubService<HTMLElement>("contentDOM", {
+        addEventListener: (
+          _type: string,
+          listener: EventListenerOrEventListenerObject,
+        ) => {
+          ended.add(listener);
+        },
+        removeEventListener: (
+          _type: string,
+          listener: EventListenerOrEventListenerObject,
+        ) => {
+          ended.delete(listener);
+        },
+      }),
+    }),
+    listening: () => ended.size,
+    end: () => {
+      state.composing = false;
+      for (const listener of ended)
+        if (typeof listener === "function")
+          listener(new Event("compositionend"));
+    },
+  };
+}
 
 function makeHit(citationKey: string | null): SearchHit {
   return searchHit("ABC123", "ABC123", citationKey);
@@ -85,13 +160,25 @@ function searchHit(
   });
 }
 
+const FULL_ITEM = makeItem(
+  { itemType: "book", title: "Read at the pick", citationKey: "abc2024" },
+  { key: "ABC123", indexedKey: "ABC123" },
+);
+
+const reading = (item: CitationSuggestDeps["lookup"]["item"]) =>
+  stubService<CitationSuggestDeps["lookup"]>("ItemLookup", { item });
+
 function insertDeps(
   renderCitation: CitationSuggestDeps["citationTemplate"]["renderCitation"],
   resolved: CitekeyResolution = { kind: "unique", item: UNIQUE_ITEM },
   resolution: CitationKeyResolution = "fresh",
-): Pick<CitationSuggestDeps, "citationTemplate" | "citationLookup" | "bridge"> {
+): Pick<
+  CitationSuggestDeps,
+  "citationTemplate" | "citationLookup" | "bridge" | "lookup"
+> {
   return {
     bridge,
+    lookup: reading(async () => FULL_ITEM),
     citationTemplate: stubService<CitationSuggestDeps["citationTemplate"]>(
       "CitationTemplate",
       { renderCitation },
@@ -103,7 +190,7 @@ function insertDeps(
           Effect.suspend(() => {
             if (resolution === "failed")
               return Effect.fail(
-                new DbUnavailable({ message: "Citation lookup failed" }),
+                DbUnavailable.make({ message: "Citation lookup failed" }),
               );
             return Effect.succeed(
               lookupAnswer(
@@ -171,7 +258,7 @@ describe("resolveCitationInsert", async () => {
         );
 
         expect(renderCitation).toHaveBeenCalledWith(
-          [{ citationKey: "abc2024", item: hit.item }],
+          [{ citationKey: "abc2024", item: FULL_ITEM }],
           "main",
         );
         expect(outcome).toEqual({
@@ -206,17 +293,42 @@ describe("resolveCitationInsert", async () => {
     "rethrows render errors that are not inert-template errors",
     () =>
       Effect.promise(async () => {
+        const boom = new Error("boom");
         const renderCitation = vi.fn(() => {
-          throw new Error("boom");
+          throw boom;
         });
 
-        await expect(
-          resolveCitationInsert(
-            insertDeps(renderCitation),
-            makeHit("abc2024"),
-            "main",
-          ),
-        ).rejects.toThrow("boom");
+        const rejection = resolveCitationInsert(
+          insertDeps(renderCitation),
+          makeHit("abc2024"),
+          "main",
+        );
+
+        await expect(rejection).rejects.toThrow("boom");
+        await expect(rejection).rejects.toBeInstanceOf(CitationRenderError);
+        await expect(rejection).rejects.toHaveProperty("cause", boom);
+      }),
+  );
+
+  effectIt.effect(
+    "reads the Item of the picked row by its Indexed Key, and tells the researcher when Zotero has no such Item now",
+    () =>
+      Effect.promise(async () => {
+        const renderCitation = vi.fn();
+        const item = vi.fn(async () => null);
+
+        const outcome = await resolveCitationInsert(
+          { ...insertDeps(renderCitation), lookup: reading(item) },
+          searchHit("ABC123", "ABC123g7", "abc2024"),
+          "main",
+        );
+
+        expect(item.mock.calls).toEqual([["ABC123g7"]]);
+        expect(renderCitation).not.toHaveBeenCalled();
+        expect(outcome).toEqual({
+          kind: "notice",
+          message: m.notice_protocol_item_not_found(),
+        });
       }),
   );
 
@@ -225,13 +337,15 @@ describe("resolveCitationInsert", async () => {
     () =>
       Effect.promise(async () => {
         const renderCitation = vi.fn();
+        const item = vi.fn(async () => FULL_ITEM);
 
         const outcome = await resolveCitationInsert(
-          insertDeps(renderCitation),
+          { ...insertDeps(renderCitation), lookup: reading(item) },
           makeHit(null),
           "main",
         );
 
+        expect(item).not.toHaveBeenCalled();
         expect(renderCitation).not.toHaveBeenCalled();
         expect(outcome).toEqual({
           kind: "notice",
@@ -529,14 +643,14 @@ describe("Citation Suggester document citations", () => {
   file.path = "Draft.md";
   const context = {
     file,
-    editor: stubService<Editor>("Editor", {}),
+    editor: stubService<Editor>("Editor", { cm: composition().cm }),
     start: { line: 0, ch: 0 },
     end: { line: 0, ch: 2 },
     query: "",
   } satisfies EditorSuggestContext;
 
   function setup(
-    read: CitationSuggestDeps["citationIndex"]["getDocumentCitationSet"],
+    read: CitationSuggestDeps["citationIndex"]["citedItems"],
     run: EffectBridge = bridge,
   ) {
     const search = vi.fn().mockResolvedValue([]);
@@ -544,22 +658,45 @@ describe("Citation Suggester document citations", () => {
     const suggest = new CitationEditorSuggest(
       stubService<CitationSuggestDeps>("CitationSuggestDeps", {
         app: stubService<App>("App", {}),
+        workspace: editorChanges().workspace,
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
           openSession: () => ({
             search,
+            state: () => ({ _tag: "Ready", updating: false }),
             close,
             [Symbol.dispose]: close,
           }),
         }),
         citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
           "CitationIndex",
-          { getDocumentCitationSet: read },
+          { citedItems: read },
         ),
         settings: { current: Effect.succeed(defaults) },
         bridge: run,
       }),
     );
-    return { suggest, search, [Symbol.dispose]: () => suggest.close() };
+    const refreshed = Promise.withResolvers<void>();
+    const trigger = vi.fn(() => {
+      refreshed.resolve();
+      return true;
+    });
+    const renderSuggestions = vi.fn();
+    suggest.context = context;
+    suggest.isOpen = true;
+    suggest.trigger = trigger;
+    suggest.suggestions = {
+      values: null,
+      renderSuggestions,
+      useSelectedItem: () => {},
+    };
+    return {
+      suggest,
+      search,
+      trigger,
+      refreshed: refreshed.promise,
+      renderSuggestions,
+      [Symbol.dispose]: () => suggest.close(),
+    };
   }
 
   effectIt.effect(
@@ -578,40 +715,56 @@ describe("Citation Suggester document citations", () => {
             "$5 [@doe2024] x$",
           ].join("\n"),
         });
-        const set = await index.index.bridge.runPromise(
-          index.index.getDocumentCitationSet(index.draft),
-        );
-        expect(set.citations.map(({ indexedKey }) => indexedKey)).toEqual([
-          KEY_A,
-        ]);
-        using h = setup(
-          index.runtime.runSync(CitationIndex).getDocumentCitationSet,
-        );
+        index.workspace.layoutReady();
+        await index.index.bridge.runPromise(index.index.whenIndexed);
+        using h = setup(index.runtime.runSync(CitationIndex).citedItems);
         await h.suggest.getSuggestions({ ...context, file: index.draft });
-        expect(h.search).toHaveBeenCalledWith("", {
+        await h.refreshed;
+        await h.suggest.getSuggestions({ ...context, file: index.draft });
+        expect(h.search).toHaveBeenLastCalledWith("", {
           limit: 50,
           cited: [KEY_A],
         });
       }),
   );
 
-  effectIt.effect("reads once per dropdown and skips unresolved keys", () =>
+  effectIt.effect.each([200, 20_000])(
+    "resolves the citekeys of a %i-line note in one Worker request for each session",
+    (lines) =>
+      Effect.promise(async () => {
+        await using index = await createCitationIndexHarness({
+          "draft.md": [
+            "[@doe2024] [@roe2025; @doe2024] @nobody2020",
+            ...Array.from(
+              { length: lines - 1 },
+              (_, line) => `Line ${line} cites @filler${line}.`,
+            ),
+          ].join("\n"),
+        });
+        index.workspace.layoutReady();
+        await index.index.bridge.runPromise(index.index.whenIndexed);
+        index.db.lookupRequests = 0;
+        index.db.citedItemsRequests = 0;
+        using h = setup(index.runtime.runSync(CitationIndex).citedItems);
+        const open = { ...context, file: index.draft };
+        await h.suggest.getSuggestions(open);
+        await h.refreshed;
+        for (const query of ["", "d", "do", "doe"])
+          await h.suggest.getSuggestions({ ...open, query });
+        expect(h.search).toHaveBeenCalledTimes(5);
+        expect(h.search).toHaveBeenLastCalledWith("doe", {
+          limit: 50,
+          cited: [KEY_A, KEY_B],
+        });
+        expect(index.db.citedItemsRequests).toBe(1);
+        expect(index.db.lookupRequests).toBe(0);
+      }),
+  );
+
+  effectIt.effect("reads once per dropdown", () =>
     Effect.promise(async () => {
       const read = vi.fn(() =>
-        Effect.succeed(
-          stubService<DocumentCitationSet>("DocumentCitationSet", {
-            citations: [
-              { indexedKey: "AAAA2222" },
-              { indexedKey: null },
-              { indexedKey: "BBBB3333g2" },
-            ].map((citation) =>
-              stubService<DocumentCitationSet["citations"][number]>(
-                "Citation",
-                citation,
-              ),
-            ),
-          }),
-        ),
+        Effect.succeed<readonly string[]>(["AAAA2222", "BBBB3333g2"]),
       );
       using h = setup(read);
       await h.suggest.getSuggestions(context);
@@ -632,7 +785,7 @@ describe("Citation Suggester document citations", () => {
     "keeps the newest hits visible when keystrokes overlap a document read",
     () =>
       Effect.promise(async () => {
-        const document = Promise.withResolvers<DocumentCitationSet>();
+        const document = Promise.withResolvers<readonly string[]>();
         await using stack = new AsyncDisposableStack();
         const lookup = await buildItemLookup(
           inProcessClient(
@@ -657,12 +810,12 @@ describe("Citation Suggester document citations", () => {
         const suggest = new CitationEditorSuggest(
           stubService<CitationSuggestDeps>("CitationSuggestDeps", {
             app: stubService<App>("App", {}),
+            workspace: editorChanges().workspace,
             lookup,
             citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
               "CitationIndex",
               {
-                getDocumentCitationSet: () =>
-                  Effect.promise((_signal) => document.promise),
+                citedItems: () => Effect.promise((_signal) => document.promise),
               },
             ),
             settings: { current: Effect.succeed(defaults) },
@@ -671,9 +824,9 @@ describe("Citation Suggester document citations", () => {
         );
         using _close = { [Symbol.dispose]: () => suggest.close() };
         const close = vi.spyOn(suggest, "close");
-        const showSuggestions = (hits: SearchHit[]) => {
+        const showSuggestions = (hits: SearchRow[]) => {
           if (hits.length === 0) suggest.close();
-          return hits.map((hit) => hit.item.indexedKey);
+          return hits.map((hit) => ("item" in hit ? hit.item.indexedKey : ""));
         };
         const first = suggest
           .getSuggestions({ ...context, query: "missing" })
@@ -681,11 +834,7 @@ describe("Citation Suggester document citations", () => {
         const second = suggest
           .getSuggestions({ ...context, query: "Alpha" })
           .then(showSuggestions);
-        document.resolve(
-          stubService<DocumentCitationSet>("DocumentCitationSet", {
-            citations: [],
-          }),
-        );
+        document.resolve([]);
 
         expect(await Promise.all([first, second])).toEqual([
           ["ALPHA222"],
@@ -700,11 +849,11 @@ describe("Citation Suggester document citations", () => {
       await using bridge = openTestBridge();
       using logs = captureLogRecords();
       const started = Promise.withResolvers<void>();
-      const pending = readDocumentCitedKeys(
+      const pending = readCitedItems(
         {
           bridge,
           citationIndex: {
-            getDocumentCitationSet: () => {
+            citedItems: () => {
               started.resolve();
               return Effect.never;
             },
@@ -725,49 +874,433 @@ describe("Citation Suggester document citations", () => {
 
   effectIt.effect("keeps searching when document citations fail", () =>
     Effect.promise(async () => {
-      using logs = captureLogRecords();
-      const error = new DbUnavailable({ message: "Index unavailable" });
+      const error = DbUnavailable.make({ message: "Index unavailable" });
       using h = setup(vi.fn(() => Effect.fail(error)));
       await h.suggest.getSuggestions(context);
       expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
+    }),
+  );
+
+  effectIt.effect("answers no cited Items and logs a failed read", () =>
+    Effect.promise(async () => {
+      using logs = captureLogRecords();
+      const error = DbUnavailable.make({ message: "Index unavailable" });
+      const cited = await readCitedItems(
+        { bridge, citationIndex: { citedItems: () => Effect.fail(error) } },
+        file,
+        new AbortController().signal,
+      );
+      expect(cited).toEqual([]);
       expect(suggestDebug(logs.records)).toEqual([{ reason: "failed", error }]);
     }),
   );
 
+  effectIt.effect("answers no cited Items and logs an aborted read", () =>
+    Effect.promise(async () => {
+      using logs = captureLogRecords();
+      const controller = new AbortController();
+      const pending = readCitedItems(
+        { bridge, citationIndex: { citedItems: () => Effect.never } },
+        file,
+        controller.signal,
+      );
+      controller.abort();
+      expect(await pending).toEqual([]);
+      expect(suggestDebug(logs.records)).toEqual([{ reason: "aborted" }]);
+    }),
+  );
+
   effectIt.effect(
-    "bounds a slow document read at 150 ms and retains the fallback for the session",
+    "shows the rows before a slow read of the cited Items and searches again when it arrives",
     () =>
       Effect.gen(function* () {
         const run = yield* scopedBridge;
-        const cancelled = vi.fn();
-        const read = vi.fn(() =>
-          Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(cancelled))),
+        const answer = yield* Deferred.make<readonly string[]>();
+        using h = setup(() => Deferred.await(answer), run);
+        const alpha = {
+          ...searchHit("AAAA2222", "AAAA2222", "a"),
+          cited: false,
+        };
+        h.search.mockResolvedValueOnce([alpha]);
+        const rows = yield* Effect.promise(() =>
+          h.suggest.getSuggestions(context),
         );
-        using h = setup(read, run);
-        const pending = h.suggest.getSuggestions(context);
-        yield* TestClock.adjust(149);
-        expect(h.search).not.toHaveBeenCalled();
-        yield* TestClock.adjust(1);
-        yield* Effect.promise(() => pending);
-        expect(h.search).toHaveBeenCalledWith("", { limit: 50, cited: [] });
-        expect(cancelled).toHaveBeenCalledOnce();
+        expect(rows).toEqual([alpha]);
+        expect(h.search).toHaveBeenCalledExactlyOnceWith("", {
+          limit: 50,
+          cited: [],
+        });
+        yield* Deferred.succeed(answer, ["AAAA2222"]);
+        yield* Effect.promise(() => h.refreshed);
         yield* Effect.promise(() => h.suggest.getSuggestions(context));
-        expect(read).toHaveBeenCalledTimes(1);
+        expect(h.search).toHaveBeenLastCalledWith("", {
+          limit: 50,
+          cited: ["AAAA2222"],
+        });
+        expect(h.renderSuggestions).not.toHaveBeenCalled();
       }),
   );
 
-  effectIt.effect("drops a pending answer when the dropdown closes", () =>
+  effectIt.effect(
+    "marks the shown rows in place when the selection moved before the cited Items arrive",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* scopedBridge;
+        const answer = yield* Deferred.make<readonly string[]>();
+        using h = setup(() => Deferred.await(answer), run);
+        const alpha = {
+          ...searchHit("AAAA2222", "AAAA2222", "a"),
+          cited: false,
+        };
+        const beta = {
+          ...searchHit("BBBB3333", "BBBB3333", "b"),
+          cited: false,
+        };
+        h.search.mockResolvedValueOnce([alpha, beta]);
+        const rows = yield* Effect.promise(() =>
+          h.suggest.getSuggestions(context),
+        );
+        h.suggest.suggestions.values = rows;
+        h.suggest.onSelectedChange(beta, {
+          type: "keydown",
+          key: "ArrowDown",
+        } as KeyboardEvent);
+        const rendered = yield* Deferred.make<void>();
+        h.renderSuggestions.mockImplementation(() =>
+          Deferred.doneUnsafe(rendered, Exit.void),
+        );
+        yield* Deferred.succeed(answer, ["BBBB3333"]);
+        yield* Deferred.await(rendered);
+        expect(h.renderSuggestions).toHaveBeenCalledOnce();
+        expect(h.suggest.suggestions.values).toEqual([
+          alpha,
+          { ...beta, cited: true },
+        ]);
+        expect(h.trigger).not.toHaveBeenCalled();
+        expect(h.search).toHaveBeenCalledOnce();
+      }),
+  );
+
+  effectIt.effect("drops a cited answer that arrives after a stop", () =>
     Effect.promise(async () => {
-      using logs = captureLogRecords();
-      const read = vi.fn(() => Effect.never);
-      using h = setup(read);
-      const pending = h.suggest.getSuggestions(context);
-      h.suggest.close();
-      await expect(pending).resolves.toEqual([]);
-      expect(suggestDebug(logs.records)).toEqual([{ reason: "aborted" }]);
-      expect(h.search).not.toHaveBeenCalled();
+      const cited = new CitedItemsAnswer();
+      const arrived = vi.fn();
+      const reading = cited.start(
+        {
+          bridge,
+          citationIndex: { citedItems: () => Effect.succeed(["AAAA2222"]) },
+        },
+        file,
+        arrived,
+      );
+      cited.stop();
+      await reading;
+      expect(arrived).not.toHaveBeenCalled();
+      expect(cited.cited).toEqual([]);
     }),
   );
+});
+
+describe("Citation Suggester search started at the editor change", () => {
+  const alpha = searchHit("AAAA2222", "AAAA2222", "alpha2024");
+  const beta = searchHit("BBBB3333", "BBBB3333", "beta2024");
+
+  function setup(lookup?: CitationSuggestDeps["lookup"]) {
+    const changes = editorChanges();
+    const typed = { line: "[@" };
+    const ime = composition();
+    const editor = stubService<Editor>("Editor", {
+      getCursor: () => ({ line: 0, ch: typed.line.length }),
+      getLine: () => typed.line,
+      cm: ime.cm,
+    });
+    const file = new TFile();
+    file.path = "Draft.md";
+    const searches: { query: string; cited: readonly string[] }[] = [];
+    const answers = new Map<string, PromiseWithResolvers<SearchHit[]>>();
+    const answerTo = (query: string) => {
+      let answer = answers.get(query);
+      if (!answer) {
+        answer = Promise.withResolvers<SearchHit[]>();
+        answers.set(query, answer);
+      }
+      return answer;
+    };
+    const opened: SearchSessionOptions[] = [];
+    const cited = Promise.withResolvers<readonly string[]>();
+    const suggest = new CitationEditorSuggest(
+      stubService<CitationSuggestDeps>("CitationSuggestDeps", {
+        app: stubService<App>("App", {}),
+        workspace: changes.workspace,
+        lookup:
+          lookup ??
+          stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
+            openSession: (options?: SearchSessionOptions) => {
+              if (options) opened.push(options);
+              return {
+                search: (query, opts) => {
+                  searches.push({ query, cited: opts?.cited ?? [] });
+                  return answerTo(query).promise;
+                },
+                state: () => ({ _tag: "Ready", updating: false }),
+                close: () => {},
+                [Symbol.dispose]: () => {},
+              };
+            },
+          }),
+        citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
+          "CitationIndex",
+          { citedItems: () => Effect.promise(() => cited.promise) },
+        ),
+        settings: { current: Effect.succeed(defaults) },
+        bridge,
+      }),
+    );
+    const refreshed = Promise.withResolvers<void>();
+    suggest.isOpen = true;
+    suggest.trigger = () => {
+      refreshed.resolve();
+      return true;
+    };
+    suggest.suggestions = {
+      values: null,
+      renderSuggestions: () => {},
+      useSelectedItem: () => {},
+    };
+    const ask = (): Promise<SearchRow[]> => {
+      const context = {
+        editor,
+        file,
+        start: { line: 0, ch: 0 },
+        end: { line: 0, ch: typed.line.length },
+        query: typed.line.slice(2),
+      } satisfies EditorSuggestContext;
+      suggest.context = context;
+      return suggest.getSuggestions(context);
+    };
+    return {
+      suggest,
+      changes,
+      editor,
+      file,
+      typed,
+      ime,
+      opened,
+      cited,
+      refreshed: refreshed.promise,
+      ask,
+      queries: () => searches.map(({ query }) => query),
+      searches,
+      answer: (query: string, hits: SearchHit[]) =>
+        answerTo(query).resolve(hits),
+      open: async () => {
+        const rows = ask();
+        answerTo("").resolve([alpha, beta]);
+        await rows;
+      },
+      type: (query: string) => {
+        typed.line = `[@${query}`;
+        changes.change(editor, file);
+      },
+      [Symbol.dispose]: () => suggest.close(),
+    };
+  }
+
+  it("starts the search at the editor change, before Obsidian's 50 ms wait ends, so the Worker stays busy and getSuggestions takes that answer", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    expect(h.queries()).toEqual(["", "a"]);
+    const rows = h.ask();
+    h.answer("a", [alpha]);
+    expect(await rows).toEqual([alpha]);
+    expect(h.queries()).toEqual(["", "a"]);
+  });
+
+  it("answers the newest key when a faster key replaced the one before", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.type("ab");
+    const rows = h.ask();
+    h.answer("a", [alpha]);
+    h.answer("ab", [beta]);
+    expect(await rows).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "a", "ab"]);
+  });
+
+  it("shows the rows of the newest key for a key that it overtook in flight", async () => {
+    await using stack = new AsyncDisposableStack();
+    const lookup = await buildItemLookup(
+      inProcessClient(
+        layerRcRef(
+          memoryOpener(
+            () => `
+        insert into libraries (libraryID, type, version, clientVersion)
+          values (1, 'user', 1, 0);
+        insert into itemTypes (itemTypeID, typeName) values (1, 'journalArticle');
+        insert into fieldsCombined (fieldID, fieldName, custom) values (10, 'title', 0);
+        insert into itemDataValues (valueID, value) values (1, 'Alpha');
+        insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+          values (1, 1, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ALPHA222');
+        insert into itemData (itemID, fieldID, valueID) values (1, 10, 1);
+      `,
+          ).open,
+        ),
+      ),
+      [{ selector: { type: "personal" }, libraryID: 1, name: null }],
+      stack,
+    );
+    using h = setup(lookup);
+    h.cited.resolve([]);
+    await h.ask();
+    const keys = (rows: SearchRow[]) =>
+      rows.map((row) => ("item" in row ? row.item.indexedKey : ""));
+    h.type("missing");
+    const first = h.ask().then(keys);
+    h.type("Alpha");
+    const second = h.ask().then(keys);
+    expect(await Promise.all([first, second])).toEqual([
+      ["ALPHA222"],
+      ["ALPHA222"],
+    ]);
+  });
+
+  it("starts one search for a query that a second change repeats", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.changes.change(h.editor, h.file);
+    expect(h.queries()).toEqual(["", "a"]);
+  });
+
+  it("leaves the marked text of an IME composition to getSuggestions and starts one search for the committed text", async () => {
+    using h = setup();
+    await h.open();
+    h.ime.state.composing = true;
+    h.type("y");
+    h.type("yan");
+    h.type("yanjiu");
+    expect(h.queries()).toEqual([""]);
+    const marked = h.ask();
+    h.answer("yanjiu", [alpha]);
+    expect(await marked).toEqual([alpha]);
+    h.type("研究");
+    h.ime.end();
+    expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
+    const committed = h.ask();
+    h.answer("研究", [beta]);
+    expect(await committed).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
+  });
+
+  it("starts one search when the committed text arrives after the composition ends", async () => {
+    using h = setup();
+    await h.open();
+    h.ime.state.composing = true;
+    h.type("yanjiu");
+    h.answer("yanjiu", [alpha]);
+    await h.ask();
+    h.ime.end();
+    h.type("研究");
+    expect(h.queries()).toEqual(["", "yanjiu", "研究"]);
+  });
+
+  it("starts no search for a committed text that getSuggestions answered as marked text", async () => {
+    using h = setup();
+    await h.open();
+    h.ime.state.composing = true;
+    h.type("zhang");
+    h.answer("zhang", [alpha]);
+    await h.ask();
+    h.ime.end();
+    expect(h.queries()).toEqual(["", "zhang"]);
+  });
+
+  it("drops the search of a key when a composition starts on it", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.ime.state.composing = true;
+    h.type("an");
+    h.answer("a", [alpha]);
+    h.answer("an", [beta]);
+    expect(await h.ask()).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "a", "an"]);
+  });
+
+  it("leaves a change in another editor, another note, or a locator to getSuggestions", async () => {
+    using h = setup();
+    await h.open();
+    h.typed.line = "[@a";
+    h.changes.change(stubService<Editor>("Editor", {}), h.file);
+    h.changes.change(h.editor, new TFile());
+    h.type("doe2024, p. 3");
+    expect(h.queries()).toEqual([""]);
+  });
+
+  it("searches again for a query that differs from the started search", async () => {
+    using h = setup();
+    await h.open();
+    h.type("ab");
+    h.typed.line = "[@a";
+    h.answer("a", [alpha]);
+    h.answer("ab", [beta]);
+    expect(await h.ask()).toEqual([alpha]);
+    h.typed.line = "[@ab";
+    expect(await h.ask()).toEqual([beta]);
+    expect(h.queries()).toEqual(["", "ab", "a", "ab"]);
+  });
+
+  it("drops the started search when the text leaves the trigger", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.typed.line = "plain";
+    h.changes.change(h.editor, h.file);
+    h.typed.line = "[@a";
+    h.answer("a", [alpha]);
+    await h.ask();
+    expect(h.queries()).toEqual(["", "a", "a"]);
+  });
+
+  it("drops the started search when the search state changes", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.opened[0]!.onStateChange!();
+    h.answer("a", [alpha]);
+    await h.ask();
+    expect(h.queries()).toEqual(["", "a", "a"]);
+  });
+
+  it("drops the started search when the cited Items arrive", async () => {
+    using h = setup();
+    await h.open();
+    h.type("a");
+    h.cited.resolve(["AAAA2222"]);
+    await h.refreshed;
+    h.answer("a", [beta]);
+    await h.ask();
+    expect(h.searches).toEqual([
+      { query: "", cited: [] },
+      { query: "a", cited: [] },
+      { query: "a", cited: ["AAAA2222"] },
+    ]);
+  });
+
+  it("listens for editor changes and the composition end only while the suggestions are open", async () => {
+    using h = setup();
+    expect([h.changes.listening(), h.ime.listening()]).toEqual([0, 0]);
+    await h.open();
+    expect([h.changes.listening(), h.ime.listening()]).toEqual([1, 1]);
+    h.type("a");
+    h.suggest.close();
+    expect([h.changes.listening(), h.ime.listening()]).toEqual([0, 0]);
+    h.answer("a", [alpha]);
+    await h.ask();
+    expect(h.queries()).toEqual(["", "a", "a"]);
+  });
 });
 
 describe("Citation Suggester choices while the typed query's answer is pending", () => {
@@ -783,6 +1316,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
 
   function setup() {
     let note = "";
+    const edited = changeSignal();
     const editor = stubService<Editor>("Editor", {
       getValue: () => note,
       posToOffset: ({ ch }: { ch: number }) => ch,
@@ -793,8 +1327,10 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         to: EditorPosition,
       ) => {
         note = note.slice(0, from.ch) + text + note.slice(to.ch);
+        edited.notify();
       },
       setCursor: () => {},
+      cm: composition().cm,
     });
     const answers = new Map<string, PromiseWithResolvers<SearchHit[]>>();
     const answerTo = (query: string) => {
@@ -806,26 +1342,38 @@ describe("Citation Suggester choices while the typed query's answer is pending",
       return answer;
     };
     const record = vi.fn<(key: string, kind: UseKind) => void>();
+    const state: { current: SearchState } = {
+      current: { _tag: "Ready", updating: false },
+    };
+    const opened: SearchSessionOptions[] = [];
+    const targets: SearchTarget[] = [];
+    const targetOpened = Promise.withResolvers<void>();
     const suggest = new CitationEditorSuggest(
       stubService<CitationSuggestDeps>("CitationSuggestDeps", {
+        ...insertDeps((cites: { citationKey: string }[]) =>
+          cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+        ),
         app: stubService<App>("App", {}),
+        workspace: editorChanges().workspace,
         lookup: stubService<CitationSuggestDeps["lookup"]>("ItemLookup", {
-          openSession: () => ({
-            search: (query: string) => answerTo(query).promise,
-            close: () => {},
-            [Symbol.dispose]: () => {},
-          }),
+          item: async () => FULL_ITEM,
+          openSession: (options?: SearchSessionOptions) => {
+            if (options) opened.push(options);
+            return {
+              search: (query: string) => answerTo(query).promise,
+              state: () => state.current,
+              close: () => {},
+              [Symbol.dispose]: () => {},
+            };
+          },
+          open: (target: SearchTarget) => {
+            targets.push(target);
+            targetOpened.resolve();
+          },
         }),
         citationIndex: stubService<CitationSuggestDeps["citationIndex"]>(
           "CitationIndex",
-          {
-            getDocumentCitationSet: () =>
-              Effect.succeed(
-                stubService<DocumentCitationSet>("DocumentCitationSet", {
-                  citations: [],
-                }),
-              ),
-          },
+          { citedItems: () => Effect.succeed([]) },
         ),
         settings: { current: Effect.succeed(defaults) },
         useLedger: stubService<CitationSuggestDeps["useLedger"]>("UseLedger", {
@@ -835,15 +1383,19 @@ describe("Citation Suggester choices while the typed query's answer is pending",
               return { instant: DateTime.makeUnsafe(0), kind };
             }),
         }),
-        ...insertDeps((cites: { citationKey: string }[]) =>
-          cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
-        ),
       }),
     );
-    const shown = new Map<string, Promise<SearchHit[]>>();
+    const shown = new Map<string, Promise<SearchRow[]>>();
     return {
       suggest,
+      state,
+      targets,
+      targetOpened: targetOpened.promise,
+      opened,
+      editor,
+      shown: (query: string) => shown.get(query),
       note: () => note,
+      inserted: (text: string) => edited.until(() => note === text),
       record,
       type: (query: string) => {
         note = `[@${query}`;
@@ -881,8 +1433,74 @@ describe("Citation Suggester choices while the typed query's answer is pending",
         expect(h.note()).toBe("[@ten simple");
 
         await h.answer("ten simple", [rules, figures]);
-        await vi.waitFor(() => expect(h.note()).toBe("[@rougier2024]"));
+        await h.inserted("[@rougier2024]");
         expect(h.record).toHaveBeenCalledWith("RUGIER24", "cited");
+      }),
+  );
+
+  effectIt.effect(
+    "answers with the search component sentence where results would be, and opens the pack in place of a citation",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.state.current = {
+          _tag: "ComponentMissing",
+          component: "search-tokenizer",
+          cause: { kind: "pack-absent" },
+        };
+        h.type("长江");
+        await h.answer("长江", []);
+        const rows = await h.shown("长江");
+
+        h.suggest.selectSuggestion(rows![0]!, click);
+
+        expect(rows?.map((row) => "item" in row)).toEqual([false]);
+        expect(h.targets).toEqual([{ kind: "pack-page" }]);
+        expect(h.note()).toBe("[@长江");
+        expect(h.record).not.toHaveBeenCalled();
+      }),
+  );
+
+  effectIt.effect(
+    "asks again for the open query when the state of search changes, while the suggest is open",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.state.current = { _tag: "Building", done: 3, total: 7 };
+        h.type("长江");
+        await h.answer("长江", []);
+        const trigger = vi.fn(() => true);
+        h.suggest.trigger = trigger;
+        h.suggest.isOpen = true;
+        h.opened[0]?.onStateChange?.();
+        expect(trigger).toHaveBeenCalledWith(h.editor, undefined, true);
+        h.suggest.isOpen = false;
+        h.opened[0]?.onStateChange?.();
+        expect(trigger).toHaveBeenCalledOnce();
+      }),
+  );
+
+  effectIt.effect(
+    "opens the pack when Enter comes before an answer that has only the search component sentence",
+    () =>
+      Effect.promise(async () => {
+        using h = setup();
+        h.state.current = {
+          _tag: "ComponentMissing",
+          component: "search-tokenizer",
+          cause: { kind: "pack-absent" },
+        };
+        h.type("");
+        await h.answer("", [figures, rules]);
+        h.type("长江");
+
+        h.suggest.selectSuggestion(figures, enter);
+        await h.answer("长江", []);
+
+        await h.targetOpened;
+        expect(h.targets).toEqual([{ kind: "pack-page" }]);
+        expect(h.note()).toBe("[@长江");
+        expect(h.record).not.toHaveBeenCalled();
       }),
   );
 
@@ -897,7 +1515,7 @@ describe("Citation Suggester choices while the typed query's answer is pending",
       h.suggest.selectSuggestion(figures, enter);
       await h.answer("ten simple", [rules, figures]);
 
-      await vi.waitFor(() => expect(h.note()).toBe("[@rougier2024]"));
+      await h.inserted("[@rougier2024]");
       expect(h.record.mock.calls).toEqual([["RUGIER24", "cited"]]);
     }),
   );

@@ -31,7 +31,7 @@ export function excerptBounds(annotation: AnnotationRecord): number[] {
       throw new Error("Invalid ink width");
     const bounds = [Infinity, Infinity, -Infinity, -Infinity];
     for (const path of position.paths) {
-      if (path.length % 2 || !path.every(Number.isFinite))
+      if (path.length % 2 !== 0 || !path.every(Number.isFinite))
         throw new Error("Invalid ink path");
       for (let i = 0; i < path.length; i += 2) {
         bounds[0] = Math.min(bounds[0]!, path[i]!);
@@ -86,7 +86,7 @@ export function paintInk(options: {
   context.lineWidth = width;
   context.lineCap = context.lineJoin = "round";
   for (const path of position.paths) {
-    if (!path.length) continue;
+    if (path.length === 0) continue;
     const first = viewport.convertToViewportPoint(path[0]!, path[1]!);
     context.beginPath();
     context.moveTo(...first);

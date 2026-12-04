@@ -2,6 +2,7 @@ import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import {
@@ -95,7 +96,7 @@ describe("a blocked keyboard gesture", () => {
       title: label,
       lines: [detail],
       sticky: false,
-      action: expect.any(String),
+      action: anyOf(String),
     });
 
     time.advance(600);

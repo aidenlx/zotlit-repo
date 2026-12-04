@@ -3,10 +3,11 @@ import type {
   CandidateRow,
 } from "#obsidian/citation-index/ambiguity.ts";
 import { Effect, Layer } from "effect";
-import { SuggestModal } from "obsidian";
 import type { App } from "obsidian";
+import { SuggestModal } from "obsidian";
 
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -16,8 +17,8 @@ import {
   appendTrailingFlair,
 } from "@zotlit/plugin-services/obsidian/item-lookup/render-hit.ts";
 
-import { CitekeyEditor } from "./service.ts";
 import type { AmbiguousCitekey } from "./service.ts";
+import { CitekeyEditor } from "./service.ts";
 
 import { candidateRow } from "#obsidian/citation-index/ambiguity.ts";
 
@@ -63,9 +64,14 @@ class AmbiguousCitekeyModal extends SuggestModal<AmbiguousCandidate> {
   ): void {
     const row = candidateRow(candidate);
     el.classList.add("zt-citations", "mod-complex", FLAIR_ROW_CLASS);
-    const contentEl = el.createDiv({ cls: "suggestion-content zt:min-w-0" });
+    const contentEl = el.createDiv({
+      cls: cn("suggestion-content zt:min-w-0"),
+    });
     contentEl.createDiv({ cls: "suggestion-title", text: row.summary });
-    contentEl.createDiv({ cls: "suggestion-note zt:font-mono", text: row.key });
+    contentEl.createDiv({
+      cls: cn("suggestion-note zt:font-mono"),
+      text: row.key,
+    });
     if (row.library) {
       appendInlineFlair(
         contentEl.createDiv({ cls: "suggestion-note" }),

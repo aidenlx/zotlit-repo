@@ -1,14 +1,21 @@
+import type { Inlines } from "#core/pandoc/ast.ts";
 import type { ReferenceSource } from "#obsidian/citation-index/service.ts";
 import type { DocumentPresentationFailure } from "#obsidian/pandoc/document-presentation.ts";
 import type { PandocEngineStatus } from "#obsidian/pandoc/service.ts";
 import type { ReferenceEntry } from "#obsidian/references/entries.ts";
-import type { ReferencesCopyBlock } from "#obsidian/references/state.ts";
+import type {
+  ReferencesCopyBlock,
+  ReferencesState,
+} from "#obsidian/references/state.ts";
 import { useAtomValue } from "@effect/atom-react";
 import type { IconName } from "obsidian";
 import type { MouseEvent, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
+import { PaneMessage } from "@zotlit/obsidian-kit/components/pane-state.tsx";
 import { SidebarToolbar } from "@zotlit/obsidian-kit/components/sidebar-toolbar.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -21,6 +28,7 @@ import { useReferencesModel } from "./model.ts";
 import { AmbiguousCandidates } from "#obsidian/citation-index/ambiguous-candidates.tsx";
 import { InlineContent } from "#obsidian/pandoc/inline-content.tsx";
 import { engineUsable } from "#obsidian/pandoc/service.ts";
+import { referencesSelectionAtom } from "#obsidian/references/atoms.ts";
 
 export function References() {
   const actions = useReferenceActions();
@@ -33,12 +41,11 @@ export function References() {
     documentPresentationError,
     dbReady,
   } = useAtomValue(useReferencesModel().state);
-  const numbered = listMode.kind === "minimal";
-  const serials = listMode.kind === "bibliography" && listMode.entrySerials;
-  const guttered =
-    numbered ||
-    serials ||
-    (listMode.kind === "bibliography" && listMode.hasEntryMarkers);
+  const recovery =
+    documentPresentationError &&
+    documentProfileRecovery(documentPresentationError);
+  const { numbered, serials, guttered } = referencesListPresentation(listMode);
+  const { path } = useAtomValue(referencesSelectionAtom);
 
   return (
     <div className="zt:flex zt:h-full zt:flex-col zt:overflow-hidden">
@@ -54,14 +61,12 @@ export function References() {
             title={documentPresentationTitle(documentPresentationError)}
           >
             {documentPresentationBody(documentPresentationError)}
-            {documentPresentationError.property === "profile" && (
+            {recovery && (
               <Button
                 data-profile-recovery
-                onClick={() =>
-                  actions.onSwitchProfile(documentPresentationError.target)
-                }
+                onClick={() => actions.onSwitchProfile(recovery.target)}
               >
-                {m.profile_switch_recovery()}
+                {recovery.label}
               </Button>
             )}
           </Banner>
@@ -72,34 +77,78 @@ export function References() {
           </Banner>
         )}
         {entries.length === 0 ? (
-          <div
-            className="zt:mx-auto zt:my-2 zt:px-4 zt:py-6 zt:text-center zt:text-sm zt:text-faint"
-            data-references-empty
-          >
+          <PaneMessage size="compact" data-references-empty>
             {dbReady ? m.references_empty() : m.references_db_unavailable()}
-          </div>
+          </PaneMessage>
         ) : (
-          <ul
-            className={cn(
-              "zt:grid zt:gap-x-2 zt:text-sm",
-              guttered
-                ? "zt:grid-cols-[max-content_minmax(0,1fr)_max-content]"
-                : "zt:grid-cols-[minmax(0,1fr)_max-content]",
-            )}
-          >
-            {entries.map((entry) => (
-              <Reference
-                key={entry.id}
-                entry={entry}
-                numbered={numbered}
-                serials={serials}
-                guttered={guttered}
-              />
-            ))}
-          </ul>
+          <ReferenceList
+            key={path}
+            entries={entries}
+            numbered={numbered}
+            serials={serials}
+            guttered={guttered}
+          />
         )}
       </div>
     </div>
+  );
+}
+
+const REFERENCES_PAGE = 200;
+
+function ReferenceList({
+  entries,
+  numbered,
+  serials,
+  guttered,
+}: {
+  entries: readonly ReferenceEntry[];
+  numbered: boolean;
+  serials: boolean;
+  guttered: boolean;
+}) {
+  const [limit, setLimit] = useState(REFERENCES_PAGE);
+  const more = useRef<HTMLLIElement>(null);
+  const shown = entries.slice(0, limit);
+  useEffect(() => {
+    const sentinel = more.current;
+    const view = sentinel?.ownerDocument.defaultView;
+    if (!sentinel || !view) return;
+    const observer = new view.IntersectionObserver(
+      ([seen]) => {
+        if (seen?.isIntersecting) setLimit(limit + REFERENCES_PAGE);
+      },
+      {
+        root: sentinel.closest("[data-references-scroll]"),
+        rootMargin: "600px",
+      },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [limit, shown.length]);
+
+  return (
+    <ul
+      className={cn(
+        "zt:grid zt:gap-x-2 zt:text-sm",
+        guttered
+          ? "zt:grid-cols-[max-content_minmax(0,1fr)_max-content]"
+          : "zt:grid-cols-[minmax(0,1fr)_max-content]",
+      )}
+    >
+      {shown.map((entry) => (
+        <Reference
+          key={entry.id}
+          entry={entry}
+          numbered={numbered}
+          serials={serials}
+          guttered={guttered}
+        />
+      ))}
+      {shown.length < entries.length && (
+        <li ref={more} className="zt:col-span-full" data-references-more />
+      )}
+    </ul>
   );
 }
 
@@ -137,7 +186,13 @@ function Toolbar() {
   );
 }
 
-function documentPresentationTitle(
+export function documentProfileRecovery(failure: DocumentPresentationFailure) {
+  return failure.property === "profile"
+    ? { target: failure.target, label: m.profile_switch_recovery() }
+    : null;
+}
+
+export function documentPresentationTitle(
   failure: DocumentPresentationFailure,
 ): string {
   switch (failure.property) {
@@ -152,7 +207,7 @@ function documentPresentationTitle(
   }
 }
 
-function documentPresentationBody(
+export function documentPresentationBody(
   failure: DocumentPresentationFailure,
 ): string {
   switch (failure.property) {
@@ -172,7 +227,7 @@ function documentPresentationBody(
   }
 }
 
-function copyBlockedReason(reason: ReferencesCopyBlock): string {
+export function copyBlockedReason(reason: ReferencesCopyBlock): string {
   switch (reason) {
     case "no-note":
       return m.references_copy_blocked_no_note();
@@ -189,10 +244,11 @@ function copyBlockedReason(reason: ReferencesCopyBlock): string {
   }
 }
 
-const revealOnHover =
-  "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100";
+const revealOnHover = cn(
+  "zt:opacity-0 zt:transition-opacity zt:delay-0 zt:duration-150 zt:group-focus-within:opacity-100 zt:group-hover:opacity-100 zt:group-hover:delay-100",
+);
 
-const compactIconButton = "zt:p-1 zt:[--icon-size:var(--icon-xs)]";
+const compactIconButton = cn("zt:p-1 zt:[--icon-size:var(--icon-xs)]");
 
 function Reference({
   entry,
@@ -225,7 +281,11 @@ function Reference({
             presentation.warning && "zt:text-destructive",
           )}
         >
-          {presentation.gutter}
+          {isInlineGutter(presentation.gutter) ? (
+            <InlineContent nodes={presentation.gutter} />
+          ) : (
+            presentation.gutter
+          )}
         </span>
       )}
       <div className="zt:min-w-0">
@@ -278,7 +338,7 @@ function Reference({
         {occurrenceCount > 1 && (
           <span
             aria-hidden
-            className="zt:pointer-events-none zt:absolute zt:top-0 zt:left-0 zt:text-[0.625rem] zt:leading-none zt:text-muted-foreground zt:tabular-nums"
+            className="zt:pointer-events-none zt:absolute zt:top-0 zt:left-0 zt:text-2xs zt:leading-none zt:text-muted-foreground zt:tabular-nums"
           >
             {occurrenceCount}
           </span>
@@ -288,7 +348,7 @@ function Reference({
   );
 }
 
-function referencePresentation(
+export function referencePresentation(
   entry: ReferenceEntry,
   {
     numbered,
@@ -296,7 +356,7 @@ function referencePresentation(
     pending,
   }: { numbered: boolean; serials: boolean; pending: boolean },
 ): {
-  gutter: ReactNode;
+  gutter: Inlines | number | string | undefined;
   warning: boolean;
   noteLabel: string;
   noteDisabled: boolean;
@@ -305,11 +365,7 @@ function referencePresentation(
   switch (entry.kind) {
     case "rendered":
       return {
-        gutter: entry.marker ? (
-          <InlineContent nodes={entry.marker} />
-        ) : serials ? (
-          entry.serial
-        ) : undefined,
+        gutter: entry.marker ?? (serials ? entry.serial : undefined),
         warning: false,
         noteLabel: m.references_open_note(),
         noteDisabled: false,
@@ -399,6 +455,70 @@ function referencePresentation(
   }
 }
 
+function isInlineGutter(
+  gutter: Inlines | number | string | undefined,
+): gutter is Inlines {
+  return Array.isArray(gutter);
+}
+
+export function referencesListPresentation(
+  listMode: ReferencesState["listMode"],
+): {
+  numbered: boolean;
+  serials: boolean;
+  guttered: boolean;
+} {
+  const numbered = listMode.kind === "minimal";
+  const serials = listMode.kind === "bibliography" && listMode.entrySerials;
+  return {
+    numbered,
+    serials,
+    guttered:
+      numbered ||
+      serials ||
+      (listMode.kind === "bibliography" && listMode.hasEntryMarkers),
+  };
+}
+
+export function referenceBodyText(
+  entry: ReferenceEntry,
+  pending: boolean,
+): string | undefined {
+  switch (entry.kind) {
+    case "rendered":
+      return undefined;
+    case "summary":
+    case "unrendered":
+      return entry.source.summary;
+    case "unreadable":
+      return m.references_db_unavailable();
+    case "ineligible":
+      return m.references_item_ineligible({ key: entry.key });
+    case "missing":
+      return m.references_item_missing({
+        linkpath: entry.linkpath ?? `@${entry.occurrences[0]!.raw}`,
+      });
+    case "unresolved":
+      return pending
+        ? "annotationKey" in entry
+          ? m.references_annotation_pending({
+              annotationKey: entry.annotationKey,
+            })
+          : m.references_citekey_pending({ citekey: entry.citekey })
+        : "annotationKey" in entry
+          ? m.references_annotation_unresolved({
+              annotationKey: entry.annotationKey,
+            })
+          : m.references_citekey_unresolved({ citekey: entry.citekey });
+    case "ambiguous":
+      return m.references_citekey_ambiguous({ citekey: entry.citekey });
+    case "malformed":
+      return entry.occurrences[0]!.kind === "annotation"
+        ? m.references_annotation_link_invalid()
+        : m.references_citation_fragment_invalid();
+  }
+}
+
 function ReferenceBody({
   entry,
   pending,
@@ -406,7 +526,9 @@ function ReferenceBody({
   entry: ReferenceEntry;
   pending: boolean;
 }) {
-  const textClass = "zt:font-content zt:text-sm zt:leading-snug zt:break-words";
+  const textClass = cn(
+    "zt:font-content zt:text-sm zt:leading-snug zt:break-words",
+  );
   switch (entry.kind) {
     case "rendered":
       return (
@@ -414,51 +536,11 @@ function ReferenceBody({
           <InlineContent nodes={entry.content} />
         </span>
       );
-    case "summary":
-    case "unrendered":
-      return (
-        <span className={cn(textClass, "zt:text-foreground")}>
-          {entry.source.summary}
-        </span>
-      );
-    case "unreadable":
-      return <span>{m.references_db_unavailable()}</span>;
-    case "ineligible":
-      return <span>{m.references_item_ineligible({ key: entry.key })}</span>;
-    case "missing":
-      return (
-        <span className={cn(textClass, "zt:text-destructive")}>
-          {m.references_item_missing({
-            linkpath: entry.linkpath ?? `@${entry.occurrences[0]!.raw}`,
-          })}
-        </span>
-      );
-    case "unresolved":
-      if (pending) {
-        return (
-          <span className={cn(textClass, "zt:text-muted-foreground")}>
-            {"annotationKey" in entry
-              ? m.references_annotation_pending({
-                  annotationKey: entry.annotationKey,
-                })
-              : m.references_citekey_pending({ citekey: entry.citekey })}
-          </span>
-        );
-      }
-      return (
-        <span className={cn(textClass, "zt:text-destructive")}>
-          {"annotationKey" in entry
-            ? m.references_annotation_unresolved({
-                annotationKey: entry.annotationKey,
-              })
-            : m.references_citekey_unresolved({ citekey: entry.citekey })}
-        </span>
-      );
     case "ambiguous":
       return (
         <div className="zt:flex zt:flex-col zt:gap-1">
           <span className={cn(textClass, "zt:text-destructive")}>
-            {m.references_citekey_ambiguous({ citekey: entry.citekey })}
+            {referenceBodyText(entry, pending)}
           </span>
           <AmbiguousCandidates
             candidates={entry.candidates}
@@ -466,12 +548,23 @@ function ReferenceBody({
           />
         </div>
       );
-    case "malformed":
+    default:
       return (
-        <span className={cn(textClass, "zt:text-destructive")}>
-          {entry.occurrences[0]!.kind === "annotation"
-            ? m.references_annotation_link_invalid()
-            : m.references_citation_fragment_invalid()}
+        <span
+          className={cn(
+            textClass,
+            (entry.kind === "summary" || entry.kind === "unrendered") &&
+              "zt:text-foreground",
+            entry.kind === "unresolved" && pending
+              ? "zt:text-muted-foreground"
+              : entry.kind !== "summary" &&
+                  entry.kind !== "unrendered" &&
+                  entry.kind !== "unreadable" &&
+                  entry.kind !== "ineligible" &&
+                  "zt:text-destructive",
+          )}
+        >
+          {referenceBodyText(entry, pending)}
         </span>
       );
   }
@@ -560,23 +653,30 @@ function Banner({
   children: ReactNode;
 }) {
   return (
-    <div
-      className="zt:relative zt:flex zt:shrink-0 zt:flex-col zt:gap-2 zt:bg-muted zt:p-3 zt:ps-6 zt:text-sm zt:leading-snug"
+    <Notice
+      variant="callout"
+      tone="warning"
+      announce="none"
+      className="zt:relative zt:shrink-0"
       data-references-banner
     >
-      <div>
-        <div
-          className={cn(
-            "zt:font-medium",
-            onDismiss && "zt:pe-6",
-            tone === "warning" && "zt:text-warning",
-          )}
-        >
-          {title}
+      <div className="zt:flex zt:flex-col zt:gap-2">
+        <div>
+          <div
+            className={cn(
+              "zt:font-medium",
+              onDismiss && "zt:pe-6",
+              tone === "warning" && "zt:text-warning",
+            )}
+          >
+            {title}
+          </div>
+          {children}
         </div>
-        {children}
+        {action != null && action !== false && action !== "" && (
+          <div className="zt:flex zt:justify-end">{action}</div>
+        )}
       </div>
-      {action && <div className="zt:flex zt:justify-end">{action}</div>}
       {onDismiss && (
         <IconButton
           className={cn("zt:absolute zt:end-2 zt:top-2", compactIconButton)}
@@ -585,6 +685,6 @@ function Banner({
           {...tooltipAttrs(m.references_engine_hint_dismiss())}
         />
       )}
-    </div>
+    </Notice>
   );
 }

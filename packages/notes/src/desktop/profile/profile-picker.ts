@@ -2,8 +2,8 @@ import type {
   CreationProfileSelection,
   ProfilePreview,
 } from "#desktop/note-feature/index.ts";
-import { Scope, SuggestModal } from "obsidian";
 import type { App } from "obsidian";
+import { Scope, SuggestModal } from "obsidian";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
 import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
@@ -11,6 +11,7 @@ import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import type { FocusScope } from "@zotlit/obsidian-kit/focus-scope.ts";
 import { DEFAULT_PROFILE } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 export interface LiteratureNoteProfileChoice {
@@ -49,10 +50,34 @@ interface ProfilePickerOptions {
   styles?: readonly InstalledCslStyle[];
 }
 
-const PROFILE_BADGE_CLASS =
-  "zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:leading-tight zt:whitespace-nowrap zt:text-muted-foreground";
+const PROFILE_BADGE_CLASS = cn(
+  "zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:text-xs zt:leading-tight zt:whitespace-nowrap zt:text-muted-foreground",
+);
 
-const PROFILE_NOTE_CLASS = "zt:text-xs zt:leading-tight";
+const PROFILE_NOTE_CLASS = cn("zt:text-xs zt:leading-tight");
+
+export function profilePickerChoices(
+  options: ProfilePickerOptions & { previews: readonly ProfilePreview[] },
+): LiteratureNoteProfileChoice[] {
+  const choices = options.previews.map((preview) =>
+    profilePreviewChoice(preview, { styles: options.styles }),
+  );
+  for (const choice of choices) {
+    choice.candidate = options.candidates?.includes(choice.id)
+      ? (options.matchContext ?? "item")
+      : undefined;
+    choice.preselected =
+      (options.candidates?.length ?? 0) > 0
+        ? choice.candidate !== undefined
+        : choice.id === (options.preselected ?? DEFAULT_PROFILE);
+    choice.current = choice.id === options.current;
+    choice.source = choice.preselected ? options.source : undefined;
+    choice.reason = choice.preselected ? options.reason : undefined;
+    choice.problem = choice.preselected ? options.problem : undefined;
+  }
+  choices.sort((a, b) => Number(b.preselected) - Number(a.preselected));
+  return choices;
+}
 
 export function openLiteratureNoteProfile(
   app: App,
@@ -62,7 +87,6 @@ export function openLiteratureNoteProfile(
   const modal = new LiteratureNoteProfileModal(app, {
     ...options,
     resolve,
-    preselected: options.preselected ?? DEFAULT_PROFILE,
   });
   modal.open();
   return modal;
@@ -79,26 +103,10 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
     options: ProfilePickerOptions & {
       previews: readonly ProfilePreview[];
       resolve: (pick: ProfilePick | undefined) => void;
-      preselected: ProfileSelector;
     },
   ) {
     super(app);
-    this.#choices = options.previews.map((preview) =>
-      profilePreviewChoice(preview, { styles: options.styles }),
-    );
-    for (const choice of this.#choices) {
-      choice.candidate = options.candidates?.includes(choice.id)
-        ? (options.matchContext ?? "item")
-        : undefined;
-      choice.preselected = options.candidates?.length
-        ? choice.candidate !== undefined
-        : choice.id === options.preselected;
-      choice.current = choice.id === options.current;
-      choice.source = choice.preselected ? options.source : undefined;
-      choice.reason = choice.preselected ? options.reason : undefined;
-      choice.problem = choice.preselected ? options.problem : undefined;
-    }
-    this.#choices.sort((a, b) => Number(b.preselected) - Number(a.preselected));
+    this.#choices = profilePickerChoices(options);
     if (
       options.problem &&
       !this.#choices.some(({ preselected }) => preselected)
@@ -106,13 +114,13 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
       this.resultContainerEl.before(
         this.modalEl.createDiv({
           text: options.problem,
-          cls: "zt:px-6 zt:py-2 zt:text-sm zt:text-(--text-warning)",
+          cls: cn("zt:px-6 zt:py-2 zt:text-sm zt:text-(--text-warning)"),
           attr: { role: "status" },
         }),
       );
     this.#resolve = options.resolve;
     this.setPlaceholder(
-      options.candidates?.length
+      (options.candidates?.length ?? 0) > 0
         ? m.modal_profile_overlap_placeholder()
         : m.modal_profile_choose_placeholder(),
     );
@@ -138,7 +146,7 @@ class LiteratureNoteProfileModal extends SuggestModal<ProfilePickerRow> {
       el.addClass("mod-complex");
       el.createDiv({
         text: choice.label,
-        cls: "suggestion-content zt:min-w-0",
+        cls: cn("suggestion-content zt:min-w-0"),
       });
       const button = el.createDiv("suggestion-aux").createEl("button", {
         text: m.profile_import_from_text_file(),
@@ -201,57 +209,62 @@ export function profilePreviewChoice(
   };
 }
 
+export function profileChoiceBadges(
+  choice: LiteratureNoteProfileChoice,
+): string[] {
+  const badges: string[] = [];
+  if (choice.preselected) {
+    if (choice.candidate === "batch")
+      badges.push(m.modal_profile_match_batch_candidate());
+    else if (choice.candidate === "item")
+      badges.push(m.modal_profile_match_candidate());
+    else
+      badges.push(
+        choice.current
+          ? m.modal_profile_current()
+          : m.modal_profile_preselected(),
+      );
+  }
+  if (choice.source === "headless") badges.push(m.modal_profile_source_link());
+  if (choice.source === "match" && choice.reason) badges.push(choice.reason);
+  return badges;
+}
+
 export function renderProfileChoice(
   choice: LiteratureNoteProfileChoice,
   el: HTMLElement,
 ): void {
-  el.classList.add("zt:flex", "zt:flex-col", "zt:gap-0.5");
+  el.classList.add(cn("zt:flex"), cn("zt:flex-col"), cn("zt:gap-0.5"));
   const label = el.createDiv({
     text: choice.label,
-    cls: "zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1",
+    cls: cn("zt:flex zt:flex-wrap zt:items-center zt:gap-x-2 zt:gap-y-1"),
   });
-  if (choice.preselected)
-    label.createSpan({
-      text: choice.candidate
-        ? choice.candidate === "batch"
-          ? m.modal_profile_match_batch_candidate()
-          : m.modal_profile_match_candidate()
-        : choice.current
-          ? m.modal_profile_current()
-          : m.modal_profile_preselected(),
-      cls: PROFILE_BADGE_CLASS,
-    });
-  if (choice.source === "headless")
-    label.createSpan({
-      text: m.modal_profile_source_link(),
-      cls: PROFILE_BADGE_CLASS,
-    });
-  if (choice.source === "match" && choice.reason)
-    label.createSpan({
-      text: choice.reason,
-      cls: PROFILE_BADGE_CLASS,
-    });
+  for (const text of profileChoiceBadges(choice))
+    label.createSpan({ text, cls: PROFILE_BADGE_CLASS });
   if (choice.problem)
     el.createDiv({
       text: choice.problem,
-      cls: `${PROFILE_NOTE_CLASS} zt:text-(--text-warning)`,
+      cls: cn(PROFILE_NOTE_CLASS, "zt:text-(--text-warning)"),
     });
   if (choice.detail)
     el.createDiv({
       text: choice.detail,
-      cls: `${PROFILE_NOTE_CLASS} zt:text-muted-foreground`,
+      cls: cn(PROFILE_NOTE_CLASS, "zt:text-muted-foreground"),
     });
   if (choice.path)
     el.createDiv({
       text: choice.path,
-      cls: `${PROFILE_NOTE_CLASS} zt:font-mono zt:whitespace-pre-line zt:text-muted-foreground`,
+      cls: cn(
+        PROFILE_NOTE_CLASS,
+        "zt:font-mono zt:whitespace-pre-line zt:text-muted-foreground",
+      ),
     });
   if (choice.unavailable) {
     el.setAttribute("aria-disabled", "true");
     el.addClass("mod-downranked");
     el.createDiv({
       text: choice.unavailable,
-      cls: `${PROFILE_NOTE_CLASS} zt:text-destructive`,
+      cls: cn(PROFILE_NOTE_CLASS, "zt:text-destructive"),
     });
   }
 }

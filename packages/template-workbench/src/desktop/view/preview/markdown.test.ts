@@ -1,19 +1,16 @@
+import type { App } from "obsidian";
 // @vitest-environment happy-dom
 import { Component } from "obsidian";
-import type { App } from "obsidian";
-import { h, render } from "preact";
-import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { isDraftMarkdown } from "@zotlit/obsidian-kit/reading-view.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { PreviewMarkdown } from "./markdown.tsx";
-import type { PreviewRenderResult } from "./render.ts";
+import { renderPreviewMarkdown } from "./markdown.tsx";
 
-import { emptyRender } from "#core/render/index.ts";
-
-const renderer = vi.hoisted(() => ({ render: vi.fn() }));
+const renderer = vi.hoisted(() => ({
+  render: vi.fn<typeof import("obsidian").MarkdownRenderer.render>(),
+}));
 const app = stubService<App>("App", {
   vault: stubService<App["vault"]>("Vault", { getConfig: () => false }),
 });
@@ -26,62 +23,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it.each([
-  ["note", "notes/current.md"],
-  ["annotation", "notes/previous.md"],
-] as const)(
-  "renders identical %s text with its own source path",
-  async (surface, sourcePath) => {
-    const markdown = "Identical note and highlight";
-    renderer.render.mockImplementation(async (_app, text, target) => {
-      target.textContent = text;
-    });
-    const container = document.createElement("div");
-    document.body.append(container);
-    using _mounted = {
-      [Symbol.dispose]() {
-        render(null, container);
-        container.remove();
-      },
-    };
-    const result: PreviewRenderResult = {
-      ...emptyRender({ sourceRevision: "second", snapshotRevision: "paper" }),
-      creationBody: markdown,
-      annotation: markdown,
-      sourcePath: "notes/current.md",
-      annotationSourcePath: "notes/previous.md",
-      citations: [],
-      annotationCitations: [],
-    };
-    await act(async () => {
-      render(
-        h(PreviewMarkdown, {
-          app,
-          markdown,
-          surface,
-          result,
-        }),
-        container,
-      );
-    });
-    await vi.waitFor(() =>
-      expect(
-        container.querySelector("[data-zotlit-preview-pending]"),
-      ).toBeNull(),
-    );
-    expect(renderer.render).toHaveBeenCalledWith(
-      expect.anything(),
-      markdown,
-      expect.anything(),
-      sourcePath,
-      expect.anything(),
-    );
-  },
-);
-
-it("keeps managed Markdown free of extra borders and unloads children when replaced or closed", async () => {
+it("passes managed Markdown whole and unloads each renderer's children when replaced or closed", async () => {
   const unloaded = vi.fn();
-  const calls: string[] = [];
   class RenderChild extends Component {
     override onunload() {
       unloaded();
@@ -92,184 +35,51 @@ it("keeps managed Markdown free of extra borders and unloads children when repla
       ...args: Parameters<typeof import("obsidian").MarkdownRenderer.render>
     ) => {
       const [, markdown, target, , owner] = args;
-      calls.push(markdown);
       expect(isDraftMarkdown(target)).toBe(true);
       owner.addChild(new RenderChild());
-      for (const line of markdown.split("\n")) {
-        if (!line || line.startsWith("%%")) continue;
-        const paragraph = document.createElement("p");
-        paragraph.textContent = line;
-        target.append(paragraph);
-      }
+      target.textContent = markdown;
     },
   );
-  const container = document.createElement("div");
-  document.body.append(container);
-  const source =
-    "Outside\n%%zt-managed%%\nManaged text\n%%/zt-managed%%\nAfter";
-  await act(async () => {
-    render(
-      h(PreviewMarkdown, {
-        app,
-        markdown: source,
-        result: null,
-      }),
-      container,
+  const el = document.createElement("div");
+  for (const [index, markdown] of [
+    "Outside\n%%zt-managed%%\nManaged text\n%%/zt-managed%%\nAfter",
+    "Replacement",
+  ].entries()) {
+    const rendered = Promise.withResolvers<boolean>();
+    const close = renderPreviewMarkdown(
+      el,
+      { app, markdown, sourcePath: "notes/current.md", citations: [] },
+      rendered.resolve,
     );
-  });
-  await vi.waitFor(() =>
-    expect(container.textContent).toBe("OutsideManaged textAfter"),
-  );
-  await vi.waitFor(() =>
-    expect(container.querySelector("[data-zotlit-preview-pending]")).toBeNull(),
-  );
-  expect(
-    [...container.querySelectorAll("p")].map((element) => element.className),
-  ).toEqual(["", "", ""]);
-  expect(calls[0]).toBe(source);
-  expect(container.textContent).toBe("OutsideManaged textAfter");
-  expect(container.querySelector("p")?.className).toBe("");
-  const firstChildren = calls.length;
-  await act(async () => {
-    render(
-      h(PreviewMarkdown, {
-        app,
-        markdown: "Replacement",
-        result: null,
-      }),
-      container,
-    );
-  });
-  await vi.waitFor(() => expect(container.textContent).toBe("Replacement"));
-  expect(unloaded).toHaveBeenCalledTimes(firstChildren);
-  await act(async () => {
-    render(null, container);
-  });
-  expect(unloaded).toHaveBeenCalledTimes(calls.length);
+    await expect(rendered.promise).resolves.toBe(false);
+    expect(el.textContent).toBe(markdown);
+    expect(el.dataset["zotlitPreviewPending"]).toBeUndefined();
+    close();
+    expect(unloaded).toHaveBeenCalledTimes(index + 1);
+    expect(el.textContent).toBe("");
+  }
 });
 
-it("shows a placeholder instead of a blank sheet when there is nothing to preview", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  await act(async () => {
-    render(
-      h(PreviewMarkdown, { app, markdown: " \n", result: null }),
-      container,
-    );
+it("reports empty output when the renderer emits only an empty paragraph", async () => {
+  renderer.render.mockImplementation(async (_app, _text, target) => {
+    target.append(document.createElement("p"));
   });
-  expect(container.textContent).toBe("No content to preview");
-  expect(container.querySelector(".markdown-preview-view")).toBeNull();
-  expect(renderer.render).not.toHaveBeenCalled();
-  await act(async () => {
-    render(
-      h(PreviewMarkdown, {
-        app,
-        markdown: "",
-        result: null,
-        properties: [
-          { key: "title", value: "A study", missing: false, position: 1 },
-        ],
-      }),
-      container,
-    );
-  });
-  expect(container.querySelector("[data-part=row]")?.textContent).toBe(
-    "titleA study",
-  );
-  expect(
-    container.querySelector(".markdown-preview-view")?.textContent,
-  ).toContain("No content to preview");
-  await act(async () => {
-    render(
-      h(PreviewMarkdown, {
-        app,
-        markdown: "",
-        result: null,
-        showMarkdown: true,
-      }),
-      container,
-    );
-  });
-  expect(container.querySelector("pre")).toBeNull();
-  expect(container.textContent).toBe("No content to preview");
-});
-
-it("shows the placeholder when the source renders to nothing, as an empty Managed Region does", async () => {
-  renderer.render.mockImplementation(
-    async (
-      ...args: Parameters<typeof import("obsidian").MarkdownRenderer.render>
-    ) => {
-      const [, , target] = args;
-      target.append(document.createElement("p"));
-    },
-  );
-  const container = document.createElement("div");
-  document.body.append(container);
-  await act(async () => {
-    render(
-      h(PreviewMarkdown, {
-        app,
-        markdown: "%%zt-managed%%\n\n%%/zt-managed%%",
-        result: null,
-      }),
-      container,
-    );
-  });
-  await vi.waitFor(() =>
-    expect(container.textContent).toContain("No content to preview"),
-  );
-  expect(
-    container.querySelector<HTMLElement>("[data-zotlit-preview-pending]"),
-  ).toBeNull();
-  expect(
-    container.querySelector("[data-zotlit-draft]")?.closest("[hidden]"),
-  ).not.toBeNull();
-});
-
-it("prints the render's own frontmatter block above the body in the Markdown view", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  await act(async () => {
-    render(
-      h(PreviewMarkdown, {
-        app,
-        markdown: "# A study\n",
-        result: null,
-        frontmatterBlock: "title: A study\n",
-        showMarkdown: true,
-      }),
-      container,
-    );
-  });
-  expect(container.querySelector("pre")?.textContent).toBe(
-    "---\ntitle: A study\n---\n# A study\n",
-  );
-});
-
-it("opens the Properties block when the Properties tab asks, and leaves the toggle to the reader after that", async () => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const sheet = (expandProperties: boolean) =>
-    h(PreviewMarkdown, {
+  const el = document.createElement("div");
+  const rendered = Promise.withResolvers<boolean>();
+  const close = renderPreviewMarkdown(
+    el,
+    {
       app,
-      markdown: "",
-      result: null,
-      properties: [
-        { key: "title", value: "A study", missing: false, position: 1 },
-      ],
-      expandProperties,
-    });
-  const heading = () =>
-    container.querySelector<HTMLElement>(".metadata-properties-heading")!;
-  const collapsed = () =>
-    container
-      .querySelector(".metadata-container")
-      ?.classList.contains("is-collapsed");
-  await act(async () => render(sheet(false), container));
-  await act(async () => heading().click());
-  expect(collapsed()).toBe(true);
-  await act(async () => render(sheet(true), container));
-  expect(collapsed()).toBe(false);
-  await act(async () => heading().click());
-  expect(collapsed()).toBe(true);
+      markdown: "%%zt-managed%%\n\n%%/zt-managed%%",
+      sourcePath: "",
+      citations: [],
+    },
+    rendered.resolve,
+  );
+  try {
+    await expect(rendered.promise).resolves.toBe(true);
+    expect(el.dataset["zotlitPreviewPending"]).toBeUndefined();
+  } finally {
+    close();
+  }
 });

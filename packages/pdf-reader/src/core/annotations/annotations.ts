@@ -79,7 +79,7 @@ export class PageAnnotations {
     if (!cached) {
       cached = page
         .getAnnotations()
-        .then((list) => list as unknown as readonly PdfAnnotation[])
+        .then((list: readonly PdfAnnotation[]) => list)
         .catch(() => []);
       this.#cache.set(view.id - 1, cached);
     }
@@ -115,7 +115,7 @@ export async function annotatedText(
   pageIndex: number,
   annotation: PdfAnnotation,
 ): Promise<string | null> {
-  if (!annotation.quadPoints?.length) return null;
+  if (!annotation.quadPoints || annotation.quadPoints.length === 0) return null;
   const content = await document.textContent(pageIndex);
   if (!content) return null;
   const parts: string[] = [];

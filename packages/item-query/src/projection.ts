@@ -1,13 +1,13 @@
 import type { ItemQueryFault } from "./fault.ts";
-import { fieldDefinition } from "./fields.ts";
 import type {
   FieldDefinition,
   FieldNeeds,
   QueryItem,
   ValueShape,
 } from "./fields.ts";
-import { parseProjectionPath } from "./projection-path.ts";
+import { fieldDefinition } from "./fields.ts";
 import type { PathSegment } from "./projection-path.ts";
+import { parseProjectionPath } from "./projection-path.ts";
 import type { ProjectionValue } from "./request.ts";
 
 export interface PlannedPath<Item = QueryItem, Needs = FieldNeeds> {
@@ -141,6 +141,12 @@ export function readPath<Item>(
     : readSegments(path.field.read(item), path.rest);
 }
 
+export function isProjectionList(
+  value: ProjectionValue,
+): value is readonly ProjectionValue[] {
+  return Array.isArray(value);
+}
+
 export function readSegments(
   source: ProjectionValue,
   segments: readonly PathSegment[],
@@ -150,11 +156,11 @@ export function readSegments(
     if (value === null || typeof value !== "object") return null;
     if (typeof segment === "object") {
       const rest = segments.slice(index + 1);
-      return Array.isArray(value)
+      return isProjectionList(value)
         ? value.map((element) => readSegments(element, rest))
         : null;
     }
-    if (Array.isArray(value)) {
+    if (isProjectionList(value)) {
       if (segment === "length") return value.length;
       value = typeof segment === "number" ? (value[segment] ?? null) : null;
     } else if (typeof segment === "string" && Object.hasOwn(value, segment)) {

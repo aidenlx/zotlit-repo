@@ -165,7 +165,45 @@ export const noLayerCheck: Rule = {
   },
 };
 
+const keyEventProperties = new Set(["keyCode", "which", "isComposing"]);
+
+export const noKeyEventProperty: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow reading keyCode, which and isComposing outside the key module.",
+    },
+    messages: {
+      keyEventProperty:
+        "Call composing() from @zotlit/ui (packages/ui/src/ime.ts): that module is the one place that reads keyCode, which and isComposing. In e2e journeys, use page.input (packages/e2e/src/page-input.ts).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      MemberExpression(node) {
+        const name = memberName(node as AstNode);
+        if (name !== null && keyEventProperties.has(name))
+          context.report({ node, messageId: "keyEventProperty" });
+      },
+      Property(node) {
+        const { key, parent } = node;
+        if (
+          parent.type === "ObjectPattern" &&
+          key.type === "Identifier" &&
+          keyEventProperties.has(String(key.name))
+        )
+          context.report({ node, messageId: "keyEventProperty" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-keyboard" },
-  rules: { "no-layer-check": noLayerCheck },
+  rules: {
+    "no-layer-check": noLayerCheck,
+    "no-key-event-property": noKeyEventProperty,
+  },
 };

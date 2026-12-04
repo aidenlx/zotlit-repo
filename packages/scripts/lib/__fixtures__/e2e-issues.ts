@@ -4,7 +4,7 @@ export type FakeIssue = E2eIssue & { state: "open" | "closed" };
 
 export function fakeIssues(existing: readonly FakeIssue[] = []) {
   const issues = [...existing];
-  const created: { title: string; body: string; label: string }[] = [];
+  const created: { title: string; body: string; labels: readonly string[] }[] = [];
   const comments: { number: number; body: string }[] = [];
   const repositories = new Set<string>();
   const client: E2eIssues = {

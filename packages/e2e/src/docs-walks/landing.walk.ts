@@ -1,7 +1,4 @@
-import { obRun } from "@e2e/obsidian-cli.ts";
-import type { PagePdfReaderView } from "@e2e/page-notes-types.ts";
-import { raiseWindow } from "@e2e/reader-gestures.ts";
-import { isObsidianReachable } from "@e2e/vault-script.ts";
+import type { PagePdfReaderView } from "#page-notes-types.ts";
 import { execFile } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,9 +12,11 @@ import type {
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import type { DocsWalk } from "./docs-walk.ts";
 import {
   captureRequested,
   closeWelcome,
@@ -25,7 +24,10 @@ import {
   readNotices,
   watchNotices,
 } from "./docs-walk.ts";
-import type { DocsWalk } from "./docs-walk.ts";
+
+import { obRun } from "#obsidian-cli.ts";
+import { raiseWindow } from "#reader-gestures.ts";
+import { isObsidianReachable } from "#vault-script.ts";
 
 const execFileAsync = promisify(execFile);
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -172,6 +174,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
       slug: SLUG,
       collection: SLUG,
       vaultCase: "docs",
+      install: RESOURCE_PACK_ID,
       window: WINDOW,
       clip: {
         camera: false,
@@ -183,7 +186,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
     });
     const size = await obRun(
       walk.vaultId,
-      async (_, size) => {
+      async ({ page }, size) => {
         const win = (
           require("@electron/remote") as {
             getCurrentWindow(): {
@@ -192,7 +195,13 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           }
         ).getCurrentWindow();
         win.setContentSize(size.width, size.height);
-        await new Promise((r) => setTimeout(r, 500));
+        await page.until(
+          "the window at its new size",
+          () =>
+            window.innerWidth === size.width &&
+            window.innerHeight === size.height,
+          5000,
+        );
         return {
           width: window.innerWidth,
           height: window.innerHeight,
@@ -248,7 +257,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
             }>;
           };
         };
-        const host = window as unknown as { pdfjsLib?: PdfJs };
+        const host = window as typeof window & { pdfjsLib?: PdfJs };
         if (!host.pdfjsLib) {
           const script = document.head.createEl("script", {
             attr: { type: "module", src: libUrl },
@@ -472,7 +481,11 @@ describe.skipIf(!reachable)("Landing page clips", () => {
         )[0] as PdfLeaf;
         const reader = pdf.view.reader!;
         reader.set({ zoom: "page-width" });
-        await new Promise((r) => setTimeout(r, 300));
+        await page.until(
+          "the page width zoom",
+          () => reader.state.get().zoom === "page-width",
+          5000,
+        );
         reader.set({ zoom: reader.state.get().scale * zoom });
         const pageEl = await page.until(
           "the page",
@@ -509,7 +522,11 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           reader.container.scrollTop += dy;
         }
         if (!placed) throw new Error("the sentence did not come into view");
-        await new Promise((r) => setTimeout(r, 1500));
+        await page.until(
+          "the page rendered",
+          () => reader.pageAt(pageNumber - 1)?.rendered,
+          10000,
+        );
       },
       {
         from: SENTENCE_READ.from,

@@ -1,5 +1,4 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -11,14 +10,13 @@ import {
 
 import {
   getAllTagNames,
+  getItemTags,
+  getItemTagsByIDs,
   getLibraryTagNames,
   getTagsByItemIDs,
-  resolveItemTags,
-  resolveItemTagsByIDs,
 } from "./tags.ts";
-import type { TagMemo } from "./tags.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { tagTypeToName } from "#lib/zt-tag.ts";
 
 let sqlite: DatabaseSync;
@@ -27,7 +25,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -142,37 +140,32 @@ describe("getAllTagNames", () => {
   });
 });
 
-describe("TagMemo", () => {
-  it("resolves an item's tags via resolveItemTags and resolveItemTagsByIDs", () => {
-    const memo: TagMemo = new Map();
-
-    expect(resolveItemTags(db, 1, memo).map((t) => t.tag.name)).toEqual([
+describe("getItemTags", () => {
+  it("resolves an item's tags via getItemTags and getItemTagsByIDs", () => {
+    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
       "alpha",
       "beta",
     ]);
     expect(
-      [...resolveItemTagsByIDs(db, [1, 2], memo).entries()].map(
-        ([itemID, tags]) => [itemID, tags.map((t) => t.tag.name)],
-      ),
+      [...getItemTagsByIDs(db, [1, 2]).entries()].map(([itemID, tags]) => [
+        itemID,
+        tags.map((t) => t.tag.name),
+      ]),
     ).toEqual([
       [1, ["alpha", "beta"]],
       [2, ["alpha", "gamma"]],
     ]);
   });
 
-  it("memoizes per itemID: a repeat call skips the query", () => {
-    const memo: TagMemo = new Map();
-    expect(resolveItemTags(db, 1, memo).map((t) => t.tag.name)).toEqual([
+  it("reads the tags again on each call", () => {
+    expect(getItemTags(db, 1).map((t) => t.tag.name)).toEqual([
       "alpha",
       "beta",
     ]);
 
     sqlite.exec("delete from itemTags where itemID = 1");
 
-    expect(resolveItemTags(db, 1, memo).map((t) => t.tag.name)).toEqual([
-      "alpha",
-      "beta",
-    ]);
+    expect(getItemTags(db, 1)).toEqual([]);
   });
 });
 

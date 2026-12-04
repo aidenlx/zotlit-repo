@@ -1,5 +1,5 @@
-import { Effect, FileSystem, Option, Schema } from "effect";
 import type { PlatformError } from "effect";
+import { Effect, FileSystem, Option, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, lstat } from "node:fs/promises";
@@ -122,7 +122,9 @@ const copyIntoTemp = (
       }),
     );
   }
-  return Effect.tryPromise(() => reflink(source.path, tempPath)).pipe(
+  return nodeFileSystemCall("reflink", source.path, () =>
+    reflink(source.path, tempPath),
+  ).pipe(
     Effect.catch(() =>
       nodeFileSystemCall("copyFile", source.path, () =>
         copyFile(source.path, tempPath, constants.COPYFILE_EXCL),
@@ -138,7 +140,7 @@ const destMatches = (
   nodeFileSystemCall("lstat", dest, () => lstat(dest, { bigint: true })).pipe(
     Effect.flatMap((destStat) =>
       destStat.isSymbolicLink()
-        ? Effect.fail(new DestinationSymlinkError({ dest }))
+        ? Effect.fail(DestinationSymlinkError.make({ dest }))
         : Effect.succeed(
             sourceInfo.size === destStat.size &&
               Option.exists(

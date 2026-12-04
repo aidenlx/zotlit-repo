@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Vite waits for Paraglide before dependency discovery
 
 Framework plugins can discover dependencies during Vite configuration.

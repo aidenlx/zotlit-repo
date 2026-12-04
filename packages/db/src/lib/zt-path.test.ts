@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { OperatingSystem } from "@zotlit/shared/platform";
+
 import type { Attachment } from "./zt-attach.ts";
 import {
   attachmentAbsPath,
@@ -221,7 +223,7 @@ describe("attachmentPathKey", () => {
     expect(attachmentPathKey(path, "linux")).toBe(expected);
   });
 
-  it.each<NodeJS.Platform>(["darwin", "win32"])(
+  it.each<OperatingSystem>(["darwin", "win32"])(
     "folds case on %s, where one file answers to both casings",
     (platform) => {
       expect(
@@ -251,5 +253,24 @@ describe("attachmentPathKey", () => {
         "win32",
       ),
     );
+  });
+});
+
+describe("a path context with no local Zotero data directory", () => {
+  const none = { dataDir: null, baseAttachmentPath: null };
+  it("names no file for any link mode, and no annotation image", () => {
+    expect(
+      [
+        attachment({ path: "storage:paper.pdf", linkMode: 0 }),
+        attachment({ path: "/home/ada/paper.pdf", linkMode: 2 }),
+        attachment({ path: "attachments:paper.pdf", linkMode: 2 }),
+      ].map((a) => attachmentAbsPath(a, none)),
+    ).toEqual([null, null, null]);
+    expect(
+      resolveAnnotCachePath(
+        { key: "ANNOT234", type: "image" },
+        { dataDir: null, groupID: null },
+      ),
+    ).toBeNull();
   });
 });

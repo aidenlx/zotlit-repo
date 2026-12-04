@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import type { StepMedia } from "#lib/learn-media.ts";
+import type { CSSProperties, ReactNode } from "react";
 
-import { DocsImage } from "@/components/docs-image.tsx";
-import { Recording } from "@/components/recording.tsx";
-import { cn } from "@/lib/cn.ts";
-import type { StepMedia } from "@/lib/learn-media.ts";
+import { DocsImage } from "#components/docs-image.tsx";
+import { Recording } from "#components/recording.tsx";
+import { cn } from "#lib/cn.ts";
 
 export function stepMedia(media: string, n: number) {
   const key = `${media}/step-${n}`;
@@ -59,10 +59,12 @@ export function StepPicture({
   return (
     <div
       className={cn(
-        "relative flex justify-center overflow-hidden rounded-[10px] border border-transparent bg-fd-card shadow-ring",
+        "relative flex aspect-(--frame-ratio) justify-center overflow-hidden rounded-control border border-transparent bg-fd-card shadow-ring",
         thumb ? "items-start" : "max-h-[min(70vh,560px)] items-center",
       )}
-      style={{ aspectRatio: `${frame.width} / ${frame.height}` }}
+      style={
+        { "--frame-ratio": `${frame.width} / ${frame.height}` } as CSSProperties
+      }
     >
       {active && entry.clip && !thumb ? (
         <Recording

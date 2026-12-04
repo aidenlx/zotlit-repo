@@ -21,7 +21,7 @@ On-screen labels are in **bold** and are exact.
 
 ## Steps
 
-Pictures are at `apps/docs/public/img/learn/connect-zotero-to-obsidian/`.
+Pictures are in the lesson's media directory, `connect-zotero-to-obsidian`.
 
 ### Step 1 — Install ZotLit
 

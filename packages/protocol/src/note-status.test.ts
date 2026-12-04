@@ -1,21 +1,23 @@
-import * as v from "valibot";
+import { Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { noteStatusResponseSchema } from "./note-status.ts";
 
 describe("noteStatusResponseSchema", () => {
   it("parses a valid payload", () => {
-    expect(v.parse(noteStatusResponseSchema, { keys: [] })).toEqual({
+    expect(Schema.decodeSync(noteStatusResponseSchema)({ keys: [] })).toEqual({
       keys: [],
     });
-    expect(v.parse(noteStatusResponseSchema, { keys: ["ABCD2345"] })).toEqual({
+    expect(
+      Schema.decodeSync(noteStatusResponseSchema)({ keys: ["ABCD2345"] }),
+    ).toEqual({
       keys: ["ABCD2345"],
     });
     expect(
-      v.parse(noteStatusResponseSchema, { keys: ["ABCD2345g17"] }),
+      Schema.decodeSync(noteStatusResponseSchema)({ keys: ["ABCD2345g17"] }),
     ).toEqual({ keys: ["ABCD2345g17"] });
     expect(
-      v.parse(noteStatusResponseSchema, {
+      Schema.decodeSync(noteStatusResponseSchema)({
         keys: ["ABCD2345", "ABCD2345g17"],
       }),
     ).toEqual({ keys: ["ABCD2345", "ABCD2345g17"] });
@@ -31,17 +33,21 @@ describe("noteStatusResponseSchema", () => {
     "ABCD2345g",
     "ABCD2345gx",
   ])("rejects malformed key %s", (key) => {
-    expect(v.safeParse(noteStatusResponseSchema, { keys: [key] }).success).toBe(
-      false,
-    );
+    expect(
+      Exit.isSuccess(
+        Schema.decodeExit(noteStatusResponseSchema)({ keys: [key] }),
+      ),
+    ).toBe(false);
   });
 
   it.each([{}, { keys: "ABCD2345" }, { keys: [1] }, { keys: [null] }, null])(
     "rejects malformed shape %j",
     (payload) => {
-      expect(v.safeParse(noteStatusResponseSchema, payload).success).toBe(
-        false,
-      );
+      expect(
+        Exit.isSuccess(
+          Schema.decodeUnknownExit(noteStatusResponseSchema)(payload),
+        ),
+      ).toBe(false);
     },
   );
 });

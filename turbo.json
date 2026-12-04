@@ -8,7 +8,7 @@
     "affectedUsingTaskInputs": true
   },
   "remoteCache": {
-    "teamSlug": "aidenlxs-projects"
+    "enabled": false
   },
   "globalPassThroughEnv": [
     "AI_AGENT",
@@ -42,18 +42,15 @@
       "cache": false,
       "persistent": true
     },
-    "typecheck": {
-      "dependsOn": ["transit"]
-    },
-    "typecheck:test": {
-      "dependsOn": ["transit"]
-    },
-    "typecheck:node": {
-      "dependsOn": ["transit"]
-    },
     "test": {
       "dependsOn": ["transit"],
-      "env": ["GITHUB_ACTIONS", "ZOTLIT_TEST_ELECTRON_PATH"]
+      "env": [
+        "GITHUB_ACTIONS",
+        "ZOTLIT_TEST_ELECTRON_PATH",
+        "ZOTLIT_TEST_LARGE_LIBRARIES",
+        "ZOTLIT_TEST_WEBKIT"
+      ],
+      "outputLogs": "errors-only"
     },
     "fixture": {
       "dependsOn": [
@@ -83,11 +80,13 @@
         "@zotlit/item-query#generate:schema",
         "@zotlit/pdf-reader#generate",
         "@zotlit/docs#generate:messages",
-        "@zotlit/docs#cf-typegen:check"
-      ]
+        "@zotlit/docs#cf-typegen"
+      ],
+      "outputLogs": "errors-only"
     },
     "//#lint:repo": {
-      "dependsOn": ["//#lint:repo:deps"]
+      "dependsOn": ["//#lint:repo:deps"],
+      "outputLogs": "errors-only"
     },
     "//#test:eval-runtime": {
       "dependsOn": [
@@ -97,20 +96,80 @@
         "@zotlit/scripts#transit",
         "@zotlit/zotero-types#transit"
       ],
-      "inputs": ["skills/zotlit-query/**"]
+      "inputs": ["skills/zotlit-query/**"],
+      "outputLogs": "errors-only"
     },
     "//#lint:format-versions": {
-      "cache": false
+      "cache": false,
+      "outputLogs": "errors-only"
     },
-    "//#lint:test-gates": {},
-    "//#lint:plugin-packages": {},
+    "//#lint:test-gates": {
+      "dependsOn": ["//#lint:repo:deps"],
+      "outputLogs": "errors-only"
+    },
+    "//#lint:plugin-packages": {
+      "outputLogs": "errors-only"
+    },
+    "//#lint:runtime-zones": {
+      "dependsOn": ["//#lint:repo:deps"],
+      "outputLogs": "errors-only"
+    },
     "//#lint:record-pr": {
       "dependsOn": ["@zotlit/scripts#transit"],
-      "inputs": [".github/workflows/record-pr.yml"]
+      "inputs": [
+        ".github/workflows/record-pr.yml",
+        ".github/workflows/land.yml",
+        "packages/scripts/lib/**",
+        "packages/scripts/scripts/check-record-pr.ts"
+      ],
+      "outputLogs": "errors-only"
     },
-    "//#lint:messages": {},
+    "//#lint:nightly-e2e-notify": {
+      "dependsOn": ["@zotlit/scripts#transit"],
+      "inputs": [
+        ".github/workflows/nightly-e2e-notify.yml",
+        "packages/scripts/lib/**",
+        "packages/scripts/scripts/check-nightly-e2e-notify.ts"
+      ],
+      "outputLogs": "errors-only"
+    },
+    "//#lint:messages": {
+      "outputLogs": "errors-only"
+    },
+    "//#lint:agent-guides": {
+      "outputLogs": "errors-only"
+    },
+    "//#lint:design": {
+      "inputs": [
+        "packages/scripts/scripts/design-warnings.ts",
+        "apps/docs/DESIGN.md",
+        "apps/docs/registry.json",
+        "apps/docs/package.json",
+        "apps/docs/src/components/**",
+        "packages/obsidian-kit/DESIGN.md",
+        "packages/obsidian-kit/registry.json",
+        "packages/obsidian-kit/package.json",
+        "packages/obsidian-kit/src/components/**"
+      ],
+      "outputLogs": "errors-only"
+    },
+    "//#lint:styles": {
+      "inputs": [
+        "packages/scripts/scripts/check-styles.ts",
+        "packages/scripts/lib/component-registry.ts",
+        "packages/scripts/lib/scope-walk.ts",
+        "packages/scripts/lib/stylesheet-importers.ts",
+        "apps/*/package.json",
+        "packages/*/package.json",
+        "apps/*/src/**",
+        "packages/*/src/**",
+        "packages/*/build/**"
+      ],
+      "outputLogs": "errors-only"
+    },
     "//#lint:unused": {
-      "dependsOn": ["//#lint:repo:deps"]
+      "dependsOn": ["//#lint:repo:deps"],
+      "outputLogs": "errors-only"
     },
     "//#review:plugin:deps": {
       "dependsOn": [
@@ -124,7 +183,7 @@
       "inputs": [
         "eslint.config.js",
         "manifest.json",
-        "packages/config/repositories.ts",
+        "packages/config/src/worker/repositories.ts",
         "packages/scripts/lib/plugin-packages.ts",
         "packages/scripts/lib/scanner-eslint.ts",
         "packages/scripts/lib/shell/plugins.ts",
@@ -155,14 +214,16 @@
         "packages/query-views/src/**",
         "packages/query-views/tsconfig*.json",
         "packages/library-view/src/**",
-        "packages/library-view/tsconfig*.json"
+        "packages/library-view/tsconfig*.json",
+        "packages/account/src/**",
+        "packages/account/tsconfig*.json"
       ]
     },
     "//#review:reader": {
       "dependsOn": ["//#review:plugin:deps"],
       "inputs": [
         "eslint.config.js",
-        "packages/config/repositories.ts",
+        "packages/config/src/worker/repositories.ts",
         "packages/scripts/lib/plugin-packages.ts",
         "packages/scripts/lib/scanner-eslint.ts",
         "packages/scripts/lib/shell/plugins.ts",
@@ -195,7 +256,7 @@
         "apps/obsidian/package.json",
         "apps/reader/package.json",
         "apps/resources/package.json",
-        "packages/config/repositories.ts",
+        "packages/config/src/worker/repositories.ts",
         "packages/scripts/lib/obsidian-manifest.ts",
         "packages/scripts/lib/package-roots.ts",
         "packages/scripts/package.json",

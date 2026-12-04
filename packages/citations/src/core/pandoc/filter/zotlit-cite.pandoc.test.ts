@@ -9,9 +9,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { CITATION_FRAGMENT_FIXTURES } from "@zotlit/plugin-kernel/__fixtures__/citation-fragments.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { runFileEffect } from "#__fixtures__/pandoc/file-effects.ts";
 import {
@@ -375,8 +376,6 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
         `Could not run "${pandocBin}". Install Pandoc 3.1.1 or newer, or set PANDOC_BIN.`,
       );
     }
-    console.log(version.stdout.split("\n")[0]);
-
     await rm(workspaceRoot, { recursive: true, force: true });
     await mkdir(workspaceRoot, { recursive: true });
     workspace = await realpath(workspaceRoot);
@@ -389,17 +388,20 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await writeFile(join(workspace, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
     await writeFile(
       join(workspace, PANDOC_FILTER_FILENAME),
-      pandocSandboxFilter,
+      pandocSandboxFilter(),
     );
   });
 
-  afterEach(({ task }) => {
-    if (task.result?.state === "fail") failed = true;
+  beforeEach(({ onTestFailed }) => {
+    onTestFailed(() => {
+      failed = true;
+      console.error(`fixtures kept at ${workspace}`);
+    });
   });
 
   afterAll(async () => {
-    if (failed) console.error(`fixtures kept at ${workspace}`);
-    else if (workspace) await rm(workspace, { recursive: true, force: true });
+    if (!failed && workspace)
+      await rm(workspace, { recursive: true, force: true });
   });
 
   function convert(input = "input.md"): Run {
@@ -513,7 +515,7 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
     await chmod(stub, 0o755);
 
     await writeFile(join(notes, "input.md"), "[[Doe 2020#cite:locator=33]]\n");
-    await writeFile(join(notes, PANDOC_FILTER_FILENAME), pandocCliFilter);
+    await writeFile(join(notes, PANDOC_FILTER_FILENAME), pandocCliFilter());
     await writeFile(join(notes, PANDOC_DEFAULTS_FILENAME), pandocDefaults);
 
     await writeFile(join(styles, "hidden", "journal.csl"), CSL_PARENT_STYLE);
@@ -527,7 +529,8 @@ describe.skipIf(noPandoc)("zotlit-cite.lua under native Pandoc", () => {
       cslFileResponse,
       JSON.stringify(
         await resolveDocumentCslStyle(join(notes, "input.md"), {
-          resolve: () => Effect.die(new Error("Default resolves nothing")),
+          resolve: () =>
+            cannotFail("Default resolves nothing", "resolve was called"),
           readStyle: () =>
             Effect.succeed({
               kind: "read",

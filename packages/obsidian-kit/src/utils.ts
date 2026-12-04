@@ -1,13 +1,7 @@
-import { clsx } from "cn";
-import type { ClassValue } from "cn";
 import type { TooltipOptions } from "obsidian";
 import type { KeyboardEvent, MouseEvent } from "react";
 
-import { twMerge } from "@zotlit/plugin-kernel/tw.ts";
-
-export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
+export { cn } from "@zotlit/plugin-kernel/tw.ts";
 
 export interface TooltipAttrs {
   "aria-label": string;
@@ -24,10 +18,10 @@ export function tooltipAttrs(
   if (options?.placement && options.placement !== "bottom") {
     attrs["data-tooltip-position"] = options.placement;
   }
-  if (options?.classes?.length) {
+  if (options?.classes !== undefined && options.classes.length > 0) {
     attrs["data-tooltip-classes"] = options.classes.join(" ");
   }
-  if (options?.delay) {
+  if (options?.delay !== undefined && options?.delay !== 0) {
     attrs["data-tooltip-delay"] = options.delay;
   }
   return attrs;

@@ -15,8 +15,8 @@ import { toggledValues } from "@zotlit/obsidian-kit/components/chooser-logic.ts"
 import type { ItemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 
 import type { CaretPoint } from "./editor-sheet.ts";
-import { filterAnnotations } from "./filter.ts";
 import type { AnnotFilter } from "./filter.ts";
+import { filterAnnotations } from "./filter.ts";
 
 import { cardPlace, NO_SELECTION } from "#core/annot-view/card-selection.ts";
 import { byTextField } from "#obsidian/annotation-repository/write.ts";
@@ -44,6 +44,19 @@ export interface EditingTarget {
 export interface HeldSource {
   source: AnnotationSource;
   scope: string | null;
+}
+
+export function annotationInsertSnapshot(
+  state: Pick<AnnotState, "sources" | "annotations">,
+  annotation: AnnotationRecord,
+) {
+  const held = state.sources.get(annotation.parentKey);
+  return {
+    source: state.annotations?.includes(annotation)
+      ? (held?.source ?? null)
+      : null,
+    sourceScope: held?.scope ?? null,
+  };
 }
 
 export interface AnnotState {

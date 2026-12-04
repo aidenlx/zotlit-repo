@@ -1,24 +1,21 @@
 import type { RepositoryClient } from "#__fixtures__/annotation-repository.ts";
-import { Duration } from "effect";
-import { TestClock } from "effect/testing";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import {
   annotationPage,
   rootOk,
   ROUGIER_ANNOTATIONS,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/__fixtures__.ts";
 
-import { UNHELD_RETENTION } from "./service.ts";
-
 import {
+  DRAFT,
   nextChange,
   REMEMBERED_KEY,
   setup,
   switchToLocalApi,
   batchReads,
   clearReads,
+  zoteroLibrary,
 } from "#__fixtures__/annotation-repository.ts";
 
 it("reads the Annotations of several Attachments in one batch read", async () => {
@@ -63,8 +60,9 @@ it("tells a reader with no hold that the list it showed was let go, so it reads 
   const announced = nextChange(repository);
   reader[Symbol.dispose]();
   expect(await announced).toEqual(["RGRPDF24"]);
-  await repository.read("RGRPDF24");
-  expect(repository.peek("RGRPDF24")?.value.annotations).toHaveLength(7);
+  const again = await repository.read("RGRPDF24");
+  expect(again?.annotations).toHaveLength(7);
+  expect(repository.peek("RGRPDF24")).toBeNull();
 });
 
 it("tells the readers of a first read still running when its last hold ends", async () => {
@@ -109,10 +107,6 @@ function seedAttachments(
   return keys;
 }
 
-async function settled(): Promise<void> {
-  for (let task = 0; task < 5; task += 1) await yieldToMain();
-}
-
 function published(repository: RepositoryClient, keys: readonly string[]) {
   return keys.filter((key) => repository.peek(key) !== null);
 }
@@ -138,8 +132,25 @@ it("lets the lists go as views over many Attachments close", async () => {
 
   acquireRead.mockClear();
   dbEvents.emit("changed");
-  await settled();
+  await reads.databaseChangesHandled(1);
   expect(acquireRead).not.toHaveBeenCalled();
+});
+
+it("reports a database change as handled after it announced the lists it dropped", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { repository, dbEvents, databaseChangesHandled } = await setup(stack);
+  using _view = repository.hold(["RGRPDF24"]);
+  await repository.read("RGRPDF24");
+  const announced: string[] = [];
+  using _listening = {
+    [Symbol.dispose]: repository.listen("annotations-changed", (key) =>
+      announced.push(key),
+    ),
+  };
+
+  dbEvents.emit("changed");
+  await databaseChangesHandled(1);
+  expect(announced).toEqual(["RGRPDF24"]);
 });
 
 it("reads again on a database change only the lists that surfaces hold", async () => {
@@ -152,41 +163,100 @@ it("reads again on a database change only the lists that surfaces hold", async (
   closing[Symbol.dispose]();
 
   acquireRead.mockClear();
-  const announced = nextChange(repository);
+  const announced: string[] = [];
+  using _listening = {
+    [Symbol.dispose]: repository.listen("annotations-changed", (key) =>
+      announced.push(key),
+    ),
+  };
+  const first = nextChange(repository);
   dbEvents.emit("changed");
-  expect(await announced).toEqual([shown]);
-  await vi.waitFor(() => expect(acquireRead).toHaveBeenCalledTimes(1));
+  await first;
+  await repository.read(shown);
+  expect(acquireRead).toHaveBeenCalledTimes(1);
+  expect(announced).toEqual([shown]);
   expect(published(repository, [shown, closed])).toEqual([shown]);
 });
 
-it("lets go at a database change a list read with no hold and not asked for a while", async () => {
+it("keeps nothing of a list read with no hold once the read answers", async () => {
   await using stack = new AsyncDisposableStack();
-  const { repository, acquireRead, dbEvents, runtime } = await setup(stack);
-  const tick = Duration.millis(1);
+  const { repository, acquireRead, dbEvents, databaseChangesHandled } =
+    await setup(stack);
 
-  await repository.read("RGRPDF24");
-  await runtime.runPromise(
-    TestClock.adjust(Duration.sum(UNHELD_RETENTION, UNHELD_RETENTION)),
-  );
-  expect(repository.peek("RGRPDF24")).not.toBeNull();
+  const list = await repository.read("RGRPDF24");
+  expect(list?.annotations).toHaveLength(7);
+  expect(repository.peek("RGRPDF24")).toBeNull();
 
-  await repository.read("RGRPDF24");
-  await runtime.runPromise(
-    TestClock.adjust(Duration.subtract(UNHELD_RETENTION, tick)),
-  );
   acquireRead.mockClear();
   dbEvents.emit("changed");
-  await settled();
-  expect(acquireRead).toHaveBeenCalledTimes(1);
-  expect(repository.peek("RGRPDF24")).not.toBeNull();
-
-  await runtime.runPromise(TestClock.adjust(tick));
-  acquireRead.mockClear();
-  dbEvents.emit("changed");
-  await settled();
+  await databaseChangesHandled(1);
   expect(acquireRead).not.toHaveBeenCalled();
+});
+
+it("answers each of two reads with no hold that run together", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { repository } = await setup(stack);
+
+  const [first, second] = await Promise.all([
+    repository.read("RGRPDF24"),
+    repository.read("RGRPDF24"),
+  ]);
+  expect(first?.annotations).toHaveLength(7);
+  expect(second?.annotations).toHaveLength(7);
   expect(repository.peek("RGRPDF24")).toBeNull();
 });
+
+it("keeps nothing of a list refreshed with no hold once the refresh answers", async () => {
+  await using stack = new AsyncDisposableStack();
+  const { repository } = await setup(stack);
+
+  const list = await repository.refresh("RGRPDF24");
+  expect(list?.annotations).toHaveLength(7);
+  expect(repository.peek("RGRPDF24")).toBeNull();
+});
+
+it.each([
+  {
+    write: "create",
+    run: (repository: RepositoryClient) =>
+      repository.createAnnotation("RGRPDF24", DRAFT),
+    outcome: { kind: "created", annotationKey: "MADE2345" },
+  },
+  {
+    write: "color",
+    run: (repository: RepositoryClient) =>
+      repository.patchColor("PUPR5FG5", "#5fb236"),
+    outcome: { kind: "idle" },
+  },
+])(
+  "keeps nothing of a list whose surface let it go while a $write write ran, once the write settles",
+  async ({ run, outcome }) => {
+    await using stack = new AsyncDisposableStack();
+    const library = zoteroLibrary();
+    const { repository } = await setup(stack, library.answers, {
+      key: REMEMBERED_KEY,
+    });
+    const view = repository.hold(["RGRPDF24"]);
+    await switchToLocalApi(repository);
+    await repository.read("RGRPDF24");
+    const sent = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<void>();
+    library.answerNextWrite(async (request) => {
+      sent.resolve();
+      await answered.promise;
+      return await library.answers.write(request);
+    });
+
+    const writing = run(repository);
+    await sent.promise;
+    view[Symbol.dispose]();
+    expect(repository.peek("RGRPDF24")).not.toBeNull();
+    answered.resolve();
+
+    expect(await writing).toEqual(outcome);
+    expect(repository.peek("RGRPDF24")).toBeNull();
+  },
+);
 
 it("keeps the list an Annotation Draft stands on after its surface lets it go", async () => {
   await using stack = new AsyncDisposableStack();

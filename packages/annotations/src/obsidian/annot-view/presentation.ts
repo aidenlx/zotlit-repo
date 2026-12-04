@@ -5,8 +5,8 @@ import type { AnnotViewAttachment } from "@zotlit/db";
 import type { ItemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { selectActiveAttachment } from "./state.ts";
 import type { AnnotState, FollowMode } from "./state.ts";
+import { selectActiveAttachment } from "./state.ts";
 
 import { editingCapabilityCopy } from "#obsidian/annotation-repository/capability-copy.ts";
 
@@ -423,4 +423,11 @@ function capabilityGroup(
     });
   }
   return rows;
+}
+export function closesTextEditor(
+  editing: boolean,
+  startedInField: boolean,
+  target: "field" | "background" | "elsewhere",
+): boolean {
+  return editing && !startedInField && target === "elsewhere";
 }

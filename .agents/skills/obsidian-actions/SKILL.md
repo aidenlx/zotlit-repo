@@ -9,28 +9,13 @@ description: |
 
 # Commands and menus
 
-Every feature owns its commands and menu entries, colocated in `services/<domain>/` or `views/<view>/`, and `zt-main.ts` wires them in `onload()` after `createPluginRuntime`.
+Every feature package owns its commands and menu entries, and contributes them through its feature value ([the plugin shell guide](../../../packages/plugin-shell/AGENTS.md) → A feature).
 
 ## Commands
 
-A feature exports `add<Feature>Actions(plugin, deps)`, with `plugin` narrowed to the members it uses (`Pick<Plugin, "addCommand">`). `packages/plugin-services/src/obsidian/database/actions.ts` is the reference shape:
+A command is a `registration` of its feature: a layer that provides nothing and adds the command through the shell's plugin host. `rg 'addCommand\('` finds the registrations to copy.
 
-```ts
-export function addDatabaseActions(
-  plugin: Pick<Plugin, "addCommand">,
-  services: { db: ZoteroReadsService },
-): void {
-  plugin.addCommand({
-    id: "refresh-zotero-data", // bare: Obsidian prefixes the plugin id
-    name: m.command_refresh_db_name(), // i18n, Obsidian wording (/i18n-ui-text)
-    callback: async () => {
-      await services.db.ready;
-      await toast.promise(services.db.refresh(), { … });
-    },
-  });
-}
-```
-
+- Give the command a bare `id`: Obsidian prefixes the plugin id. Its `name` is a message in Obsidian's wording (`/inlang-i18n`).
 - A command for one kind of file uses `checkCallback` (or `editorCheckCallback`): `checking` answers visibility, the second call runs it.
 - A command and a menu entry for the same operation share one handler function; each surface resolves its own target and calls it.
 
@@ -46,15 +31,15 @@ Obsidian's `Menu.sort()` shows a menu's entries grouped by section, in the order
 
 ¹ A submenu ("Copy path", "Open linked view"); an entry there lands inside it.
 
-In those host menus, take the section from `MENU_SECTION` (`lib/menu-section.ts`), which names what goes in each: `pane` checked display choices, `open` opening the file elsewhere, `action` doing something with it, `info` reading out or copying what identifies it, `view` opening a view about it, `danger` replacing or deleting what the user wrote. The lint rule `zotlit-menu/no-literal-section` holds every `setSection` argument to such a list.
+In those host menus, take the section from ZotLit's shared section list, by what goes in each: `pane` checked display choices, `open` opening the file elsewhere, `action` doing something with it, `info` reading out or copying what identifies it, `view` opening a view about it, `danger` replacing or deleting what the user wrote. The lint rule `zotlit-menu/no-literal-section` holds every `setSection` argument to such a list, and its message names the lists.
 
 Every entry of a host menu, and of a menu of verbs, carries an icon:
 
 ```ts
 menu.addItem((item) =>
   item
-    .setSection(MENU_SECTION.danger)
-    .setTitle(m.command_overwrite_note_name())
+    .setSection(dangerSection) // from the shared section list
+    .setTitle(m.example_overwrite_name())
     .setWarning(true) // every danger entry
     .setIcon("file-x")
     .onClick(() => void overwrite()),
@@ -63,40 +48,26 @@ menu.addItem((item) =>
 
 - A menu whose rows are a list of names — examples, Profiles, languages — calls `setNoIcon()` so the rows read flush; check marks stay. A `setIsLabel(true)` row carries no icon.
 - Menu construction is synchronous; only `onClick` may await. Read anything a click needs after an `await` (a trigger's box) before the first `await`.
-- A menu opened from a control anchors with `showMenuAtButton` from `lib/menu.ts`.
+- A menu opened from a control anchors under it, as [UI seams](../../../apps/obsidian/policies/ui-seams.md) → View state and menus says.
 
 ## File menu entries
 
-ZotLit has one `file-menu` listener: `registerFileMenu` in `packages/plugin-services/src/obsidian/file-menu.ts`. A feature exports a **segment** factory and adds it to the ordered list in `zt-main.ts`, whose order is the row order inside each section.
+ZotLit has one `file-menu` listener; a feature adds a **segment** to it, and the host's list orders the segments. [The platform services guide](../../../packages/plugin-services/AGENTS.md) → File menu names the listener, the context it resolves and its test fixture.
 
-```ts
-/** "Copy item key" on a Literature Note's file menu. */
-export function indexedKeyFileMenu(): FileMenuSegment {
-  return (menu, { itemKey }) => {
-    if (!itemKey) return;
-    menu.addItem((item) => item.setSection(MENU_SECTION.info) … );
-  };
-}
-```
-
-- The context is resolved once per menu: `file` (a `TFile`), `source` (`file-explorer-context-menu`, `more-options`, `tab-header`, `link-context-menu`, …), `leaf` (set on a view's own menus), `itemKey`, `noteKey`.
+- Obsidian's `source` tells the menus apart: `file-explorer-context-menu`, `more-options`, `tab-header`, `link-context-menu`, …; `leaf` is set on a view's own menus.
 - A file view's More options raises `file-menu` with `source: "more-options"` and its leaf, so an entry for one view reads `leaf.view`.
 - A multi-file selection raises Obsidian's separate `files-menu` event.
 
 ## A view's own More options
 
-`onPaneMenu(menu, source)` calls `super.onPaneMenu` first, then adds entries with `MENU_SECTION`: display toggles and checked modes in `pane` (beside Obsidian's "Reading view"), opening other documents in `open`, choosing and refreshing in `action`, copying keys in `info`, restoring defaults in `danger`. `@zotlit/template-workbench/desktop/view/view.tsx` (`onPaneMenu`, with its Preview settings) is the reference.
+`onPaneMenu(menu, source)` calls `super.onPaneMenu` first, then adds entries in the shared sections: display toggles and checked modes in `pane` (beside Obsidian's "Reading view"), opening other documents in `open`, choosing and refreshing in `action`, copying keys in `info`, restoring defaults in `danger`. `rg 'onPaneMenu\('` finds the views to copy.
 
 ## Menus ZotLit builds itself
 
-A menu ZotLit creates with `new Menu()` around a research object — an annotation card, a colour, a comment editor, a picker of Attachments or cited works — is a **raised menu**: it registers sections and raises a `zotlit:*-menu` workspace event, the way Obsidian raises `file-menu`, so a listener adds entries to the right group. `packages/obsidian-kit/src/menu-events.ts` holds the mechanism; the feature that raises a menu holds its event, info type and section order (`packages/annotations/src/obsidian/pdf-annotation-editor/color-menu.ts` is the reference).
-
-1. In the file that raises the menu, add the event to `ZotLitMenuEvents` by declaration merging (`declare module "@zotlit/obsidian-kit/menu-events.ts"`) and name its sections with `const fooMenu = menuEvent("zotlit:…", [...])`; listeners' `workspace.on` typing follows.
-2. Give ZotLit's own entries sections from `const SECTION = menuSections(fooMenu)`. Group with sections rather than `addSeparator()`.
-3. After ZotLit's entries and before the menu shows: `raiseMenu(menu, { workspace: app.workspace, event: fooMenu, info })`.
+A menu ZotLit creates with `new Menu()` around a research object — an annotation card, a colour, a comment editor, a picker of Attachments or cited works — is a **raised menu**: it registers sections and raises a `zotlit:*-menu` workspace event, the way Obsidian raises `file-menu`, so a listener adds entries to the right group. Group its entries with sections rather than `addSeparator()`. [The Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Menus gives the steps to raise one.
 
 ## Testing
 
-- The mock `Menu` (`packages/obsidian-kit/src/__mocks__/obsidian.ts`) keeps insertion order and records each item's `section` and the menu's `sections`: assert sections, not positions.
-- `services/__fixtures__/file-menu.ts` `fileMenuHandler(segments, frontmatter)` drives the real `registerFileMenu` listener.
+- The `obsidian` mock records each item's `section` and the menu's `sections`: assert sections, not positions.
+- Drive a file menu segment through the real listener with the fixture that the platform services guide → File menu names.
 - In the running app (`/obsidian-debug`), open the menu and read `body > .menu`: each `.menu-group` is a section group. Obsidian's CSS hides a separator that follows another.

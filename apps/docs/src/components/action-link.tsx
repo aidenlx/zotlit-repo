@@ -3,8 +3,8 @@ import { asMarkdown, md } from "fumadocs-core/server";
 import { ArrowUpRight, Download, Link as LinkIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { ObsidianMark } from "@/components/obsidian-mark.tsx";
-import { cn } from "@/lib/cn.ts";
+import { ObsidianMark } from "#components/obsidian-mark.tsx";
+import { cn } from "#lib/cn.ts";
 
 type ActionKind = "download" | "obsidian" | "external";
 
@@ -39,7 +39,7 @@ export function ActionLink({
   const isSelfLink = href.startsWith("/");
   const linkClassName = cn(
     "inline-flex items-center gap-2 border border-fd-border bg-fd-card px-3 py-1.5",
-    "text-[0.92rem] font-medium text-fd-foreground",
+    "text-meta font-medium text-fd-foreground",
     "hover:border-fd-primary hover:text-fd-primary",
     "[&_code]:border-0 [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-inherit",
   );
@@ -73,7 +73,7 @@ export function ActionLink({
         </a>
       )}
       {filename && (
-        <span className="font-mono text-[0.76rem] text-fd-muted-foreground">
+        <span className="font-mono text-label text-fd-muted-foreground">
           {filename}
         </span>
       )}

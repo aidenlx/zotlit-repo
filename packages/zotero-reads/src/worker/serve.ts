@@ -1,29 +1,34 @@
-import type { ReadsConfig } from "#contract/rpc.ts";
-import { Effect, Layer, Logger, Ref } from "effect";
+import type { FileReadsConfig } from "#contract/rpc.ts";
 import type { FileSystem } from "effect";
+import { Effect, Layer, Logger, Ref } from "effect";
 import { RpcServer, RpcWorker } from "effect/rpc";
 
 import {
   layerLibraryLogPort,
   makePortLogger,
-} from "@zotlit/plugin-kernel/effect-log-port.ts";
+} from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { Connection } from "./connection.ts";
-import { handlersLayer } from "./handlers.ts";
 import type { HandlersOptions } from "./handlers.ts";
-import { launchWorker } from "./worker-launch.ts";
+import { handlersLayer } from "./handlers.ts";
+import type { ItemSearch } from "./item-search.ts";
 import type { WorkerScope } from "./worker-launch.ts";
+import { launchWorker } from "./worker-launch.ts";
 
 import { WorkerInitSchema, ZoteroReads } from "#contract/rpc.ts";
 
 export interface ZoteroReadsWorkerHost {
   readonly connection: (spawn: {
-    readonly config: ReadsConfig;
+    readonly config: FileReadsConfig;
     readonly snapshotOwner: string;
     readonly deferOpen: boolean;
   }) => Layer.Layer<Connection, never, FileSystem.FileSystem>;
-  readonly handlers?: Pick<HandlersOptions, "readSegmenter" | "queryJobs">;
+  readonly handlers: Pick<HandlersOptions, "queryJobs" | "snapshotRevision">;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
+  readonly itemSearch: (
+    initial: FileReadsConfig,
+  ) => Layer.Layer<ItemSearch, never, Connection>;
 }
 
 export function serveZoteroReads(
@@ -32,14 +37,15 @@ export function serveZoteroReads(
 ): void {
   const handlers = Layer.unwrap(
     RpcWorker.initialMessage(WorkerInitSchema).pipe(
-      Effect.orDie,
+      cannotFail(
+        "The host sends the initial message that this Worker's schema decodes, in the same build",
+      ),
       Effect.map(({ snapshotOwner, deferOpen, logs, ...config }) => {
         const level = Ref.makeUnsafe(config.logLevel);
         return handlersLayer({
           ...host.handlers,
-          locale: config.locale,
-          chineseSegmenter: config.chineseSegmenter,
           applyLogLevel: (next) => Ref.set(level, next),
+          itemSearch: host.itemSearch(config),
         }).pipe(
           Layer.provide(host.connection({ config, snapshotOwner, deferOpen })),
           Layer.provide(Logger.layer([makePortLogger(logs, level)])),

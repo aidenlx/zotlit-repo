@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { markInertPlaceholder } from "@zotlit/db/template-data";
 
+import type { DisplayNode } from "./display-tree.ts";
 import {
   annotationKeyAtPath,
   buildDisplayTree,
@@ -10,7 +11,6 @@ import {
   findAnnotationRoot,
   formatPath,
 } from "./display-tree.ts";
-import type { DisplayNode } from "./display-tree.ts";
 import { withText } from "./test-records.ts";
 
 function expectValueChildren(node: DisplayNode): readonly DisplayNode[] {
@@ -543,7 +543,9 @@ describe("copyValue", () => {
     const obj: Record<string, unknown> = { a: 1 };
     obj.self = obj;
     const result = copyValue(valueNode({ valueType: "object", value: obj }));
-    expect(() => JSON.parse(result!)).not.toThrow();
+    expect(() => {
+      JSON.parse(result!);
+    }).not.toThrow();
     expect(JSON.parse(result!)).toEqual({ a: 1 });
   });
 

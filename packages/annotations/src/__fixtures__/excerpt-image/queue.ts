@@ -29,7 +29,7 @@ export const queueFixture = Effect.fn("queueFixture")(function* (
         ) =>
           bridge.runPromise(
             admission.render(
-              Effect.uninterruptible(Effect.tryPromise(() => task())),
+              Effect.uninterruptible(Effect.promise(() => task())),
               order,
             ),
             { signal: order.signal },
@@ -40,12 +40,12 @@ export const queueFixture = Effect.fn("queueFixture")(function* (
     preflight: <A>(task: () => Promise<A>, signal: AbortSignal) =>
       bridge.runPromise(
         queue.preflight(
-          Effect.uninterruptible(Effect.tryPromise(() => task())),
+          Effect.uninterruptible(Effect.promise(() => task())),
         ),
         { signal },
       ),
     teardown: <A>(task: () => Promise<A>) =>
-      bridge.runPromise(queue.teardown(Effect.tryPromise(() => task()))),
+      bridge.runPromise(queue.teardown(Effect.promise(() => task()))),
     idle: () => bridge.runPromise(queue.idle),
   };
 });

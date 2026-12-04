@@ -25,7 +25,7 @@ export const profileRuntimeOf = Effect.fnUntraced(function* (
   host: ReturnType<typeof createTemplateHost>,
 ) {
   const stack = yield* Effect.acquireDisposable(
-    Effect.tryPromise(async () => new AsyncDisposableStack()),
+    Effect.promise(async () => new AsyncDisposableStack()),
   );
   const context = yield* Effect.context<never>();
   const runtime = buildRuntime(

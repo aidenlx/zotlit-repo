@@ -6,6 +6,8 @@ import { useAtomValue } from "@effect/atom-react";
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
+import { composing } from "@zotlit/ui/ime.ts";
+
 import { Icon, IconButton } from "./controls.tsx";
 
 import { useChrome } from "#/core/chrome/model.ts";
@@ -38,20 +40,20 @@ function countText(host: ReaderHost, find: FindState): string {
 }
 
 export function FindBar(): JSX.Element {
-  const { host, actions, state, findInput } = useChrome();
+  const { host, actions, state, findInput: findInputRef } = useChrome();
   const { find } = useAtomValue(state);
-  const input = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [settings, setSettings] = useState(false);
   const [panelId] = useState(() => `zpr-find-settings-${++panels}`);
   useLayoutEffect(() => {
-    findInput.current = input.current;
+    findInputRef.current = inputRef.current;
     return () => {
-      findInput.current = null;
+      findInputRef.current = null;
     };
-  }, [findInput]);
+  }, [findInputRef]);
   useLayoutEffect(() => {
-    const element = input.current;
+    const element = inputRef.current;
     if (element && element.value !== find.query) element.value = find.query;
   }, [find.query]);
   useLayoutEffect(() => {
@@ -59,8 +61,8 @@ export function FindBar(): JSX.Element {
       setSettings(false);
       return;
     }
-    input.current?.focus();
-    input.current?.select();
+    inputRef.current?.focus();
+    inputRef.current?.select();
   }, [find.open]);
   useLayoutEffect(() => {
     const window = bar.current?.ownerDocument.defaultView;
@@ -93,7 +95,7 @@ export function FindBar(): JSX.Element {
     >
       <span className="zpr:relative zpr:flex zpr:min-w-0 zpr:flex-1 zpr:items-center">
         <input
-          ref={input}
+          ref={inputRef}
           type="search"
           data-zpr-part="find-input"
           aria-label={host.t("pdf_reader_find_placeholder")}
@@ -105,7 +107,7 @@ export function FindBar(): JSX.Element {
             actions.set({ find: { query: event.currentTarget.value } })
           }
           onKeyDown={(event) => {
-            if (event.isComposing || event.keyCode === 229) return;
+            if (composing(event)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               actions.command(event.shiftKey ? "find-previous" : "find-next");

@@ -10,6 +10,9 @@ import type {
 } from "#core/render/result.ts";
 import { useEffect, useState, useRef, useMemo } from "react";
 
+import { Disclosure } from "@zotlit/obsidian-kit/components/disclosure.tsx";
+import { Field } from "@zotlit/obsidian-kit/components/field.tsx";
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
@@ -28,8 +31,8 @@ import { diagnosticText, documentDiagnosis, problemText } from "./problems.ts";
 import { PropertyList, propertyText } from "./property-list.tsx";
 import { indexAfterMove, useListReorder } from "./reorder.ts";
 import { WorkbenchSelect, WorkbenchOption } from "./select.tsx";
-import { SliceEditor } from "./slice-editor.tsx";
 import type { SuggestionSource } from "./slice-editor.tsx";
+import { SliceEditor } from "./slice-editor.tsx";
 import { useRetention } from "./visited.ts";
 
 import {
@@ -38,30 +41,29 @@ import {
   sliceShownText,
 } from "#core/document/index.ts";
 
-const propertiesEmpty =
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty";
+const propertiesEmpty = cn(
+  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
+);
 const propertiesSecondaryAction = templateWorkbenchButton;
-const propertiesActions = "zt:flex zt:flex-wrap zt:items-center zt:gap-2";
+const propertiesActions = cn("zt:flex zt:flex-wrap zt:items-center zt:gap-2");
 const propertiesRow = cn(
   "zt:min-w-0 zt:rounded-md zt:border zt:border-border zt:bg-background zt:p-2 zt:[--zt-row-border:1px] zt:[&:hover_[data-part=handle]]:opacity-100",
   dragRow,
 );
 const propertiesHandle = cn(dragHandle, "zt:self-stretch");
-const propertiesLabel =
-  "zt:text-xs zt:font-medium zt:data-[state=problem]:text-(--text-error)";
+const propertiesLabel = cn(
+  "zt:text-xs zt:font-medium zt:data-[state=problem]:text-(--text-error)",
+);
 const propertiesRowAction = iconButton();
 const propertiesPrimaryAction = templateWorkbenchButton;
 const propertiesForm = cn(
   "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
   "zt:mt-3 zt:px-(--size-2-3)",
 );
-const propertiesField = cn(
-  "zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5",
-  "zt:text-xs zt:font-medium",
+const propertiesHint = cn(
+  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
 );
-const propertiesHint =
-  "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty";
-const propertiesFieldGroup = "zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5";
+const propertiesFieldGroup = cn("zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5");
 const propertiesExpressionHeader = cn(
   "zt:flex zt:flex-wrap zt:items-center zt:gap-2",
   "zt:justify-start",
@@ -343,10 +345,10 @@ export function PropertiesPane({
                   aria-controls={`${instanceId}-property-${entry.position}`}
                   onClick={() => onSelect(open ? null : entry.position)}
                   data-part="row-toggle"
-                  className={iconButton({
-                    className:
-                      "zt:min-w-0 zt:flex-1 zt:flex-wrap zt:justify-start zt:gap-x-3 zt:gap-y-1 zt:text-start",
-                  })}
+                  className={cn(
+                    iconButton(),
+                    "zt:min-w-0 zt:flex-1 zt:flex-wrap zt:justify-start zt:gap-x-3 zt:gap-y-1 zt:text-start",
+                  )}
                 >
                   <span
                     data-part="row-name"
@@ -389,18 +391,14 @@ export function PropertiesPane({
                   data-part="row-actions"
                   className="zt:ms-auto zt:flex zt:shrink-0 zt:items-center zt:gap-0.5"
                 >
-                  <button
-                    type="button"
-                    data-part="edit"
-                    className={iconButton()}
-                    {...tooltipAttrs(m.workbench_properties_edit())}
+                  <Disclosure
+                    open={open}
+                    onOpenChange={() => onSelect(open ? null : entry.position)}
                     aria-pressed={open}
-                    aria-expanded={open}
                     aria-controls={`${instanceId}-property-${entry.position}`}
-                    onClick={() => onSelect(open ? null : entry.position)}
-                  >
-                    <Icon name={open ? "chevron-down" : "chevron-right"} />
-                  </button>
+                    data-part="edit"
+                    {...tooltipAttrs(m.workbench_properties_edit())}
+                  />
                   <button
                     type="button"
                     data-part="row-action"
@@ -527,7 +525,11 @@ function EntryForm({
     if (focusName) nameInput.current?.focus();
   }, [focusName]);
   const [name, setName] = useState(entry.key ?? "");
-  useEffect(() => setName(entry.key ?? ""), [entry.key]);
+  const [shownKey, setShownKey] = useState(entry.key);
+  if (shownKey !== entry.key) {
+    setShownKey(entry.key);
+    setName(entry.key ?? "");
+  }
   const spread = entry.key === undefined;
   const locked = controller.readOnly || controller.managedEntriesHeld;
   const errorId = `${instanceId}-property-${entry.position}-errors`;
@@ -539,8 +541,7 @@ function EntryForm({
       className={propertiesForm}
     >
       {entry.key !== undefined && (
-        <label data-part="field" className={propertiesField}>
-          {m.workbench_properties_name()}
+        <Field data-part="field" label={m.workbench_properties_name()}>
           <input
             type="text"
             readOnly={locked}
@@ -567,7 +568,7 @@ function EntryForm({
             data-part="name-input"
             className="zt:w-full zt:min-w-0 zt:font-normal"
           />
-        </label>
+        </Field>
       )}
       {entry.language === "js" ? (
         <p data-part="hint" className={propertiesHint}>
@@ -716,21 +717,22 @@ function EntryForm({
         <PropertyList properties={produced} variant="spread" />
       )}
       {diagnostics.length > 0 && (
-        <div
+        <Notice
+          size="xs"
+          tone="error"
+          announce="none"
           id={errorId}
           data-part="diagnostics"
-          className="zt:text-xs zt:leading-normal zt:text-pretty zt:text-(--text-error)"
         >
           {diagnostics.map((diagnostic, index) => (
             <p key={index} data-part="text">
               {diagnostic.message}
             </p>
           ))}
-        </div>
+        </Notice>
       )}
       <div data-part="field-group" className={propertiesFieldGroup}>
-        <label data-part="field" className={propertiesField}>
-          {m.workbench_properties_merge()}
+        <Field data-part="field" label={m.workbench_properties_merge()}>
           <WorkbenchSelect
             disabled={locked}
             value={entry.merge}
@@ -749,7 +751,7 @@ function EntryForm({
               </WorkbenchOption>
             ))}
           </WorkbenchSelect>
-        </label>
+        </Field>
         <p data-part="hint" className={propertiesHint}>
           {m.workbench_properties_override_hint()}
         </p>

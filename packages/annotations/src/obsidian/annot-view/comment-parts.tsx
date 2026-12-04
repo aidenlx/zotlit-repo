@@ -1,7 +1,7 @@
 import type { WriteConflict } from "#obsidian/annotation-repository/write.ts";
 import type { App } from "obsidian";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { HTMLAttributes, RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { claimClick, cn } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
@@ -9,16 +9,9 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { useUniqueId } from "@zotlit/ui";
 
 import { conflictPanel } from "./card-conflict.ts";
-import { sameHeldDraft } from "./card-controls.ts";
 import type { CardBlock, CardControl, HeldDraft } from "./card-controls.ts";
+import { sameHeldDraft } from "./card-controls.ts";
 import type { CommentRenderer } from "./comment-render.ts";
-import {
-  clickEdits,
-  commentViewClass,
-  renderEditorSheet,
-  renderConflictPanel,
-  renderHeldDraftPanel,
-} from "./editor-sheet.ts";
 import type {
   CommentEntry,
   ConflictActions,
@@ -28,10 +21,30 @@ import type {
   EditorSheetStatus,
   EditorSurface,
 } from "./editor-sheet.ts";
+import {
+  clickEdits,
+  commentCaretPoint,
+  commentViewClass,
+  renderEditorSheet,
+  renderConflictPanel,
+  renderHeldDraftPanel,
+} from "./editor-sheet.ts";
 
 type DivProps = Omit<HTMLAttributes<HTMLDivElement>, "children">;
 
 export type { CommentEntry } from "./editor-sheet.ts";
+
+export function commentPresentation(html: string | null): {
+  empty: boolean;
+  label: string;
+  placeholder: string;
+} {
+  return {
+    empty: html === null,
+    label: m.annot_view_card_comment_label(),
+    placeholder: m.annot_view_card_comment_placeholder(),
+  };
+}
 
 export function controlEntry(
   control: CardControl,
@@ -61,10 +74,11 @@ export function CommentView({
     if (!ref.current || html === null) return;
     return render(ref.current, html);
   }, [render, html]);
-  const empty = html === null;
+  const presentation = commentPresentation(html);
+  const { empty } = presentation;
   const label = (
     <span key="label" id={labelId} hidden>
-      {m.annot_view_card_comment_label()}
+      {presentation.label}
     </span>
   );
   if (!entry) {
@@ -90,7 +104,7 @@ export function CommentView({
         role="textbox"
         aria-multiline
         aria-labelledby={labelId}
-        aria-placeholder={m.annot_view_card_comment_placeholder()}
+        aria-placeholder={presentation.placeholder}
         aria-readonly={blocked || undefined}
         aria-disabled={disabled || undefined}
         tabIndex={0}
@@ -104,7 +118,7 @@ export function CommentView({
         onClick={(e) => {
           if (disabled || !clickEdits(e)) return;
           claimClick(e);
-          onPress(e.detail > 0 ? { x: e.clientX, y: e.clientY } : undefined);
+          onPress(commentCaretPoint(e));
         }}
         onFocus={(e) => {
           if (editable && e.currentTarget.matches(":focus-visible")) onPress();
@@ -116,7 +130,7 @@ export function CommentView({
           if (!disabled) onPress();
         }}
       >
-        {empty ? m.annot_view_card_comment_placeholder() : null}
+        {empty ? presentation.placeholder : null}
       </div>
     </>
   );
@@ -163,59 +177,63 @@ export function EditorSheetSlot({
     onLeave,
     caretAt,
   });
-  latest.current = {
-    field,
-    value,
-    status,
-    onChange,
-    onSubmit,
-    onSave,
-    onCancel,
-    commit,
-    onLeave,
-    caretAt,
-  };
+  useLayoutEffect(() => {
+    latest.current = {
+      field,
+      value,
+      status,
+      onChange,
+      onSubmit,
+      onSave,
+      onCancel,
+      commit,
+      onLeave,
+      caretAt,
+    };
+  });
   const sheet = useRef<EditorSheet | null>(null);
   const saves = onSave !== undefined;
   const leaves = onLeave !== undefined;
   const commitLabel = commit?.label;
 
-  const mount = useCallback(
-    (el: HTMLDivElement | null) => {
-      const gone = sheet.current;
-      gone?.[Symbol.dispose]();
+  const host = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const at = latest.current;
+    const created = renderEditorSheet(
+      el,
+      {
+        app,
+        surface,
+        field: at.field,
+        value: at.value,
+        onChange: (value) => latest.current.onChange?.(value),
+        onSubmit: () => latest.current.onSubmit(),
+        onSave: saves ? () => latest.current.onSave?.() : undefined,
+        onCancel: () => latest.current.onCancel(),
+        commit:
+          commitLabel === undefined
+            ? undefined
+            : {
+                label: commitLabel,
+                run: () => latest.current.commit?.run(),
+              },
+        onLeave: leaves ? () => latest.current.onLeave?.() : undefined,
+        within,
+        caretAt: at.caretAt,
+      },
+      at.status,
+    );
+    sheet.current = created;
+    if (sheetRef) sheetRef.current = created;
+    return () => {
+      created[Symbol.dispose]();
       sheet.current = null;
-      if (sheetRef?.current === gone) sheetRef.current = null;
-      if (!el) return;
-      const at = latest.current;
-      sheet.current = renderEditorSheet(
-        el,
-        {
-          app,
-          surface,
-          field: at.field,
-          value: at.value,
-          onChange: (value) => latest.current.onChange?.(value),
-          onSubmit: () => latest.current.onSubmit(),
-          onSave: saves ? () => latest.current.onSave?.() : undefined,
-          onCancel: () => latest.current.onCancel(),
-          commit:
-            commitLabel === undefined
-              ? undefined
-              : {
-                  label: commitLabel,
-                  run: () => latest.current.commit?.run(),
-                },
-          onLeave: leaves ? () => latest.current.onLeave?.() : undefined,
-          within,
-          caretAt: at.caretAt,
-        },
-        at.status,
-      );
-      if (sheetRef) sheetRef.current = sheet.current;
-    },
-    [app, surface, saves, leaves, commitLabel, within, sheetRef],
-  );
+      if (sheetRef?.current === created) sheetRef.current = null;
+    };
+  }, [app, surface, saves, leaves, commitLabel, within, sheetRef]);
 
   useLayoutEffect(() => {
     if (text !== undefined) sheet.current?.editor.setText(text);
@@ -226,7 +244,7 @@ export function EditorSheetSlot({
     sheet.current?.update({ readOnly, hint, manual, saveDisabled });
   }, [readOnly, hint, manual, saveDisabled]);
 
-  return <div ref={mount} {...rest} />;
+  return <div ref={host} {...rest} />;
 }
 
 export function HeldDraftSlot({
@@ -243,15 +261,16 @@ export function HeldDraftSlot({
 } & DivProps) {
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef(actions);
-  latest.current = actions;
   const latestPress = useRef(entry?.onPress);
-  latestPress.current = entry?.onPress;
+  useLayoutEffect(() => {
+    latest.current = actions;
+    latestPress.current = entry?.onPress;
+  });
   const opens = entry !== undefined;
   const disabled = entry?.disabled ?? false;
   const blocked = entry?.blocked ?? false;
-  const shown = useRef(held);
-  if (!sameHeldDraft(shown.current, held)) shown.current = held;
-  const stable = shown.current;
+  const [stable, setStable] = useState(held);
+  if (!sameHeldDraft(stable, held)) setStable(held);
   useLayoutEffect(() => {
     if (!ref.current) return;
     renderHeldDraftPanel(ref.current, stable, {
@@ -278,7 +297,9 @@ export function ConflictPanelSlot({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const latest = useRef(actions);
-  latest.current = actions;
+  useLayoutEffect(() => {
+    latest.current = actions;
+  });
   const panel = useMemo(
     () => conflictPanel(conflict, block),
     [conflict, block],

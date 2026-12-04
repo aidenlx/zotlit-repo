@@ -15,6 +15,7 @@ import { basename, dirname, join, relative, isAbsolute, sep } from "node:path";
 import { attachmentFolderPath } from "@zotlit/obsidian-kit/attachment-folder.ts";
 import { joinFolderPath } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -61,7 +62,7 @@ const readPreviousImage = (path: string) =>
       });
       const size = Number((yield* file.stat).size);
       if (size > MAX_PREVIOUS_BYTES)
-        return yield* new ExcerptAssetRefused({
+        return yield* ExcerptAssetRefused.make({
           message: "Previous excerpt exceeds byte limit",
         });
       const buffer = Buffer.alloc(size + 1);
@@ -72,7 +73,7 @@ const readPreviousImage = (path: string) =>
         offset += bytesRead;
       }
       if (offset > size)
-        return yield* new ExcerptAssetRefused({
+        return yield* ExcerptAssetRefused.make({
           message: "Previous excerpt grew during verification",
         });
       return buffer.subarray(0, offset);
@@ -116,15 +117,14 @@ export const retainExcerpt = Effect.fnUntraced(function* (options: {
 }): Effect.fn.Return<
   Extract<MaterializedExcerpt, { kind: "retained" }> | undefined,
   never,
-  FileSystem.FileSystem | Vault
+  FileSystem.FileSystem | VaultDisk
 > {
-  const vault = yield* Vault;
+  const disk = yield* VaultDisk;
   const fs = yield* FileSystem.FileSystem;
-  const root = yield* vault.fullPath("");
-  if (root === null) return;
+  const root = yield* disk.fullPath("");
   const identities = excerptAssetIdentities(options.request);
   for (const path of options.paths) {
-    const full = (yield* vault.fullPath(path)) ?? path;
+    const full = yield* disk.fullPath(path);
     const local = relative(root, full);
     if (isAbsolute(local) || local === ".." || local.startsWith(`..${sep}`))
       continue;
@@ -146,12 +146,11 @@ export const retainExcerpt = Effect.fnUntraced(function* (options: {
       const bytes = yield* readPreviousImage(actualPath);
       if (!(yield* usableExternalAsset(bytes))) return false;
       const { zoteroPngPath } = options.request;
-      if (
-        !owned &&
-        (!zoteroPngPath ||
-          !bytes.equals(yield* readPreviousImage(zoteroPngPath)))
-      )
-        return false;
+      if (!owned) {
+        if (!zoteroPngPath) return false;
+        const zoteroPng = yield* readPreviousImage(zoteroPngPath);
+        if (!bytes.equals(zoteroPng)) return false;
+      }
       return true;
     }).pipe(
       recover(
@@ -215,7 +214,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
 }): Effect.fn.Return<
   MaterializedExcerpt,
   never,
-  FileManager | FileSystem.FileSystem | Vault
+  FileManager | FileSystem.FileSystem | Vault | VaultDisk
 > {
   const { request, outcome, settings } = options;
   if (!settings["attachment.import"])
@@ -249,11 +248,12 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
   const valid = options.valid ?? Effect.succeed(true);
   const assertCurrent = Effect.gen(function* () {
     if (!(yield* valid))
-      return yield* new ExcerptAssetRefused({
+      return yield* ExcerptAssetRefused.make({
         message: "Excerpt insertion target is no longer current",
       });
   });
   const vault = yield* Vault;
+  const disk = yield* VaultDisk;
   const fs = yield* FileSystem.FileSystem;
   const cleanupFailed = (message: string) =>
     recover(
@@ -276,11 +276,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
       folder,
       `zotlit-excerpt-${identity}-${digest}.${outcome.format.extension}`,
     );
-    const destination = yield* vault.fullPath(path);
-    if (destination === null)
-      return yield* new ExcerptAssetRefused({
-        message: "Excerpt import requires a filesystem vault",
-      });
+    const destination = yield* disk.fullPath(path);
     let created = false;
     const write = Effect.gen(function* () {
       yield* assertCurrent;
@@ -319,16 +315,16 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
         );
         const actual = yield* fs.readFile(destination);
         if (!Buffer.from(actual).equals(outcome.bytes))
-          return yield* new ExcerptAssetRefused({
+          return yield* ExcerptAssetRefused.make({
             message: "Excerpt destination does not match its content identity",
           });
         yield* assertCurrent;
       }).pipe(Effect.scoped);
       yield* assertCurrent;
-      yield* vault.reconcileFile(path);
+      yield* disk.reconcileFile(path);
       yield* assertCurrent;
       if (!(yield* vault.getFileByPath(path)))
-        return yield* new ExcerptAssetRefused({
+        return yield* ExcerptAssetRefused.make({
           message: "Published excerpt is not registered in the vault",
         });
       const saved: MaterializedExcerpt = { kind: "saved", path, outcome };
@@ -337,7 +333,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
     const takeBack = (exit: Exit.Exit<unknown, unknown>) =>
       Effect.gen(function* () {
         if (!created || !Exit.isFailure(exit)) return;
-        // oxlint-disable-next-line zotlit-services/interrupt-predicate
+        // oxlint-disable-next-line zotlit-services/interrupt-predicate -- an interrupted publish rolls back its file even when the cause also holds a failure
         if (!Cause.hasInterrupts(exit.cause) && (yield* valid)) return;
         yield* removeIgnoringAbsent(destination).pipe(
           cleanupFailed("Excerpt rollback cleanup failed"),

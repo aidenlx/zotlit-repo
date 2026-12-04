@@ -1,7 +1,7 @@
 import { Duration, Effect, Option } from "effect";
 
 import type { CslItemData } from "@zotlit/db";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import {
   parseJson,
   exchangeWithZotero,
@@ -10,6 +10,8 @@ import {
 } from "@zotlit/plugin-kernel/zotero-http.ts";
 import type { ZoteroRequest } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { ZOTERO_HTTP_PORT_PREF } from "@zotlit/plugin-services/desktop/zotero-pref/prefs-file.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { encodeJson } from "@zotlit/shared/json";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 export const LOCAL_API_PREF = "httpServer.localAPI.enabled";
@@ -31,6 +33,7 @@ export interface BibliographyItemRef {
 export interface BibliographyPorts {
   httpPort: number | null;
   localApiEnabled: boolean;
+  localLibraryIDs?: boolean;
 }
 
 export type BibliographyFailure =
@@ -62,6 +65,12 @@ export const fetchBibliography = Effect.fn("Bibliography.fetchBibliography")(
     }
 
     const resolvedPorts = { ...ports, httpPort: ports.httpPort };
+    if (ports.localLibraryIDs === false) {
+      yield* Effect.logDebug(
+        "The online library is the source; the bibliography comes from the local API by key",
+      );
+      return yield* fromLocalApi(refs, resolvedPorts);
+    }
 
     const probe = yield* callJsonRpc(resolvedPorts, "api.ready", []);
     if (probe.ok) return yield* fromBetterBibtex(refs, resolvedPorts);
@@ -214,7 +223,9 @@ const callJsonRpc = Effect.fn("Bibliography.callJsonRpc")(
       path: JSON_RPC_PATH,
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 }),
+      body: yield* encodeJson({ jsonrpc: "2.0", method, params, id: 1 }).pipe(
+        cannotFail("a JSON-RPC request is plain data"),
+      ),
     });
     if (response === "unreachable" || response === "timeout")
       return { ok: false, reason: response };

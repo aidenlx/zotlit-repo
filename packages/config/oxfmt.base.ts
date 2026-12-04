@@ -14,19 +14,24 @@ export default defineConfig({
   bracketSpacing: true,
   bracketSameLine: false,
   ignorePatterns: [
+    // Build output, caches and installed packages are not source.
     "**/dist/**",
     "**/build/**",
     "**/.turbo/**",
     "**/node_modules/**",
     "**/coverage/**",
     "**/*.min.js",
+    // Test input and snapshots stay as written.
     "**/__fixtures__/**",
     "**/__snapshots__/**",
+    // pnpm writes the lockfile.
     "pnpm-lock.yaml",
+    // Agent skills, most of them upstream copies (skills-lock.json).
     ".agents/**",
   ],
   overrides: [
     {
+      // Code blocks in Markdown quote source and output as written.
       files: ["**/*.md"],
       options: { embeddedLanguageFormatting: "off" },
     },
@@ -38,15 +43,10 @@ export default defineConfig({
         groupName: "zotlit-packages",
         elementNamePattern: ["@zotlit/**"],
       },
-      {
-        groupName: "path-aliases",
-        elementNamePattern: ["@/**"],
-      },
     ],
     groups: [
       ["type-import", "value-builtin", "value-external"],
       "zotlit-packages",
-      "path-aliases",
       [
         "type-parent",
         "type-sibling",

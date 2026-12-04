@@ -5,8 +5,8 @@ import type {
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { Effect } from "effect";
 import { around } from "monkey-around";
-import { Keymap, PopoverState } from "obsidian";
 import type { GraphData, MetadataCache, Workspace } from "obsidian";
+import { Keymap, PopoverState } from "obsidian";
 
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import {
@@ -300,8 +300,9 @@ class NodeStand implements Disposable {
   }
 
   #build(): HTMLElement {
-    return this.#members.renderer.containerEl.createDiv(
-      "zt-graph-hover-anchor",
-    );
+    return this.#members.renderer.containerEl.createDiv({
+      cls: "zt-graph-hover-anchor",
+      attr: { "data-graph-hover-anchor": "" },
+    });
   }
 }

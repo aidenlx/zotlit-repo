@@ -5,8 +5,8 @@ import type {
 } from "#contract/ir.ts";
 import type { ContractRoot } from "#contract/roots.ts";
 
-import { formatAccessorPath } from "./accessor-path.ts";
 import type { TemplatePathSegment } from "./accessor-path.ts";
+import { formatAccessorPath } from "./accessor-path.ts";
 import { inertPlaceholderReason } from "./inert-placeholder.ts";
 import { coerceToString } from "./string-coercion.ts";
 
@@ -201,6 +201,6 @@ function resolveContractType(type: ContractType): ContractType {
 
 function isPlainContainer(value: object): boolean {
   if (Array.isArray(value)) return true;
-  const prototype = Object.getPrototypeOf(value);
+  const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }

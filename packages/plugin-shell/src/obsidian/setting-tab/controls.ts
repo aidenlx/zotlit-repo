@@ -5,7 +5,7 @@ import type { SettingsKey } from "@zotlit/plugin-services/obsidian/setting-tab/c
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
 function codecOf(
-  features: readonly Feature<any, any, any>[],
+  features: readonly Feature[],
   key: string,
 ): ControlCodec | undefined {
   for (const feature of features)
@@ -14,10 +14,7 @@ function codecOf(
   return undefined;
 }
 
-export function controlValue(
-  features: readonly Feature<any, any, any>[],
-  key: string,
-) {
+export function controlValue(features: readonly Feature[], key: string) {
   const codec = codecOf(features, key);
   if (codec) return codec.read(key);
   return PluginSettings.use((settings) => settings.current).pipe(
@@ -26,7 +23,7 @@ export function controlValue(
 }
 
 export function writeControlValue(
-  features: readonly Feature<any, any, any>[],
+  features: readonly Feature[],
   key: string,
   value: unknown,
 ) {

@@ -1,11 +1,11 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { isIndexedKey } from "@zotlit/zotero-types/keys";
 
-const indexedKeyValue = v.pipe(v.string(), v.check(isIndexedKey));
+const indexedKeyValue = Schema.String.check(Schema.makeFilter(isIndexedKey));
 
-export const noteStatusResponseSchema = v.object({
-  keys: v.array(indexedKeyValue),
+export const noteStatusResponseSchema = Schema.Struct({
+  keys: Schema.Array(indexedKeyValue),
 });
 
-export type NoteStatusResponse = v.InferOutput<typeof noteStatusResponseSchema>;
+export type NoteStatusResponse = typeof noteStatusResponseSchema.Type;

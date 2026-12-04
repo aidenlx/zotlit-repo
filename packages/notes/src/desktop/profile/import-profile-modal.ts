@@ -6,6 +6,7 @@ import type {
   ProfileImportOptions,
 } from "#obsidian/profile/service.ts";
 import { Effect } from "effect";
+import type { App, ButtonComponent } from "obsidian";
 import {
   DropdownComponent,
   Modal,
@@ -13,7 +14,6 @@ import {
   TextComponent,
   ToggleComponent,
 } from "obsidian";
-import type { App, ButtonComponent } from "obsidian";
 
 import { citationStyleLabel } from "@zotlit/citations/core/pandoc/citation-style.ts";
 import type { InstalledCslStyle } from "@zotlit/citations/core/pandoc/csl-style.ts";
@@ -27,6 +27,7 @@ import {
   twoColumns,
 } from "@zotlit/obsidian-kit/dialog-frame.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   logServices,
   withLogCategory,
@@ -125,10 +126,10 @@ export class ImportProfileModal extends Modal {
   #replace(plan: Extract<PreparedProfileImport, { kind: "replace" }>): void {
     frameDialog(this, { wide: false });
     this.contentEl.empty();
-    this.contentEl.addClass("zt:flex", "zt:flex-col", "zt:gap-4");
+    this.contentEl.addClass(cn("zt:flex"), cn("zt:flex-col"), cn("zt:gap-4"));
     this.setTitle(m.profile_import_replace_title({ label: plan.held.label }));
     this.contentEl.createEl("p", {
-      cls: "zt:text-pretty",
+      cls: cn("zt:text-pretty"),
       text: m.profile_import_replace_effects({
         version: plan.held.version,
         literature: plan.held.literatureNotes,
@@ -143,17 +144,19 @@ export class ImportProfileModal extends Modal {
       footer,
       m.profile_import_replace(),
       () => this.#save(plan, button, error),
-    ).setWarning();
+    ).setDestructive();
     footerButton(footer, m.profile_import_cancel(), () => this.close());
   }
   #fresh(source: string, initial: PreparedProfileImport): void {
     frameDialog(this, { wide: true });
     this.contentEl.empty();
     const { controls, preview } = twoColumns(this.contentEl);
-    const header = controls.createDiv({ cls: "zt:flex zt:flex-col zt:gap-1" });
+    const header = controls.createDiv({
+      cls: cn("zt:flex zt:flex-col zt:gap-1"),
+    });
     header.createDiv({
       text: initial.manifest.name,
-      cls: "zt:text-base zt:leading-(--line-height-tight) zt:font-semibold",
+      cls: cn("zt:text-base zt:leading-(--line-height-tight) zt:font-semibold"),
       attr: { role: "heading", "aria-level": "3" },
     });
     header.createDiv({
@@ -164,7 +167,7 @@ export class ImportProfileModal extends Modal {
     });
     if (initial.manifest.description)
       header.createEl("p", {
-        cls: "zt:text-sm zt:leading-(--line-height-tight) zt:text-pretty",
+        cls: cn("zt:text-sm zt:leading-(--line-height-tight) zt:text-pretty"),
         text: initial.manifest.description,
       });
     const base = this.#deps.base;
@@ -219,7 +222,9 @@ export class ImportProfileModal extends Modal {
       note(controls, {
         text: m.profile_import_missing_style({ style: missingStyle }),
       }).set(m.profile_import_missing_style({ style: missingStyle }), "error");
-    const facts = controls.createDiv({ cls: "zt:flex zt:flex-col zt:gap-1" });
+    const facts = controls.createDiv({
+      cls: cn("zt:flex zt:flex-col zt:gap-1"),
+    });
     facts.createEl("p", {
       cls: NOTE_CLASS,
       text: m.profile_import_contents({ path: initial.path }),
@@ -286,7 +291,9 @@ export class ImportProfileModal extends Modal {
   }
   #match(container: HTMLElement, onChange?: () => void): void {
     const match = this.#plan.manifest.match;
-    const group = container.createDiv({ cls: "zt:flex zt:flex-col zt:gap-2" });
+    const group = container.createDiv({
+      cls: cn("zt:flex zt:flex-col zt:gap-2"),
+    });
     group.createEl("p", {
       cls: NOTE_CLASS,
       text:
@@ -294,11 +301,11 @@ export class ImportProfileModal extends Modal {
     });
     if (match === undefined) return;
     const row = group.createDiv({
-      cls: "zt:flex zt:items-center zt:justify-between zt:gap-3",
+      cls: cn("zt:flex zt:items-center zt:justify-between zt:gap-3"),
     });
     row.createSpan({
       text: m.profile_import_include_match(),
-      cls: "zt:text-sm zt:leading-(--line-height-tight)",
+      cls: cn("zt:text-sm zt:leading-(--line-height-tight)"),
     });
     new ToggleComponent(row)
       .setValue(this.#options.includeMatch!)
@@ -310,42 +317,19 @@ export class ImportProfileModal extends Modal {
   #partials(container: HTMLElement, onChange?: () => void): void {
     const plan = this.#plan.partials;
     if (plan.length === 0) return;
-    const group = container.createDiv({ cls: "zt:flex zt:flex-col zt:gap-2" });
-    const unpacked = plan
-      .filter(({ verdict }) => verdict === "write")
-      .map(({ name }) => name);
-    if (unpacked.length > 0)
-      group.createEl("p", {
-        cls: NOTE_CLASS,
-        text: m.profile_import_partials({ names: unpacked.join(", ") }),
-      });
-    const refused = plan
-      .filter(({ verdict }) => verdict === "refused")
-      .map(({ name }) => name);
-    if (refused.length > 0)
-      group.createEl("p", {
-        cls: NOTE_CLASS,
-        text: m.profile_import_partials_refused({ names: refused.join(", ") }),
-      });
-    const otherCase = plan
-      .filter(({ verdict }) => verdict === "other-case")
-      .map(({ name }) => name);
-    if (otherCase.length > 0)
-      group.createEl("p", {
-        cls: NOTE_CLASS,
-        text: m.profile_import_partials_other_case({
-          names: otherCase.join(", "),
-        }),
-      });
-    for (const { name } of plan.filter(
-      ({ verdict }) => verdict === "conflict",
-    )) {
+    const group = container.createDiv({
+      cls: cn("zt:flex zt:flex-col zt:gap-2"),
+    });
+    const { summaries, conflicts } = profileImportPartials(plan);
+    for (const text of summaries)
+      group.createEl("p", { cls: NOTE_CLASS, text });
+    for (const name of conflicts) {
       const row = group.createDiv({
-        cls: "zt:flex zt:items-center zt:justify-between zt:gap-3",
+        cls: cn("zt:flex zt:items-center zt:justify-between zt:gap-3"),
       });
       row.createSpan({
         text: m.profile_import_partial_replace({ name }),
-        cls: "zt:text-sm zt:leading-(--line-height-tight)",
+        cls: cn("zt:text-sm zt:leading-(--line-height-tight)"),
       });
       new ToggleComponent(row)
         .setValue(this.#replacePartials.has(name))
@@ -394,6 +378,24 @@ export class ImportProfileModal extends Modal {
     this.#decision.resolve(undefined);
     this.contentEl.empty();
   }
+}
+
+export function profileImportPartials(plan: PreparedProfileImport["partials"]) {
+  const names = (verdict: (typeof plan)[number]["verdict"]) =>
+    plan
+      .filter((partial) => partial.verdict === verdict)
+      .map((partial) => partial.name);
+  const summaries: string[] = [];
+  for (const [verdict, message] of [
+    ["write", m.profile_import_partials],
+    ["refused", m.profile_import_partials_refused],
+    ["other-case", m.profile_import_partials_other_case],
+  ] as const) {
+    const matching = names(verdict);
+    if (matching.length > 0)
+      summaries.push(message({ names: matching.join(", ") }));
+  }
+  return { summaries, conflicts: names("conflict") };
 }
 
 export function profileImportNotice(

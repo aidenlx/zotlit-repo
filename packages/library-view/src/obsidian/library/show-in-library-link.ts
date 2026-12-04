@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { ObsidianProtocolData } from "obsidian";
 
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
@@ -11,12 +11,20 @@ import {
   showInLibraryProtocolActionId,
 } from "@zotlit/protocol";
 
+class ProtocolQueryInvalid extends Schema.TaggedError<
+  ProtocolQueryInvalid,
+  { readonly brand: unique symbol }
+>()("ProtocolQueryInvalid", {
+  cause: Schema.Defect(),
+}) {}
+
 const handleShowInLibraryProtocol = Effect.fn(
   "protocol.handleShowInLibraryProtocol",
 )(function* (data: ObsidianProtocolData) {
-  const query = yield* Effect.try(() =>
-    parseShowInLibraryProtocolQuery(data),
-  ).pipe(
+  const query = yield* Effect.try({
+    try: () => parseShowInLibraryProtocolQuery(data),
+    catch: (cause) => ProtocolQueryInvalid.make({ cause }),
+  }).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Invalid protocol query").pipe(
         Effect.annotateLogs({ action: "show-in-library", error: error.cause }),

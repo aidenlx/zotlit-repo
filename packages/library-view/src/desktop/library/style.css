@@ -11,10 +11,6 @@
     "Noto Serif CJK SC", serif;
 }
 
-.zt-root button.zt-library-card-toggle {
-  all: revert-layer;
-}
-
 body.zt-is-resizing-library-card,
 body.zt-is-resizing-library-card * {
   cursor: col-resize !important;
@@ -23,4 +19,14 @@ body.zt-is-resizing-library-card * {
 body.zt-is-resizing-library-card-height,
 body.zt-is-resizing-library-card-height * {
   cursor: row-resize !important;
+}
+
+.zt-root a.zt-library-welcome-tile {
+  color: var(--text-normal);
+  text-decoration: none;
+}
+
+.zt-root a.zt-library-welcome-link {
+  color: var(--text-normal);
+  text-decoration-line: underline;
 }

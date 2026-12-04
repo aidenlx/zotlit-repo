@@ -1,54 +1,29 @@
----
-status: accepted
----
-
 # A host composes features on the plugin shell
 
 ## Context
 
-After ADR 0093 every feature lives in a package, but `apps/obsidian` still wrote the composition by hand: the Layer graph and its build strata (`services/plugin-layer.ts`), the handles (`services/plugin-runtime.ts`), the plugin class with every view, menu, suggest and ribbon registration (`zt-main.ts`), and the tab shell with its page order (`setting-tab/index.ts`). A feature that added a service changed three or four host files. ZotLit Reader and ZotLit Mobile would each copy all of it.
+After [ADR 0093](0093-the-query-views-and-the-library-view-are-two-layered-packages-and-the-app-is-a-host.md) every feature lives in a package, but `apps/obsidian` still wrote the composition by hand: the Layer graph and its build strata (`services/plugin-layer.ts`), the handles (`services/plugin-runtime.ts`), the plugin class with every view, menu, suggest and ribbon registration (`zt-main.ts`), and the tab shell with its page order (`setting-tab/index.ts`). A feature that added a service changed three or four host files. ZotLit Reader and ZotLit Mobile would each copy all of it.
 
 ## Decision
 
-- **A shell package.** `@zotlit/plugin-shell` owns the plugin class (`shellPlugin(host)`), the lifecycle and the interrupted start-up release, the runtime, start-up failure handling, the setting tab shell, and the platform services as two features (`platform`, `desktopPlatform`). Its `core/` and `obsidian/` layers read no Node.
-- **One value per feature.** Each feature package exports one `defineFeature` value: service groups (the tags each layer fills and reads), registrations, settings slices, setting tab entries and slots, rebuild streams, control codecs, protocol handlers, handles, and a start-up hook that answers its menu segments.
-- **The shell derives the rest.** The build order comes from the tags (a stable topological sort). The settings definition comes from the slices. The tab places entries by the host's page order. A page that shows rows of several features holds a slot that those features fill.
+- **A shell package with a Zotero-free base.** `@zotlit/plugin-shell` owns the plugin class (`shellPlugin(host)`), the lifecycle and the interrupted start-up release, the runtime, start-up failure handling, the setting tab shell, and the platform services (`platformBase` in `plugin-shell/src/obsidian/platform-base.ts` for log level, Language Pack notices, and the Advanced page; `platform` extending it with Zotero preferences, connections, and other Zotero services; `desktopPlatform` extending `platform` with desktop capabilities). Its `core/` and `obsidian/` layers read no Node.
+- **Two values per feature (Node-free base and desktop extension).** Each feature package exports a Node-free value (`src/obsidian/feature.ts`, `defineFeature`) and a desktop value (`src/desktop/feature.ts`, `extendFeature(base, parts)`): service groups (the tags each layer fills and reads), registrations, settings slices, setting tab entries and slots, rebuild streams, control codecs, protocol handlers, handles, and a start-up hook that answers its menu segments. A host lists one of them. `extendFeature` keeps the base's parts first, concatenates a slot both fill, and merges handles and menus; `handlesOf(base)` reads the extended feature's handles. Chosen over listing two values side by side so the host keeps one entry per feature, `defineHost`'s missing-port check, registration order, and handle lookup see one feature, and a host cannot list the desktop half without its base.
+- **Every page and `obsidian://` action has an owner.** A page that shows rows of several features belongs to one of them and holds slots (exporting slot IDs as a constant so fillers read their declaration); the Zotero and Advanced pages belong to the platform (`plugin-shell/src/obsidian/setting-pages/`). Each `obsidian://` action is a `protocolHandler` of the feature it acts on (may read the registration's Scope), with shared checks, outcomes, and notices in `@zotlit/plugin-services/obsidian/protocol/`.
+- **The shell derives the rest.** The build order comes from the tags (a stable topological sort, breaking service ties base-first inside a feature). The settings definition comes from the slices. The tab places entries by the host's page order.
 - **Open ports fail the build.** A group that reads a tag it does not list fails to type-check. A host whose features read a tag that none of them fills fails to type-check, and the error names each tag. A cross-feature function becomes a tag that the reading package owns.
-- **The host declares what differs.** The app keeps the feature list, the tab and menu orders, the settings history (`data.json` migrations), the Worker-backed capabilities, the plugin class's preflight, the build config and the host tests.
+- **The host declares what differs and supplies its identity.** `defineHost` takes the Language Pack catalog, runtime, namespace, and repository (so each host loads its own Messages from its own Resource Release), while the build supplies `__PLUGIN_ID__` for the log category. The app keeps the feature list, the tab and menu orders, the settings history (`data.json` migrations), the Worker-backed capabilities, the plugin class's preflight, the build config, and the host tests.
+- **Three host compositions share the shell:**
+  - **Desktop and Mobile ZotLit (`apps/obsidian`).** The entry chooses the desktop body (`src/zt-body.ts`) or the Mobile body (`src/obsidian/mobile/`) and its link actions once by `Platform.isDesktopApp`. Both hosts list the Obsidian feature values from `apps/obsidian/src/obsidian/features.ts`, and a type check holds the composed settings of both hosts equal. The shared library capabilities (ZoteroReads, the citation parse Worker, the Library Source actions, and the settings rows) are one feature value, `onlineLibraryCapabilities`, which each host extends with its Replica Root and Library Source.
+  - **ZotLit Reader (`apps/reader`).** Composes `platformBase`, a `FileSystem` group over the vault adapter, and `reader` (`@zotlit/reader-feature`) in `apps/reader/src/features.ts`, with no ZotLit and no Zotero (enforced by lint). Each plugin runs its own runtime; ZotLit reaches the Reader through the workspace handshake of `@zotlit/reader-api` ([ADR 0098](0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
 - **One list of plugin packages.** Vite, Vitest and ESLint read the list from `@zotlit/scripts/plugin-packages`, which follows the host's dependencies. `lint:plugin-packages` checks the two static copies (Tailwind `@source`, the turbo review inputs).
 
 ## Consequences
 
-- A new service is one `serviceGroup` in its owner's feature. A new feature is one entry in `features.ts` plus its tab and menu ids in `host.ts`.
-- The service start order is now derived from the tags, not the hand-written strata. Registration layers acquire concurrently after the service groups. Menu rows, tab pages and editor-suggest order stay as the host declares them.
-- A second host composes the platform and the features it needs, and supplies the ports they leave open. The annotations test fixture `reader-host.ts` is that composition for a reader, with stubs: ZoteroReads, FileSystem, ZoteroPref, ZoteroHttp, LocalServer, AnnotationNoteActions, AnnotationViewReveal, PdfTargetReader and ShowInLibrary.
-
-## Update: pages, handlers and Node-free values (2026-11-19)
-
-The first version of this decision left the setting pages that name several features and the `obsidian://` handlers in the app, as one host feature. They now have owners, and each feature has a value for a host without Node.
-
-- **Two values per feature.** A feature package exports a Node-free value (`src/obsidian/feature.ts`, `defineFeature`) and a desktop value (`src/desktop/feature.ts`, `extendFeature(base, parts)`). A host lists one of them. `extendFeature` keeps the base's parts first, concatenates a slot both fill, merges handles and menus; `handlesOf(base)` reads the extended feature's handles. Chosen over listing two values side by side: the host keeps one entry per feature, so `defineHost`'s missing-port check, registration order and handle lookup see one feature, and a host cannot list the desktop half without its base.
-- **Every page has an owner.** A page that shows rows of several features belongs to one of them and holds slots; the owner exports the slot ids as a constant so a filler's program reads their declaration. The Zotero and Advanced pages belong to the platform (`plugin-shell/src/obsidian/setting-pages/`).
-- **Every `obsidian://` action has an owner.** Each is a `protocolHandler` of the feature it acts on; the shared checks, outcomes and notices live in `@zotlit/plugin-services/obsidian/protocol/`. A handler may read the registration's Scope.
-
-Consequences:
-
-- The app holds no page and no handler. A Node-free host (`apps/obsidian/src/__fixtures__/mobile-host/`) composes the platform and every Obsidian value over 18 stub ports; `tsconfig.mobile.json` and `scripts/check-mobile-host.ts` check it in `typecheck`. The check proves the composition's ports and that its program reads no desktop file; it does not prove the absence of Node globals, because liquidjs's and undici's typings load `@types/node` into every program.
-- Service ties now break base-first inside a feature: AnnotationRepository builds before ExcerptPreparation/ExcerptDisplays, GraphCitations before AnnotationPopover (independent groups).
-
-## Update: ZotLit Reader is the second host (2026-11-20)
-
-The second host is ZotLit Reader (`apps/reader`). It composes the platform base and its own reader feature, and the annotations stay in ZotLit.
-
-- **Its features.** `apps/reader/src/features.ts` lists `platformBase`, a `FileSystem` group over the vault adapter, and `reader` (`@zotlit/reader-feature`): ZotLit Reader works with no ZotLit and no Zotero, and the annotation tools stay in ZotLit.
-- **A Zotero-free platform part.** `platformBase` (`plugin-shell/src/obsidian/platform-base.ts`) holds what every host has: the log level setting, the Language Pack notices and the Advanced page. `platform` extends it with the Zotero preferences, the connections and the other Zotero services. The Reader's lint keeps its imports to `platformBase` and Zotero-free packages.
-- **The host gives its identity as values.** `defineHost` takes the Language Pack catalog, runtime, namespace and repository, so each host loads its own Messages from its own Resource Release. The build gives the plugin id (`__PLUGIN_ID__`), which names the host's log category.
-- **Two plugins, one contract.** Each host runs its own runtime. ZotLit reaches the Reader through the workspace handshake of `@zotlit/reader-api`, and each host lists only its own features.
-
-Consequences:
-
-- `annotations/src/desktop/__fixtures__/reader-host.ts` stays a test of the annotations' ports over the full `platform`; ZotLit Reader's composition is `apps/reader/src/features.ts`.
-- A feature that both plugins need goes into a shared package and into each host's feature list; a feature of one plugin reaches the other only through the Reader API.
+- A new service is one `serviceGroup` in its owner's feature. A new feature is one entry in `features.ts` plus its tab and menu ids in `host.ts`. The app holds no shared setting page and no `obsidian://` handler.
+- The service start order is derived from the tags, not hand-written strata, breaking ties base-first inside a feature (for example AnnotationRepository before ExcerptPreparation/ExcerptDisplays, GraphCitations before AnnotationPopover). Registration layers acquire concurrently after the service groups. Menu rows, tab pages, and editor-suggest order stay as the host declares them.
+- `packages/annotations/src/desktop/__fixtures__/reader-host.ts` tests the annotations' ports over the full `platform` with stubs (`ZoteroReads`, `FileSystem`, `ZoteroPref`, `ZoteroHttp`, `LocalServer`, `AnnotationNoteActions`, `AnnotationViewReveal`, `PdfTargetReader`, and `ShowInLibrary`), while ZotLit Reader's own composition lives in `apps/reader/src/features.ts`.
+- A feature that both ZotLit and ZotLit Reader need goes into a shared package and into each host's feature list; a feature of one plugin reaches the other only through `@zotlit/reader-api`.
+- Runtime-zone checks on the Mobile host follow [ADR 0117](0117-runtime-zones-are-checked-by-the-module-graph.md).
 
 ## Acquisition and release contracts
 
@@ -66,17 +41,17 @@ The declarative tab reads settings through the first codec that claims a key. Ke
 
 Group the navigable pages below the top-level rows. The Zotero page follows the order a researcher encounters the choices. Put device-specific location details one page deeper. Desktop supplies database and sync rows because they need the Zotero data folder. The annotations feature supplies the editing row. Keep the selected Libraries in a separate list because Obsidian groups cannot contain lists. The Advanced page owns logging and the Language Pack reset and lets contributing features supply their own rows through slots.
 
-Use Obsidian's SecretStorage for remembered write authorization so the user can inspect or delete it in Keychain. See [the authorization decision](../../apps/obsidian/docs/adr/0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md). The desktop platform sends the Companion's post-checkpoint Freshness Signal through the same coalesced refresh path as filesystem events. See [the Freshness Signal decision](0024-freshness-signal-follows-the-checkpoint.md).
+Use Obsidian's SecretStorage for remembered write authorization so the user can inspect or delete it in Keychain. See [the authorization decision](../../apps/obsidian/docs/adr/0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md).
 
 ## Desktop host seams
 
 The desktop host supplies the embedded ZoteroReads and citation parsing worker bundles. Its Electron preflight checks the build-time minimum from package metadata before acquiring plugin resources and points users of older installers to the update notice. The End-to-end Run sees the composed service handle through a type-only entry. Tailwind scans the bundled packages through explicit sources. The repository lint checks that list against the plugin package manifest.
 
-Bundle-time declarations describe the worker source strings, the two Pandoc Lua variants, and the pinned Chinese Segmenter artifact. A host test can use a stub graph while checking composition.
+Bundle-time declarations describe the worker source strings and the two Pandoc Lua variants. A host test can use a stub graph while checking composition.
 
 The mobile fixture lists each Obsidian feature value and replaces the Node-only ports with stubs. Its type program excludes desktop registrations so those open registry entries cannot require desktop-only services. The runtime proof supplies memory-backed Obsidian sources, an empty settings store, and no graph view. Keep the stub Profile registry unloaded to avoid reading documents. The feature and port checks show that the graph can compose with supplied host capabilities.
 
-Profiles leads the settings pages because it extends the default Profile controls on the top page. Tests exercise the composed definition tree, including sibling ids and row order across feature slots. A snapshot of the real tree catches an accidental slot reorder. A lower bound on visited ids guards against testing an empty tree. The deep-link cases use ids from that same tree because links can fail silently when a definition is renamed. When tests need only a subset of services, install stubs for the other ports that fail if they are read. A tab rebuild test changes the Workbench Connection, the Language Pack, and settings through the subscriptions and verifies which changes affect definitions.
+Profiles leads the settings pages because it extends the default Profile controls on the top page. Tests exercise the composed definition tree, including sibling ids and row order across feature slots. A snapshot of the real tree catches an accidental slot reorder. A lower bound on visited ids guards against testing an empty tree. The deep-link cases use ids from that same tree because links can fail silently when a definition is renamed. When tests need only a subset of services, install stubs for the other ports that fail if they are read. A tab rebuild test changes the reminder flags, the Language Pack, and other settings through the subscriptions and verifies which changes affect definitions.
 
 ## Protocol integration tests
 

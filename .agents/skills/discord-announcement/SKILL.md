@@ -13,7 +13,7 @@ The audience is plugin users in the ZotLit Discord server. They want to know wha
 
 ### 1. Locate the changelog
 
-If `$ARGUMENTS` names a version or file path, use it. Otherwise read `apps/obsidian/package.json` `version` and look for `apps/docs/content/changelog/<version>.mdx`. If neither resolves, ask.
+If `$ARGUMENTS` names a version or file path, use it. Otherwise read the `version` of the Obsidian plugin's `package.json` and find the entry for that version in the docs site's changelog (`/changelog-entry` says where it is). If neither resolves, ask.
 
 ### 2. Read the entry
 
@@ -28,7 +28,7 @@ ZotLit <version> is out. <one-sentence summary of the release>.
 
 <companion line, if applicable>
 
-https://zotlit.aidenlx.site/changelog/<version>
+https://zotlit.com/changelog/<version>
 
 <sections>
 ```
@@ -44,10 +44,10 @@ Section rules:
 
 ### 4. Write and validate the message
 
-Write the draft to `/tmp/discord-<version>.md`. The complete Discord message must be at most 2,000 characters, including whitespace, Markdown, links, headings, and the companion line. Count the file contents after drafting. If it exceeds the limit, shorten the summary and bullets while keeping every changelog section represented. Verify the final count is at most 2,000 characters before reporting the file.
+Write the draft to `.scratch/discord-<version>.md` at the repository root. The complete Discord message must be at most 2,000 characters, including whitespace, Markdown, links, headings, and the companion line. Count the file contents after drafting. If it exceeds the limit, shorten the summary and bullets while keeping every changelog section represented. Verify the final count is at most 2,000 characters before reporting the file.
 
 ### 5. Slop check
 
-Run `/slop-check` on the written file. Fix high and medium flags in place. Em dashes are the most common hit; split into two sentences or use a period instead.
+Run the `slop-check` skill on the written file. Fix high and medium flags in place. Em dashes are the most common hit; split into two sentences or use a period instead.
 
 Print the file path back to the user.

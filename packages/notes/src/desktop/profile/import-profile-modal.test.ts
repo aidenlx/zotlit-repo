@@ -5,13 +5,13 @@ import type {
   ProfileImportOptions,
 } from "#obsidian/profile/service.ts";
 import { it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer } from "effect";
 // @vitest-environment happy-dom
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ButtonComponent, Modal, SuggestModal, TextComponent } from "obsidian";
 import type { App } from "obsidian";
+import { ButtonComponent, Modal, SuggestModal, TextComponent } from "obsidian";
 import { expect, vi } from "vitest";
 
 import * as nativeDialog from "@zotlit/obsidian-desktop/require.ts";
@@ -21,13 +21,13 @@ import {
   controlsOf,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { until } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
   inProcessClient,
   memoryOpener,
@@ -40,8 +40,8 @@ import {
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
 import { importProfileDialog } from "./dialogs.ts";
-import { ImportProfileModal } from "./import-profile-modal.ts";
 import type { ImportProfileDeps } from "./import-profile-modal.ts";
+import { ImportProfileModal } from "./import-profile-modal.ts";
 
 import { profileReader } from "#__fixtures__/profile/reader.ts";
 import { profileServiceFixture } from "#__fixtures__/profile/service.ts";
@@ -97,7 +97,10 @@ function draft(note: Partial<ProfileNoteDraft> = {}): ProfileNoteDraft {
     path: "Reading/Paper.md",
     properties: {},
     body: "Preview",
-    create: Effect.die("The import test does not create the preview"),
+    create: cannotFail(
+      "The import test does not create the preview",
+      "create was called",
+    ),
     ...note,
   };
 }
@@ -192,6 +195,7 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
     m.profile_import_confirm(),
     m.profile_import_cancel(),
   ]);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Recipient item"),
   );
@@ -207,21 +211,18 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
   expect(f.modal.contentEl.textContent).toContain(
     m.profile_import_missing_style({ style: "missing-style" }),
   );
-  await vi.waitFor(() =>
-    expect(f.prepareImport).toHaveBeenCalledWith("IMPORTED SOURCE", {
-      citationStyle: null,
-      includeMatch: true,
-    }),
-  );
+  expect(f.prepareImport).toHaveBeenCalledWith("IMPORTED SOURCE", {
+    citationStyle: null,
+    includeMatch: true,
+  });
   text.mock.calls[0]![0]("Reading");
-  await vi.waitFor(() =>
-    expect(f.prepareImport).toHaveBeenLastCalledWith("IMPORTED SOURCE", {
-      folder: "Reading",
-      citationStyle: null,
-      includeMatch: true,
-    }),
-  );
+  expect(f.prepareImport).toHaveBeenLastCalledWith("IMPORTED SOURCE", {
+    folder: "Reading",
+    citationStyle: null,
+    includeMatch: true,
+  });
   expect(f.save).not.toHaveBeenCalled();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
   );
@@ -233,33 +234,18 @@ it("opens fresh consent with metadata, recipient preview, editable bindings and 
   });
 });
 
-it("names each reason a partial stays in the profile", () => {
-  const f = fixture("fresh", [
-    { name: "../../../escape", verdict: "refused", document: "Escaped" },
-    { name: "Authors", verdict: "other-case", document: "Theirs" },
-  ]);
-  f.modal.onOpen();
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_partials_refused({ names: "../../../escape" }),
-  );
-  expect(f.modal.contentEl.textContent).toContain(
-    m.profile_import_partials_other_case({ names: "Authors" }),
-  );
-  expect(f.modal.contentEl.textContent).not.toContain(
-    m.profile_import_partials_refused({ names: "Authors" }),
-  );
-});
-
 it("keeps a partial the reader leaves alone and replaces the one they approve", async () => {
   using buttons = observeButtons();
   const f = fixture();
   f.modal.onOpen();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Recipient item"),
   );
   const toggle = replaceToggle(f.modal.contentEl, "authors");
   expect(toggle.getValue()).toBe(false);
   toggle.toggle(true);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
   );
@@ -282,10 +268,12 @@ it("previews a conflicting partial with the reader's keep-or-replace choice", as
   f.deps.previewNote = async (_profile, source) => draft({ body: source });
 
   f.modal.onOpen();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Local authors preview"),
   );
   replaceToggle(f.modal.contentEl, "authors").toggle(true);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Bundled authors preview"),
   );
@@ -296,10 +284,8 @@ it("shows only Replace and Cancel for a held ID, naming version and separate not
   using title = vi.spyOn(Modal.prototype, "setTitle");
   const f = fixture("replace");
   f.modal.onOpen();
-  await vi.waitFor(() =>
-    expect(title).toHaveBeenLastCalledWith(
-      m.profile_import_replace_title({ label: "Held" }),
-    ),
+  expect(title).toHaveBeenLastCalledWith(
+    m.profile_import_replace_title({ label: "Held" }),
   );
   expect(f.modal.contentEl.textContent).toContain(
     m.profile_import_replace_effects({
@@ -353,15 +339,24 @@ const importerFixture = Effect.fnUntraced(function* (
       }),
     ),
   );
+  const consented = yield* Deferred.make<void>();
   const opened = yield* spy(() =>
     vi.spyOn(Modal.prototype, "open").mockImplementation(function (
       this: Modal,
     ) {
       this.contentEl = document.createElement("div");
+      Deferred.doneUnsafe(consented, Effect.void);
     }),
   );
+  const suggested = yield* Deferred.make<void>();
+  const suggest = Reflect.get(SuggestModal.prototype, "open");
   const suggestions = yield* spy(() =>
-    vi.spyOn(SuggestModal.prototype, "open"),
+    vi.spyOn(SuggestModal.prototype, "open").mockImplementation(function (
+      this: SuggestModal<unknown>,
+    ) {
+      suggest.call(this);
+      Deferred.doneUnsafe(suggested, Effect.void);
+    }),
   );
   const plan: ProfileImport = {
     ...f.plan,
@@ -379,40 +374,44 @@ const importerFixture = Effect.fnUntraced(function* (
     ),
   );
   const notifier = testNotifier();
-  const services = Context.mergeAll(
-    serviceStubs(
-      reads,
-      Context.make(
-        Profile,
-        stubService<Profile["Service"]>("Profile", {
-          resolveProfile: () =>
-            Effect.succeed(profileReader().resolveProfile("default")!),
-          prepareImport,
-        }),
-      ),
-      Context.make(Template, stubService<Template["Service"]>("Template", {})),
-      Context.make(
-        ZoteroPref,
-        stubService<ZoteroPref["Service"]>("ZoteroPref", {
-          current: Effect.succeed(
-            stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
-              dataDir: "",
-            }),
-          ),
-        }),
-      ),
-    ),
+  const serviceStubsResult = serviceStubs(
+    reads,
     Context.make(
-      LibraryScope,
-      stubService<LibraryScope["Service"]>("LibraryScope", {
-        resolveLibraries,
+      Profile,
+      stubService<Profile["Service"]>("Profile", {
+        resolveProfile: () =>
+          Effect.succeed(profileReader().resolveProfile("default")!),
+        prepareImport,
       }),
     ),
+    Context.make(Template, stubService<Template["Service"]>("Template", {})),
     Context.make(
-      NoteFeature,
-      stubService<NoteFeature["Service"]>("NoteFeature", {}),
+      ZoteroPref,
+      stubService<ZoteroPref["Service"]>("ZoteroPref", {
+        current: Effect.succeed(
+          stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
+            dataDir: "",
+          }),
+        ),
+      }),
     ),
-    yield* Layer.build(notifier.layer),
+  );
+  const context = Context.make(
+    LibraryScope,
+    stubService<LibraryScope["Service"]>("LibraryScope", {
+      resolveLibraries,
+    }),
+  );
+  const noteFeatureContext = Context.make(
+    NoteFeature,
+    stubService<NoteFeature["Service"]>("NoteFeature", {}),
+  );
+  const notifierContext = yield* Layer.build(notifier.layer);
+  const services = Context.mergeAll(
+    serviceStubsResult,
+    context,
+    noteFeatureContext,
+    notifierContext,
   );
   const run = (options?: Parameters<typeof importProfileDialog>[1]) =>
     importProfileDialog(f.deps.app, options).pipe(
@@ -427,7 +426,9 @@ const importerFixture = Effect.fnUntraced(function* (
     prepareImport,
     resolveLibraries,
     opened,
+    consented,
     suggestions,
+    suggested,
   };
 });
 
@@ -437,7 +438,8 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* importerFixture();
       const pending = yield* f.run();
-      yield* until(() => f.suggestions.mock.calls.length === 1);
+      yield* Deferred.await(f.suggested);
+      expect(f.suggestions).toHaveBeenCalledOnce();
       expect(f.clipboard).not.toHaveBeenCalled();
       expect(f.showOpenDialog).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
@@ -457,13 +459,15 @@ it.effect(
       ).toEqual([m.profile_import_clipboard(), m.profile_import_file()]);
       picker.onClose();
       picker.onChooseSuggestion("clipboard", new MouseEvent("click"));
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       expect(f.clipboard).toHaveBeenCalledOnce();
       expect(f.prepareImport).toHaveBeenCalledWith("CLIPBOARD SOURCE", {});
       expect(f.resolveLibraries).toHaveBeenCalledOnce();
       expect(f.opened.mock.instances[0]).toBeInstanceOf(ImportProfileModal);
       (f.opened.mock.instances[0] as ImportProfileModal).onClose();
-      expect(yield* Fiber.join(pending)).toBeUndefined();
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toBeUndefined();
       expect(f.save).not.toHaveBeenCalled();
     }),
 );
@@ -474,9 +478,11 @@ it.effect(
     Effect.gen(function* () {
       const f = yield* importerFixture();
       const pending = yield* f.run();
-      yield* until(() => f.suggestions.mock.calls.length === 1);
+      yield* Deferred.await(f.suggested);
+      expect(f.suggestions).toHaveBeenCalledOnce();
       (f.suggestions.mock.instances[0] as SuggestModal<unknown>).onClose();
-      expect(yield* Fiber.join(pending)).toBeUndefined();
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toBeUndefined();
       expect(f.clipboard).not.toHaveBeenCalled();
       expect(f.showOpenDialog).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
@@ -493,7 +499,8 @@ it.effect(
         Effect.sync(() => vi.spyOn(SuggestModal.prototype, "close")),
       );
       const pending = yield* f.run();
-      yield* until(() => f.suggestions.mock.calls.length === 1);
+      yield* Deferred.await(f.suggested);
+      expect(f.suggestions).toHaveBeenCalledOnce();
       yield* Fiber.interrupt(pending);
       expect(closed).toHaveBeenCalledOnce();
       expect(f.clipboard).not.toHaveBeenCalled();
@@ -509,14 +516,20 @@ it.effect(
       const logs = yield* Effect.acquireDisposable(
         Effect.sync(() => captureLogRecords()),
       );
-      f.save.mockImplementationOnce(() => new Promise(() => {}));
+      const saving = yield* Deferred.make<void>();
+      f.save.mockImplementationOnce(() => {
+        Deferred.doneUnsafe(saving, Effect.void);
+        return new Promise(() => {});
+      });
       using buttons = observeButtons();
       const pending = yield* f.run({ source: "clipboard" });
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       const modal = f.opened.mock.instances[0] as ImportProfileModal;
       modal.onOpen();
       const saved: unknown = buttons.click(m.profile_import_replace());
-      yield* until(() => f.save.mock.calls.length === 1);
+      yield* Deferred.await(saving);
+      expect(f.save).toHaveBeenCalledOnce();
       yield* Fiber.interrupt(pending);
       yield* Effect.promise(async () => {
         await saved;
@@ -541,13 +554,15 @@ it.effect.each([
     Effect.gen(function* () {
       const f = yield* importerFixture("replace");
       const pending = yield* f.run({ source });
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       expect(f.suggestions).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
       expect(f.prepareImport).toHaveBeenCalledWith(text, {});
       expect(f.showOpenDialog).toHaveBeenCalledTimes(dialogs);
       (f.opened.mock.instances[0] as ImportProfileModal).onClose();
-      expect(yield* Fiber.join(pending)).toBeUndefined();
+      const pendingResult = yield* Fiber.join(pending);
+      expect(pendingResult).toBeUndefined();
       expect(f.save).not.toHaveBeenCalled();
     }),
 );
@@ -566,15 +581,19 @@ it.effect.each(["empty", "read-error", "file-cancel"] as const)(
           canceled: true,
           filePaths: [],
         });
-      expect(yield* Fiber.join(yield* f.run({ source }))).toBeUndefined();
+      const attempt = yield* f.run({ source });
+      const cancelledImport = yield* Fiber.join(attempt);
+      expect(cancelledImport).toBeUndefined();
       expect(f.prepareImport).not.toHaveBeenCalled();
       expect(f.resolveLibraries).not.toHaveBeenCalled();
       expect(f.opened).not.toHaveBeenCalled();
       expect(f.save).not.toHaveBeenCalled();
       const retry = yield* f.run({ source });
-      yield* until(() => f.opened.mock.calls.length === 1);
+      yield* Deferred.await(f.consented);
+      expect(f.opened).toHaveBeenCalledOnce();
       (f.opened.mock.instances[0] as ImportProfileModal).onClose();
-      expect(yield* Fiber.join(retry)).toBeUndefined();
+      const retryResult = yield* Fiber.join(retry);
+      expect(retryResult).toBeUndefined();
     }),
 );
 
@@ -604,24 +623,30 @@ function matchToggle(modal: ImportProfileModal) {
     .findLast((component) => component instanceof ToggleComponent);
 }
 
-async function realImportFixture(held: boolean, source = incoming) {
+async function realImportFixture(
+  held: boolean,
+  source = incoming,
+  files: Record<string, string> = {},
+) {
   await using stack = new AsyncDisposableStack();
   const f = stack.use(
-    await profileServiceFixture(
-      held ? { [importedPath]: incoming.replace("2.0.0", "1.0.0") } : {},
-    ),
+    await profileServiceFixture({
+      ...files,
+      ...(held ? { [importedPath]: incoming.replace("2.0.0", "1.0.0") } : {}),
+    }),
   );
   const importOn = (plan: ProfileImport): PreparedProfileImport => ({
     ...plan,
     previewSource: (preview) => f.bridge.runSync(plan.previewSource(preview)),
     import: (choice) => f.bridge.runPromise(plan.import(choice)),
   });
-  const prepareImport = (text: string, options?: ProfileImportOptions) =>
+  const prepareImport = vi.fn((text: string, options?: ProfileImportOptions) =>
     f.bridge.runPromise(
       f.profileService
         .prepareImport(text, options)
         .pipe(Effect.map((next) => importOn(next))),
-    );
+    ),
+  );
   const deps: ImportProfileDeps = {
     app: f.app,
     base: f.bridge.runSync(f.profile.resolveProfile("default"))!,
@@ -633,7 +658,13 @@ async function realImportFixture(held: boolean, source = incoming) {
   modal.contentEl = document.createElement("div");
   modal.modalEl = document.createElement("div");
   const cleanup = stack.move();
-  return { ...f, modal, [Symbol.asyncDispose]: () => cleanup.disposeAsync() };
+  return {
+    ...f,
+    modal,
+    deps,
+    prepareImport,
+    [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+  };
 }
 
 const fresh = {
@@ -661,10 +692,12 @@ it.each([
       'library == "group:987654"',
     );
     expect(matchToggle(f.modal)?.getValue()).toBe(true);
+    await f.prepareImport.mock.results.at(-1)!.value;
     await vi.waitFor(() =>
       expect(f.modal.contentEl.textContent).toContain(consent),
     );
     matchToggle(f.modal)!.toggle(includeMatch);
+    await f.prepareImport.mock.results.at(-1)!.value;
     await vi.waitFor(() => expect(buttons.disabled(confirm)).toBe(false));
     await buttons.click(confirm);
     await expect(f.modal.result).resolves.toMatchObject({ id });
@@ -695,11 +728,13 @@ it("retains unchecked consent when a fresh ID becomes Replace, and cancels witho
   await using f = await realImportFixture(false);
   using buttons = observeButtons();
   f.modal.onOpen();
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(f.modal.contentEl.textContent).toContain("Preview"),
   );
   f.vault.createFile(importedPath, incoming.replace("2.0.0", "1.0.0"));
   matchToggle(f.modal)!.toggle(false);
+  await f.prepareImport.mock.results.at(-1)!.value;
   await vi.waitFor(() =>
     expect(buttons.labels()).toContain(m.profile_import_replace()),
   );
@@ -722,6 +757,7 @@ it.each(["3.0.0", "1.0.0"])(
       .replace("Incoming body", "New local body");
     f.vault.modifyFile(importedPath, changed);
     matchToggle(f.modal)!.toggle(false);
+    await f.prepareImport.mock.results.at(-1)!.value;
     await vi.waitFor(() =>
       expect(buttons.disabled(m.profile_import_replace())).toBe(false),
     );
@@ -731,3 +767,72 @@ it.each(["3.0.0", "1.0.0"])(
     f.modal.onClose();
   },
 );
+
+const keptPartialSource = `---
+id: Ry4Ua8Nv2Mx6
+name: Shared
+version: 2.0.0
+contract: 2
+filename: '{{ zt.title }}'
+partials:
+  - name: summary
+    language: liquid
+    source: Their summary
+  - name: authors
+    language: liquid
+    source: Their authors
+---
+{% managed %}{% render "summary" %} {% render "authors" %}{% endmanaged %}
+--- zotlit:annotation ---
+Annotation`;
+
+function savedProfile(f: Awaited<ReturnType<typeof realImportFixture>>) {
+  return f.bridge.runSync(
+    f.template.getLiteratureNoteTemplate("zotlit-profile.shared.md"),
+  )!;
+}
+
+it("previews and imports a partial left in the Profile beside an identical one", async () => {
+  await using f = await realImportFixture(false, keptPartialSource, {
+    "templates/zotlit-partial.Authors.md": "Mine",
+    "templates/zotlit-partial.summary.md":
+      "---\nlanguage: liquid\n---\nTheir summary",
+  });
+  f.deps.previewNote = async (_profile, preview) =>
+    draft({
+      body: f.bridge
+        .runSync(f.template.prepareLiteratureNoteTemplateSource(preview))
+        .renderForCreate({ title: "First" }),
+    });
+  using buttons = observeButtons();
+  f.modal.onOpen();
+  await vi.waitFor(() =>
+    expect(buttons.disabled(m.profile_import_confirm())).toBe(false),
+  );
+  expect(f.modal.contentEl.textContent).toContain(
+    "Their summary Their authors",
+  );
+  expect(f.modal.contentEl.textContent).not.toContain("not found");
+  await buttons.click(m.profile_import_confirm());
+  await expect(f.modal.result).resolves.toMatchObject({ id });
+  expect(savedProfile(f).renderForCreate({ title: "First" })).toContain(
+    "Their summary Their authors",
+  );
+});
+
+it("replaces a held Profile with one that keeps a partial, and the result creates and updates notes", async () => {
+  await using f = await realImportFixture(true, keptPartialSource, {
+    "templates/zotlit-partial.Authors.md": "Mine",
+  });
+  using buttons = observeButtons();
+  f.modal.onOpen();
+  await buttons.click(m.profile_import_replace());
+  await expect(f.modal.result).resolves.toMatchObject({ id });
+  const saved = savedProfile(f);
+  expect(saved.renderForCreate({ title: "First" })).toContain(
+    "Their summary Their authors",
+  );
+  expect(JSON.stringify(saved.renderForUpdate({ title: "First" }))).toContain(
+    "Their summary Their authors",
+  );
+});

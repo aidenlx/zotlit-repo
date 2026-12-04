@@ -2,11 +2,12 @@ import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import type { Command } from "obsidian";
-import { describe, expect, vi } from "vitest";
+import { assert, describe, expect, vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -34,7 +35,7 @@ function layerCommand(refresh: () => ZoteroReads["Service"]["refresh"]) {
     );
 
     const command = host.commands.get(REFRESH_COMMAND);
-    if (!command) throw new Error(`${REFRESH_COMMAND} was not registered`);
+    assert(command, `${REFRESH_COMMAND} was not registered`);
     return { command };
   });
 }
@@ -60,7 +61,7 @@ describe("database refresh action", () => {
   it.effect("swallows DbUnavailable", () =>
     Effect.gen(function* () {
       const refresh = vi.fn(() =>
-        Effect.fail(new DbUnavailable({ message: "database unavailable" })),
+        Effect.fail(DbUnavailable.make({ message: "database unavailable" })),
       );
       const { command } = yield* layerCommand(refresh);
 
@@ -82,7 +83,9 @@ describe("database refresh action", () => {
   it.effect("rethrows any other error", () =>
     Effect.gen(function* () {
       const failure = new Error("refresh failed");
-      const { command } = yield* layerCommand(() => Effect.die(failure));
+      const { command } = yield* layerCommand(() =>
+        cannotFail("The test makes the refresh crash", failure),
+      );
 
       const error = yield* Effect.promise(() =>
         run(command).then(
@@ -90,7 +93,7 @@ describe("database refresh action", () => {
           (error: unknown) => error,
         ),
       );
-      expect(error).toBe(failure);
+      expect((error as Error).cause).toBe(failure);
     }),
   );
 
@@ -112,13 +115,17 @@ describe("database refresh action", () => {
   it.effect("stops a pending refresh at unload and ends quietly", () =>
     Effect.gen(function* () {
       const never = yield* Deferred.make<void>();
+      const entered = yield* Deferred.make<void>();
       const scope = yield* Scope.make();
-      const { command } = yield* layerCommand(() => Deferred.await(never)).pipe(
-        Scope.provide(scope),
-      );
+      const { command } = yield* layerCommand(() =>
+        Effect.andThen(
+          Deferred.succeed(entered, undefined),
+          Deferred.await(never),
+        ),
+      ).pipe(Scope.provide(scope));
 
       const running = run(command);
-      yield* Effect.yieldNow;
+      yield* Deferred.await(entered);
       yield* Scope.close(scope, Exit.void);
 
       yield* Effect.promise(() => running);

@@ -10,8 +10,8 @@ import {
   Scope,
   Stream,
 } from "effect";
-import { FileSystemAdapter, Scope as ObsidianScope } from "obsidian";
-import type { App, TFile, Vault } from "obsidian";
+import type { App, TFile } from "obsidian";
+import { Scope as ObsidianScope } from "obsidian";
 import { beforeEach, afterEach, expect } from "vitest";
 
 import {
@@ -55,9 +55,7 @@ const host = () => {
     containerEl: document.createElement("div"),
     scope: new ObsidianScope(),
   });
-  const app = stubService<App>("App", {
-    vault: stubService<Vault>("Vault", { adapter: new FileSystemAdapter() }),
-  });
+  const app = stubService<App>("App", {});
   return { workspace, reader, view, app };
 };
 
@@ -88,15 +86,17 @@ it.effect(
       );
       const attached = attachReader(editor, h.view);
       h.workspace.layoutReady();
-      expect(yield* editor.bindings).toHaveLength(1);
+      const bindings = yield* editor.bindings;
+      expect(bindings).toHaveLength(1);
       yield* Scope.close(scope, Exit.succeed(undefined));
-      expect(yield* editor.bindings).toEqual([]);
-      expect(yield* Fiber.join(announced)).toEqual([
-        "attachments/rougier-2014.pdf",
-      ]);
+      const closedBindings = yield* editor.bindings;
+      expect(closedBindings).toEqual([]);
+      const announcedResult = yield* Fiber.join(announced);
+      expect(announcedResult).toEqual(["attachments/rougier-2014.pdf"]);
       h.reader.navigateTo("#page=1&zt-annotation=PUPR5FG5");
       attached?.[Symbol.dispose]();
-      expect(yield* editor.bindings).toEqual([]);
+      const detachedBindings = yield* editor.bindings;
+      expect(detachedBindings).toEqual([]);
     }),
 );
 
@@ -124,7 +124,8 @@ it.effect(
       yield* Scope.close(scope, Exit.succeed(undefined));
       h.workspace.layoutReady();
       expect(attachReader(editor, h.view)).toBeUndefined();
-      expect(yield* editor.bindings).toEqual([]);
+      const bindings = yield* editor.bindings;
+      expect(bindings).toEqual([]);
     }),
 );
 
@@ -172,6 +173,7 @@ it.effect(
       yield* Scope.close(scope, Exit.succeed(undefined));
       yield* Deferred.await(stopped);
       yield* Effect.promise(() => binding.refreshed);
-      expect(yield* editor.bindings).toEqual([]);
+      const bindings = yield* editor.bindings;
+      expect(bindings).toEqual([]);
     }),
 );

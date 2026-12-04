@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
 
-import { Logo } from "@/components/logo.tsx";
-import * as m from "@/paraglide/messages.js";
+import { Logo } from "#components/logo.tsx";
+import * as m from "#paraglide/messages.js";
 
 const linkClass =
-  "rounded-sm px-1 py-1.5 text-[0.9375rem] text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring";
+  "rounded-sm px-1 py-1.5 text-meta text-fd-muted-foreground transition-colors hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring";
 
 export function LearnHeader() {
   return (
@@ -14,9 +14,9 @@ export function LearnHeader() {
         aria-label="ZotLit"
         className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring"
       >
-        <Logo small className="text-[1.25rem]" />
+        <Logo small className="text-wordmark" />
       </Link>
-      <span className="font-mono text-[0.6875rem] font-medium tracking-[0.08em] text-fd-muted-foreground uppercase">
+      <span className="label-voice text-label-sm font-medium text-fd-muted-foreground">
         {m.docs_nav_learn()}
       </span>
       <span className="flex-1" />

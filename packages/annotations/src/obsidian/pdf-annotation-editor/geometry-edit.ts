@@ -7,6 +7,7 @@ import type {
   PdfTextPosition,
 } from "@zotlit/db";
 
+import type { Corner, FitMode, TextMeasure } from "./free-text-layout.ts";
 import {
   anchorCorner,
   fitStoredTextBox,
@@ -14,7 +15,6 @@ import {
   turnBy,
   turnedBounds,
 } from "./free-text-layout.ts";
-import type { Corner, FitMode, TextMeasure } from "./free-text-layout.ts";
 import type { Point } from "./hit-test.ts";
 
 import { writePosition } from "#obsidian/annotation-repository/write.ts";
@@ -139,9 +139,10 @@ export function rangeHandles(
   if (type !== "highlight" && type !== "underline") return [];
   if (position.kind !== "pdf-rects") return [];
   const first = position.rects[0];
-  const spilled = position.nextPageRects?.length
-    ? position.nextPageRects
-    : undefined;
+  const spilled =
+    (position.nextPageRects?.length ?? 0) > 0
+      ? position.nextPageRects
+      : undefined;
   const last = (spilled ?? position.rects).at(-1);
   if (!first || !last) return [];
   const handle = (
@@ -534,7 +535,7 @@ function resizeText(
     const scaled = round(fontSize * (reached / width) * 2) / 2;
     return {
       ...confirmed,
-      fontSize: scaled || fontSize,
+      fontSize: scaled !== 0 ? scaled : fontSize,
       rects: [
         anchorCorner(old, [reached, (reached * (y2 - y1)) / width], {
           rotation,

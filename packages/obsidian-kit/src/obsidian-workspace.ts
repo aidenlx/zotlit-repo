@@ -1,7 +1,6 @@
 import type { ObsidianEventEmitter } from "#obsidian-event-source.ts";
+import type { Scope, Stream } from "effect";
 import { Context, Effect, Layer, Schema } from "effect";
-import type { Cause, Scope, Stream } from "effect";
-import { MarkdownView, View } from "obsidian";
 import type {
   Editor,
   MarkdownFileInfo,
@@ -16,6 +15,7 @@ import type {
   WorkspaceLeaf,
   WorkspaceRoot,
 } from "obsidian";
+import { MarkdownView, View } from "obsidian";
 
 import { logAndContinue } from "@zotlit/plugin-kernel/effect-log.ts";
 
@@ -34,6 +34,25 @@ export class OpenLinkFailed extends Schema.TaggedError<
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}
+
+export class WorkspaceFileReadFailed extends Schema.TaggedError<
+  WorkspaceFileReadFailed,
+  { readonly brand: unique symbol }
+>()("WorkspaceFileReadFailed", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+export class RevealLeafFailed extends Schema.TaggedError<
+  RevealLeafFailed,
+  { readonly brand: unique symbol }
+>()("RevealLeafFailed", {
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
+
+const causeMessage = (cause: unknown): string =>
+  cause instanceof Error ? cause.message : String(cause);
 
 export type WorkspaceSource = Pick<
   ObsidianWorkspace,
@@ -76,6 +95,33 @@ export function insertionEditor(
     : null;
 }
 
+export function holdsInsertion(
+  source: Pick<WorkspaceSource, "activeEditor" | "getMostRecentLeaf">,
+  target: MarkdownFileInfo,
+): boolean {
+  if (target instanceof MarkdownView) {
+    const { leaf } = target;
+    return (
+      leaf.view === target &&
+      target.getMode() === "source" &&
+      source.getMostRecentLeaf(leaf.getContainer()) === leaf
+    );
+  }
+  const current = insertionEditor(source);
+  return (
+    current !== null &&
+    current.editor === target.editor &&
+    current.file === target.file
+  );
+}
+
+export function keptInsertion(
+  source: Pick<WorkspaceSource, "activeEditor" | "getMostRecentLeaf">,
+  aimed: MarkdownFileInfo | null,
+): MarkdownFileInfo | null {
+  return aimed && holdsInsertion(source, aimed) ? aimed : null;
+}
+
 export type WorkspaceEvent =
   | {
       readonly _tag: "quick-preview";
@@ -88,7 +134,11 @@ export type WorkspaceEvent =
       readonly _tag: "active-leaf-change";
       readonly leaf: WorkspaceLeaf | null;
     }
-  | { readonly _tag: "css-change" };
+  | { readonly _tag: "css-change" }
+  | {
+      readonly _tag: "window-open" | "window-close";
+      readonly window: Window;
+    };
 
 export interface FileMenuOrigin {
   readonly source: string;
@@ -98,6 +148,7 @@ export interface FileMenuOrigin {
 export interface WorkspaceShape {
   readonly activeView: Effect.Effect<View | null>;
   readonly activeEditor: Effect.Effect<MarkdownFileInfo | null>;
+  readonly activeLeaf: Effect.Effect<WorkspaceLeaf | null>;
   readonly insertionEditor: Effect.Effect<MarkdownFileInfo | null>;
   readonly sidebarRoots: Effect.Effect<
     Pick<WorkspaceSource, "leftSplit" | "rightSplit">
@@ -106,6 +157,7 @@ export interface WorkspaceShape {
   readonly requestSaveLayout: Effect.Effect<void>;
   readonly layoutReady: Effect.Effect<void>;
   readonly changes: Stream.Stream<WorkspaceEvent>;
+  readonly windows: Effect.Effect<readonly Window[]>;
   readonly getActiveFile: Effect.Effect<TFile | null>;
   readonly activeMarkdownView: Effect.Effect<MarkdownView | null>;
   readonly markdownViews: Effect.Effect<readonly MarkdownView[]>;
@@ -114,7 +166,7 @@ export interface WorkspaceShape {
     file: TFile,
     exclude?: TextFileView,
   ): Effect.Effect<TextFileView | null>;
-  readonly readWorkspaceFile: Effect.Effect<unknown, Cause.UnknownError>;
+  readonly readWorkspaceFile: Effect.Effect<unknown, WorkspaceFileReadFailed>;
   readonly updateOptions: Effect.Effect<void>;
   readonly requestActiveLeafEvents: Effect.Effect<void>;
   openLinkText(
@@ -141,7 +193,7 @@ export interface WorkspaceShape {
     size: { readonly width: number; readonly height: number },
   ): Effect.Effect<void>;
   readonly rootSplit: Effect.Effect<WorkspaceRoot>;
-  revealLeaf(leaf: WorkspaceLeaf): Effect.Effect<void, Cause.UnknownError>;
+  revealLeaf(leaf: WorkspaceLeaf): Effect.Effect<void, RevealLeafFailed>;
   setActiveLeaf(
     leaf: WorkspaceLeaf,
     options?: { readonly focus?: boolean },
@@ -157,6 +209,12 @@ export interface WorkspaceShape {
   onEditorMenu<R = never>(
     handler: (
       menu: Menu,
+      editor: Editor,
+      info: MarkdownView | MarkdownFileInfo,
+    ) => Effect.Effect<void, never, R>,
+  ): Effect.Effect<void, never, R | Scope.Scope>;
+  onEditorChange<R = never>(
+    handler: (
       editor: Editor,
       info: MarkdownView | MarkdownFileInfo,
     ) => Effect.Effect<void, never, R>,
@@ -184,17 +242,29 @@ export const makeWorkspace = Effect.fnUntraced(function* (
     (leaf: WorkspaceLeaf | null) => ({ _tag: "active-leaf-change", leaf }),
   );
   yield* events.listen(source, "css-change", () => ({ _tag: "css-change" }));
+  yield* events.listen(
+    source,
+    "window-open",
+    (_win: unknown, window: Window) => ({ _tag: "window-open", window }),
+  );
+  yield* events.listen(
+    source,
+    "window-close",
+    (_win: unknown, window: Window) => ({ _tag: "window-close", window }),
+  );
 
-  const menuHook = <Args extends unknown[], R>(
+  const callbackHook = <Args extends unknown[], R>(
     name: string,
+    failure: string,
     toEffect: (...args: Args) => Effect.Effect<void, never, R>,
   ) =>
     Effect.gen(function* () {
-      const run = Effect.runSyncWith(yield* Effect.context<R>());
+      const context = yield* Effect.context<R>();
+      const run = Effect.runSyncWith(context);
       yield* obsidianListener(source, name, (...args) => {
         run(
           toEffect(...(args as Args)).pipe(
-            logAndContinue("Menu handler failed", "workspace", { menu: name }),
+            logAndContinue(failure, "workspace", { event: name }),
           ),
         );
       });
@@ -214,12 +284,22 @@ export const makeWorkspace = Effect.fnUntraced(function* (
     activeView: Effect.sync(() => source.getActiveViewOfType(View)).pipe(
       Effect.withSpan("Workspace.activeView"),
     ),
+    activeLeaf: Effect.sync(
+      () => source.getActiveViewOfType(View)?.leaf ?? null,
+    ).pipe(Effect.withSpan("Workspace.activeLeaf")),
     activeEditor: Effect.sync(() => source.activeEditor).pipe(
       Effect.withSpan("Workspace.activeEditor"),
     ),
     insertionEditor: Effect.sync(() => insertionEditor(source)).pipe(
       Effect.withSpan("Workspace.insertionEditor"),
     ),
+    windows: Effect.sync(() => {
+      const windows = new Set<Window>();
+      source.iterateAllLeaves((leaf) => {
+        windows.add(leaf.getContainer().win);
+      });
+      return [...windows];
+    }).pipe(Effect.withSpan("Workspace.windows")),
     sidebarRoots: Effect.sync(() => ({
       leftSplit: source.leftSplit,
       rightSplit: source.rightSplit,
@@ -255,7 +335,14 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       const read = source.readWorkspaceFile?.bind(source);
       return read === undefined
         ? Effect.succeed(null)
-        : Effect.tryPromise(() => read());
+        : Effect.tryPromise({
+            try: () => read(),
+            catch: (cause) =>
+              WorkspaceFileReadFailed.make({
+                message: causeMessage(cause),
+                cause,
+              }),
+          });
     }).pipe(Effect.withSpan("Workspace.readWorkspaceFile")),
     updateOptions: Effect.sync(() => source.updateOptions()).pipe(
       Effect.withSpan("Workspace.updateOptions"),
@@ -274,9 +361,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
               options.state,
             ),
           catch: (cause) =>
-            new OpenLinkFailed({
+            OpenLinkFailed.make({
               linktext,
-              message: cause instanceof Error ? cause.message : String(cause),
+              message: causeMessage(cause),
               cause,
             }),
         }),
@@ -301,7 +388,11 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       Effect.withSpan("Workspace.rootSplit"),
     ),
     revealLeaf: Effect.fn("Workspace.revealLeaf")((leaf) =>
-      Effect.tryPromise((_signal) => source.revealLeaf(leaf)),
+      Effect.tryPromise({
+        try: () => source.revealLeaf(leaf),
+        catch: (cause) =>
+          RevealLeafFailed.make({ message: causeMessage(cause), cause }),
+      }),
     ),
     setActiveLeaf: Effect.fn("Workspace.setActiveLeaf")((leaf, options = {}) =>
       Effect.sync(() => source.setActiveLeaf(leaf, options)),
@@ -310,8 +401,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       yield* Effect.sync(() => source.trigger(name, ...data));
     }),
     onFileMenu: Effect.fn("Workspace.onFileMenu")((handler) =>
-      menuHook(
+      callbackHook(
         "file-menu",
+        "Menu handler failed",
         (
           ...[menu, file, from, leaf]: [
             Menu,
@@ -323,10 +415,19 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       ),
     ),
     onEditorMenu: Effect.fn("Workspace.onEditorMenu")((handler) =>
-      menuHook(
+      callbackHook(
         "editor-menu",
+        "Menu handler failed",
         (menu: Menu, editor: Editor, info: MarkdownView | MarkdownFileInfo) =>
           handler(menu, editor, info),
+      ),
+    ),
+    onEditorChange: Effect.fn("Workspace.onEditorChange")((handler) =>
+      callbackHook(
+        "editor-change",
+        "Editor change handler failed",
+        (editor: Editor, info: MarkdownView | MarkdownFileInfo) =>
+          handler(editor, info),
       ),
     ),
   });

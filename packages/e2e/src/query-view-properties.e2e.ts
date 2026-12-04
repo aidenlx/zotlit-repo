@@ -1,6 +1,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import {
+  notStringMatching,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
+
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   BYTE_ORDER_MARK,
@@ -34,7 +39,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -75,10 +80,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).save();
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -260,10 +265,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        let blob: Blob | null = null,
-          name: string | null = null;
+        const captured: { blob: Blob | null } = { blob: null };
+        let name: string | null = null;
         URL.createObjectURL = (b) => {
-          blob = b as Blob;
+          captured.blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = new Proxy(click, {
@@ -282,21 +287,30 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
+        const { blob } = captured;
         return {
           name,
-          type: (blob as Blob | null)?.type ?? null,
-          text: blob
-            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                await (blob as Blob).arrayBuffer(),
-              )
-            : null,
+          type: blob?.type ?? null,
+          text:
+            blob !== null
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                  await blob.arrayBuffer(),
+                )
+              : null,
         };
       },
       undefined,
     )) as { name: string | null; type: string | null; text: string | null };
     const rows = await queryRows("pageLabel,colorName", "2");
     const cell = (value: unknown) => {
-      const text = value === null || value === undefined ? "" : String(value);
+      const text =
+        value === null || value === undefined
+          ? ""
+          : typeof value === "string"
+            ? value
+            : typeof value === "number" || typeof value === "boolean"
+              ? String(value)
+              : JSON.stringify(value);
       return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
     };
     expect(exported).toEqual({
@@ -331,7 +345,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ({ app, page }, { button, popup: selector, ready }) => {
         const popup = activeDocument.querySelector<HTMLElement>(selector)!;
         if (popup?.querySelector<HTMLElement>(ready)) return true;
-        if (!popup)
+        if (popup == null)
           page.press(
             (
               app.workspace.getMostRecentLeaf()!
@@ -444,7 +458,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           for (const path of notePaths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
         },
         { layout, notePaths: [path, notePath] },
@@ -483,10 +497,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).save();
               const el = (view as import("obsidian").ItemView).contentEl;
               const columns = [
@@ -636,7 +650,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               page
                 .querySelector<HTMLElement>("[data-query-formula-syntax]")
                 ?.getAttribute("data-query-formula-syntax") ?? null,
-            save: save ? !save.disabled : null,
+            save: save != null ? !save.disabled : null,
           };
         },
         { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -652,7 +666,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const save = popup.querySelector<HTMLButtonElement>(
             "[data-chooser-page] [data-query-formula-save]",
           )!;
-          if (save) {
+          if (save != null) {
             press(save, "Save");
             await until("page of the Formula", () =>
               popup.querySelector<HTMLElement>("[data-query-property-page]")!,
@@ -686,9 +700,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             expected === "[]"
               ? content.getAttribute("aria-invalid") === "false"
               : texts() === expected,
-          ).catch((error) => {
+          ).catch((error: unknown) => {
             throw new Error(
-              `${error.message}: ${texts()}, aria-invalid ${content.getAttribute("aria-invalid")}`,
+              `${error instanceof Error ? error.message : String(error)}: ${texts()}, aria-invalid ${content.getAttribute("aria-invalid")}`,
             );
           });
           return {
@@ -888,7 +902,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }) => {
         (
           app.workspace.getMostRecentLeaf()!
-            .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.document.setViewLayout(0, "list");
       },
       undefined,
@@ -902,7 +916,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }) => {
         (
           app.workspace.getMostRecentLeaf()!
-            .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.document.setViewLayout(0, "table");
       },
       undefined,
@@ -993,9 +1007,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          !!popup &&
-          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
-          !!popup.querySelector<HTMLElement>("[data-query-property]")!
+          popup != null &&
+          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
+          popup.querySelector<HTMLElement>("[data-query-property]") != null
         );
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -1034,7 +1048,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1097,7 +1111,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -1119,7 +1133,7 @@ views:
                       "[data-query-table] thead [data-query-column]",
                     ),
                   ].map((n) => [
-                    n.getAttribute("data-query-column"),
+                    String(n.getAttribute("data-query-column")),
                     n.getAttribute("data-query-formula-issue"),
                   ]),
                 ),
@@ -1151,10 +1165,10 @@ views:
         async ({ app }, { text }) => {
           const view = app.workspace.getMostRecentLeaf()!.view;
           (
-            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).setViewData(text);
           await (
-            view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           ).save();
           return String(true);
         },
@@ -1309,7 +1323,7 @@ views:
       async ({ app }) => {
         (
           app.workspace.getMostRecentLeaf()!
-            .view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+            .view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.document.removeFormula("next");
       },
       undefined,
@@ -1343,7 +1357,7 @@ views:
         async ({ app }, { layout, path }) => {
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1420,7 +1434,7 @@ views:
                   state: { ...leaf.getViewState().state, view: name },
                 });
               await (
-                leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (leaf.view as import("obsidian").ItemView).contentEl;
               return JSON.stringify(
@@ -1434,7 +1448,7 @@ views:
                   ].map((n) => [
                     n.getAttribute("data-query-error"),
                     n.getAttribute("aria-label"),
-                    !!n.querySelector<SVGSVGElement>("svg")!,
+                    n.querySelector<SVGSVGElement>("svg") != null,
                   ]),
                 })),
               );
@@ -1449,11 +1463,11 @@ views:
     };
     const marked = {
       errors: [["unparseable-text", message, true]],
-      text: expect.not.stringContaining("Error"),
+      text: notStringMatching("Error"),
     };
     const unmarked = {
       errors: [],
-      text: expect.stringContaining(positionDocumentItem.date.slice(0, 4)),
+      text: stringContaining(positionDocumentItem.date.slice(0, 4)),
     };
     const expectMarks = (shown: Shown[]) => {
       expect(shown).toEqual(
@@ -1477,7 +1491,11 @@ views:
           ? ""
           : typeof value === "object"
             ? `Error: ${(value as { message: string }).message}`
-            : String(value);
+            : typeof value === "string"
+              ? value
+              : typeof value === "number" || typeof value === "boolean"
+                ? String(value)
+                : JSON.stringify(value);
       return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
     };
     const lines = (separator: string, newline: string) =>
@@ -1533,10 +1551,10 @@ views:
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        let blob: Blob | null = null,
-          name: string | null = null;
+        const captured: { blob: Blob | null } = { blob: null };
+        let name: string | null = null;
         URL.createObjectURL = (b) => {
-          blob = b as Blob;
+          captured.blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = new Proxy(click, {
@@ -1555,14 +1573,16 @@ views:
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
+        const { blob } = captured;
         return {
           name,
-          type: (blob as Blob | null)?.type ?? null,
-          text: blob
-            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                await (blob as Blob).arrayBuffer(),
-              )
-            : null,
+          type: blob?.type ?? null,
+          text:
+            blob !== null
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                  await blob.arrayBuffer(),
+                )
+              : null,
         };
       },
       {
@@ -1601,7 +1621,7 @@ views:
           pageHelpers.closePopovers(activeDocument);
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1642,10 +1662,10 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).save();
               const el = (view as import("obsidian").ItemView).contentEl;
               const header = [
@@ -1658,7 +1678,7 @@ views:
               ]);
               const popup =
                 activeDocument.querySelector<HTMLElement>(popupSelector)!;
-              if (!popup) return "null";
+              if (popup == null) return "null";
               const names = ["title", "formula.year"]
                 .map((property) =>
                   popup.querySelector<HTMLElement>(
@@ -1732,8 +1752,8 @@ views:
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          !!popup &&
-          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
+          popup != null &&
+          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
           popup.ownerDocument.activeElement?.getAttribute("role") === "combobox"
         );
       },
@@ -1857,9 +1877,9 @@ views:
         const create = URL.createObjectURL;
         // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
         const click = HTMLAnchorElement.prototype.click;
-        let blob: Blob | null = null;
+        const captured: { blob: Blob | null } = { blob: null };
         URL.createObjectURL = (b) => {
-          blob = b as Blob;
+          captured.blob = b as Blob;
           return create.call(URL, b);
         };
         HTMLAnchorElement.prototype.click = function () {};
@@ -1874,12 +1894,14 @@ views:
           URL.createObjectURL = create;
           HTMLAnchorElement.prototype.click = click;
         }
+        const { blob } = captured;
         return {
-          text: blob
-            ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-                await (blob as Blob).arrayBuffer(),
-              )
-            : null,
+          text:
+            blob !== null
+              ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+                  await blob.arrayBuffer(),
+                )
+              : null,
         };
       },
       {
@@ -1897,9 +1919,9 @@ views:
       async (_context, { popupSelector }) => {
         const popup = activeDocument.querySelector<HTMLElement>(popupSelector)!;
         return (
-          !!popup &&
-          !popup.querySelector<HTMLElement>("[data-chooser-page]")! &&
-          !!popup.querySelector<HTMLElement>("[data-query-property]")!
+          popup != null &&
+          popup.querySelector<HTMLElement>("[data-chooser-page]") == null &&
+          popup.querySelector<HTMLElement>("[data-query-property]") != null
         );
       },
       { popupSelector: `${"[data-query-properties-popup]"}` },
@@ -1941,7 +1963,7 @@ views:
           );
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -1977,7 +1999,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -1985,10 +2007,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -2020,10 +2042,12 @@ views:
                 const line = el.querySelector<HTMLElement>(
                   ".table-drag-target.mod-col",
                 )!;
-                const at = line
-                  ? Math.round(line.getBoundingClientRect().left)
-                  : null;
-                const layer = line ? getComputedStyle(line).zIndex : null;
+                const at =
+                  line != null
+                    ? Math.round(line.getBoundingClientRect().left)
+                    : null;
+                const layer =
+                  line != null ? getComputedStyle(line).zIndex : null;
                 const header = getComputedStyle(th("title")).zIndex;
                 fire(th("date"), "drop", date.left + 5);
                 fire(th("title"), "dragend", 0);
@@ -2036,7 +2060,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2087,7 +2111,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2095,10 +2119,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2143,7 +2167,7 @@ views:
                 );
                 await frame();
                 const menu =
-                  !!activeDocument.querySelector<HTMLElement>(".menu")!;
+                  activeDocument.querySelector<HTMLElement>(".menu") != null;
                 return {
                   before,
                   live,
@@ -2154,7 +2178,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2210,7 +2234,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2218,10 +2242,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2271,7 +2295,7 @@ views:
                 return { before, live, after: width("title") };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2318,7 +2342,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2326,10 +2350,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2353,7 +2377,7 @@ views:
                 return { after: width("date") };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2398,7 +2422,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2406,10 +2430,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2472,7 +2496,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2524,7 +2548,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2532,10 +2556,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -2581,7 +2605,8 @@ views:
                 );
                 await until(
                   "first menu closes",
-                  () => !activeDocument.querySelector<HTMLElement>(".menu")!,
+                  () =>
+                    activeDocument.querySelector<HTMLElement>(".menu") == null,
                 );
                 await open("firstAuthor");
                 const sized = read();
@@ -2597,12 +2622,13 @@ views:
                 );
                 await until(
                   "second menu closes",
-                  () => !activeDocument.querySelector<HTMLElement>(".menu")!,
+                  () =>
+                    activeDocument.querySelector<HTMLElement>(".menu") == null,
                 );
                 return { auto, sized, after: width("firstAuthor") };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2666,7 +2692,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2674,10 +2700,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -2727,7 +2753,7 @@ views:
                 };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2776,7 +2802,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2784,10 +2810,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -2819,15 +2845,16 @@ views:
                 fire(away, "drop", away.getBoundingClientRect().left + 5);
                 fire(th("title"), "dragend", 0);
                 return {
-                  line: !!activeDocument.querySelector<HTMLElement>(
-                    ".table-drag-target",
-                  )!,
+                  line:
+                    activeDocument.querySelector<HTMLElement>(
+                      ".table-drag-target",
+                    ) != null,
                   grabbing:
                     activeDocument.body.classList.contains("is-grabbing"),
                 };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -2875,7 +2902,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -2883,10 +2910,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -2911,12 +2938,12 @@ views:
                   th("firstAuthor").getBoundingClientRect().left + 5,
                 );
                 (
-                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
                 ).query.document.editView({
                   order: ["date", "title", "firstAuthor"],
                 });
                 await (
-                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
                 ).query.flush();
                 await until(
                   "order changes",
@@ -2947,7 +2974,7 @@ views:
                 return {};
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3010,25 +3037,25 @@ views:
         );
         fire(th("date"), "dragover", date.left + 5);
         const during = {
-          line: !!activeDocument.querySelector<HTMLElement>(
-            ".table-drag-target",
-          )!,
+          line:
+            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
+            null,
           grabbing: activeDocument.body.classList.contains("is-grabbing"),
         };
         const layout = (
-          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.layout;
         const left = () =>
-          !activeDocument.querySelector<HTMLElement>(".table-drag-target")! &&
-          !activeDocument.body.classList.contains("is-grabbing");
+          activeDocument.querySelector<HTMLElement>(".table-drag-target") ==
+            null && !activeDocument.body.classList.contains("is-grabbing");
         leaf.detach();
         if ((layout as typeof layout & { _loaded: boolean })._loaded)
           throw new Error("the Table stays mounted");
         await until("drag ends", left).catch(() => {});
         const after = {
-          line: !!activeDocument.querySelector<HTMLElement>(
-            ".table-drag-target",
-          )!,
+          line:
+            activeDocument.querySelector<HTMLElement>(".table-drag-target") !=
+            null,
           grabbing: activeDocument.body.classList.contains("is-grabbing"),
         };
         fire(activeDocument.body, "dragover", 10);
@@ -3045,6 +3072,73 @@ views:
     expect(closed.after).toEqual({ line: false, grabbing: false });
     expect(closed.same).toBe(true);
   }, 240000);
+
+  it("shows the whole header of a new Literature Note Property column, such as reading-status (note)", async () => {
+    const path = "query-files/Reading status column.zotquery";
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { layout, path }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          const file = app.vault.getFileByPath(path);
+          if (file != null) await app.vault.delete(file);
+        },
+        { layout, path },
+      );
+    });
+    const property = "vault.reading-status";
+    const source = `views:\n  - type: table\n    name: Reading status\n    from: items\n    order:\n      - title\n      - date\n      - ${property}\n    limit: 3\n`;
+    await obRun(
+      run.vaultId,
+      async ({ app }, { path, source }) => {
+        const file = await app.vault.create(path, source);
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      { path, source },
+    );
+    const header = await obRunUntil(
+      run.vaultId,
+      ({ app }, { path, property }) => {
+        const leaf = app.workspace
+          .getLeavesOfType("zotlit-query-file")
+          .find(
+            (l) => (l.view as import("obsidian").FileView).file?.path === path,
+          );
+        const th = leaf?.view.containerEl.querySelector<HTMLTableCellElement>(
+          `[data-query-table] th[data-query-column="${property}"]`,
+        );
+        const label = [
+          ...(th?.querySelectorAll<HTMLElement>("span") ?? []),
+        ].find(
+          (span) =>
+            span.children.length === 0 &&
+            span.textContent === "reading-status (note)",
+        );
+        if (!th || !label || label.clientWidth === 0) return null;
+        return {
+          width: Math.round(th.getBoundingClientRect().width),
+          shown: label.clientWidth,
+          needed: label.scrollWidth,
+        };
+      },
+      { path, property },
+      {
+        what: "the header of the reading-status (note) column",
+        ready: (h) => h !== null,
+      },
+    );
+    expect(header!.needed, JSON.stringify(header)).toBeLessThanOrEqual(
+      header!.shown,
+    );
+  });
 
   it("moves, resizes and hides the Literature Note Property in the Table, saves it in the Query File view, and keeps it across a switch to Cards", async () => {
     const path = "query-files/Note column.zotquery";
@@ -3064,7 +3158,7 @@ views:
           document.body.classList.remove("is-grabbing");
           await app.workspace.changeLayout(JSON.parse(layout));
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { layout, path },
       );
@@ -3103,7 +3197,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3111,10 +3205,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -3158,14 +3252,14 @@ views:
                     ),
                   ].map(
                     (row) =>
-                      !!row.cells[at]!.querySelector<HTMLElement>(
+                      row.cells[at]!.querySelector<HTMLElement>(
                         "[data-query-note],[data-query-create-note]",
-                      )!,
+                      ) != null,
                   ),
                 };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3209,7 +3303,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3217,10 +3311,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
               const edge = (p: string) =>
@@ -3267,7 +3361,7 @@ views:
                 return { before, after: width(note) };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3311,7 +3405,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3319,10 +3413,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -3338,7 +3432,7 @@ views:
                 ].map((n) => n.getAttribute("data-query-column"));
 
               const out = await (async () => {
-                if (!popup())
+                if (popup() == null)
                   press(
                     el.querySelector<HTMLElement>("[data-query-properties]"),
                     "Properties",
@@ -3354,7 +3448,7 @@ views:
                 press(row(), "Literature Note Property row");
                 await until("hidden", () => !columns().includes(note));
                 await (
-                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
                 ).query.flush();
                 const hidden = columns();
                 const hiddenText = await app.vault.read(
@@ -3367,7 +3461,7 @@ views:
                 return { label, hidden, hiddenText, kept };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3416,7 +3510,7 @@ views:
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const th = (p: string) =>
@@ -3424,10 +3518,10 @@ views:
                   `[data-query-table] th[data-query-column="${p}"]`,
                 )!;
               if (
-                !th("title") ||
-                !el.querySelector<HTMLTableRowElement>(
+                th("title") == null ||
+                el.querySelector<HTMLTableRowElement>(
                   '[data-query-table-row="item"]',
-                )!
+                ) == null
               )
                 return "null";
 
@@ -3440,28 +3534,29 @@ views:
 
               const out = await (async () => {
                 (
-                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
                 ).query.document.setViewLayout(0, "cards");
                 await until("cards", () =>
                   el.querySelector<HTMLElement>("[data-query-row]")!,
                 );
                 await (
-                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
                 ).query.settled;
-                const card = !!el.querySelector<HTMLElement>(
-                  "[data-query-row] [data-query-note],[data-query-row] [data-query-create-note]",
-                )!;
+                const card =
+                  el.querySelector<HTMLElement>(
+                    "[data-query-row] [data-query-note],[data-query-row] [data-query-create-note]",
+                  ) != null;
                 const unused =
                   el.querySelector<HTMLElement>("[data-query-unused]")
                     ?.textContent ?? null;
                 (
-                  view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                  view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
                 ).query.document.setViewLayout(0, "table");
                 await until("table", () => th(note));
                 return { card, unused };
               })();
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.flush();
               return JSON.stringify({
                 ...out,
@@ -3518,7 +3613,7 @@ views:
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
         await (
-          leaf.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          leaf.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         const el = (leaf.view as import("obsidian").ItemView).contentEl;
         press(

@@ -1,8 +1,8 @@
 import { regex } from "arkregex";
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { MenusReport } from "./menus.browser-test.ts";
 
@@ -21,7 +21,9 @@ it.skipIf(!testElectron)(
       alias: readerAlias,
       timeoutMs: 120_000,
     })) as MenusReport;
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
     const link = (subpath: string, alias: string) =>
       `[[chrome.pdf${subpath}|chrome, ${alias}]]`;
     const selection = report.text.copied["copy-selection-link"] ?? "";
@@ -84,9 +86,10 @@ it.skipIf(!testElectron)(
       "outline:Introduction:#page=1&offset=72,720,0",
       "outline:Methods:#page=2&offset=72,700",
     ]);
+    const popupMeta: unknown = expect.stringMatching(/^Ada Lovelace · \S/);
     expect(report.popup).toEqual({
       contents: "Check this sentence.",
-      meta: expect.stringMatching(/^Ada Lovelace · \S/),
+      meta: popupMeta,
       copied: `> The highlighted sentence on page two.\n\n[[chrome.pdf#page=2&annotation=9R]]\n\nCheck this sentence.`,
       escape: true,
       gone: true,

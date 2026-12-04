@@ -1,7 +1,7 @@
 import type { SettingsFixture } from "#__fixtures__/settings.ts";
 import type { MissingPartialError } from "#core/template/errors.ts";
 import { it } from "@effect/vitest";
-import { Context, DateTime, Effect, Fiber } from "effect";
+import { Context, DateTime, Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { App } from "obsidian";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
@@ -11,8 +11,14 @@ import {
   PluginStub,
 } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
+import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
+import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { TemplateError, TemplateFacade } from "@zotlit/templates/facade";
 import {
   evalFrontmatterFields,
@@ -157,11 +163,12 @@ frontmatter:
           service.getLiteratureNoteTemplate("zotlit-profile.books.md"),
         )?.frontmatter;
         expect(inert?.inertKeys).toEqual(["scripted"]);
+        const now = yield* DateTime.now;
         expect(
           evalManagedFrontmatterEntries(
             inert?.compiled ?? [],
             { title: "Paper" },
-            toInstant(yield* DateTime.now),
+            toInstant(now),
           ).values,
         ).toEqual([
           { key: "title", value: "Paper", merge: "replace", position: 1 },
@@ -173,11 +180,12 @@ frontmatter:
           service.getLiteratureNoteTemplate("zotlit-profile.books.md"),
         )?.frontmatter;
         expect(active?.inertKeys).toEqual([]);
+        const evaluatedAt = yield* DateTime.now;
         expect(
           evalManagedFrontmatterEntries(
             active?.compiled ?? [],
             { title: "Paper" },
-            toInstant(yield* DateTime.now),
+            toInstant(evaluatedAt),
           ).values,
         ).toEqual([
           { key: "title", value: "Paper", merge: "replace", position: 1 },
@@ -249,37 +257,34 @@ filename: "{{ zt.title }}"
           profiles: profiles,
         };
 
-        expect(
+        const renderProfileAnnotationResult =
           yield* service.templateService.renderProfileAnnotation(data, {
             profile: resolveProfile(converted, profiles[0]!.id)!,
+          });
+        expect(renderProfileAnnotationResult).toBe("PROFILE Excerpt");
+        const error = yield* Effect.flip(
+          service.templateService.renderProfileAnnotation(data, {
+            profile: resolveProfile(converted, profiles[1]!.id)!,
           }),
-        ).toBe("PROFILE Excerpt");
-        expect(
-          plainTemplateError(
-            yield* Effect.flip(
-              service.templateService.renderProfileAnnotation(data, {
-                profile: resolveProfile(converted, profiles[1]!.id)!,
-              }),
-            ),
-          ),
-        ).toEqual(
+        );
+        expect(plainTemplateError(error)).toEqual(
           expect.objectContaining({ code: "missing-annotation-section" }),
         );
-        expect(
+        const documentlessRender =
           yield* service.templateService.renderProfileAnnotation(data, {
             profile: resolveProfile(converted, profiles[2]!.id)!,
-          }),
-        ).toContain(
+          });
+        expect(documentlessRender).toContain(
           "[!note] Page [4](zotero://open/library/items/ATTX2345?annotation=ANNX2345&page=4)",
         );
-        expect(
+        const legacyRender =
           yield* service.templateService.renderProfileAnnotation(data, {
             profile: resolveProfile(
               { ...converted, "note.template-conversion-pending": true },
               profiles[0]!.id,
             )!,
-          }),
-        ).toBe("LEGACY Excerpt");
+          });
+        expect(legacyRender).toBe("LEGACY Excerpt");
       }),
   );
 
@@ -301,20 +306,17 @@ filename: "{{ zt.title }}"
         ],
       };
 
-      expect(
-        plainTemplateError(
-          yield* Effect.flip(
-            service.templateService.renderProfileAnnotation(
-              { text: "Excerpt" },
-              {
-                profile: resolveProfile(settings, settings.profiles[0]!.id)!,
-              },
-            ),
-          ),
+      const error = yield* Effect.flip(
+        service.templateService.renderProfileAnnotation(
+          { text: "Excerpt" },
+          {
+            profile: resolveProfile(settings, settings.profiles[0]!.id)!,
+          },
         ),
-      ).toEqual(
+      );
+      expect(plainTemplateError(error)).toEqual(
         expect.objectContaining({
-          diagnostic: expect.objectContaining({
+          diagnostic: objectContaining({
             code: "missing-literature-note-template",
             document: "zotlit-profile.missing.md",
           }),
@@ -379,12 +381,12 @@ filename: "{{ zt.title }}"
           "%%zt-managed%%\nPROFILE A\n\n%%/zt-managed%%",
         );
         expect(original.renderForCreate(data)).toContain("PROFILE A");
-        expect(
+        const renderProfileAnnotationResult =
           yield* service.templateService.renderProfileAnnotation(
             data.annotation,
             { profile },
-          ),
-        ).toBe("PROFILE A");
+          );
+        expect(renderProfileAnnotationResult).toBe("PROFILE A");
         const exported = yield* Effect.promise(() =>
           service.bridge.runPromise(
             service.exportLiteratureNotePack("zotlit-profile.books.md"),
@@ -404,12 +406,12 @@ filename: "{{ zt.title }}"
           source.replace("PROFILE", "CHANGED"),
         );
         yield* TestClock.adjust(500);
-        expect(
+        const changedRender =
           yield* service.templateService.renderProfileAnnotation(
             data.annotation,
             { profile },
-          ),
-        ).toBe("CHANGED A");
+          );
+        expect(changedRender).toBe("CHANGED A");
         expect(
           service.bridge
             .runSync(
@@ -539,12 +541,14 @@ partials:
           makeHarness({ vault }, context),
         );
 
-        const exported = new TemplateFacade().parseLiteratureNoteTemplate(
-          yield* Effect.promise(() =>
-            service.bridge.runPromise(
-              service.exportLiteratureNotePack("zotlit-profile.books.md"),
-            ),
+        const facade = new TemplateFacade();
+        const exportLiteratureNotePackResult = yield* Effect.promise(() =>
+          service.bridge.runPromise(
+            service.exportLiteratureNotePack("zotlit-profile.books.md"),
           ),
+        );
+        const exported = facade.parseLiteratureNoteTemplate(
+          exportLiteratureNotePackResult,
         );
 
         expect(exported.manifest.partials).toEqual([
@@ -583,7 +587,7 @@ partials:
             title: "Paper",
           }),
         ),
-      ).toMatchObject({ create: expect.stringContaining("Summary Paper") });
+      ).toMatchObject({ create: stringContaining("Summary Paper") });
     }),
   );
 
@@ -646,13 +650,12 @@ partials:
             .renderForCreate({ title: "Paper" }),
         ).toContain("Local Paper");
         expect([...vault.files.keys()]).toEqual(paths);
-        expect(
-          yield* Effect.promise(() =>
-            vault.cachedRead(
-              vault.getFileByPath("templates/zotlit-partial.summary.md")!,
-            ),
+        const cachedRead = yield* Effect.promise(() =>
+          vault.cachedRead(
+            vault.getFileByPath("templates/zotlit-partial.summary.md")!,
           ),
-        ).toBe("Local {{ zt.title }}");
+        );
+        expect(cachedRead).toBe("Local {{ zt.title }}");
       }),
   );
 
@@ -785,9 +788,11 @@ partials:
           service.render("note", { title: "Paper", attachments: [] }),
         ),
       ).toContain("%%zt-managed%%\nManaged Paper\n\n%%/zt-managed%%");
-      expect(
-        yield* service.templateService.renderManagedContent({ title: "Paper" }),
-      ).toBe("%%zt-managed%%\nManaged Paper\n\n%%/zt-managed%%");
+      const renderManagedContentResult =
+        yield* service.templateService.renderManagedContent({ title: "Paper" });
+      expect(renderManagedContentResult).toBe(
+        "%%zt-managed%%\nManaged Paper\n\n%%/zt-managed%%",
+      );
     }),
   );
 
@@ -855,19 +860,15 @@ partials:
           ),
         );
 
-        const failure = (yield* Effect.flip(
-          Effect.try(() =>
-            service.bridge.runSync(
-              service.render("note", {
-                title: "Paper",
-                backlink: "zotero://select/items/1",
-                attachments: [],
-                annotations: [],
-                notes: [],
-              }),
-            ),
-          ),
-        )).cause;
+        const failure = yield* Effect.flip(
+          service.render("note", {
+            title: "Paper",
+            backlink: "zotero://select/items/1",
+            attachments: [],
+            annotations: [],
+            notes: [],
+          }),
+        );
         expect(failure).toBeInstanceOf(TemplateError);
         expect((failure as TemplateError).templateName).toBe("content");
         expect(
@@ -902,11 +903,7 @@ partials:
           },
         };
 
-        const failure = (yield* Effect.flip(
-          Effect.try(() =>
-            service.bridge.runSync(service.render("note", data)),
-          ),
-        )).cause;
+        const failure = yield* Effect.flip(service.render("note", data));
 
         expect(failure).toBeInstanceOf(TemplateError);
         expect((failure as TemplateError).templateName).toBe("citation");
@@ -936,9 +933,7 @@ partials:
         },
       };
 
-      const failure = (yield* Effect.flip(
-        Effect.try(() => service.bridge.runSync(service.render("note", data))),
-      )).cause;
+      const failure = yield* Effect.flip(service.render("note", data));
 
       expect(failure).toBeInstanceOf(InertTemplateError);
       expect((failure as InertTemplateError).templateName).toBe("citation");
@@ -1003,11 +998,7 @@ partials:
           },
         };
 
-        const failure = (yield* Effect.flip(
-          Effect.try(() =>
-            service.bridge.runSync(service.render("note", data)),
-          ),
-        )).cause;
+        const failure = yield* Effect.flip(service.render("note", data));
 
         expect(failure).toBeInstanceOf(InertTemplateError);
         expect((failure as InertTemplateError).message).toBe(
@@ -1034,11 +1025,9 @@ partials:
         makeHarness({ vault }, context),
       );
 
-      const failure = (yield* Effect.flip(
-        Effect.try(() =>
-          service.bridge.runSync(service.render("note", { title: "Paper" })),
-        ),
-      )).cause;
+      const failure = yield* Effect.flip(
+        service.render("note", { title: "Paper" }),
+      );
 
       expect(failure).toBeInstanceOf(InertTemplateError);
       expect((failure as InertTemplateError).templateName).toBe("citation");
@@ -1066,9 +1055,7 @@ partials:
         },
       };
 
-      const failure = (yield* Effect.flip(
-        Effect.try(() => service.bridge.runSync(service.render("note", data))),
-      )).cause;
+      const failure = yield* Effect.flip(service.render("note", data));
 
       expect(failure).toBeInstanceOf(InertTemplateError);
       expect((failure as InertTemplateError).templateName).toBe("citation");
@@ -1220,10 +1207,11 @@ partials:
         ),
       );
 
+      const compiled = nextCompile(service);
       settings.bridge.runSync(
         settings.update({ "template.folder": "OtherTemplates" }),
       );
-      yield* TestClock.adjust(0);
+      yield* compiled;
 
       expect(
         service.bridge.runSync(service.render("note", { title: "Paper" })),
@@ -1266,17 +1254,19 @@ partials:
         );
         yield* TestClock.adjust(500);
 
+        const compiled = nextCompile(service);
         settings.bridge.runSync(
           settings.update({ "template.folder": "OtherTemplates" }),
         );
-        yield* TestClock.adjust(0);
+        yield* compiled;
 
         expect(
           service.bridge.runSync(service.render("note", { title: "A" })),
         ).toBe("other A");
 
         staleRead.resolve("stale <%= zt.title %>");
-        yield* TestClock.adjust(0);
+        const waitUntilSettledResult = yield* service.waitUntilSettled(500);
+        expect(waitUntilSettledResult).toBe("settled");
 
         expect(
           service.bridge.runSync(service.render("note", { title: "B" })),
@@ -1319,17 +1309,19 @@ partials:
         );
         yield* TestClock.adjust(500);
 
+        const compiled = nextCompile(service);
         settings.bridge.runSync(
           settings.update({ "template.folder": "OtherTemplates" }),
         );
-        yield* TestClock.adjust(0);
+        yield* compiled;
 
         expect(
           service.bridge.runSync(service.render("note", { title: "A" })),
         ).toBe("other A");
 
         staleRead.reject(new Error("stale read failed"));
-        yield* TestClock.adjust(0);
+        const waitUntilSettledResult = yield* service.waitUntilSettled(500);
+        expect(waitUntilSettledResult).toBe("settled");
 
         expect(
           service.bridge.runSync(service.render("note", { title: "B" })),
@@ -1359,10 +1351,11 @@ partials:
         service.bridge.runSync(service.render("custom", { title: "Paper" })),
       ).toBe("custom Paper");
 
+      const compiled = nextCompile(service);
       settings.bridge.runSync(
         settings.update({ "template.folder": "OtherTemplates" }),
       );
-      yield* TestClock.adjust(0);
+      yield* compiled;
 
       expect(() =>
         service.bridge.runSync(service.render("custom", { title: "Paper" })),
@@ -1884,9 +1877,9 @@ partials:
             path: "templates/zotlit-citation.md",
           }),
         );
-        expect(
-          yield* service.templateService.getCitationTemplateStatus,
-        ).toMatchObject({
+        const citationTemplateStatus =
+          yield* service.templateService.getCitationTemplateStatus;
+        expect(citationTemplateStatus).toMatchObject({
           customized: true,
           language: "liquid",
           inertPath: "templates/zotlit-citation.md",
@@ -1919,9 +1912,9 @@ partials:
             service.renderCitation([{ citationKey: "smith2024" }], "alt"),
           ),
         ).toBe("@smith2024");
-        expect(
-          yield* service.templateService.getCitationTemplateStatus,
-        ).toMatchObject({
+        const citationTemplateStatus =
+          yield* service.templateService.getCitationTemplateStatus;
+        expect(citationTemplateStatus).toMatchObject({
           customized: true,
           language: "eta",
           inertPath: null,
@@ -1959,9 +1952,9 @@ partials:
           makeHarness(undefined, context),
         );
 
-        expect(
-          yield* service.templateService.getCitationTemplateStatus,
-        ).toMatchObject({
+        const citationTemplateStatus =
+          yield* service.templateService.getCitationTemplateStatus;
+        expect(citationTemplateStatus).toMatchObject({
           path: "templates/zotlit-citation.md",
           customized: false,
           language: "liquid",
@@ -2024,15 +2017,17 @@ partials:
           makeHarness({ vault }, context),
         );
 
-        const exported = new TemplateFacade().parseLiteratureNoteTemplate(
-          yield* Effect.promise(() =>
-            service.bridge.runPromise(
-              service.exportLiteratureNotePackSource(
-                literatureNoteDocument("Books"),
-                { include: ["citation"] },
-              ),
+        const facade = new TemplateFacade();
+        const exportLiteratureNotePackSourceResult = yield* Effect.promise(() =>
+          service.bridge.runPromise(
+            service.exportLiteratureNotePackSource(
+              literatureNoteDocument("Books"),
+              { include: ["citation"] },
             ),
           ),
+        );
+        const exported = facade.parseLiteratureNoteTemplate(
+          exportLiteratureNotePackSourceResult,
         );
 
         expect(exported.manifest.partials).toContainEqual({
@@ -2108,22 +2103,21 @@ partials:
           makeHarness(undefined, context),
         );
 
-        expect(
+        const renderFilenameResult =
           yield* service.templateService.renderFilename({
             citationKey: "smith2024",
             DOI: null,
             title: "Paper",
             key: "AB12CD34",
-          }),
-        ).toBe("smith2024%zt-suffix:6:_:%");
-        expect(
-          yield* service.templateService.renderFilename({
-            citationKey: null,
-            DOI: null,
-            title: null,
-            key: "AB12CD34",
-          }),
-        ).toBe("AB12CD34%zt-suffix:6:_:%");
+          });
+        expect(renderFilenameResult).toBe("smith2024%zt-suffix:6:_:%");
+        const keyFilename = yield* service.templateService.renderFilename({
+          citationKey: null,
+          DOI: null,
+          title: null,
+          key: "AB12CD34",
+        });
+        expect(keyFilename).toBe("AB12CD34%zt-suffix:6:_:%");
       }),
     );
 
@@ -2139,14 +2133,14 @@ partials:
           makeHarness({ vault }, context),
         );
 
-        expect(
+        const renderFilenameResult =
           yield* service.templateService.renderFilename({
             citationKey: null,
             DOI: null,
             title: "Paper",
             key: "AB12CD34",
-          }),
-        ).toBe("custom-Paper");
+          });
+        expect(renderFilenameResult).toBe("custom-Paper");
       }),
     );
 
@@ -2168,14 +2162,14 @@ partials:
         );
         yield* TestClock.adjust(500);
 
-        expect(
+        const renderFilenameResult =
           yield* service.templateService.renderFilename({
             citationKey: null,
             DOI: null,
             title: "Paper",
             key: "AB12CD34",
-          }),
-        ).toBe("updated-Paper");
+          });
+        expect(renderFilenameResult).toBe("updated-Paper");
       }),
     );
 
@@ -2193,14 +2187,14 @@ partials:
             makeHarness({ vault }, context),
           );
 
-          expect(
+          const renderFilenameResult =
             yield* service.templateService.renderFilename({
               citationKey: null,
               DOI: null,
               title: "Paper",
               key: "AB12CD34",
-            }),
-          ).toBe("Paper%zt-suffix:6:_:%");
+            });
+          expect(renderFilenameResult).toBe("Paper%zt-suffix:6:_:%");
         }),
     );
 
@@ -2218,18 +2212,15 @@ partials:
             makeHarness({ vault }, context),
           );
 
-          expect(
-            plainTemplateError(
-              yield* Effect.flip(
-                service.templateService.renderFilename({
-                  citationKey: null,
-                  DOI: null,
-                  title: "Paper",
-                  key: "AB12CD34",
-                }),
-              ),
-            ),
-          ).toBeDefined();
+          const error = yield* Effect.flip(
+            service.templateService.renderFilename({
+              citationKey: null,
+              DOI: null,
+              title: "Paper",
+              key: "AB12CD34",
+            }),
+          );
+          expect(plainTemplateError(error)).toBeDefined();
           expect(
             service.bridge.runSync(service.compileErrors).get("filename"),
           ).toBeDefined();
@@ -2256,14 +2247,14 @@ partials:
             ),
           );
 
-          expect(
+          const renderFilenameResult =
             yield* service.templateService.renderFilename({
               citationKey: null,
               DOI: null,
               title: "Paper",
               key: "AB12CD34",
-            }),
-          ).toBe("Paper-eta");
+            });
+          expect(renderFilenameResult).toBe("Paper-eta");
         }),
     );
 
@@ -2281,18 +2272,15 @@ partials:
             makeHarness({ vault }, context),
           );
 
-          expect(
-            plainTemplateError(
-              yield* Effect.flip(
-                service.templateService.renderFilename({
-                  citationKey: null,
-                  DOI: null,
-                  title: "Paper",
-                  key: "AB12CD34",
-                }),
-              ),
-            ),
-          ).toBeInstanceOf(InertTemplateError);
+          const error = yield* Effect.flip(
+            service.templateService.renderFilename({
+              citationKey: null,
+              DOI: null,
+              title: "Paper",
+              key: "AB12CD34",
+            }),
+          );
+          expect(plainTemplateError(error)).toBeInstanceOf(InertTemplateError);
         }),
     );
   });
@@ -2647,6 +2635,11 @@ describe("frontmatter fields", () => {
             .map((field) => field.key),
         ).toEqual(["title", "related", "collections", "citekey"]);
 
+        const updated = applied(service, (current) =>
+          current["note.frontmatter-fields"].some(
+            ({ key }) => key === "custom",
+          ),
+        );
         settings.bridge.runSync(
           settings.update({
             "note.frontmatter-fields": [
@@ -2660,13 +2653,49 @@ describe("frontmatter fields", () => {
           }),
         );
 
-        yield* TestClock.adjust(0);
+        yield* updated;
         expect(
           service.bridge
             .runSync(service.frontmatterFields)
             .map((field) => field.key),
         ).toEqual(["custom"]);
       }),
+  );
+
+  it.effect("tells a settings change once it applies it", () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<never>();
+      const { service, settings } = yield* Effect.promise(() =>
+        makeHarness(undefined, context),
+      );
+      const seen: string[][] = [];
+      const done = Deferred.makeUnsafe<void>();
+      const stop = subscribe(service.runtime, service.settingsApplied, () => {
+        seen.push(
+          service.bridge
+            .runSync(service.frontmatterFields)
+            .map((field) => field.key),
+        );
+        Deferred.doneUnsafe(done, Effect.void);
+      });
+
+      settings.bridge.runSync(
+        settings.update({
+          "note.frontmatter-fields": [
+            {
+              key: "custom",
+              expr: "zt.title",
+              merge: "replace",
+              language: "liquid",
+            },
+          ],
+        }),
+      );
+      yield* Deferred.await(done);
+      stop();
+
+      expect(seen).toEqual([["custom"]]);
+    }),
   );
 
   it.effect("keeps throwing across settings updates and gate flips", () =>
@@ -2694,6 +2723,10 @@ describe("frontmatter fields", () => {
         InertTemplateError,
       );
 
+      const updated = applied(
+        service,
+        (current) => current["note.frontmatter-fields"].length === 2,
+      );
       settings.bridge.runSync(
         settings.update({
           "note.frontmatter-fields": [
@@ -2716,7 +2749,7 @@ describe("frontmatter fields", () => {
         InertTemplateError,
       );
 
-      yield* TestClock.adjust(0);
+      yield* updated;
       yield* service.templateService.setJavascriptTemplatesEnabled(true);
       expect(
         service.bridge
@@ -2762,7 +2795,9 @@ describe("Template Document kinds", () => {
             service.render("authors", { authors: "Ada Lovelace" }),
           ),
         ).toBe("Authors: Ada Lovelace");
-        expect(yield* service.templateService.getUnrecognizedFiles).toEqual([]);
+        const unrecognizedFiles =
+          yield* service.templateService.getUnrecognizedFiles;
+        expect(unrecognizedFiles).toEqual([]);
       }),
   );
 
@@ -2895,7 +2930,7 @@ describe("Template Document kinds", () => {
               service.getLiteratureNoteTemplate("zotlit-profile.books.md"),
             )!
             .renderForCreate({ title: "Paper" }),
-        ).toThrowError(
+        ).toThrow(
           expect.objectContaining<Partial<MissingPartialError>>({
             name: "MissingTemplateError",
             templateName: "venue-line",
@@ -2967,7 +3002,7 @@ describe("Template Document kinds", () => {
         );
         expect(() =>
           service.bridge.runSync(service.render("authors", data)),
-        ).toThrowError(
+        ).toThrow(
           expect.objectContaining<Partial<TemplateError>>({
             templateName: "authors",
           }),
@@ -2978,7 +3013,7 @@ describe("Template Document kinds", () => {
 
         expect(() =>
           service.bridge.runSync(service.render("creators", data)),
-        ).toThrowError(
+        ).toThrow(
           expect.objectContaining<Partial<TemplateError>>({
             templateName: "creators",
           }),
@@ -3031,9 +3066,9 @@ describe("Template Document kinds", () => {
           makeHarness({ vault }, context),
         );
 
-        expect(yield* service.templateService.getUnrecognizedFiles).toEqual([
-          "templates/zotlit-foo.md",
-        ]);
+        const unrecognizedFiles =
+          yield* service.templateService.getUnrecognizedFiles;
+        expect(unrecognizedFiles).toEqual(["templates/zotlit-foo.md"]);
         expect(
           service.bridge.runSync(service.getLiteratureNoteTemplateStatuses),
         ).toEqual([]);
@@ -3041,7 +3076,9 @@ describe("Template Document kinds", () => {
         vault.deleteFile("templates/zotlit-foo.md");
         yield* TestClock.adjust(500);
 
-        expect(yield* service.templateService.getUnrecognizedFiles).toEqual([]);
+        const remainingUnrecognized =
+          yield* service.templateService.getUnrecognizedFiles;
+        expect(remainingUnrecognized).toEqual([]);
       }),
   );
 
@@ -3096,7 +3133,9 @@ describe("Template Document kinds", () => {
             service.render("authors", { authors: "Ada Lovelace" }),
           ),
         ).toBe("By Ada Lovelace");
-        expect(yield* service.templateService.getUnrecognizedFiles).toEqual([
+        const unrecognizedFiles =
+          yield* service.templateService.getUnrecognizedFiles;
+        expect(unrecognizedFiles).toEqual([
           "templates/zotlit-citation.liquid.md",
         ]);
       }),
@@ -3207,7 +3246,8 @@ describe("Template Document kinds", () => {
         const outcome = service.bridge.runPromise(service.unpackPartials(plan));
         yield* TestClock.adjust(500);
 
-        expect(yield* Effect.promise(() => outcome)).toEqual({
+        const outcomeResult = yield* Effect.promise(() => outcome);
+        expect(outcomeResult).toEqual({
           written: ["venue-line"],
           kept: ["authors"],
           dropped: ["summary", "authors", "venue-line", "citation"],
@@ -3239,7 +3279,8 @@ describe("Template Document kinds", () => {
         );
         yield* TestClock.adjust(500);
 
-        expect(yield* Effect.promise(() => replaced)).toMatchObject({
+        const replacedResult = yield* Effect.promise(() => replaced);
+        expect(replacedResult).toMatchObject({
           written: ["authors"],
           kept: [],
         });
@@ -3289,7 +3330,7 @@ describe("Template Document kinds", () => {
           service.bridge.runSync(
             service.render("Authors", { authors: "Ada Lovelace" }),
           ),
-        ).toThrowError(
+        ).toThrow(
           expect.objectContaining<Partial<TemplateError>>({
             templateName: "Authors",
           }),
@@ -3327,7 +3368,8 @@ describe("Template Document kinds", () => {
         expect([...vault.contents.keys()]).toEqual([
           "templates/zotlit-partial.authors.md",
         ]);
-        expect(yield* Effect.promise(() => outcome)).toEqual({
+        const outcomeResult = yield* Effect.promise(() => outcome);
+        expect(outcomeResult).toEqual({
           written: [],
           kept: ["authors"],
           dropped: ["authors"],
@@ -3489,7 +3531,9 @@ describe("Template Document kinds", () => {
           makeHarness({ vault }, context),
         );
 
-        expect(yield* service.templateService.getReservedPartialFiles).toEqual([
+        const reservedPartialFiles =
+          yield* service.templateService.getReservedPartialFiles;
+        expect(reservedPartialFiles).toEqual([
           {
             name: "annotation",
             path: "templates/zotlit-partial.annotation.md",
@@ -3506,7 +3550,9 @@ describe("Template Document kinds", () => {
         vault.deleteFile("templates/zotlit-partial.annotation.md");
         yield* TestClock.adjust(500);
 
-        expect(yield* service.templateService.getReservedPartialFiles).toEqual([
+        const remainingReserved =
+          yield* service.templateService.getReservedPartialFiles;
+        expect(remainingReserved).toEqual([
           { name: "citation", path: "templates/zotlit-partial.citation.md" },
         ]);
       }),
@@ -3526,21 +3572,46 @@ describe("Template Document kinds", () => {
           makeHarness({ vault }, context),
         );
 
-        expect(
+        const renderFilenameResult =
           yield* service.templateService.renderFilename({
             citationKey: "smith2024",
             DOI: null,
             title: "Paper",
             key: "AB12CD34",
-          }),
-        ).toBe("smith2024%zt-suffix:6:_:%");
+          });
+        expect(renderFilenameResult).toBe("smith2024%zt-suffix:6:_:%");
         expect(service.bridge.runSync(service.getPartialNames)).toEqual([]);
-        expect(yield* service.templateService.getReservedPartialFiles).toEqual([
+        const reservedPartialFiles =
+          yield* service.templateService.getReservedPartialFiles;
+        expect(reservedPartialFiles).toEqual([
           { name: "filename", path: "templates/zotlit-partial.filename.md" },
         ]);
       }),
   );
 });
+
+function applied(
+  service: Harness["service"],
+  holds: (settings: Readonly<Settings>) => boolean,
+) {
+  const done = Deferred.makeUnsafe<void>();
+  const stop = subscribe(
+    service.runtime,
+    service.settingsApplied,
+    (settings) => {
+      if (holds(settings)) Deferred.doneUnsafe(done, Effect.void);
+    },
+  );
+  return Deferred.await(done).pipe(Effect.ensuring(Effect.sync(stop)));
+}
+
+function nextCompile(service: Harness["service"]) {
+  const compiled = Deferred.makeUnsafe<void>();
+  const stop = subscribe(service.runtime, service.compileEvents, () => {
+    Deferred.doneUnsafe(compiled, Effect.void);
+  });
+  return Deferred.await(compiled).pipe(Effect.ensuring(Effect.sync(stop)));
+}
 
 async function makeHarness(
   options?: {
@@ -3555,7 +3626,8 @@ async function makeHarness(
   if (options?.javascriptTemplates) {
     localStorage.set("zotlit-javascript-templates", "1");
   }
-  const app = {
+  const appMembers: Partial<App> = {};
+  const app = Object.assign(appMembers as App, {
     vault,
     workspace: { updateOptions: vi.fn(), iterateAllLeaves: () => {} },
     fileManager: {
@@ -3568,7 +3640,7 @@ async function makeHarness(
       if (data === null) localStorage.delete(key);
       else localStorage.set(key, data);
     },
-  } as unknown as Harness["app"];
+  });
   const plugin = new PluginStub(app, {
     __VERSION__: 1,
     "note.template-conversion-pending": true,
@@ -3626,3 +3698,159 @@ function deferred<T>(): {
   });
   return { promise, resolve, reject };
 }
+
+describe("a Literature Note Template document that carries partials", () => {
+  function carrying(
+    entries: { name: string; language: "liquid" | "eta"; source: string }[],
+    body: string,
+  ) {
+    return literatureNoteDocument("Carrying")
+      .replace(
+        "contract: 1",
+        `contract: 1
+partials:
+${entries
+  .map(
+    ({ name, language, source }) =>
+      `  - name: ${name}\n    language: ${language}\n    source: ${source}`,
+  )
+  .join("\n")}`,
+      )
+      .replace("Managed {{ zt.title }}", body);
+  }
+  const render = (service: Harness["service"], source: string) =>
+    service.bridge
+      .runSync(service.prepareLiteratureNoteTemplateSource(source))
+      .renderForUpdate({ title: "Paper" });
+
+  it.effect.each([
+    { document: "liquid", vault: "eta" },
+    { document: "eta", vault: "liquid" },
+  ] as const)(
+    "renders its own $document entry over a $vault vault partial of the same name",
+    ({ document, vault: language }) =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile(
+          "templates/zotlit-partial.summary.md",
+          `---\nlanguage: ${language}\n---\nVault summary`,
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault, javascriptTemplates: true }, context),
+        );
+        expect(
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: document, source: "Own summary" }],
+              '{% render "summary" %}',
+            ),
+          ),
+        ).toBe("%%zt-managed%%\nOwn summary\n\n%%/zt-managed%%");
+      }),
+  );
+
+  it.effect(
+    "renders the vault partials and Citation Template it does not carry",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile("templates/zotlit-partial.venue.md", "Vault venue");
+        vault.addFile(
+          "templates/zotlit-citation.md",
+          "---\nlanguage: liquid\n---\nVault citation",
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault }, context),
+        );
+        expect(
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: "liquid", source: "Own summary" }],
+              '{% render "summary" %} {% render "venue" %} {% render "citation" %}',
+            ),
+          ),
+        ).toContain("Own summary Vault venue Vault citation");
+      }),
+  );
+
+  it.effect("renders its own citation over the vault Citation Template", () =>
+    Effect.gen(function* () {
+      const context = yield* Effect.context<never>();
+      const vault = new MockVault();
+      vault.addFile(
+        "templates/zotlit-citation.md",
+        "---\nlanguage: liquid\n---\nVault citation",
+      );
+      const { service } = yield* Effect.promise(() =>
+        makeHarness({ vault }, context),
+      );
+      expect(
+        render(
+          service,
+          carrying(
+            [{ name: "citation", language: "liquid", source: "Own citation" }],
+            '{% render "citation" %}',
+          ),
+        ),
+      ).toContain("Own citation");
+    }),
+  );
+
+  it.effect(
+    "skips a vault partial and a Citation Template that do not compile",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile(
+          "templates/zotlit-partial.broken.md",
+          "---\nlanguage: liquid\n---\n{% if %}",
+        );
+        vault.addFile(
+          "templates/zotlit-citation.md",
+          "---\nlanguage: liquid\n---\n{% if %}",
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault }, context),
+        );
+        expect(
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: "liquid", source: "Own summary" }],
+              '{% render "summary" %}',
+            ),
+          ),
+        ).toContain("Own summary");
+      }),
+  );
+
+  it.effect(
+    "leaves out a vault Eta partial while JavaScript templates are off",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const vault = new MockVault();
+        vault.addFile(
+          "templates/zotlit-partial.scripted.md",
+          "---\nlanguage: eta\n---\nVault eta",
+        );
+        const { service } = yield* Effect.promise(() =>
+          makeHarness({ vault }, context),
+        );
+        expect(() =>
+          render(
+            service,
+            carrying(
+              [{ name: "summary", language: "liquid", source: "Own summary" }],
+              '{% render "summary" %} {% render "scripted" %}',
+            ),
+          ),
+        ).toThrow("JavaScript templates are disabled");
+      }),
+  );
+});

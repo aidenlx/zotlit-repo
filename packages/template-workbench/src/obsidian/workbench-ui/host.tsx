@@ -10,9 +10,9 @@ import type {
   RenderedRange,
 } from "#core/render/result.ts";
 import type { Extension } from "@codemirror/state";
-import { Data, Effect } from "effect";
-import { createContext, useContext } from "react";
+import { Effect, Schema } from "effect";
 import type { ComponentType, HTMLAttributes, ReactNode } from "react";
+import { createContext, useContext } from "react";
 
 import { useUniqueId } from "@zotlit/ui";
 
@@ -22,9 +22,10 @@ import { WorkbenchHostError } from "#core/language/host-effects.ts";
 
 export { WorkbenchHostError };
 
-export class WorkbenchClipboardError extends Data.TaggedError(
-  "WorkbenchClipboardError",
-)<{ readonly cause: unknown }> {}
+export class WorkbenchClipboardError extends Schema.TaggedError<
+  WorkbenchClipboardError,
+  { readonly brand: unique symbol }
+>()("WorkbenchClipboardError", { cause: Schema.Defect() }) {}
 
 export interface WorkbenchDialogHandle {
   close(): void;

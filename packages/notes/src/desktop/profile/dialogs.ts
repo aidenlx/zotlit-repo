@@ -30,17 +30,17 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 
-import { CreateProfileModal } from "./create-profile-modal.ts";
 import type {
   CreatedProfile,
   CreateProfileOptions,
   ProfileCreationData,
 } from "./create-profile-modal.ts";
+import { CreateProfileModal } from "./create-profile-modal.ts";
+import type { ImportSource } from "./import-profile-modal.ts";
 import {
   ImportProfileModal,
   ImportSourceModal,
 } from "./import-profile-modal.ts";
-import type { ImportSource } from "./import-profile-modal.ts";
 
 import { installedStyles } from "#desktop/note-feature/creation-view.ts";
 import { NoteFeature } from "#desktop/note-feature/service.ts";
@@ -101,7 +101,8 @@ function runDialog<A, R = DialogServices>(
 ) {
   return Effect.scoped(
     Effect.gen(function* () {
-      const runFork = yield* FiberSet.runtime(yield* FiberSet.make())<R>();
+      const fiberSet = yield* FiberSet.make();
+      const runFork = yield* FiberSet.runtime(fiberSet)<R>();
       let answered = false;
       const run: DialogRun<R> = (effect) =>
         new Promise((resolve, reject) =>
@@ -114,7 +115,7 @@ function runDialog<A, R = DialogServices>(
                   ? failure
                   : new Error(String(failure), { cause: failure }),
               );
-            } else if (answered) reject(new UserCancelled());
+            } else if (answered) reject(UserCancelled.make());
             else reject(new AbortError());
           }),
         );
@@ -185,7 +186,7 @@ const readProfileFile = Effect.gen(function* () {
 const defaultProfile = Effect.gen(function* () {
   const base = yield* (yield* Profile).resolveProfile("default");
   if (!base)
-    return yield* new ProfileOperationError({
+    return yield* ProfileOperationError.make({
       message: m.notice_profile_action_failed(),
       cause: undefined,
     });
@@ -311,7 +312,8 @@ export const importProfileDialog = Effect.fn("importProfileDialog")(
             { concurrency: "unbounded" },
           );
     const base = yield* defaultProfile;
-    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const runSync = Effect.runSyncWith(context);
     const importOn = (
       plan: ProfileImport,
       run: DialogRun,
@@ -376,7 +378,7 @@ export const addProfileDestination = Effect.fn("addProfileDestination")(
     yield* (yield* PluginHost).closeSettings;
     const file = yield* (yield* Vault).getFileByPath(created.path);
     if (!file)
-      return yield* new ProfileDocumentMissingError({
+      return yield* ProfileDocumentMissingError.make({
         profileId: created.id,
         message: m.notice_profile_action_failed(),
       });
@@ -437,7 +439,8 @@ export const shareProfile = Effect.fn("shareProfile")(function* (
   selector: ProfileSelector,
 ) {
   const plan = yield* (yield* Profile).prepareShare(selector);
-  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const runSync = Effect.runSyncWith(context);
   yield* runDialog<void, Notifier | FileSystem.FileSystem>(
     (run) =>
       new ShareProfileModal(

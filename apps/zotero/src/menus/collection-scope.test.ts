@@ -25,26 +25,30 @@ function row({
     isGroup: () => kind === "group",
     isLibrary: () => kind === "library" || kind === "group",
     ref: { libraryID, key },
-  } as unknown as Zotero.CollectionTreeRow;
+  } satisfies Partial<Zotero.CollectionTreeRow> as Zotero.CollectionTreeRow;
 }
 
 function zotero9Context(
   collectionTreeRow: Zotero.CollectionTreeRow | undefined,
 ): LibraryMenuContext {
-  return { collectionTreeRow } as unknown as LibraryMenuContext;
+  return {
+    collectionTreeRow: collectionTreeRow as
+      | _ZoteroTypes.CollectionTree
+      | undefined,
+  } satisfies Partial<LibraryMenuContext> as LibraryMenuContext;
 }
 
 function zotero10Context(
   collectionTreeRows: Zotero.CollectionTreeRow[],
 ): LibraryMenuContext {
   return {
-    get collectionTreeRow(): never {
+    get collectionTreeRow(): _ZoteroTypes.CollectionTree | undefined {
       throw new Error(
         "collectionTreeRow was removed -- use collectionTreeRows",
       );
     },
     collectionTreeRows,
-  } as unknown as LibraryMenuContext;
+  } satisfies Partial<LibraryMenuContext> as LibraryMenuContext;
 }
 
 beforeEach(() => {

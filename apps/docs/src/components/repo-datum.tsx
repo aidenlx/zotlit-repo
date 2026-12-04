@@ -1,18 +1,24 @@
+import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { Download, Star } from "lucide-react";
 import { Fragment } from "react";
 
-import { GithubMark } from "@/components/github-mark.tsx";
-import { cn } from "@/lib/cn.ts";
-import { getRepoStats } from "@/lib/release-data.ts";
-import type { RepoStats } from "@/lib/release-data.ts";
-import { gitConfig, repoUrl } from "@/lib/shared.ts";
-import { useBakedThenFresh } from "@/lib/use-baked-then-fresh.ts";
-import * as m from "@/paraglide/messages.js";
+import { GithubMark } from "#components/github-mark.tsx";
+import { cn } from "#lib/cn.ts";
+import { keepLastGood } from "#lib/keep-last-good.ts";
+import { getRepoStats } from "#lib/release-data.ts";
+import { hasRepoStats } from "#lib/release-facts.ts";
+import { gitConfig, repoUrl } from "#lib/shared.ts";
+import * as m from "#paraglide/messages.js";
 
-export const loadRepoStats = createServerFn({ method: "GET" }).handler(() =>
+const loadRepoStats = createServerFn({ method: "GET" }).handler(() =>
   getRepoStats(),
 );
+
+export const repoStatsQuery = queryOptions({
+  queryKey: ["github", "repo-stats"],
+  queryFn: keepLastGood(() => loadRepoStats(), hasRepoStats),
+});
 
 function humanize(count: number): string {
   return count < 1000
@@ -20,14 +26,8 @@ function humanize(count: number): string {
     : `${(count / 1000).toFixed(1).replace(/\.0$/, "")}K`;
 }
 
-export function RepoDatum({
-  stats: baked,
-  className,
-}: {
-  stats: RepoStats;
-  className?: string;
-}) {
-  const stats = useBakedThenFresh("/api/repo-stats", baked);
+export function RepoDatum({ className }: { className?: string }) {
+  const { data: stats } = useSuspenseQuery(repoStatsQuery);
   const counters = [
     stats.stars !== null
       ? {
@@ -51,12 +51,12 @@ export function RepoDatum({
       target="_blank"
       rel="noreferrer noopener"
       className={cn(
-        "group inline-flex items-center gap-2.5 border-l-2 border-fd-primary py-[3px] pl-3 no-underline",
+        "group inline-flex items-center gap-2.5 border-l-2 border-fd-primary py-0.75 pl-3 no-underline",
         className,
       )}
     >
       <GithubMark className="size-[15px] shrink-0 text-fd-primary" />
-      <span className="font-mono text-[13px] tracking-[0.01em] text-fd-muted-foreground tabular-nums transition-colors group-hover:text-fd-foreground">
+      <span className="font-mono text-label-lg text-fd-muted-foreground tabular-nums transition-colors group-hover:text-fd-foreground">
         <span className="underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-fd-border">
           {gitConfig.user}/{gitConfig.repo}
         </span>

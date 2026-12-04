@@ -1,13 +1,76 @@
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/settings-page.ts";
-import { defineFeature } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { ItemMatchQuery } from "@zotlit/notes/core/profile-selection/item-matches.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import {
+  defineFeature,
+  serviceGroup,
+} from "@zotlit/plugin-shell/obsidian/feature.ts";
+import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { annotationTriggerItems } from "./annotation-suggest/settings-row.ts";
+import { layerItemMatchQuery } from "./item-query/item-matches.ts";
+import { QueryService } from "./item-query/service.ts";
+import { registerQueryBlock } from "./query-view/block.ts";
+import { QueryCardFocus } from "./query-view/card-focus.ts";
+import { whenNear } from "./query-view/note-host.ts";
+import { LiteratureNoteNavigation } from "./query-view/note-ports.ts";
+import {
+  queryFileFileMenu,
+  queryFileFolderMenu,
+  registerQueryFileView,
+} from "./query-view/register.ts";
+import { literatureNotes } from "./query-view/table-notes.ts";
+import type { QueryViewDeps } from "./query-view/view.tsx";
+
+function queryViewDeps(
+  ctx: FeatureContext,
+): QueryViewDeps & { readonly cardFocus: QueryCardFocus } {
+  const { app, runtime, read } = ctx;
+  const registry = read(ViewRegistry);
+  return {
+    registry,
+    runtime,
+    app,
+    cardFocus: new QueryCardFocus(app),
+    nearScreen: whenNear,
+    literatureNotes: literatureNotes({
+      registry,
+      app,
+      navigation: read(LiteratureNoteNavigation),
+      bridge: ctx.bridge,
+      vault: read(Vault),
+      metadata: read(MetadataCache),
+    }),
+    opener: read(TargetOpener),
+  };
+}
 
 export const queryViews = defineFeature({
   name: "query views",
+  services: [
+    serviceGroup(
+      "ItemMatchQuery",
+      { provides: [ItemMatchQuery], requires: [QueryService] },
+      layerItemMatchQuery,
+    ),
+  ],
   settingTab: {
     slots: {
       [citationsPageSlots.suggestions]: () => annotationTriggerItems(),
     },
+  },
+  handles: (ctx) => ({ queryViewDeps: queryViewDeps(ctx) }),
+  onload: (ctx) => {
+    const { plugin, app } = ctx;
+    const { queryViewDeps: deps } = ctx.handlesOf(queryViews);
+    registerQueryFileView(plugin, deps);
+    registerQueryBlock(plugin, deps);
+    return {
+      fileMenu: { "query-file": queryFileFileMenu(app) },
+      folderMenu: { "query-file": queryFileFolderMenu(app) },
+    };
   },
 });

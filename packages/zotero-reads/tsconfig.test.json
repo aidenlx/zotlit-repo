@@ -2,12 +2,13 @@
   "$schema": "https://www.schemastore.org/tsconfig",
   "extends": "./tsconfig.lib.json",
   "compilerOptions": {
-    "types": ["node-24"],
+    "types": ["node-24", "vite/client"],
     "allowImportingTsExtensions": true
   },
   "include": [
     "./src/**/*.ts",
     "./src/**/*.tsx",
+    "./scripts/**/*.ts",
     "../obsidian-kit/src/typings/*.d.ts"
   ],
   "exclude": ["./node_modules"]

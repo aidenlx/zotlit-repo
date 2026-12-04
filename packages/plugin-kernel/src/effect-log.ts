@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -9,13 +10,14 @@ import type { LogLevel, LogRecord } from "@zotlit/shared/log-formatter";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 
 import type { EffectBridge } from "./effect-bridge.ts";
+import { consoleLogSink } from "./log-console.ts";
+import { PLUGIN_ID } from "./plugin-id.ts";
+
 import {
   LogCategory,
   LogTimestamp,
   withLogCategory,
-} from "./effect-log-category.ts";
-import { consoleLogSink } from "./log-console.ts";
-import { PLUGIN_ID } from "./plugin-id.ts";
+} from "#worker/effect-log-category.ts";
 
 export { LogCategory, withLogCategory };
 export type { LogLevel, LogRecord };
@@ -94,7 +96,7 @@ const logRecordOf = (
   { message, cause, fiber, date }: Logger.Options<unknown>,
   level: LogLevel,
 ): LogRecord => {
-  const [text, ...details] = Array.isArray(message) ? message : [message];
+  const [text, ...details] = Arr.isArray(message) ? message : [message];
   const properties: Record<string, unknown> = {
     ...fiber.getRef(References.CurrentLogAnnotations),
   };

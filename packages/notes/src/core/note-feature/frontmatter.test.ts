@@ -400,10 +400,11 @@ describe("prepareManagedFrontmatter", () => {
   }
 
   it("carries the evaluated values and the per-field errors when a field fails", () => {
-    const evaluationError = expect.objectContaining({
-      message: expect.stringContaining(
-        "Managed Frontmatter field 'broken' (entry #2) failed evaluation:",
-      ),
+    const evaluationMessage: unknown = expect.stringContaining(
+      "Managed Frontmatter field 'broken' (entry #2) failed evaluation:",
+    );
+    const evaluationError: unknown = expect.objectContaining({
+      message: evaluationMessage,
     });
     const result = prepareManagedFrontmatter(
       compileManaged([

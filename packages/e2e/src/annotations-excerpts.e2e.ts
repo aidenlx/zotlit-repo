@@ -2,6 +2,8 @@ import { readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
+
 import { verifyAnnotationDrag } from "./annotation-drag.ts";
 import { verifyAnnotationInsert } from "./annotation-insert.ts";
 import { prepareRunWindow } from "./background-throttling.ts";
@@ -12,7 +14,7 @@ import {
   copiedAnnotation,
   e2eFixture,
   e2eVaultPath,
-  runVaultScript,
+  ownVaultScript,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
@@ -30,7 +32,13 @@ import { verifyMarkPopupWindow } from "./mark-popup-window.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { clearNotices } from "./obsidian-cli.ts";
 import { verifyReaderAnnotationDrag } from "./reader-annotation-drag.ts";
-import { clearVault, e2eVaultDir } from "./vault-script.ts";
+import {
+  clearVault,
+  e2eVaultDir,
+  installWithoutEnabling,
+} from "./vault-script.ts";
+
+const excerptVaultScript = ownVaultScript("excerpt-note");
 
 async function detachedEngine(vaultId: string): Promise<string | null> {
   return await obRun(
@@ -181,7 +189,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const changed = Object.getOwnPropertyDescriptor(
             repository,
             property,
-          ) as PropertyDescriptor & {
+          ) as Omit<PropertyDescriptor, "value"> & {
             value: typeof repository.annotationsChanged;
           },
           // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
@@ -218,7 +226,106 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(result).toEqual({ subscriptions: 0, reads: 0 });
   });
 
-  it("copies an Annotation's citation after the database read, through Electron when the web clipboard refuses", async () => {
+  it("closes the annotation filter modal while its values read is pending and releases its snapshot", async () => {
+    const lifecycle = JSON.parse(
+      await obRun(
+        run.vaultId,
+        async (
+          { app, zotlit, page },
+          { EFFECT_MODULE_PATH, filterLabel, itemKey },
+        ) => {
+          const { Effect } = require(
+            EFFECT_MODULE_PATH,
+          ) as typeof import("@zotlit/plugin-kernel/effect.ts");
+          await using cleanup = new AsyncDisposableStack();
+          const leaf = cleanup.adopt(
+            app.workspace.getRightLeaf(true)!,
+            (leaf) => leaf.detach(),
+          );
+          await leaf.setViewState({
+            type: "zotero-annotation-view",
+            state: { followMode: "pinned", pinnedItemKey: itemKey },
+          });
+          const view =
+            leaf.view as import("@zotlit/query-views/desktop/annot-view/view.tsx").AnnotationView;
+          await view.read;
+
+          const reads = zotlit.services.zoteroReads;
+          const original = reads.snapshot;
+          const started = Promise.withResolvers<void>();
+          const interrupted = Promise.withResolvers<void>();
+          const released = Promise.withResolvers<void>();
+          Object.defineProperty(reads, "snapshot", {
+            value: Effect.acquireRelease(
+              Effect.succeed({
+                ...reads.reads,
+                CollectionPaths: () =>
+                  Effect.sync(started.resolve).pipe(
+                    Effect.andThen(Effect.never),
+                    Effect.ensuring(
+                      Effect.sync(() => {
+                        interrupted.resolve();
+                      }),
+                    ),
+                  ),
+              }),
+              () =>
+                Effect.sync(() => {
+                  released.resolve();
+                }),
+            ),
+            configurable: true,
+          });
+          cleanup.defer(() => {
+            Object.defineProperty(reads, "snapshot", {
+              value: original,
+              configurable: true,
+            });
+          });
+
+          page.press(
+            view.contentEl.querySelector<HTMLElement>(
+              "[data-annot-view-more-options]",
+            ),
+            "More options",
+          );
+          await page.menuReady();
+          page.press(
+            Array.from(
+              document.querySelectorAll<HTMLElement>(".menu .menu-item"),
+            ).find(
+              (item) =>
+                item.querySelector<HTMLElement>(".menu-item-title")
+                  ?.textContent === filterLabel,
+            ),
+            "Filter",
+          );
+          const modal = await page.until("annotation filter modal", () =>
+            document.querySelector<HTMLElement>(".modal.zt-annot-filter-modal"),
+          );
+          await started.promise;
+          activeDocument.body.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
+          await page.until(
+            "annotation filter modal closes",
+            () => !modal.isConnected,
+          );
+          await interrupted.promise;
+          await released.promise;
+          return JSON.stringify({ interrupted: true, released: true });
+        },
+        {
+          EFFECT_MODULE_PATH,
+          filterLabel: run.m.annot_view_filter(),
+          itemKey: annotationItem.key,
+        },
+      ),
+    ) as { interrupted: boolean; released: boolean };
+    expect(lifecycle).toEqual({ interrupted: true, released: true });
+  });
+
+  it("copies an Annotation's citation after the database read, and shows the copy-failed notice when the web clipboard refuses", async () => {
     const citation = `[@${annotationItem.citationKey}, {p. ${copiedAnnotation.pageLabel}}]`;
     const copy = (refuse: boolean) =>
       obRun(
@@ -232,6 +339,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             refuse,
             menuItemLabel,
             citation,
+            copyFailed,
           },
         ) => {
           const { press, until, stands } = page;
@@ -282,6 +390,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             2500,
           );
           press(item, "Copy citation");
+          if (refuse) {
+            await until(
+              "copy-failed notice",
+              () =>
+                Array.from(
+                  activeDocument.querySelectorAll<HTMLElement>(".notice"),
+                ).some((e) => e.textContent.trim() === copyFailed),
+              5000,
+            );
+            return clipboard.readText();
+          }
           let text = "";
           await until(
             "citation on the clipboard",
@@ -297,10 +416,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           refuse,
           menuItemLabel: run.m.annot_view_menu_copy_citation(),
           citation,
+          copyFailed: run.m.annot_view_copy_failed(),
         },
       );
     expect(await copy(false)).toBe(citation);
-    expect(await copy(true)).toBe(citation);
+    expect(await copy(true)).toBe("");
   });
 
   it.each([
@@ -430,17 +550,23 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     it("creates durable image and ink excerpts with PDF readers closed", async () => {
       const path = e2eVaultDir(workspaceRoot, "excerpt-note-vault");
-      await clearVault(runVaultScript, path);
+      await clearVault(excerptVaultScript, path);
       await using cleanup = new AsyncDisposableStack();
       cleanup.defer(async () => {
-        await runVaultScript(["remove", path, "--purge"]);
+        await excerptVaultScript(["remove", path, "--purge"]);
       });
-      const opened = await runVaultScript([
+      const pack = await installWithoutEnabling(
+        workspaceRoot,
+        path,
+        RESOURCE_PACK_ID,
+      );
+      const opened = await excerptVaultScript([
         "open",
         path,
         "--vault-case",
         "fresh",
         "--plugins=zotlit",
+        pack,
       ]);
       const id = opened.stdout.trim().split("\n")[0]!.trim();
       await prepareRunWindow(id);
@@ -500,7 +626,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           async ({ app, zotlit }, { resultPath, indexedKey }) => {
             const services = zotlit.services;
             const file = app.vault.getFileByPath(resultPath)!;
-            if (!file) throw new Error("Created note missing");
+            if (file == null) throw new Error("Created note missing");
             const updated = await services.noteFeature.overwriteNote(
               file,
               indexedKey,
@@ -580,7 +706,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             })),
           );
           const file = app.vault.getFileByPath(importedPath)!;
-          if (!file) throw new Error("Imported Note missing");
+          if (file == null) throw new Error("Imported Note missing");
           return await services.batchImport.reimportNoteByKey("NNNNAAAA", file);
         },
         { importedPath },

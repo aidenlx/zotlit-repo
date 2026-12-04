@@ -6,8 +6,8 @@ import viteReact from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
 import type { Plugin } from "vite";
+import { defineConfig } from "vite";
 
 import { paraglideVitePlugin } from "@zotlit/paraglide-vite";
 
@@ -17,8 +17,8 @@ import { chinesePagesPlugin } from "./src/lib/chinese-pages-plugin.ts";
 import { firstCommitsPlugin } from "./src/lib/first-commits.ts";
 import { buildHeaderRules, renderHeadersFile } from "./src/lib/headers.ts";
 import { learnMediaPlugin } from "./src/lib/learn-media.ts";
-import { mediaStorePlugin, scanVideos } from "./src/lib/media-store.ts";
 import type { StoredVideo } from "./src/lib/media-store.ts";
+import { mediaStorePlugin, scanVideos } from "./src/lib/media-store.ts";
 import { createOgCardRenderer } from "./src/lib/og-card.tsx";
 import { ogCards } from "./src/lib/og-cards.ts";
 import { prerenderPages } from "./src/lib/prerender-pages.ts";
@@ -28,9 +28,9 @@ import type { DocsLine } from "./src/lib/shared.ts";
 const packageRoot = import.meta.dirname;
 let recordings: StoredVideo[] | undefined;
 const videos = () => (recordings ??= scanVideos(packageRoot));
-process.env.MINIFLARE_REGISTRY_PATH ??= resolve(
+process.env.CLOUDFLARE_DEV_REGISTRY_PATH ??= resolve(
   packageRoot,
-  ".wrangler/registry",
+  ".cloudflare/registry",
 );
 const fumadocsServer = fileURLToPath(
   import.meta.resolve("fumadocs-core/server"),
@@ -160,11 +160,6 @@ export default defineConfig(({ command }) => ({
       },
     },
   },
-  resolve: {
-    alias: {
-      "@": resolve(packageRoot, "src"),
-    },
-  },
   plugins: [
     chinesePagesPlugin(packageRoot),
     firstCommitsPlugin(packageRoot),
@@ -184,11 +179,13 @@ export default defineConfig(({ command }) => ({
     cloudflare({
       viteEnvironment: { name: "ssr" },
       config(config) {
-        const value = config.vars?.DOCS_LINE;
+        const binding = config.worker.env?.DOCS_LINE;
+        const value = binding?.type === "text" ? binding.value : undefined;
         if (value !== "production" && value !== "beta") {
           throw new Error("DOCS_LINE must be 'production' or 'beta'.");
         }
         docsLine = value;
+        return config;
       },
     }),
     tanstackStart({

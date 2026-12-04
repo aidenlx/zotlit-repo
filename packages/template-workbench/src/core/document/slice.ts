@@ -1,4 +1,5 @@
 import { defaultKeymap, isolateHistory } from "@codemirror/commands";
+import type { ChangeSpec, Extension, StateEffect } from "@codemirror/state";
 import {
   Annotation,
   EditorSelection,
@@ -7,19 +8,18 @@ import {
   Text,
   Transaction,
 } from "@codemirror/state";
-import type { ChangeSpec, Extension, StateEffect } from "@codemirror/state";
-import { ViewPlugin, keymap } from "@codemirror/view";
 import type { EditorView, PluginValue, ViewUpdate } from "@codemirror/view";
+import { ViewPlugin, keymap } from "@codemirror/view";
 
-import { sliceEdit } from "./controller.ts";
 import type {
   WorkbenchDocumentController,
   WorkbenchSliceId,
   WorkbenchSliceRange,
 } from "./controller.ts";
+import { sliceEdit } from "./controller.ts";
 import { isJson, jsonSliceEdit } from "./json-source.ts";
-import { jsonCodec, sourceCodec } from "./slice-codec.ts";
 import type { SliceCodec } from "./slice-codec.ts";
+import { jsonCodec, sourceCodec } from "./slice-codec.ts";
 
 import {
   addPair,
@@ -277,9 +277,13 @@ class SliceSync implements PluginValue {
     const { codec } = this;
     const source = this.controller.sliceText(this.id);
     const draft = this.json
-      ? transaction.effects.findLast(
-          (effect) => effect.is(jsonSliceEdit) && effect.value.id === this.id,
-        )?.value.after
+      ? transaction.effects
+          .flatMap((effect) =>
+            effect.is(jsonSliceEdit) && effect.value.id === this.id
+              ? [effect.value]
+              : [],
+          )
+          .at(-1)?.after
       : undefined;
     const text =
       draft?.text ?? codec.show(source, this.controller.slicePrefix(this.id));

@@ -8,7 +8,7 @@ function setup() {
     hide: () => calls.push("hide"),
     reveal: () => calls.push("reveal"),
     showLoading: () => calls.push("loading"),
-    win: () => globalThis as unknown as Window,
+    win: () => globalThis as Window & typeof globalThis,
   });
   return { calls, gate };
 }
@@ -55,19 +55,19 @@ describe("FirstAnswerGate", () => {
     const { calls, gate } = setup();
     gate.open();
     const first = Promise.withResolvers<string[]>();
-    void gate.track(first.promise);
+    const firstTracked = gate.track(first.promise);
     const second = Promise.withResolvers<string[]>();
     const tracked = gate.track(second.promise);
     await vi.advanceTimersByTimeAsync(LOADING_REVEAL_MS);
     const third = Promise.withResolvers<string[]>();
-    void gate.track(third.promise);
+    const thirdTracked = gate.track(third.promise);
     expect(calls).toEqual(["hide", "loading", "reveal"]);
 
     second.resolve(["b"]);
     await expect(tracked).resolves.toEqual(["b"]);
     first.resolve(["a"]);
     third.resolve(["c"]);
-    await vi.advanceTimersByTimeAsync(0);
+    await Promise.all([firstTracked, thirdTracked]);
     expect(calls).toEqual(["hide", "loading", "reveal"]);
   });
 

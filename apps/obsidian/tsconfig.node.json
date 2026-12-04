@@ -10,11 +10,28 @@
       {
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
-        "allowedUnstableApis": ["effect/rpc", "effect/workers"]
+        "allowedUnstableApis": [
+          "effect/crypto/SecureRandom#uuidV4Unsafe",
+          "effect/rpc",
+          "effect/workers"
+        ]
       }
     ],
     "types": ["node"]
   },
-  "include": ["./scripts/**/*.js", "./scripts/**/*.ts", "vite.config.ts"],
-  "exclude": ["./node_modules", "./src/**/*"]
+  "include": [
+    "./scripts/**/*.js",
+    "./scripts/**/*.ts",
+    "vite.config.ts",
+    "vite.mobile.config.ts"
+  ],
+  "exclude": [
+    "./node_modules",
+    "./src/**/*",
+    "./scripts/web-worker.test.ts",
+    "./scripts/__fixtures__/floor-worker.ts",
+    "./scripts/__fixtures__/search-pass/**",
+    "./scripts/phone-search/**",
+    "./scripts/search-parity.test.ts"
+  ]
 }

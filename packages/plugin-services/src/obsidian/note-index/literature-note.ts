@@ -20,7 +20,7 @@ export function isLiteratureNote(
   return itemKeyFromFrontmatter(cache) !== null;
 }
 
-export interface ResolvedLiteratureNote {
+interface ResolvedLiteratureNote {
   path: string;
   indexedKey: string;
 }

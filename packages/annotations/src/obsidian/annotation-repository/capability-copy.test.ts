@@ -37,8 +37,12 @@ it.each<[EditingCapability, { icon: string; tone: string; label: string }]>([
     },
   ],
   [
-    { kind: "authorizing" },
+    { kind: "authorizing", awaiting: "zotero" },
     { icon: "loader", tone: "busy", label: m.capability_authorizing() },
+  ],
+  [
+    { kind: "authorizing", awaiting: "obsidian" },
+    { icon: "loader", tone: "busy", label: m.capability_confirming() },
   ],
   [
     { kind: "read-only", reason: "probing" },
@@ -130,9 +134,26 @@ it("keeps reading quiet until authorization can be requested", () => {
     disabled: false,
   });
   expect(
-    editingCapabilityAffordance({ kind: "authorizing" }, NOW),
+    editingCapabilityAffordance(
+      { kind: "authorizing", awaiting: "zotero" },
+      NOW,
+    ),
   ).toMatchObject({
     label: m.capability_authorizing(),
+    disabled: true,
+    spinning: true,
+  });
+  expect(
+    editingCapabilityAffordance(
+      { kind: "authorizing", awaiting: "obsidian" },
+      NOW,
+    ),
+  ).toMatchObject({
+    label: m.capability_confirming(),
+    tooltip: m.capability_affordance_tooltip({
+      label: m.capability_confirming(),
+      detail: m.capability_confirming_detail(),
+    }),
     disabled: true,
     spinning: true,
   });

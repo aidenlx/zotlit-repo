@@ -2,6 +2,7 @@ import { addDuration } from "./filter-dates.ts";
 import { errorValue, firstError, isError } from "./filter-error.ts";
 import { finite, invoke, methodOf, propertyOf } from "./filter-functions.ts";
 import type { FilterNode } from "./filter-plan.ts";
+import type { FilterValue } from "./filter-values.ts";
 import {
   compare,
   equals,
@@ -12,7 +13,6 @@ import {
   truthy,
   typeOf,
 } from "./filter-values.ts";
-import type { FilterValue } from "./filter-values.ts";
 import type { QueryClock } from "./query-clock.ts";
 
 type Bindings = ReadonlyMap<string, FilterValue>;
@@ -39,12 +39,14 @@ export function evaluate<Item>(
   return valueOf(node, { item, clock, bindings: new Map() });
 }
 
+interface CachedValue {
+  readonly clock: QueryClock;
+  readonly value: FilterValue;
+}
+
 const formulaValues = new WeakMap<
   object,
-  Map<
-    FilterNode<any>,
-    { readonly clock: QueryClock; readonly value: FilterValue }
-  >
+  Map<FilterNode<never>, CachedValue>
 >();
 
 export function evaluateFormula<Item>(
@@ -55,7 +57,11 @@ export function evaluateFormula<Item>(
   if (typeof item !== "object" || item === null)
     return evaluate(root, item, clock);
   let values = formulaValues.get(item);
-  if (!values) formulaValues.set(item, (values = new Map()));
+  if (!values)
+    formulaValues.set(
+      item,
+      (values = new Map<FilterNode<never>, CachedValue>()),
+    );
   const known = values.get(root);
   if (known?.clock === clock) return known.value;
   const value = evaluate(root, item, clock);
@@ -248,6 +254,10 @@ function binary<Item>(
           operator,
         );
       }
+      break;
+    case "%":
+    case "*":
+    case "/":
       break;
   }
   if (left === null || right === null) return null;

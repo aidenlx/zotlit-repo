@@ -25,9 +25,9 @@ import {
   FIELD_ZOTERO_KEY,
 } from "@zotlit/plugin-kernel/constants.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { testClock } from "@zotlit/plugin-services/__fixtures__/query-test-clock.ts";
 import { queryClientsFixture } from "@zotlit/plugin-services/core/query-client/__fixtures__.ts";
 import type { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
-import { testClock } from "@zotlit/plugin-services/core/query-client/test-clock.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { LibraryScopeEvents } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { buildNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
@@ -50,15 +50,17 @@ import type {
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { ParseClient } from "#core/citation-parse/client.ts";
+import type { CitationParseClient, ParseClient } from "#core/citation-parse/client.ts";
 import { inProcessParseClient } from "#core/citation-parse/in-process.ts";
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { buildSeededSettings } from "#__fixtures__/settings.ts";
 import type { SettingsFixture } from "#__fixtures__/settings.ts";
 
 import { citationIndexFixture, citationLookupFixture } from "#__fixtures__/citation-index.ts";
 import { CitationLookup } from "#obsidian/citation-index/lookup-service.ts";
 import type { CitationIndex } from "#obsidian/citation-index/service.ts";
-import type { CitekeyRecord, CitekeyStore } from "#obsidian/citation-index/service.ts";
+import type { CitekeyStore } from "#obsidian/citation-index/service.ts";
+import type { StoredRecord } from "#worker/citation-index/store.ts";
 
 export const KEY_A = "ABCD2345";
 export const KEY_B = "ZZZ99999g7";
@@ -121,7 +123,7 @@ export class MockMetadataCache implements MetadataCacheSource {
   }
 
   offref(ref: EventRef): void {
-    const { name, callback } = ref as unknown as {
+    const { name, callback } = ref as {
       name: string;
       callback: Callback;
     };
@@ -172,6 +174,7 @@ type VaultEventName = "create" | "modify" | "rename" | "delete";
 export class MockVault implements VaultSource {
   readonly bodies = new Map<string, string>();
   readonly reads: string[] = [];
+  readonly readSignal = changeSignal();
   readonly #listeners: Record<VaultEventName, Set<Callback>> = {
     create: new Set(),
     modify: new Set(),
@@ -243,6 +246,7 @@ export class MockVault implements VaultSource {
 
   cachedRead(file: TFile): Promise<string> {
     this.reads.push(file.path);
+    this.readSignal.notify();
     const failure = this.#failures.get(file.path);
     if (failure) return Promise.reject(failure);
     const body = this.bodies.get(file.path) ?? "";
@@ -273,7 +277,7 @@ export class MockVault implements VaultSource {
   }
 
   offref(ref: EventRef): void {
-    const { name, callback } = ref as unknown as {
+    const { name, callback } = ref as {
       name: VaultEventName;
       callback: Callback;
     };
@@ -301,12 +305,15 @@ export class MockVault implements VaultSource {
 
 export class DatabaseStub implements AsyncDisposable {
   state: "loading" | "ready" | "degraded" = "ready";
+  served = false;
   readonly citekeys = new CitekeysStub(defaultCitekeys());
   itemReads = 0;
+  lookupRequests = 0;
+  citedItemsRequests = 0;
   libraries = () => [personalLibrary(), groupLibrary()];
   snapshotError: DbUnavailable | null = null;
   readonly #service: TestReads;
-  readonly #changed = testEvent<void>();
+  readonly #changed = testEvent<readonly string[] | undefined>();
   readonly #degraded = testEvent<DbUnavailable>();
   readonly changed = this.#changed.stream;
   readonly degraded = this.#degraded.stream;
@@ -320,11 +327,21 @@ export class DatabaseStub implements AsyncDisposable {
     moved: false,
     dbFileMissing: false,
     activeReadMode: null,
+    ...(this.served && { served: true }),
   }));
   readonly events = Stream.merge(
-    this.changed.pipe(Stream.map(() => ({ _tag: "changed" as const }))),
+    this.changed.pipe(
+      Stream.map((items) => ({
+        _tag: "changed" as const,
+        ...(items && { items }),
+      })),
+    ),
     this.degraded.pipe(
-      Stream.map((error) => ({ _tag: "degraded" as const, error })),
+      Stream.map((error) => ({
+        _tag: "degraded" as const,
+        error,
+        ...(this.served && { served: true }),
+      })),
     ),
   );
   readonly #ready = Promise.withResolvers<void>();
@@ -416,8 +433,16 @@ export class DatabaseStub implements AsyncDisposable {
       ({ client }) =>
         ({
           ...client,
+          CitedItems: (payload, options) =>
+            Effect.gen({ self: this }, function* () {
+              this.citedItemsRequests += 1;
+              yield* Effect.promise(() => this.#ready.promise);
+              yield* this.#synced();
+              return yield* client.CitedItems(payload, options);
+            }),
           CitationLookup: (payload, options) =>
             Effect.gen({ self: this }, function* () {
+              this.lookupRequests += 1;
               yield* Effect.promise(() => this.#ready.promise);
               const barrier = this.#lookupBarrier;
               this.#lookupBarrier = null;
@@ -425,8 +450,19 @@ export class DatabaseStub implements AsyncDisposable {
                 barrier.entered.resolve();
                 yield* Effect.promise(() => barrier.release.promise);
               }
-              if (this.state === "degraded" || this.citekeys.error)
-                return yield* new DbUnavailable({
+              yield* this.#synced();
+              return yield* client.CitationLookup(payload, options);
+            }),
+        }) as ZoteroReadsClient,
+    );
+
+  #synced() {
+    return Effect.gen({ self: this }, function* () {
+              if (
+                (this.state === "degraded" && !this.served) ||
+                this.citekeys.error
+              )
+                return yield* DbUnavailable.make({
                   message:
                     this.citekeys.error instanceof Error
                       ? this.citekeys.error.message
@@ -443,10 +479,8 @@ export class DatabaseStub implements AsyncDisposable {
                 );
               }
               yield* Effect.promise(() => this.#refresh ?? Promise.resolve());
-              return yield* client.CitationLookup(payload, options);
-            }),
-        }) as ZoteroReadsClient,
-    );
+    });
+  }
 
   get ready(): TestReads["ready"] {
     return this.#ready.promise.then(async () => ({
@@ -462,9 +496,14 @@ export class DatabaseStub implements AsyncDisposable {
       Effect.flatMap(this.#client(), (client) =>
         client.CitationLookup(...args),
       )) as ZoteroReads["Service"]["reads"]["CitationLookup"];
+    const CitedItems = ((...args: Parameters<ZoteroReadsClient["CitedItems"]>) =>
+      Effect.flatMap(this.#client(), (client) =>
+        client.CitedItems(...args),
+      )) as ZoteroReads["Service"]["reads"]["CitedItems"];
     return stubService<ZoteroReads["Service"]["reads"]>("ZoteroReads.reads", {
       ...this.#service.reads,
       CitationLookup,
+      CitedItems,
     });
   }
 
@@ -488,8 +527,8 @@ export class DatabaseStub implements AsyncDisposable {
     this.#ready.resolve();
   }
 
-  notifyChanged(): void {
-    this.#changed.emit();
+  notifyChanged(items?: readonly string[]): void {
+    this.#changed.emit(items);
   }
 
   async replaceRows(seed: string): Promise<void> {
@@ -499,9 +538,10 @@ export class DatabaseStub implements AsyncDisposable {
     this.notifyChanged();
   }
 
-  degrade(): void {
+  degrade({ served = false }: { served?: boolean } = {}): void {
     this.state = "degraded";
-    const error = new DbUnavailable({ message: "Database unavailable" });
+    this.served = served;
+    const error = DbUnavailable.make({ message: "Database unavailable" });
     this.#degraded.emit(error);
   }
 
@@ -618,15 +658,30 @@ function defaultCitekeys(): LibraryCitekey[] {
 }
 
 export class MemoryStore implements CitekeyStore {
-  readonly records = new Map<string, CitekeyRecord>();
+  readonly records = new Map<string, StoredRecord>();
   readonly writes: string[] = [];
+  readonly writeSignal = changeSignal();
 
-  load(): Promise<CitekeyRecord[]> {
+  load(): Promise<StoredRecord[]> {
     return Promise.resolve([...this.records.values()]);
   }
 
-  put(record: CitekeyRecord): Promise<void> {
+  get(path: string): Promise<StoredRecord | undefined> {
+    return Promise.resolve(structuredClone(this.records.get(path)));
+  }
+
+  getMany(paths: readonly string[]): Promise<StoredRecord[]> {
+    return Promise.resolve(
+      paths.flatMap((path) => {
+        const record = this.records.get(path);
+        return record ? [structuredClone(record)] : [];
+      }),
+    );
+  }
+
+  put(record: StoredRecord): Promise<void> {
     this.writes.push(record.path);
+    this.writeSignal.notify();
     this.records.set(record.path, structuredClone(record));
     return Promise.resolve();
   }
@@ -677,6 +732,7 @@ export interface CitationIndexHarnessOptions {
   context?: Context.Context<never>;
   parseClient?: ParseClient;
   openStore?: () => Promise<CitekeyStore>;
+  wrapClient?: (client: CitationParseClient) => CitationParseClient;
   settings?: Partial<Settings>;
   store?: MemoryStore;
   citekeys?: LibraryCitekey[];
@@ -765,6 +821,7 @@ export async function createCitationIndexHarness(
       lookup: lookup.runtime.runSync(CitationLookup),
       parseClient: options.parseClient ?? inProcessParseClient,
       openStore: options.openStore ?? (() => Promise.resolve(store)),
+      wrapClient: options.wrapClient,
       context: options.context,
     },
     stack,

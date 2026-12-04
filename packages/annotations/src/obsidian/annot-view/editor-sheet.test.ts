@@ -7,15 +7,16 @@ import {
   editorApp,
   pressSubmit,
 } from "@zotlit/obsidian-kit/__fixtures__/editor-app.ts";
+import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { textFieldWording } from "./card-controls.ts";
-import { renderEditorSheet } from "./editor-sheet.ts";
 import type {
   EditorSheetProps,
   EditorSheetStatus,
   EditorSurface,
 } from "./editor-sheet.ts";
+import { renderEditorSheet } from "./editor-sheet.ts";
 
 import { TEXT_FIELDS } from "#obsidian/annotation-repository/write.ts";
 
@@ -100,7 +101,7 @@ it("hands a commit click to the commit alone, under the label it is given", () =
   const commit = button(mounted.el, m.pdf_toolbar_highlight());
   commit.click();
 
-  expect(commit.classList.contains("mod-cta")).toBe(true);
+  expect(commit.matches(".mod-cta")).toBe(true);
   expect(run).toHaveBeenCalledOnce();
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onCancel).not.toHaveBeenCalled();
@@ -167,10 +168,12 @@ it.each([
   ["popup", true],
   ["card", false],
 ] satisfies [EditorSurface, boolean][])(
-  "promises the comment sheet's theme hook by its literal name on the %s",
+  "promises the comment sheet's theme hook on the %s",
   (surface, hooked) => {
     using mounted = sheet({ surface });
 
-    expect(mounted.el.classList.contains("zt-pdf-comment-sheet")).toBe(hooked);
+    expect(mounted.el.classList.contains(themeHook.pdfCommentSheet)).toBe(
+      hooked,
+    );
   },
 );

@@ -24,22 +24,6 @@
     "dev": {
       "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
     },
-    "typecheck": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs",
-        "@zotlit/reader-messages#generate:language-packs",
-        "@zotlit/pdf-reader#generate"
-      ]
-    },
-    "typecheck:test": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs",
-        "@zotlit/reader-messages#generate:language-packs",
-        "@zotlit/pdf-reader#generate"
-      ]
-    },
     "test": {
       "dependsOn": [
         "$TURBO_EXTENDS$",

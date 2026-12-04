@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-export HOME=/tmp/run-home
 mkdir -m 700 "$HOME"
+git config --global --add safe.directory "$PWD"
 
 step=source
 host_results=${ZOTLIT_E2E_HOST_RESULTS:-$ZOTLIT_E2E_RESULTS}
@@ -15,13 +15,19 @@ trap 'code=$?
   exit "$code"' ERR
 
 {
-  mkdir worktree
-  cd worktree
-  tar --create --directory=/source --no-recursion --null --files-from=- |
+  cat >/tmp/files
+  # The worktree volume keeps node_modules and the Turbo cache of the last run. Remove its other files and folders.
+  rm -rf .git
+  find . -mindepth 1 \( -name node_modules -o -name .turbo \) -prune -o ! -type d -print0 | xargs -0r rm -f
+  find . -mindepth 1 \( -name node_modules -o -name .turbo \) -prune -o -type d -print0 | sort -rz | xargs -0r rmdir --ignore-fail-on-non-empty
+  tar --create --directory=/source --no-recursion --null --files-from=/tmp/files |
     tar --extract --no-same-owner
   git init -q
   # Supply the copied files to Turbo and the bundle freshness check.
-  git add -f -- .
+  git add -f --pathspec-from-file=/tmp/files --pathspec-file-nul
+  # The system trash refuses a file on the worktree volume, so the vaults in .scratch live on the container's own file system.
+  mkdir /workspace/.scratch
+  ln -s /workspace/.scratch .scratch
 } 2>"$ZOTLIT_E2E_RESULTS/source.log"
 
 step=install
@@ -29,9 +35,6 @@ pnpm install --frozen-lockfile --prefer-offline --store-dir=/pnpm-store 2>&1 |
   tee "$ZOTLIT_E2E_RESULTS/install.log"
 
 step=display
-export DISPLAY=:99 XDG_RUNTIME_DIR=/tmp/run-runtime
-export XDG_CONFIG_HOME="$HOME/.config"
-export LIBGL_ALWAYS_SOFTWARE=1
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 Xvfb "$DISPLAY" -screen 0 1280x1024x24 -noreset >"$ZOTLIT_E2E_RESULTS/display.log" 2>&1 &
 for ((attempt=0; attempt<100; attempt++)); do
@@ -48,12 +51,65 @@ herbstclient version >>"$ZOTLIT_E2E_RESULTS/display.log" 2>&1
 # Keep the vault's viewport stable when Obsidian opens a pop-out.
 herbstclient floating on >>"$ZOTLIT_E2E_RESULTS/display.log" 2>&1
 herbstclient rule focus=on >>"$ZOTLIT_E2E_RESULTS/display.log" 2>&1
+herbstclient rule class=Zotero focus=off >>"$ZOTLIT_E2E_RESULTS/display.log" 2>&1
 if [[ "${ZOTLIT_E2E_VNC:-}" ]]; then
   x11vnc -display "$DISPLAY" -rfbport 5900 -nopw -forever -shared >>"$ZOTLIT_E2E_RESULTS/display.log" 2>&1 &
 fi
 
-step=run
-export ZOTLIT_RUN_CONTAINER=1 ZOTLIT_E2E_REQUIRED=1
+step=build
+export ZOTLIT_RUN_CONTAINER=1 ZOTLIT_E2E_REQUIRED=1 TURBO_TELEMETRY_DISABLED=1
 export ZOTLIT_TOOLCHAIN="node-$(node --version)"
-node packages/scripts/scripts/memory-gate.ts -- pnpm exec turbo run e2e --filter=@zotlit/e2e -- "$@" 2>&1 |
-  tee "$ZOTLIT_E2E_RESULTS/run.log"
+# Turbo hashes the arguments after --, so build the prerequisites without the Vitest arguments.
+prerequisites=$(pnpm exec turbo run e2e --filter=@zotlit/e2e --dry-run=json |
+  node -e 'let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => console.log(JSON.parse(s).tasks.filter((t) => t.command !== "<NONEXISTENT>" && t.taskId !== "@zotlit/e2e#e2e").map((t) => t.taskId).join(" ")))')
+node packages/scripts/scripts/memory-gate.ts -- pnpm exec turbo run $prerequisites 2>&1 |
+  tee "$ZOTLIT_E2E_RESULTS/build.log"
+
+step=run
+repeat=${ZOTLIT_E2E_REPEAT:-1}
+if ((repeat == 1)); then
+  node packages/scripts/scripts/memory-gate.ts -- pnpm exec turbo run e2e --filter=@zotlit/e2e --only -- "$@" 2>&1 |
+    tee "$ZOTLIT_E2E_RESULTS/run.log"
+  exit 0
+fi
+
+# Give each repeated run the state of a new container: no apps, profiles, sockets or vaults of the run before.
+reset_guest() {
+  local proc pid alive pids=()
+  for proc in /proc/[0-9]*; do
+    case $(tr '\0' ' ' 2>/dev/null <"$proc/cmdline" || true) in
+      */opt/obsidian/* | */opt/zotero/*) pids+=("${proc#/proc/}") ;;
+    esac
+  done
+  if ((${#pids[@]} > 0)); then
+    kill "${pids[@]}" 2>/dev/null || true
+    for ((attempt=0; attempt<100; attempt++)); do
+      alive=0
+      for pid in "${pids[@]}"; do
+        if kill -0 "$pid" 2>/dev/null; then alive=1; fi
+      done
+      ((alive)) || break
+      sleep 0.1
+    done
+    kill -KILL "${pids[@]}" 2>/dev/null || true
+  fi
+  rm -rf "$HOME" "$XDG_RUNTIME_DIR" /workspace/.scratch
+  mkdir -m 700 "$HOME" "$XDG_RUNTIME_DIR"
+  mkdir /workspace/.scratch
+  git config --global --add safe.directory "$PWD"
+}
+
+failed=0
+for ((run=1; run<=repeat; run++)); do
+  ((run == 1)) || reset_guest
+  mkdir -p "$ZOTLIT_E2E_RESULTS/run-$run"
+  if ZOTLIT_E2E_RESULTS="$ZOTLIT_E2E_RESULTS/run-$run" node packages/scripts/scripts/memory-gate.ts -- pnpm exec turbo run e2e --filter=@zotlit/e2e --only -- "$@" 2>&1 |
+    tee "$ZOTLIT_E2E_RESULTS/run-$run/run.log"; then
+    echo "Run $run of $repeat passed."
+  else
+    failed=$((failed + 1))
+    echo "Run $run of $repeat failed. See $host_results/run-$run"
+  fi
+done
+echo "$failed of $repeat runs failed."
+exit $((failed > 0))

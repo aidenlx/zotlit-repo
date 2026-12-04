@@ -5,8 +5,8 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { useState } from "react";
 import type { ComponentProps, FocusEvent as ReactFocusEvent } from "react";
+import { useState } from "react";
 import { afterEach, expect, it } from "vitest";
 
 import { TagsInput } from "./tags-input.tsx";
@@ -58,7 +58,7 @@ function Tags({
 }
 
 const input = () => screen.getByLabelText<HTMLInputElement>("Tag");
-const names = () => JSON.parse(screen.getByRole("status").textContent);
+const names = (): unknown => JSON.parse(screen.getByRole("status").textContent);
 
 function type(text: string, key?: string) {
   fireEvent.input(input(), { target: { value: text } });

@@ -10,24 +10,27 @@ canonical registries the handlers use, and each diagnostic envelope carries a
 literal-English recovery `hint`, so corrective guidance arrives at the moment
 of failure at zero standing context cost. The skill at
 `skills/zotlit-template/SKILL.md` is thin hand-authored process, policy, and
-safety with pointers into the CLI — it has no facts left to go stale.
+safety with pointers into the CLI — its tooling facts are command and guide
+topic names and the CLI Contract version, and it tells the agent to read the
+live guide again when the version differs.
 
 Distribution is dual-channel. The `skills` CLI discovers
 `skills/<name>/SKILL.md` directly from the GitHub repo. The docs site serves
-the well-known Agent Skills index and a commit-addressed archive route. The
-index route builds a deterministic archive from the skill files at docs build
-time. Its `url` includes the build's commit SHA, and its mandatory sha256
-`digest` covers the same archive bytes. The archive route reads the named files
-from that GitHub commit and rebuilds the archive. The archive contains the
-portable `SKILL.md` and product metadata such as `agents/openai.yaml`.
+the well-known Agent Skills index and a commit-addressed archive as static
+assets emitted at docs build time (`agentSkillAssets`). Each build constructs
+a deterministic archive from the checked-out skill files, pins its `url` to the
+build's commit SHA, and publishes that archive alongside `index.json`, whose
+mandatory sha256 `digest` covers the same archive bytes. The archive contains
+the portable `SKILL.md` and product metadata such as `agents/openai.yaml`.
 
 ## Consequences
 
 - Guide and hint edits ship with a plugin release; skill edits reach the git
-  channel immediately and the well-known channel on the next docs deploy
-  (which moves the pin).
-- Guide output and diagnostic prose are literal English, the agent-facing
-  machine surface; command and flag descriptions stay localized help text.
+  channel immediately and the well-known channel on the next site release
+  (Pre-release Docs on the next push to `main`), which moves the pin.
+- Guide output, diagnostic prose, and command and flag descriptions are
+  literal English, the agent-facing machine surface
+  ([CLI text policy](../../apps/obsidian/policies/cli-text.md)).
 - A domain install needs the scheme (`npx skills add
-  https://zotlit.aidenlx.site`); the skills CLI parses a bare domain as a git
+  https://zotlit.com`); the skills CLI parses a bare domain as a git
   source.

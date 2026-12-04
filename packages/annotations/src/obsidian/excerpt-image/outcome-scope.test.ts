@@ -1,12 +1,14 @@
 import type { ExcerptImage } from "#core/excerpt-image/format.ts";
 import { it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, FileSystem, Layer } from "effect";
+import { Context, Effect, Exit, Fiber, FileSystem, Layer, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, vi } from "vitest";
 
+import { capturedLogQueue } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+
 import { ExcerptOutcomeScope } from "./outcome-scope.ts";
-import { ExcerptImageService as ExcerptImages } from "./service.ts";
 import type { ExcerptEntry, ExcerptRequest } from "./service.ts";
+import { ExcerptImageService as ExcerptImages } from "./service.ts";
 
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
 import { availableOutcome } from "#__fixtures__/excerpt-image/outcome.ts";
@@ -63,14 +65,13 @@ function fixture(options: { bytes?: number; failWrites?: boolean } = {}) {
     cache: {
       get: async (key) => entries.get(key),
       put: (key, entry) =>
-        Effect.tryPromise(async () => {
-          if (options.failWrites) throw new Error("store write failed");
-          entries.set(key, entry);
-        }).pipe(
-          Effect.mapError(
-            (error) => new ExcerptCacheWriteError({ cause: error.cause }),
-          ),
-        ),
+        Effect.tryPromise({
+          try: async () => {
+            if (options.failWrites) throw new Error("store write failed");
+            entries.set(key, entry);
+          },
+          catch: (cause) => ExcerptCacheWriteError.make({ cause }),
+        }),
     },
     stamp: async () => pdf,
     render,
@@ -328,15 +329,25 @@ describe("Excerpt outcome scope", () => {
           ...request,
           annotation: { ...request.annotation, key: "SECOND" },
         };
+        const records = yield* capturedLogQueue;
         const next = queued
           ? yield* operation.resolve(nextRequest).pipe(Effect.forkChild)
           : undefined;
-        if (next)
-          yield* Effect.promise(() =>
-            vi.waitFor(() => expect(service.queueDiagnostics.queued).toBe(1)),
-          );
+        if (next) {
+          const key = yield* service.key(nextRequest);
+          while (true) {
+            const record = yield* Queue.take(records);
+            if (
+              record.rawMessage === "Excerpt job entering the PDF queue" &&
+              record.properties.key === key
+            )
+              break;
+          }
+          expect(service.queueDiagnostics.queued).toBe(1);
+        }
         yield* TestClock.adjust(5_000);
-        expect(Exit.isFailure(yield* Fiber.join(first))).toBe(true);
+        const firstResult = yield* Fiber.join(first);
+        expect(Exit.isFailure(firstResult)).toBe(true);
         expect(
           next
             ? yield* Fiber.join(next)

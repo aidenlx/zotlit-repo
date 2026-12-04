@@ -212,7 +212,7 @@ function compare(
 
 async function decode(bytes: Uint8Array, type: string) {
   const bitmap = await createImageBitmap(
-    new Blob([bytes as unknown as BlobPart], { type }),
+    new Blob([bytes as BlobPart], { type }),
   );
   const element = canvas(bitmap.width, bitmap.height);
   const paint = context(element, true);
@@ -239,17 +239,22 @@ interface BrowserImageDecoder {
   close(): void;
 }
 
+function imageDecoderConstructor(): new (
+  options: Record<string, unknown>,
+) => BrowserImageDecoder {
+  const candidate: unknown = Reflect.get(window, "ImageDecoder");
+  if (typeof candidate !== "function")
+    throw new Error("The browser has no ImageDecoder");
+  return candidate as new (
+    options: Record<string, unknown>,
+  ) => BrowserImageDecoder;
+}
+
 async function decodeWithImageDecoder(
   bytes: Uint8Array,
   premultiplyAlpha: "none" | "premultiply",
 ) {
-  const decoder = new (
-    window as unknown as {
-      ImageDecoder: new (
-        options: Record<string, unknown>,
-      ) => BrowserImageDecoder;
-    }
-  ).ImageDecoder({
+  const decoder = new (imageDecoderConstructor())({
     data: bytes,
     type: "image/webp",
     colorSpaceConversion: "none",
@@ -368,7 +373,7 @@ async function oracle(): Promise<EncodeReport["oracle"]> {
 
 async function assertDisplays(image: { bytes: Uint8Array; mimeType: string }) {
   const url = URL.createObjectURL(
-    new Blob([image.bytes as unknown as BlobPart], { type: image.mimeType }),
+    new Blob([image.bytes as BlobPart], { type: image.mimeType }),
   );
   try {
     const element = new Image();
@@ -377,7 +382,7 @@ async function assertDisplays(image: { bytes: Uint8Array; mimeType: string }) {
       element.onerror = () =>
         reject(new Error("Image element rejected the URL"));
       element.src = url;
-      if (element.complete && element.naturalWidth) resolve();
+      if (element.complete && element.naturalWidth !== 0) resolve();
     });
     check(
       element.naturalWidth > 0 && element.naturalHeight > 0,

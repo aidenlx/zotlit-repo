@@ -8,8 +8,8 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { compareBuilds } from "./build-check.ts";
 import { generateShell } from "./generate.ts";
-import { PUBLISHED_PLUGINS } from "./plugins.ts";
 import type { PublishedPluginName } from "./plugins.ts";
+import { PUBLISHED_PLUGINS } from "./plugins.ts";
 
 import { getWorkspaceRoot } from "#package-roots";
 
@@ -24,26 +24,37 @@ async function shell(version: string, plugin: PublishedPluginName = "desktop") {
   return {
     outDir,
     read,
-    json: async (path: string) => JSON.parse(await read(path)),
+    json: async (path: string) => {
+      const data: unknown = JSON.parse(await read(path));
+      return data;
+    },
   };
+}
+
+function field(data: unknown, name: string): unknown {
+  return typeof data === "object" && data !== null
+    ? Reflect.get(data, name)
+    : undefined;
 }
 
 describe("generateShell", () => {
   it("pins the bundle package to the plugin version, so the shell builds that release", async () => {
     const { json } = await shell("2.3.0-beta.0");
     const manifest = await json("package.json");
-    expect(manifest.dependencies).toEqual({
+    expect(field(manifest, "dependencies")).toEqual({
       [PUBLISHED_PLUGINS.desktop.bundlePackage]: "2.3.0-beta.0",
     });
-    expect(manifest.scripts.build).toBe("node scripts/build.mjs");
-    expect((await json("manifest.json")).version).toBe("2.3.0-beta.0");
+    expect(field(field(manifest, "scripts"), "build")).toBe(
+      "node scripts/build.mjs",
+    );
+    expect(field(await json("manifest.json"), "version")).toBe("2.3.0-beta.0");
   });
 
   it("records a stable version's minimum Obsidian version in versions.json", async () => {
     const { json } = await shell("9.9.9");
     const versions = await json("versions.json");
-    const { minAppVersion } = await json("manifest.json");
-    expect(versions["9.9.9"]).toBe(minAppVersion);
+    const minAppVersion = field(await json("manifest.json"), "minAppVersion");
+    expect(field(versions, "9.9.9")).toBe(minAppVersion);
   });
 
   it("leaves a pre-release out of versions.json, which Obsidian reads for stable installs", async () => {
@@ -67,7 +78,7 @@ describe("generateShell", () => {
     expect(workflow).toContain(
       "Language Packs, template data JSON Schemas, and the Item Query Schema.",
     );
-    expect(workflow).toContain("https://zotlit.aidenlx.site/changelog/");
+    expect(workflow).toContain("https://zotlit.com/changelog/");
   });
 
   it("builds the Reader's shell from the Reader's README, manifest and bundle package", async () => {
@@ -78,7 +89,7 @@ describe("generateShell", () => {
       isDesktopOnly: true,
       version: "1.0.0-beta.0",
     });
-    expect((await json("package.json")).dependencies).toEqual({
+    expect(field(await json("package.json"), "dependencies")).toEqual({
       "@zotlit/reader-plugin": "1.0.0-beta.0",
     });
     const readme = await read("README.md");
@@ -90,7 +101,7 @@ describe("generateShell", () => {
     );
     expect(workflow).toContain("Language Packs.");
     expect(workflow).not.toContain("Item Query Schema");
-    expect(workflow).not.toContain("zotlit.aidenlx.site");
+    expect(workflow).not.toContain("zotlit.com");
     await expect(read("giscus.json")).rejects.toThrow();
   });
 
@@ -102,11 +113,13 @@ describe("generateShell", () => {
       version: "1.0.0-beta.0",
     });
     const manifest = await json("package.json");
-    expect(manifest.dependencies).toEqual({
+    expect(field(manifest, "dependencies")).toEqual({
       "@zotlit/resources-plugin": "1.0.0-beta.0",
     });
-    expect(manifest.devDependencies).toBeUndefined();
-    expect(manifest.scripts.build).toBe("node scripts/build.mjs");
+    expect(field(manifest, "devDependencies")).toBeUndefined();
+    expect(field(field(manifest, "scripts"), "build")).toBe(
+      "node scripts/build.mjs",
+    );
     const container = Buffer.from(
       "/*index*/\nmodule.exports = class {};\n/*\r\nAGFzbQ==\n*/\n//# sourceMappingURL=x",
     );

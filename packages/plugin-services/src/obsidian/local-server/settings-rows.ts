@@ -2,6 +2,7 @@ import type {
   SettingsKey,
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
+import { cx } from "class-variance-authority";
 import { Effect, Stream } from "effect";
 import type { SettingGroupItem } from "obsidian";
 
@@ -95,13 +96,16 @@ export function liveUpdatesItems(
           Effect.gen(function* () {
             const server = yield* LocalServer;
             const settings = yield* PluginSettings;
-            const state = Effect.all({
-              port: server.effectivePort,
-              enabled: Effect.map(
-                settings.current,
-                (current) => current["server.enabled"],
-              ),
-            });
+            const state = Effect.all(
+              {
+                port: server.effectivePort,
+                enabled: Effect.map(
+                  settings.current,
+                  (current) => current["server.enabled"],
+                ),
+              },
+              { concurrency: 1 },
+            );
             yield* paintEach(
               Stream.merge(
                 settings.changes,
@@ -130,7 +134,7 @@ function liveUpdateDescription(): DocumentFragment {
   const frag = createFragment();
   frag.append(m.settings_live_updates_enabled_desc());
 
-  const hint = createDiv({ cls: "zt:mt-2 zt:text-(--text-warning)" });
+  const hint = createDiv({ cls: cx("zt:mt-2 zt:text-(--text-warning)") });
   hint.append(
     m.settings_live_updates_companion_desc({
       section: m["zotero.prefs_notify_section"](),

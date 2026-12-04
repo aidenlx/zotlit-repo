@@ -1,7 +1,8 @@
 import type { EffectiveReadMode } from "#contract/rpc.ts";
 import type { ZoteroReadsClient } from "#contract/rpc.ts";
-import type { ChangeEvent, ReadsConfig } from "#contract/rpc.ts";
+import type { ChangeEvent, FileReadsConfig } from "#contract/rpc.ts";
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
+import type { FileSystem } from "effect";
 import {
   Cause,
   Deferred,
@@ -16,18 +17,27 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import type { FileSystem } from "effect";
-import { RpcClient, RpcClientError, RpcSchema, RpcWorker } from "effect/rpc";
+import { SecureRandom } from "effect/crypto";
+import { RpcClient, RpcWorker } from "effect/rpc";
 
-import { layerHostLogPort } from "@zotlit/plugin-kernel/effect-log-port.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
+import { layerHostLogPort } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
+
+import type { StreamOptions } from "./settle-on-stop.ts";
+import {
+  settledRequests,
+  stoppedErrors,
+  streamOrQueue,
+  untilStopped,
+} from "./settle-on-stop.ts";
 
 import { makeStateFeed } from "#contract/change-feed.ts";
 import { DbUnavailable, WorkerInitSchema, ZoteroReads } from "#contract/rpc.ts";
-import { WORKER_CLOSED } from "#contract/worker-signal.ts";
-
-const WORKER_CONCURRENCY = 1024;
+import {
+  WORKER_CLOSED,
+  WORKER_REQUEST_CONCURRENCY,
+} from "#contract/worker-signal.ts";
 
 const WORKER_CLOSE_TIMEOUT = Duration.seconds(5);
 
@@ -39,6 +49,44 @@ const HEARTBEAT_TIMEOUT = Duration.seconds(15);
 
 const HEARTBEAT_RETRY_TIMEOUT = Duration.seconds(5);
 
+export type ClosingWorkers = Map<Worker, Deferred.Deferred<void>>;
+
+export function watchWorkerClose(
+  workers: ClosingWorkers,
+  worker: Worker,
+): Worker {
+  const closed = Deferred.makeUnsafe<void>();
+  worker.addEventListener("message", (event: MessageEvent<unknown>) => {
+    if (event.data === WORKER_CLOSED) Deferred.doneUnsafe(closed, Exit.void);
+  });
+  worker.addEventListener("error", () =>
+    Deferred.doneUnsafe(closed, Exit.void),
+  );
+  workers.set(worker, closed);
+  return worker;
+}
+
+export const terminateWhenClosed = Effect.fn("ZoteroReads.terminateWhenClosed")(
+  function* (workers: ClosingWorkers) {
+    const answered = yield* Effect.forEach(
+      workers.values(),
+      (closed) => Deferred.await(closed),
+      { concurrency: "unbounded" },
+    ).pipe(Effect.timeoutOption(WORKER_CLOSE_TIMEOUT));
+    if (Option.isNone(answered))
+      yield* Effect.logWarning(
+        "Database worker did not confirm its close in time; terminating it",
+      ).pipe(
+        Effect.annotateLogs({
+          timeout: Duration.format(WORKER_CLOSE_TIMEOUT),
+        }),
+        withLogCategory("zotero-reads"),
+      );
+    for (const worker of workers.keys()) worker.terminate();
+    workers.clear();
+  },
+);
+
 export interface WorkerConnection {
   readonly client: ZoteroReadsClient;
   readonly died: Effect.Effect<DbUnavailable>;
@@ -49,6 +97,7 @@ interface LiveConnection {
   readonly client: ZoteroReadsClient;
   readonly scope: Scope.Closeable;
   readonly abandon: Effect.Effect<void>;
+  readonly stopped: Deferred.Deferred<DbUnavailable>;
 }
 
 interface ReadsRuntimeState {
@@ -60,12 +109,10 @@ interface ReadsRuntimeState {
   readonly readMode: EffectiveReadMode | undefined;
 }
 
-type ForwardedRead = (payload: unknown, options?: unknown) => unknown;
-
 export type ReapWorkerSnapshots = (gone: {
   readonly owner: string;
   readonly databasePaths: readonly string[];
-}) => Effect.Effect<unknown, unknown, FileSystem.FileSystem>;
+}) => Effect.Effect<unknown, never, FileSystem.FileSystem>;
 
 export interface ConnectWorkerOptions {
   readonly reapSnapshots?: ReapWorkerSnapshots;
@@ -74,7 +121,7 @@ export interface ConnectWorkerOptions {
 
 export const connectWorker = Effect.fnUntraced(function* (
   source: string,
-  config: Effect.Effect<ReadsConfig>,
+  config: Effect.Effect<FileReadsConfig>,
   {
     reapSnapshots,
     deferOpen = Effect.succeed(false),
@@ -88,10 +135,12 @@ export const connectWorker = Effect.fnUntraced(function* (
   const url = URL.createObjectURL(
     new Blob([source], { type: "text/javascript" }),
   );
-  const workers = new Map<Worker, Deferred.Deferred<void>>();
+  const workers: ClosingWorkers = new Map();
   const logScope = yield* Ref.make<Scope.Closeable | null>(null);
   const died = yield* Deferred.make<DbUnavailable>();
-  const snapshotOwner = crypto.randomUUID().replaceAll("-", "").slice(0, 12);
+  const snapshotOwner = SecureRandom.uuidV4Unsafe()
+    .replaceAll("-", "")
+    .slice(0, 12);
   const databasePaths = yield* Ref.make<ReadonlySet<string>>(new Set());
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
@@ -109,59 +158,38 @@ export const connectWorker = Effect.fnUntraced(function* (
     }),
   );
   yield* Effect.addFinalizer(() =>
-    Effect.gen(function* () {
-      const answered = yield* Effect.forEach(
-        workers.values(),
-        (deferred) => Deferred.await(deferred),
-        {
-          concurrency: "unbounded",
-        },
-      ).pipe(Effect.timeoutOption(WORKER_CLOSE_TIMEOUT));
-      if (Option.isNone(answered))
-        yield* Effect.logWarning(
-          "Database worker did not confirm its close in time; terminating it",
-        ).pipe(
-          Effect.annotateLogs({
-            timeout: Duration.format(WORKER_CLOSE_TIMEOUT),
-          }),
-          withLogCategory("zotero-reads"),
-        );
-      for (const worker of workers.keys()) worker.terminate();
-      workers.clear();
-      URL.revokeObjectURL(url);
-    }),
+    Effect.andThen(
+      terminateWhenClosed(workers),
+      Effect.sync(() => URL.revokeObjectURL(url)),
+    ),
   );
 
   const spawn = () => {
     for (const worker of workers.keys()) worker.terminate();
     workers.clear();
-    const worker = new Worker(url, {
-      name: "zotlit-zotero-reads",
-    });
-    const shutDown = Deferred.makeUnsafe<void>();
-    worker.addEventListener("message", (event: MessageEvent<unknown>) => {
-      if (event.data === WORKER_CLOSED)
-        Deferred.doneUnsafe(shutDown, Exit.void);
-    });
+    const worker = watchWorkerClose(
+      workers,
+      new Worker(url, {
+        name: "zotlit-zotero-reads",
+      }),
+    );
     worker.addEventListener("error", (event) => {
-      Deferred.doneUnsafe(shutDown, Exit.void);
       Deferred.doneUnsafe(
         died,
         Exit.succeed(
-          new DbUnavailable({
+          DbUnavailable.make({
             message: `The database worker failed: ${event.message || "unknown error"}`,
           }),
         ),
       );
     });
-    workers.set(worker, shutDown);
     return worker;
   };
 
   const protocol = yield* Layer.build(
     RpcClient.layerProtocolWorker({
       size: 1,
-      concurrency: WORKER_CONCURRENCY,
+      concurrency: WORKER_REQUEST_CONCURRENCY,
     }).pipe(
       Layer.provide(BrowserWorker.layer(spawn)),
       Layer.provide(
@@ -199,11 +227,10 @@ export const connectWorker = Effect.fnUntraced(function* (
       ),
     ),
   ).pipe(
-    Effect.mapError(
-      (error) =>
-        new DbUnavailable({
-          message: `The database worker did not start: ${error.message}`,
-        }),
+    Effect.mapError((error) =>
+      DbUnavailable.make({
+        message: `The database worker did not start: ${error.message}`,
+      }),
     ),
   );
   const client = yield* RpcClient.make(ZoteroReads).pipe(
@@ -215,15 +242,6 @@ export const connectWorker = Effect.fnUntraced(function* (
   });
   return { client, died: Deferred.await(died), abandon };
 });
-
-function noWorker(reason: DbUnavailable) {
-  return new RpcClientError.RpcClientError({
-    reason: new RpcClientError.RpcClientDefect({
-      message: reason.message,
-      cause: reason,
-    }),
-  });
-}
 
 export const makeWorkerReads = Effect.fnUntraced(function* (
   connect: Effect.Effect<WorkerConnection, DbUnavailable, Scope.Scope>,
@@ -270,6 +288,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
               ],
         );
         if (!current) return;
+        yield* Deferred.succeed(connection.stopped, error);
         yield* Effect.logError("Database worker stopped").pipe(
           Effect.annotateLogs({ error }),
           withLogCategory("zotero-reads"),
@@ -280,8 +299,8 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       }),
     );
 
-  const relay = (event: ChangeEvent): Effect.Effect<void> => {
-    return Effect.gen(function* () {
+  const relay = (event: ChangeEvent): Effect.Effect<void> =>
+    Effect.gen(function* () {
       switch (event._tag) {
         case "state": {
           yield* Ref.update(runtime, (before) => ({
@@ -299,7 +318,11 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
               ...(event.readMode && { readMode: event.readMode }),
             });
           if (event.state === "degraded" && event.error)
-            return yield* publish({ _tag: "degraded", error: event.error });
+            return yield* publish({
+              _tag: "degraded",
+              error: event.error,
+              ...(event.served && { served: true }),
+            });
           return;
         }
         case "changed":
@@ -336,10 +359,12 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
           if (!first) return;
           break;
         }
+        case "refreshing":
+        case "search-index":
+          break;
       }
       return yield* publish(event);
     });
-  };
 
   const connectNew = Effect.gen(function* () {
     const scope = yield* Scope.fork(hostScope);
@@ -348,7 +373,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
         duration: WORKER_START_TIMEOUT,
         orElse: () =>
           Effect.fail(
-            new DbUnavailable({
+            DbUnavailable.make({
               message: "The database worker did not start in time",
             }),
           ),
@@ -362,7 +387,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       const reason =
         error._tag === "Some"
           ? error.value
-          : new DbUnavailable({ message: Cause.pretty(result.cause) });
+          : DbUnavailable.make({ message: Cause.pretty(result.cause) });
       yield* Ref.update(runtime, (before) => ({
         ...before,
         state: "degraded" as const,
@@ -375,10 +400,11 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       yield* publish({ _tag: "degraded", error: reason });
       return yield* reason;
     }
-    const connection = {
+    const connection: LiveConnection = {
       client: result.value.client,
       scope,
       abandon: result.value.abandon,
+      stopped: yield* Deferred.make<DbUnavailable>(),
     };
     yield* Ref.update(runtime, (before) => ({
       ...before,
@@ -386,7 +412,7 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
     }));
     const lost = (message: string, transportGone = false) =>
       Effect.forkIn(
-        die(connection, new DbUnavailable({ message }), transportGone),
+        die(connection, DbUnavailable.make({ message }), transportGone),
         hostScope,
       );
     yield* Effect.forkIn(
@@ -432,18 +458,18 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
       ),
       scope,
     );
-    return connection.client;
+    return connection;
   });
 
   const ensureConnected = connecting
     .withPermits(1)(
       Effect.gen(function* () {
         if (isScopeClosed(hostScope))
-          return yield* new DbUnavailable({
+          return yield* DbUnavailable.make({
             message: "The database worker stopped",
           });
         const current = yield* Ref.get(runtime);
-        return current.current ? current.current.client : yield* connectNew;
+        return current.current ?? (yield* connectNew);
       }),
     )
     .pipe(
@@ -457,67 +483,59 @@ export const makeWorkerReads = Effect.fnUntraced(function* (
 
   yield* Effect.ignore(ensureConnected);
 
-  const live = Effect.gen(function* () {
-    const current = yield* Ref.get(runtime);
-    if (current.current) return current.current.client;
-    return yield* noWorker(
-      current.lastError ?? new DbUnavailable({ message: "No database worker" }),
-    );
-  });
+  const stoppedError = stoppedErrors(ZoteroReads);
 
-  const forwarded = {} as Record<keyof ZoteroReadsClient, ForwardedRead>;
-  for (const [tag, rpc] of ZoteroReads.requests) {
-    const call = (
-      client: ZoteroReadsClient,
-      payload: unknown,
-      options: unknown,
-    ) =>
-      (
-        client as unknown as Record<
-          string,
-          (payload: unknown, options: unknown) => unknown
-        >
-      )[tag]!(payload, options);
-    forwarded[tag as keyof ZoteroReadsClient] = RpcSchema.isStreamSchema(
-      rpc.successSchema,
-    )
-      ? (payload: unknown, options?: unknown) => {
-          const streamOptions = options as
-            | { readonly asQueue?: boolean }
-            | undefined;
-          return streamOptions?.asQueue
-            ? Effect.flatMap(
-                live,
-                (client) =>
-                  call(client, payload, options) as Effect.Effect<unknown>,
-              )
-            : Stream.unwrap(
-                Effect.map(
-                  live,
-                  (client) =>
-                    call(client, payload, options) as Stream.Stream<unknown>,
-                ),
-              );
-        }
-      : (payload: unknown, options: unknown) =>
-          Effect.flatMap(
-            live,
-            (client) =>
-              call(client, payload, options) as Effect.Effect<unknown>,
-          );
-  }
+  const live = (tag: string) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(runtime);
+      if (current.current) return current.current;
+      return yield* stoppedError(
+        tag,
+        current.lastError ??
+          DbUnavailable.make({ message: "No database worker" }),
+      );
+    });
 
-  const reads = forwarded as unknown as ZoteroReadsClient;
+  const onConnection = <A, E>(
+    tag: string,
+    connection: LiveConnection,
+    request: Effect.Effect<A, E>,
+  ) =>
+    untilStopped(request, {
+      stopped: connection.stopped,
+      onStop: (reason) => stoppedError(tag, reason),
+      scope: hostScope,
+    });
+
+  const reads = settledRequests(ZoteroReads, (tag) =>
+    Effect.map(live(tag), (connection) => ({
+      client: connection.client,
+      stop: {
+        stopped: connection.stopped,
+        onStop: (reason: DbUnavailable) => stoppedError(tag, reason),
+        scope: hostScope,
+      },
+    })),
+  );
   return {
     ...reads,
-    Changes: () => changes,
+    Changes: (_payload: unknown, options?: StreamOptions) =>
+      streamOrQueue(changes, options),
     Configure: (payload, options) =>
-      Effect.flatMap(ensureConnected, (client) =>
-        client.Configure(payload, options),
+      Effect.flatMap(ensureConnected, (connection) =>
+        onConnection(
+          "Configure",
+          connection,
+          connection.client.Configure(payload, options),
+        ),
       ),
     Refresh: (payload, options) =>
-      Effect.flatMap(ensureConnected, (client) =>
-        client.Refresh(payload, options),
+      Effect.flatMap(ensureConnected, (connection) =>
+        onConnection(
+          "Refresh",
+          connection,
+          connection.client.Refresh(payload, options),
+        ),
       ),
   } as ZoteroReadsClient;
 });

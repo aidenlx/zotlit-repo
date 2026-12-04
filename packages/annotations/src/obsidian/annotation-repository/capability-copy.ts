@@ -41,8 +41,14 @@ export function editingCapabilityCopy(
       return {
         icon: "loader",
         tone: "busy",
-        label: m.capability_authorizing(),
-        detail: m.capability_authorizing_detail(),
+        label:
+          capability.awaiting === "obsidian"
+            ? m.capability_confirming()
+            : m.capability_authorizing(),
+        detail:
+          capability.awaiting === "obsidian"
+            ? m.capability_confirming_detail()
+            : m.capability_authorizing_detail(),
         spinning: true,
       };
     case "cooldown":

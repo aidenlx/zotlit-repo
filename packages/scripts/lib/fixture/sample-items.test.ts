@@ -9,6 +9,25 @@ import { generateSampleItems } from "./sample-items.ts";
 import { getWorkspaceRoot } from "#package-roots";
 
 describe("generateSampleItems", () => {
+  it("holds no Zotero account name in a committed Sample Item", async () => {
+    const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
+    const sampleDir = join(
+      workspaceRoot,
+      "packages/notes/src/core/template-preview/samples",
+    );
+    const accountSegment =
+      /https:\/\/www\.zotero\.org\/(?!groups\/)[^/"]+\/items\//;
+    const selections = JSON.parse(
+      await readFile(join(sampleDir, "selection.json"), "utf8"),
+    ) as { id: string }[];
+
+    expect(selections).not.toHaveLength(0);
+    for (const { id } of selections)
+      expect(await readFile(join(sampleDir, `${id}.json`), "utf8")).not.toMatch(
+        accountSegment,
+      );
+  });
+
   it("regenerates the four committed samples byte for byte", async () => {
     await using resources = new AsyncDisposableStack();
     const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);

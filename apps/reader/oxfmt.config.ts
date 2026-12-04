@@ -6,6 +6,6 @@ export default defineConfig({
   ...baseConfig,
   sortTailwindcss: {
     stylesheet: "./src/main.css",
-    functions: ["cn", "tv"],
+    functions: ["cn", "cx"],
   },
 });

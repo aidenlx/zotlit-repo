@@ -15,7 +15,6 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { around } from "monkey-around";
-import { PopoverState, TFile, debounce } from "obsidian";
 import type {
   App,
   EventRef,
@@ -31,8 +30,9 @@ import type {
   Plugin,
   WorkspaceLeaf,
 } from "obsidian";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import { PopoverState, TFile, debounce } from "obsidian";
 import type { Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { settingsOf } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -60,6 +60,10 @@ import {
   noteIndexOver,
 } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import {
+  anything,
+  objectContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
@@ -68,15 +72,17 @@ import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-l
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { citedWorkNodeId } from "./adapter.ts";
 import type { LinkMap } from "./adapter.ts";
+import { citedWorkNodeId } from "./adapter.ts";
 import { GRAPH_CORE_PLUGIN_ID } from "./install.ts";
 import { GraphCitations, layerGraphCitations } from "./service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { CitationLookupStub } from "#__fixtures__/citation-index/citation-lookup.ts";
 import {
   FakeColorGroupSection,
   FakeControlSection,
+  isColorGroups,
 } from "#__fixtures__/graph-citations/test-double.ts";
 import {
   graphNode,
@@ -264,7 +270,7 @@ class FakeEngine {
     this.filterOptions.setOptions(options);
     this.displayOptions.setOptions(options);
     const colorGroups = options.colorGroups;
-    if (Array.isArray(colorGroups)) {
+    if (isColorGroups(colorGroups)) {
       this.colorGroupOptions.setColorQueries(colorGroups);
       this.onOptionsChange();
     }
@@ -365,6 +371,8 @@ function containerOn(timers: FakeWindowTimers): HTMLElement {
   return containerEl;
 }
 
+const rendererChanged = changeSignal();
+
 class FakeRenderer {
   onNodeClick!: (evt: MouseEvent, id: string, type: string) => void;
   onNodeRightClick!: (evt: MouseEvent, id: string, type: string) => void;
@@ -397,6 +405,7 @@ class FakeRenderer {
 
   changed(): void {
     this.pending = true;
+    rendererChanged.notify();
   }
 
   drawEdges(pairs: readonly (readonly [string, string])[], built = true): void {
@@ -596,7 +605,7 @@ const SETTLE = "150 millis";
 
 const warnings = Logger.make(({ logLevel, message, fiber }) => {
   if (logLevel !== "Warn") return;
-  const [text] = Array.isArray(message) ? message : [message];
+  const text: unknown = Array.isArray(message) ? message[0] : message;
   warn(String(text), fiber.getRef(References.CurrentLogAnnotations));
 });
 
@@ -617,7 +626,7 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       return stubService<EventRef>("EventRef", { e: workspace, name, cb });
     }) as App["workspace"]["on"],
     offref(ref: EventRef) {
-      const { name, cb } = ref as unknown as {
+      const { name, cb } = ref as {
         name: string;
         cb: (...data: unknown[]) => unknown;
       };
@@ -697,10 +706,10 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   );
   const citationPopover = stubService<
     import("#obsidian/citation-popover/service.ts").CitationPopover["Service"] & {
-      showWork: ReturnType<typeof vi.fn>;
+      showWork: Mock<CitationPopover["Service"]["showWork"]>;
     }
   >("CitationPopover", {
-    showWork: vi.fn(() => Effect.void),
+    showWork: vi.fn<CitationPopover["Service"]["showWork"]>(() => Effect.void),
     hide: vi.fn(() => Effect.void),
   });
   const readsEvents = testEvent<ZoteroReadsEvent>();
@@ -731,10 +740,11 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
       options.labelDatabase
         ? labelRows(indexedKeys)
         : Effect.fail(
-            new DbUnavailable({ message: "disconnected" }),
+            DbUnavailable.make({ message: "disconnected" }),
           )) as ZoteroReads["Service"]["reads"]["WorkLabels"],
   });
-  const scope = yield* Scope.fork(yield* Effect.scope);
+  const scopeResult = yield* Effect.scope;
+  const scope = yield* Scope.fork(scopeResult);
   const context = yield* Layer.buildWithScope(
     layerGraphCitations.pipe(
       Layer.provideMerge(noteIndexOver(notes)),
@@ -1721,7 +1731,9 @@ describe("GraphCitations hovers", () => {
         expect(fixture.citationPopover.showWork).not.toHaveBeenCalled();
         expect(engine.nativeHovers).toEqual([]);
         expect(
-          engine.renderer.containerEl.querySelector(".zt-graph-hover-anchor"),
+          engine.renderer.containerEl.querySelector(
+            "[data-graph-hover-anchor]",
+          ),
         ).toBeNull();
 
         engine.renderer.onNodeHover(
@@ -1771,8 +1783,13 @@ describe("GraphCitations hovers", () => {
           work: { kind: "citekey", citekey: "typo2024" },
         });
         expect(request).not.toHaveProperty("sourcePath");
-        const anchor = request.targetEl as HTMLElement;
+        const anchor = request.targetEl;
         expect(anchor.parentElement).toBe(engine.renderer.containerEl);
+        expect(
+          engine.renderer.containerEl.querySelector(
+            "[data-graph-hover-anchor]",
+          ),
+        ).toBe(anchor);
         expect([anchor.style.left, anchor.style.top]).toEqual(["24px", "46px"]);
         expect(engine.nativeHovers).toEqual([]);
       }),
@@ -1825,7 +1842,7 @@ describe("GraphCitations hovers", () => {
         expect(request).toMatchObject({
           work: { kind: "item", indexedKey: "DEE23456" },
         });
-        const anchor = request.targetEl as HTMLElement;
+        const anchor = request.targetEl;
         expect([anchor.style.left, anchor.style.top]).toEqual(["-6px", "16px"]);
         expect(engine.nativeHovers).toEqual([]);
       }),
@@ -2816,7 +2833,7 @@ describe("GraphCitations Filters rows", () => {
 
         expect(warn).toHaveBeenCalledWith(
           "Workspace file unreadable; local graph rows start fresh",
-          expect.objectContaining({ cause: expect.anything() }),
+          objectContaining({ cause: anything() }),
         );
         expect(
           rowToggle(engine, m.graph_option_pandoc_citations_name()).getValue(),
@@ -2824,7 +2841,7 @@ describe("GraphCitations Filters rows", () => {
         expect(engine.renders.at(-1)).toMatchObject({
           facaded: true,
           unresolved: {
-            "Draft.md": expect.objectContaining({
+            "Draft.md": objectContaining({
               [citedWorkNodeId("pine2023")]: 1,
             }),
           },
@@ -3480,7 +3497,7 @@ function addNativeRows(
   ];
   if (viewType === "graph") rows.push([engine.filterOptions, "showOrphans"]);
   for (const [section, key] of rows) {
-    section.optionListeners[key] = (value?: boolean) => {
+    section.optionListeners[key] = (value?: unknown) => {
       if (value !== undefined) engine.options[key] = value;
       return engine.options[key];
     };
@@ -3810,7 +3827,7 @@ describe("Graph Work Labels", () => {
         engine.setOptions({ "zotlit-author-title-labels": true });
         expect(labelReads).not.toHaveBeenCalled();
         yield* fixture.advance(150);
-        expect(labelReads.mock.calls.map(([keys]) => keys)).toEqual([
+        expect(labelReads.mock.calls.map(([keys]): unknown => keys)).toEqual([
           ["DEE23456", "PINE2345g4"],
         ]);
         const doe = engine.renderer.nodes.find(
@@ -3942,7 +3959,9 @@ describe("Graph Work Labels", () => {
             fields: { title: "Graph study", date: "2025" },
           },
         ]);
-        yield* fixture.advance(0);
+        yield* Effect.promise(() =>
+          rendererChanged.until(() => labelLines(doe)[0]?.text === "Lee 2025"),
+        );
         expect(labelLines(doe)[0]!.text).toBe("Lee 2025");
       }),
   );

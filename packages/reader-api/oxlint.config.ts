@@ -1,7 +1,8 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, {
-  engineNodeOnlyOverride,
+import {
+  fileSystemAdapterPath,
+  nonEffectConfig,
   parentImportPattern,
 } from "@zotlit/config/oxlint";
 
@@ -9,9 +10,8 @@ const contractOnly =
   "The reader contract crosses between two plugins: it takes Obsidian types only, so no Effect, Node, Zotero or ZotLit value reaches the other side.";
 
 export default defineConfig({
-  extends: [baseConfig],
+  extends: [nonEffectConfig],
   rules: {
-    "import/no-nodejs-modules": "error",
     "no-restricted-imports": [
       "error",
       {
@@ -21,13 +21,14 @@ export default defineConfig({
         ],
         paths: [
           { name: "obsidian", allowTypeImports: true, message: contractOnly },
+          fileSystemAdapterPath,
         ],
       },
     ],
   },
   overrides: [
-    engineNodeOnlyOverride(),
     {
+      // Tests and configs do not cross to the other plugin.
       files: ["src/**/*.test.ts", "*.config.ts"],
       rules: {
         "no-restricted-imports": ["error", { patterns: [parentImportPattern] }],

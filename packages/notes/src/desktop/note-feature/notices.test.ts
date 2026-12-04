@@ -30,7 +30,8 @@ const register = Effect.fn("test.register")(function* (scope: Scope.Scope) {
 
 it.effect("shows the excerpt image summary", () =>
   Effect.gen(function* () {
-    const { changes, shown, notices } = yield* register(yield* Effect.scope);
+    const scope = yield* Effect.scope;
+    const { changes, shown, notices } = yield* register(scope);
     const summary = { zotero: 2, unchecked: 1, unavailable: 0 };
 
     yield* PubSub.publish(changes, {
@@ -49,7 +50,8 @@ it.effect("shows the excerpt image summary", () =>
 
 it.effect("names the fields a note write skipped", () =>
   Effect.gen(function* () {
-    const { changes, shown, notices } = yield* register(yield* Effect.scope);
+    const scope = yield* Effect.scope;
+    const { changes, shown, notices } = yield* register(scope);
 
     yield* PubSub.publish(changes, {
       _tag: "frontmatter-eval-failed",

@@ -19,6 +19,9 @@ describe.skipIf(!reachable)("Profile dialog layout", () => {
           cancelLabel,
           previewPath,
           invalidName,
+          useProfile,
+          previewProperties,
+          previewBody,
         },
       ) => {
         await using cleanup = new AsyncDisposableStack();
@@ -90,10 +93,38 @@ describe.skipIf(!reachable)("Profile dialog layout", () => {
           () =>
             getComputedStyle(status).color === getComputedStyle(sample).color,
         );
+        const error =
+          getComputedStyle(status).color === getComputedStyle(sample).color;
+        const save = [
+          ...modal.querySelectorAll<HTMLButtonElement>("button"),
+        ].find(
+          (button) =>
+            button.textContent === addProfile ||
+            button.textContent === useProfile,
+        )!;
+        const blocksCollision = save.disabled;
+        input.value = "Field research";
+        input.dispatchEvent(
+          new input.ownerDocument.defaultView!.Event("input", {
+            bubbles: true,
+          }),
+        );
+        await page.until(
+          "a valid draft to enable saving",
+          () => !save.disabled && status.textContent === "",
+        );
+        const previewValue = (name: string) =>
+          [...modal.querySelectorAll('[role="heading"]')].find(
+            (heading) => heading.textContent === name,
+          )?.nextElementSibling?.textContent ?? "";
         return {
           neutral,
-          error:
-            getComputedStyle(status).color === getComputedStyle(sample).color,
+          error,
+          blocksCollision,
+          preparedNote:
+            previewValue(previewPath).endsWith(".md") &&
+            previewValue(previewProperties).includes("RUGIER24") &&
+            previewValue(previewBody).trim().length > 0,
           preview: !!preview && preview.getBoundingClientRect().width > 0,
         };
       },
@@ -104,9 +135,18 @@ describe.skipIf(!reachable)("Profile dialog layout", () => {
         cancelLabel: run.m.modal_cancel(),
         previewPath: run.m.settings_profile_preview_path(),
         invalidName: run.m.settings_profile_name_invalid(),
+        useProfile: run.m.settings_profile_create_use(),
+        previewProperties: run.m.settings_profile_preview_properties(),
+        previewBody: run.m.settings_profile_preview_body(),
       },
       { timeoutMs: 30_000 },
     );
-    expect(drawing).toEqual({ neutral: true, error: true, preview: true });
+    expect(drawing).toEqual({
+      neutral: true,
+      error: true,
+      blocksCollision: true,
+      preparedNote: true,
+      preview: true,
+    });
   });
 });

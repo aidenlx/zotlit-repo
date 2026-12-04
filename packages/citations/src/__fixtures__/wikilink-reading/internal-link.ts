@@ -15,7 +15,6 @@ export function internalLink(linktext: string, alias?: string): string {
 
 export function section(html: string): HTMLElement {
   const root = document.createElement("div");
-  // eslint-disable-next-line no-unsanitized/property -- fixture HTML written in the test
   root.innerHTML = html;
   return root;
 }

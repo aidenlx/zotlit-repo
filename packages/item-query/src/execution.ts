@@ -1,12 +1,23 @@
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 
-import { HYDRATE_CHUNK_SIZE, SCAN_PAGE_SIZE } from "@zotlit/db/item-query";
-import type {
+import {
+  createSortedQueryPages,
   ItemQueryDatabase,
+  readRecentRowCount,
+  readRecentTopRows,
+  readRecentUsedRows,
+  sortOperation,
+  HYDRATE_CHUNK_SIZE,
+  ITEM_ID_WINDOW_SIZE,
+  readMaxItemID,
+  SCAN_PAGE_SIZE,
+} from "@zotlit/db/item-query";
+import type {
   ItemQueryReaderError,
+  RecentRow,
   ScanRow,
 } from "@zotlit/db/item-query";
-import { formatIndexedKey } from "@zotlit/zotero-types/keys";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { runCandidatePass } from "./candidate-pass.ts";
 import { compareScalars } from "./collation.ts";
@@ -25,6 +36,7 @@ import type {
   TargetLibrary,
   SortSpec,
 } from "./request.ts";
+import type { Tuning } from "./tuning.ts";
 import { ItemQueryTuning } from "./tuning.ts";
 
 interface GroupMatches<S> {
@@ -37,6 +49,7 @@ interface Match<S> {
   readonly scan: S;
   readonly keys: readonly SortKey[];
   readonly library: number;
+  readonly group?: GroupValue;
 }
 
 type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
@@ -61,6 +74,7 @@ export interface QueryRun<I extends { scan: ScanRow }> extends DatasetRun<I> {
   readonly formulaDiagnostics: QuerySummary["formulaDiagnostics"];
   readonly sort: readonly SortSpec[];
   readonly libraries: readonly TargetLibrary[];
+  readonly uses?: Readonly<Record<string, number>>;
   readonly readScanPage: (page: {
     libraryID: number;
     afterItemID: number;
@@ -78,193 +92,441 @@ export function consumeDataset<I extends { scan: ScanRow }, A, E, R>(
   run: QueryRun<I>,
   begin: (summary: QuerySummary) => Effect.Effect<QueryConsumer<A, E, R>, E, R>,
 ): Effect.Effect<A, ItemQueryReaderError | E, ItemQueryDatabase | R> {
-  return Effect.gen(function* () {
-    const { libraries, query } = run;
-    const { limit } = query;
-    const tuning = yield* ItemQueryTuning;
-    const scanPageSize = sizeWithin(tuning.scanPageSize, SCAN_PAGE_SIZE);
-    const hydrateChunkSize = sizeWithin(
-      tuning.hydrateChunkSize,
-      HYDRATE_CHUNK_SIZE,
-    );
-    const compare = byKeysThenKey<I["scan"]>(run.sort, libraries);
-    const retain = () =>
-      limit === null
-        ? allMatches(compare, sizeWithin(tuning.mergeStepSize, Infinity))
-        : firstMatches(limit + 1, compare);
-    const matches = retain();
-    const groups = new Map<GroupValue, GroupMatches<I["scan"]>>();
-    let totalCount = 0;
-    const takeChunk = (library: number, chunk: readonly I["scan"][]) =>
-      Effect.gen(function* () {
-        const items = yield* run.scan.load(chunk, () => libraries[library]!);
-        yield* Effect.sync(() => {
-          const matching: Match<I["scan"]>[] = [];
-          const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
-          for (const item of items) {
-            if (!run.matches(item)) continue;
-            const keys = run.keys(item);
-            totalCount++;
+  type Spool = ReturnType<
+    typeof createSortedQueryPages<Match<I["scan"]>, GroupValue>
+  >;
+  const consume = (disk?: Spool) =>
+    Effect.gen(function* () {
+      const { libraries, query } = run;
+      const { limit } = query;
+      const tuning = yield* ItemQueryTuning;
+      const scanPageSize = sizeWithin(tuning.scanPageSize, SCAN_PAGE_SIZE);
+      const hydrateChunkSize = sizeWithin(
+        tuning.hydrateChunkSize,
+        HYDRATE_CHUNK_SIZE,
+      );
+      const compare = byKeysThenKey<I["scan"]>(run.sort, libraries);
+      const retain = () =>
+        limit === null
+          ? allMatches(compare, sizeWithin(tuning.mergeStepSize, Infinity))
+          : firstMatches(limit + 1, compare);
+      const matches = retain();
+      const groups = new Map<GroupValue, GroupMatches<I["scan"]>>();
+      let totalCount = 0;
+      const addChunk = function* (library: number, items: readonly I[]) {
+        const matching: Match<I["scan"]>[] = [];
+        const grouped = new Map<GroupValue, Match<I["scan"]>[]>();
+        for (const item of items) {
+          if (!run.matches(item)) continue;
+          const keys = run.keys(item);
+          totalCount++;
+          if (disk) {
             if (run.groupValues) {
-              for (const value of run.groupValues(item)) {
-                let group = groups.get(value);
-                if (!group) {
-                  group = { value, count: 0, matches: retain() };
-                  groups.set(value, group);
-                }
-                group.count++;
-                let chunk = grouped.get(value);
-                if (!chunk) {
-                  chunk = [];
-                  grouped.set(value, chunk);
-                }
-                chunk.push({
-                  scan: item.scan,
-                  keys,
-                  library,
-                });
-              }
-            } else matching.push({ scan: item.scan, keys, library });
+              for (const group of run.groupValues(item))
+                yield* disk.add({ scan: item.scan, keys, library, group });
+            } else yield* disk.add({ scan: item.scan, keys, library });
+            continue;
           }
-          if (query.group === undefined) matches.add(matching);
-          else
-            for (const [value, chunk] of grouped)
-              groups.get(value)!.matches.add(chunk);
-        });
-      });
-    const takePage = (library: number, page: readonly I["scan"][]) =>
-      Effect.gen(function* () {
-        const chunkSize = run.scan.hydrates ? hydrateChunkSize : scanPageSize;
-        for (let start = 0; start < page.length; start += chunkSize) {
-          yield* takeChunk(library, page.slice(start, start + chunkSize));
+          if (run.groupValues) {
+            for (const value of run.groupValues(item)) {
+              let group = groups.get(value);
+              if (!group) {
+                group = { value, count: 0, matches: retain() };
+                groups.set(value, group);
+              }
+              group.count++;
+              let chunk = grouped.get(value);
+              if (!chunk) {
+                chunk = [];
+                grouped.set(value, chunk);
+              }
+              chunk.push({
+                scan: item.scan,
+                keys,
+                library,
+              });
+            }
+          } else matching.push({ scan: item.scan, keys, library });
         }
+        if (query.group === undefined) matches.add(matching);
+        else
+          for (const [value, chunk] of grouped)
+            groups.get(value)!.matches.add(chunk);
+      };
+      const drain = Effect.fnUntraced(function* (
+        adding: ReturnType<typeof addChunk>,
+      ) {
+        while (
+          !(yield* (disk ? sortOperation : Effect.sync)(() => adding.next()))
+            .done
+        )
+          yield* Effect.yieldNow;
       });
-    const takeScanPage = (library: number, afterItemID: number) =>
-      Effect.gen(function* () {
-        const page = yield* run.readScanPage({
-          libraryID: libraries[library]!.libraryID,
-          afterItemID,
-          size: scanPageSize,
+      const takeChunk = (library: number, chunk: readonly I["scan"][]) =>
+        Effect.flatMap(
+          run.scan.load(chunk, () => libraries[library]!),
+          (items) => drain(addChunk(library, items)),
+        );
+      const takePage = (library: number, page: readonly I["scan"][]) =>
+        Effect.forEach(
+          Arr.chunksOf(
+            page,
+            run.scan.hydrates ? hydrateChunkSize : scanPageSize,
+          ),
+          (chunk) => takeChunk(library, chunk),
+          { discard: true, concurrency: 1 },
+        );
+      const takeScanPage = (
+        library: number,
+        afterItemID: number,
+        maxItemID: number,
+      ) =>
+        Effect.gen(function* () {
+          const page = yield* run.readScanPage({
+            libraryID: libraries[library]!.libraryID,
+            afterItemID,
+            size: scanPageSize,
+          });
+          yield* takePage(library, page);
+          if (page.length >= scanPageSize) return page.at(-1)!.itemID;
+          const next = afterItemID + ITEM_ID_WINDOW_SIZE;
+          return next < maxItemID ? next : null;
         });
-        yield* takePage(library, page);
-        return page.length < scanPageSize ? null : page.at(-1)!.itemID;
-      });
 
-    for (const [index, library] of libraries.entries()) {
-      const { libraryID } = library;
-      const candidates = yield* runCandidatePass({
-        dataset: run.dataset,
-        filter: run.filter,
-        sources: run.sources,
-        library,
-        tuning,
-      });
-      if (candidates) {
-        const itemIDs = [...candidates].sort((a, b) => a - b);
-        for (let start = 0; start < itemIDs.length; start += scanPageSize) {
-          yield* takePage(
-            index,
-            yield* run.readUniverseRows({
-              libraryID,
-              itemIDs: itemIDs.slice(start, start + scanPageSize),
+      const deliver = (
+        consumer: QueryConsumer<A, E, R>,
+        chunk: readonly Match<I["scan"]>[],
+        groupIndex?: number,
+      ) =>
+        Effect.gen(function* () {
+          const items = yield* run.projection.load(
+            chunk.map((row) => row.scan),
+            (index) => libraries[chunk[index]!.library]!,
+          );
+          const rows = yield* Effect.sync(() => {
+            const rows: QueryRow[] = [];
+            for (const [index, { library, scan }] of chunk.entries()) {
+              const item = items[index]!;
+              rows.push(run.project(item, libraries[library]!, scan));
+            }
+            return rows;
+          });
+          yield* consumer.write(rows, groupIndex);
+        });
+      if (
+        !disk &&
+        limit !== null &&
+        takesRecentRows(run, (yield* ItemQueryDatabase).recentRows, tuning)
+      ) {
+        const page = yield* readRecentPage(run, limit, scanPageSize);
+        const consumer = yield* begin({
+          query,
+          warnings: run.warnings,
+          ...(run.formulaDiagnostics && {
+            formulaDiagnostics: run.formulaDiagnostics,
+          }),
+          matchedCount: page.matchedCount,
+          returnedCount: page.rows.length,
+          truncated: page.truncated,
+        });
+        for (let start = 0; start < page.rows.length; start += hydrateChunkSize)
+          yield* deliver(
+            consumer,
+            page.rows.slice(start, start + hydrateChunkSize),
+          );
+        return yield* consumer.end;
+      }
+
+      for (const [index, library] of libraries.entries()) {
+        const { libraryID } = library;
+        const candidates = yield* runCandidatePass({
+          dataset: run.dataset,
+          filter: run.filter,
+          sources: run.sources,
+          library,
+          tuning,
+        });
+        if (candidates) {
+          const itemIDs = [...candidates].sort((a, b) => a - b);
+          for (let start = 0; start < itemIDs.length; start += scanPageSize) {
+            yield* run
+              .readUniverseRows({
+                libraryID,
+                itemIDs: itemIDs.slice(start, start + scanPageSize),
+              })
+              .pipe(Effect.flatMap((rows) => takePage(index, rows)));
+          }
+        } else {
+          const maxItemID = yield* readMaxItemID;
+          let afterItemID: number | null = 0;
+          do afterItemID = yield* takeScanPage(index, afterItemID, maxItemID);
+          while (afterItemID !== null);
+        }
+      }
+
+      if (disk) {
+        const sorting = disk.sort();
+        while (!(yield* sortOperation(() => sorting.next())).done)
+          yield* Effect.yieldNow;
+        let groupIndex = -1,
+          group: GroupValue | undefined,
+          count = 0,
+          returnedCount = totalCount;
+        if (run.groupValues) {
+          returnedCount = 0;
+          const pages = disk.read();
+          for (;;) {
+            const next = yield* sortOperation(() => pages.next());
+            if (next.done) break;
+            yield* sortOperation(() => {
+              for (const match of next.value) {
+                if (match.group !== group) {
+                  if (group !== undefined)
+                    disk.putGroup(groupIndex, group, count);
+                  group = match.group;
+                  groupIndex++;
+                  count = 0;
+                }
+                count++;
+                returnedCount++;
+              }
+            });
+          }
+          if (group !== undefined) {
+            const last = group;
+            yield* sortOperation(() => disk.putGroup(groupIndex, last, count));
+          }
+        }
+        const consumer = yield* begin({
+          query,
+          warnings: run.warnings,
+          ...(run.formulaDiagnostics && {
+            formulaDiagnostics: run.formulaDiagnostics,
+          }),
+          matchedCount: totalCount,
+          returnedCount,
+          truncated: false,
+          ...(run.groupValues && { totalCount, groups: disk.groups }),
+        });
+        const pages = disk.read();
+        group = undefined;
+        groupIndex = -1;
+        let pending: Match<I["scan"]>[] = [];
+        const flush = () =>
+          deliver(
+            consumer,
+            pending,
+            group === undefined ? undefined : groupIndex,
+          );
+        for (;;) {
+          const next = yield* sortOperation(() => pages.next());
+          if (next.done) break;
+          for (const row of next.value) {
+            if (row.group !== group || pending.length === hydrateChunkSize) {
+              if (pending.length > 0) yield* flush();
+              pending = [];
+            }
+            if (row.group !== group) {
+              group = row.group;
+              groupIndex++;
+            }
+            pending.push(row);
+          }
+        }
+        if (pending.length > 0) yield* flush();
+        return yield* consumer.end;
+      }
+      const groupOrder = allMatches<GroupMatches<I["scan"]>>(
+        (a, b) => compareGroups(a.value, b.value),
+        sizeWithin(tuning.mergeStepSize, Infinity),
+      );
+      let groupChunk: GroupMatches<I["scan"]>[] = [];
+      for (const group of groups.values()) {
+        groupChunk.push(group);
+        if (groupChunk.length < hydrateChunkSize) continue;
+        const chunk = groupChunk;
+        yield* Effect.sync(() => groupOrder.add(chunk));
+        groupChunk = [];
+      }
+      yield* Effect.sync(() => groupOrder.add(groupChunk));
+      const orderedGroups = yield* groupOrder.ordered;
+      const batches: {
+        value: GroupValue;
+        count: number;
+        rows: Match<I["scan"]>[];
+      }[] = [];
+      for (const group of orderedGroups) {
+        const ordered = yield* group.matches.ordered;
+        batches.push({
+          value: group.value,
+          count: group.count,
+          rows: limit === null ? ordered : ordered.slice(0, limit),
+        });
+      }
+      const ordered = yield* matches.ordered;
+      const truncated = limit !== null && ordered.length > limit;
+      const returned = truncated ? ordered.slice(0, limit) : ordered;
+
+      const consumer = yield* begin({
+        query,
+        warnings: run.warnings,
+        ...(run.formulaDiagnostics && {
+          formulaDiagnostics: run.formulaDiagnostics,
+        }),
+        matchedCount: totalCount,
+        returnedCount:
+          query.group === undefined
+            ? returned.length
+            : batches.reduce((sum, group) => sum + group.rows.length, 0),
+        truncated:
+          query.group === undefined
+            ? truncated
+            : batches.some((group) => group.count > group.rows.length),
+        ...(query.group === undefined
+          ? {}
+          : {
+              totalCount,
+              groups: batches.map(({ value, count }) => ({ value, count })),
             }),
+      });
+      const deliveries =
+        query.group === undefined ? [{ rows: returned }] : batches;
+      for (const [groupIndex, delivery] of deliveries.entries()) {
+        const returned = delivery.rows;
+        for (
+          let start = 0;
+          start < returned.length;
+          start += hydrateChunkSize
+        ) {
+          const chunk = returned.slice(start, start + hydrateChunkSize);
+          yield* deliver(
+            consumer,
+            chunk,
+            query.group === undefined ? undefined : groupIndex,
           );
         }
-      } else {
-        let afterItemID: number | null = 0;
-        do afterItemID = yield* takeScanPage(index, afterItemID);
-        while (afterItemID !== null);
       }
-    }
-
-    const groupOrder = allMatches<GroupMatches<I["scan"]>>(
-      (a, b) =>
-        compareScalars(a.value, b.value) ||
-        (String(a.value) < String(b.value) ? -1 : 1),
-      sizeWithin(tuning.mergeStepSize, Infinity),
-    );
-    let groupChunk: GroupMatches<I["scan"]>[] = [];
-    for (const group of groups.values()) {
-      groupChunk.push(group);
-      if (groupChunk.length < hydrateChunkSize) continue;
-      const chunk = groupChunk;
-      yield* Effect.sync(() => groupOrder.add(chunk));
-      groupChunk = [];
-    }
-    yield* Effect.sync(() => groupOrder.add(groupChunk));
-    const orderedGroups = yield* groupOrder.ordered();
-    const batches: {
-      value: GroupValue;
-      count: number;
-      rows: Match<I["scan"]>[];
-    }[] = [];
-    for (const group of orderedGroups) {
-      const ordered = yield* group.matches.ordered();
-      batches.push({
-        value: group.value,
-        count: group.count,
-        rows: limit === null ? ordered : ordered.slice(0, limit),
-      });
-    }
-    const ordered = yield* matches.ordered();
-    const truncated = limit !== null && ordered.length > limit;
-    const returned = truncated ? ordered.slice(0, limit) : ordered;
-
-    const consumer = yield* begin({
-      query,
-      warnings: run.warnings,
-      ...(run.formulaDiagnostics && {
-        formulaDiagnostics: run.formulaDiagnostics,
-      }),
-      matchedCount: totalCount,
-      returnedCount:
-        query.group === undefined
-          ? returned.length
-          : batches.reduce((sum, group) => sum + group.rows.length, 0),
-      truncated:
-        query.group === undefined
-          ? truncated
-          : batches.some((group) => group.count > group.rows.length),
-      ...(query.group === undefined
-        ? {}
-        : {
-            totalCount,
-            groups: batches.map(({ value, count }) => ({ value, count })),
-          }),
+      return yield* consumer.end;
     });
-    const deliveries =
-      query.group === undefined ? [{ rows: returned }] : batches;
-    for (const [groupIndex, delivery] of deliveries.entries()) {
-      const returned = delivery.rows;
-      for (let start = 0; start < returned.length; start += hydrateChunkSize) {
-        const chunk = returned.slice(start, start + hydrateChunkSize);
-        const items = yield* run.projection.load(
-          chunk.map((row) => row.scan),
-          (index) => libraries[chunk[index]!.library]!,
-        );
-        const rows = yield* Effect.sync(() => {
-          const rows: QueryRow[] = [];
-          for (const [index, { library, scan }] of chunk.entries()) {
-            const item = items[index]!;
-            rows.push(run.project(item, libraries[library]!, scan));
-          }
-          return rows;
-        });
-        yield* consumer.write(
-          rows,
-          query.group === undefined ? undefined : groupIndex,
-        );
-      }
-    }
-    return yield* consumer.end();
+  if (run.query.limit !== null) return consume();
+  return Effect.gen(function* () {
+    const database = yield* ItemQueryDatabase;
+    const { budgetBytes } = database;
+    if (budgetBytes === undefined) return yield* consume();
+    const tuning = yield* ItemQueryTuning;
+    const compare = byKeysThenKey<I["scan"]>(run.sort, run.libraries);
+    return yield* Effect.acquireUseRelease(
+      sortOperation(() =>
+        createSortedQueryPages<Match<I["scan"]>, GroupValue>(database.client, {
+          budgetBytes,
+          mergeStepSize: sizeWithin(tuning.mergeStepSize, Infinity),
+          grouped: run.query.group !== undefined,
+          compare: (a, b) =>
+            a.group !== b.group
+              ? compareGroups(a.group!, b.group!)
+              : compare(a, b),
+        }),
+      ),
+      consume,
+      (spool) => Effect.sync(() => spool.close()),
+    );
   });
+}
+
+function compareGroups(a: GroupValue, b: GroupValue) {
+  if (a === b) return 0;
+  const order = compareScalars(a, b);
+  return order !== 0 ? order : String(a) < String(b) ? -1 : 1;
 }
 
 function sizeWithin(size: number, limit: number): number {
   return Math.max(1, Math.min(Math.floor(size), limit));
 }
 
-function byKeysThenKey<S extends ScanRow>(
+function takesRecentRows<I extends { scan: ScanRow }>(
+  run: QueryRun<I>,
+  recentRows: true | undefined,
+  tuning: Tuning,
+): boolean {
+  const [order, ...more] = run.sort;
+  return (
+    recentRows === true &&
+    !tuning.forceScan &&
+    run.dataset.id === "items" &&
+    run.filter === undefined &&
+    run.query.group === undefined &&
+    run.query.limit !== null &&
+    more.length === 0 &&
+    order?.field === "lastActivity" &&
+    order.direction === "desc"
+  );
+}
+
+const readRecentPage = Effect.fnUntraced(function* <
+  I extends { scan: ScanRow },
+>(run: QueryRun<I>, limit: number, scanPageSize: number) {
+  const { libraries, uses } = run;
+  const compare = byKeysThenKey<RecentRow>(run.sort, libraries);
+  const libraryIDs = libraries.map((library) => library.libraryID);
+  const top = yield* readRecentTopRows({
+    libraryIDs,
+    limit: limit + libraries.length,
+  });
+  const usedKeys = Object.keys(uses ?? {}).flatMap((indexedKey) => {
+    const parsed = parseIndexedKey(indexedKey);
+    const library =
+      parsed && libraries.find((target) => target.groupID === parsed.groupID);
+    return library ? [{ libraryID: library.libraryID, key: parsed.key }] : [];
+  });
+  const candidates = [...top];
+  for (let start = 0; start < usedKeys.length; start += SCAN_PAGE_SIZE)
+    candidates.push(
+      ...(yield* readRecentUsedRows(
+        usedKeys.slice(start, start + SCAN_PAGE_SIZE),
+      )),
+    );
+  const ranked = yield* Effect.sync(() => {
+    const libraryAt = new Map(
+      libraries.map((library, index) => [library.libraryID, index]),
+    );
+    return [...new Map(candidates.map((row) => [row.itemID, row])).values()]
+      .map((row): Match<RecentRow> => {
+        const library = libraryAt.get(row.libraryID)!;
+        const use =
+          uses?.[formatIndexedKey(row.key, libraries[library]!.groupID)];
+        const newer =
+          use !== undefined && (row.activity === null || use >= row.activity);
+        return { scan: row, keys: [newer ? use : row.activity], library };
+      })
+      .sort(compare)
+      .slice(0, limit);
+  });
+  const matchedCount = yield* readRecentRowCount(libraryIDs);
+  const scans = new Map<number, I["scan"]>();
+  for (const [index, { libraryID }] of libraries.entries()) {
+    const itemIDs = ranked
+      .filter((match) => match.library === index)
+      .map((match) => match.scan.itemID)
+      .sort((a, b) => a - b);
+    for (let start = 0; start < itemIDs.length; start += scanPageSize)
+      for (const scan of yield* run.readUniverseRows({
+        libraryID,
+        itemIDs: itemIDs.slice(start, start + scanPageSize),
+      }))
+        scans.set(scan.itemID, scan);
+  }
+  return {
+    rows: ranked.map(({ scan, keys, library }): Match<I["scan"]> => ({
+      scan: scans.get(scan.itemID)!,
+      keys,
+      library,
+    })),
+    matchedCount,
+    truncated: top.length > limit,
+  };
+});
+
+function byKeysThenKey<S extends { readonly key: string }>(
   sorts: readonly SortSpec[],
   libraries: readonly TargetLibrary[],
 ): (a: Match<S>, b: Match<S>) => number {

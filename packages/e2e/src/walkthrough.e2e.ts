@@ -1,13 +1,15 @@
 import { readFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
-import type { MarkdownView } from "obsidian";
+import type { ItemView, MarkdownView } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { anyString } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
+import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { EFFECT_MODULE_PATH } from "./effect-module.ts";
 import { useListingProfile } from "./listing-profile.ts";
 import { cliCommand, obRun, obRunUntil } from "./obsidian-cli.ts";
@@ -16,6 +18,7 @@ import type {
   WalkthroughCitationSuggest,
   WalkthroughRemote,
 } from "./page-walkthrough-types.ts";
+import { parseJson } from "./parse-json.ts";
 import { registerRunVaultGuard } from "./run-vault-guard.ts";
 import {
   clearVault,
@@ -162,7 +165,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           const app = host as WalkthroughApp;
 
           const file = app.vault.getFileByPath(note)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { note },
       );
@@ -176,22 +179,23 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       },
       { note, fileContent: `---\nzotlit-csl: ${styleId}\n---\nA draft.\n` },
     );
-    const selected = JSON.parse(
+    const selected = parseJson<{ path: string }>(
       await cliCommand(vaultId, "zotlit:csl", { args: { style: styleId } }),
     );
     expect(selected).toMatchObject({
       command: "zotlit:csl",
       styleId,
-      path: expect.any(String),
+      path: anyString,
     });
     await obRunUntil(
       vaultId,
       async ({ app: host }, { note }) => {
         const app = host as WalkthroughApp;
 
-        return await app.metadataCache.getFileCache(
+        const csl: unknown = await app.metadataCache.getFileCache(
           app.vault.getFileByPath(note)!,
         )?.frontmatter?.["zotlit-csl"];
+        return typeof csl === "string" ? csl : null;
       },
       { note },
       {
@@ -199,7 +203,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         what: "the zotlit-csl frontmatter of the note to match the selected CSL style",
       },
     );
-    const document = JSON.parse(
+    const document = parseJson<{ path: string }>(
       await cliCommand(vaultId, "zotlit:csl", {
         args: { file: join(path, note) },
       }),
@@ -213,7 +217,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     expect(await readFile(document.path, "utf8")).toContain(
       `<id>${styleId}</id>`,
     );
-    const missing = JSON.parse(
+    const missing: unknown = JSON.parse(
       await cliCommand(vaultId, "zotlit:csl", {
         args: { style: "https://example.invalid/missing-style" },
       }),
@@ -366,7 +370,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           const leaf = app.workspace.getLeafById(noteId);
           leaf?.detach();
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { noteId, notePath },
       );
@@ -476,7 +480,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           for (const leaf of page.leavesOfType("markdown"))
             if (leaf.view.file?.path === notePath) leaf.detach();
           const file = app.vault.getFileByPath(notePath)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         },
         { notePath },
       );
@@ -602,7 +606,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         const first = await services.bridge.runPromise(
           services.citationText.read(file.path),
         );
-        if (!first?.formatted.size)
+        if ((first?.formatted.size ?? 0) === 0)
           throw new Error("Initial citations were not formatted");
         const engine = await services.pandocEngine.runPromise(
           Effect.scoped(services.pandocEngine.binary.getEngine),
@@ -1000,6 +1004,77 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         cleanup.defer(() => suggest.close());
         const editor = (leaf.view as MarkdownView).editor,
           results = [];
+        const order: string[] = [];
+        const post: Worker["postMessage"] = Reflect.get(
+          Worker.prototype,
+          "postMessage",
+        );
+        cleanup.defer(() => {
+          Worker.prototype.postMessage = post;
+        });
+        Worker.prototype.postMessage = function (
+          this: Worker,
+          message: unknown,
+          ...rest: unknown[]
+        ) {
+          const request = (
+            message as
+              | [unknown, { tag?: string; payload?: { query?: string } }?]
+              | null
+          )?.[1];
+          if (request?.tag === "SearchItems")
+            order.push(`search ${request.payload?.query}`);
+          return Reflect.apply(post, this, [message, ...rest]) as undefined;
+        } as typeof post;
+        const ask = suggest.getSuggestions.bind(suggest);
+        cleanup.defer(() => {
+          suggest.getSuggestions = ask;
+        });
+        suggest.getSuggestions = (context) => {
+          order.push(`ask ${context.query}`);
+          return ask(context);
+        };
+        const listed = (query: string) =>
+          suggest.isOpen &&
+          suggest.context?.query === query &&
+          order.includes(`ask ${query}`) &&
+          suggest.suggestEl.textContent.includes(
+            "Why Most Published Research Findings Are False",
+          );
+        editor.cm.dispatch({
+          changes: { from: 0, insert: "[@" },
+          selection: { anchor: 2 },
+          userEvent: "input.type",
+        });
+        await waitFor(() => listed(""), true, "Citation suggestions open");
+        order.length = 0;
+        for (const key of "find") page.input.sendKey(key, { char: true });
+        await waitFor(
+          () => listed("find"),
+          true,
+          "Citation suggestions after fast keys",
+        );
+        const fast = [...order];
+        order.length = 0;
+        const cdp = (
+          require("@electron/remote") as typeof import("@electron/remote")
+        ).getCurrentWebContents().debugger;
+        for (const marked of ["i", "in", "ing"]) {
+          await page.input.compose(cdp, marked);
+          await waitFor(
+            () =>
+              listed(`find${marked}`) && order.includes(`search find${marked}`),
+            true,
+            `Citation suggestions for the marked text ${marked}`,
+          );
+        }
+        await page.input.endComposition(cdp, "ings");
+        await waitFor(
+          () => listed("findings"),
+          true,
+          "Citation suggestions for the committed text",
+        );
+        const composed = [...order];
         for (const query of ["researc", "research", "finding", "findings"]) {
           const hits = await zotlit.services.itemLookup.search(query, {
             limit: 5,
@@ -1077,7 +1152,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         );
         const inserted = editor.getValue();
         await (leaf.view as MarkdownView).save();
-        return { results, inline, inserted, key };
+        return { results, inline, inserted, key, fast, composed };
       },
       undefined,
     );
@@ -1086,6 +1161,25 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         query,
         found: true,
       })),
+    );
+    expect(results.fast.filter((step) => step.startsWith("search"))).toEqual([
+      "search f",
+      "search fi",
+      "search fin",
+      "search find",
+    ]);
+    expect(results.fast.indexOf("search find")).toBeLessThan(
+      results.fast.indexOf("ask find"),
+    );
+    for (const marked of ["findi", "findin", "finding"])
+      expect(results.composed.indexOf(`ask ${marked}`)).toBeLessThan(
+        results.composed.indexOf(`search ${marked}`),
+      );
+    expect(
+      results.composed.filter((step) => step === "search findings"),
+    ).toHaveLength(1);
+    expect(results.composed.indexOf("search findings")).toBeLessThan(
+      results.composed.indexOf("ask findings"),
     );
     expect(results.inline).toContain(`@${results.key}`);
     expect(results.inserted.split(`@${results.key}`)).toHaveLength(3);
@@ -1289,7 +1383,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
             await tab.setControlValue(controls[i]![1], previous[i]);
           app.vault.setConfig("settingsPopoutWindow", popout);
         });
-        console.error = (...args) => {
+        console.error = (...args: unknown[]) => {
           errors.push(
             args
               .map((value) =>
@@ -1603,8 +1697,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         active: true,
         state: { itemIndexedKey: "DMRGRART", root: "note" },
       });
-      const element = (leaf.view as unknown as { contentEl: HTMLElement })
-        .contentEl;
+      const element = (leaf.view as ItemView).contentEl;
       const button = () =>
         element.querySelector<HTMLElement>('[aria-label="Template actions"]');
       await waitFor(() => !!button(), true, "Explorer field actions");
@@ -1750,11 +1843,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
               accepted,
               ready: ready(),
               mainSamples,
-              customized: !!app.vault.getFileByPath(
-                zotlit.services.bridge.runSync(
-                  zotlit.services.profile.defaultDocumentPath,
-                ),
-              )!,
+              customized:
+                app.vault.getFileByPath(
+                  zotlit.services.bridge.runSync(
+                    zotlit.services.profile.defaultDocumentPath,
+                  ),
+                ) != null,
             };
           },
           undefined,
@@ -1863,11 +1957,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
         const doc = view?.contentEl?.ownerDocument;
         const ready = doc && doc !== document && !!page.previewPanel(view);
         const trigger =
-          ready &&
-          Array.from(page.itemRow(view)?.querySelectorAll("button") ?? []).find(
-            (button) => button.textContent.trim() === label,
-          );
-        if (!trigger) return false;
+          ready === true
+            ? Array.from(
+                page.itemRow(view)?.querySelectorAll("button") ?? [],
+              ).find((button) => button.textContent.trim() === label)
+            : undefined;
+        if (trigger == null) return false;
         press(trigger, "Choose item");
         return true;
       },
@@ -2292,9 +2387,12 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           "Reading list",
           "Saved folder",
         );
-        const created = await services.noteFeature.createNote(hit.item, {
-          profile: profile.id,
-        });
+        const created = await services.noteFeature.createNote(
+          (await services.itemLookup.item(hit.item.indexedKey))!,
+          {
+            profile: profile.id,
+          },
+        );
         if (created.outcome !== "created")
           throw new Error(`Note refused: ${created.diagnostic?.code}`);
         const path = created.file.path;
@@ -2302,7 +2400,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           for (const leaf of page.leavesOfType("markdown"))
             if (leaf.view.file?.path === path) leaf.detach();
           const file = app.vault.getFileByPath(path)!;
-          if (file) await app.vault.delete(file);
+          if (file != null) await app.vault.delete(file);
         });
         return { previewed: preview(), created: path };
       },
@@ -2438,6 +2536,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
           .leavesOfType("markdown")
           .find((leaf) => leaf.view.file?.path === "Reopen workbench.md");
         await app.workspace.revealLeaf(note!);
+        await page.activateLeafWindow(note!);
         app.workspace.setActiveLeaf(note!, { focus: true });
         return app.commands.executeCommandById(
           "zotlit:open-template-workbench",
@@ -2909,10 +3008,10 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       async ({ app: host }, { target }) => {
         const app = host as WalkthroughApp;
 
-        return (
-          app.metadataCache.getFileCache(app.vault.getFileByPath(target)!)
-            ?.frontmatter?.["zotlit-profile"] ?? ""
-        );
+        const profile: unknown = app.metadataCache.getFileCache(
+          app.vault.getFileByPath(target)!,
+        )?.frontmatter?.["zotlit-profile"];
+        return typeof profile === "string" ? profile : "";
       },
       { target },
       {
@@ -2947,37 +3046,7 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
 
   it("creates a Profile from a name alone in Add profile and opens it on Name and folder", async () => {
     const m = await import("@zotlit/plugin-messages/messages.ts");
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        app.vault.setConfig("settingsPopoutWindow", false);
-        app.setting.open();
-      },
-      undefined,
-    );
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        app.setting.openTabById("zotlit");
-      },
-      undefined,
-    );
-    await obRun(
-      vaultId,
-      async ({ app: host }) => {
-        const app = host as WalkthroughApp;
-
-        app.setting.navigateToSearchResult({
-          tab: app.setting.activeTab!,
-          pagePath: ["settings_page_profiles"],
-        });
-      },
-      undefined,
-    );
+    await openProfilesSettings(vaultId, "settings_page_profiles");
 
     await obRunUntil(
       vaultId,

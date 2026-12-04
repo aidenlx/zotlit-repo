@@ -48,12 +48,13 @@ Never substitute across a **minor** boundary: a `1.12.x` archive is not a stand-
 
 When no version is named, the target is the Obsidian API the plugin actually compiles against:
 
-- **Primary** — the `obsidian` package version *as resolved from `apps/obsidian`* (it declares
+- **Primary** — the `obsidian` package version *as resolved from the plugin app workspace*
+  (`<app>` below; the root guide → Repo shape names it; it declares
   `"obsidian"` as a dependency; follow that resolution rather than hardcoding a path):
   ```bash
-  node -e "import('node:module').then(({createRequire})=>console.log(createRequire('$PWD/apps/obsidian/')('obsidian/package.json').version))"
+  node -e "import('node:module').then(({createRequire})=>console.log(createRequire('$PWD/<app>/')('obsidian/package.json').version))"
   ```
-- **Fallback** — if that can't resolve, `apps/obsidian/package.json` → `obsidian.minAppVersion`.
+- **Fallback** — if that can't resolve, `<app>/package.json` → `obsidian.minAppVersion`.
 
 `minAppVersion` is only a compatibility floor, so it is the fallback, not the default: you want
 the `app.js` whose export tables line up with the `obsidian.d.ts` you cross-reference.

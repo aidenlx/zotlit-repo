@@ -12,14 +12,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { ClipboardRepresentation } from "@zotlit/plugin-kernel/clipboard.ts";
 
+import type {
+  CopyBibliographyOutcome,
+  CopyBibliographySnapshot,
+} from "./actions.ts";
 import {
   copyBibliography,
   copyBibliographyMessage,
   createReferenceActions,
-} from "./actions.ts";
-import type {
-  CopyBibliographyOutcome,
-  CopyBibliographySnapshot,
 } from "./actions.ts";
 
 import { ambiguousCandidates } from "#__fixtures__/citation-index/ambiguous-candidates.ts";
@@ -81,13 +81,13 @@ describe("onOpenNote", () => {
 
   function openNote(entry: ReferenceEntry) {
     const openIndexedKey = vi.fn();
-    const openLinkText = vi.fn();
+    const openLinkText =
+      vi.fn<(linkpath: string, sourcePath: string) => void>();
     createReferenceActions({
       app: stubService<App>("App", {
         workspace: stubService<App["workspace"]>("Workspace", {
-          openLinkText: (
-            ...args: Parameters<App["workspace"]["openLinkText"]>
-          ) => openLinkText(...args),
+          openLinkText: async (linktext: string, sourcePath: string) =>
+            openLinkText(linktext, sourcePath),
         }),
       }),
       getSourcePath: () => "notes/tidal.md",

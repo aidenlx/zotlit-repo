@@ -9,20 +9,27 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
-import { ATTACHMENT_SCENARIO_QUERIES } from "./attachment-scenario-queries.ts";
+import { ATTACHMENT_SCENARIO_QUERIES } from "./__fixtures__/attachment-scenario-queries.ts";
+import {
+  PAGED_MARK_QUERIES,
+  seedPagedMarks,
+} from "./__fixtures__/paged-marks.ts";
+import { RELATION_SCENARIO_QUERIES } from "./__fixtures__/relation-scenario-queries.ts";
+import type { ScenarioQuery } from "./__fixtures__/scenario-queries.ts";
+import {
+  PINNED_FILTERS,
+  SCENARIO_QUERIES,
+} from "./__fixtures__/scenario-queries.ts";
+import type { RunOptions } from "./__fixtures__/test-helpers.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import type { ItemQueryRequest } from "./index.ts";
 import {
   ATTACHMENTS,
   AttachmentFileResolver,
   collectQuery,
   ITEMS,
 } from "./index.ts";
-import type { ItemQueryRequest } from "./index.ts";
-import { RELATION_SCENARIO_QUERIES } from "./relation-scenario-queries.ts";
-import { PINNED_FILTERS, SCENARIO_QUERIES } from "./scenario-queries.ts";
-import type { ScenarioQuery } from "./scenario-queries.ts";
 import { ItemQueryScheduler } from "./scheduler.ts";
-import { runEffect } from "./test-helpers.ts";
-import type { RunOptions } from "./test-helpers.ts";
 
 type Tuning = NonNullable<RunOptions["tuning"]>;
 
@@ -430,6 +437,42 @@ it.each(["review.length", "custom.review.length"])(
 }
 
 {
+  it.each(PAGED_MARK_QUERIES)(
+    "keeps scan parity for $name",
+    async ({ dataset, request, lengths }) => {
+      using source = openScenarioDatabase(connectClient, { annotations: true });
+      seedPagedMarks(source.sqlite);
+      const query = collectQuery(dataset, {
+        ...request,
+        libraries: [SCENARIO_LIBRARIES.personal],
+      });
+      const oracle = await runEffect(query, {
+        client: source.db,
+        tuning: FORCED_SCAN,
+        scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
+      });
+      if (oracle.exit._tag === "Failure") throw Cause.squash(oracle.exit.cause);
+      expect(
+        Object.fromEntries(
+          oracle.exit.value.rows!.map((row) => [
+            row.values.key,
+            row.values["annotations.length"],
+          ]),
+        ),
+      ).toMatchObject(lengths);
+      for (const { name, tuning } of PLANS) {
+        const actual = await runEffect(query, {
+          client: source.db,
+          tuning,
+          scheduler: new ItemQueryScheduler({ budgetMs: Infinity }),
+        });
+        if (actual.exit._tag === "Failure")
+          throw Cause.squash(actual.exit.cause);
+        expect(actual.exit.value, name).toEqual(oracle.exit.value);
+      }
+    },
+  );
+
   it.runIf(highest).each(RELATION_SCENARIO_QUERIES)(
     "keeps scan parity for $name",
     async ({ dataset, request }) => {

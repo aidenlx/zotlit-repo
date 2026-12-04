@@ -1,6 +1,6 @@
 import type { Layer } from "effect";
+import { Schema } from "effect";
 import type { Plugin } from "obsidian";
-import * as v from "valibot";
 
 import { readerSettings } from "@zotlit/annotations/obsidian/pdf-annotation-editor/settings.ts";
 import { citationSettings } from "@zotlit/citations/core/citation-index/settings.ts";
@@ -30,8 +30,6 @@ import { librarySettings } from "#core/library/settings.ts";
 import { releaseSettings } from "#core/release/settings.ts";
 import { welcomeSettings } from "#core/welcome/settings.ts";
 
-export type { SettingsFixture } from "@zotlit/plugin-services/__fixtures__/settings.ts";
-
 export const defaults = Object.freeze({
   ...logSettings.defaults,
   ...citationSettings.defaults,
@@ -49,7 +47,14 @@ export const defaults = Object.freeze({
   ...releaseSettings.defaults,
 }) as Readonly<Settings>;
 
-const schema = v.object({
+function schemaOf(
+  entries: Schema.Struct.Fields,
+): SettingsDefinition["schema"];
+function schemaOf(entries: Schema.Struct.Fields): unknown {
+  return Schema.Struct(entries);
+}
+
+const schema = schemaOf({
   ...logSettings.entries,
   ...citationSettings.entries,
   ...itemLookupSettings.entries,
@@ -64,7 +69,7 @@ const schema = v.object({
   ...librarySettings.entries,
   ...welcomeSettings.entries,
   ...releaseSettings.entries,
-}) as unknown as SettingsDefinition["schema"];
+});
 
 export const settingsDefinition: SettingsDefinition = { schema, defaults };
 

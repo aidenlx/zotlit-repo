@@ -19,6 +19,13 @@ if (primary) {
 
 await $`turbo run generate:language-packs`;
 
+const tokenizerBuild =
+  await $`node packages/search-tokenizer/scripts/tokenizer-build.ts`.nothrow();
+if (tokenizerBuild.exitCode !== 0)
+  console.warn(
+    "warning: this worktree has no Tokenizer Build, so the tests that read the Search Tokenizer libraries fail until it does. Each task that reads them asks for it again.",
+  );
+
 const obsidianRuntime = OBSIDIAN_RUNTIME_VERSION;
 const asarDirs: Record<string, string[]> = {
   darwin: [
@@ -28,20 +35,21 @@ const asarDirs: Record<string, string[]> = {
   linux: [join(homedir(), ".config/obsidian")],
   win32: [join(process.env.APPDATA ?? "", "obsidian")],
 };
-const skill = ".agents/skills/obsidian-asar-extract";
+const { runAsarExtractScript } = await import("#obsidian-runtime-extract");
 let runtimeAsar: string | undefined;
 for (const dir of asarDirs[process.platform] ?? []) {
   for (const name of [`obsidian-${obsidianRuntime}.asar`, "obsidian.asar"]) {
     const file = join(dir, name);
     if (runtimeAsar || !existsSync(file)) continue;
-    const probe = await $`node ${skill}/probe-version.mjs --asar ${file}`
-      .nothrow()
-      .quiet();
-    if (probe.stdout.trim() === obsidianRuntime) runtimeAsar = file;
+    const probe = await runAsarExtractScript("probe-version.mjs", file).catch(
+      () => undefined,
+    );
+    if (probe?.stdout.trim() === obsidianRuntime) runtimeAsar = file;
   }
 }
 if (runtimeAsar) {
-  await $`node ${skill}/extract.mjs --asar ${runtimeAsar}`;
+  const { stderr } = await runAsarExtractScript("extract.mjs", runtimeAsar);
+  process.stderr.write(stderr);
 } else {
   console.warn(
     `warning: no installed Obsidian ${obsidianRuntime} archive found; the Electron tests of packages/pdf-reader and packages/annotations need node_modules/.ob-rev-${obsidianRuntime}/. Install Obsidian ${obsidianRuntime}, then run: mise run init`,

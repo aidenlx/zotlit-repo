@@ -37,6 +37,14 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
   return (await run("git", args, { cwd })).stdout.trim();
 }
 
+export async function writeGitConfig(
+  file: string,
+  values: Record<string, string>,
+): Promise<void> {
+  for (const [key, value] of Object.entries(values))
+    await run("git", ["config", "--file", file, key, value]);
+}
+
 export async function makeGitRepos(): Promise<GitRepos> {
   const root = await mkdtemp(join(tmpdir(), "land-"));
   const saved = Object.fromEntries(ISOLATED.map((key) => [key, process.env[key]]));
@@ -46,24 +54,15 @@ export async function makeGitRepos(): Promise<GitRepos> {
   const excludes = join(root, "gitignore");
   await writeFile(excludes, ".scratch/\n");
   const config = join(root, "gitconfig");
-  await writeFile(
-    config,
-    [
-      "[user]",
-      "  name = Test",
-      "  email = test@example.com",
-      "[init]",
-      "  defaultBranch = main",
-      "[commit]",
-      "  gpgsign = false",
-      "[core]",
-      `  hooksPath = ${hooks}`,
-      `  excludesFile = ${excludes}`,
-      "[advice]",
-      "  detachedHead = false",
-      "",
-    ].join("\n"),
-  );
+  await writeGitConfig(config, {
+    "user.name": "Test",
+    "user.email": "test@example.com",
+    "init.defaultBranch": "main",
+    "commit.gpgsign": "false",
+    "core.hooksPath": hooks,
+    "core.excludesFile": excludes,
+    "advice.detachedHead": "false",
+  });
   process.env.GIT_CONFIG_GLOBAL = config;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   process.env.ZOTLIT_DESKTOP_DIR = join(root, "state");

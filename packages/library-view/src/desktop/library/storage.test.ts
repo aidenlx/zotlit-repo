@@ -1,28 +1,21 @@
-import { Stream } from "effect";
-import { Layer } from "effect";
-import { Scope } from "obsidian";
+import { Effect, Layer } from "effect";
 import type { App } from "obsidian";
-import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { makeAnnotHost } from "@zotlit/annotations/__fixtures__/annot-view/host.ts";
 import { PluginStub } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
-// @vitest-environment happy-dom
 import {
   resetMockPlatform,
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
-import { testRuntime } from "@zotlit/plugin-kernel/__fixtures__/runtime.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import type { QueryHostDeps } from "@zotlit/query-views/__fixtures__/query-view/host.ts";
-import { makeQueryHost } from "@zotlit/query-views/__fixtures__/query-view/host.ts";
-import { noLiteratureNotes } from "@zotlit/query-views/__fixtures__/query-view/literature-notes.ts";
-import { fakeQuery } from "@zotlit/query-views/__fixtures__/query-view/query-run.ts";
-import type { QueryViewOutcome } from "@zotlit/query-views/desktop/item-query/query-view.ts";
-import { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
-import type { QueryViewDeps } from "@zotlit/query-views/desktop/query-view/view.tsx";
+import {
+  anything,
+  objectContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
+import type { LibraryViewDocument } from "./document.ts";
 import {
   DEFAULT_LIBRARY_VIEW_DOCUMENT,
   libraryViewQuery,
@@ -30,28 +23,13 @@ import {
   withExpanded,
   withSearch,
 } from "./document.ts";
-import type { LibraryViewDocument } from "./document.ts";
 import { LibraryViewStorage } from "./storage.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { buildSettings } from "#__fixtures__/settings.ts";
-import { layerUnreadViewServices } from "#__fixtures__/view-atoms.ts";
 
 const LABELS = {
   papers: "Papers",
-};
-
-const EMPTY: QueryViewOutcome = {
-  kind: "result",
-  result: {
-    libraries: [{ type: "personal" }],
-    query: { filter: null, fields: [], sort: [], limit: null },
-    returnedCount: 0,
-    matchedCount: 0,
-    truncated: false,
-    warnings: [],
-    rows: [],
-  },
 };
 
 const STORED = {
@@ -76,7 +54,6 @@ let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
   await cleanup.disposeAsync();
   cleanup = new AsyncDisposableStack();
-  document.body.replaceChildren();
 });
 
 async function openLibrary() {
@@ -105,71 +82,29 @@ async function openLibrary() {
   );
   await settings.bridge.runPromise(settings.loaded);
   const saveData = vi.spyOn(plugin, "saveData");
-  const runtime = testRuntime();
-  const cardsHost = cleanup.use(makeAnnotHost(layerUnreadViewServices));
-  const deps = stubService<QueryViewDeps & QueryHostDeps>("QueryViewDeps", {
-    registry: cardsHost.registry,
-    runtime,
-    app,
-    opener: stubService<QueryViewDeps["opener"]>("TargetOpener", {}),
-    reads: stubService<QueryHostDeps["reads"]>("ZoteroReads", {
-      changed: Stream.empty,
-      degraded: Stream.empty,
-      "refresh-failed": Stream.empty,
-      refreshing: Stream.empty,
-      "db-file-missing": Stream.empty,
-      "refresh-requested": Stream.empty,
-    }),
-    libraryScope: stubService<QueryHostDeps["libraryScope"]>("LibraryScope", {
-      changed: Stream.empty,
-      "libraries-changed": Stream.empty,
-      current: null,
-    }),
-    query: fakeQuery(() => Promise.resolve(EMPTY)),
-    cardFocus: { hold: () => ({ [Symbol.dispose]: () => {} }) },
-    literatureNotes: noLiteratureNotes(),
-  });
-  const queryHost = cleanup.use(
-    await makeQueryHost(layerUnreadViewServices, deps),
-  );
-  deps.registry = queryHost.registry;
-  const toolbar = { text: (): string | null => null };
+  const toolbar = { text: null as string | null };
   const host = cleanup.use(
     await makeLibraryHost({
       services: Layer.succeed(PluginSettings, settings),
     }),
   );
-  const storage = new LibraryViewStorage(host.registry, () => toolbar.text());
+  const storage = new LibraryViewStorage(host.registry, () => toolbar.text);
   cleanup.defer(() => storage.close());
   await storage.load();
-  const query = new QueryView(deps, {
-    scope: new Scope(),
-    sourcePath: () => "",
-    context: () => undefined,
-    save: () => storage.save(),
-  });
-  toolbar.text = () => query.document.text;
-  const el = document.body.createDiv();
-  query.load();
-  query.render(el);
-  cleanup.defer(() => query.unload());
-  await act(async () => {
-    query.setText(
-      libraryViewQuery(storage.document(), {
-        labels: LABELS,
-        scope: { mode: "all" },
-      }).text,
-    );
-    await query.settled;
-  });
-  return { query, plugin, saveData, storage, registry: host.registry };
+  toolbar.text = libraryViewQuery(storage.document(), {
+    labels: LABELS,
+    scope: { mode: "all" },
+  }).text;
+  return { toolbar, plugin, saveData, storage, registry: host.registry };
 }
+
+const KEEP_FAILED = "The Library View could not keep the document";
 
 const saved = (plugin: PluginStub) =>
   (plugin.data as Record<string, unknown>)["library.document"];
 
 it("reads the document that plugin data holds", async () => {
-  const { storage, query } = await openLibrary();
+  const { storage } = await openLibrary();
   expect(storage.document()).toEqual<LibraryViewDocument>({
     ...DEFAULT_LIBRARY_VIEW_DOCUMENT,
     sort: [{ property: "dateModified", direction: "DESC" }],
@@ -181,19 +116,18 @@ it("reads the document that plugin data holds", async () => {
     facets: ["annotated"],
     expanded: [JSON.stringify(["personal", "Thesis"])],
   });
-  expect(query.state.getState().file?.filters).toEqual({
-    and: ['collections.within("Thesis/Chapter 2")', "annotations.length > 0"],
-  });
 });
 
 it("writes a toolbar change to the document in plugin data at once", async () => {
-  const { query, plugin, storage } = await openLibrary();
-  await act(async () => {
-    query.document.editView({
+  const { toolbar, plugin, storage } = await openLibrary();
+  toolbar.text = libraryViewQuery(
+    {
+      ...storage.document(),
       sort: [{ property: "title", direction: "ASC" }],
-    });
-    await query.flush();
-  });
+    },
+    { labels: LABELS, scope: { mode: "all" } },
+  ).text;
+  await storage.save();
   expect(saved(plugin)).toEqual({
     ...STORED,
     tags: [],
@@ -203,33 +137,62 @@ it("writes a toolbar change to the document in plugin data at once", async () =>
   expect(storage.document().sort).toEqual([
     { property: "title", direction: "ASC" },
   ]);
-  expect(query.state.getState().view?.sort).toEqual([
-    { property: "title", direction: "ASC" },
-  ]);
-  expect(query.state.getState().saveFailed).toBe(false);
 });
 
-it("says a change is not saved when the write fails, until a later write succeeds", async () => {
-  const { query, saveData } = await openLibrary();
+it("reports a failed write and accepts the next change", async () => {
+  const { saveData, storage } = await openLibrary();
   saveData.mockRejectedValueOnce(new Error("disk full"));
-  await act(async () => {
-    query.document.editView({
-      sort: [{ property: "title", direction: "ASC" }],
-    });
-    await query.flush();
-  });
-  expect(query.state.getState().saveFailed).toBe(true);
-  expect(query.state.getState().view?.sort).toEqual([
-    { property: "title", direction: "ASC" },
-  ]);
+  storage.set((doc) => withSearch(doc, "the change that could not be saved"));
+  await expect(storage.save()).rejects.toThrow("disk full");
+  expect(storage.document().search).toBe("the change that could not be saved");
 
-  await act(async () => {
-    query.document.editView({
-      sort: [{ property: "title", direction: "DESC" }],
-    });
-    await query.flush();
-  });
-  expect(query.state.getState().saveFailed).toBe(false);
+  storage.set((doc) => withSearch(doc, "the next change"));
+  await expect(storage.save()).resolves.toBeUndefined();
+  expect(storage.document().search).toBe("the next change");
+});
+
+it("settles a load when the view closes before the saved document is read", async () => {
+  const reading = Promise.withResolvers<void>();
+  const host = cleanup.use(
+    await makeLibraryHost({
+      services: Layer.mock(PluginSettings, {
+        current: Effect.andThen(
+          Effect.sync(() => reading.resolve()),
+          Effect.never,
+        ),
+      }),
+    }),
+  );
+  const storage = new LibraryViewStorage(host.registry, () => null);
+  const loading = storage.load();
+  await reading.promise;
+  storage.close();
+  expect(await loading).toBe(false);
+  expect(storage.document()).toBe(DEFAULT_LIBRARY_VIEW_DOCUMENT);
+});
+
+it("logs a failed save with its message, error and category, and keeps the change", async () => {
+  const { saveData, storage } = await openLibrary();
+  const logs = captureLogRecords();
+  cleanup.defer(logs.release);
+  const failure = new Error("disk full");
+  saveData.mockRejectedValueOnce(failure);
+  await storage.keep("The Library View could not keep the facets", (doc) =>
+    withSearch(doc, "kept in the view"),
+  );
+  expect(storage.document().search).toBe("kept in the view");
+  expect(
+    logs.records.filter(
+      (record) =>
+        record.rawMessage === "The Library View could not keep the facets",
+    ),
+  ).toEqual([
+    objectContaining({
+      level: "warning",
+      category: ["zotlit", "obsidian", "library-view"],
+      properties: objectContaining({ error: anything() }),
+    }),
+  ]);
 });
 
 it("writes the changes of one task to disk once, holding the last of them", async () => {
@@ -237,8 +200,10 @@ it("writes the changes of one task to disk once, holding the last of them", asyn
   saveData.mockClear();
   const reading = JSON.stringify(["personal", "Reading"]);
   await Promise.all([
-    storage.change((doc) => withExpanded(doc, [...doc.expanded, reading])),
-    storage.change((doc) => withSearch(doc, "attention")),
+    storage.keep(KEEP_FAILED, (doc) =>
+      withExpanded(doc, [...doc.expanded, reading]),
+    ),
+    storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "attention")),
   ]);
   expect(saveData).toHaveBeenCalledTimes(1);
   expect(saved(plugin)).toMatchObject({
@@ -251,15 +216,22 @@ it("writes once more after a write that runs, holding the last change asked for 
   const { plugin, saveData, storage } = await openLibrary();
   saveData.mockClear();
   const disk = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
   saveData.mockImplementationOnce(async (data) => {
+    started.resolve();
     await disk.promise;
     plugin.data = data;
+    written.resolve();
   });
-  const first = storage.change((doc) => withSearch(doc, "attention"));
-  await vi.waitFor(() => expect(saveData).toHaveBeenCalledTimes(1));
+  const first = storage.keep(KEEP_FAILED, (doc) =>
+    withSearch(doc, "attention"),
+  );
+  await started.promise;
+  expect(saveData).toHaveBeenCalledTimes(1);
   const rest = [
-    storage.change((doc) => withSearch(doc, "attention is")),
-    storage.change((doc) => withSearch(doc, "attention is all")),
+    storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "attention is")),
+    storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "attention is all")),
   ];
   disk.resolve();
   await Promise.all([first, ...rest]);
@@ -270,10 +242,10 @@ it("writes once more after a write that runs, holding the last change asked for 
 it("writes the Reading Card's width to disk at once, and drops it on a reset", async () => {
   const { plugin, saveData, storage } = await openLibrary();
   saveData.mockClear();
-  await storage.change((doc) => withCardWidth(doc, 456));
+  await storage.keep(KEEP_FAILED, (doc) => withCardWidth(doc, 456));
   expect(saveData).toHaveBeenCalledTimes(1);
   expect(saved(plugin)).toMatchObject({ cardWidth: 456 });
-  await storage.change((doc) => withCardWidth(doc, undefined));
+  await storage.keep(KEEP_FAILED, (doc) => withCardWidth(doc, undefined));
   expect(saveData).toHaveBeenCalledTimes(2);
   expect(saved(plugin)).not.toHaveProperty("cardWidth");
   expect(storage.document()).not.toHaveProperty("cardWidth");
@@ -283,30 +255,41 @@ it("finishes a write that has started when the view closes", async () => {
   const { plugin, saveData, storage } = await openLibrary();
   saveData.mockClear();
   const disk = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
   saveData.mockImplementationOnce(async (data) => {
+    started.resolve();
     await disk.promise;
     plugin.data = data;
+    written.resolve();
   });
-  const saving = storage.change((doc) => withSearch(doc, "attention"));
-  await vi.waitFor(() => expect(saveData).toHaveBeenCalledTimes(1));
+  const saving = storage.keep(KEEP_FAILED, (doc) =>
+    withSearch(doc, "attention"),
+  );
+  await started.promise;
+  expect(saveData).toHaveBeenCalledTimes(1);
   storage.close();
   await saving;
   disk.resolve();
-  await vi.waitFor(() =>
-    expect(saved(plugin)).toMatchObject({ search: "attention" }),
-  );
+  await written.promise;
+  expect(saved(plugin)).toMatchObject({ search: "attention" });
 });
 
 it("settles a write when the plugin's registry closes under it, as a plugin reload does", async () => {
   const { plugin, saveData, storage, registry } = await openLibrary();
   saveData.mockClear();
   const disk = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const written = Promise.withResolvers<void>();
   saveData.mockImplementationOnce(async (data) => {
+    started.resolve();
     await disk.promise;
     plugin.data = data;
+    written.resolve();
   });
-  const saving = storage.change((doc) => withSearch(doc, "reload"));
-  await vi.waitFor(() => expect(saveData).toHaveBeenCalledTimes(1));
+  const saving = storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "reload"));
+  await started.promise;
+  expect(saveData).toHaveBeenCalledTimes(1);
   registry.dispose();
   disk.resolve();
   await expect(saving).resolves.toBeUndefined();
@@ -315,7 +298,7 @@ it("settles a write when the plugin's registry closes under it, as a plugin relo
 
 it("settles a write that has not started when the plugin's registry closes", async () => {
   const { storage, registry } = await openLibrary();
-  const saving = storage.change((doc) => withSearch(doc, "closed"));
+  const saving = storage.keep(KEEP_FAILED, (doc) => withSearch(doc, "closed"));
   registry.dispose();
   await expect(saving).resolves.toBeUndefined();
 });

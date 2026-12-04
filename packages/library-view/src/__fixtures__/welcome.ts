@@ -1,14 +1,15 @@
 import { Effect, Layer, Stream } from "effect";
+import type * as Atom from "effect/reactivity/Atom";
 
 import { TemplateMigration } from "@zotlit/notes/desktop/template/migration.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { layerQueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -25,17 +26,28 @@ import { layerSettings } from "#__fixtures__/settings.ts";
 import { connectionLifecycleAtom } from "#desktop/welcome/connection.ts";
 import { holdWelcomeModel, makeWelcomeModel } from "#desktop/welcome/model.ts";
 
-export async function waitFor(assertion: () => void): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      assertion();
-      return;
-    } catch (error) {
-      if (attempt === 999) throw error;
-      await yieldToMain();
-    }
-  }
-}
+export const whenAtom = <A>(
+  registry: ViewRegistryHandle,
+  atom: Atom.Atom<A>,
+  holds: (value: A) => boolean,
+) =>
+  Effect.callback<void>((resume) => {
+    let off = () => {};
+    const check = (value: A) => {
+      if (!holds(value)) return;
+      off();
+      resume(Effect.void);
+    };
+    off = registry.subscribe(atom, check);
+    check(registry.get(atom));
+    return Effect.sync(() => off());
+  });
+
+export const untilAtom = <A>(
+  registry: ViewRegistryHandle,
+  atom: Atom.Atom<A>,
+  holds: (value: A) => boolean,
+): Promise<void> => Effect.runPromise(whenAtom(registry, atom, holds));
 
 export interface WelcomeHostOptions<R = never> {
   readonly sources?: HostSources;

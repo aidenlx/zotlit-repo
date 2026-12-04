@@ -1,22 +1,23 @@
 import { Cause, Exit } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { SCENARIO_LIBRARIES } from "@zotlit/db-testing/scenario";
 
-import { ANNOTATIONS, collectQuery, ITEMS, ItemQueryError } from "./index.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { isItemQueryError } from "./error.ts";
 import type {
   ItemQueryErrorCode,
   ItemQueryRequest,
   QueryDataset,
   SortSpec,
 } from "./index.ts";
-import { runEffect } from "./test-helpers.ts";
+import { ANNOTATIONS, collectQuery, ITEMS, ItemQueryError } from "./index.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
 async function failure(
   request: ItemQueryRequest,
-  dataset: QueryDataset<ItemQueryRequest> = ITEMS,
+  dataset: QueryDataset = ITEMS,
 ) {
   const { exit, events } = await runEffect(collectQuery(dataset, request));
   if (!Exit.isFailure(exit)) throw new Error("the query did not fail.");
@@ -55,20 +56,20 @@ describe("collectQuery(ITEMS) with a filter", () => {
       async (filter, code, [from, to]) => {
         const error = await failure({ libraries: [personal], filter });
 
-        expect(error).toBeInstanceOf(ItemQueryError);
+        assert.instanceOf(error, ItemQueryError);
         expect(error).toMatchObject({
           code,
           location: { argument: "filter", span: { from, to } },
         });
         expect(error.message).not.toBe("");
-        expect((error as ItemQueryError).hint).not.toBe("");
+        expect(error.hint).not.toBe("");
       },
     );
   });
 });
 
 interface ValidationCase {
-  readonly dataset: QueryDataset<ItemQueryRequest>;
+  readonly dataset: QueryDataset;
   readonly field: string;
   readonly sort: SortSpec;
   readonly paths: readonly (readonly [string, ItemQueryErrorCode])[];
@@ -152,9 +153,9 @@ describe.each(DATASETS)(
 
     async function requestFailure(query: ItemQueryRequest) {
       const error = await failure(query, dataset);
-      expect(error).toBeInstanceOf(ItemQueryError);
+      assert.instanceOf(error, ItemQueryError);
       expect(error).toMatchObject({ dataset });
-      return error as ItemQueryError;
+      return error;
     }
 
     it("rejects library sorting with a Diagnostic Report that lists Sortable Fields", async () => {
@@ -231,7 +232,7 @@ describe("grouped Item Query", () => {
     async (group) => {
       const error = await failure({ libraries: [personal], group });
       expect(error).toBeInstanceOf(ItemQueryError);
-      if (!(error instanceof ItemQueryError)) throw error;
+      if (!isItemQueryError(error)) throw error;
       expect(error.diagnostic).toMatchObject({
         code: "invalid-group",
         location: { argument: "group" },

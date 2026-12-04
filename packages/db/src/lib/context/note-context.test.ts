@@ -1,13 +1,13 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import type { TemplateItemResolvers } from "#lib/context/zt-template-item.ts";
 import type { Annotation } from "#lib/zt-annot.ts";
-import type { TagMemo } from "#queries/tags.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 
+import type { AnnotationResolvers, NoteResolvers } from "./note-context.ts";
 import {
   buildAnnotationParents,
   buildAnnotationsTemplateData,
@@ -18,15 +18,12 @@ import {
   fetchNoteContext,
   fetchNoteSource,
 } from "./note-context.ts";
-import type { AnnotationResolvers, NoteResolvers } from "./note-context.ts";
 
 import { relations } from "#drizzle/relations.ts";
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
-import { CollectionCache } from "#lib/zt-collection.ts";
 import { getAnnotationsByParent } from "#queries/annotations.ts";
 import { getAttachmentByItemId } from "#queries/attachments.ts";
 import { getItemsByKey } from "#queries/items.ts";
-import { resolveItemTagsByIDs } from "#queries/tags.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -77,13 +74,14 @@ describe("fetchNoteContext", () => {
 
     const ctx = fetchNoteContext(db, main!, {
       resolvers: noteResolvers,
-      username: "aidenlx",
-      collectionCache: new CollectionCache(),
+      username: "sample-reader",
     });
 
     expect(ctx.tags.map((t) => t.name)).toEqual(["zt"]);
     expect(ctx.collections.map((c) => c.name)).toEqual(["Reading"]);
-    expect(ctx.weblink).toBe("https://www.zotero.org/aidenlx/items/MAIN0001");
+    expect(ctx.weblink).toBe(
+      "https://www.zotero.org/sample-reader/items/MAIN0001",
+    );
 
     expect(ctx.attachments).toHaveLength(1);
     expect(ctx.attachments[0]!.key).toBe("ATCH0001");
@@ -107,28 +105,20 @@ describe("fetchNoteContext", () => {
     expect(ctx.notes[0]!.title).toBe("Methods");
   });
 
-  it("reuses a caller-supplied TagMemo/CollectionCache instead of re-querying", () => {
+  it("reads tags and collections from the database on each call", () => {
     const [main] = getItemsByKey(db, ["MAIN0001"], {
       libraryID: USER_LIBRARY_ID,
     });
-
-    const tagMemo: TagMemo = new Map();
-    const collectionCache = new CollectionCache();
-    resolveItemTagsByIDs(db, [main!.itemID], tagMemo);
-    collectionCache.byItemIDs(db, USER_LIBRARY_ID, [main!.itemID]);
+    const options = { resolvers: noteResolvers, username: "sample-reader" };
+    fetchNoteContext(db, main!, options);
 
     sqlite.exec("delete from itemTags where itemID = 1");
     sqlite.exec("delete from collectionItems where itemID = 1");
 
-    const ctx = fetchNoteContext(db, main!, {
-      resolvers: noteResolvers,
-      username: "aidenlx",
-      tagMemo,
-      collectionCache,
-    });
+    const ctx = fetchNoteContext(db, main!, options);
 
-    expect(ctx.tags.map((t) => t.name)).toEqual(["zt"]);
-    expect(ctx.collections.map((c) => c.name)).toEqual(["Reading"]);
+    expect(ctx.tags).toEqual([]);
+    expect(ctx.collections).toEqual([]);
   });
 });
 
@@ -139,8 +129,7 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
     });
 
     const source = fetchNoteSource(db, main!, {
-      username: "aidenlx",
-      collectionCache: new CollectionCache(),
+      username: "sample-reader",
     });
 
     expect(functionPaths(source)).toEqual([]);
@@ -152,15 +141,16 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
     });
 
     const source = fetchNoteSource(db, main!, {
-      username: "aidenlx",
-      collectionCache: new CollectionCache(),
+      username: "sample-reader",
     });
     const ctx = buildNoteContextFromSource(overTheWire(source), noteResolvers);
 
     expect(ctx.tags.map(String)).toEqual(["zt"]);
     expect(ctx.collections.map(String)).toEqual(["Reading"]);
     expect(ctx.collections[0]!.path).toEqual(["Reading"]);
-    expect(ctx.weblink).toBe("https://www.zotero.org/aidenlx/items/MAIN0001");
+    expect(ctx.weblink).toBe(
+      "https://www.zotero.org/sample-reader/items/MAIN0001",
+    );
     expect(ctx.attachments.map((a) => a.key)).toEqual(["ATCH0001"]);
     expect(ctx.annotations.map((a) => a.key)).toEqual(["ANNO0001", "ANNO0002"]);
     expect(ctx.annotations[0]!.tags.map(String)).toEqual(["claim"]);
@@ -184,9 +174,7 @@ describe("fetchNoteSource + buildNoteContextFromSource", () => {
       libraryID: USER_LIBRARY_ID,
     });
 
-    const source = fetchNoteSource(db, main!, {
-      collectionCache: new CollectionCache(),
-    });
+    const source = fetchNoteSource(db, main!);
 
     expect(source.username).toBe("fromdb");
   });
@@ -462,8 +450,8 @@ function seed(sqlite: DatabaseSync): void {
 
     insert into itemRelations (itemID, predicateID, object)
       values
-        (1, 1, 'http://zotero.org/users/local/BOtEiq6p/items/RELB0001'),
-        (1, 1, 'http://zotero.org/users/local/BOtEiq6p/items/RELA0001');
+        (1, 1, 'http://zotero.org/users/local/XmplLib8/items/RELB0001'),
+        (1, 1, 'http://zotero.org/users/local/XmplLib8/items/RELA0001');
 
     insert into collections (collectionID, collectionName, libraryID, key)
       values (500, 'Reading', 1, 'COLL0500');

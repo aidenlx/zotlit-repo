@@ -1,14 +1,24 @@
+import { useAtomValue } from "@effect/atom-react";
+import { Effect } from "effect";
 import { Component } from "obsidian";
-import { useSyncExternalStore } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+import { useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
 import { SearchInput } from "@zotlit/obsidian-kit/components/obsidian/search-input.tsx";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
+import {
+  openSearchTargetCommand,
+  searchStateAtom,
+} from "@zotlit/plugin-services/obsidian/item-lookup/atoms.ts";
+import { searchGuidance } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { SearchTarget } from "@zotlit/plugin-services/obsidian/item-lookup/guidance.ts";
+import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import { useUniqueId } from "@zotlit/ui";
 import type {
   LibraryScope,
@@ -17,21 +27,22 @@ import type {
 
 import type { LibraryNode } from "./document.ts";
 import type { HeaderSearch } from "./heading.tsx";
+import type { SearchSession } from "./search-model.ts";
 import {
   makeSearchModel,
   patchSearch,
   SearchModelProvider,
   useSearchState,
 } from "./search-model.ts";
-import type { SearchSession } from "./search-model.ts";
-import { TreeModelProvider, useTreeState } from "./tree-model.ts";
 import type { TreeModel } from "./tree-model.ts";
+import { TreeModelProvider, useTreeState } from "./tree-model.ts";
 
-import { waitForRead } from "#obsidian/library/model.ts";
+import { waitForReads } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
 export interface LibrarySearchDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
 }
 
 export interface SearchFound {
@@ -50,17 +61,18 @@ export interface LibrarySearchHost {
 export class LibrarySearch extends Component {
   readonly model = makeSearchModel();
   readonly registry;
+  readonly #run;
   readonly #host;
   #release: (() => void) | null;
   #active = false;
   #lastFound: SearchFound | null = null;
-  readonly #waiting = new Set<() => void>();
   #input: HTMLInputElement | null = null;
   #roots: Root[] = [];
 
   constructor(deps: LibrarySearchDeps, host: LibrarySearchHost) {
     super();
     this.registry = deps.registry;
+    this.#run = deps.run;
     this.#host = host;
     this.#release = this.registry.mount(this.model.session);
   }
@@ -71,15 +83,18 @@ export class LibrarySearch extends Component {
     this.registry.update(this.model.session, patchSearch(patch));
   }
 
-  get settled(): Promise<void> {
-    return this.#active
-      ? waitForRead(this.registry, this.model.loaded, this.#waiting).then(
-          () => {
+  get whenSettled(): Effect.Effect<void> {
+    return Effect.suspend(() =>
+      this.#active
+        ? Effect.map(waitForReads(this.registry, this.model.loaded), () => {
             if (this.#active)
               this.#publish(this.registry.get(this.model.found));
-          },
-        )
-      : Promise.resolve();
+          })
+        : Effect.void,
+    );
+  }
+  get settled(): Promise<void> {
+    return answerOf(this.#run(this.whenSettled), undefined);
   }
 
   #publish(found: SearchFound | null): void {
@@ -105,7 +120,6 @@ export class LibrarySearch extends Component {
 
   override onunload(): void {
     this.#active = false;
-    for (const finish of this.#waiting) finish();
     for (const root of this.#roots) root.unmount();
     this.#roots = [];
   }
@@ -128,6 +142,10 @@ export class LibrarySearch extends Component {
   widen(): void {
     this.#patch({ everywhere: true });
     void this.run();
+  }
+
+  openTarget(target: SearchTarget): void {
+    this.registry.set(openSearchTargetCommand, target);
   }
 
   narrow(): void {
@@ -243,7 +261,7 @@ export class LibrarySearch extends Component {
   }
 
   /** @internal The box's input, for {@link focus}. */
-  set input(input: HTMLInputElement | null) {
+  attachInput(input: HTMLInputElement | null): void {
     this.#input = input;
   }
 }
@@ -257,9 +275,7 @@ function SearchBox({ search }: { search: LibrarySearch }) {
         {m.library_view_search_label()}
       </span>
       <SearchInput
-        ref={(input) => {
-          search.input = input;
-        }}
+        ref={(input) => search.attachInput(input)}
         type="text"
         aria-labelledby={label}
         className="zt:w-full"
@@ -288,6 +304,9 @@ function EmptyList({
   const text = useSearchState((s) => s.text.trim());
   const everywhere = useSearchState((s) => s.everywhere);
   const filters = useTreeState((s) => s.facets.length + s.tags.length);
+  const guidance = useAtomValue(searchStateAtom, (state) =>
+    searchGuidance(state),
+  );
   if (text === "")
     return filters === 0 ? (
       fallback
@@ -296,6 +315,29 @@ function EmptyList({
         {m.library_view_empty_facets()}
       </p>
     );
+  if (guidance) {
+    const { action } = guidance;
+    return (
+      <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
+        <p
+          className="zt:m-0 zt:text-balance"
+          role="status"
+          data-library-empty=""
+          {...{ [guidance.marker[0]]: guidance.marker[1] }}
+        >
+          {guidance.text}
+        </p>
+        {action && (
+          <TextAction
+            data-library-empty-action={actionName(action.target)}
+            onActivate={() => search.openTarget(action.target)}
+          >
+            {action.label}
+          </TextAction>
+        )}
+      </div>
+    );
+  }
   const widen = !everywhere && !search.onRecent;
   return (
     <div className="zt:flex zt:flex-col zt:items-center zt:gap-(--size-4-2) zt:text-muted-foreground">
@@ -315,6 +357,13 @@ function EmptyList({
     </div>
   );
 }
+
+const actionName = (target: SearchTarget): string =>
+  target.kind === "setting"
+    ? "open-settings"
+    : target.kind === "pack-page"
+      ? "open-pack"
+      : "open-plugin";
 
 function SearchAllButton({
   search,

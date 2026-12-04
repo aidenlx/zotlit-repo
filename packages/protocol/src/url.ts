@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Effect, Schema, SchemaGetter } from "effect";
 
 import {
   formatIndexedKey,
@@ -33,45 +33,43 @@ export {
   updateAllProtocolActionId,
 } from "./actions.ts";
 
-const itemID = v.pipe(v.string(), v.regex(/^\d+$/u), v.transform(Number));
+const itemID = Schema.String.check(Schema.isPattern(/^\d+$/u)).pipe(
+  Schema.decodeTo(Schema.Finite, {
+    decode: SchemaGetter.transform(Number),
+    encode: SchemaGetter.transform(String),
+  }),
+);
 
-const sourceIdValue = v.pipe(v.string(), v.regex(/^[0-9a-f]{8}$/u));
+const sourceIdValue = Schema.String.check(Schema.isPattern(/^[0-9a-f]{8}$/u));
 
 export type UpdateScope = "full" | "metadata";
 
-const updateScopeValue = v.optional(
-  v.picklist(["full", "metadata"] satisfies UpdateScope[]),
+const updateScopeValue = Schema.Literals([
   "full",
+  "metadata",
+] satisfies UpdateScope[]).pipe(
+  Schema.withDecodingDefault(Effect.succeed<UpdateScope>("full")),
 );
 
-const literatureNoteProfileValue = v.optional(
-  v.pipe(v.string(), v.regex(/^[A-Za-z0-9]{12}$/u)),
+const literatureNoteProfileValue = Schema.optional(
+  Schema.String.check(Schema.isPattern(/^[A-Za-z0-9]{12}$/u)),
 );
 
 export type PaneType = "tab" | "split" | "window";
 
-const paneTypeValue = v.optional(
-  v.picklist(["tab", "split", "window"] satisfies PaneType[]),
+const paneTypeValue = Schema.optional(
+  Schema.Literals(["tab", "split", "window"] satisfies PaneType[]),
 );
 
-export const protocolQuerySchema = v.pipe(
-  v.object({
-    item: itemID,
-    "source-id": sourceIdValue,
-    scope: updateScopeValue,
-    profile: literatureNoteProfileValue,
-    paneType: paneTypeValue,
-  }),
-  v.transform(({ item, "source-id": sourceId, scope, profile, paneType }) => ({
-    item,
-    sourceId,
-    scope,
-    ...(profile === undefined ? {} : { profileId: profile }),
-    ...(paneType === undefined ? {} : { paneType }),
-  })),
-);
+export const protocolQuerySchema = Schema.Struct({
+  item: itemID,
+  sourceId: sourceIdValue,
+  scope: updateScopeValue,
+  profileId: literatureNoteProfileValue,
+  paneType: paneTypeValue,
+}).pipe(Schema.encodeKeys({ sourceId: "source-id", profileId: "profile" }));
 
-export type ProtocolQuery = v.InferOutput<typeof protocolQuerySchema>;
+export type ProtocolQuery = typeof protocolQuerySchema.Type;
 
 export function protocolSourceMatches(
   query: { sourceId: string },
@@ -125,114 +123,93 @@ function appendPaneType(
   if (paneType) params.set("paneType", paneType);
 }
 
-const batchItems = v.pipe(
-  v.string(),
-  v.transform((raw) => raw.split(",").filter(Boolean)),
-  v.array(itemID),
-  v.transform((ids) => [...new Set(ids)]),
-  v.minLength(1),
+const nonEmptyItemIDs = Schema.mutable(Schema.Array(Schema.Finite)).check(
+  Schema.isMinLength(1),
 );
 
-export const protocolBatchQuerySchema = v.pipe(
-  v.object({
-    items: batchItems,
-    "source-id": sourceIdValue,
-    scope: updateScopeValue,
-    profile: literatureNoteProfileValue,
+const dedupe = {
+  decode: SchemaGetter.transform((ids: readonly number[]) => [...new Set(ids)]),
+  encode: SchemaGetter.transform((ids: number[]) => ids),
+};
+
+const batchItems = Schema.String.pipe(
+  Schema.decodeTo(Schema.Array(itemID), {
+    decode: SchemaGetter.transform((raw: string) =>
+      raw.split(",").filter(Boolean),
+    ),
+    encode: SchemaGetter.transform((ids: readonly string[]) => ids.join(",")),
   }),
-  v.transform(({ items, "source-id": sourceId, scope, profile }) => ({
-    items,
-    sourceId,
-    scope,
-    ...(profile === undefined ? {} : { profileId: profile }),
-  })),
+  Schema.decodeTo(nonEmptyItemIDs, dedupe),
 );
 
-export type ProtocolBatchQuery = v.InferOutput<typeof protocolBatchQuerySchema>;
+export const protocolBatchQuerySchema = Schema.Struct({
+  items: batchItems,
+  sourceId: sourceIdValue,
+  scope: updateScopeValue,
+  profileId: literatureNoteProfileValue,
+}).pipe(Schema.encodeKeys({ sourceId: "source-id", profileId: "profile" }));
+
+export type ProtocolBatchQuery = typeof protocolBatchQuerySchema.Type;
 
 export function parseProtocolBatchQuery(
   data: Record<string, unknown>,
 ): ProtocolBatchQuery {
-  return v.parse(protocolBatchQuerySchema, data);
+  return Schema.decodeUnknownSync(protocolBatchQuerySchema)(data);
 }
 
-const dedupedItemIDs = v.pipe(
-  v.array(v.pipe(v.number(), v.integer())),
-  v.transform((ids) => [...new Set(ids)]),
-  v.minLength(1),
+const dedupedItemIDs = Schema.Array(Schema.Int).pipe(
+  Schema.decodeTo(nonEmptyItemIDs, dedupe),
 );
 
-export const batchUpdateRequestSchema = v.pipe(
-  v.object({
-    items: dedupedItemIDs,
-    scope: updateScopeValue,
-    profile: literatureNoteProfileValue,
-  }),
-  v.transform(({ items, scope, profile }) => ({
-    items,
-    scope,
-    ...(profile === undefined ? {} : { profileId: profile }),
-  })),
-);
+export const batchUpdateRequestSchema = Schema.Struct({
+  items: dedupedItemIDs,
+  scope: updateScopeValue,
+  profileId: literatureNoteProfileValue,
+}).pipe(Schema.encodeKeys({ profileId: "profile" }));
 
-export type BatchUpdateRequest = v.InferInput<typeof batchUpdateRequestSchema>;
+export type BatchUpdateRequest = typeof batchUpdateRequestSchema.Encoded;
 
 export type ImportMode = "note" | "child";
 
-const importModeValue = v.picklist(["note", "child"] satisfies ImportMode[]);
+const importModeValue = Schema.Literals([
+  "note",
+  "child",
+] satisfies ImportMode[]);
 
-export const importProtocolQuerySchema = v.pipe(
-  v.object({
-    item: itemID,
-    mode: importModeValue,
-    "source-id": sourceIdValue,
-  }),
-  v.transform(({ item, mode, "source-id": sourceId }) => ({
-    item,
-    mode,
-    sourceId,
-  })),
-);
+export const importProtocolQuerySchema = Schema.Struct({
+  item: itemID,
+  mode: importModeValue,
+  sourceId: sourceIdValue,
+}).pipe(Schema.encodeKeys({ sourceId: "source-id" }));
 
-export type ImportProtocolQuery = v.InferOutput<
-  typeof importProtocolQuerySchema
->;
+export type ImportProtocolQuery = typeof importProtocolQuerySchema.Type;
 
-export const importManyProtocolQuerySchema = v.pipe(
-  v.object({
-    items: batchItems,
-    mode: importModeValue,
-    "source-id": sourceIdValue,
-  }),
-  v.transform(({ items, mode, "source-id": sourceId }) => ({
-    items,
-    mode,
-    sourceId,
-  })),
-);
+export const importManyProtocolQuerySchema = Schema.Struct({
+  items: batchItems,
+  mode: importModeValue,
+  sourceId: sourceIdValue,
+}).pipe(Schema.encodeKeys({ sourceId: "source-id" }));
 
-export type ImportManyProtocolQuery = v.InferOutput<
-  typeof importManyProtocolQuerySchema
->;
+export type ImportManyProtocolQuery = typeof importManyProtocolQuerySchema.Type;
 
 export function parseImportProtocolQuery(
   data: Record<string, unknown>,
 ): ImportProtocolQuery {
-  return v.parse(importProtocolQuerySchema, data);
+  return Schema.decodeUnknownSync(importProtocolQuerySchema)(data);
 }
 
 export function parseImportManyProtocolQuery(
   data: Record<string, unknown>,
 ): ImportManyProtocolQuery {
-  return v.parse(importManyProtocolQuerySchema, data);
+  return Schema.decodeUnknownSync(importManyProtocolQuerySchema)(data);
 }
 
-export const importNotesRequestSchema = v.object({
+export const importNotesRequestSchema = Schema.Struct({
   items: dedupedItemIDs,
   mode: importModeValue,
 });
 
-export type ImportNotesRequest = v.InferInput<typeof importNotesRequestSchema>;
+export type ImportNotesRequest = typeof importNotesRequestSchema.Encoded;
 
 export function buildImportProtocolUrl(
   item: number,
@@ -273,42 +250,30 @@ export function buildBatchProtocolUrl(
   return `obsidian://${batchProtocolActionId}?${params}`;
 }
 
-const annotationKeyValue = v.optional(v.pipe(v.string(), v.check(isItemKey)));
-
-export const exploreProtocolQuerySchema = v.pipe(
-  v.object({
-    item: itemID,
-    annotation: annotationKeyValue,
-    "source-id": sourceIdValue,
-    paneType: paneTypeValue,
-  }),
-  v.transform(({ item, annotation, "source-id": sourceId, paneType }) => ({
-    item,
-    annotation,
-    sourceId,
-    ...(paneType === undefined ? {} : { paneType }),
-  })),
+const zoteroKeyValue = Schema.optional(
+  Schema.String.check(Schema.makeFilter(isItemKey)),
 );
 
-export type ExploreProtocolQuery = v.InferOutput<
-  typeof exploreProtocolQuerySchema
->;
+export const exploreProtocolQuerySchema = Schema.Struct({
+  item: itemID,
+  annotation: zoteroKeyValue,
+  sourceId: sourceIdValue,
+  paneType: paneTypeValue,
+}).pipe(Schema.encodeKeys({ sourceId: "source-id" }));
+
+export type ExploreProtocolQuery = typeof exploreProtocolQuerySchema.Type;
 
 export function parseExploreProtocolQuery(
   data: Record<string, unknown>,
 ): ExploreProtocolQuery {
-  return v.parse(exploreProtocolQuerySchema, data);
+  return Schema.decodeUnknownSync(exploreProtocolQuerySchema)(data);
 }
 
-export const showInLibraryProtocolQuerySchema = v.pipe(
-  v.object({
-    "item-key": v.pipe(
-      v.string(),
-      v.check((key) => parseIndexedKey(key) !== null),
-    ),
-  }),
-  v.transform(({ "item-key": indexedKey }) => ({ indexedKey })),
-);
+export const showInLibraryProtocolQuerySchema = Schema.Struct({
+  indexedKey: Schema.String.check(
+    Schema.makeFilter((key: string) => parseIndexedKey(key) !== null),
+  ),
+}).pipe(Schema.encodeKeys({ indexedKey: "item-key" }));
 
 export function libraryViewUri(key: string, groupID: number | null): string {
   const params = new URLSearchParams({
@@ -317,53 +282,65 @@ export function libraryViewUri(key: string, groupID: number | null): string {
   return `obsidian://${showInLibraryProtocolActionId}?${params}`;
 }
 
-type ShowInLibraryProtocolQuery = v.InferOutput<
-  typeof showInLibraryProtocolQuerySchema
->;
+type ShowInLibraryProtocolQuery = typeof showInLibraryProtocolQuerySchema.Type;
 
 export function parseShowInLibraryProtocolQuery(
   data: Record<string, unknown>,
 ): ShowInLibraryProtocolQuery {
-  return v.parse(showInLibraryProtocolQuerySchema, data);
+  return Schema.decodeUnknownSync(showInLibraryProtocolQuerySchema)(data);
 }
 
-const collectionKeyValue = v.optional(v.pipe(v.string(), v.check(isItemKey)));
-
-const exactLibraryTargetQuerySchema = v.pipe(
-  v.object({
-    "source-id": sourceIdValue,
-    library: v.optional(v.pipe(v.string(), v.regex(/^\d+$/u))),
-    collection: collectionKeyValue,
-  }),
-  v.transform(({ "source-id": sourceId, library, collection }) => ({
-    sourceId,
-    groupID: library ? Number(library) : 0,
-    collectionKey: collection,
-  })),
+const exactLibraryTargetQuerySchema = Schema.Struct({
+  "source-id": sourceIdValue,
+  library: Schema.optional(Schema.String.check(Schema.isPattern(/^\d+$/u))),
+  collection: zoteroKeyValue,
+}).pipe(
+  Schema.decodeTo(
+    Schema.Struct({
+      sourceId: Schema.String,
+      groupID: Schema.Finite,
+      collectionKey: Schema.UndefinedOr(Schema.String),
+    }),
+    {
+      decode: SchemaGetter.transform(
+        ({ "source-id": sourceId, library, collection }) => ({
+          sourceId,
+          groupID: library ? Number(library) : 0,
+          collectionKey: collection,
+        }),
+      ),
+      encode: SchemaGetter.transform(
+        ({ sourceId, groupID, collectionKey }) => ({
+          "source-id": sourceId,
+          ...(groupID === 0 || Number.isNaN(groupID)
+            ? {}
+            : { library: String(groupID) }),
+          ...(collectionKey === undefined ? {} : { collection: collectionKey }),
+        }),
+      ),
+    },
+  ),
 );
 
 export const updateAllProtocolQuerySchema = exactLibraryTargetQuerySchema;
 
 export const importAllNotesProtocolQuerySchema = exactLibraryTargetQuerySchema;
 
-export type UpdateAllProtocolQuery = v.InferOutput<
-  typeof updateAllProtocolQuerySchema
->;
+export type UpdateAllProtocolQuery = typeof updateAllProtocolQuerySchema.Type;
 
-export type ImportAllNotesProtocolQuery = v.InferOutput<
-  typeof importAllNotesProtocolQuerySchema
->;
+export type ImportAllNotesProtocolQuery =
+  typeof importAllNotesProtocolQuerySchema.Type;
 
 export function parseUpdateAllProtocolQuery(
   data: Record<string, unknown>,
 ): UpdateAllProtocolQuery {
-  return v.parse(updateAllProtocolQuerySchema, data);
+  return Schema.decodeUnknownSync(updateAllProtocolQuerySchema)(data);
 }
 
 export function parseImportAllNotesProtocolQuery(
   data: Record<string, unknown>,
 ): ImportAllNotesProtocolQuery {
-  return v.parse(importAllNotesProtocolQuerySchema, data);
+  return Schema.decodeUnknownSync(importAllNotesProtocolQuerySchema)(data);
 }
 
 export function buildUpdateAllProtocolUrl(
@@ -394,7 +371,8 @@ function buildExactLibraryTargetUrl(
   scope: { groupID?: number; collectionKey?: string },
 ): string {
   const params = protocolUrlParams({}, sourceId);
-  if (scope.groupID) params.set("library", String(scope.groupID));
+  if (scope.groupID !== undefined && scope.groupID !== 0)
+    params.set("library", String(scope.groupID));
   if (scope.collectionKey) params.set("collection", scope.collectionKey);
   return `obsidian://${actionId}?${params}`;
 }
@@ -409,27 +387,19 @@ export function buildExploreProtocolUrl(
   return `obsidian://${exploreProtocolActionId}?${params}`;
 }
 
-export const openAttachmentProtocolQuerySchema = v.pipe(
-  v.object({
-    item: itemID,
-    "source-id": sourceIdValue,
-    paneType: paneTypeValue,
-  }),
-  v.transform(({ item, "source-id": sourceId, paneType }) => ({
-    item,
-    sourceId,
-    ...(paneType === undefined ? {} : { paneType }),
-  })),
-);
+export const openAttachmentProtocolQuerySchema = Schema.Struct({
+  item: itemID,
+  sourceId: sourceIdValue,
+  paneType: paneTypeValue,
+}).pipe(Schema.encodeKeys({ sourceId: "source-id" }));
 
-export type OpenAttachmentProtocolQuery = v.InferOutput<
-  typeof openAttachmentProtocolQuerySchema
->;
+export type OpenAttachmentProtocolQuery =
+  typeof openAttachmentProtocolQuerySchema.Type;
 
 export function parseOpenAttachmentProtocolQuery(
   data: Record<string, unknown>,
 ): OpenAttachmentProtocolQuery {
-  return v.parse(openAttachmentProtocolQuerySchema, data);
+  return Schema.decodeUnknownSync(openAttachmentProtocolQuerySchema)(data);
 }
 
 export function buildOpenAttachmentProtocolUrl(
@@ -444,5 +414,5 @@ export function buildOpenAttachmentProtocolUrl(
 export function parseProtocolQuery(
   data: Record<string, unknown>,
 ): ProtocolQuery {
-  return v.parse(protocolQuerySchema, data);
+  return Schema.decodeUnknownSync(protocolQuerySchema)(data);
 }

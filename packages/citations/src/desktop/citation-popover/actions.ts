@@ -6,7 +6,7 @@ import type { MouseEvent } from "react";
 import {
   openAttachments,
   zoteroAttachmentReader,
-} from "@zotlit/annotations/desktop/attachment-open/open-attachments.ts";
+} from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
 import type { MenuAnchor } from "@zotlit/obsidian-kit/menu.ts";
 import type { WorkspaceEventHost } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -34,6 +34,7 @@ export interface CitationPopoverActionDeps {
     displayed: CitationEntryBlock,
     current: CitationEntryBlock,
   ) => void;
+  onDoneSettled?: (hidden: boolean) => void;
   log: (
     level: "debug",
     message: string,
@@ -50,6 +51,7 @@ export function createCitationPopoverActions({
   switchProfile,
   prepare,
   onAttachmentsEmpty,
+  onDoneSettled,
   log,
 }: CitationPopoverActionDeps): CitationPopoverActions {
   let completed: boolean | Promise<boolean> = true;
@@ -121,10 +123,12 @@ export function createCitationPopoverActions({
     onDone: () => {
       if (typeof completed === "boolean") {
         if (completed) hide();
+        onDoneSettled?.(completed);
         return;
       }
       void completed.then((done) => {
         if (done) hide();
+        onDoneSettled?.(done);
       });
     },
     onSwitchProfile: switchProfile,

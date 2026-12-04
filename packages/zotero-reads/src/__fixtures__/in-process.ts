@@ -5,26 +5,58 @@ import type { Scope } from "effect";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { nodeClient } from "#desktop/node-client.ts";
+import { snapshotRevision } from "#desktop/snapshot-revision.ts";
+import {
+  layerFixtureItemSearch,
+  withSearchTokenizer,
+} from "./full-text-search.ts";
 import { testReads } from "./reads.ts";
 import type { TestReads } from "./reads.ts";
 import { layerRcRef } from "#worker/connection.ts";
 import type { Connection, ConnectionOpener } from "#worker/connection.ts";
 import type { HandlersOptions } from "#worker/handlers.ts";
 import { makeInProcessClient } from "#worker/in-process.ts";
-import type { ZoteroReadsClient } from "#contract/rpc.ts";
+import type { FileReadsConfig, ZoteroReadsClient } from "#contract/rpc.ts";
 import type { SnapshotId } from "#contract/rpc.ts";
 
 export const inProcessClient = Effect.fnUntraced(function* (
   connection: Layer.Layer<Connection>,
-  options?: HandlersOptions,
+  options?: Partial<HandlersOptions>,
+  config?: FileReadsConfig,
 ): Effect.fn.Return<ZoteroReadsClient, never, Scope.Scope> {
   const services = yield* Layer.build(
     Layer.merge(connection, NodeFileSystem.layer),
   );
-  return yield* Effect.provideContext(makeInProcessClient(options), services);
+  const client = yield* Effect.provideContext(
+    makeInProcessClient({
+      snapshotRevision,
+      ...options,
+      itemSearch: options?.itemSearch ?? layerFixtureItemSearch,
+    }),
+    services,
+  );
+  if (config)
+    yield* client
+      .Configure(config)
+      .pipe(cannotFail("The fixture configures the database that it opened"));
+  return client;
 });
+
+export function fileConfig(
+  databasePath: string,
+  sourceId: string | null,
+): FileReadsConfig {
+  return {
+    databasePath,
+    sourceId,
+    readMode: "auto",
+    autoRefresh: false,
+    logLevel: null,
+  };
+}
 
 export function memoryOpener(seed: (open: number) => string | null) {
   const log: string[] = [];
@@ -33,8 +65,11 @@ export function memoryOpener(seed: (open: number) => string | null) {
     const id = ++opened;
     const sql = seed(id);
     if (sql === null) throw new Error(`source #${id} is not readable`);
-    const client: NodeDatabaseClient = createClient(":memory:");
+    const client: NodeDatabaseClient = createClient(":memory:", {
+      connection: { allowExtension: true },
+    });
     const sqlite = client.$client;
+    withSearchTokenizer(sqlite);
     createFixtureSchema(sqlite);
     sqlite.exec(sql);
     const close = sqlite.close.bind(sqlite);
@@ -60,7 +95,8 @@ export function sharedClientOpener(
 export interface InProcessReadsOptions {
   wrap?: (client: ZoteroReadsClient) => ZoteroReadsClient;
   opening?: Promise<void>;
-  handlers?: HandlersOptions;
+  handlers?: Partial<HandlersOptions>;
+  config?: FileReadsConfig;
 }
 
 export function inProcessReadsService(
@@ -69,13 +105,15 @@ export function inProcessReadsService(
     wrap = (client) => client,
     opening = Promise.resolve(),
     handlers,
+    config,
   }: InProcessReadsOptions = {},
 ): TestReads {
   return testReads(
     Effect.andThen(
       Effect.promise(() => opening),
-      Effect.map(inProcessClient(layerRcRef(opener), handlers), (client) =>
-        wrap(client),
+      Effect.map(
+        inProcessClient(layerRcRef(opener), handlers, config),
+        (client) => wrap(client),
       ),
     ),
   );
@@ -98,15 +136,6 @@ export function stubbedReads(): Pick<
     acquireRead: () => service.acquireRead(),
     [Symbol.asyncDispose]: () => service[Symbol.asyncDispose](),
   };
-}
-
-export function withState<S extends TestReads>(
-  service: S,
-  state: import("#client/service.ts").ZoteroReadsState["state"],
-): S {
-  return Object.assign(service, {
-    current: Effect.map(service.current, (current) => ({ ...current, state })),
-  });
 }
 
 export interface RecordedCall {
@@ -147,7 +176,7 @@ export function recordCalls(operations: readonly (keyof ZoteroReadsClient)[]): {
         return call(payload, options);
       };
     }
-    return wrapped as unknown as ZoteroReadsClient;
+    return wrapped as ZoteroReadsClient;
   };
   return { wrap, calls, snapshots };
 }

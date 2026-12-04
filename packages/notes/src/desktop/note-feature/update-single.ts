@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { App, TFile } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
@@ -9,6 +9,7 @@ import type {
 } from "@zotlit/obsidian-kit/notifier.ts";
 import { profileRecoveryNotice } from "@zotlit/obsidian-kit/profile-recovery.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
+import { FileExists } from "@zotlit/plugin-kernel/vault-errors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type {
@@ -75,7 +76,7 @@ export function updateNoteToast(
 export interface BatchUpdateNotices {
   readonly updateToast: (scope: UpdateScope) => UpdateNoteCopy;
   readonly createToast: ProgressCopy<CreateNoteResult>;
-  readonly runFailed: (error: unknown) => string | DocumentFragment;
+  readonly runFailed: (error: unknown) => NoticeMessage;
 }
 
 export function batchUpdateNotices(app: App): BatchUpdateNotices {
@@ -102,7 +103,7 @@ export const updateWithNotice = Effect.fnUntraced(function* (
   yield* withProgress(
     (yield* NoteFeature).updateNote(file, options),
     copy,
-  ).pipe(Effect.ignore);
+  ).pipe(recover(() => Effect.void, Effect.void));
 });
 
 export const createWithNotice = Effect.fnUntraced(function* <E, R>(
@@ -120,8 +121,8 @@ export function createNoteToast(
   options: { app?: App; created?: (file: TFile) => string },
   plainError: (error: unknown) => unknown = (error) => error,
 ): ProgressCopy<CreateNoteResult> & {
-  success: (result: CreateNoteResult) => string | DocumentFragment;
-  error: (error: unknown) => string | DocumentFragment;
+  success: (result: CreateNoteResult) => NoticeMessage;
+  error: (error: unknown) => NoticeMessage;
 } {
   return {
     loading: m.notice_creating_note(),
@@ -130,9 +131,11 @@ export function createNoteToast(
       const e = plainError(error);
       return (
         missingPartialNotice(e, options) ??
-        (e instanceof EmptyFilenameError || isInertTemplateError(e)
-          ? e.message
-          : m.notice_create_note_failed())
+        (Schema.is(FileExists)(e)
+          ? m.notice_create_note_name_taken({ path: e.path })
+          : Schema.is(EmptyFilenameError)(e) || isInertTemplateError(e)
+            ? e.message
+            : m.notice_create_note_failed())
       );
     },
   };
@@ -141,7 +144,7 @@ export function createNoteToast(
 function createNoteSuccessNotice(
   result: CreateNoteResult,
   options: { app?: App; created?: (file: TFile) => string },
-): string | DocumentFragment {
+): NoticeMessage {
   if (result.outcome === "created" && options.created)
     return options.created(result.file);
   if (
@@ -206,7 +209,7 @@ export function noteOperationDiagnosticNotice(
 export function noteOperationDiagnosticContent(
   app: App,
   diagnostic: NoteOperationDiagnostic,
-): string | DocumentFragment {
+): NoticeMessage {
   return diagnostic.code === "unknown-literature-note-profile"
     ? profileRecoveryNotice(app, diagnostic)
     : noteOperationDiagnosticNotice(diagnostic);

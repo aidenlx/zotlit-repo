@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import { TFile } from "obsidian";
 import type {
   App,
   Command,
@@ -10,6 +9,7 @@ import type {
   Workspace,
   WorkspaceLeaf,
 } from "obsidian";
+import { TFile } from "obsidian";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 // @vitest-environment happy-dom
@@ -19,19 +19,21 @@ import {
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { anything } from "@zotlit/shared/__fixtures__/matchers";
 
+import type { GraphCitationsActionDeps } from "./actions.ts";
 import {
   addGraphCitationsActions,
   citationGraphReadiness,
   openLocalCitationGraph,
 } from "./actions.ts";
-import type { GraphCitationsActionDeps } from "./actions.ts";
 import { installDisplayRows } from "./display.ts";
 import { applyCitationGraphPreset } from "./preset.ts";
 
 import {
   FakeColorGroupSection,
   FakeControlSection,
+  isColorGroups,
 } from "#__fixtures__/graph-citations/test-double.ts";
 
 const ALL_COMMAND_IDS = ["open-citation-graph", "open-local-citation-graph"];
@@ -136,9 +138,7 @@ describe("addGraphCitationsActions", () => {
     expect(fixture.opened).toEqual([
       { asked: ["tab"], state: { type: "graph", active: true, state: {} } },
     ]);
-    expect(fixture.preset).toEqual([
-      { leaf: expect.anything(), showing: "graph" },
-    ]);
+    expect(fixture.preset).toEqual([{ leaf: anything(), showing: "graph" }]);
     isModEvent.mockRestore();
   });
 
@@ -159,7 +159,7 @@ describe("addGraphCitationsActions", () => {
       },
     ]);
     expect(fixture.preset).toEqual([
-      { leaf: expect.anything(), showing: "localgraph" },
+      { leaf: anything(), showing: "localgraph" },
     ]);
   });
 
@@ -181,7 +181,7 @@ describe("addGraphCitationsActions", () => {
         onOptionsChange: vi.fn(),
         setOptions: vi.fn((options: GraphOptions) => {
           displayOptions.setOptions(options);
-          if (Array.isArray(options.colorGroups))
+          if (isColorGroups(options.colorGroups))
             colorGroupOptions.setColorQueries(options.colorGroups);
         }),
       };

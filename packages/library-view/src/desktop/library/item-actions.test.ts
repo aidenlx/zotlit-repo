@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
-import { Effect, Layer, DateTime } from "effect";
-import { MarkdownView } from "obsidian";
-import { TFile } from "obsidian";
+import { Cause, Deferred, Effect, Layer, DateTime } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   App,
   Editor,
@@ -10,12 +9,15 @@ import type {
   Workspace,
   WorkspaceLeaf,
 } from "obsidian";
+import { MarkdownView } from "obsidian";
+import { TFile } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
@@ -27,11 +29,11 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { CitationLookupAnswer } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
-import { libraryItemCommand, itemActions } from "./item-actions.ts";
 import type { CitationTarget, ItemActionsDeps } from "./item-actions.ts";
+import { libraryItemCommand, itemActions } from "./item-actions.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
-import { waitFor } from "#__fixtures__/welcome.ts";
+import { whenAtom } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
 
@@ -128,6 +130,8 @@ function workspaceFixture() {
 
 async function setup(
   before: (fixture: ReturnType<typeof workspaceFixture>) => void = () => {},
+  renderCitation: ItemActionsDeps["noteFeature"]["renderCitation"] = (cites) =>
+    cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
 ) {
   const fixture = workspaceFixture();
   before(fixture);
@@ -195,10 +199,7 @@ async function setup(
       registry: host.registry,
       noteFeature: stubService<ItemActionsDeps["noteFeature"]>(
         "NoteFeatureHandle",
-        {
-          renderCitation: (cites: { citationKey: string }[]) =>
-            cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
-        },
+        { renderCitation },
       ),
     }),
   );
@@ -218,7 +219,9 @@ async function setup(
 }
 
 const idle = (registry: ViewRegistryHandle) =>
-  waitFor(() => expect(registry.get(libraryItemCommand).waiting).toBe(false));
+  Effect.runPromise(
+    whenAtom(registry, libraryItemCommand, (run) => !run.waiting),
+  );
 
 it("inserts a row's citation into the note active last before the Library View, and into the one before once that closes", async () => {
   const env = await setup();
@@ -286,6 +289,36 @@ it("inserts into a new tab that became active before it opened its note", async 
   await env.actions.insertCitation(KEY);
   expect(fresh.text()).toBe("[@vaswani2017]LEFT RIGHT");
   expect(earlier.text()).toBe("LEFT RIGHT");
+});
+
+it("logs a Citation Template failure as a failed Item action and inserts nothing", async () => {
+  const broken = new Error("The template engine failed");
+  const env = await setup(undefined, () => {
+    throw broken;
+  });
+  const draft = env.note("Draft.md");
+  env.activate(draft);
+  env.activate(env.library);
+  const logs = captureLogRecords();
+  cleanup.defer(logs.release);
+
+  await env.actions.insertCitation(KEY);
+
+  expect(draft.text()).toBe("LEFT RIGHT");
+  expect(env.record).not.toHaveBeenCalled();
+  const warnings = logs.records.filter(
+    (record) =>
+      record.rawMessage === "The Library View could not run an Item action",
+  );
+  expect(warnings).toHaveLength(1);
+  const [{ error }] = warnings[0]!.properties["details"] as [
+    { error: Cause.Cause<unknown> },
+  ];
+  expect(Cause.hasFails(error)).toBe(true);
+  expect(Cause.squash(error)).toMatchObject({
+    _tag: "CitationRenderFailed",
+    cause: broken,
+  });
 });
 
 it("passes over a note in Reading view, which shows no editor, and inserts nowhere where it finds no note", async () => {
@@ -381,7 +414,11 @@ effectIt.effect(
         libraryItemCommand,
         Effect.acquireRelease(Effect.void, () => Effect.sync(released)),
       );
-      yield* Effect.promise(() => idle(host.registry));
+      yield* whenAtom(
+        host.registry,
+        libraryItemCommand,
+        (run) => !AsyncResult.isInitial(run) && !run.waiting,
+      );
       expect(released).toHaveBeenCalledTimes(1);
     }),
 );
@@ -399,6 +436,7 @@ effectIt.effect(
       const finish = Promise.withResolvers<void>();
       const released = vi.fn();
       const second = vi.fn();
+      const secondRan = yield* Deferred.make<void>();
       host.registry.set(
         libraryItemCommand,
         Effect.gen(function* () {
@@ -410,13 +448,21 @@ effectIt.effect(
         }),
       );
       yield* Effect.promise(() => started.promise);
-      host.registry.set(libraryItemCommand, Effect.sync(second));
-      yield* Effect.promise(() =>
-        waitFor(() => expect(second).toHaveBeenCalledOnce()),
+      host.registry.set(
+        libraryItemCommand,
+        Effect.sync(second).pipe(
+          Effect.andThen(Deferred.succeed(secondRan, undefined)),
+        ),
       );
+      yield* Deferred.await(secondRan);
+      expect(second).toHaveBeenCalledOnce();
       expect(released).not.toHaveBeenCalled();
       finish.resolve();
-      yield* Effect.promise(() => idle(host.registry));
+      yield* whenAtom(
+        host.registry,
+        libraryItemCommand,
+        (run) => !AsyncResult.isInitial(run) && !run.waiting,
+      );
       expect(released).toHaveBeenCalledTimes(1);
     }),
 );

@@ -5,19 +5,20 @@ import type {
   SnapshotSelection,
 } from "#contract/snapshot/types.ts";
 import { Effect } from "effect";
-import { createHash } from "node:crypto";
 
 import {
   buildFilenameContext,
-  CollectionCache,
   CONTRACT_VERSION,
   fetchAnnotationsTemplateData,
   fetchNoteContext,
   getAnnotationsByKey,
+  getItemCollections,
+  getItemTags,
   getLibraryByGroupID,
   getItemsByKey,
   getRelatedKeysByItemID,
-  resolveItemTags,
+  getZoteroIdentity,
+  toTemplateCollection,
   USER_LIBRARY_ID,
   withAnnotationCitation,
 } from "@zotlit/db";
@@ -38,10 +39,12 @@ import { collectUnavailable } from "./unavailable.ts";
 import { collectRootDescriptors } from "#contract/snapshot/descriptors.ts";
 import { SnapshotSelectionError } from "#contract/snapshot/types.ts";
 
+export type SnapshotRevision = (body: string) => string;
+
 export function exportItemSnapshot(
   client: ZoteroDatabase,
   selection: SnapshotSelection,
-  options: ExportItemSnapshotOptions,
+  options: ExportItemSnapshotOptions & { readonly revision: SnapshotRevision },
 ): ItemSnapshot {
   const libraryID = resolveLibraryID(client, selection.library);
   const provenance = validateProvenance(options.provenance);
@@ -54,19 +57,14 @@ export function exportItemSnapshot(
 
   const targets = normalizeTargets(options.vaultTargets);
   const resolvers = snapshotResolvers(targets);
-  const collectionCache = new CollectionCache();
-  const note = fetchNoteContext(client, item, {
-    resolvers,
-    collectionCache,
-    username: null,
-  });
+  const { username } = getZoteroIdentity(client);
+  const note = fetchNoteContext(client, item, { resolvers, username });
   const filename = buildFilenameContext({
     item,
-    tags: resolveItemTags(client, item.itemID, new Map()),
-    collections:
-      collectionCache
-        .byItemIDs(client, item.libraryID, [item.itemID])
-        .get(item.itemID) ?? [],
+    tags: getItemTags(client, item.itemID),
+    collections: (
+      getItemCollections(client, [item.itemID]).get(item.itemID) ?? []
+    ).map(toTemplateCollection),
     authorsShort,
   });
   const rawAnnotations = getAnnotationsByKey(
@@ -77,7 +75,7 @@ export function exportItemSnapshot(
   const annotations = [
     ...fetchAnnotationsTemplateData(client, rawAnnotations, {
       resolvers: resolvers.annotation,
-      username: null,
+      username,
     }).values(),
   ].map((annotation) => withAnnotationCitation(annotation, () => null));
 
@@ -134,7 +132,7 @@ export function exportItemSnapshot(
 
   return {
     ...body,
-    revision: createHash("sha256").update(JSON.stringify(body)).digest("hex"),
+    revision: options.revision(JSON.stringify(body)),
   };
 }
 

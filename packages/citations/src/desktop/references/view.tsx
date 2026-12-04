@@ -1,12 +1,12 @@
-import { ItemView } from "obsidian";
 import type { App, WorkspaceLeaf } from "obsidian";
+import { ItemView } from "obsidian";
 import { createRoot } from "react-dom/client";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { showInLibraryCommand } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
-import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
+import type { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -19,6 +19,7 @@ import {
   holdReferencesModel,
   makeReferencesModel,
   ReferencesModelContext,
+  shiftedOccurrence,
 } from "./model.ts";
 import { References } from "./References.tsx";
 
@@ -37,6 +38,7 @@ export interface ReferencesViewDeps {
   app: App;
   openSettings: () => void;
   openStyleSettings: () => void;
+  writeClipboard: typeof writeClipboardRichText;
 }
 
 export class ReferencesView extends ItemView {
@@ -85,13 +87,16 @@ export class ReferencesView extends ItemView {
       revealOccurrence: (sourcePath, occurrence) =>
         registry.set(revealReferenceOccurrenceCommand, {
           sourcePath,
-          occurrence,
+          occurrence: shiftedOccurrence(
+            registry.get(this.model.shifts),
+            occurrence,
+          ),
         }),
       onOpenEngineSettings: this.#deps.openSettings,
       onChangeStyle: this.#deps.openStyleSettings,
       onDismissEngineHint: () => registry.set(engineHintDismissedAtom, true),
       getCopySnapshot: () => registry.get(this.model.snapshot),
-      writeClipboard: writeClipboardRichText,
+      writeClipboard: this.#deps.writeClipboard,
       reportCopy: (outcome) =>
         void new BaseNotice(copyBibliographyMessage(outcome)),
     });

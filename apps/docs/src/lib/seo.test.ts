@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { paraglideMiddleware } from "@/paraglide/server.js";
-
 import { pageHead } from "./seo.ts";
 import { docsArticleSchema, faqPageSchema } from "./structured-data.ts";
+
+import { paraglideMiddleware } from "#paraglide/server.js";
 
 async function headFor(
   seo: Omit<Parameters<typeof pageHead>[0], "path" | "card">,
@@ -72,9 +72,8 @@ describe("pageHead", () => {
       "application/ld+json",
     ]);
     expect(scripts[0]!.children).not.toContain("</script>");
-    expect(scripts.map((script) => JSON.parse(script.children))).toEqual([
-      article,
-      faq,
-    ]);
+    expect(
+      scripts.map((script): unknown => JSON.parse(script.children)),
+    ).toEqual([article, faq]);
   });
 });

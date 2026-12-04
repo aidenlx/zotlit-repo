@@ -6,7 +6,10 @@ import { isChildItemFields } from "@zotlit/db";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
-import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
+import {
+  ZoteroReads,
+  readsUnavailable,
+} from "@zotlit/zotero-reads/client/service.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -48,18 +51,19 @@ export const readChosenItem = Effect.fn("TemplateWorkbench.readChosenItem")(
     if (sample) return { title: sample.item.title ?? null, snapshot: sample };
     const parsed = parseIndexedKey(indexedKey);
     if (!parsed)
-      return yield* new ItemUnavailable({ indexedKey, reason: "missing" });
+      return yield* ItemUnavailable.make({ indexedKey, reason: "missing" });
     const db = yield* ZoteroReads;
-    if ((yield* db.current).state === "degraded")
-      return yield* new ItemUnavailable({ indexedKey, reason: "degraded" });
+    const readsNow = yield* db.current;
+    if (readsUnavailable(readsNow))
+      return yield* ItemUnavailable.make({ indexedKey, reason: "degraded" });
     const items = yield* db.reads.ItemsByIndexedKeys({
       indexedKeys: [indexedKey],
     });
     const item = items.get(indexedKey);
     if (!item)
-      return yield* new ItemUnavailable({ indexedKey, reason: "missing" });
+      return yield* ItemUnavailable.make({ indexedKey, reason: "missing" });
     if (isChildItemFields(item.fields))
-      return yield* new ItemUnavailable({ indexedKey, reason: "child" });
+      return yield* ItemUnavailable.make({ indexedKey, reason: "child" });
     const snapshot: ItemSnapshot = yield* readItemSnapshot(parsed);
     return {
       title: itemSummary(item, item.fields).formatted,

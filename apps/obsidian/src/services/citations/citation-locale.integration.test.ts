@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   openCitationVault,
   TIMEOUT,
-} from "@/services/citations/__fixtures__/citation-surfaces.ts";
+} from "#services/citations/__fixtures__/citation-surfaces.ts";
 
 const STYLE_ID = "http://www.zotero.org/styles/localized";
 

@@ -235,12 +235,7 @@
     },
     "annotations": []
   },
-  "unavailable": [
-    {
-      "path": "zt.weblink",
-      "reason": "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots."
-    }
-  ],
+  "unavailable": [],
   "seed": {
     "scan": {
       "itemID": 62,
@@ -271,5 +266,5 @@
     "tags": [],
     "collections": []
   },
-  "revision": "1346a6713fc951bbe41332807801085546125c6aa6b41705e9ccf788ec26806f"
+  "revision": "53fc3bc42d9b5d961321470b4216a0ce90302c39d8392b002c85455dca2c9178"
 }

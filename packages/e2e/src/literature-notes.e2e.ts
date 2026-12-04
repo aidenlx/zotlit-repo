@@ -2,6 +2,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import {
   PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -24,7 +25,7 @@ import {
   createTargetItem,
   defaultProfileTargetItem,
   e2eVaultPath,
-  runVaultScript,
+  ownVaultScript,
   targetItem,
   workspaceRoot,
 } from "./e2e-run-fixture.ts";
@@ -53,7 +54,13 @@ import { obRun, obRunUntil } from "./obsidian-cli.ts";
 import { clearNotices, cli, waitFor } from "./obsidian-cli.ts";
 import type { CodeMirrorElement } from "./page-notes-types.ts";
 import { checkPerformanceBudgets } from "./performance-mode.ts";
-import { clearVault, e2eVaultDir } from "./vault-script.ts";
+import {
+  clearVault,
+  e2eVaultDir,
+  installWithoutEnabling,
+} from "./vault-script.ts";
+
+const firstNoteVaultScript = ownVaultScript("first-note");
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
   registerEndToEndRunHooks();
@@ -140,16 +147,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it("customizes a first note in a fresh vault, then explicitly updates that note", async () => {
     const annotatedItem = ITEMS.find((item) => item.itemID === 46)!;
     const freshPath = e2eVaultDir(workspaceRoot, "first-note-vault");
-    await clearVault(runVaultScript, freshPath);
+    await clearVault(firstNoteVaultScript, freshPath);
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
-      await runVaultScript(["remove", freshPath, "--purge"]);
+      await firstNoteVaultScript(["remove", freshPath, "--purge"]);
     });
-    const created = await runVaultScript([
+    const created = await firstNoteVaultScript([
       "open",
       freshPath,
       "--vault-case",
       "fresh",
+      await installWithoutEnabling(workspaceRoot, freshPath, RESOURCE_PACK_ID),
     ]);
     const freshId = created.stdout.trim().split("\n")[0]!.trim();
     await prepareRunWindow(freshId);
@@ -433,7 +441,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { notePath }) => {
         await app.fileManager.processFrontMatter(
           app.vault.getFileByPath(notePath)!,
-          (fm) => {
+          (fm: Record<string, unknown>) => {
             delete fm.collections;
           },
         );
@@ -648,7 +656,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async ({ app }, { createdNotePath, seeded }) => {
           const created = app.vault.getFileByPath(createdNotePath)!;
-          if (created) await app.vault.delete(created);
+          if (created != null) await app.vault.delete(created);
           for (const { path, text } of seeded)
             await app.vault.create(path, text);
         },
@@ -1006,6 +1014,179 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
   });
 
+  it("links Citations and Zotero Integration notes to Zotero and leaves other notes unchanged", async () => {
+    const folder = "Migrated notes";
+    const groupKey = (key: string) => {
+      const item = ITEMS.find((candidate) => candidate.key === key)!;
+      const { groupID } = LIBRARIES.find(
+        ({ libraryID }) => libraryID === item.libraryID,
+      )!;
+      return {
+        item,
+        groupID,
+        indexedKey: groupID === null ? key : `${key}g${groupID}`,
+      };
+    };
+    const engelbart = groupKey("ENGBT62A");
+    const wang = groupKey("CHNSEG5A");
+    const notes = {
+      citations: {
+        path: `${folder}/@${engelbart.item.citationKey}.md`,
+        text: "---\ntitle: Augmenting Human Intellect\ntags: [reading]\n---\n# Notes\n\nSee [[@bushAsWeMayThink1945]].\n",
+      },
+      integration: {
+        path: `${folder}/Changjiang urbanization.md`,
+        text: `---\n# Zotero Integration\ndesktopURI: zotero://select/groups/${wang.groupID}/items/CHNSEG5A\nyear: 2015\n---\n> [!cite]\n> Wang 2015\n`,
+      },
+      ambiguous: {
+        path: `${folder}/@duplicateAcross2019.md`,
+        text: "# Duplicate\n",
+      },
+      unknown: {
+        path: `${folder}/@nonexistentCitekeyForSmokeTest2099.md`,
+        text: "# Missing\n",
+      },
+    };
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { folder }) => {
+          const held = app.vault.getFolderByPath(folder);
+          if (held) await app.vault.delete(held, true);
+        },
+        { folder },
+      ),
+    );
+    await obRun(
+      run.vaultId,
+      async ({ app, page }, { folder, notes }) => {
+        await app.vault.createFolder(folder);
+        for (const { path, text } of notes) await app.vault.create(path, text);
+        await page.until("the migrated notes indexed", () =>
+          notes.every(
+            ({ path }) =>
+              app.metadataCache.getCache(path) !== null &&
+              app.metadataCache.getCache(path) !== undefined,
+          ),
+        );
+      },
+      { folder, notes: Object.values(notes) },
+    );
+
+    await obRun(
+      run.vaultId,
+      async ({ app }) => {
+        app.vault.setConfig("settingsPopoutWindow", false);
+        app.setting.open();
+        app.setting.openTabById("zotlit");
+      },
+      undefined,
+    );
+    cleanup.defer(() =>
+      obRun(run.vaultId, async ({ app }) => app.setting.close(), undefined),
+    );
+    await clickModalButton(
+      run.vaultId,
+      run.m.settings_link_notes_action(),
+      "settings",
+    );
+    const settingsFolder = await obRunUntil(
+      run.vaultId,
+      async ({ app }) =>
+        app.setting.containerEl.ownerDocument.querySelector<HTMLInputElement>(
+          ".modal [data-link-notes-field=folder]",
+        )?.value ?? null,
+      undefined,
+      {
+        ready: (value) => value !== null,
+        what: "the link dialog opened from the settings button",
+      },
+    );
+    expect(settingsFolder).toBe("literatures");
+    await clickModalButton(run.vaultId, run.m.modal_cancel(), "settings");
+    await obRun(run.vaultId, async ({ app }) => app.setting.close(), undefined);
+
+    await obRun(
+      run.vaultId,
+      async ({ app }) =>
+        app.commands.executeCommandById("zotlit:link-existing-notes"),
+      undefined,
+    );
+    await obRunUntil(
+      run.vaultId,
+      async (_context, { folder }) => {
+        const input = activeDocument.querySelector<HTMLInputElement>(
+          ".modal [data-link-notes-field=folder]",
+        );
+        if (!input) return false;
+        input.value = folder;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+      },
+      { folder },
+      { what: "the folder field of the link dialog" },
+    );
+    await clickModalButton(run.vaultId, run.m.link_notes_folder_continue());
+    const preview = await obRunUntil(
+      run.vaultId,
+      async (_context, { confirmText }) => {
+        const modal = Array.from(activeDocument.querySelectorAll(".modal")).at(
+          -1,
+        );
+        const ready = Array.from(modal?.querySelectorAll("button") ?? []).some(
+          (button) => button.textContent.trim() === confirmText,
+        );
+        return ready ? modal!.textContent : "";
+      },
+      { confirmText: run.m.link_notes_confirm_button({ count: 2 }) },
+      { ready: (text) => text !== "", what: "the preview of the link dialog" },
+    );
+    expect(preview).toContain(run.m.link_notes_group_ready({ count: 2 }));
+    expect(preview).toContain(run.m.link_notes_group_ambiguous({ count: 1 }));
+    expect(preview).toContain(run.m.link_notes_group_missing({ count: 1 }));
+    expect(preview).toContain(notes.citations.path);
+    expect(preview).toContain(notes.integration.path);
+
+    await clearNotices(run.vaultId);
+    await clickModalButton(
+      run.vaultId,
+      run.m.link_notes_confirm_button({ count: 2 }),
+    );
+    const summary = run.m.link_notes_summary({
+      linked: 2,
+      alreadyLinked: 0,
+      skipped: 2,
+      failed: 0,
+    });
+    await obRunUntil(
+      run.vaultId,
+      async ({ page }, { summary }) =>
+        page
+          .windowDocuments()
+          .some((doc) =>
+            Array.from(doc.querySelectorAll(".notice")).some((notice) =>
+              notice.textContent.includes(summary),
+            ),
+          ),
+      { summary },
+      { what: "the notice with the link counts" },
+    );
+    await clickModalButton(run.vaultId, run.m.batch_update_close());
+
+    const read = (path: string) => readFile(join(e2eVaultPath, path), "utf-8");
+    const withKey = (text: string, indexedKey: string) =>
+      text.replace(/\n---\n/, `\nzotero-key: ${indexedKey}\n---\n`);
+    expect(await read(notes.citations.path)).toBe(
+      withKey(notes.citations.text, engelbart.indexedKey),
+    );
+    expect(await read(notes.integration.path)).toBe(
+      withKey(notes.integration.text, wang.indexedKey),
+    );
+    expect(await read(notes.ambiguous.path)).toBe(notes.ambiguous.text);
+    expect(await read(notes.unknown.path)).toBe(notes.unknown.text);
+  });
+
   it("renders a Literature Note via the update-all-notes batch operation", async () => {
     const noteName = targetItem.literatureNoteName ?? targetItem.key;
     const notePath = join(e2eVaultPath, "literatures", `${noteName}.md`);
@@ -1017,15 +1198,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async ({ app }, { booksNotePath }) => {
         const file = app.vault.getFileByPath(booksNotePath)!;
-        if (!file || file.extension !== "md") {
+        if (file == null || file.extension !== "md") {
           return "missing";
         }
-        await app.fileManager.processFrontMatter(file, function (frontmatter) {
-          frontmatter["fixture-obsolete"] = "stale";
-          frontmatter["fixture-spread-title"] = "stale";
-          frontmatter["fixture-spread-kind"] = "stale";
-          frontmatter["fixture-manual"] = "mine";
-        });
+        await app.fileManager.processFrontMatter(
+          file,
+          function (frontmatter: Record<string, unknown>) {
+            frontmatter["fixture-obsolete"] = "stale";
+            frontmatter["fixture-spread-title"] = "stale";
+            frontmatter["fixture-spread-kind"] = "stale";
+            frontmatter["fixture-manual"] = "mine";
+          },
+        );
         return "seeded";
       },
       { booksNotePath: run.booksNotePath },
@@ -1140,8 +1324,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async ({ app }, { booksNotePath }) => {
           const file = app.vault.getFileByPath(booksNotePath)!;
-          const frontmatter =
-            file && app.metadataCache.getFileCache(file)?.frontmatter;
+          const frontmatter: Record<string, unknown> | undefined =
+            file != null
+              ? app.metadataCache.getFileCache(file)?.frontmatter
+              : undefined;
           return JSON.stringify({
             title: frontmatter?.["fixture-title"],
             kind: frontmatter?.["fixture-kind"],
@@ -2065,9 +2251,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       async ({ app }, { movedPath }) => {
         app.setting.close();
         const file = app.vault.getFileByPath(movedPath)!;
-        await app.fileManager.processFrontMatter(file, (frontmatter) => {
-          frontmatter.title = "Not the Zotero title";
-        });
+        await app.fileManager.processFrontMatter(
+          file,
+          (frontmatter: Record<string, unknown>) => {
+            frontmatter.title = "Not the Zotero title";
+          },
+        );
         await app.workspace.getLeaf(false).openFile(file);
       },
       { movedPath },

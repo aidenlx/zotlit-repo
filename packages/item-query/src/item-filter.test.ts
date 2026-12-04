@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { planItemFilter, queryItemFrom, testItemSeed } from "./index.ts";
 import type { ItemFilter, QueryItemSeed } from "./index.ts";
+import { planItemFilter, queryItemFrom, testItemSeed } from "./index.ts";
 
 const SEED: QueryItemSeed = {
   scan: {
@@ -128,6 +128,9 @@ describe("testItemSeed", () => {
     "attachments.length > 0",
     "annotations.isEmpty()",
     "notes.isEmpty()",
+    "lastActivity != null",
+    "lastActivity == null",
+    'lastActivitySource == "added"',
   ])(
     "has no answer for %s, which reads records a seed does not keep",
     (text) => {

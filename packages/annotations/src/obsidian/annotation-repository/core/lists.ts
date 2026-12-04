@@ -1,8 +1,8 @@
+import type { AnnotationLock } from "#core/annotation-repository/lock.ts";
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { QueryFunction, QueryKey } from "@tanstack/query-core";
 import {
   DateTime,
-  Duration,
   Effect,
   Fiber,
   FiberMap,
@@ -31,18 +31,9 @@ import type {
   LocalApiSource,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
-import { databaseRows } from "./bridge.ts";
 import type { DatabaseRowsError } from "./bridge.ts";
+import { databaseRows } from "./bridge.ts";
 import { cancelTextSave, reconcilePublishedDrafts } from "./draft-store.ts";
-import {
-  ANNOTATIONS,
-  DRAFT_FIELDS,
-  freshValueOf,
-  fromLocalApi,
-  indexedID,
-  sourceServerID,
-  templateTags,
-} from "./model.ts";
 import type {
   AnnotationConfirmation,
   AnnotationList,
@@ -51,6 +42,15 @@ import type {
   DatabaseAnnotationSource,
   HeldAnnotation,
   ProposedFields,
+} from "./model.ts";
+import {
+  ANNOTATIONS,
+  DRAFT_FIELDS,
+  freshValueOf,
+  fromLocalApi,
+  indexedID,
+  sourceServerID,
+  templateTags,
 } from "./model.ts";
 import { pendingWrites } from "./outcomes.ts";
 import type { CoreState } from "./state.ts";
@@ -62,8 +62,6 @@ import {
 } from "#obsidian/annotation-repository/capability.ts";
 import { isTextField } from "#obsidian/annotation-repository/write.ts";
 import { excerptFingerprint } from "#obsidian/excerpt-image/contract.ts";
-
-export const UNHELD_RETENTION = Duration.minutes(5);
 
 const ZOTERO_DB = "zotero-db";
 
@@ -99,15 +97,12 @@ export class AnnotationLibraryUnresolved extends Schema.TaggedError<
   }
 }
 
-const read = Effect.fnUntraced(function* (
-  core: CoreState,
-  attachmentKey: string,
-) {
-  core.lastAsked.set(attachmentKey, yield* DateTime.now);
-  return yield* readUnasked(core, attachmentKey);
-});
+const read = (core: CoreState, attachmentKey: string) =>
+  readList(core, attachmentKey).pipe(
+    Effect.ensuring(letGo(core, attachmentKey)),
+  );
 
-const readUnasked = Effect.fnUntraced(function* (
+const readList = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
 ): Effect.fn.Return<
@@ -193,8 +188,7 @@ const letGo = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
 ) {
-  if (core.holds.has(attachmentKey) || inUse(core, attachmentKey)) return false;
-  core.lastAsked.delete(attachmentKey);
+  if (kept(core, attachmentKey)) return false;
   const reading = (yield* attachmentsHeld(core, [ANNOTATIONS])).includes(
     attachmentKey,
   );
@@ -218,20 +212,9 @@ const letGo = Effect.fnUntraced(function* (
   return published || reading;
 });
 
-const wanted = Effect.fnUntraced(function* (
-  core: CoreState,
-  attachmentKey: string,
-) {
-  if (core.holds.has(attachmentKey) || inUse(core, attachmentKey)) return true;
-  const asked = core.lastAsked.get(attachmentKey);
-  return (
-    asked !== undefined &&
-    DateTime.isLessThan(
-      yield* DateTime.now,
-      DateTime.addDuration(asked, UNHELD_RETENTION),
-    )
-  );
-});
+function kept(core: CoreState, attachmentKey: string): boolean {
+  return core.holds.has(attachmentKey) || inUse(core, attachmentKey);
+}
 
 function inUse(core: CoreState, attachmentKey: string): boolean {
   if (
@@ -252,7 +235,12 @@ function inUse(core: CoreState, attachmentKey: string): boolean {
   );
 }
 
-const refresh = Effect.fnUntraced(function* (
+const refresh = (core: CoreState, attachmentKey: string) =>
+  joinRefresh(core, attachmentKey).pipe(
+    Effect.ensuring(letGo(core, attachmentKey)),
+  );
+
+const joinRefresh = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string,
 ) {
@@ -297,7 +285,7 @@ const revalidate = Effect.fnUntraced(function* (
   const { queryKey } = yield* activePartition(core, attachmentKey);
   core.publish({ _tag: "annotations-changed", attachmentKey });
   yield* core.queries.invalidate(queryKey);
-  const value = yield* read(core, attachmentKey);
+  const value = yield* readList(core, attachmentKey);
   const status = (yield* core.queries.peek<AnnotationList>(queryKey))?.status;
   if (value && status === "failed") {
     core.publishedStatuses.set(attachmentKey, status);
@@ -327,16 +315,19 @@ const editingCapability = Effect.fnUntraced(function* (
   core: CoreState,
   attachmentKey: string | null,
 ): Effect.fn.Return<EditingCapability> {
-  const capability =
+  const serverChanged =
     attachmentKey !== null &&
     (yield* core.localApi.demandSource) &&
-    !(yield* compatibleApiSource(core, attachmentKey))
-      ? ({ kind: "read-only", reason: "server-changed" } as const)
-      : editingCapabilityOf(
-          yield* core.localApi.state,
-          yield* core.localApi.writeStateFor(attachmentKey),
-          yield* DateTime.now,
-        );
+    !(yield* compatibleApiSource(core, attachmentKey));
+  let capability: EditingCapability;
+  if (serverChanged) {
+    capability = { kind: "read-only", reason: "server-changed" };
+  } else {
+    const state = yield* core.localApi.state;
+    const writeState = yield* core.localApi.writeStateFor(attachmentKey);
+    const now = yield* DateTime.now;
+    capability = editingCapabilityOf(state, writeState, now);
+  }
   const described = describeCapability(capability);
   if (core.lastCapability.get(attachmentKey) === described) {
     yield* Effect.logTrace("Editing capability read").pipe(
@@ -451,7 +442,7 @@ const prepareCollection = Effect.fnUntraced(function* (
   if (
     core.publishedLists.get(attachmentKey)?.source.kind !== "zotero-local-api"
   ) {
-    yield* read(core, attachmentKey);
+    yield* readList(core, attachmentKey);
   }
   const list = core.publishedLists.get(attachmentKey);
   return (
@@ -493,7 +484,7 @@ const writeHolding = Effect.fnUntraced(function* (
     if (
       core.publishedLists.get(attachmentKey)?.source.kind !== "zotero-local-api"
     ) {
-      yield* read(core, attachmentKey);
+      yield* readList(core, attachmentKey);
     }
   }
   return yield* holding(core, annotationKey);
@@ -526,7 +517,7 @@ const activePartition = Effect.fnUntraced(function* (
           )
           .then((exit) =>
             settleAtEdge(exit, signal, () => {
-              throw new LocalApiReadFailed({
+              throw LocalApiReadFailed.make({
                 failure: { kind: "unknown-outcome" },
               });
             }),
@@ -557,7 +548,7 @@ const readFromLocalApi = Effect.fnUntraced(function* (
     { concurrency: "unbounded" },
   );
   if ("failure" in result)
-    return yield* new LocalApiReadFailed({ failure: result.failure });
+    return yield* LocalApiReadFailed.make({ failure: result.failure });
   return { source, annotations: result.value.map(fromLocalApi) };
 });
 
@@ -593,7 +584,8 @@ function keepLocks(
       lock ? [[key, lock] as const] : [],
     ),
   );
-  const held = core.locks.get(attachmentKey) ?? new Map();
+  const held =
+    core.locks.get(attachmentKey) ?? new Map<string, AnnotationLock>();
   core.locks.set(attachmentKey, locks);
   return (
     held.size !== locks.size ||
@@ -748,13 +740,13 @@ const rereadSuperseded = Effect.fnUntraced(function* (
     ...announced,
     ...core.publishedLists.keys(),
   ])) {
-    if (!(yield* wanted(core, attachmentKey))) {
+    if (!kept(core, attachmentKey)) {
       yield* letGo(core, attachmentKey);
       continue;
     }
     yield* FiberSet.run(
       core.fibers,
-      readUnasked(core, attachmentKey).pipe(
+      readList(core, attachmentKey).pipe(
         recover(
           (cause) =>
             Effect.logDebug(
@@ -1078,7 +1070,7 @@ function databaseAnnotationSource(
   database: ZoteroDatabaseIdentity,
 ): Effect.Effect<DatabaseAnnotationSource, AnnotationLibraryUnresolved> {
   const target = resolveIndexedKeyLibraryIn(libraries, attachmentKey);
-  if (!target) return new AnnotationLibraryUnresolved({ attachmentKey });
+  if (!target) return AnnotationLibraryUnresolved.make({ attachmentKey });
   const library = libraries.find(
     ({ libraryID }) => libraryID === target.libraryID,
   );
@@ -1136,6 +1128,7 @@ export {
   sessionHolding,
   writeHolding,
   handOff,
+  letGo,
   attachmentHolding,
   dropAttachment,
   refreshLocks,

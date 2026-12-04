@@ -5,8 +5,8 @@ import type {
 import { it } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { TFile } from "obsidian";
 import type { App, Events } from "obsidian";
+import { TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { citekeysToCiteTemplateData } from "@zotlit/db";
@@ -22,10 +22,11 @@ import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import type { SettingsPatch } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { LegacyTemplateConversionError } from "@zotlit/templates/facade";
 
-import { layerTemplateMigration, TemplateMigration } from "./migration.ts";
 import type { TemplateMigrationOptions } from "./migration.ts";
+import { layerTemplateMigration, TemplateMigration } from "./migration.ts";
 
 import { buildSettings } from "#__fixtures__/settings.ts";
 import { defaults } from "#__fixtures__/settings.ts";
@@ -251,7 +252,7 @@ it.effect(
             makeHarness(undefined, context),
           );
           yield* Effect.acquireDisposable(
-            Effect.tryPromise(async () => fixture.service),
+            Effect.promise(async () => fixture.service),
           );
           return fixture;
         }),
@@ -269,7 +270,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
         makeHarness(undefined, context),
       );
       yield* Effect.acquireDisposable(
-        Effect.tryPromise(async () => harness.service),
+        Effect.promise(async () => harness.service),
       );
       const paths = [...harness.files.keys()];
 
@@ -310,7 +311,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           ),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
 
         yield* Effect.promise(() => harness.layoutReady());
@@ -331,7 +332,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
 
         const result = yield* Effect.promise(() =>
@@ -437,7 +438,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
         makeHarness({ pending: true, ejectedAnnotation: true }, context),
       );
       const service = yield* Effect.acquireDisposable(
-        Effect.tryPromise(async () => harness.service),
+        Effect.promise(async () => harness.service),
       );
       harness.files.delete("templates/zotlit-content.liquid.md");
       yield* Effect.promise(() => service.bridge.runPromise(service.convert));
@@ -462,7 +463,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         const service = yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => failed.service),
+          Effect.promise(async () => failed.service),
         );
         failed.trashFile.mockRejectedValueOnce(new Error("Trash unavailable"));
 
@@ -506,7 +507,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         const service = yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => failed.service),
+          Effect.promise(async () => failed.service),
         );
         failed.trashFile.mockRejectedValueOnce(new Error("Trash unavailable"));
         yield* Effect.promise(() => service.bridge.runPromise(service.convert));
@@ -544,7 +545,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         const service = yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
         harness.template.getLegacyTemplateDocuments.mockReturnValue({
           citation: [
@@ -613,7 +614,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true, defaultDocument: "existing" }, context),
         );
         const _service = yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
         expect(
           harness.bridge.runSync(harness.settings.current)[
@@ -637,7 +638,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
         harness.template.convertLegacyLiteratureNoteTemplates.mockRejectedValueOnce(
           new LegacyTemplateConversionError(
@@ -684,7 +685,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
         harness.template.convertLegacyLiteratureNoteTemplates.mockResolvedValueOnce(
           stubService<ConvertedLegacyProfileDocument>(
@@ -723,7 +724,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
         harness.template.convertLegacyLiteratureNoteTemplates.mockRejectedValueOnce(
           new Error(
@@ -741,7 +742,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
             code: "unsupported-legacy-template",
             message:
               "undefined filter: nosuchfilter, file:note, line:1, col:37",
-            files: expect.arrayContaining(["templates/zotlit-note.liquid.md"]),
+            files: arrayContaining(["templates/zotlit-note.liquid.md"]),
           },
         });
         expect(harness.create).not.toHaveBeenCalled();
@@ -758,7 +759,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true }, context),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
         harness.create.mockRejectedValueOnce(new Error("Disk full"));
 
@@ -788,7 +789,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           makeHarness({ pending: true, ejectedAnnotation: true }, context),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
 
         const result = yield* Effect.promise(() =>
@@ -797,9 +798,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
 
         expect(result).toMatchObject({
           outcome: "converted",
-          trashed: expect.arrayContaining([
-            "templates/zotlit-annotation.liquid.md",
-          ]),
+          trashed: arrayContaining(["templates/zotlit-annotation.liquid.md"]),
         });
         expect(
           harness.template.convertLegacyLiteratureNoteTemplates,
@@ -826,7 +825,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
         ),
       );
       yield* Effect.acquireDisposable(
-        Effect.tryPromise(async () => harness.service),
+        Effect.promise(async () => harness.service),
       );
 
       const result = yield* Effect.promise(() =>
@@ -970,7 +969,7 @@ describe("one-pass conversion of the 2.1.x cite and partial files", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-cite.liquid.md": CITE_LIQUID,
@@ -1033,7 +1032,7 @@ language: liquid
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-cite.liquid.md": CITE_LIQUID,
@@ -1086,7 +1085,7 @@ language: liquid
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const harness = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           makeVaultHarness(
             {
               "templates/zotlit-authors.eta.md":
@@ -1115,7 +1114,7 @@ language: liquid
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-cite.liquid.md": CITE_LIQUID,
@@ -1161,7 +1160,7 @@ language: liquid
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-cite.liquid.md": CITE_LIQUID,
@@ -1194,7 +1193,7 @@ language: liquid
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-note.liquid.md": "# {{ zt.title }}\n",
@@ -1221,7 +1220,7 @@ language: liquid
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const harness = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           makeVaultHarness(
             {
               "templates/zotlit-cite.liquid.md": CITE_LIQUID,
@@ -1242,7 +1241,7 @@ language: liquid
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
       const harness = yield* Effect.acquireDisposable(
-        Effect.tryPromise(() =>
+        Effect.promise(() =>
           makeVaultHarness(
             {
               "templates/zotlit-citation.md":
@@ -1257,11 +1256,10 @@ language: liquid
       yield* Effect.promise(() => harness.layoutReady());
 
       expect(harness.openPrompt).not.toHaveBeenCalled();
-      expect(
-        yield* Effect.promise(() =>
-          harness.service.bridge.runPromise(harness.service.convert),
-        ),
-      ).toMatchObject({
+      const convertResult = yield* Effect.promise(() =>
+        harness.service.bridge.runPromise(harness.service.convert),
+      );
+      expect(convertResult).toMatchObject({
         outcome: "refused",
         diagnostic: { code: "no-legacy-templates" },
       });
@@ -1274,7 +1272,7 @@ language: liquid
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-cite.liquid.md": CITE_LIQUID,
@@ -1312,7 +1310,7 @@ language: liquid
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-cite.eta.md":
@@ -1369,7 +1367,7 @@ describe("the one-shot conversion aborts before any write", () => {
           ),
         );
         yield* Effect.acquireDisposable(
-          Effect.tryPromise(async () => harness.service),
+          Effect.promise(async () => harness.service),
         );
         harness.template.convertLegacyTemplateDocuments.mockRejectedValueOnce(
           new LegacyTemplateConversionError(
@@ -1418,7 +1416,7 @@ describe("layout-ready legacy conversion detection", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() => makeVaultHarness({}, undefined, context)),
+          Effect.promise(() => makeVaultHarness({}, undefined, context)),
         );
         expect(
           harness.bridge.runSync(harness.settings.current)[
@@ -1446,7 +1444,7 @@ describe("layout-ready legacy conversion detection", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const resumed = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {},
               {
@@ -1493,7 +1491,7 @@ describe("repair and retry after a refusal", () => {
       Effect.gen(function* () {
         const context = yield* Effect.context<never>();
         const harness = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               {
                 "templates/zotlit-note.liquid.md":
@@ -1554,7 +1552,7 @@ describe("cleanup retry across restart", () => {
         let storedSettings: unknown;
         {
           const first = yield* Effect.acquireDisposable(
-            Effect.tryPromise(() =>
+            Effect.promise(() =>
               makeVaultHarness(
                 {
                   "templates/zotlit-cite.liquid.md": CITE_LIQUID,
@@ -1585,7 +1583,7 @@ describe("cleanup retry across restart", () => {
           storedSettings = first.storedSettings();
         }
         const resumed = yield* Effect.acquireDisposable(
-          Effect.tryPromise(() =>
+          Effect.promise(() =>
             makeVaultHarness(
               { "templates/zotlit-cite.liquid.md": CITE_LIQUID },
               { storedSettings },

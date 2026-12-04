@@ -12,6 +12,8 @@ import {
   ObsidianUnreachableError,
 } from "./obsidian-cli.ts";
 
+import { isErrnoException } from "#errno";
+
 describe("bounded Obsidian CLI call", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -191,6 +193,6 @@ describe("Obsidian CLI socket call", () => {
       (reason: unknown) => reason,
     );
     expect(isObsidianUnreachable(error)).toBe(false);
-    expect((error as NodeJS.ErrnoException).code).toBe("ENOENT");
+    expect(isErrnoException(error, "ENOENT")).toBe(true);
   });
 });

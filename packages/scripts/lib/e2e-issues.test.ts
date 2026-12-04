@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { githubE2eIssues } from "./e2e-issues.ts";
+import { githubE2eIssues, lastPassingCommit } from "./e2e-issues.ts";
 
 const STORED = Array.from({ length: 120 }, (_, at) => ({
   number: at + 1,
@@ -51,7 +51,7 @@ it("lists the open issues of the repository with what the report matches on", as
   );
 });
 
-it("creates an issue with its title, label and body, and comments on the issue of that number", async () => {
+it("creates an issue with its title, labels and body, and comments on the issue of that number", async () => {
   const calls: { args: string[]; body: string }[] = [];
   const issues = githubE2eIssues(directory, async (args) => {
     calls.push({
@@ -65,17 +65,50 @@ it("creates an issue with its title, label and body, and comments on the issue o
     await issues.create("owner/repo", {
       title: "a title",
       body: "a new body",
-      label: "needs-triage",
+      labels: ["needs-triage", "test-failure"],
     }),
   ).toBe("https://github.com/owner/repo/issues/9");
   await issues.comment("owner/repo", 7, "a comment");
 
   const [create, comment] = calls;
   expect(option(create!.args, "--title")).toBe("a title");
-  expect(option(create!.args, "--label")).toBe("needs-triage");
+  expect(
+    create!.args.flatMap((arg, at) =>
+      arg === "--label" ? [create!.args[at + 1]] : [],
+    ),
+  ).toEqual(["needs-triage", "test-failure"]);
   expect(option(create!.args, "--repo")).toBe("owner/repo");
   expect(create!.body).toBe("a new body");
   expect(comment!.args.slice(0, 3)).toEqual(["issue", "comment", "7"]);
   expect(option(comment!.args, "--repo")).toBe("owner/repo");
   expect(comment!.body).toBe("a comment");
+});
+
+it("reads the head commit of the newest passing run of the workflow on main", async () => {
+  const calls: string[][] = [];
+  const runs = async (args: string[]) => {
+    calls.push(args);
+    return JSON.stringify({
+      workflow_runs: args[1]!.includes("nightly-e2e.yml")
+        ? [{ head_sha: "abc" }]
+        : [],
+    });
+  };
+
+  expect(
+    await lastPassingCommit(
+      { directory, repository: "owner/repo", workflow: "nightly-e2e.yml" },
+      runs,
+    ),
+  ).toBe("abc");
+  expect(
+    await lastPassingCommit(
+      { directory, repository: "owner/repo", workflow: "nightly-tests.yml" },
+      runs,
+    ),
+  ).toBeUndefined();
+  expect(calls[0]).toEqual([
+    "api",
+    "repos/owner/repo/actions/workflows/nightly-e2e.yml/runs?branch=main&status=success&per_page=1",
+  ]);
 });

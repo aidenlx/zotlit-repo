@@ -79,6 +79,14 @@ function commitVerdict(committed: number, physical: number) {
     : `memory committed at ${ratio.toFixed(2)}x physical, above ${MAX_COMMIT}x`;
 }
 
+const WindowsMemory = Schema.fromJsonString(
+  Schema.Struct({
+    TotalVisibleMemorySize: Schema.Finite,
+    TotalVirtualMemorySize: Schema.Finite,
+    FreeVirtualMemory: Schema.Finite,
+  }),
+);
+
 export function windowsVerdict(os: {
   TotalVisibleMemorySize: number;
   TotalVirtualMemorySize: number;
@@ -97,7 +105,10 @@ export function linuxVerdict(meminfo: string): string | undefined {
       return [name, Number.parseInt(size.trim(), 10)] as const;
     }),
   );
-  const kib = (name: string) => sizes.get(name) || 0;
+  const kib = (name: string) => {
+    const size = sizes.get(name);
+    return size === undefined || Number.isNaN(size) ? 0 : size;
+  };
   const total = kib("MemTotal");
   return commitVerdict(
     total - kib("MemAvailable") + kib("SwapTotal") - kib("SwapFree"),
@@ -139,7 +150,7 @@ class MemoryGateIoError extends Schema.TaggedError<
 function io<A>(operation: string, body: () => A) {
   return Effect.try({
     try: body,
-    catch: (cause) => new MemoryGateIoError({ operation, cause }),
+    catch: (cause) => MemoryGateIoError.make({ operation, cause }),
   });
 }
 
@@ -148,7 +159,7 @@ function run(command: string, args: string[]) {
     execFile(command, args, { encoding: "utf8", signal }, (cause, stdout) => {
       resume(
         cause
-          ? Effect.fail(new MemoryGateIoError({ operation: command, cause }))
+          ? Effect.fail(MemoryGateIoError.make({ operation: command, cause }))
           : Effect.succeed(stdout),
       );
     });
@@ -156,12 +167,13 @@ function run(command: string, args: string[]) {
 }
 
 const memoryVerdict = Effect.fnUntraced(function* () {
-  if (process.platform === "darwin")
-    return macosVerdict(
-      Number(
-        yield* run("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]),
-      ),
-    );
+  if (process.platform === "darwin") {
+    const pressureLevel = yield* run("sysctl", [
+      "-n",
+      "kern.memorystatus_vm_pressure_level",
+    ]);
+    return macosVerdict(Number(pressureLevel));
+  }
   if (process.platform === "win32") {
     const output = yield* run("powershell.exe", [
       "-NoProfile",
@@ -169,9 +181,12 @@ const memoryVerdict = Effect.fnUntraced(function* () {
       "-Command",
       "Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize,TotalVirtualMemorySize,FreeVirtualMemory | ConvertTo-Json",
     ]);
-    return yield* io("read Windows memory", () =>
-      windowsVerdict(JSON.parse(output)),
+    const os = yield* Schema.decodeEffect(WindowsMemory)(output).pipe(
+      Effect.mapError((cause) =>
+        MemoryGateIoError.make({ operation: "read Windows memory", cause }),
+      ),
     );
+    return windowsVerdict(os);
   }
   return yield* io("read Linux memory", () => {
     const cgroup = linuxCgroupVerdict(
@@ -231,8 +246,10 @@ function queueVerdict(dir: string, waiter: MemoryWaiter, now: number) {
   mkdirSync(queue, { recursive: true });
   if (!waiter.path) {
     const sequence = join(dir, `${MEMORY_QUEUE}.seq`);
-    const last =
-      Number(readFileSync(sequence, { encoding: "utf8", flag: "a+" })) || 0;
+    const stored = Number(
+      readFileSync(sequence, { encoding: "utf8", flag: "a+" }),
+    );
+    const last = Number.isNaN(stored) ? 0 : stored;
     const seq = last + 1;
     writeFileSync(`${sequence}.tmp`, String(seq));
     renameSync(`${sequence}.tmp`, sequence);

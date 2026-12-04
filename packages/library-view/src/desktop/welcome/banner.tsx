@@ -1,13 +1,16 @@
-import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { Effect, Option, Stream } from "effect";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { Component } from "obsidian";
-import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
 import { ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 
-import { WelcomeActionsContext } from "./actions.ts";
 import type { WelcomeActions, WelcomeBannerHost } from "./actions.ts";
+import { WelcomeActionsContext } from "./actions.ts";
 import {
   dismissWelcomeCommand,
   keepWelcomeCommand,
@@ -20,12 +23,15 @@ import {
   setConverted,
   WelcomeModelProvider,
 } from "./model.ts";
-import { holdSetupCommands } from "./setup-actions.ts";
 import type { SetupActions } from "./setup-actions.ts";
+import { holdSetupCommands } from "./setup-actions.ts";
 import { Welcome } from "./Welcome.tsx";
+
+import { waitForReads } from "#obsidian/library/model.ts";
 
 export interface WelcomeBannerDeps {
   registry: ViewRegistryHandle;
+  run: ViewRun;
   setupActions: SetupActions;
 }
 
@@ -37,8 +43,6 @@ export class WelcomeBanner extends Component {
   #release: (() => void) | null;
   #root: Root | null = null;
   #stack: DisposableStack | undefined;
-  #decided: PromiseWithResolvers<boolean> | null = null;
-  readonly #settling = new Map<() => void, () => void>();
 
   constructor(
     deps: WelcomeBannerDeps,
@@ -76,14 +80,16 @@ export class WelcomeBanner extends Component {
       this.#deps.registry.get(this.model.state).connection.status !== "checking"
     );
   }
-  get decided(): Promise<boolean> {
-    if (this.known) return Promise.resolve(this.shown);
-    this.#decided ??= Promise.withResolvers();
-    return this.#decided.promise;
+  get whenDecided(): Effect.Effect<boolean> {
+    return AtomRegistry.toStream(this.#deps.registry, this.model.state).pipe(
+      Stream.filter(() => this.known),
+      Stream.map(() => this.shown),
+      Stream.runHead,
+      Effect.map(Option.getOrElse(() => false)),
+    );
   }
-  #decide(): void {
-    this.#decided?.resolve(this.shown);
-    this.#decided = null;
+  get decided(): Promise<boolean> {
+    return answerOf(this.#deps.run(this.whenDecided), false);
   }
 
   subscribeShown(listener: (shown: boolean) => void): () => void {
@@ -92,23 +98,11 @@ export class WelcomeBanner extends Component {
     });
   }
 
+  get whenSettled(): Effect.Effect<void> {
+    return waitForReads(this.#deps.registry, this.model.loaded);
+  }
   get settled(): Promise<void> {
-    const { registry } = this.#deps;
-    const done = () => {
-      const result = registry.get(this.model.loaded);
-      return !AsyncResult.isInitial(result) && !result.waiting;
-    };
-    if (done()) return Promise.resolve();
-    return new Promise((resolve) => {
-      const stop = registry.subscribe(this.model.loaded, () => {
-        if (done()) {
-          stop();
-          this.#settling.delete(resolve);
-          resolve();
-        }
-      });
-      this.#settling.set(resolve, stop);
-    });
+    return answerOf(this.#deps.run(this.whenSettled), undefined);
   }
 
   override onload(): void {
@@ -148,21 +142,10 @@ export class WelcomeBanner extends Component {
         </WelcomeModelProvider>
       </ViewRegistryProvider>,
     );
-    stack.defer(
-      registry.subscribe(this.model.state, () => {
-        if (this.known) this.#decide();
-      }),
-    );
     this.#stack = stack.move();
   }
 
   override onunload(): void {
-    this.#decide();
-    for (const [resolve, stop] of this.#settling) {
-      stop();
-      resolve();
-    }
-    this.#settling.clear();
     this.#root?.unmount();
     this.#root = null;
     this.#stack?.dispose();

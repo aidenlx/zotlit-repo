@@ -1,4 +1,4 @@
-import type { FileRouteTypes } from "@/routeTree.gen.ts";
+import type { FileRouteTypes } from "#routeTree.gen.ts";
 
 import type { SiteLocale } from "./i18n.ts";
 import { getPageLocaleState } from "./locale-state.ts";
@@ -7,8 +7,6 @@ import { blog, changelog, getLessonPages, learn, source } from "./source.ts";
 
 const machineRoutes = [
   "/api/search",
-  "/api/repo-stats",
-  "/api/release-snapshot",
   "/llms.txt",
   "/llms-full.txt",
   "/llms.mdx/$",

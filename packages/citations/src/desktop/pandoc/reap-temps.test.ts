@@ -54,7 +54,8 @@ layer(NodeFileSystem.layer)("reapCslStore", (it) => {
         yield* entry("old.csl", 31 * DAY);
         yield* entry("fresh.csl", 29 * DAY);
         yield* reapCslStore({ parent });
-        expect(yield* names).toEqual(["fresh.csl"]);
+        const namesResult = yield* names;
+        expect(namesResult).toEqual(["fresh.csl"]);
       }),
   );
 
@@ -64,7 +65,8 @@ layer(NodeFileSystem.layer)("reapCslStore", (it) => {
       yield* entry(`.writing${CSL_STAGING_EXT}`, 0);
       yield* entry("kept.csl", 2 * HOUR);
       yield* reapCslStore({ parent });
-      expect(yield* names).toEqual([`.writing${CSL_STAGING_EXT}`, "kept.csl"]);
+      const namesResult = yield* names;
+      expect(namesResult).toEqual([`.writing${CSL_STAGING_EXT}`, "kept.csl"]);
     }),
   );
 
@@ -75,7 +77,8 @@ layer(NodeFileSystem.layer)("reapCslStore", (it) => {
         yield* entry("stray", 31 * DAY);
         yield* entry("recent-stray", HOUR);
         yield* reapCslStore({ parent });
-        expect(yield* names).toEqual(["recent-stray"]);
+        const namesResult = yield* names;
+        expect(namesResult).toEqual(["recent-stray"]);
       }),
   );
 
@@ -83,10 +86,12 @@ layer(NodeFileSystem.layer)("reapCslStore", (it) => {
     Effect.gen(function* () {
       yield* entry("style.csl", 29 * DAY);
       yield* reapCslStore({ parent });
-      expect(yield* names).toEqual(["style.csl"]);
+      const namesResult = yield* names;
+      expect(namesResult).toEqual(["style.csl"]);
       yield* TestClock.adjust("2 days");
       yield* reapCslStore({ parent });
-      expect(yield* names).toEqual([]);
+      const remaining = yield* names;
+      expect(remaining).toEqual([]);
     }),
   );
 

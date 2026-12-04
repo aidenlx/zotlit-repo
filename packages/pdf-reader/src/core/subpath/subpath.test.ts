@@ -1,14 +1,14 @@
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { SubpathReport } from "./subpath.browser-test.ts";
 
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "reads Obsidian's subpath grammar, lands each target with its highlight, and keeps the last navigate before ready",
+  "reads Obsidian's subpath grammar, lands each target with its highlight, keeps the last navigate before ready, and answers superseded to a navigate that a later navigate interrupts during its destination lookup or its search close",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "subpath.browser-test.ts"),
@@ -18,7 +18,9 @@ it.skipIf(!testElectron)(
       alias: readerAlias,
       timeoutMs: 90_000,
     })) as SubpathReport;
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
     const none = {
       page: null,
       offset: null,
@@ -104,6 +106,7 @@ it.skipIf(!testElectron)(
       announced: [],
     });
     const pageWidth = report.table["#page=3"]!.scale;
+    const nearPageWidth: unknown = expect.closeTo(pageWidth, 10);
     expect(report.table).toEqual({
       "#page=3": {
         outcome: "shown",
@@ -135,31 +138,32 @@ it.skipIf(!testElectron)(
         outcome: "shown",
         pageIndex: 5,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       "{dest:chapter-six}": {
         outcome: "shown",
         pageIndex: 5,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       "{pageIndex:6}": {
         outcome: "shown",
         pageIndex: 6,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       "{pageIndex:40}": {
         outcome: "out-of-range",
         pageIndex: 6,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
     });
 
     expect(report.offsets.top).toBeGreaterThan(-20);
     expect(report.offsets.xyz).toBeLessThan(report.offsets.top - 400);
     expect(report.offsets.fitbh).toBeCloseTo(report.offsets.xyz, 0);
+    expect(report.offsets.plain).toBeCloseTo(report.offsets.top, 0);
 
     expect(report.selection.marked.split("|").length).toBe(3);
     expect(report.selection.marked).toBe(report.selection.expected);
@@ -168,7 +172,7 @@ it.skipIf(!testElectron)(
         outcome: "shown",
         pageIndex: 1,
         zoom: "page-width",
-        scale: expect.closeTo(pageWidth, 10),
+        scale: nearPageWidth,
       },
       marked: "",
     });
@@ -187,6 +191,7 @@ it.skipIf(!testElectron)(
       "#page=4&offset=0,792,0",
       "#page=4&offset=0,300,0",
       "#page=4&offset=,300",
+      "#page=4",
       "#page=2&selection=2,5,4,10",
       "#page=4&annotation=5R&selection=0,0,1,3",
     ]);
@@ -219,6 +224,13 @@ it.skipIf(!testElectron)(
     expect(report.superseded.landed.top).toBeGreaterThan(-20);
     expect(report.superseded.later).toEqual(report.superseded.landed);
     expect(report.superseded.findOpen).toBe(false);
+    expect(report.stalled).toEqual({
+      afterReady: { outcomes: ["superseded", "shown"], pageIndex: 1 },
+      mount: { outcomes: ["shown", "true"], pageIndex: 7 },
+      nested: { outcomes: ["shown", "superseded", "shown"], pageIndex: 1 },
+      searchCloseDest: { outcomes: ["superseded", "shown"], pageIndex: 1 },
+      searchClosePage: { outcomes: ["superseded", "shown"], pageIndex: 1 },
+    });
   },
   120_000,
 );

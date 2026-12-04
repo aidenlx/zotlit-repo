@@ -17,6 +17,7 @@ import {
 import type { ResolvedLibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 import type {
   DbUnavailable,
+  ReadTooLarge,
   SnapshotExpired,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -42,6 +43,7 @@ export type BatchScope =
 
 export type BatchScopeError =
   | DbUnavailable
+  | ReadTooLarge
   | SnapshotExpired
   | RpcClientError.RpcClientError;
 

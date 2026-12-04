@@ -1,5 +1,7 @@
 @import "@zotlit/obsidian-kit/theme.css";
 
+@source ".";
+@source "../../../packages/account/src";
 @source "../../../packages/annotations/src";
 @source "../../../packages/citations/src";
 @source "../../../packages/library-view/src";

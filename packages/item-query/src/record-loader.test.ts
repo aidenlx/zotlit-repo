@@ -10,15 +10,20 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { HYDRATE_CHUNK_SIZE, readScanPage } from "@zotlit/db/item-query";
 
-import { ItemQueryError } from "./error.ts";
+import type { RunEvent } from "./__fixtures__/test-helpers.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { isItemQueryError, ItemQueryError } from "./error.ts";
+import type { FieldNeeds, QueryItem } from "./fields.ts";
 import { ITEM_LOADING } from "./hydration.ts";
 import { ITEMS } from "./query-items.ts";
 import { openQuerySources } from "./query-sources.ts";
 import { openRecordLoader } from "./record-loader.ts";
+import type {
+  ItemQueryPlan,
+  ItemQueryRequest,
+  TargetLibrary,
+} from "./request.ts";
 import { planRequest } from "./request.ts";
-import type { ItemQueryRequest, TargetLibrary } from "./request.ts";
-import { runEffect } from "./test-helpers.ts";
-import type { RunEvent } from "./test-helpers.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
@@ -42,10 +47,14 @@ async function open(
         libraries,
       });
       const sources = yield* openQuerySources;
-      const hydration = yield* openRecordLoader(ITEM_LOADING, plan, {
-        libraries,
-        sources,
-      });
+      const hydration = yield* openRecordLoader(
+        ITEM_LOADING,
+        plan as ItemQueryPlan<QueryItem, FieldNeeds>,
+        {
+          libraries,
+          sources,
+        },
+      );
       const opened = seen;
       const page = yield* readScanPage({
         libraryID: personal.libraryID,
@@ -96,10 +105,14 @@ async function failure(
         ...request,
         libraries: [personal],
       });
-      return yield* openRecordLoader(ITEM_LOADING, plan, {
-        libraries: [personal],
-        sources: yield* openQuerySources,
-      });
+      return yield* openRecordLoader(
+        ITEM_LOADING,
+        plan as ItemQueryPlan<QueryItem, FieldNeeds>,
+        {
+          libraries: [personal],
+          sources: yield* openQuerySources,
+        },
+      );
     }),
     { client: scenario.db },
   );
@@ -322,8 +335,7 @@ it.each(["review.status", "custom.review.status"])(
     const filter = `${access} == "include"`;
     const error = await failure(scenario, { filter });
     expect(error).toBeInstanceOf(ItemQueryError);
-    if (!(error instanceof ItemQueryError))
-      throw new Error("Expected query fault");
+    if (!isItemQueryError(error)) throw new Error("Expected query fault");
     expect(error.fault).toMatchObject({
       kind: "unknown",
       role: "custom-field",
@@ -344,8 +356,7 @@ it("suggests source names for an explicit misspelling", async () => {
   using scenario = openScenarioDatabase(connectClient);
   const filter = 'custom["reviewStatus"] == "include"';
   const error = await failure(scenario, { filter });
-  if (!(error instanceof ItemQueryError))
-    throw new Error("Expected query fault");
+  if (!isItemQueryError(error)) throw new Error("Expected query fault");
   expect(error.fault).toMatchObject({
     kind: "unknown",
     role: "custom-field",
@@ -448,8 +459,7 @@ it.each(["review.length", "custom.review.length"])(
     );
     const filter = `${access} == 4`;
     const error = await failure(scenario, { filter });
-    if (!(error instanceof ItemQueryError))
-      throw new Error("Expected query fault");
+    if (!isItemQueryError(error)) throw new Error("Expected query fault");
     const diagnostic = error.diagnostic;
     expect(diagnostic.suggestions).toEqual(['custom["review.length"]']);
     expect(diagnostic.location?.span).toEqual({ from: 0, to: access.length });

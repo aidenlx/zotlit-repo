@@ -20,8 +20,8 @@ argument on belongs to Obsidian.
   obsidian-cli.ts vault=<id> plugin:reload id=zotlit
   obsidian-cli.ts help                      Obsidian's own command list
   obsidian-cli.ts --no-throttle --js probe.js vault=<id>
-  obsidian-cli.ts --shot .scratch/list.png --selector '.annots-container' vault=<id>
-  obsidian-cli.ts --shot .scratch/edge.png --selector '.annots-container' \\
+  obsidian-cli.ts --shot .scratch/list.png --selector '[data-annot-view-list]' vault=<id>
+  obsidian-cli.ts --shot .scratch/edge.png --selector '[data-annot-view-list]' \\
     --sample 10,0 --sample 10,4 --sample 10,8 vault=<id>
 
 --code and --js keep the word eval off the command line: a Claude Code

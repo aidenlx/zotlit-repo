@@ -13,6 +13,8 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { isItemQueryError } from "./error.ts";
 import {
   collectQuery,
   ITEMS,
@@ -20,7 +22,6 @@ import {
   ANNOTATIONS,
   AttachmentFileResolver,
 } from "./index.ts";
-import { runEffect } from "./test-helpers.ts";
 import { PRODUCTION_TUNING } from "./tuning.ts";
 
 let scenario: ScenarioDatabase<NodeDatabaseClient>;
@@ -1026,10 +1027,9 @@ it.each([
       location: { argument: "group" },
       diagnostic: { suggestions },
     });
-    expect(
-      (error.value as unknown as { diagnostic: { hint: string } }).diagnostic
-        .hint,
-    ).toContain(hint);
+    if (!isItemQueryError(error.value))
+      throw new Error("Expected an ItemQueryError");
+    expect(error.value.diagnostic.hint).toContain(hint);
   },
 );
 
@@ -1041,9 +1041,9 @@ it("names a field of each element for a Relation List of records", async () => {
   const error = Cause.findErrorOption(exit.cause);
   if (error._tag === "None") throw Cause.squash(exit.cause);
   expect(error.value).toMatchObject({ code: "invalid-group" });
-  const { diagnostic } = error.value as unknown as {
-    diagnostic: { hint: string; suggestions: string[] };
-  };
+  if (!isItemQueryError(error.value))
+    throw new Error("Expected an ItemQueryError");
+  const { diagnostic } = error.value;
   expect(diagnostic.hint).toContain("group='attachments[].<field>'");
   expect(diagnostic.suggestions).toContain("group='attachments[].fileType'");
   expect(diagnostic.suggestions).toContain("group='attachments[].contentType'");

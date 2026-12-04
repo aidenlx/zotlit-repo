@@ -52,7 +52,7 @@ export async function verifyPdfReadSource(
         zotlit.services.bridge.runSync(zotlit.services.settings.update(log));
         await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
         const file = app.vault.getFileByPath("old-source.pdf")!;
-        if (file) await app.vault.delete(file);
+        if (file != null) await app.vault.delete(file);
       },
       { override: saved.override, log: saved.log },
     );
@@ -218,7 +218,7 @@ export async function verifyPdfReadSource(
     await waitFor(async () => {
       outcome = await obRun(
         vaultId,
-        async ({ app }) => {
+        async ({ app, page }) => {
           const records = (
             await app.vault.adapter.read(
               `${
@@ -229,7 +229,16 @@ export async function verifyPdfReadSource(
           )
             .split("\n")
             .filter(Boolean)
-            .map((line) => JSON.parse(line));
+            .map((line) =>
+              page.json<{
+                message: string;
+                properties: {
+                  event?: string;
+                  reason?: string;
+                  outcome?: string;
+                };
+              }>(line),
+            );
           const close = records.findLastIndex(
             (record) =>
               record.message === "PDF read accepted" &&

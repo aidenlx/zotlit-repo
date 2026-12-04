@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema, SchemaGetter } from "effect";
 
 import {
   RELEASE_REPOSITORY,
@@ -46,6 +46,8 @@ export const repoUrl = `https://github.com/${repoSlug}`;
 export const sourceRepoUrl = `https://github.com/${SOURCE_REPOSITORY}`;
 export const sourceBlobUrl = `${sourceRepoUrl}/blob/${SOURCE_BRANCH}`;
 
+export const discordInviteCode = "CpVTHcReAe";
+
 export const zotlitLegacyUrl = "https://v1.zotlit.com";
 export const zotlitBetaUrl = "https://beta.zotlit.com";
 
@@ -67,12 +69,27 @@ export function ogImageUrl(
   return `/og/${[...edition, type, ...slugs, "image.webp"].join("/")}`;
 }
 
-export const publishedOn = v.pipe(
-  v.union([v.pipe(v.string(), v.isoDate()), v.date()]),
-  v.transform((val) =>
-    typeof val === "string" ? val : val.toISOString().slice(0, 10),
-  ),
-);
+const isoDay = /^\d{4}-(?:0[1-9]|1[0-2])-(?:[12]\d|0[1-9]|3[01])$/u;
+const isoDayMessage = "Expected a date in YYYY-MM-DD form";
+
+export const publishedOn = Schema.Union([
+  Schema.String,
+  Schema.Date.annotate({ message: isoDayMessage }),
+])
+  .check(
+    Schema.makeFilter(
+      (val: string | Date) =>
+        typeof val !== "string" || isoDay.test(val) || isoDayMessage,
+    ),
+  )
+  .pipe(
+    Schema.decodeTo(Schema.String, {
+      decode: SchemaGetter.transform((val: string | Date) =>
+        typeof val === "string" ? val : val.toISOString().slice(0, 10),
+      ),
+      encode: SchemaGetter.transform((day: string) => day),
+    }),
+  );
 
 export function currentYear() {
   return new Date().getFullYear();

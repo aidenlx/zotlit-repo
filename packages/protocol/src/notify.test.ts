@@ -1,11 +1,13 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { notifyEventSchema } from "./notify.ts";
 
 describe("reader/inactive", () => {
   it("accepts a body carrying only the event name", () => {
-    expect(v.parse(notifyEventSchema, { event: "reader/inactive" })).toEqual({
+    expect(
+      Schema.decodeSync(notifyEventSchema)({ event: "reader/inactive" }),
+    ).toEqual({
       event: "reader/inactive",
     });
   });
@@ -16,12 +18,12 @@ describe("reader/inactive", () => {
       profilePath: "/home/reader/Zotero/profile",
       dataPath: "/home/reader/Zotero",
     };
-    expect(v.parse(notifyEventSchema, event)).toEqual(event);
+    expect(Schema.decodeUnknownSync(notifyEventSchema)(event)).toEqual(event);
   });
 
   it("carries no reader identity, so a sender's extra field never lands", () => {
     expect(
-      v.parse(notifyEventSchema, {
+      Schema.decodeUnknownSync(notifyEventSchema)({
         event: "reader/inactive",
         attachmentID: 42,
       }),
@@ -30,10 +32,10 @@ describe("reader/inactive", () => {
 
   it("stays distinct from reader/active, which still names its item", () => {
     expect(() =>
-      v.parse(notifyEventSchema, { event: "reader/active" }),
+      Schema.decodeUnknownSync(notifyEventSchema)({ event: "reader/active" }),
     ).toThrow();
     expect(
-      v.parse(notifyEventSchema, {
+      Schema.decodeSync(notifyEventSchema)({
         event: "reader/active",
         itemID: 1,
         attachmentID: 2,

@@ -2,10 +2,12 @@ import preact from "@preact/preset-vite";
 import { join, resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
+
+import { acceptedBinaries } from "./scripts/accepted-binaries.ts";
 
 const packageRoot = import.meta.dirname;
 
@@ -21,14 +23,16 @@ export default defineConfig({
         packageRoot,
         "__mocks__/worker-source.ts",
       ),
+      "virtual:zotero-reads-web-worker": resolve(
+        packageRoot,
+        "__mocks__/worker-thunk.ts",
+      ),
+      "virtual:floor-piece": resolve(packageRoot, "__mocks__/floor-piece.ts"),
     },
-    tsconfigPaths: true,
   },
   define: {
-    __PLUGIN_ID__: JSON.stringify("zotlit"),
-    __DEV__: JSON.stringify(true),
-    __ANNOTATION_SUGGESTER_ENABLED__: JSON.stringify(true),
-    __DOCS_SITE_URL__: JSON.stringify("https://zotlit.aidenlx.site"),
+    ...buildConstants,
+    __ACCEPTED_BINARIES__: JSON.stringify(acceptedBinaries()),
   },
   plugins: [
     effectEntry("renderer", {

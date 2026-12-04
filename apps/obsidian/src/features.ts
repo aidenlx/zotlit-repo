@@ -1,3 +1,4 @@
+import { account } from "@zotlit/account/obsidian/feature.ts";
 import { annotations } from "@zotlit/annotations/desktop/feature.ts";
 import { citations } from "@zotlit/citations/desktop/feature.ts";
 import { libraryView } from "@zotlit/library-view/desktop/feature.ts";
@@ -19,4 +20,5 @@ export const features = [
   templateWorkbench,
   queryViews,
   libraryView,
+  account,
 ] as const;

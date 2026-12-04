@@ -1,20 +1,25 @@
 import type { EditingCapability } from "#obsidian/annotation-repository/capability.ts";
 import type { IconName } from "obsidian";
 
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { themeHook } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { renderIconButton, updateIconButton } from "./icon-button.ts";
-import { MARK_TOOLS } from "./tools.ts";
 import type { MarkTool } from "./tools.ts";
 import "./style.css";
+import { MARK_TOOLS } from "./tools.ts";
 
 import { editingBlockedReason } from "#obsidian/annot-view/card-controls.ts";
 import { IDLE } from "#obsidian/annotation-repository/write.ts";
 
-const LAYOUT_CLASSES = ["zt:flex", "zt:items-center", "zt:gap-0.5"];
+const LAYOUT_CLASSES = [cn("zt:flex"), cn("zt:items-center"), cn("zt:gap-0.5")];
 
-const SPLIT_CLASSES = [themeHook.pdfTool, "zt:flex", "zt:items-stretch"];
+const SPLIT_CLASSES = [
+  themeHook.pdfTool,
+  cn("zt:flex"),
+  cn("zt:items-stretch"),
+];
 
 export type CreationToolbarControlId =
   | MarkTool
@@ -197,12 +202,12 @@ function createToolbar(slot: HTMLElement): ToolbarShape {
     cls: [
       themeHook.pdfCreationToolbar,
       ...LAYOUT_CLASSES,
-      "zt:flex-wrap",
-      "zt:min-w-0",
+      cn("zt:flex-wrap"),
+      cn("zt:min-w-0"),
     ],
   });
   const label = root.createSpan({
-    cls: "zt:sr-only",
+    cls: cn("zt:sr-only"),
     text: m.pdf_toolbar_tools(),
     attr: { id: `zt-pdf-tool-group-${++groupSerial}` },
   });

@@ -9,7 +9,7 @@ import type {
 export type EditingCapability =
   | { kind: "writable" }
   | { kind: "authorization-required" }
-  | { kind: "authorizing" }
+  | { kind: "authorizing"; awaiting: "zotero" | "obsidian" }
   | { kind: "cooldown"; retryAfter: DateTime.Utc }
   | {
       kind: "read-only";
@@ -24,9 +24,14 @@ export type EditingCapability =
     };
 
 export function capabilityReason(capability: EditingCapability): string {
-  return capability.kind === "read-only"
-    ? `read-only:${capability.reason}`
-    : capability.kind;
+  switch (capability.kind) {
+    case "read-only":
+      return `read-only:${capability.reason}`;
+    case "authorizing":
+      return `authorizing:${capability.awaiting}`;
+    default:
+      return capability.kind;
+  }
 }
 
 export function sameDeadline(a: DateTime.Utc, b: DateTime.Utc): boolean {
@@ -41,7 +46,12 @@ export function editingCapabilityOf(
   if (writes.libraryReadOnly) {
     return { kind: "read-only", reason: "library-read-only" };
   }
-  if (writes.authorizing) return { kind: "authorizing" };
+  if (writes.authorizing) {
+    return {
+      kind: "authorizing",
+      awaiting: writes.confirming ? "obsidian" : "zotero",
+    };
+  }
   switch (state.kind) {
     case "available": {
       if (state.authorized) return { kind: "writable" };

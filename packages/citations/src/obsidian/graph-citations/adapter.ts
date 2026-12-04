@@ -1,4 +1,4 @@
-import type { CitationOccurrence } from "#obsidian/citation-index/scan.ts";
+import type { CitationKeyRef } from "#obsidian/citation-index/service.ts";
 
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 
@@ -11,7 +11,7 @@ export interface GraphCitationFilters {
 }
 
 export interface GraphCitationInput {
-  occurrences: ReadonlyMap<string, readonly CitationOccurrence[]>;
+  occurrences: ReadonlyMap<string, readonly CitationKeyRef[]>;
   resolveCitekey: (citekey: string) => CitekeyResolution | null;
   resolveLink: (linkpath: string, sourcePath: string) => string | null;
   notePathsOf: (indexedKey: string) => readonly string[];
@@ -81,7 +81,8 @@ export function graphCitationAdditions(
         (citationLinks[path] ??= {})[id] = 1;
         continue;
       }
-      const note = notes.find((candidate) => linked[candidate]) ?? notes[0]!;
+      const note =
+        notes.find((candidate) => (linked[candidate] ?? 0) !== 0) ?? notes[0]!;
       (citationLinks[path] ??= {})[note] = 1;
       const drawn = (linked[note] ?? 0) - (hiddenLinks[path]?.[note] ?? 0);
       if (drawn > 0) continue;

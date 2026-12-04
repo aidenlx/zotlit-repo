@@ -1,10 +1,17 @@
 import { Effect, Stream } from "effect";
 
+import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
+import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
 import { citationsPageSlots } from "@zotlit/citations/obsidian/citation-index/settings-page.ts";
+import { registerCitationSuggest } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
+import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SettingsKey } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
+import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import {
   defineFeature,
   registration,
@@ -13,6 +20,7 @@ import {
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
 import { settingCodec } from "@zotlit/plugin-shell/obsidian/setting-tab/controls.ts";
 
+import { citationTemplateOf } from "./note-feature/citation-template.ts";
 import { noteImportPageItems } from "./note-import/settings-page.ts";
 import { literatureNoteItems } from "./profile/main-page-rows.ts";
 import { layerProfileStyles } from "./profile/profile-styles.ts";
@@ -106,5 +114,21 @@ export const notes = defineFeature({
         },
       },
     };
+  },
+  onload: ({ plugin, app, bridge, read }) => {
+    registerCitationSuggest(plugin, {
+      app,
+      workspace: read(Workspace),
+      lookup: bindItemLookup(bridge, read(ItemLookup)),
+      citationTemplate: citationTemplateOf(
+        bridge,
+        read(Effect.context<Template | Profile>()),
+      ),
+      settings: read(PluginSettings),
+      bridge,
+      citationLookup: read(CitationLookup),
+      citationIndex: read(CitationIndex),
+      useLedger: read(UseLedger),
+    });
   },
 });

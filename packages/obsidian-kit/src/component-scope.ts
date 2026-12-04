@@ -8,7 +8,8 @@ export function componentScope(
 ): Effect.Effect<Scope.Closeable> {
   return Effect.gen(function* () {
     const scope = yield* Scope.make();
-    const run = Effect.runPromiseWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runPromiseWith(context);
     component.register(
       () =>
         void run(

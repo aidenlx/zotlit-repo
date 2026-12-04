@@ -27,8 +27,9 @@ A unit's source imports the units listed before it; a test may also read the Wor
 
 ## Layers
 
-Each layer has one folder of `src/` and one lint boundary (`oxlint.config.ts`); a layer imports the layers below it: core ← obsidian ← desktop.
+Each layer is one folder of `src/` and one runtime zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)). A new file goes in the folder of what it needs from its host: `worker/` is the Worker zone (no DOM, host module or Node), `core/` is the host-free zone (the DOM, no host module), `obsidian/` the Obsidian zone (the `obsidian` module; it loads on Obsidian Mobile), and `desktop/` the desktop zone (Node and Electron). A layer reaches the layers below it: worker ← core ← obsidian ← desktop.
 
+- `worker/` — the Worker zone: the Workbench identity and the schema asset types of the CLI envelope (`worker/cli/`), which the Query Job of `@zotlit/query-views` writes in the ZoteroReads Worker.
 - `core/` — host-free: the Workbench core, the contract schemas and vocabulary of the CLI, and the Item choice data.
 - `obsidian/` — loads on Obsidian Mobile: the Workbench UI, the editor unit, the Match data and the citations of the Preview, and the view pieces that read no template data.
 - `desktop/` — Node and Electron: the CLI, the Data Explorer and the View, which read template data that links files on disk.
@@ -37,6 +38,10 @@ Each layer has one folder of `src/` and one lint boundary (`oxlint.config.ts`); 
 ## Tests
 
 From this package directory, `pnpm exec vitest run src/<layer>/<unit>/<file>.test.ts` runs one file. The suites run in Node, with `obsidian` resolved to the mock of `@zotlit/obsidian-kit/vitest`. The Match test of a real Item over the host's ZotLit Query service stays in the app (`apps/obsidian/src/services/template-workbench/match-data.test.ts`).
+
+## Profiles settings page
+
+`desktop/profile-settings/profiles-page.ts` styles the duplicate-ID banner as a warning, so it reads as a fix. Profile actions wait for the registry load and for a pending legacy template conversion, so neither can race a write. Delete reads the diagnostics again after the confirmation and trashes only a document that is still refused.
 
 ## Feature
 

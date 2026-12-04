@@ -1,7 +1,7 @@
 import { sep } from "node:path";
 
-import { hasSource } from "./oxlint-ast.ts";
 import type { AstNode, ModuleStatement, Rule } from "./oxlint-ast.ts";
+import { hasSource } from "./oxlint-ast.ts";
 
 const LOGTAPE_MODULE = "@logtape/logtape";
 const KERNEL_PACKAGE = "@zotlit/plugin-kernel/";
@@ -12,7 +12,7 @@ const TEST_FILE =
 
 const CONSOLE_SINKS = [
   `${KERNEL_SOURCE}log-console.ts`,
-  `${KERNEL_SOURCE}effect-log-port.ts`,
+  `${KERNEL_SOURCE}worker${sep}effect-log-port.ts`,
 ];
 
 interface ImportNode extends ModuleStatement {

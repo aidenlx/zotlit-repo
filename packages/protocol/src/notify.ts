@@ -1,46 +1,46 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
-const debugDirs = v.object({
-  profilePath: v.optional(v.string()),
-  dataPath: v.optional(v.string()),
+const debugDirs = {
+  profilePath: Schema.optional(Schema.String),
+  dataPath: Schema.optional(Schema.String),
+};
+
+export const dbUpdatedSchema = Schema.Struct({
+  ...debugDirs,
+  event: Schema.Literal("db/updated"),
 });
 
-export const dbUpdatedSchema = v.object({
-  ...debugDirs.entries,
-  event: v.literal("db/updated"),
+export const readerAnnotSelectSchema = Schema.Struct({
+  ...debugDirs,
+  event: Schema.Literal("reader/annot-select"),
+  itemID: Schema.Finite,
+  attachmentID: Schema.Finite,
+  selected: Schema.Array(Schema.Finite),
 });
 
-export const readerAnnotSelectSchema = v.object({
-  ...debugDirs.entries,
-  event: v.literal("reader/annot-select"),
-  itemID: v.number(),
-  attachmentID: v.number(),
-  selected: v.array(v.number()),
+export const readerActiveSchema = Schema.Struct({
+  ...debugDirs,
+  event: Schema.Literal("reader/active"),
+  itemID: Schema.Finite,
+  attachmentID: Schema.Finite,
+  selected: Schema.Array(Schema.Finite),
 });
 
-export const readerActiveSchema = v.object({
-  ...debugDirs.entries,
-  event: v.literal("reader/active"),
-  itemID: v.number(),
-  attachmentID: v.number(),
-  selected: v.array(v.number()),
+export const readerInactiveSchema = Schema.Struct({
+  ...debugDirs,
+  event: Schema.Literal("reader/inactive"),
 });
 
-export const readerInactiveSchema = v.object({
-  ...debugDirs.entries,
-  event: v.literal("reader/inactive"),
-});
+export type DbUpdated = typeof dbUpdatedSchema.Type;
+export type ReaderAnnotSelect = typeof readerAnnotSelectSchema.Type;
+export type ReaderActive = typeof readerActiveSchema.Type;
+export type ReaderInactive = typeof readerInactiveSchema.Type;
 
-export type DbUpdated = v.InferOutput<typeof dbUpdatedSchema>;
-export type ReaderAnnotSelect = v.InferOutput<typeof readerAnnotSelectSchema>;
-export type ReaderActive = v.InferOutput<typeof readerActiveSchema>;
-export type ReaderInactive = v.InferOutput<typeof readerInactiveSchema>;
-
-export const notifyEventSchema = v.variant("event", [
+export const notifyEventSchema = Schema.Union([
   dbUpdatedSchema,
   readerAnnotSelectSchema,
   readerActiveSchema,
   readerInactiveSchema,
 ]);
 
-export type NotifyEvent = v.InferOutput<typeof notifyEventSchema>;
+export type NotifyEvent = typeof notifyEventSchema.Type;

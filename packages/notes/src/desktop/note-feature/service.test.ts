@@ -64,8 +64,10 @@ describe("the create gate", () => {
         );
         yield* Deferred.succeed(release, undefined);
 
-        expect(yield* Fiber.join(first)).toEqual({ outcome: "created", file });
-        expect(yield* Fiber.join(second)).toMatchObject({
+        const firstResult = yield* Fiber.join(first);
+        expect(firstResult).toEqual({ outcome: "created", file });
+        const secondResult = yield* Fiber.join(second);
+        expect(secondResult).toMatchObject({
           outcome: "refused",
         });
       }).pipe(Effect.provide(gateServices)),
@@ -76,7 +78,7 @@ describe("the create gate", () => {
     () =>
       Effect.gen(function* () {
         const release = yield* Deferred.make<void>();
-        const failure = new NoteWriteAborted({
+        const failure = NoteWriteAborted.make({
           path: "Paper.md",
           cause: new Error("Render failed"),
         });
@@ -91,8 +93,10 @@ describe("the create gate", () => {
         );
         yield* Deferred.succeed(release, undefined);
 
-        expect(yield* Fiber.await(first)).toStrictEqual(Exit.fail(failure));
-        expect(yield* Fiber.await(second)).toStrictEqual(Exit.fail(failure));
+        const firstResult = yield* Fiber.await(first);
+        expect(firstResult).toStrictEqual(Exit.fail(failure));
+        const secondResult = yield* Fiber.await(second);
+        expect(secondResult).toStrictEqual(Exit.fail(failure));
       }).pipe(Effect.provide(gateServices)),
   );
 
@@ -120,7 +124,8 @@ describe("the create gate", () => {
         );
         yield* Fiber.interrupt(first);
 
-        expect(yield* Fiber.join(waiting)).toEqual({
+        const waitingResult = yield* Fiber.join(waiting);
+        expect(waitingResult).toEqual({
           outcome: "created",
           file,
         });
@@ -150,12 +155,12 @@ describe("NoteFeature.changes", () => {
       const heard = yield* Stream.runCollect(feature.changes).pipe(
         Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
       const summary = { zotero: 1, unchecked: 0, unavailable: 0 };
       yield* feature.reportExcerptImages(summary);
       yield* Scope.close(scope, Exit.void);
 
-      expect(yield* Fiber.join(heard)).toEqual([
+      const heardResult = yield* Fiber.join(heard);
+      expect(heardResult).toEqual([
         { _tag: "excerpt-images-reported", payload: summary },
       ]);
     }),

@@ -1,15 +1,20 @@
 import { it } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
-import { expect, vi } from "vitest";
+import { Context, Effect, Layer, Stream } from "effect";
+import { expect } from "vitest";
 
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import type { Library } from "@zotlit/db";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
+import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   inProcessClient,
   memoryOpener,
 } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
+import { overridingClient } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { layerZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import {
   MY_LIBRARY_SCOPE,
@@ -18,15 +23,10 @@ import {
 import type { ZoteroReadsClient } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { layerRcRef } from "@zotlit/zotero-reads/worker/connection.ts";
 
-import { readTemplateData } from "./data.ts";
 import { readMigrationVerificationData } from "./migration-data.ts";
 
 import { serviceStubs } from "#__fixtures__/service-stubs.ts";
-
-vi.mock("./data.ts", async (original) => ({
-  ...(await original<typeof import("./data.ts")>()),
-  readTemplateData: vi.fn(),
-}));
+import { defaults } from "#__fixtures__/settings.ts";
 
 const SEED = `
   insert into version (schema, version) values ('userdata', 129);
@@ -48,6 +48,34 @@ const SEED = `
     values (1, 10, 1), (3, 10, 2), (3, 11, 3);
 `;
 
+const ANNOTATION_SEED = `
+  insert into itemTypes (itemTypeID, typeName)
+    values (2, 'attachment'), (4, 'annotation');
+  insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+    values
+      (90, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ATCH2345'),
+      (91, 4, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'ANNT2345');
+  insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path)
+    values (90, 3, 0, 'application/pdf', 'storage:paper.pdf');
+  insert into itemAnnotations (itemID, parentItemID, type, text, comment, color, pageLabel, sortIndex, position, isExternal)
+    values (91, 90, 1, 'Marked text', null, '#ffd400', '1', '00000|000000|00001', '{"pageIndex":0,"rects":[[0,0,10,10]]}', 0);
+`;
+
+const KEYS: Record<number, string> = {
+  1: "MAIN2345",
+  3: "RELA2345",
+  4: "LATE2345",
+};
+
+const visit = (key: string) => [
+  `candidate ${key}`,
+  `read ${key}`,
+  `read ${key}`,
+  `render ${key}`,
+  `read ${key}`,
+  `render ${key}`,
+];
+
 it.effect.each([
   { name: "note", annotation: false, hasAnnotation: false },
   { name: "annotation", annotation: true, hasAnnotation: true },
@@ -58,64 +86,74 @@ it.effect.each([
     Effect.gen(function* () {
       const events: string[] = [];
       const client = inProcessClient(
-        layerRcRef(memoryOpener(() => SEED).open),
+        layerRcRef(
+          memoryOpener(() => (hasAnnotation ? SEED + ANNOTATION_SEED : SEED))
+            .open,
+        ),
         { sliceSize: 1 },
       ).pipe(
-        Effect.map(
-          (client): ZoteroReadsClient =>
-            new Proxy(
-              {
-                ...client,
-                ItemsByIndexedKeys: ((payload: {
-                  readonly indexedKeys: readonly string[];
-                }) => {
-                  events.push(`read ${payload.indexedKeys.join()}`);
-                  return client.ItemsByIndexedKeys(payload);
-                }) as unknown as ZoteroReadsClient["ItemsByIndexedKeys"],
-              },
-              {
-                get(target, key, receiver) {
-                  if (key !== "DisplayRefs")
-                    return Reflect.get(target, key, receiver);
-                  return (
-                    payload: Parameters<ZoteroReadsClient["DisplayRefs"]>[0],
-                  ) =>
-                    target.DisplayRefs(payload).pipe(
-                      Stream.tap((slice) =>
-                        Effect.sync(() => {
-                          for (const { ref } of slice)
-                            if (ref) events.push(`candidate ${ref.indexedKey}`);
-                        }),
-                      ),
-                    );
-                },
-              },
-            ),
+        Effect.map((client): ZoteroReadsClient =>
+          overridingClient(client, {
+            ItemsByIndexedKeys: (payload: {
+              readonly indexedKeys: readonly string[];
+            }) => {
+              events.push(`read ${payload.indexedKeys.join()}`);
+              return client.ItemsByIndexedKeys(payload);
+            },
+            NoteSource: (payload: { readonly itemID: number }) => {
+              events.push(`render ${KEYS[payload.itemID]}`);
+              return payload.itemID === 1
+                ? Effect.succeed(null)
+                : client.NoteSource(payload);
+            },
+            DisplayRefs: (
+              payload: Parameters<ZoteroReadsClient["DisplayRefs"]>[0],
+            ) =>
+              client.DisplayRefs(payload).pipe(
+                Stream.tap((slice) =>
+                  Effect.sync(() => {
+                    for (const { ref } of slice)
+                      if (ref) events.push(`candidate ${ref.indexedKey}`);
+                  }),
+                ),
+              ),
+          }),
         ),
       );
       const reads = yield* Layer.build(layerZoteroReads(client));
-      vi.mocked(readTemplateData).mockImplementation((key, root) => {
-        if (root === "note") events.push(`render ${key}`);
-        return Effect.succeed(
-          key === "MAIN2345"
-            ? { kind: "not-found" as const }
-            : {
-                kind: "data" as const,
-                data: {
-                  root,
-                  key,
-                  ...(hasAnnotation && key === "RELA2345" && root === "note"
-                    ? { annotations: [{ indexedKey: "ANNOT234" }] }
-                    : {}),
-                },
-              },
-        );
-      });
-
       const data = yield* readMigrationVerificationData({
         annotation,
       }).pipe(
-        Effect.provideContext(serviceStubs(reads)),
+        Effect.provideContext(
+          serviceStubs(
+            reads,
+            Context.make(
+              PluginSettings,
+              stubService<PluginSettings["Service"]>("PluginSettings", {
+                current: Effect.succeed(defaults),
+              }),
+            ),
+            Context.make(
+              NoteIndex,
+              stubService<NoteIndex["Service"]>("NoteIndex", {
+                whenIndexed: Effect.void,
+                getNotesByItemKey: () => Effect.succeed([]),
+                getImportedNoteByNoteKey: () => Effect.succeed([]),
+              }),
+            ),
+            Context.make(
+              ZoteroPref,
+              stubService<ZoteroPref["Service"]>("ZoteroPref", {
+                current: Effect.succeed(
+                  stubService<ZoteroPrefSnapshot>("ZoteroPrefSnapshot", {
+                    dataDir: "",
+                    baseAttachmentPath: null,
+                  }),
+                ),
+              }),
+            ),
+          ),
+        ),
         Effect.provideService(
           LibraryScope,
           stubService<LibraryScope["Service"]>("LibraryScope", {
@@ -128,11 +166,9 @@ it.effect.each([
       );
 
       expect(data).toMatchObject({
-        note: { root: "note", key: "RELA2345" },
-        filename: { root: "filename", key: "RELA2345" },
-        annotation: hasAnnotation
-          ? { root: "annotation", key: "ANNOT234" }
-          : null,
+        note: { key: "RELA2345" },
+        filename: { key: "RELA2345" },
+        annotation: hasAnnotation ? { key: "ANNT2345" } : null,
         citation: [
           {
             citationKey: "rela2024",
@@ -141,15 +177,9 @@ it.effect.each([
         ],
       });
       expect(events).toEqual([
-        "candidate MAIN2345",
-        "read MAIN2345",
-        "render MAIN2345",
-        "candidate RELA2345",
-        "read RELA2345",
-        "render RELA2345",
-        ...(annotation && !hasAnnotation
-          ? ["candidate LATE2345", "read LATE2345", "render LATE2345"]
-          : []),
+        ...visit("MAIN2345"),
+        ...visit("RELA2345"),
+        ...(annotation && !hasAnnotation ? visit("LATE2345") : []),
       ]);
     }),
 );

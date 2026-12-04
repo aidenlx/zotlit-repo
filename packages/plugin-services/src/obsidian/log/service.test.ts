@@ -54,7 +54,7 @@ const logging = Effect.fnUntraced(function* (
         yield* Effect.sleep(CONFIGURE_TIME);
         if (failNext) {
           failNext = false;
-          return yield* new ConfigureFailed({ message: "boom" });
+          return yield* ConfigureFailed.make({ message: "boom" });
         }
         events.push("configured");
         configs.push(config);
@@ -113,14 +113,16 @@ it.effect("applies each change, closing the log file it turns off", () =>
     });
     yield* Layer.build(layer);
 
-    expect(zotlitLogger(yield* Queue.take(started))).toMatchObject({
+    const item = yield* Queue.take(started);
+    expect(zotlitLogger(item)).toMatchObject({
       sinks: ["console", "file"],
       lowestLevel: "debug",
     });
     yield* TestClock.adjust(CONFIGURE_TIME);
 
     yield* settings.update({ "log.to-file": false });
-    expect(zotlitLogger(yield* Queue.take(started)).sinks).toEqual(["console"]);
+    const fileOffConfig = yield* Queue.take(started);
+    expect(zotlitLogger(fileOffConfig).sinks).toEqual(["console"]);
     yield* TestClock.adjust(CONFIGURE_TIME);
 
     expect(events).toEqual([
@@ -143,7 +145,8 @@ it.effect("routes nothing and opens no file when log.level is null", () =>
     });
     yield* Layer.build(layer);
 
-    expect(zotlitLogger(yield* Queue.take(started)).sinks).toEqual([]);
+    const item = yield* Queue.take(started);
+    expect(zotlitLogger(item).sinks).toEqual([]);
     yield* TestClock.adjust(CONFIGURE_TIME);
     expect(events).not.toContain("open file");
   }),
@@ -162,7 +165,8 @@ it.effect("applies only the newest of the changes made while one applies", () =>
     yield* settings.update({ "log.level": "error" });
     yield* TestClock.adjust(CONFIGURE_TIME);
 
-    expect(zotlitLogger(yield* Queue.take(started)).lowestLevel).toBe("error");
+    const item = yield* Queue.take(started);
+    expect(zotlitLogger(item).lowestLevel).toBe("error");
     yield* TestClock.adjust(CONFIGURE_TIME);
   }),
 );
@@ -211,12 +215,13 @@ it.effect("reports a change it cannot apply and applies it again later", () =>
       {
         level: "error",
         rawMessage: "Could not apply the log settings",
-        error: new ConfigureFailed({ message: "boom" }),
+        error: ConfigureFailed.make({ message: "boom" }),
       },
     ]);
 
     yield* settings.update({ "server.live-update": false });
-    expect(zotlitLogger(yield* Queue.take(started)).lowestLevel).toBe("debug");
+    const item = yield* Queue.take(started);
+    expect(zotlitLogger(item).lowestLevel).toBe("debug");
     yield* TestClock.adjust(CONFIGURE_TIME);
   }),
 );

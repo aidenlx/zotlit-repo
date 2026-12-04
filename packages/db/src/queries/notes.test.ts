@@ -1,5 +1,4 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
-import { drizzle } from "drizzle-orm/node-sqlite";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -9,13 +8,15 @@ import {
   createFixtureSchema,
 } from "@zotlit/db-testing";
 
+import { hydrationReadBytes } from "./hydration-bytes.ts";
 import {
   getChildNotesByParentIDs,
+  getNoteByKey,
   getNoteRefsByItemIDs,
   getNotesByKey,
 } from "./notes.ts";
 
-import { relations } from "#drizzle/relations.ts";
+import { connectClient } from "#desktop/node-client.ts";
 
 let sqlite: DatabaseSync;
 let db: NodeDatabaseClient;
@@ -23,7 +24,7 @@ let db: NodeDatabaseClient;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   seed(sqlite);
-  db = drizzle({ client: sqlite, relations });
+  db = connectClient(sqlite);
 });
 
 afterEach(() => {
@@ -60,6 +61,34 @@ describe("getNoteRefsByItemIDs", () => {
   it("returns an empty map for empty input", () => {
     expect(getNoteRefsByItemIDs(db, [])).toEqual(new Map());
   });
+});
+
+it("charges the note body only for reads that return it", () => {
+  const noteID = Number(
+    sqlite.prepare("select itemID from items where key='LIVE'").get()!.itemID,
+  );
+  const titles = () =>
+    hydrationReadBytes(db, { kind: "note-refs", ids: [noteID] });
+  const bodies = () =>
+    hydrationReadBytes(db, {
+      kind: "note-bodies",
+      libraryID: 1,
+      keys: ["LIVE"],
+    });
+  const beforeTitle = titles(),
+    beforeBody = bodies();
+  sqlite
+    .prepare("update itemNotes set note=? where itemID=?")
+    .run("論".repeat(8192), noteID);
+  expect(titles()).toBe(beforeTitle);
+  expect(bodies()).toBeGreaterThan(beforeBody + 8192);
+  expect(
+    hydrationReadBytes(db, {
+      kind: "note-bodies",
+      libraryID: 1,
+      keys: ["TRASHED", "MISSING"],
+    }),
+  ).toBe(0);
 });
 
 describe("getNotesByKey", () => {
@@ -109,6 +138,43 @@ describe("getNotesByKey", () => {
 
   it("returns no notes for empty input", () => {
     expect(getNotesByKey(db, 1, [])).toEqual([]);
+  });
+});
+
+describe("getNoteByKey", () => {
+  it("returns a live note with its body", () => {
+    expect(getNoteByKey(db, "CHILD002", { libraryID: 1 })).toMatchObject({
+      itemID: 401,
+      key: "CHILD002",
+      parentItemID: 300,
+      note: "<p>Two</p>",
+    });
+  });
+
+  it("returns null for a missing, trashed, non-note, or other-library key", () => {
+    for (const key of ["MISSING", "TRASHED", "NOTANOTE"])
+      expect(getNoteByKey(db, key, { libraryID: 1 })).toBeNull();
+    expect(getNoteByKey(db, "LIVE", { libraryID: 2 })).toBeNull();
+  });
+});
+
+describe("notes of a key that two libraries share", () => {
+  it("answers only from the asked library", () => {
+    sqlite.exec(`
+      insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+        values (500, 1, '2024-01-05 00:00:00', '2024-01-05 00:00:00', 2, 'LIVE');
+      insert into itemNotes (itemID, parentItemID, note, title)
+        values (500, null, '<p>Group note</p>', 'Group');
+    `);
+
+    expect(
+      getNotesByKey(db, 1, ["LIVE"]).map((n) => [n.itemID, n.note]),
+    ).toEqual([[100, "<p>Live note</p>"]]);
+    expect(
+      getNotesByKey(db, 2, ["LIVE"]).map((n) => [n.itemID, n.note]),
+    ).toEqual([[500, "<p>Group note</p>"]]);
+    expect(getNoteByKey(db, "LIVE", { libraryID: 1 })?.itemID).toBe(100);
+    expect(getNoteByKey(db, "LIVE", { libraryID: 2 })?.itemID).toBe(500);
   });
 });
 

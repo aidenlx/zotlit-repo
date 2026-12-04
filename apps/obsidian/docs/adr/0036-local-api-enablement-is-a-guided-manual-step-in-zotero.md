@@ -11,5 +11,5 @@ Zotero ships its HTTP server on but the `httpServer.localAPI.enabled` preference
 ## Consequences
 
 - `prefs.js` supplies the Zotero HTTP port only; it is not a signal for the local API state.
-- ZotLit leaves the "local API disabled" reading only through a fresh Capability Probe: an edit gesture, the settings action, a Freshness Signal, or a resolved-paths change, as issue 824 set out.
+- ZotLit leaves the "local API disabled" reading only through a fresh Capability Probe: an edit gesture, the settings action, or a resolved-paths change, as issue 824 set out.
 - The Companion has no inbound channel from Obsidian and gains none here.

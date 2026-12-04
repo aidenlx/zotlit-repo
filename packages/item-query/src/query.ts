@@ -1,23 +1,27 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
+import { ItemQueryDatabase, sortOperation } from "@zotlit/db/item-query";
 import type {
-  ItemQueryDatabase,
   ItemQueryDatabaseError,
   ItemQueryLayoutError,
 } from "@zotlit/db/item-query";
+import {
+  onlineReadLimits,
+  payloadMemoryBytes,
+} from "@zotlit/shared/worker-memory";
 
 import { collectionWarnings } from "./collection-warnings.ts";
+import { datasetEngine } from "./dataset-engines.ts";
 import type { QueryDataset } from "./dataset.ts";
-import { diagnoseUnusedFormula, diagnoseWarning } from "./diagnose.ts";
 import type { WarningSource } from "./diagnose.ts";
+import { diagnoseUnusedFormula, diagnoseWarning } from "./diagnose.ts";
 import type { ItemQueryError } from "./error.ts";
 import { consumeDataset } from "./execution.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import { indexedKeyWarnings } from "./indexed-key-selection.ts";
 import { readQueryClock } from "./query-clock.ts";
-import { openQuerySources } from "./query-sources.ts";
 import type { QuerySources } from "./query-sources.ts";
-import { planRequest } from "./request.ts";
+import { openQuerySources } from "./query-sources.ts";
 import type {
   ItemQueryRequest,
   QueryResult,
@@ -26,23 +30,26 @@ import type {
   QueryGroup,
   TargetLibrary,
 } from "./request.ts";
+import { planRequest } from "./request.ts";
 
 export interface QuerySummary extends QueryMetadata {
-  readonly groups?: readonly Omit<QueryGroup, "rows">[];
+  readonly groups?: Iterable<Omit<QueryGroup, "rows">> & {
+    at(index: number): Omit<QueryGroup, "rows"> | undefined;
+  };
   readonly totalCount?: number;
   readonly matchedCount: number;
 }
 
 const expressionWarnings = Effect.fnUntraced(function* (
   source: WarningSource,
-  expression: FilterPlan,
+  expression: FilterPlan<never, unknown>,
   {
     dataset,
     libraries,
     sources,
     warning,
   }: {
-    dataset: QueryDataset<any>;
+    dataset: QueryDataset;
     libraries: readonly TargetLibrary[];
     sources: QuerySources;
     warning: Parameters<typeof diagnoseWarning>[2];
@@ -62,19 +69,93 @@ export interface QueryConsumer<A, E = never, R = never> {
     rows: readonly QueryRow[],
     groupIndex?: number,
   ): Effect.Effect<void, E, R>;
-  end(): Effect.Effect<A, E, R>;
+  readonly end: Effect.Effect<A, E, R>;
 }
 
-export function collectQuery<Request extends ItemQueryRequest>(
-  dataset: QueryDataset<Request>,
-  request: Request,
+export class ItemQueryResultTooLarge extends Schema.TaggedError<
+  ItemQueryResultTooLarge,
+  { readonly brand: unique symbol }
+>()("ItemQueryResultTooLarge", {}) {
+  override get message() {
+    return "The complete result exceeds the available memory.";
+  }
+}
+
+export function admitCollectedQuery<
+  A,
+  S extends Pick<QuerySummary, "returnedCount" | "groups">,
+>(summary: S, collect: (admitted: S) => QueryConsumer<A>) {
+  return Effect.gen(function* () {
+    const { budgetBytes } = yield* ItemQueryDatabase;
+    if (budgetBytes === undefined) return collect(summary);
+    let remaining = onlineReadLimits.completeViewBytes;
+    if (summary.returnedCount * 96 > remaining)
+      return yield* ItemQueryResultTooLarge.make();
+    let admitted = summary;
+    if (summary.groups) {
+      const groups: Omit<QueryGroup, "rows">[] = [];
+      const cursor = summary.groups[Symbol.iterator]();
+      let done = false;
+      while (!done && remaining >= 0) {
+        yield* sortOperation(() => {
+          for (let i = 0; i < 128; i++) {
+            const next = cursor.next();
+            if (next.done) {
+              done = true;
+              break;
+            }
+            remaining -= 96 + payloadMemoryBytes(next.value.value, remaining);
+            if (remaining < 0) break;
+            groups.push(next.value);
+          }
+        });
+      }
+      if (remaining < 0) return yield* ItemQueryResultTooLarge.make();
+      admitted = { ...summary, groups };
+    }
+    const pages: { rows: readonly QueryRow[]; groupIndex?: number }[] = [];
+    return {
+      write: (rows: readonly QueryRow[], groupIndex?: number) =>
+        Effect.suspend(() => {
+          let bytes = 64;
+          for (const row of rows) {
+            bytes +=
+              96 +
+              2 *
+                (row.indexedKey.length +
+                  (row.itemIndexedKey?.length ?? 0) +
+                  (row.attachmentIndexedKey?.length ?? 0));
+            bytes += payloadMemoryBytes(row.values, remaining - bytes);
+            if (bytes > remaining) break;
+          }
+          if (bytes > remaining)
+            return Effect.fail(ItemQueryResultTooLarge.make());
+          remaining -= bytes;
+          pages.push({ rows, groupIndex });
+          return Effect.void;
+        }),
+      end: Effect.gen(function* () {
+        const sink = collect(admitted);
+        for (const page of pages) yield* sink.write(page.rows, page.groupIndex);
+        return yield* sink.end;
+      }),
+    } satisfies QueryConsumer<A, ItemQueryResultTooLarge>;
+  });
+}
+
+export function collectQuery(
+  dataset: QueryDataset,
+  request: ItemQueryRequest,
 ): Effect.Effect<
   QueryResult,
-  ItemQueryError | ItemQueryLayoutError | ItemQueryDatabaseError,
+  | ItemQueryError
+  | ItemQueryLayoutError
+  | ItemQueryDatabaseError
+  | ItemQueryResultTooLarge,
   ItemQueryDatabase
 > {
   return consumeQuery(dataset, request, (summary) =>
-    Effect.sync(() => {
+    admitCollectedQuery(summary, (summary) => {
       const rows: QueryRow[] = [];
       const {
         groups: summaries,
@@ -82,10 +163,12 @@ export function collectQuery<Request extends ItemQueryRequest>(
         matchedCount: _matched,
         ...metadata
       } = summary;
-      const groups = summaries?.map((group) => ({
-        ...group,
-        rows: [] as QueryRow[],
-      }));
+      const groups =
+        summaries &&
+        Array.from(summaries, (group) => ({
+          ...group,
+          rows: [] as QueryRow[],
+        }));
       return {
         write: (chunk, groupIndex) =>
           Effect.sync(() => {
@@ -95,20 +178,19 @@ export function collectQuery<Request extends ItemQueryRequest>(
                 : rows;
             for (const row of chunk) target.push(row);
           }),
-        end: () =>
-          Effect.succeed<QueryResult>(
-            groups
-              ? { ...metadata, totalCount: totalCount!, groups }
-              : { ...metadata, rows },
-          ),
+        end: Effect.sync((): QueryResult =>
+          groups
+            ? { ...metadata, totalCount: totalCount!, groups }
+            : { ...metadata, rows },
+        ),
       };
     }),
   );
 }
 
-export function consumeQuery<Request extends ItemQueryRequest, A, E, R>(
-  dataset: QueryDataset<Request>,
-  request: Request,
+export function consumeQuery<A, E, R>(
+  dataset: QueryDataset,
+  request: ItemQueryRequest,
   begin: (summary: QuerySummary) => Effect.Effect<QueryConsumer<A, E, R>, E, R>,
 ): Effect.Effect<
   A,
@@ -117,18 +199,16 @@ export function consumeQuery<Request extends ItemQueryRequest, A, E, R>(
 > {
   return Effect.gen(function* () {
     const sources = yield* openQuerySources;
-    const plan = yield* planRequest(
-      dataset,
-      request,
-      yield* sources.formulaSourceCheck(request),
-    );
+    const formulaSourceCheck = yield* sources.formulaSourceCheck(request);
+    const plan = yield* planRequest(dataset, request, formulaSourceCheck);
     const { query, sorts } = plan;
     const clock = yield* readQueryClock;
-    const run = yield* dataset.open(plan, request, { clock, sources });
+    const engine = datasetEngine(dataset);
+    const run = yield* engine.open(plan, request, { clock, sources });
     return yield* consumeDataset(
       {
         ...run,
-        dataset,
+        dataset: engine,
         sources,
         filter: plan.filter?.root,
         query,
@@ -150,14 +230,16 @@ export function consumeQuery<Request extends ItemQueryRequest, A, E, R>(
                 sources,
                 warning: { clock, dataset, context: query.context },
               }),
+            { concurrency: 1 },
           )).flat(),
           ...plan.unusedFormulas.map(diagnoseUnusedFormula),
         ],
         formulaDiagnostics: plan.formulaDiagnostics ?? undefined,
         libraries: request.libraries,
+        uses: request.uses,
         sort: plan.order,
-        readScanPage: dataset.readScanPage,
-        readUniverseRows: dataset.readUniverseRows,
+        readScanPage: engine.readScanPage,
+        readUniverseRows: engine.readUniverseRows,
         keys: (item) => sorts.map((sort) => sort.key(item, clock)),
         groupValues: plan.group && plan.group.values,
       },

@@ -12,10 +12,10 @@ import type {
   WithContext,
 } from "schema-dts";
 
-import { getLocale } from "@/paraglide/runtime.js";
-
 import { getPageLocaleState } from "./locale-state.ts";
 import { appName, baseURL, gitConfig, repoUrl } from "./shared.ts";
+
+import { getLocale } from "#paraglide/runtime.js";
 
 const logoUrl = `${baseURL}/logo/zotlit-logo-512.png`;
 const obsidianDirectoryUrl = "https://community.obsidian.md/plugins/zotlit";
@@ -217,7 +217,11 @@ export function breadcrumbListSchema(
       ...crumb,
       url: getPageLocaleState(crumb.url, locale).canonicalPath,
     }))
-    .filter((crumb) => !seen.has(crumb.url) && seen.add(crumb.url));
+    .filter((crumb) => {
+      if (seen.has(crumb.url)) return false;
+      seen.add(crumb.url);
+      return true;
+    });
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",

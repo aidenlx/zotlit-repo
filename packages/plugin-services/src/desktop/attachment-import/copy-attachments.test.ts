@@ -34,16 +34,16 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       const mtime = 1_704_067_200;
       yield* Effect.promise(() => utimes(source, mtime, mtime));
 
-      expect(
-        yield* copyAttachments([
-          { source: { kind: "path", path: source }, dest },
-        ]),
-      ).toEqual({
+      const copyAttachmentsResult = yield* copyAttachments([
+        { source: { kind: "path", path: source }, dest },
+      ]);
+      expect(copyAttachmentsResult).toEqual({
         copied: 1,
         skipped: 0,
         missing: 0,
       });
-      expect(yield* Effect.promise(() => readFile(dest, "utf8"))).toBe("image");
+      const file = yield* Effect.promise(() => readFile(dest, "utf8"));
+      expect(file).toBe("image");
 
       const [sourceStat, destStat] = yield* Effect.promise(() =>
         Promise.all([stat(source), stat(dest)]),
@@ -51,11 +51,10 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
       expect(destStat.size).toBe(sourceStat.size);
       expect(destStat.mtimeMs).toBe(sourceStat.mtimeMs);
 
-      expect(
-        yield* copyAttachments([
-          { source: { kind: "path", path: source }, dest },
-        ]),
-      ).toEqual({
+      const secondCopy = yield* copyAttachments([
+        { source: { kind: "path", path: source }, dest },
+      ]);
+      expect(secondCopy).toEqual({
         copied: 0,
         skipped: 1,
         missing: 0,
@@ -75,7 +74,8 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         const item = { source: { kind: "path", path: source }, dest } as const;
 
         yield* copyAttachments([item]);
-        expect(yield* copyAttachments([item])).toEqual({
+        const copyAttachmentsResult = yield* copyAttachments([item]);
+        expect(copyAttachmentsResult).toEqual({
           copied: 0,
           skipped: 1,
           missing: 0,
@@ -91,18 +91,20 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         const presentDest = join(dir, "present-dest.png");
         yield* Effect.promise(() => writeFile(present, "image"));
 
-        expect(
-          yield* copyAttachments([
-            {
-              source: { kind: "path", path: join(dir, "missing.png") },
-              dest: join(dir, "missing-dest.png"),
-            },
-            { source: { kind: "path", path: present }, dest: presentDest },
-          ]),
-        ).toEqual({ copied: 1, skipped: 0, missing: 1 });
-        expect(yield* Effect.promise(() => readFile(presentDest, "utf8"))).toBe(
-          "image",
-        );
+        const copyAttachmentsResult = yield* copyAttachments([
+          {
+            source: { kind: "path", path: join(dir, "missing.png") },
+            dest: join(dir, "missing-dest.png"),
+          },
+          { source: { kind: "path", path: present }, dest: presentDest },
+        ]);
+        expect(copyAttachmentsResult).toEqual({
+          copied: 1,
+          skipped: 0,
+          missing: 1,
+        });
+        const file = yield* Effect.promise(() => readFile(presentDest, "utf8"));
+        expect(file).toBe("image");
       }),
   );
 
@@ -117,14 +119,16 @@ layer(NodeFileSystem.layer)("copyAttachments", (it) => {
         yield* Effect.promise(() => utimes(source, mtimeSeconds, mtimeSeconds));
         const handle = yield* (yield* FileSystem.FileSystem).open(source);
 
-        expect(
-          yield* copyAttachments([
-            { source: { kind: "handle", handle }, dest },
-          ]),
-        ).toEqual({ copied: 1, skipped: 0, missing: 0 });
-        expect(yield* Effect.promise(() => readFile(dest, "utf8"))).toBe(
-          "image",
-        );
+        const copyAttachmentsResult = yield* copyAttachments([
+          { source: { kind: "handle", handle }, dest },
+        ]);
+        expect(copyAttachmentsResult).toEqual({
+          copied: 1,
+          skipped: 0,
+          missing: 0,
+        });
+        const file = yield* Effect.promise(() => readFile(dest, "utf8"));
+        expect(file).toBe("image");
         expect((yield* Effect.promise(() => stat(dest))).mtimeMs).toBe(
           mtimeSeconds * 1000,
         );

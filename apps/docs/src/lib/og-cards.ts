@@ -1,13 +1,14 @@
+import { Effect, Schema } from "effect";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import * as v from "valibot";
 
 type Messages = typeof import("#paraglide/messages.js");
-import { scanContent } from "./content-scan.ts";
 import type { ContentEntry } from "./content-scan.ts";
-import { chineseCatalogPages } from "./i18n.ts";
+import { scanContent } from "./content-scan.ts";
 import type { SiteLocale } from "./i18n.ts";
+import { chineseCatalogPages } from "./i18n.ts";
 import type { CardProps } from "./og-card.tsx";
+import type { OgType } from "./shared.ts";
 import {
   baseURL,
   docsPageTitle,
@@ -15,34 +16,35 @@ import {
   ogImageUrl,
   publishedOn,
 } from "./shared.ts";
-import type { OgType } from "./shared.ts";
 
-const docsCard = v.object({
-  title: v.string(),
-  searchTitle: v.optional(v.string()),
-  description: v.optional(v.string()),
+const docsCard = Schema.Struct({
+  title: Schema.String,
+  searchTitle: Schema.optional(Schema.String),
+  description: Schema.optional(Schema.String),
 });
 
-const blogCard = v.object({
-  title: v.string(),
-  description: v.optional(v.string()),
-  author: v.optional(v.string(), "aidenlx"),
+const blogCard = Schema.Struct({
+  title: Schema.String,
+  description: Schema.optional(Schema.String),
+  author: Schema.String.pipe(
+    Schema.withDecodingDefault(Effect.succeed("aidenlx")),
+  ),
   date: publishedOn,
 });
 
-const changelogCard = v.object({
-  title: v.optional(v.string()),
-  description: v.optional(v.string()),
-  version: v.string(),
+const changelogCard = Schema.Struct({
+  title: Schema.optional(Schema.String),
+  description: Schema.optional(Schema.String),
+  version: Schema.String,
   date: publishedOn,
 });
 
-const lessonCard = v.object({
-  title: v.string(),
-  description: v.string(),
-  lesson: v.number(),
-  minutes: v.number(),
-  steps: v.array(v.unknown()),
+const lessonCard = Schema.Struct({
+  title: Schema.String,
+  description: Schema.String,
+  lesson: Schema.Finite,
+  minutes: Schema.Finite,
+  steps: Schema.Array(Schema.Unknown),
 });
 
 function editionSite(locale: SiteLocale): string {
@@ -108,18 +110,18 @@ const chineseLandingTypes = new Set<OgType>(
   ),
 );
 
-function cardsOf<Schema extends v.GenericSchema>(
+function cardsOf<S extends Schema.Decoder<unknown>>(
   type: OgType,
   entries: ContentEntry[],
   read: {
     locale: SiteLocale;
-    schema: Schema;
-    toCard: (data: v.InferOutput<Schema>) => CardProps;
+    schema: S;
+    toCard: (data: S["Type"]) => CardProps;
   },
 ): [string, CardProps][] {
   return entries.map((entry) => [
     ogImageUrl(type, { slugs: entry.slugs, locale: read.locale }),
-    read.toCard(v.parse(read.schema, entry.frontmatter)),
+    read.toCard(Schema.decodeUnknownSync(read.schema)(entry.frontmatter)),
   ]);
 }
 
@@ -184,13 +186,20 @@ function editionCards(
   ];
 }
 
+function isMessages(value: unknown): value is Messages {
+  return (
+    typeof value === "object" && value !== null && "docs_learn_title" in value
+  );
+}
+
 export async function ogCards(
   packageRoot: string,
 ): Promise<Map<string, CardProps>> {
   const messagesUrl = pathToFileURL(
     join(packageRoot, "src/paraglide/messages.js"),
   );
-  const m: Messages = await import(messagesUrl.href);
+  const m: unknown = await import(messagesUrl.href);
+  if (!isMessages(m)) throw new Error(`No messages in ${messagesUrl.href}`);
   return new Map<string, CardProps>([
     ...editionCards(m, packageRoot, "en"),
     ...editionCards(m, packageRoot, "zh-CN"),

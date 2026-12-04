@@ -12,7 +12,7 @@ Scan lesson stills, optional posters, and clips by folder and numbered step so n
 
 ## Skill archives
 
-Build the installable archive and discovery index together from the checked-out skill and OpenAI metadata. Keep evaluation fixtures and their runtime in the repository. Publish both at the static `/.well-known/agent-skills` paths, using the selected docs line's origin. Pin archive URLs to the build commit and digest the exact bytes that the index references. The ZIP must avoid both the build clock and the build time zone. Two builds in different time zones currently emit different bytes at the same URL. [Archive reproducibility follow-up](https://github.com/aidenlx/zotlit-repo/issues/116)
+Build the installable archive and discovery index together from the checked-out skill and OpenAI metadata. Keep evaluation fixtures and their runtime in the repository. Publish both at the static `/.well-known/agent-skills` paths, using the selected docs line's origin. Pin archive URLs to the build commit and digest the exact bytes that the index references. The ZIP avoids both the build clock and the build time zone by stamping entries with a fixed local timestamp (`2000-01-01T00:00:00`) so builds in different time zones emit identical bytes at the same URL.
 
 The discovery index follows the [Agent Skills discovery schema](https://schemas.agentskills.io/discovery/0.2.0/schema.json).
 
@@ -67,8 +67,8 @@ version pin from the committed vault script so a local edit
 shows as a bypass. Keep build, record, and recut commands.
 Recording one clip can run earlier steps to establish its
 state. Set the native switch for a real desktop input
-recording. Store take records under the private video clone
-when present, or in scratch. Keep the raw frames out of Git.
+recording. Store take records in scratch. Keep the raw frames
+out of Git.
 
 [Camera](../../../../packages/e2e/src/docs-walks/camera.ts) ·
 [Encoder](../../../../packages/e2e/src/docs-walks/clip-encode.ts) ·

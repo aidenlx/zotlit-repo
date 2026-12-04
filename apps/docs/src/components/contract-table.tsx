@@ -1,23 +1,23 @@
-import Link from "fumadocs-core/link";
-import { asMarkdown } from "fumadocs-core/server";
-import type { ReactNode } from "react";
-
-import pageModel from "@/lib/template-contract/generated/page-model.json" with { type: "json" };
-import { renderContractTableMarkdown } from "@/lib/template-contract/gfm.ts";
-import { sectionOf } from "@/lib/template-contract/model.ts";
 import type {
   Doc,
   ItemTypeRow,
   PageModel,
   RowModel,
   TableModel,
-} from "@/lib/template-contract/model.ts";
-import * as m from "@/paraglide/messages.js";
+} from "#lib/template-contract/model.ts";
+import Link from "fumadocs-core/link";
+import { asMarkdown } from "fumadocs-core/server";
+import type { ReactNode } from "react";
 
-import { TypeTable } from "./type-table.tsx";
 import type { DetailNode, TypeNode } from "./type-table.tsx";
+import { TypeTable } from "./type-table.tsx";
 
-const model = pageModel as unknown as Pick<PageModel, "sections">;
+import pageModel from "#lib/template-contract/generated/page-model.json" with { type: "json" };
+import { renderContractTableMarkdown } from "#lib/template-contract/gfm.ts";
+import { sectionOf } from "#lib/template-contract/model.ts";
+import * as m from "#paraglide/messages.js";
+
+const model = pageModel as Pick<PageModel, "sections">;
 
 export function ContractTable({ section }: { section: string }) {
   if (asMarkdown()) return renderContractTableMarkdown(model, section);
@@ -121,19 +121,15 @@ function itemTypeNodes(rows: readonly ItemTypeRow[]): Record<string, TypeNode> {
 
 function renderDoc(doc: Doc): ReactNode {
   return doc.map((paragraph, index) => (
-    // oxlint-disable-next-line no-array-index-key -- paragraphs have no stable id
     <p key={index}>
       {paragraph.map((node, nodeIndex) => {
         switch (node.kind) {
           case "text":
-            // oxlint-disable-next-line no-array-index-key -- runs have no stable id
             return <span key={nodeIndex}>{node.value}</span>;
           case "code":
-            // oxlint-disable-next-line no-array-index-key -- runs have no stable id
             return <code key={nodeIndex}>{node.value}</code>;
           case "link":
             return (
-              // oxlint-disable-next-line no-array-index-key -- runs have no stable id
               <Link key={nodeIndex} href={node.href}>
                 {node.code ? <code>{node.text}</code> : node.text}
               </Link>

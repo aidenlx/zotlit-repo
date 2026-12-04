@@ -25,15 +25,15 @@ describe("showWorkbenchLinkOutcome", () => {
     [LinkOutcome.InvalidLink(), m.notice_protocol_invalid()],
   ] as const)("tells a refused link: %o", ([outcome, message]) =>
     Effect.gen(function* () {
-      expect(yield* noticesOf(outcome)).toEqual([
-        { message, duration: undefined },
-      ]);
+      const notices = yield* noticesOf(outcome);
+      expect(notices).toEqual([{ message, duration: undefined }]);
     }),
   );
 
   it.effect.each([LinkOutcome.Opened()])("shows nothing for %o", (outcome) =>
     Effect.gen(function* () {
-      expect(yield* noticesOf(outcome)).toEqual([]);
+      const notices = yield* noticesOf(outcome);
+      expect(notices).toEqual([]);
     }),
   );
 });

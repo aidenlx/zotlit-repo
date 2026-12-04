@@ -38,8 +38,8 @@ import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { heldResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
 import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { graphCitationAdditions, NO_ADDITIONS } from "./adapter.ts";
 import type { GraphCitationAdditions } from "./adapter.ts";
+import { graphCitationAdditions, NO_ADDITIONS } from "./adapter.ts";
 import { wrapNodeClick } from "./click.ts";
 import {
   AUTHOR_TITLE_LABELS,
@@ -49,19 +49,19 @@ import {
 import { renderWithFacade } from "./facade.ts";
 import { graphCitationFilters, installFilterRows } from "./filters.ts";
 import { installGroupsButton } from "./groups.ts";
-import { wrapNodeHover } from "./hover.ts";
 import type { NodeHoverDeps } from "./hover.ts";
+import { wrapNodeHover } from "./hover.ts";
+import type { GraphLeafMembers } from "./install.ts";
 import {
   GRAPH_CORE_PLUGIN_ID,
   GRAPH_VIEW_TYPES,
   graphMembersOf,
 } from "./install.ts";
-import type { GraphLeafMembers } from "./install.ts";
 import { GraphLinkColor, installLinkColors } from "./link-color.ts";
 import { GraphNodeColors, installNodeColors } from "./node-color.ts";
 import { applyCitationGraphPreset } from "./preset.ts";
-import { wrapNodeRightClick } from "./right-click.ts";
 import type { NodeRightClickDeps } from "./right-click.ts";
+import { wrapNodeRightClick } from "./right-click.ts";
 import { rowFlag } from "./rows.ts";
 import { deferredLeafOptions, savedLeafOptions } from "./saved-options.ts";
 import { installGraphViewState } from "./view-state.ts";
@@ -133,21 +133,21 @@ export const layerGraphCitations = Layer.effect(
     const citationPopover = yield* CitationPopover;
     const settings = yield* PluginSettings;
     const bridge = yield* scopedBridge;
-    const run = Effect.runSyncWith(yield* Effect.context<never>());
+    const context = yield* Effect.context<never>();
+    const run = Effect.runSyncWith(context);
 
-    const savedLeaves = yield* Ref.make(
-      yield* workspace.readWorkspaceFile.pipe(
-        Effect.map((layout) => savedLeafOptions(layout)),
-        Effect.catchCause((cause) =>
-          Effect.logWarning(
-            "Workspace file unreadable; local graph rows start fresh",
-          ).pipe(
-            Effect.annotateLogs({ cause }),
-            Effect.as(new Map<string, GraphOptions>()),
-          ),
+    const workspaceFile = yield* workspace.readWorkspaceFile.pipe(
+      Effect.map((layout) => savedLeafOptions(layout)),
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "Workspace file unreadable; local graph rows start fresh",
+        ).pipe(
+          Effect.annotateLogs({ cause }),
+          Effect.as(new Map<string, GraphOptions>()),
         ),
       ),
     );
+    const savedLeaves = yield* Ref.make(workspaceFile);
 
     const labels = new Map<string, HeldLabel | null>();
     const staleLabels = new Set<string>();
@@ -185,8 +185,10 @@ export const layerGraphCitations = Layer.effect(
       lookup = null;
     };
 
-    const graphLeaves = Effect.forEach(GRAPH_VIEW_TYPES, (type) =>
-      workspace.leavesOfType(type),
+    const graphLeaves = Effect.forEach(
+      GRAPH_VIEW_TYPES,
+      (type) => workspace.leavesOfType(type),
+      { concurrency: 1 },
     ).pipe(Effect.map((found) => found.flat()));
 
     const installed = graphLeaves.pipe(
@@ -340,8 +342,11 @@ export const layerGraphCitations = Layer.effect(
         const keys = new Map<string, string>();
         for (const [id, node] of Object.entries(installation.drawn)) {
           if (node.type === "tag" || node.type === "attachment") continue;
-          let key = installation.additions.literatureNotes.has(id)
-            ? (itemKeyFromFrontmatter(yield* metadata.cache(id)) ?? undefined)
+          const cache = installation.additions.literatureNotes.has(id)
+            ? yield* metadata.cache(id)
+            : null;
+          let key = cache
+            ? (itemKeyFromFrontmatter(cache) ?? undefined)
             : undefined;
           const citekey = installation.additions.citedWorkNodes.get(id);
           if (citekey !== undefined) {
@@ -577,7 +582,8 @@ export const layerGraphCitations = Layer.effect(
     const rebuildRows = Effect.gen(function* () {
       const wikilinks = yield* Ref.get(wikilinkCitations);
       for (const { leaf, installation } of yield* installed) {
-        replaceRows(installation, yield* savedOptions(leaf), wikilinks);
+        const savedOptionsResult = yield* savedOptions(leaf);
+        replaceRows(installation, savedOptionsResult, wikilinks);
         yield* render(installation.members);
       }
       yield* Effect.logDebug("Graph rows rebuilt").pipe(

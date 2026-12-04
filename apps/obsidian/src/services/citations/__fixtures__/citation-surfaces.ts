@@ -1,36 +1,30 @@
+import "@zotlit/citations/__fixtures__/dom-parser.ts";
 import { testPluginHost } from "@zotlit/obsidian-kit/__fixtures__/plugin-host.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { missingStyleChanges } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
+import { missingStyleChanges, renderInvalidated } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import { delay } from "@std/async";
-import { Context, DateTime, Effect, FileSystem, Layer, Stream } from "effect";
+import { Context, Effect, FileSystem, Layer, Stream } from "effect";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
   App,
-  EventRef,
-  HoverParent,
   LinkCache,
-  Workspace,
-  WorkspaceLeaf,
 } from "obsidian";
-import { act } from "preact/test-utils";
-import { vi } from "vitest";
+import { expect } from "vitest";
 
 import { testEvent } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
 import { createObsidianHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
-import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { layerUnreadViewServices } from "@/services/__fixtures__/view-atoms.ts";
+import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { spliceFrontMatter } from "@zotlit/obsidian-kit/live-text.ts";
@@ -41,7 +35,6 @@ import {
   createCitationIndexHarness,
   GROUP_LIBRARY_ID,
   groupLibrary,
-  harnessApp,
   KEY_A,
   KEY_B,
   LibraryScopeStub,
@@ -50,7 +43,12 @@ import {
 import type { CitationIndexHarness } from "@zotlit/citations/__fixtures__/citation-index/test-harness.ts";
 import { inProcessParseClient } from "@zotlit/citations/core/citation-parse/in-process.ts";
 import { CitationParse } from "@zotlit/citations/obsidian/citation-parse/service.ts";
-import { citationPopoverFixture } from "@zotlit/citations/__fixtures__/citation-popover.ts";
+import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
+import { readCitationPopover, citationPopoverNoteChanges } from "@zotlit/citations/desktop/citation-popover/layer.tsx";
+import { inlineText } from "@zotlit/citations/obsidian/pandoc/inline-content.tsx";
+import { copiedBibliographyText } from "@zotlit/citations/obsidian/references/copied-bibliography.ts";
+import { holdReferencesModel, makeReferencesModel } from "@zotlit/citations/desktop/references/model.ts";
+import { documentPresentationTitle, documentPresentationBody, documentProfileRecovery } from "@zotlit/citations/desktop/references/References.tsx";
 import { firstText } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { citationTextFixture } from "@zotlit/citations/__fixtures__/citation-text.ts";
 import { CitationText } from "@zotlit/citations/obsidian/citation-text/service.ts";
@@ -68,8 +66,8 @@ import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.
 import {
   applySettings,
   buildSeededSettings,
-} from "@/services/settings/__fixtures__.ts";
-import type { SettingsFixture } from "@/services/settings/__fixtures__.ts";
+} from "#obsidian/settings/__fixtures__.ts";
+import type { SettingsFixture } from "#obsidian/settings/__fixtures__.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
@@ -82,42 +80,18 @@ import { applyCitationPresentation } from "@zotlit/citations/obsidian/citation-p
 import type { CitationPresentationChoice } from "@zotlit/citations/obsidian/citation-presentation/presentation.ts";
 import { runPandocExport } from "@zotlit/citations/desktop/pandoc-export/register.ts";
 import type { PandocExportDeps } from "@zotlit/citations/desktop/pandoc-export/register.ts";
-import { ReferencesView } from "@zotlit/citations/desktop/references/view.tsx";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
+
+import { settleOn } from "./settle.ts";
 import {
+  answerExportModal,
+  answerZotero,
   citedWorks,
-  clipboardWrites,
   exportRun,
   resetCitationSurfaceMocks,
 } from "./citation-surface-mocks.ts";
 import type { CitedWork } from "./citation-surface-mocks.ts";
-
-vi.mock("@zotlit/citations/desktop/pandoc-export/modal.ts", async () => ({
-  openPandocExportModal: (await import("./citation-surface-mocks.ts"))
-    .answerExportModal,
-}));
-
-vi.mock("@zotlit/citations/desktop/pandoc/bibliography.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@zotlit/citations/desktop/pandoc/bibliography.ts")>()),
-  fetchBibliography: (await import("./citation-surface-mocks.ts"))
-    .fetchCitedBibliography,
-}));
-
-vi.mock("@zotlit/plugin-kernel/clipboard.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@zotlit/plugin-kernel/clipboard.ts")>()),
-  writeClipboardRichText: (await import("./citation-surface-mocks.ts"))
-    .collectClipboardWrite,
-}));
-
-
-vi.mock("@zotlit/obsidian-kit/components/obsidian/icon-button.tsx", async (importOriginal) => {
-  const { createElement } = await import("react");
-  return {
-    ...(await importOriginal<typeof import("@zotlit/obsidian-kit/components/obsidian/icon-button.tsx")>()),
-    IconButton: ({ icon, ...props }: { icon: string }) =>
-      createElement("button", { ...props, "data-icon": icon }),
-  };
-});
 
 export const TIMEOUT = 60_000;
 
@@ -228,16 +202,6 @@ export interface ExportedDocument {
 
 export interface OpenPopover extends Disposable {
   text(after?: string): Promise<string>;
-}
-
-class TestReferencesView extends ReferencesView {
-  open(): Promise<void> {
-    return this.onOpen();
-  }
-
-  close(): Promise<void> {
-    return this.onClose();
-  }
 }
 
 export async function openCitationVault({
@@ -359,6 +323,7 @@ export async function openCitationVault({
     Layer.mergeAll(
       layerUnreadViewServices,
       layerHost(harness.host),
+      Layer.mock(LibraryScope, {current: Effect.sync(() => harness.libraryScope.current)}),
       Layer.succeed(CitationIndex, harness.runtime.runSync(CitationIndex)),
       Layer.succeed(
         CitationLookup,
@@ -419,79 +384,54 @@ export async function openCitationVault({
     (registry) => registry.dispose(),
   );
 
-  const view = new TestReferencesView(
-    Object.assign(
-      stubService<WorkspaceLeaf>("WorkspaceLeaf", { updateHeader: () => {} }),
-      { app: undefined },
+  const waiters: (() => void)[] = [];
+  const notify = (): void => {
+    for (const resolve of waiters.splice(0)) resolve();
+  };
+  const changed = (): Promise<void> =>
+    new Promise((resolve) => waiters.push(resolve));
+  const model = makeReferencesModel();
+  stack.defer(holdReferencesModel(registry, model));
+  stack.defer(registry.subscribe(model.state, notify));
+  stack.defer(
+    subscribe(
+      citationText.runtime,
+      citationText.runtime.runSync(CitationText).events,
+      notify,
     ),
-    {
-      registry,
-      app: sidebarApp(harness),
-      openSettings: () => undefined,
-      openStyleSettings: () => undefined,
-    },
   );
-  document.body.append(view.contentEl);
-  await act(() => view.open());
-  stack.defer(async () => {
-    await act(() => view.close());
-    document.body.replaceChildren();
-  });
+  const settle = (check: () => void): Promise<void> =>
+    settleOn(changed, check, TIMEOUT / 2);
 
-  const popover = stack.use(
-    citationPopoverFixture({
-      profile: profileReader(profileSettings, harness.metadataCache),
-      host: {
-        metadataCache: harness.metadataCache,
-        vault: MemoryVault.with({
-          getFileByPath: (path: string) =>
-            harness.metadataCache.files.get(path) ?? null,
-        }),
-      },
-      db: harness.db,
-      services: { citationIndex: harness.index, citationLookup: harness.lookup, citationText, bibliographyRender: cache },
-      libraryScope: harness.libraryScope,
-    }),
-  );
-
-  const copyAction = (): HTMLElement =>
-    view.contentEl.querySelector<HTMLElement>(
-      "[data-references-copy-bibliography]",
-    )!;
-  const copyOffered = (): boolean => !copyAction().hasAttribute("disabled");
+  const state = () => registry.get(model.state);
+  const copyOffered = () => state().copy.kind === "ready";
 
   const showPopover = (citekey: string = CITATION_KEY): OpenPopover => {
-    const parent: HoverParent = { hoverPopover: null };
-    const targetEl = document.body.appendChild(document.createElement("span"));
-    popover.runtime.runSync(
-      popover.service.show({
-        event: new MouseEvent("mouseover"),
-        hoverParent: parent,
-        sourcePath: DRAFT,
-        targetEl,
-        works: [
-          {
-            citekey,
-            indexedKey: citekey === CITATION_KEY ? KEY_A : KEY_B,
-          },
-        ],
-        shown: { citation: { source: `@${citekey}`, keys: [] } },
-        open: () => undefined,
-      }),
-    );
+    const request = {
+      sourcePath: DRAFT,
+      works: [{citekey, indexedKey: citekey === CITATION_KEY ? KEY_A : KEY_B}],
+      shown: {citation: {source: `@${citekey}`, keys: []}},
+    };
+    let shown = "";
+    const subscriptions = new DisposableStack();
+    let stopRead: (() => void) | undefined;
+    const refresh = () => {
+      stopRead?.();
+      stopRead = subscribe(viewRuntime, Stream.fromEffect(readCitationPopover(request).pipe(cannotFail("The fixture reads each popover from seeded data"))), ({note, blocks}) => {
+        shown = [inlineText(note ?? []), ...blocks.flatMap(block => block.kind === "entry" ? [inlineText(block.marker ?? []), block.content ? inlineText(block.content) : block.summary] : [])].join(" ").trim();
+        notify();
+      });
+    };
+    subscriptions.defer(subscribe(viewRuntime, citationPopoverNoteChanges(viewRuntime.runSync(MetadataCache), DRAFT), refresh));
+    subscriptions.defer(subscribe(viewRuntime, renderInvalidated(cache.runtime.runSync(BibliographyRender)), refresh));
+    subscriptions.defer(() => stopRead?.());
+    refresh();
     return {
       async text(after) {
-        let shown = "";
-        await settle(() => {
-          shown = parent.hoverPopover?.hoverEl.textContent ?? "";
-          return shown.length > 0 && shown !== after;
-        });
+        await settle(() => {expect(shown).not.toBe(""); expect(shown).not.toBe(after);});
         return shown;
       },
-      [Symbol.dispose]() {
-        parent.hoverPopover?.hide();
-        targetEl.remove();
-      },
+      [Symbol.dispose]: () => subscriptions.dispose(),
     };
   };
 
@@ -508,38 +448,29 @@ export async function openCitationVault({
     const changed = Promise.withResolvers<void>();
     using cleanup = new DisposableStack();
     cleanup.defer(
-      registry.subscribe(view.model.state, (state) => {
+      registry.subscribe(model.state, (state) => {
         if (state.copy.kind === "blocked") changed.resolve();
       }),
     );
-    await act(async () => {
-      change();
-      await changed.promise;
-    });
+    change();
+    await changed.promise;
   };
 
   let exportAttempts = 0;
   const held = stack.move();
   return {
     async citationText(citekey = CITATION_KEY) {
-      let held = citationText.bridge.runSync(citationText.peek(harness.draft.path));
-      await settle(() => {
-        held = citationText.bridge.runSync(citationText.peek(harness.draft.path));
-        return held !== null && held.status !== "revalidating";
-      });
-      const { formatted } = held!.value;
-      return firstText(formatted.get(`@${citekey}`));
+      const text = await citationText.bridge.runPromise(citationText.read(harness.draft.path));
+      return firstText(text?.formatted.get(`@${citekey}`));
     },
     async sidebarText() {
-      await settle(copyOffered);
-      return view.contentEl.textContent ?? "";
+      await settle(() => expect(copyOffered()).toBe(true));
+      return state().entries.flatMap(entry => entry.kind === "rendered" ? [inlineText(entry.marker ?? []), inlineText(entry.content)] : []).join(" ");
     },
     async minimalSidebarText() {
-      const banner = (): string =>
-        view.contentEl.querySelector("[data-references-banner]")?.textContent ??
-        "";
-      await settle(() => banner().length > 0);
-      return view.contentEl.textContent ?? "";
+      await settle(() => expect(state().documentPresentationError).not.toBeNull());
+      const failure = state().documentPresentationError!;
+      return [documentPresentationTitle(failure), documentPresentationBody(failure), documentProfileRecovery(failure)?.label].join(" ");
     },
     async popoverText(citekey) {
       using shown = showPopover(citekey);
@@ -547,13 +478,10 @@ export async function openCitationVault({
     },
     showPopover,
     async copiedBibliography() {
-      await settle(copyOffered);
-      const taken = clipboardWrites.length;
-      await act(() => {
-        copyAction().click();
-      });
-      await settle(() => clipboardWrites.length > taken);
-      return clipboardWrites.at(-1)!.text;
+      await settle(() => expect(copyOffered()).toBe(true));
+      const snapshot = registry.get(model.snapshot);
+      if (!snapshot) throw new Error("No bibliography to copy");
+      return copiedBibliographyText(snapshot.entries);
     },
     copyOffered,
     async exportNote(override) {
@@ -571,7 +499,7 @@ export async function openCitationVault({
       };
     },
     vaultStyleMissing: () => vaultStyleMissing,
-    noteStyle: (path) =>
+    noteStyle: (path): unknown =>
       harness.metadataCache.fileCache.get(path)?.frontmatter?.["zotlit-csl"],
     noteBody: (path) => harness.vault.bodies.get(path),
     async setNoteStyle(style) {
@@ -613,30 +541,6 @@ export async function openCitationVault({
   };
 }
 
-function sidebarApp({ host, draft }: CitationIndexHarness): App {
-  return harnessApp(
-    host,
-    stubService<Workspace>("Workspace", {
-      getActiveFile: () => draft,
-      on: () => stubService<EventRef>("EventRef", {}),
-    }),
-  );
-}
-
-async function settle(settled: () => boolean): Promise<void> {
-  const deadline = DateTime.add(DateTime.nowUnsafe(), {
-    milliseconds: TIMEOUT / 2,
-  });
-  while (!settled()) {
-    if (DateTime.isGreaterThan(DateTime.nowUnsafe(), deadline)) {
-      throw new Error("a surface never settled");
-    }
-    await act(async () => {
-      await delay(25);
-    });
-  }
-}
-
 function exportAdapter({
   dataDir,
   engine,
@@ -673,7 +577,12 @@ function exportAdapter({
           vaultStyleId: defaultProfileStyle,
         }),
       ),
-      Context.add(CitationParse, inProcessParseClient),
+      Context.add(
+        CitationParse,
+        stubService<CitationParse["Service"]>("CitationParse", {
+          parse: (request, isCurrent) => inProcessParseClient.parse(request, isCurrent),
+        }),
+      ),
       Context.add(PluginHost, testPluginHost({ manifest: { id: "zotlit" } }).host),
       Context.add(
         FileSystem.FileSystem,
@@ -696,13 +605,9 @@ function exportAdapter({
       ),
       Context.add(PandocEngine, pandocEngineHandle(engine).binary),
       Context.add(PluginSettings, settings),
-      Context.add(
-        ZoteroHttp,
-        fakeFetchClient(() => {
-          throw new Error("No Zotero in this fixture");
-        }),
-      ),
+      Context.add(ZoteroHttp, fakeFetchClient(answerZotero)),
     ),
+    openModal: answerExportModal,
   };
 }
 

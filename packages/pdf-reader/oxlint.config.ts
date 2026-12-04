@@ -1,6 +1,9 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  promiseBridge,
+  jsPlugin,
+  nodeAllowed,
   datePattern,
   itemQuerySchemaPaths,
   parentImportPattern,
@@ -8,18 +11,40 @@ import baseConfig, {
 } from "@zotlit/config/oxlint";
 
 const hostAgnostic =
-  "The reader core is host-agnostic: it imports no Obsidian layer and no ZotLit domain package. Reach the host through ReaderHost.";
+  "The reader core imports @zotlit/pdfjs and @zotlit/ui (the key module ime.ts) and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
+
+const coreImports = (allowed: string[]) => ({
+  patterns: [
+    parentImportPattern,
+    datePattern,
+    {
+      group: [
+        "@zotlit/**",
+        ...allowed.flatMap((name) => [`!${name}`, `!${name}/**`]),
+      ],
+      message: hostAgnostic,
+    },
+  ],
+  paths: [...itemQuerySchemaPaths, ...uniqueIdPaths],
+});
 
 export default defineConfig({
   extends: [baseConfig],
-  jsPlugins: [
-    new URL("../config/oxlint-plugin-obsidian-css.ts", import.meta.url)
-      .pathname,
-  ],
+  jsPlugins: [jsPlugin("oxlint-plugin-obsidian-css.ts")],
   overrides: [
+    // The disposal signal races the Promises of pdf.js tasks.
+    promiseBridge(["src/core/engine/engine.ts"]),
+    // Build scripts and test support run in Node.
+    nodeAllowed(["build/**", "test/**"]),
+    {
+      // macOS Look Up needs the desktop app's Electron.
+      files: ["src/obsidian/host.ts"],
+      rules: { "zotlit-runtime/no-app-kind-branch": "off" },
+    },
     {
       files: ["src/core/**/*.tsx"],
       rules: {
+        "zotlit-css/no-ancestor-has-variant": "error",
         "zotlit-css/no-obsidian-class": "error",
         "zotlit-css/no-setting-in-react": "error",
       },
@@ -29,29 +54,22 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          {
-            patterns: [
-              parentImportPattern,
-              datePattern,
-              {
-                group: [
-                  "obsidian",
-                  "obsidian/**",
-                  "../obsidian",
-                  "../obsidian/**",
-                  "#/obsidian/**",
-                  "@zotlit/db",
-                  "@zotlit/db/**",
-                  "@zotlit/pdf-structure",
-                  "@zotlit/pdf-structure/**",
-                  "@zotlit/protocol",
-                  "@zotlit/protocol/**",
-                ],
-                message: hostAgnostic,
-              },
-            ],
-            paths: [...itemQuerySchemaPaths, ...uniqueIdPaths],
-          },
+          coreImports(["@zotlit/pdfjs", "@zotlit/ui"]),
+        ],
+      },
+    },
+    {
+      // Core tests run in Electron through the test launcher.
+      files: ["src/core/**/*.test.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          coreImports([
+            "@zotlit/pdfjs",
+            "@zotlit/ui",
+            "@zotlit/scripts",
+            "@zotlit/electron-renderer",
+          ]),
         ],
       },
     },

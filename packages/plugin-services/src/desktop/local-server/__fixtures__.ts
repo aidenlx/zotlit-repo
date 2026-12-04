@@ -2,6 +2,7 @@ import type { Settings, SettingsDefinition } from "#core/settings/schema.ts";
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
 import { Effect, Layer } from "effect";
 
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 
@@ -38,9 +39,19 @@ export async function buildLocalServer(
   const prefLayer = Layer.succeed(
     ZoteroPref,
     stubService<ZoteroPref["Service"]>("ZoteroPref", {
-      current: Effect.succeed({
+      current: Effect.succeed<ZoteroPrefSnapshot>({
+        state: "ready",
+        prefs: new Map(),
+        resolvedProfileDir: null,
+        profileDirOverride: null,
+        dataDirOverride: null,
+        dataDir: "/zotero",
+        databasePath: "/zotero/zotero.sqlite",
+        sourceId: null,
         acceptedSourceIds: ["a1b2c3d4"],
-      } as Partial<ZoteroPrefSnapshot> as ZoteroPrefSnapshot),
+        baseAttachmentPath: null,
+        httpPort: null,
+      }),
     }),
   );
   const noteIndexLayer = Layer.succeed(
@@ -56,6 +67,7 @@ export async function buildLocalServer(
       Layer.provideMerge(settingsLayer),
       Layer.provide(prefLayer),
       Layer.provide(noteIndexLayer),
+      Layer.provide(testNotifier().layer),
     ),
     stack,
   );

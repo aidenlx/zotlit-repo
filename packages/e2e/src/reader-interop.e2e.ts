@@ -574,7 +574,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ),
             20000,
           );
-          type BuiltInPdf = {
+          type BuiltInPdf = import("obsidian").View & {
             viewer?: {
               child?: {
                 pdfViewer?: { pdfViewer?: { currentPageNumber: number } };
@@ -584,8 +584,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const shownPage = await page.until(
             "the page the link names",
             () =>
-              (pdf.view as unknown as BuiltInPdf).viewer?.child?.pdfViewer
-                ?.pdfViewer?.currentPageNumber ===
+              (pdf.view as BuiltInPdf).viewer?.child?.pdfViewer?.pdfViewer
+                ?.currentPageNumber ===
               pageIndex + 1,
             20000,
           );
@@ -648,7 +648,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               () =>
                 page.reader
                   .views()
-                  .find((v) => v.file?.path === path && v.reader),
+                  .find((v) => v.file?.path === path && v.reader != null),
               20000,
             );
             await view.reader!.whenReady();
@@ -1121,7 +1121,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             originalError(...args);
           };
-          type BuiltInPdf = {
+          type BuiltInPdf = import("obsidian").View & {
             viewer?: {
               child?: {
                 pdfViewer?: { pdfViewer?: { currentPageNumber: number } };
@@ -1152,8 +1152,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               (await page.until(
                 "the page the open names",
                 () =>
-                  (leaf.view as unknown as BuiltInPdf).viewer?.child?.pdfViewer
-                    ?.pdfViewer?.currentPageNumber === expectedPage,
+                  (leaf.view as BuiltInPdf).viewer?.child?.pdfViewer?.pdfViewer
+                    ?.currentPageNumber === expectedPage,
                 20000,
               ));
             return { opened: opened.kind, shownPage };
@@ -1167,16 +1167,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           for (const notice of notices()) notice.click();
           await page.until("the notice to hide", () => notices().length === 0);
           const second = await open();
-          await new Promise((resolve) => setTimeout(resolve, 500));
           const secondNotices = notices().length;
           console.error = originalError;
+          const remembered = app.loadLocalStorage(noticeKey);
           return {
             readerLoaded: app.plugins.plugins["zotlit-reader"] !== undefined,
             first,
             firstNotice,
             second,
             secondNotices,
-            remembered: app.loadLocalStorage(noticeKey),
+            remembered: Array.isArray(remembered)
+              ? remembered.map(String)
+              : null,
             errors,
           };
         },

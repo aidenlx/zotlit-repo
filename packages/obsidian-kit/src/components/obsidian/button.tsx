@@ -1,13 +1,13 @@
+import type { VariantProps } from "class-variance-authority";
+import { cva } from "class-variance-authority";
 import type { IconName } from "obsidian";
 import type { ButtonHTMLAttributes, Ref } from "react";
-import type { VariantProps } from "tailwind-variants";
-
-import { tv } from "@zotlit/plugin-kernel/tw.ts";
 
 import { Icon } from "./icon.tsx";
 
-const button = tv({
-  base: "zt:gap-1.5",
+import { cn } from "#utils.ts";
+
+const button = cva("zt:gap-1.5", {
   variants: {
     variant: {
       default: "",
@@ -44,7 +44,7 @@ export function Button({
       ref={ref}
       type="button"
       {...rest}
-      className={button({ variant, loading, className })}
+      className={cn(button({ variant, loading }), className)}
       aria-busy={loading || undefined}
     >
       {icon ? <Icon name={icon} /> : null}

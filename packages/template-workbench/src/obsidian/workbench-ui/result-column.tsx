@@ -2,15 +2,16 @@ import type {
   RenderDiagnostic,
   TemplateRenderResult,
 } from "#core/render/result.ts";
-import { Suspense } from "react";
 import type { ReactNode, Ref } from "react";
+import { Suspense } from "react";
 
+import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { useContainerName, useWorkbenchHost } from "./host.tsx";
 import type { WorkbenchMarkdownProps } from "./host.tsx";
-import { previewNotice, templateWorkbenchButton } from "./look.ts";
+import { useContainerName, useWorkbenchHost } from "./host.tsx";
+import { templateWorkbenchButton } from "./look.ts";
 import { pendingView } from "./pending-view.ts";
 import { diagnosticText } from "./problems.ts";
 
@@ -18,19 +19,11 @@ const resultRegionRegion = cn(
   "zt:flex zt:min-w-0 zt:flex-col zt:gap-3",
   "zt:min-w-0 zt:rounded-sm zt:select-text zt:focus-visible:outline-2 zt:focus-visible:outline-ring",
 );
-const resultColumnLabelText = "zt:text-muted-foreground";
+const resultColumnLabelText = cn("zt:text-muted-foreground");
 const resultColumnProblemOpen = "zt-workbench-problem-open";
-const resultColumnBehind = cn(
-  previewNotice,
-  "zt:flex-wrap zt:items-center zt:border-(--interactive-accent) zt:text-muted-foreground",
-);
-const resultColumnBehindText = "zt:min-w-0 zt:flex-1 zt:text-pretty";
+const resultColumnBehindText = cn("zt:min-w-0 zt:flex-1 zt:text-pretty");
 const resultColumnRun = cn(templateWorkbenchButton, "zt:ms-auto zt:shrink-0");
-const resultColumnFilename = "zt:text-sm";
-const resultColumnProblem = cn(
-  previewNotice,
-  "zt:flex-col zt:border-(--text-error) zt:[overflow-wrap:anywhere]",
-);
+const resultColumnFilename = cn("zt:text-sm");
 
 export function ResultRegion({
   ref,
@@ -212,31 +205,37 @@ export function ResultBody({
   return (
     <>
       {pendingState.notice === "held" && (
-        <p
-          role="status"
-          data-part="stale"
-          className="zt:text-sm zt:text-muted-foreground"
-        >
+        <Notice tone="info" data-part="stale">
           {m.workbench_preview_stale()}
-        </p>
+        </Notice>
       )}
       {pendingState.notice === "behind" && (
-        <div role="status" data-part="behind" className={resultColumnBehind}>
-          <span data-part="behind-text" className={resultColumnBehindText}>
-            {result ? m.workbench_preview_behind() : m.workbench_preview_none()}
-          </span>
-          {onRun && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onRun}
-              data-part="run"
-              className={resultColumnRun}
-            >
-              {m.workbench_preview_run()}
-            </button>
-          )}
-        </div>
+        <Notice
+          variant="callout"
+          tone="info"
+          size="xs"
+          className="zt:min-w-0"
+          data-part="behind"
+        >
+          <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-x-3 zt:gap-y-1">
+            <span data-part="behind-text" className={resultColumnBehindText}>
+              {result
+                ? m.workbench_preview_behind()
+                : m.workbench_preview_none()}
+            </span>
+            {onRun && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onRun}
+                data-part="run"
+                className={resultColumnRun}
+              >
+                {m.workbench_preview_run()}
+              </button>
+            )}
+          </div>
+        </Notice>
       )}
       <ResultRegion emphasis={false}>
         {shown || failed ? (
@@ -247,63 +246,72 @@ export function ResultBody({
               </header>
             )}
             {(previewProblem || failed) && (
-              <div
-                role="status"
+              <Notice
+                variant="callout"
+                tone="error"
+                size="xs"
+                announce="status"
+                className="zt:min-w-0 zt:[overflow-wrap:anywhere]"
                 data-part="problem"
-                className={resultColumnProblem}
               >
-                {previewProblem && (
-                  <p
-                    data-part="problem-text"
-                    className="zt:min-w-0 zt:text-pretty"
-                  >
-                    <strong
-                      data-part="problem-heading"
-                      className="zt:font-semibold zt:text-(--text-error)"
+                <div className="zt:flex zt:min-w-0 zt:flex-col zt:gap-x-3 zt:gap-y-1">
+                  {previewProblem && (
+                    <p
+                      data-part="problem-text"
+                      className="zt:min-w-0 zt:text-pretty"
                     >
-                      {m.workbench_preview_problem()}
-                    </strong>{" "}
-                    {diagnosticText(previewProblem)}{" "}
-                    {showProblem(previewProblem)}
-                  </p>
-                )}
-                {failed && (
-                  <p
-                    data-part="problem-output"
-                    data-state={kept === null ? "unavailable" : "retained"}
-                    className="zt:min-w-0 zt:text-pretty zt:font-medium zt:text-foreground"
-                  >
-                    {kept === null
-                      ? m.workbench_preview_unavailable()
-                      : m.workbench_preview_retained()}{" "}
-                    {previewProblem ? null : showProblem(null)}
-                  </p>
-                )}
-              </div>
+                      <strong
+                        data-part="problem-heading"
+                        className="zt:font-semibold zt:text-(--text-error)"
+                      >
+                        {m.workbench_preview_problem()}
+                      </strong>{" "}
+                      {diagnosticText(previewProblem)}{" "}
+                      {showProblem(previewProblem)}
+                    </p>
+                  )}
+                  {failed && (
+                    <p
+                      data-part="problem-output"
+                      data-state={kept === null ? "unavailable" : "retained"}
+                      className="zt:min-w-0 zt:text-pretty zt:font-medium zt:text-foreground"
+                    >
+                      {kept === null
+                        ? m.workbench_preview_unavailable()
+                        : m.workbench_preview_retained()}{" "}
+                      {previewProblem ? null : showProblem(null)}
+                    </p>
+                  )}
+                </div>
+              </Notice>
             )}
             {hint && !failed && (
-              <div
-                role="status"
+              <Notice
+                variant="callout"
+                tone="info"
+                size="xs"
+                className="zt:min-w-0"
                 data-part="behind"
-                className={resultColumnBehind}
               >
-                <span
-                  data-part="behind-text"
-                  className={resultColumnBehindText}
-                >
-                  {hint.message}
-                </span>
-                {hint.opensEngineSettings && openCitationEngineSettings && (
-                  <button
-                    type="button"
-                    onClick={() => openCitationEngineSettings()}
-                    data-part="run"
-                    className={resultColumnRun}
+                <div className="zt:flex zt:min-w-0 zt:flex-wrap zt:items-center zt:gap-x-3 zt:gap-y-1">
+                  <span
+                    data-part="behind-text"
+                    className={resultColumnBehindText}
                   >
-                    {m.workbench_preview_open_settings()}
-                  </button>
-                )}
-              </div>
+                    {hint.message}
+                  </span>
+                  {hint.opensEngineSettings && openCitationEngineSettings && (
+                    <button
+                      type="button"
+                      onClick={() => openCitationEngineSettings()}
+                      data-part="run"
+                      className={resultColumnRun}
+                    >
+                      {m.workbench_preview_open_settings()}
+                    </button>
+                  )}
+                </div>
+              </Notice>
             )}
             <Suspense fallback={pending}>
               {(failed && kept === null) ||

@@ -7,39 +7,23 @@ import { describe, expect, it } from "vitest";
 import { PACK_INDEX_BYTES, parseIndex } from "@zotlit/resource-pack/format.ts";
 import { bytesRange, readPackEntry } from "@zotlit/resource-pack/reader.ts";
 import { writePack } from "@zotlit/resource-pack/writer.ts";
+import type { TreeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { sqliteEngine, treeBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { packPins } from "@zotlit/search-tokenizer/pack-pins.ts";
+import { treeDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { buildResourcePack } from "./pack.ts";
-
-const VERSION = "2.4.0";
-const BINARY = new TextEncoder().encode("\0asm pretend jieba");
-const LICENSE = "MIT License\n\nCopyright (c) 2018 fengkx\n";
 
 const PANDOC_VERSION = "3.10";
 const PANDOC_BINARY = new TextEncoder().encode("\0asm pretend pandoc");
 const PANDOC_LICENSE =
   "Pandoc is released under the [GPL], version 2 or later:\n\nCopyright (C) 2006-2024 John MacFarlane\n";
 
+const PACK_VERSION = "1.0.0-beta.3";
+const SQLITE_BINARY = new TextEncoder().encode("\0asm pretend sqlite");
+
 const sha256 = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
-
-async function installedPackage(version = VERSION) {
-  const packageDir = await mkdtemp(join(tmpdir(), "zotlit-jieba-wasm-"));
-  await mkdir(join(packageDir, "pkg", "web"), { recursive: true });
-  await writeFile(
-    join(packageDir, "package.json"),
-    JSON.stringify({ name: "jieba-wasm", version }),
-  );
-  await writeFile(join(packageDir, "LICENSE"), LICENSE);
-  await writeFile(
-    join(packageDir, "pkg", "web", "jieba_rs_wasm_bg.wasm"),
-    BINARY,
-  );
-  return {
-    packageDir,
-    [Symbol.asyncDispose]: () =>
-      rm(packageDir, { recursive: true, force: true }),
-  };
-}
 
 async function installedPandoc(version = PANDOC_VERSION) {
   const packageDir = await mkdtemp(join(tmpdir(), "zotlit-pandoc-wasm-"));
@@ -54,72 +38,70 @@ async function installedPandoc(version = PANDOC_VERSION) {
   };
 }
 
+const MAC_LIBRARY = new TextEncoder().encode("\xcf\xfa\xed\xfe pretend dylib");
+const LINUX_LIBRARY = new TextEncoder().encode("\x7fELF pretend so");
+const UNICODE_NOTICE =
+  "UNICODE LICENSE V3\n\nCopyright © 2020-2024 Unicode, Inc.\n";
+
+const ENGINE_FILE = { "sqlite-engine.wasm": SQLITE_BINARY };
+
+async function installedTokenizer(
+  libraries: Readonly<Record<string, Uint8Array>> = ENGINE_FILE,
+  { local = false }: { readonly local?: boolean } = {},
+) {
+  const packageDir = await mkdtemp(join(tmpdir(), "zotlit-search-tokenizer-"));
+  const folder = join(packageDir, "libraries");
+  await mkdir(folder, { recursive: true });
+  await mkdir(join(packageDir, "sqlite"), { recursive: true });
+  await writeFile(join(packageDir, "NOTICE"), UNICODE_NOTICE);
+  await writeFile(
+    join(packageDir, "sqlite", "provenance.json"),
+    JSON.stringify({ version: "3.54.1" }),
+  );
+  for (const [file, bytes] of Object.entries(libraries))
+    await writeFile(join(folder, file), bytes);
+  await writeFile(
+    join(folder, "SHA256SUMS"),
+    Object.entries(libraries)
+      .map(([file, bytes]) => `${sha256(bytes)}  ${file}\n`)
+      .join(""),
+  );
+  await writeFile(join(folder, "SOURCE_DIGEST"), `${treeDigest()}\n`);
+  if (local) await writeFile(join(folder, "LOCAL"), "built on this computer\n");
+  return {
+    packageDir,
+    tree: () =>
+      treeBuild({ directory: folder, copies: join(packageDir, "copies") }),
+    [Symbol.asyncDispose]: () =>
+      rm(packageDir, { recursive: true, force: true }),
+  };
+}
+
 const PINS = {
-  "chinese-segmenter": { version: VERSION, sha256: sha256(BINARY) },
   "pandoc-engine": { version: PANDOC_VERSION, sha256: sha256(PANDOC_BINARY) },
+  "sqlite-engine": { version: PACK_VERSION, sha256: sha256(SQLITE_BINARY) },
 };
 
+const readPinned = (pack: Uint8Array, name: keyof typeof PINS) =>
+  readPackEntry(bytesRange(pack), { name, ...PINS[name] });
+
+const versionInIndex = (pack: Uint8Array, name: string) =>
+  parseIndex(pack.subarray(0, PACK_INDEX_BYTES))!.entries.find(
+    (entry) => entry.name === name,
+  )!.upstreamVersion;
+
 describe("buildResourcePack", () => {
-  it("packs the Chinese Segmenter of the installed package, with its licence and source", async () => {
-    await using installed = await installedPackage();
-    await using pandoc = await installedPandoc();
-    const pack = await buildResourcePack({
-      pins: PINS,
-      jiebaWasm: installed.packageDir,
-      pandocWasm: pandoc.packageDir,
-    });
-
-    const read = await readPackEntry(bytesRange(pack), "chinese-segmenter");
-    expect(read.ok && Array.from(read.bytes)).toEqual(Array.from(BINARY));
-    expect(read.ok && read.upstreamVersion).toBe(
-      PINS["chinese-segmenter"].version,
-    );
-    const text = new TextDecoder().decode(pack);
-    expect(text).toContain("Copyright (c) 2018 fengkx");
-    expect(text).toContain("https://github.com/fengkx/jieba-wasm");
-  });
-
-  it("refuses installed bytes that differ from the pin", async () => {
-    await using installed = await installedPackage();
-    await using pandoc = await installedPandoc();
-    await expect(
-      buildResourcePack({
-        pins: {
-          ...PINS,
-          "chinese-segmenter": { version: VERSION, sha256: "0".repeat(64) },
-        },
-        jiebaWasm: installed.packageDir,
-        pandocWasm: pandoc.packageDir,
-      }),
-    ).rejects.toThrow(
-      `The bytes of "chinese-segmenter" hash to ${sha256(BINARY)}, and its pin is ${"0".repeat(64)}`,
-    );
-  });
-
-  it("refuses an installed package of another version than the pin", async () => {
-    await using installed = await installedPackage("2.5.0");
-    await using pandoc = await installedPandoc();
-    await expect(
-      buildResourcePack({
-        pins: PINS,
-        jiebaWasm: installed.packageDir,
-        pandocWasm: pandoc.packageDir,
-      }),
-    ).rejects.toThrow(
-      'The installed jieba-wasm is 2.5.0, and the pin of "chinese-segmenter" is 2.4.0',
-    );
-  });
-
   it("packs the Pandoc Engine of the installed package, with the GPL text and the source of its version", async () => {
-    await using installed = await installedPackage();
     await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer();
     const pack = await buildResourcePack({
       pins: PINS,
-      jiebaWasm: installed.packageDir,
       pandocWasm: pandoc.packageDir,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
     });
 
-    const read = await readPackEntry(bytesRange(pack), "pandoc-engine");
+    const read = await readPinned(pack, "pandoc-engine");
     expect(read.ok && Array.from(read.bytes)).toEqual(
       Array.from(PANDOC_BINARY),
     );
@@ -131,16 +113,17 @@ describe("buildResourcePack", () => {
   });
 
   it("refuses Pandoc bytes that differ from the pin", async () => {
-    await using installed = await installedPackage();
     await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer();
     await expect(
       buildResourcePack({
         pins: {
           ...PINS,
           "pandoc-engine": { version: PANDOC_VERSION, sha256: "0".repeat(64) },
         },
-        jiebaWasm: installed.packageDir,
         pandocWasm: pandoc.packageDir,
+        searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
       }),
     ).rejects.toThrow(
       `The bytes of "pandoc-engine" hash to ${sha256(PANDOC_BINARY)}, and its pin is ${"0".repeat(64)}`,
@@ -148,30 +131,48 @@ describe("buildResourcePack", () => {
   });
 
   it("refuses an installed Pandoc of another version than the pin", async () => {
-    await using installed = await installedPackage();
     await using pandoc = await installedPandoc("3.11");
+    await using tokenizer = await installedTokenizer();
     await expect(
       buildResourcePack({
         pins: PINS,
-        jiebaWasm: installed.packageDir,
         pandocWasm: pandoc.packageDir,
+        searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
       }),
     ).rejects.toThrow(
       'The installed pandoc-wasm holds Pandoc 3.11, and the pin of "pandoc-engine" is 3.10',
     );
   });
 
-  it("compresses an entry at least as small as the writer's own gzip does", async () => {
-    const binary = new Uint8Array(
-      await readFile(
-        join(
-          import.meta.dirname,
-          "../node_modules/jieba-wasm/pkg/web/jieba_rs_wasm_bg.wasm",
-        ),
-      ),
-    );
-    await using installed = await installedPackage();
+  it("packs the SQLite engine of the Search Tokenizer package, with the public domain statement, the Unicode licence and the source", async () => {
     await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer();
+    const pack = await buildResourcePack({
+      pins: PINS,
+      pandocWasm: pandoc.packageDir,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
+    });
+
+    const read = await readPinned(pack, "sqlite-engine");
+    expect(read.ok && Array.from(read.bytes)).toEqual(
+      Array.from(SQLITE_BINARY),
+    );
+    expect(versionInIndex(pack, "sqlite-engine")).toBe(PACK_VERSION);
+    const text = new TextDecoder().decode(pack);
+    expect(text).toContain("sqlite-engine: SQLite 3.54.1,");
+    expect(text).toContain("dedicated to the public domain");
+    expect(text).toContain("UNICODE LICENSE V3");
+    expect(text).toContain(
+      "https://github.com/aidenlx/zotlit-repo/tree/main/packages/search-tokenizer",
+    );
+  });
+
+  it("compresses an entry at least as small as the writer's own gzip does", async () => {
+    const binary = new Uint8Array(await readFile(sqliteEngine()));
+    await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer();
     await writeFile(join(pandoc.packageDir, "src", "pandoc.wasm"), binary);
     const pins = {
       ...PINS,
@@ -184,8 +185,9 @@ describe("buildResourcePack", () => {
 
     const built = await buildResourcePack({
       pins,
-      jiebaWasm: installed.packageDir,
       pandocWasm: pandoc.packageDir,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
     });
     const plain = await writePack({
       entries: [
@@ -194,7 +196,134 @@ describe("buildResourcePack", () => {
     });
 
     expect(lengthOf(built)).toBeLessThan(lengthOf(plain));
-    const read = await readPackEntry(bytesRange(built), "pandoc-engine");
+    const read = await readPackEntry(bytesRange(built), {
+      name: "pandoc-engine",
+      ...pins["pandoc-engine"],
+    });
     expect(read.ok && read.bytes.length).toBe(binary.length);
+  });
+});
+
+describe("the Search Tokenizer in the Resource Pack", () => {
+  const LIBRARIES = {
+    ...ENGINE_FILE,
+    "search-tokenizer-darwin-arm64.dylib": MAC_LIBRARY,
+    "search-tokenizer-linux-x64.so": LINUX_LIBRARY,
+  };
+  const MANIFEST = {
+    version: PACK_VERSION,
+    packEntries: { "pandoc-engine": PINS["pandoc-engine"] },
+  };
+  const pinsOf = (tokenizer: { readonly tree: () => TreeBuild }) =>
+    packPins(MANIFEST, { tree: tokenizer.tree(), tokenizerVersion: 3 });
+
+  it("pins the Pandoc Engine from the manifest and each binary of the Tokenizer Build at the version of the pack", async () => {
+    await using tokenizer = await installedTokenizer(LIBRARIES);
+    expect(pinsOf(tokenizer)).toEqual({
+      "pandoc-engine": PINS["pandoc-engine"],
+      "search-tokenizer-darwin-arm64": {
+        version: PACK_VERSION,
+        sha256: sha256(MAC_LIBRARY),
+        tokenizerVersion: 3,
+      },
+      "search-tokenizer-linux-x64": {
+        version: PACK_VERSION,
+        sha256: sha256(LINUX_LIBRARY),
+        tokenizerVersion: 3,
+      },
+      "sqlite-engine": {
+        version: PACK_VERSION,
+        sha256: sha256(SQLITE_BINARY),
+        tokenizerVersion: 3,
+      },
+    });
+    await rm(join(tokenizer.packageDir, "libraries"), { recursive: true });
+    expect(packPins(MANIFEST, { tree: tokenizer.tree() })).toEqual({
+      "pandoc-engine": PINS["pandoc-engine"],
+    });
+  });
+
+  it("packs the library of each desktop target in the Tokenizer Build at the version of the pack, with the Unicode licence and the source once, and no entry for a target without one", async () => {
+    await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer(LIBRARIES);
+    const pins = pinsOf(tokenizer);
+    const pack = await buildResourcePack({
+      pins,
+      pandocWasm: pandoc.packageDir,
+      searchTokenizer: tokenizer.packageDir,
+      tree: tokenizer.tree(),
+    });
+
+    for (const [name, bytes] of [
+      ["search-tokenizer-darwin-arm64", MAC_LIBRARY],
+      ["search-tokenizer-linux-x64", LINUX_LIBRARY],
+    ] as const) {
+      const read = await readPackEntry(bytesRange(pack), {
+        name,
+        ...pins[name]!,
+      });
+      expect(read.ok && Array.from(read.bytes)).toEqual(Array.from(bytes));
+      expect(versionInIndex(pack, name)).toBe(PACK_VERSION);
+    }
+    const windows = await readPackEntry(bytesRange(pack), {
+      name: "search-tokenizer-win32-x64",
+      version: PACK_VERSION,
+      sha256: "0".repeat(64),
+    });
+    expect(windows.ok || windows.failure.kind).toBe("entry-missing");
+    const text = new TextDecoder().decode(pack);
+    expect(text.split("UNICODE LICENSE V3")).toHaveLength(2);
+    expect(text).toContain(
+      "https://github.com/aidenlx/zotlit-repo/tree/main/packages/search-tokenizer",
+    );
+  });
+
+  it("packs a local build of the Search Tokenizer", async () => {
+    await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer(LIBRARIES, {
+      local: true,
+    });
+    await expect(
+      buildResourcePack({
+        pins: pinsOf(tokenizer),
+        pandocWasm: pandoc.packageDir,
+        searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
+      }),
+    ).resolves.toBeInstanceOf(Uint8Array);
+  });
+
+  it("refuses a pin for a desktop target that the Tokenizer Build has no library for", async () => {
+    await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer(LIBRARIES);
+    await using other = await installedTokenizer({
+      ...ENGINE_FILE,
+      "search-tokenizer-darwin-arm64.dylib": MAC_LIBRARY,
+    });
+    await expect(
+      buildResourcePack({
+        pins: pinsOf(tokenizer),
+        pandocWasm: pandoc.packageDir,
+        searchTokenizer: other.packageDir,
+        tree: other.tree(),
+      }),
+    ).rejects.toThrow(
+      '"search-tokenizer-linux-x64" has a pin, and the Tokenizer Build in libraries/ of the Search Tokenizer has no search-tokenizer-linux-x64.so',
+    );
+  });
+
+  it("refuses a library without a pin", async () => {
+    await using pandoc = await installedPandoc();
+    await using tokenizer = await installedTokenizer(LIBRARIES);
+    await expect(
+      buildResourcePack({
+        pins: PINS,
+        pandocWasm: pandoc.packageDir,
+        searchTokenizer: tokenizer.packageDir,
+        tree: tokenizer.tree(),
+      }),
+    ).rejects.toThrow(
+      'The pins of the pack have no pin for "search-tokenizer-darwin-arm64"',
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { Schema } from "effect";
 import type {
   Folder,
   Item,
@@ -7,14 +8,14 @@ import type {
 } from "fumadocs-core/page-tree";
 import { Book } from "lucide-react";
 import { createElement } from "react";
-import * as v from "valibot";
 
 const sidebarIcons = { Book };
 type SidebarIconName = keyof typeof sidebarIcons;
 
-export const sidebarIconSchema = v.picklist(
+export const sidebarIconSchema = Schema.Literals(
   Object.keys(sidebarIcons) as SidebarIconName[],
 );
+const isSidebarIcon = Schema.is(sidebarIconSchema);
 
 type SidebarLabel<T> = Omit<T, "name" | "description" | "icon"> & {
   name: string | undefined;
@@ -54,7 +55,7 @@ function label({
   return {
     name: text(name),
     description: text(description),
-    icon: v.is(sidebarIconSchema, icon) ? icon : undefined,
+    icon: isSidebarIcon(icon) ? icon : undefined,
   };
 }
 

@@ -3,13 +3,18 @@ import { join } from "node:path";
 import { inc, prerelease } from "semver";
 import type { Plugin } from "vite";
 
-import { writeBundlePackage, writeShellEntry } from "./bundle-package.ts";
+import {
+  decodeAppPackage,
+  writeBundlePackage,
+  writeShellEntry,
+} from "./bundle-package.ts";
 import type { PublishedPlugin } from "./plugins.ts";
 import { BUNDLE_PACKAGE_DIR } from "./plugins.ts";
 import { buildPlugin as copyContainer } from "./templates/scripts/build-container.mjs";
 import { buildPlugin } from "./templates/scripts/build.mjs";
 
 import { DEV_VAULT_CASE_ENV, getDevVaultDir } from "#dev-vault";
+import { isErrnoException } from "#errno";
 import { parseManifest } from "#obsidian-manifest";
 
 export function deriveDevVersion(release: string): string {
@@ -96,8 +101,11 @@ export function obsidianBuildPlugin({
       this.addWatchFile(packageJsonPath);
     },
     async writeBundle() {
-      const packageJson = JSON.parse(await readFile(packageJsonPath, "utf-8"));
-      if (isProd) await buildFromBundlePackage(host, packageJson);
+      const packageJson: unknown = JSON.parse(
+        await readFile(packageJsonPath, "utf-8"),
+      );
+      if (isProd)
+        await buildFromBundlePackage(host, decodeAppPackage(packageJson));
 
       const manifestJson = parseManifest(packageJson);
       if (isDev) manifestJson.version = deriveDevVersion(manifestJson.version);
@@ -124,8 +132,8 @@ export function obsidianBuildPlugin({
         await cp(
           join(outDir, "styles.css"),
           join(devVaultPluginDir, "styles.css"),
-        ).catch((err) => {
-          if (err.code !== "ENOENT") throw err;
+        ).catch((err: unknown) => {
+          if (!isErrnoException(err, "ENOENT")) throw err;
         });
         console.log(`Copied to dev vault: ${devVaultPluginDir}`);
       } catch (err) {

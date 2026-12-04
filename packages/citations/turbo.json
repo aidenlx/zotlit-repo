@@ -2,23 +2,19 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
-    "typecheck": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs"
-      ]
-    },
-    "typecheck:test": {
-      "dependsOn": [
-        "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs"
-      ]
-    },
     "test": {
       "tags": ["ci-shard-1"],
       "dependsOn": [
         "$TURBO_EXTENDS$",
-        "@zotlit/plugin-messages#generate:language-packs"
+        "@zotlit/plugin-messages#generate:language-packs",
+        "@zotlit/search-tokenizer#libraries"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        {
+          "mode": "jit",
+          "globs": ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]
+        }
       ]
     }
   }

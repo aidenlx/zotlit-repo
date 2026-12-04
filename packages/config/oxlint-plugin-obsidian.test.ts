@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
@@ -44,11 +45,45 @@ tester.run("no-restricted-globals", rule("no-restricted-globals"), {
     "function f(fetch) { return fetch(1); }",
     "const app = plugin.app; app.vault;",
     "type F = typeof fetch;",
+    "plugin.app.loadLocalStorage(k);",
+    "store.localStorage.getItem(k);",
+    "function f(window: Stub) { return window.localStorage; }",
+    {
+      code: "Object.keys(window.localStorage);",
+      filename: join(
+        import.meta.dirname,
+        "../obsidian-kit/src/obsidian-device-storage.ts",
+      ),
+    },
   ],
   invalid: [
-    { code: "fetch(url);", errors: [{ messageId: "restricted" }] },
+    {
+      code: "fetch(url);",
+      errors: [
+        {
+          message:
+            "Unexpected use of 'fetch'. For ZotLit Cloud, use `layerCloudHttpClient` from `@zotlit/account/core/transport.ts`. It uses fetch with CORS. For other Obsidian requests, use `requestUrl`.",
+        },
+      ],
+    },
     { code: "localStorage.getItem(k);", errors: [{ messageId: "restricted" }] },
     { code: "app.vault.read(f);", errors: [{ messageId: "restricted" }] },
+    ...[
+      "window.localStorage.getItem(k);",
+      "activeWindow.localStorage.setItem(k, v);",
+      "self.localStorage.removeItem(k);",
+      "Object.keys(window.localStorage);",
+      "window['localStorage'].getItem(k);",
+      "(window as Window & typeof globalThis).localStorage.getItem(k);",
+      "activeWindow!.localStorage.getItem(k);",
+      "const { localStorage } = window;",
+      "const { localStorage: store } = activeWindow as Window;",
+    ].map((code) => ({ code, errors: [{ messageId: "restricted" }] })),
+    {
+      code: "Object.keys(window.localStorage);",
+      filename: join(import.meta.dirname, "../notes/src/device-storage.ts"),
+      errors: [{ messageId: "restricted" }],
+    },
   ],
 });
 

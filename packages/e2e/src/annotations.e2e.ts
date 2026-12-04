@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
+
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   annotationAttachment,
@@ -107,7 +109,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ) ?? [],
                 (el) => el.getAttribute("data-zotero-annotation-key"),
               ).filter(Boolean);
-              return [...new Set(cards)].sort();
+              return [...new Set(cards)].sort((a, b) =>
+                String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
+              );
             })();
           },
           undefined,
@@ -119,7 +123,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       } catch (error) {
         const state = await obRun(
           run.vaultId,
-          async ({ app, zotlit }) => {
+          async ({ app, zotlit, require }) => {
             return JSON.stringify(
               (() => {
                 const services = zotlit.services;
@@ -182,7 +186,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ) ?? [],
                 (el) => el.getAttribute("data-zotero-annotation-key"),
               ).filter(Boolean);
-              return [...new Set(cards)].sort();
+              return [...new Set(cards)].sort((a, b) =>
+                String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
+              );
             })();
           },
           undefined,
@@ -252,6 +258,93 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(eased).toEqual({
         select: { fill: motion, ring: motion },
         deselect: { fill: motion, ring: motion },
+      });
+
+      const cardGrid = await obRun(
+        run.vaultId,
+        async ({ app, page }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]!.view;
+          const root = view.containerEl;
+          const rows = [
+            ...root.querySelectorAll<HTMLElement>(
+              '[data-annot-view-list] [role="row"]',
+            ),
+          ];
+          const other = rows.find((row) => row.tabIndex < 0)!;
+          const later = other.createEl("button");
+          try {
+            await page.until(
+              "late card control leaves the tab order",
+              () => later.tabIndex < 0,
+            );
+            later.remove();
+            const grid = other.closest<HTMLElement>('[role="grid"]')!;
+            const tabStops = () => rows.filter((row) => row.tabIndex === 0);
+            const controlsConfinedTo = (active: HTMLElement) => {
+              const controls = rows.flatMap((row) =>
+                [...row.querySelectorAll<HTMLElement>("*")].filter(
+                  (el) => el.tabIndex >= 0 && !el.hasAttribute("disabled"),
+                ),
+              );
+              return (
+                controls.length > 0 &&
+                controls.every((el) => active.contains(el))
+              );
+            };
+            page.press(other, "select another Annotation Card");
+            await page.until(
+              "the selected row takes the tab stop",
+              () =>
+                other.getAttribute("aria-selected") === "true" &&
+                tabStops()[0] === other &&
+                controlsConfinedTo(other),
+            );
+            page.press(grid, "clear the Card Selection");
+            await page.until(
+              "the first row takes the tab stop",
+              () =>
+                rows.every(
+                  (row) => row.getAttribute("aria-selected") === "false",
+                ) &&
+                tabStops()[0] === rows[0] &&
+                controlsConfinedTo(rows[0]!),
+            );
+            return {
+              stops: tabStops().length,
+              multiselect: grid.getAttribute("aria-multiselectable"),
+              label: grid.ownerDocument.getElementById(
+                grid.getAttribute("aria-labelledby") ?? "",
+              )?.textContent,
+              explicitLabel: grid.hasAttribute("aria-label"),
+              rowOrder:
+                rows
+                  .map((row) => row.dataset["zoteroAnnotationKey"])
+                  .join(",") ===
+                view.snapshot.annotations?.map((annot) => annot.key).join(","),
+              gridcells: rows.every(
+                (row) =>
+                  row.parentElement === grid &&
+                  row.children.length === 1 &&
+                  row.firstElementChild?.getAttribute("role") === "gridcell",
+              ),
+            };
+          } finally {
+            later.remove();
+          }
+        },
+        undefined,
+      );
+      expect(cardGrid).toEqual({
+        stops: 1,
+        multiselect: "true",
+        label: run.m.annot_view_name(),
+        explicitLabel: false,
+        rowOrder: true,
+        gridcells: true,
       });
 
       expect(
@@ -428,6 +521,46 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "the tag popup to list the attachment tags as rows inside the open popup",
         },
       );
+      const selectedTags = await obRun(
+        run.vaultId,
+        async ({ app, page }, { tags, clear }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]!.view;
+          const option = (label: string) =>
+            [
+              ...view.containerEl.doc.querySelectorAll<HTMLElement>(
+                '.zt-chooser [role="option"]',
+              ),
+            ].find((el) => el.textContent === label);
+          for (const tag of tags) {
+            page.press(
+              await page.until("tag option", () => option(tag)),
+              "select tag",
+            );
+            await page.until("tag enters the filter", () =>
+              view.snapshot.selectedTags.includes(tag),
+            );
+          }
+          const selected = [...view.snapshot.selectedTags];
+          page.press(
+            await page.until("clear action", () => option(clear)),
+            "clear tag filter",
+          );
+          await page.until(
+            "tag filter cleared",
+            () => view.snapshot.selectedTags.length === 0,
+          );
+          return selected;
+        },
+        {
+          tags: attachmentTags.slice(0, 2),
+          clear: run.m.annot_view_filter_tag_clear(),
+        },
+      );
+      expect(selectedTags).toEqual(attachmentTags.slice(0, 2));
       await obRun(
         run.vaultId,
         async ({ app, page }, { tagTriggerLabel, activeTriggerPrefix }) => {
@@ -529,7 +662,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ) ?? [],
               (el) => el.getAttribute("data-zotero-annotation-key"),
             ).filter((key) => pageKeys.includes(key!));
-            return [...new Set(marks)].sort();
+            return [...new Set(marks)].sort((a, b) =>
+              String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
+            );
           },
           {
             annotationAttachmentPath: annotationAttachment.path,
@@ -584,6 +719,141 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         { layout },
       );
     }
+  }, 120000);
+
+  it("follows a Literature Note again after a plain note, and follows a key added after open", async () => {
+    const keyedPath = "Annotation follow keyed.md";
+    const plainPath = "Annotation follow plain.md";
+    const deferredPath = "Annotation follow deferred.md";
+    const paths = [keyedPath, plainPath, deferredPath];
+    const layout = await obRun(
+      run.vaultId,
+      async ({ app }) => JSON.stringify(app.workspace.getLayout()),
+      undefined,
+    );
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(async () => {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { layout, paths }) => {
+          await app.workspace.changeLayout(JSON.parse(layout));
+          for (const path of paths) {
+            const file = app.vault.getFileByPath(path)!;
+            if (file != null) await app.vault.delete(file);
+          }
+        },
+        { layout, paths },
+      );
+    });
+
+    await obRun(
+      run.vaultId,
+      async ({ app }, { keyedPath, plainPath, deferredPath, itemKey }) => {
+        await app.vault.create(
+          keyedPath,
+          `---\nzotero-key: ${itemKey}\n---\nKeyed note.\n`,
+        );
+        await app.vault.create(plainPath, "Plain note.\n");
+        await app.vault.create(deferredPath, "Deferred note.\n");
+        const leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(app.vault.getFileByPath(keyedPath)!, {
+          state: { mode: "preview" },
+        });
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        app.commands.executeCommandById("zotlit:open-annot-view");
+        app.commands.executeCommandById("zotlit:annot-view-follow-active-tab");
+      },
+      { keyedPath, plainPath, deferredPath, itemKey: annotationItem.key },
+    );
+    const sidebar = () =>
+      obRunUntil(
+        run.vaultId,
+        async ({ app }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotero-annotation-view",
+            ) as AnnotationLeaf[]
+          )[0]?.view;
+          if (!view) return { item: null, cards: [] as string[] };
+          await view.read;
+          return {
+            item: view.snapshot.itemKey,
+            cards: [
+              ...view.contentEl.querySelectorAll<HTMLElement>(
+                ".zt-annot-card[data-zotero-annotation-key]",
+              ),
+            ].map((card) => card.dataset.zoteroAnnotationKey!),
+          };
+        },
+        undefined,
+        {
+          ready: ({ item, cards }) =>
+            item === annotationItem.key &&
+            isDeepStrictEqual(cards.toSorted(), [...annotationKeys].toSorted()),
+          what: "the Annotation View to follow the keyed note",
+          tries: 120,
+        },
+      );
+    expect((await sidebar()).cards.toSorted()).toEqual(
+      [...annotationKeys].toSorted(),
+    );
+
+    const open = (path: string) =>
+      obRun(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          const leaf = app.workspace.getLeavesOfType("markdown")[0]!;
+          await leaf.openFile(app.vault.getFileByPath(path)!, {
+            state: { mode: "preview" },
+          });
+          app.workspace.setActiveLeaf(leaf, { focus: true });
+        },
+        { path },
+      );
+    await open(plainPath);
+    await obRunUntil(
+      run.vaultId,
+      async ({ app }) => {
+        const view = (
+          app.workspace.getLeavesOfType(
+            "zotero-annotation-view",
+          ) as AnnotationLeaf[]
+        )[0]!.view;
+        await view.read;
+        return {
+          item: view.snapshot.itemKey,
+          cards: view.contentEl.querySelectorAll(".zt-annot-card").length,
+        };
+      },
+      undefined,
+      {
+        ready: ({ item, cards }) => item === null && cards === 0,
+        what: "the Annotation View to clear for a plain note",
+        tries: 120,
+      },
+    );
+
+    await open(keyedPath);
+    expect((await sidebar()).cards.toSorted()).toEqual(
+      [...annotationKeys].toSorted(),
+    );
+
+    await open(deferredPath);
+    await obRun(
+      run.vaultId,
+      async ({ app }, { deferredPath, itemKey }) => {
+        await app.fileManager.processFrontMatter(
+          app.vault.getFileByPath(deferredPath)!,
+          (frontmatter: Record<string, unknown>) => {
+            frontmatter["zotero-key"] = itemKey;
+          },
+        );
+      },
+      { deferredPath, itemKey: annotationItem.key },
+    );
+    expect((await sidebar()).cards.toSorted()).toEqual(
+      [...annotationKeys].toSorted(),
+    );
   }, 120000);
 
   it("groups the sidebar Annotation View by colour from More options", async () => {
@@ -836,7 +1106,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const modal = document.querySelector<HTMLElement>(
           ".modal.zt-annot-filter-modal",
         )!;
-        return modal
+        return modal != null
           ? {
               title:
                 modal.querySelector<HTMLElement>(".modal-title")?.textContent ??
@@ -873,9 +1143,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ) => {
         const { press, until } = page;
         await using cleanup = new AsyncDisposableStack();
-        const contents = (
-          require("@electron/remote") as typeof import("@electron/remote")
-        ).getCurrentWebContents();
         const key = async (keyCode: string) => {
           const up = new Promise<Event>((r) =>
             window.addEventListener("keyup", r, {
@@ -883,10 +1150,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               capture: true,
             }),
           );
-          contents.sendInputEvent({ type: "keyDown", keyCode });
-          if (keyCode.length === 1)
-            contents.sendInputEvent({ type: "char", keyCode });
-          contents.sendInputEvent({ type: "keyUp", keyCode });
+          page.input.sendKey(keyCode, { char: keyCode.length === 1 });
           await up;
         };
         const modal = () =>
@@ -946,7 +1210,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           editor.dispatch({
             selection: { anchor: 0, head: editor.state.doc.length },
           });
-          document.execCommand("insertText", false, text);
+          page.input.insertText(document, text);
         };
         type("te");
         await until("list opens", () =>
@@ -956,29 +1220,35 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "Escape closes the list",
           () =>
-            !document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+            document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+            null,
         );
-        const list = { dialog: !!modal() };
-        if (!modal()) return { list };
+        const list = { dialog: modal() != null };
+        if (modal() == null) return { list };
         type("text.slice(1, ");
         await until("Signature Hint", () =>
           document.querySelector<HTMLElement>(".zt-signature-hint")!,
         );
         await new Promise((r) => setTimeout(r, 200));
-        if (document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!) {
+        if (
+          document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") !=
+          null
+        ) {
           await key("Escape");
           await until(
             "Escape closes the list over the hint",
             () =>
-              !document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+              document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+              null,
           );
         }
         await key("Escape");
         await until(
           "Escape closes the hint",
-          () => !document.querySelector<HTMLElement>(".zt-signature-hint")!,
+          () =>
+            document.querySelector<HTMLElement>(".zt-signature-hint") == null,
         );
-        const hint = { dialog: !!modal() };
+        const hint = { dialog: modal() != null };
         type("text.sli");
         await until("list opens", () =>
           document.querySelector<HTMLElement>(
@@ -990,12 +1260,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until(
           "Tab closes the list",
           () =>
-            !document.querySelector<HTMLElement>(".cm-tooltip-autocomplete")!,
+            document.querySelector<HTMLElement>(".cm-tooltip-autocomplete") ==
+            null,
         );
         const tab = {
           hintClosed: false,
           doc: editor.state.doc.toString(),
-          dialog: !!modal(),
+          dialog: modal() != null,
           focus: document.activeElement === content,
         };
         await until("Signature Hint of the method", () =>
@@ -1004,9 +1275,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await key("Escape");
         await until(
           "Escape closes the hint",
-          () => !document.querySelector<HTMLElement>(".zt-signature-hint")!,
+          () =>
+            document.querySelector<HTMLElement>(".zt-signature-hint") == null,
         );
-        tab.hintClosed = !!modal();
+        tab.hintClosed = modal() != null;
         const saved = () =>
           ((
             app.workspace.getLeavesOfType(
@@ -1041,13 +1313,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           typed[name] = {
             doc: editor.state.doc.toString(),
             focus: document.activeElement === content,
-            dialog: !!modal(),
+            dialog: modal() != null,
           };
           for (
             let left = 5;
             document.querySelector<HTMLElement>(
               ".cm-tooltip-autocomplete, .zt-signature-hint",
-            )!;
+            ) != null;
             left--
           ) {
             if (left === 0)
@@ -1198,7 +1470,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.workspace.changeLayout(JSON.parse(layout));
           await app.vault.modify(app.vault.getFileByPath(notePath)!, noteText);
           const saved = app.vault.getFileByPath(savedPath)!;
-          if (saved) await app.vault.delete(saved);
+          if (saved != null) await app.vault.delete(saved);
         },
         { layout, notePath, noteText, savedPath },
       );
@@ -1237,7 +1509,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ),
         ]
           .map((n) => n.getAttribute("data-zotero-annotation-key"))
-          .sort();
+          .sort((a, b) =>
+            String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
+          );
       },
       undefined,
       {
@@ -1272,7 +1546,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ),
         ]
           .map((n) => n.getAttribute("data-zotero-annotation-key"))
-          .sort();
+          .sort((a, b) =>
+            String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
+          );
       },
       undefined,
       {
@@ -1343,7 +1619,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const modal = document.querySelector<HTMLElement>(
           ".modal.zt-save-query-file-modal",
         )!;
-        return modal
+        return modal != null
           ? {
               title:
                 modal.querySelector<HTMLElement>(".modal-title")?.textContent ??
@@ -1380,9 +1656,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         },
         {
           value: "note-item",
-          label: expect.stringContaining(
-            run.m.annot_view_save_records_note_item(),
-          ),
+          label: stringContaining(run.m.annot_view_save_records_note_item()),
           checked: false,
         },
       ],
@@ -1423,7 +1697,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async ({ app }, { savedPath }) => {
         const view = app.workspace.getMostRecentLeaf()?.view as
-          | import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          | import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
           | undefined;
         if (
           view?.getViewType() !== "zotlit-query-file" ||
@@ -1490,7 +1764,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ),
           ]
             .map((node) => node.getAttribute("data-zotero-annotation-key"))
-            .sort(),
+            .sort((a, b) =>
+              String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
+            ),
           diagnostic:
             el
               .querySelector("[data-query-diagnostic]")

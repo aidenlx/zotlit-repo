@@ -26,6 +26,9 @@
   color: inherit;
   text-decoration: none;
 }
+.zt-root .zt-workbench-match-expression {
+  transition: var(--input-transition);
+}
 .zt-root [data-chip-input] .multi-select-pill {
   max-width: 100%;
 }

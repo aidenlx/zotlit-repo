@@ -7,8 +7,8 @@ import type {
   RenderDiagnostic,
 } from "#core/render/index.ts";
 import { Cause, DateTime, Effect, Exit } from "effect";
-import { stringifyYaml } from "obsidian";
 import type { App } from "obsidian";
+import { stringifyYaml } from "obsidian";
 
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { DEFAULT_CITATION_VARIANT, withAnnotationCitation } from "@zotlit/db";
@@ -25,20 +25,22 @@ import {
   prepareLiteratureNote,
 } from "@zotlit/notes/desktop/note-feature/index.ts";
 import { annotationCitation as renderAnnotationCitation } from "@zotlit/notes/desktop/template/annotation-render.ts";
+import type { TemplateDataError } from "@zotlit/notes/desktop/template/data.ts";
 import {
   readTemplateData,
   readCitationData,
   withSettings,
 } from "@zotlit/notes/desktop/template/data.ts";
 import { bindProfile } from "@zotlit/notes/obsidian/profile/bindings.ts";
+import type { ProfileOperationError } from "@zotlit/notes/obsidian/profile/service.ts";
 import { bindUnvalidatedDraftProfile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
-import type { TemplateOperations } from "@zotlit/notes/obsidian/template/service.ts";
-import {
-  syncTemplate,
-  profileCall,
-} from "@zotlit/notes/obsidian/template/sync-template.ts";
+import type {
+  TemplateFailure,
+  TemplateOperations,
+} from "@zotlit/notes/obsidian/template/service.ts";
+import { syncTemplate } from "@zotlit/notes/obsidian/template/sync-template.ts";
 import { readLiveText } from "@zotlit/obsidian-kit/effect-live-text.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { DEFAULT_PROFILE } from "@zotlit/obsidian-kit/profile-stamp.ts";
@@ -48,8 +50,9 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { FIELD_DOCUMENT_LANGUAGE } from "@zotlit/plugin-kernel/constants.ts";
-import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
 import { isLanguageTag } from "@zotlit/plugin-kernel/language-tag.ts";
+import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
+import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -78,6 +81,7 @@ export { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
 import type { PreviewCitation } from "#obsidian/view/preview/citations.ts";
 
 import { previewPropertyRows } from "#obsidian/cli/check-profile.ts";
+import { PreviewDataUnavailable } from "#obsidian/view/errors.ts";
 import { renderDraftCitations } from "#obsidian/view/preview/citations.ts";
 
 export interface PreviewRenderDeps {
@@ -104,7 +108,8 @@ interface RenderEnvironment {
 
 const renderEnvironment = Effect.gen(function* () {
   const template = yield* Template;
-  const run = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const run = Effect.runSyncWith(context);
   const read = <A, E>(effect: Effect.Effect<A, E>): A => {
     const exit = run(Effect.exit(effect));
     if (Exit.isFailure(exit))
@@ -123,6 +128,13 @@ const renderEnvironment = Effect.gen(function* () {
   };
   return { settings: yield* (yield* PluginSettings).current, templates };
 });
+
+type PreviewDataFailure =
+  | ProfileOperationError
+  | TemplateDataError
+  | PreviewDataUnavailable;
+
+export type PreviewPartialFailure = PreviewDataFailure | TemplateFailure;
 
 const loadTemplateData = (
   deps: RenderEnvironment,
@@ -185,12 +197,12 @@ export function makePreviewRenderer(deps: PreviewRenderDeps) {
   return {
     render: (
       request: RenderRequest,
-    ): Effect.Effect<PreviewRenderResult, unknown, ViewServices> =>
+    ): Effect.Effect<PreviewRenderResult, TemplateFailure, ViewServices> =>
       renderPreviewTemplateEffect(deps, request),
     partial: (
       request: RenderRequest,
       partial: PartialPreviewSelection,
-    ): Effect.Effect<string, unknown, ViewServices> =>
+    ): Effect.Effect<string, PreviewPartialFailure, ViewServices> =>
       Effect.gen(function* () {
         const environment: RenderEnvironment = {
           app: deps.app,
@@ -210,11 +222,11 @@ const renderPreviewPartial = Effect.fn("NotePreview.renderPreviewPartial")(
     deps: RenderEnvironment,
     request: RenderRequest,
     selection: PartialPreviewSelection,
-  ): Effect.fn.Return<PreviewRenderResult, unknown, ViewServices> {
+  ): Effect.fn.Return<PreviewRenderResult, never, ViewServices> {
     const identity = renderIdentity(request);
     return yield* Effect.gen(function* (): Effect.fn.Return<
       PreviewRenderResult,
-      unknown,
+      PreviewDataFailure,
       ViewServices
     > {
       const data = yield* partialRootData(deps, request, selection);
@@ -255,9 +267,10 @@ const renderRegisteredPartialEffect = Effect.fn(
   deps: RenderEnvironment,
   request: RenderRequest,
   selection: PartialPreviewSelection,
-): Effect.fn.Return<string, unknown, ViewServices> {
+): Effect.fn.Return<string, PreviewDataFailure, ViewServices> {
   const data = yield* partialRootData(deps, request, selection);
-  if (data.kind !== "data") throw new Error(data.message);
+  if (data.kind !== "data")
+    return yield* PreviewDataUnavailable.make({ message: data.message });
   return deps.templates.render(selection.name, data.data);
 });
 
@@ -267,16 +280,14 @@ const partialRootData = Effect.fn("NotePreview.partialRootData")(function* (
   selection: PartialPreviewSelection,
 ): Effect.fn.Return<
   { kind: "data"; data: object } | { kind: "unavailable"; message: string },
-  unknown,
+  PreviewDataFailure,
   ViewServices
 > {
   const settings = deps.settings;
   const chosen =
     selection.profile === null
       ? undefined
-      : yield* profileCall(
-          (yield* Profile).resolveProfile(selection.profile as ProfileId),
-        );
+      : yield* (yield* Profile).resolveProfile(selection.profile as ProfileId);
   const draft = chosen ? null : draftProfileManifest(deps, request.source);
   const profile =
     chosen ??
@@ -310,7 +321,7 @@ const partialContextData = Effect.fn("NotePreview.partialContextData")(
     context: PartialContext,
   ): Effect.fn.Return<
     { kind: "data"; data: object } | { kind: "unavailable"; message: string },
-    unknown,
+    TemplateDataError,
     ViewServices
   > {
     const sample = request.snapshot.provenance.kind === "sample";
@@ -331,10 +342,11 @@ const partialContextData = Effect.fn("NotePreview.partialContextData")(
           ? yield* loadTemplateData(deps, key, "annotation")
           : null;
       if (live?.kind === "data") return { kind: "data", data: live.data };
-      const restored = restoreTemplateData(
+      const restoredData: object = restoreTemplateData(
         example.root,
         example.descriptors,
-      ) as unknown as AnnotationTemplateContext;
+      );
+      const restored = restoredData as AnnotationTemplateContext;
       return {
         kind: "data",
         data: withAnnotationCitation(restored, () =>
@@ -370,15 +382,16 @@ const renderPreviewCitation = Effect.fn("NotePreview.renderPreviewCitation")(
   function* (
     deps: RenderEnvironment,
     request: RenderRequest,
-  ): Effect.fn.Return<PreviewRenderResult, unknown, ViewServices> {
+  ): Effect.fn.Return<PreviewRenderResult, never, ViewServices> {
     const identity = renderIdentity(request);
     return yield* Effect.gen(function* (): Effect.fn.Return<
       PreviewRenderResult,
-      unknown,
+      TemplateDataError | PreviewDataUnavailable,
       ViewServices
     > {
       const data = yield* citationRootData(deps, request);
-      if (data.kind !== "data") throw new Error(data.message);
+      if (data.kind !== "data")
+        return yield* PreviewDataUnavailable.make({ message: data.message });
       return {
         ...previewResult(emptyRender(identity)),
         citation: deps.templates.renderCitationSource(
@@ -408,7 +421,7 @@ const citationRootData = Effect.fn("NotePreview.citationRootData")(function* (
 ): Effect.fn.Return<
   | { kind: "data"; data: CitationTemplateData }
   | { kind: "unavailable"; message: string },
-  unknown,
+  TemplateDataError,
   ViewServices
 > {
   const selection = request.citation;
@@ -437,14 +450,17 @@ const renderPreviewProfileEffect = Effect.fn(
 )(function* (
   deps: RenderEnvironment,
   request: RenderRequest,
-): Effect.fn.Return<PreviewRenderResult, unknown, ViewServices> {
+): Effect.fn.Return<PreviewRenderResult, never, ViewServices> {
   const identity = renderIdentity(request);
   let sourcePath = "";
   let noteName: string | null = null;
   let noteNameFailure: RenderDiagnostic | null = null;
   return yield* Effect.gen(function* (): Effect.fn.Return<
     PreviewRenderResult,
-    unknown,
+    | Effect.Error<ReturnType<typeof renderDraftCitations>>
+    | TemplateDataError
+    | PreviewDataUnavailable
+    | VaultError,
     ViewServices
   > {
     const document = deps.templates.prepareLiteratureNoteTemplateSource(
@@ -471,7 +487,9 @@ const renderPreviewProfileEffect = Effect.fn(
       { concurrency: "unbounded" },
     );
     if (note.kind !== "data" || filename.kind !== "data")
-      throw new Error("The selected Zotero item is unavailable.");
+      return yield* PreviewDataUnavailable.make({
+        message: "The selected Zotero item is unavailable.",
+      });
     const context = note.data as NoteTemplateContext;
     const composeDeps = { template: deps.templates };
     const diagnostics: RenderDiagnostic[] = [];
@@ -495,7 +513,8 @@ const renderPreviewProfileEffect = Effect.fn(
         position: detail.position,
         params: { key },
       });
-    const now = toInstant(yield* DateTime.now);
+    const nowResult = yield* DateTime.now;
+    const now = toInstant(nowResult);
     const composed =
       request.mode === "update"
         ? prepareLiteratureNote(composeDeps, { context, document, now })
@@ -574,10 +593,11 @@ const renderPreviewProfileEffect = Effect.fn(
           !SAMPLE_ANNOTATIONS.some(({ id }) => id === selectedAnnotation.id)
             ? yield* loadTemplateData(dataDeps, key, "annotation")
             : null;
-        const restored = restoreTemplateData(
+        const restoredData: object = restoreTemplateData(
           selectedAnnotation.root,
           selectedAnnotation.descriptors,
-        ) as unknown as AnnotationTemplateContext;
+        );
+        const restored = restoredData as AnnotationTemplateContext;
         const root =
           live?.kind === "data"
             ? live.data

@@ -1,5 +1,5 @@
-import { useMemo } from "react";
 import type { Ref } from "react";
+import { useMemo } from "react";
 
 import type {
   ChooserActionRow,
@@ -7,16 +7,15 @@ import type {
   ChooserItemRow,
 } from "@zotlit/obsidian-kit/components/chooser-logic.ts";
 import { Chooser } from "@zotlit/obsidian-kit/components/chooser.tsx";
-import {
-  iconButton,
-  IconButton,
-} from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
+import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
+import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
-import { cn, tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
+import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 
+import type { TagChip } from "./filter.ts";
 import {
   cappedSelection,
   deriveSwatchColors,
@@ -24,7 +23,6 @@ import {
   filterAnnotations,
   isFilterActive,
 } from "./filter.ts";
-import type { TagChip } from "./filter.ts";
 import {
   useAnnotFilter,
   useAnnotStore,
@@ -129,11 +127,6 @@ export function FilterBar({
   );
 }
 
-const filterTrigger = iconButton({
-  className:
-    "zt:inline-flex zt:min-w-0 zt:items-center zt:gap-1 zt:rounded-(--clickable-icon-radius) zt:px-1.5 zt:py-1 zt:text-muted-foreground zt:hover:bg-muted zt:hover:text-foreground zt:focus-visible:ring-2 zt:focus-visible:ring-border-focus zt:focus-visible:outline-none zt:data-open:bg-muted zt:data-open:text-foreground zt:aria-disabled:bg-transparent zt:aria-disabled:text-muted-foreground",
-});
-
 function TriggerChevron() {
   return (
     <Icon
@@ -149,18 +142,6 @@ function HiddenCount({ count }: { count: number }) {
     <span className="zt:tabular-nums">
       {m.annot_view_filter_more_count({ count })}
     </span>
-  );
-}
-
-function Swatch({ hex, className }: { hex: string; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "zt:inline-block zt:shrink-0 zt:rounded-full zt:bg-(--zt-swatch-color) zt:align-middle zt:ring-1 zt:ring-foreground/10 zt:ring-inset",
-        className,
-      )}
-      style={{ "--zt-swatch-color": hex } as React.CSSProperties}
-    />
   );
 }
 
@@ -233,7 +214,7 @@ function ColorChooser({
       }}
     >
       <Chooser.Trigger
-        className={filterTrigger}
+        variant="filter"
         blocked={blocked}
         {...tooltipAttrs(
           blocked ? m.annot_view_filter_color_trigger_none() : ariaLabel,
@@ -242,7 +223,14 @@ function ColorChooser({
         {counting ? (
           <span className="zt:flex zt:items-center zt:gap-0.5">
             {shown.map((hex) => (
-              <Swatch key={hex} hex={hex} className="zt:size-2.5" />
+              <ColorDot
+                key={hex}
+                variant="dot"
+                channel="swatch"
+                size="sm"
+                color={hex}
+                className="zt:shrink-0 zt:align-middle"
+              />
             ))}
           </span>
         ) : (
@@ -260,7 +248,13 @@ function ColorChooser({
               </Chooser.Action>
             ) : (
               <Chooser.Item key={row.value} value={row.value}>
-                <Swatch hex={row.value} className="zt:me-1.5 zt:size-3" />
+                <ColorDot
+                  variant="dot"
+                  channel="swatch"
+                  size="md"
+                  color={row.value}
+                  className="zt:me-1.5 zt:shrink-0 zt:align-middle"
+                />
                 {row.label}
               </Chooser.Item>
             )
@@ -276,6 +270,32 @@ interface TagEntryRow extends ChooserItemRow {
 }
 
 type TagRow = TagEntryRow | ChooserActionRow;
+
+export function tagChooserGroups(
+  chips: readonly TagChip[],
+  counting: boolean,
+  clear: () => void,
+): ChooserGroup<TagRow>[] {
+  const tags = chips.map((chip) => ({
+    value: chip.name,
+    label: chip.name,
+    hitCount: chip.hitCount,
+    disabled: !chip.selected && !chip.available,
+  }));
+  if (!counting) return [{ items: tags }];
+  return [
+    { items: tags },
+    {
+      items: [
+        {
+          id: "clear",
+          label: m.annot_view_filter_tag_clear(),
+          action: clear,
+        },
+      ],
+    },
+  ];
+}
 
 function TagChooser({
   chips,
@@ -303,32 +323,15 @@ function TagChooser({
       })
     : m.annot_view_filter_tag_trigger();
 
-  const groups = useMemo<ChooserGroup<TagRow>[]>(() => {
-    const tags = chips.map((chip) => ({
-      value: chip.name,
-      label: chip.name,
-      hitCount: chip.hitCount,
-      disabled: !chip.selected && !chip.available,
-    }));
-    if (selectedTags.length === 0) return [{ items: tags }];
-    return [
-      { items: tags },
-      {
-        items: [
-          {
-            id: "clear",
-            label: m.annot_view_filter_tag_clear(),
-            action: () => onChange([]),
-          },
-        ],
-      },
-    ];
-  }, [chips, selectedTags.length, onChange]);
+  const groups = useMemo(
+    () => tagChooserGroups(chips, counting, () => onChange([])),
+    [chips, counting, onChange],
+  );
 
   return (
     <Chooser value={selectedTags} onValueChange={onChange}>
       <Chooser.Trigger
-        className={filterTrigger}
+        variant="filter"
         blocked={blocked}
         {...tooltipAttrs(
           blocked ? m.annot_view_filter_tag_trigger_none() : ariaLabel,

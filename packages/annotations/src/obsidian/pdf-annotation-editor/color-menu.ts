@@ -1,7 +1,9 @@
 import type { AnnotationRecord } from "#obsidian/annotation-repository/service.ts";
 import type { Menu } from "obsidian";
 
+import { colorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { menuEvent, menuSections } from "@zotlit/obsidian-kit/menu-events.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import {
   ANNOTATION_COLORS,
   annotationColorLabel,
@@ -55,11 +57,14 @@ export function buildColorMenu(
 function swatchTitle(hex: string): DocumentFragment {
   return createFragment((frag) => {
     const row = frag.createSpan({
-      cls: "zt:inline-flex zt:items-center zt:gap-2",
+      cls: cn("zt:inline-flex zt:items-center zt:gap-2"),
     });
     row.createSpan({
-      cls: "zt:size-3 zt:shrink-0 zt:rounded-full zt:ring-1 zt:ring-border",
-      attr: { style: `background-color: ${hex}` },
+      cls: cn(
+        colorDot({ variant: "dot", size: "md", channel: "swatch" }),
+        "zt:shrink-0",
+      ),
+      attr: { style: `--zt-swatch-color: ${hex}` },
     });
     row.createSpan({ text: annotationColorLabel(hex) });
   });

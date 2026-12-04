@@ -2,7 +2,7 @@
   "$schema": "https://turborepo.dev/schema.json",
   "extends": ["//"],
   "tasks": {
-    "typecheck": {
+    "test": {
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/plugin-messages#generate:language-packs",
@@ -21,6 +21,7 @@
         "ZOTLIT_E2E_RESULTS",
         "ZOTLIT_E2E_REQUIRED",
         "ZOTLIT_E2E_PERFORMANCE",
+        "ZOTLIT_E2E_HOLD",
         "ZOTLIT_RUN_CONTAINER",
         "DISPLAY",
         "XDG_CONFIG_HOME",

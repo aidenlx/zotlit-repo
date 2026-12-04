@@ -94,14 +94,14 @@ function readerL10n(t: ReaderHost["t"]) {
   return {
     getLanguage: () => "en",
     getDirection: () => "ltr",
-    get: async () => "",
+    get: async (_ids: string) => "",
     translate: async (element: Element) => {
       label(element);
       for (const child of element.querySelectorAll("[data-l10n-id]")) {
         label(child);
       }
     },
-    translateOnce: async () => {},
+    translateOnce: async (_element: Element) => {},
     destroy: async () => {},
     pause: () => {},
     resume: () => {},
@@ -114,7 +114,9 @@ export function isFinished(view: PageView): boolean {
 
 export function isPainted(view: PageView): boolean {
   const text = view.textLayer?.div;
-  return isFinished(view) && text?.parentNode === view.div && !text.hidden;
+  return (
+    isFinished(view) && text?.parentNode === view.div && text.hidden === false
+  );
 }
 
 export function hasStarted(view: PageView): boolean {
@@ -144,7 +146,7 @@ export function createViewer(options: {
     linkService,
     findController,
     imageResourcesPath: IMAGE_RESOURCES,
-    l10n: readerL10n(options.t) as unknown as NonNullable<PDFViewer["l10n"]>,
+    l10n: readerL10n(options.t) as NonNullable<PDFViewer["l10n"]>,
     annotationEditorMode: AnnotationEditorType.DISABLE,
     removePageBorders: options.removePageBorders,
     maxCanvasPixels: MAX_CANVAS_PIXELS,

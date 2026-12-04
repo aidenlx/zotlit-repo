@@ -13,14 +13,8 @@ import type {
 } from "#obsidian/annotation-repository/service.ts";
 import type { BorrowedExcerptDocument } from "#obsidian/excerpt-image/reader-borrow.ts";
 import { Effect } from "effect";
-import { Platform, TExternalFile } from "obsidian";
-import type {
-  FileSystemAdapter,
-  HoverParent,
-  HoverPopover,
-  TFile,
-  View,
-} from "obsidian";
+import type { HoverParent, HoverPopover, TFile, View } from "obsidian";
+import { Platform } from "obsidian";
 
 import type { ParsedAnnotationSubpath } from "@zotlit/db";
 import {
@@ -39,12 +33,13 @@ import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { themeAttribute } from "@zotlit/plugin-kernel/theme-hooks.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { filePathOf } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type {
   AttachmentResolution,
   AttachmentResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/service.ts";
 import type { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
-import type { ReaderDocument } from "@zotlit/reader-api";
+import type { KeptValues, ReaderDocument } from "@zotlit/reader-api";
 
 import { borrowReaderDocument } from "./borrow.ts";
 import {
@@ -52,14 +47,15 @@ import {
   removeCapabilityAffordance,
   renderCapabilityAffordance,
 } from "./capability-affordance.ts";
-import { MarkCreation } from "./creation.ts";
 import type { ReaderPage } from "./creation.ts";
-import { isRangeGrip, rangeHandles } from "./geometry-edit.ts";
+import { MarkCreation } from "./creation.ts";
 import type { TextRotation } from "./geometry-edit.ts";
+import { isRangeGrip, rangeHandles } from "./geometry-edit.ts";
 import type { HostedReader } from "./hosted-reader.ts";
-import { decideMarkLanding } from "./mark-landing.ts";
 import type { MarkLandingMiss, MarkLandingTarget } from "./mark-landing.ts";
+import { decideMarkLanding } from "./mark-landing.ts";
 import { MarkPopupHost } from "./mark-popup-host.ts";
+import type { BindingWrites, WriteRun } from "./operations.ts";
 import {
   oneAtATime,
   pressHistory,
@@ -68,8 +64,11 @@ import {
   settledOf,
   stepMarkHistory,
 } from "./operations.ts";
-import type { BindingWrites, WriteRun } from "./operations.ts";
 import { mountReaderKeymap } from "./reader-keymap.ts";
+import type {
+  ReaderSurface,
+  ReaderSurfaceRegistry,
+} from "./reader-surface-model.ts";
 import {
   current,
   ingestAnnotations,
@@ -77,10 +76,7 @@ import {
   makeReaderSurfaceModel,
   update,
 } from "./reader-surface-model.ts";
-import type {
-  ReaderSurface,
-  ReaderSurfaceRegistry,
-} from "./reader-surface-model.ts";
+import type { Adjustment, ReaderSurfaceState } from "./reader-surface-state.ts";
 import {
   ingestCapability,
   initialReaderSurfaceState,
@@ -90,7 +86,7 @@ import {
   selectSelectedKey,
   selectTextDraft,
 } from "./reader-surface-state.ts";
-import type { Adjustment, ReaderSurfaceState } from "./reader-surface-state.ts";
+import type { PdfPageAnnotation } from "./render.ts";
 import {
   groupAnnotationsByPage,
   interfaceFont,
@@ -101,9 +97,8 @@ import {
   scrollMarkIntoView,
   withPosition,
 } from "./render.ts";
-import type { PdfPageAnnotation } from "./render.ts";
+import type { MarkGestures, SelectOptions } from "./selection.ts";
 import { MarkSelection } from "./selection.ts";
-import type { MarkGestures } from "./selection.ts";
 import {
   createTextDraftArea,
   placeTextDraft,
@@ -116,6 +111,8 @@ import { ReaderSessionHost } from "#core/reader-session/session.ts";
 import { editingLive } from "#obsidian/annot-view/card-controls.ts";
 import { createCommentRenderer } from "#obsidian/annot-view/comment-render.ts";
 import { createDragInsertHandler } from "#obsidian/annot-view/drag-insert.ts";
+
+const KEPT_ATTACHMENT = "zotlit-attachment";
 
 const KEPT_MISSES = new Set<MarkLandingMiss>([
   "attachment-pending",
@@ -159,7 +156,7 @@ export type AnnotationReads = Pick<
 
 export type AttachmentReads = Pick<
   AttachmentResolver["Service"],
-  "resolve" | "resolutionsChanged"
+  "resolveFile" | "resolutionsChanged"
 >;
 
 export interface CapabilityGestures {
@@ -173,7 +170,7 @@ export interface PdfViewBindingDeps {
   view: View;
   file: TFile;
   reader: HostedReader;
-  adapter: Pick<FileSystemAdapter, "getFullPath">;
+  fullPath: (path: string) => string | null;
   attachments: AttachmentReads;
   annotations: AnnotationReads;
   bridge: Pick<
@@ -189,6 +186,7 @@ export interface PdfViewBindingDeps {
   libraryTagNames: (annotationKey: string) => Promise<readonly string[]>;
   reads?: PdfReads;
   anchor?: ParsedAnnotationSubpath | null;
+  kept?: KeptValues | null;
   openedAt?: Temporal.Instant | null;
   now?: () => Temporal.Instant;
   registry: ReaderSurfaceRegistry;
@@ -201,7 +199,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   readonly #view;
   readonly #file;
   readonly #reader;
-  readonly #adapter;
+  readonly #fullPath;
   readonly #attachments;
   readonly #annotations;
   readonly #bridge;
@@ -215,15 +213,14 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   readonly #now;
   readonly #reads;
   readonly #openedAt;
+  readonly #kept;
   readonly #registry;
   readonly #dragOut: ReturnType<typeof createDragInsertHandler<never>>;
   readonly #session = new ReaderSessionHost({
     source: "obsidian-pdf",
     navigate: (annotationKey) => void this.#landOn(annotationKey),
     select: (annotationKeys) => {
-      this.#landing = null;
-      this.#landingAsk++;
-      this.#cancelScroll();
+      this.#dropLanding();
       this.#selection?.selectMarks(annotationKeys);
     },
   });
@@ -271,7 +268,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     view,
     file,
     reader,
-    adapter,
+    fullPath,
     attachments,
     annotations,
     bridge,
@@ -286,6 +283,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     reads,
     openedAt = null,
     anchor = null,
+    kept = null,
     registry,
     inserts,
     sourceScope,
@@ -294,7 +292,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#file = file;
     this.#anchor = anchor;
     this.#reader = reader;
-    this.#adapter = adapter;
+    this.#fullPath = fullPath;
     this.#attachments = attachments;
     this.#annotations = annotations;
     this.#bridge = bridge;
@@ -309,6 +307,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#reads = reads;
     this.#registry = registry;
     this.#openedAt = openedAt;
+    this.#kept = kept;
     this.#dragOut = createDragInsertHandler({
       ...inserts,
       app: view.app,
@@ -400,6 +399,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   }
 
   aim(anchor: ParsedAnnotationSubpath | null): void {
+    this.#dropLanding();
     this.#anchor = anchor;
   }
 
@@ -410,15 +410,14 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   load(): void {
     const file = this.#file;
     this.#filePath = file.path;
-    const absolutePath = absolutePathOf(file, this.#adapter);
-    this.#absolutePath = absolutePath;
+    this.#absolutePath = filePathOf(file, this.#fullPath);
     this.#surfaces.defer(() => this.#cancelScroll());
     this.#surfaces.defer(
       this.#bridge.subscribe(this.#attachments.resolutionsChanged, () =>
-        this.#resolve(absolutePath),
+        this.#resolve(),
       ),
     );
-    this.#resolve(absolutePath);
+    this.#resolve();
   }
 
   close(): void {
@@ -439,7 +438,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     if (named === null || named === this.#attachment.attachmentKey)
       return false;
     const resolution = this.#bridge.runSync(
-      this.#attachments.resolve(this.#absolutePath, { attachmentKey: named }),
+      this.#attachments.resolveFile(this.#file, { attachmentKey: named }),
     );
     return (
       resolution.kind === "resolved" &&
@@ -447,13 +446,16 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     );
   }
 
-  #resolve(absolutePath: string): void {
+  #resolve(): void {
     if (this.#surfaces.disposed || this.#attachment.kind !== "pending") return;
     this.#attachment = this.#bridge.runSync(
-      this.#attachments.resolve(absolutePath, {
-        attachmentKey: this.#anchor?.attachment ?? null,
+      this.#attachments.resolveFile(this.#file, {
+        attachmentKey:
+          this.#anchor?.attachment ?? this.#kept?.get(KEPT_ATTACHMENT) ?? null,
       }),
     );
+    if (this.#attachment.kind === "resolved")
+      this.#kept?.set(KEPT_ATTACHMENT, this.#attachment.attachmentKey);
     this.#bridge.runSync(
       Effect.logDebug("PDF view resolved").pipe(
         Effect.annotateLogs({
@@ -642,7 +644,10 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
       records: () => this.#records,
       structure: () => this.#structure(),
       repaint: () => this.#repaint(),
-      reveal: (annotationKey, { commenting } = {}) => {
+      reveal: (
+        annotationKey,
+        { commenting }: Pick<SelectOptions, "commenting"> = {},
+      ) => {
         void this.refreshed.then(() =>
           this.#selection?.select(annotationKey, { commenting }),
         );
@@ -1124,6 +1129,12 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     });
   }
 
+  #dropLanding(): void {
+    this.#landing = null;
+    this.#landingAsk++;
+    this.#cancelScroll();
+  }
+
   #cancelScroll(): void {
     if (this.#landingFrame === null) return;
     this.#view.containerEl.win.cancelAnimationFrame(this.#landingFrame);
@@ -1300,13 +1311,4 @@ function pagesDrawing(
       pages.add(pageIndex);
   }
   return pages;
-}
-
-function absolutePathOf(
-  file: { path: string },
-  adapter: Pick<FileSystemAdapter, "getFullPath">,
-): string {
-  return file instanceof TExternalFile
-    ? file.getRealPath()
-    : adapter.getFullPath(file.path);
 }

@@ -12,9 +12,12 @@ export {
 } from "./note-status.ts";
 export {
   acceptedSourceIds,
+  djb2a,
   SOURCE_ID_HEADER,
   SOURCE_MISMATCH_STATUS,
   sourceIdFromUris,
+  type SourceMismatchResponse,
+  sourceMismatchResponseSchema,
 } from "./source-id.ts";
 export {
   batchProtocolActionId,

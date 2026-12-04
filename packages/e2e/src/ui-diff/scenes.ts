@@ -1,0 +1,570 @@
+import type { Driver } from "./driver.ts";
+
+export type Cap = (name: string, park?: boolean) => Promise<void>;
+
+export interface SceneGroup {
+  id: string;
+  title: string;
+  captures: Record<string, string>;
+  steps: string[];
+  run(c: Driver, cap: Cap): Promise<void>;
+}
+
+const LEAF = (type: string) => `.workspace-leaf-content[data-type=${type}]`;
+const LIBRARY = LEAF("zotlit-library");
+const ACTIVE = ".workspace-leaf.mod-active";
+
+export const HARNESS_FILES: Record<string, string> = {
+  "ui-diff-cards.zotquery":
+    "views:\n  - type: cards\n    name: Cards\n    from: items\n    order:\n      - title\n      - firstAuthor\n      - date\n    limit: 12\n",
+  "ui-diff-papers.zotquery":
+    "views:\n  - type: papers\n    name: Papers\n    from: items\n    limit: 12\n",
+  "ui-diff-empty.zotquery":
+    'views:\n  - type: table\n    name: Nothing\n    from: items\n    filters: title == "no such title anywhere"\n    order:\n      - title\n',
+  "ui-diff-broken.zotquery":
+    "views:\n  - type: table\n    name: Broken\n    from: items\n    filters: title ==\n    order:\n      - title\n",
+};
+
+export async function reset(c: Driver): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    const open = await c.ev<boolean>(
+      "!!document.querySelector('.modal-container, .menu, .popover:popover-open, [popover]:popover-open')",
+    );
+    if (!open) break;
+    await c.key("Escape");
+  }
+  await c.js(
+    "document.querySelectorAll('.notice').forEach((n) => n.remove()); document.querySelectorAll('.modal-container, .menu').forEach((n) => n.remove()); return 1",
+  );
+
+  await c.js(
+    "await app.workspace.changeLayout(JSON.parse(window.__uiDiffLayout)); return 1",
+  );
+  await c.wait(600);
+  await c.park();
+  await c.wait(400);
+  await c.settle(100);
+}
+
+async function inActiveMenu(c: Driver, label: string) {
+  await c.click({ label, within: ACTIVE });
+  await c.wait(500);
+}
+async function closeOverlay(c: Driver) {
+  await c.key("Escape");
+  await c.park();
+  await c.wait(300);
+}
+const PAPER = "Ten Simple Rules for Better Figures";
+const CHOSEN_ITEM = "Why Most Published Research Findings Are False";
+const CHOSEN_RESULT = `Ioannidis (2005): ${CHOSEN_ITEM}`;
+const WB = LEAF("zotlit-template-workbench");
+const UNCLOSED_NOTE = "{{ zt.title ";
+const UNCLOSED_ANNOTATION = "{{ zt.text ";
+
+async function openLibrary(c: Driver) {
+  await c.command("zotlit:open-library-view");
+  await c.waitFor(
+    `document.querySelectorAll('${LIBRARY} [data-query-expand]').length > 0`,
+    "library rows",
+    15000,
+  );
+  await c.wait(800);
+}
+async function searchLibrary(c: Driver, text: string) {
+  await c.click({ placeholder: "Search papers", within: LIBRARY });
+  await c.type(text);
+  await c.wait(1500);
+}
+async function clearLibrarySearch(c: Driver) {
+  await c.js(
+    `const i = document.querySelector('${LIBRARY} input[placeholder="Search papers"]'); if (i) { i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); } return 1`,
+  );
+  await c.wait(500);
+}
+async function openPaperCard(c: Driver) {
+  await searchLibrary(c, PAPER);
+  await c.click({ text: PAPER, any: true, within: LIBRARY });
+  await c.waitLoc({ sel: "[data-library-card-action]", within: LIBRARY });
+  await c.wait(800);
+}
+async function openWorkbench(c: Driver) {
+  await c.js(
+    "const leaf = app.workspace.getLeaf('tab'); await leaf.setViewState({ type: 'zotlit-template-workbench', state: { file: 'templates/zotlit-profile.books.md' }, active: true }); app.workspace.revealLeaf(leaf); return 1",
+  );
+  await c.waitLoc({ text: "Choose item", within: WB }, 12000);
+  await c.wait(1500);
+}
+async function editTemplate(c: Driver, change: string) {
+  await c.js(
+    `const cm = [...document.querySelectorAll('${WB} .cm-content')].find((e) => __u.isVisible(e)); const view = cm?.cmTile?.root?.view; if (!view) throw new Error("no editor"); ${change}; return 1`,
+  );
+  await c.wait(2500);
+}
+const insertAtStart = (text: string) =>
+  `view.dispatch({ changes: { from: 0, insert: ${JSON.stringify(text)} } })`;
+const removeFromStart = (text: string) =>
+  `view.dispatch({ changes: { from: 0, to: ${text.length}, insert: "" } })`;
+
+async function openLiteratureNote(c: Driver) {
+  await c.openFile("literatures/rougierTenSimpleRules2014.md");
+  await c.waitFor(
+    `document.querySelector('${LEAF("zotero-annotation-view")} [data-zt-held-tabindex]')`,
+    "annotation cards",
+    12000,
+  );
+  await c.wait(800);
+}
+
+export const SCENES: SceneGroup[] = [
+  {
+    id: "library",
+    title: "Library view: tree, reading list, reading card, tag selector",
+    captures: {
+      default:
+        "Recent list with the library tree, facets, tag selector and the empty reading card",
+      card: "A paper found by search and selected: the reading card with actions, tags, annotations",
+      "row-expanded": "The first paper row expanded",
+      "tag-filter":
+        "A tag chosen in the tag selector and the tag filter typed into",
+      "sort-menu": "The sort menu of the library heading",
+    },
+    steps: [
+      "Run command ZotLit: Open Zotero library (zotlit:open-library-view); wait for the rows.",
+      "Capture 'default'.",
+      `Type '${PAPER}' in Search papers, click the first row with that title; wait for the card actions. Capture 'card'.`,
+      "Click the first row's Expand button (data-query-expand). Capture 'row-expanded'.",
+      "Click the tag 'visualization' (data-library-tag), click the Filter tags input and type 're'. Capture 'tag-filter'.",
+      "Click the heading's Sort button (aria-label Sort). Capture 'sort-menu', then Escape.",
+      "Clear the tag choice, the tag filter and the search, which the library keeps between openings.",
+    ],
+    async run(c, cap) {
+      await openLibrary(c);
+      await cap("default");
+      await openPaperCard(c);
+      await cap("card");
+      await c.click({ sel: "[data-query-expand]", within: LIBRARY });
+      await c.wait(600);
+      await cap("row-expanded");
+      await c.click({
+        sel: "[data-library-tag]",
+        text: "visualization",
+        within: LIBRARY,
+      });
+      await c.wait(700);
+      await c.click({ sel: "[data-library-tags-filter]", within: LIBRARY });
+      await c.type("re");
+      await c.wait(500);
+      await cap("tag-filter");
+      await c.click({ labelIncludes: "Sort", within: LIBRARY });
+      await c.wait(600);
+      await cap("sort-menu");
+      await closeOverlay(c);
+      await c.click({ text: "Clear all", within: LIBRARY });
+      await c.js(
+        `const i = document.querySelector('${LIBRARY} [data-library-tags-filter]'); if (i) { i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); } return 1`,
+      );
+      await clearLibrarySearch(c);
+    },
+  },
+  {
+    id: "welcome",
+    title: "Welcome screen",
+    captures: {
+      default: "The welcome banner (setup checklist, tiles) above the library",
+    },
+    steps: [
+      "Run command ZotLit: Open welcome view (zotlit:open-welcome-view); wait 2 s. Capture 'default'.",
+    ],
+    async run(c, cap) {
+      await c.command("zotlit:open-welcome-view");
+      await c.wait(2500);
+      await cap("default");
+      if (await c.has({ sel: "[data-welcome-dismiss]" }))
+        await c.click({ sel: "[data-welcome-dismiss]" });
+    },
+  },
+  {
+    id: "query-table",
+    title: "ZotLit Query view, table layout, toolbar and its menus",
+    captures: {
+      default: "query-files/Reading list.zotquery as a table with the toolbar",
+      "views-menu": "The Views chooser",
+      "sort-menu": "The Sort menu",
+      "group-menu": "The Group menu",
+      "filter-menu": "The Filter menu",
+      "properties-menu": "The Properties chooser",
+      "search-open": "The Search field open in the toolbar",
+      "more-options-menu": "Obsidian's More options menu of the Query file tab",
+    },
+    steps: [
+      "Open query-files/Reading list.zotquery in a new tab; wait for 'results'. Capture 'default'.",
+      "For Views, Sort, Group, Filter, Properties: click the toolbar button with that aria-label, capture '<name>-menu', press Escape.",
+      "Click Search. Capture 'search-open', press Escape.",
+      "Click the tab's More options button. Capture 'more-options-menu', press Escape.",
+    ],
+    async run(c, cap) {
+      await c.openFile("query-files/Reading list.zotquery");
+      await c.waitFor(
+        `document.querySelector('${ACTIVE} [data-query-toolbar]')`,
+        "query toolbar",
+        12000,
+      );
+      await c.wait(1200);
+      await cap("default");
+      for (const [label, name] of [
+        ["Views", "views-menu"],
+        ["Sort", "sort-menu"],
+        ["Group", "group-menu"],
+        ["Filter", "filter-menu"],
+        ["Properties", "properties-menu"],
+      ] as const) {
+        await inActiveMenu(c, label);
+        await cap(name);
+        await closeOverlay(c);
+      }
+      await inActiveMenu(c, "Search");
+      await cap("search-open");
+      await closeOverlay(c);
+      await c.click({
+        label: "More options",
+        within: `${ACTIVE} .view-header`,
+      });
+      await c.wait(500);
+      await cap("more-options-menu");
+      await closeOverlay(c);
+    },
+  },
+  {
+    id: "query-cards",
+    title: "ZotLit Query view, cards layout",
+    captures: {
+      default: "ui-diff-cards.zotquery (type: cards) with the toolbar",
+    },
+    steps: [
+      "Open ui-diff-cards.zotquery (type: cards, from: items, limit 12) in a new tab; wait for results. Capture 'default'.",
+    ],
+    async run(c, cap) {
+      await c.openFile("ui-diff-cards.zotquery");
+      await c.waitFor(
+        `document.querySelector('${ACTIVE} [data-query-toolbar]')`,
+        "query toolbar",
+        12000,
+      );
+      await c.wait(1500);
+      await cap("default");
+    },
+  },
+  {
+    id: "query-papers",
+    title: "ZotLit Query view, papers layout",
+    captures: {
+      default: "ui-diff-papers.zotquery (type: papers) with the toolbar",
+    },
+    steps: [
+      "Open ui-diff-papers.zotquery (type: papers, from: items, limit 12) in a new tab; wait for results. Capture 'default'.",
+    ],
+    async run(c, cap) {
+      await c.openFile("ui-diff-papers.zotquery");
+      await c.waitFor(
+        `document.querySelector('${ACTIVE} [data-query-toolbar]')`,
+        "query toolbar",
+        12000,
+      );
+      await c.wait(1500);
+      await cap("default");
+    },
+  },
+  {
+    id: "annotation-view",
+    title: "Annotation view: filter bar, cards with tags, filter menus",
+    captures: {
+      default:
+        "Annotation view (right sidebar) following a literature note: filter bar, cards, tag chips; the note's embedded annotation query beside it",
+      "color-filter": "The Filter by color menu",
+      "tag-filter": "The Filter by tag menu",
+      search: "The annotation search field open",
+    },
+    steps: [
+      "Open literatures/rougierTenSimpleRules2014.md; reveal the Zotero annotations tab in the right sidebar; wait for the annotation cards. Capture 'default'.",
+      "Click Filter by color; capture 'color-filter'; Escape.",
+      "Click Filter by tag; capture 'tag-filter'; Escape.",
+      "Click Search annotations; capture 'search'.",
+    ],
+    async run(c, cap) {
+      await openLiteratureNote(c);
+      await c.wait(800);
+      await cap("default");
+      await c.click({
+        label: "Filter by color",
+        within: LEAF("zotero-annotation-view"),
+      });
+      await c.wait(500);
+      await cap("color-filter");
+      await closeOverlay(c);
+      await c.click({
+        label: "Filter by tag",
+        within: LEAF("zotero-annotation-view"),
+      });
+      await c.wait(500);
+      await cap("tag-filter");
+      await closeOverlay(c);
+      await c.click({
+        label: "Search annotations",
+        within: LEAF("zotero-annotation-view"),
+      });
+      await c.wait(500);
+      await cap("search");
+    },
+  },
+  {
+    id: "citation-popover",
+    title: "Citation popover",
+    captures: { default: "The popover over a rendered citation in a note" },
+    steps: [
+      "Open citation-only-test.md; hover the rendered citation ([data-zt-click]); wait for the popover. Capture 'default' with the pointer still on the citation.",
+    ],
+    async run(c, cap) {
+      await c.openFile("citation-only-test.md");
+      await c.waitLoc({ sel: "[data-zt-click]" }, 12000);
+      await c.wait(800);
+      await c.hover({ sel: "[data-zt-click]" });
+      await c.waitFor(
+        "document.querySelector('.hover-popover')",
+        "citation popover",
+        6000,
+      );
+      await c.wait(700);
+      await cap("default", false);
+    },
+  },
+  {
+    id: "cited-by",
+    title: "Cited by pane and References list",
+    captures: {
+      "cited-by":
+        "Cited by tab in the right sidebar for a literature note that five notes cite",
+      references: "References tab for a note that cites a work",
+    },
+    steps: [
+      "Open literatures/rougierTenSimpleRules2014.md; run ZotLit: Show cited by (zotlit:show-cited-by); wait for rows. Capture 'cited-by'.",
+      "Open citation-only-test.md; run ZotLit: Open references (zotlit:open-references-view); wait. Capture 'references'.",
+    ],
+    async run(c, cap) {
+      await c.openFile("literatures/rougierTenSimpleRules2014.md");
+      await c.wait(1500);
+      await c.command("zotlit:show-cited-by");
+      await c.wait(2500);
+      await cap("cited-by");
+      await c.openFile("citation-only-test.md");
+      await c.wait(1500);
+      await c.command("zotlit:open-references-view");
+      await c.wait(2500);
+      await cap("references");
+    },
+  },
+  {
+    id: "workbench",
+    title:
+      "Template workbench: item chooser, match fields, fields explorer tree, preview, problems",
+    captures: {
+      default: "Books Profile in the workbench, Note tab, no item chosen",
+      "item-chooser": `The Choose item dialog with '${CHOSEN_ITEM}' typed`,
+      match: "The Match tab with an item chosen",
+      "fields-popover": "The Fields popover (explorer tree)",
+      "fields-focus":
+        "The first Toggle node control of the Fields popover with keyboard focus",
+      preview: "Note tab with the preview pane shown",
+      problems:
+        "A Note template with an unclosed expression: the problems footer",
+      "annotation-problems":
+        "The Annotation tab with an unclosed expression: its problem state",
+    },
+    steps: [
+      "Open templates/zotlit-profile.books.md with view type zotlit-template-workbench in a new tab (setViewState). Capture 'default'.",
+      `Click Choose item, type '${CHOSEN_ITEM}'. Capture 'item-chooser'. Click the search result '${CHOSEN_RESULT}'.`,
+      "Click the Match tab. Capture 'match'.",
+      "Click Fields. Capture 'fields-popover'.",
+      "Move keyboard focus with Tab to the first Toggle node button of the tree. Capture 'fields-focus'. Click Fields again to close.",
+      "Click the Note tab, click Show preview. Capture 'preview'.",
+      `Insert '${UNCLOSED_NOTE}' at the start of the editor (CodeMirror dispatch). Capture 'problems', then remove it.`,
+      `Click the Annotation tab, insert '${UNCLOSED_ANNOTATION}' at the start of its editor. Capture 'annotation-problems', then remove it.`,
+    ],
+    async run(c, cap) {
+      await openWorkbench(c);
+      await cap("default");
+      await c.click({ text: "Choose item", within: WB });
+      await c.wait(1500);
+      await c.type(CHOSEN_ITEM);
+      await c.wait(2000);
+      await cap("item-chooser");
+      await c.click({ text: CHOSEN_RESULT, within: ".prompt" });
+      await c.wait(2500);
+      await c.click({ text: "Match", role: "tab", within: WB });
+      await c.wait(900);
+      await cap("match");
+      await c.click({ label: "Fields", within: WB });
+      await c.wait(1500);
+      await cap("fields-popover");
+      await c.keyboardFocus({ label: "Toggle node", within: "[role=tree]" });
+      await c.wait(400);
+      await cap("fields-focus");
+      await c
+        .click({ label: "Fields", within: WB })
+        .catch(() => c.key("Escape"));
+      await c.wait(600);
+      await c.click({ text: "Note", role: "tab", within: WB });
+      await c.wait(600);
+      await c.click({ label: "Show preview", within: WB });
+      await c.wait(2000);
+      await cap("preview");
+      await editTemplate(c, insertAtStart(UNCLOSED_NOTE));
+      await cap("problems");
+      await editTemplate(c, removeFromStart(UNCLOSED_NOTE));
+      await c.click({ text: "Annotation", role: "tab", within: WB });
+      await c.wait(1500);
+      await editTemplate(c, insertAtStart(UNCLOSED_ANNOTATION));
+      await cap("annotation-problems");
+      await editTemplate(c, removeFromStart(UNCLOSED_ANNOTATION));
+    },
+  },
+  {
+    id: "data-explorer",
+    title: "Template data explorer",
+    captures: { default: "The standalone data explorer tree" },
+    steps: [
+      "Run ZotLit: Open template data explorer (zotlit:open-template-data-explorer); wait. Capture 'default'.",
+    ],
+    async run(c, cap) {
+      await c.command("zotlit:open-template-data-explorer");
+      await c.waitLoc({ sel: LEAF("zotlit-template-data-explorer") }, 12000);
+      await c.wait(2500);
+      await cap("default");
+    },
+  },
+  {
+    id: "empty-states",
+    title: "Empty pane states",
+    captures: {
+      "annotation-view":
+        "The empty tab (with the ZotLit New query table entry) and the annotation view with no literature note active",
+      "query-no-results": "A Query view with no matching rows",
+      "library-no-results": "Library search with no matches",
+      references: "References pane for a note with no citations",
+    },
+    steps: [
+      "With only an empty tab open: capture 'annotation-view' (right sidebar Zotero annotations tab).",
+      "Open ui-diff-empty.zotquery; wait; capture 'query-no-results'.",
+      "Open the library view; type 'zzzzqq' in Search papers; wait; capture 'library-no-results'.",
+      "Open help-links.md; run ZotLit: Open references; wait; capture 'references'.",
+    ],
+    async run(c, cap) {
+      await c.wait(600);
+      await cap("annotation-view");
+      await c.openFile("ui-diff-empty.zotquery");
+      await c.waitFor(
+        `document.querySelector('${ACTIVE} [data-query-toolbar]')`,
+        "query toolbar",
+        12000,
+      );
+      await c.wait(1500);
+      await cap("query-no-results");
+      await openLibrary(c);
+      await searchLibrary(c, "zzzzqq");
+      await cap("library-no-results");
+      await clearLibrarySearch(c);
+      await c.openFile("help-links.md");
+      await c.wait(1000);
+      await c.command("zotlit:open-references-view");
+      await c.wait(2000);
+      await cap("references");
+    },
+  },
+  {
+    id: "error-states",
+    title: "Error and notice states",
+    captures: {
+      "query-error": "A Query file whose filter does not parse",
+      notice: "A ZotLit notice (Zotero database refreshed.)",
+    },
+    steps: [
+      "Open ui-diff-broken.zotquery (filter 'title ==' with no right side); wait; capture 'query-error'.",
+      "Run ZotLit: Refresh Zotero database (zotlit:refresh-zotero-data); wait for its notice. Capture 'notice'.",
+    ],
+    async run(c, cap) {
+      await c.openFile("ui-diff-broken.zotquery");
+      await c.wait(3000);
+      await cap("query-error");
+      await c.js(
+        "app.commands.executeCommandById('zotlit:refresh-zotero-data'); return 1",
+      );
+      await c.waitFor("document.querySelector('.notice')", "a notice", 6000);
+      await c.wait(600);
+      await cap("notice");
+    },
+  },
+  {
+    id: "focus",
+    title: "Keyboard focus of one kit control per component family",
+    captures: {
+      button: "Button: 'Open literature note' on the reading card",
+      "icon-button": "IconButton: 'More actions' on the reading card",
+      disclosure: "Disclosure: the first row's Expand button in the library",
+      "ghost-button": "GhostButton: the results button of a Query view toolbar",
+      "field-input":
+        "Field: the first 'Vault root' input on the workbench's Name and folder tab",
+    },
+    steps: [
+      `Open the library, type '${PAPER}' in Search papers, click the first row with that title.`,
+      "For each capture, move keyboard focus to the control with Tab (focus the control before it, press Tab), then capture.",
+      "Library: 'Open literature note' (button), 'More actions' (icon-button), the first Expand (disclosure); then clear the search.",
+      "Open query-files/Reading list.zotquery: the results button (data-query-results) (ghost-button).",
+      "Open the Books Profile in the workbench, click the Name and folder tab: the first 'Vault root' input (field-input).",
+    ],
+    async run(c, cap) {
+      await openLibrary(c);
+      await openPaperCard(c);
+      await c.keyboardFocus({ text: "Open literature note", within: LIBRARY });
+      await cap("button");
+      await c.keyboardFocus({ label: "More actions", within: LIBRARY });
+      await cap("icon-button");
+      await c.keyboardFocus({ sel: "[data-query-expand]", within: LIBRARY });
+      await cap("disclosure");
+      await clearLibrarySearch(c);
+      await c.openFile("query-files/Reading list.zotquery");
+      await c.waitFor(
+        `document.querySelector('${ACTIVE} [data-query-results]')`,
+        "query results button",
+        12000,
+      );
+      await c.wait(1200);
+      await c.keyboardFocus({ sel: "[data-query-results]", within: ACTIVE });
+      await cap("ghost-button");
+      await openWorkbench(c);
+      await c.click({ text: "Name and folder", role: "tab", within: WB });
+      await c.wait(1500);
+      await c.keyboardFocus({ placeholder: "Vault root", within: WB });
+      await cap("field-input");
+    },
+  },
+  {
+    id: "settings",
+    title: "ZotLit settings tab",
+    captures: {
+      default: "The ZotLit tab of the settings modal, in the main window",
+    },
+    steps: [
+      "Set the vault config settingsPopoutWindow to false, so settings open in the main window.",
+      "Open settings and the ZotLit tab (app.setting.openTabById('zotlit')); wait. Capture 'default'. Close settings.",
+    ],
+    async run(c, cap) {
+      await c.js(
+        "app.vault.setConfig('settingsPopoutWindow', false); app.setting.open(); app.setting.openTabById('zotlit'); return 1",
+      );
+      await c.waitLoc({ sel: ".modal.mod-settings" }, 8000);
+      await c.wait(1500);
+      await cap("default");
+      await c.js("app.setting.close(); return 1");
+    },
+  },
+];

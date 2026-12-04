@@ -5,14 +5,14 @@ import { requireDialog } from "@zotlit/obsidian-desktop/require.ts";
 import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log-category.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { renderPandocIntegrationBackupNotice } from "./integration-backup-notice.ts";
+import { showPandocIntegrationBackupNotice } from "./integration-backup-notice.ts";
 import {
   pandocIntegrationFiles,
   renderPandocGuide,
@@ -119,10 +119,7 @@ async function selectAndSave(ctx: SettingTabContext): Promise<void> {
             }),
           );
           if (result.backups.length > 0) {
-            new BaseNotice(
-              renderPandocIntegrationBackupNotice(result.backups),
-              0,
-            );
+            showPandocIntegrationBackupNotice(result.backups);
           } else {
             new BaseNotice(
               result.restored

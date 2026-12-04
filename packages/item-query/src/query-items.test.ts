@@ -1,5 +1,5 @@
-import { Cause, Clock, Effect, Exit } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@effect/vitest";
+import { Cause, Clock, Effect, Exit, Scheduler } from "effect";
 
 import {
   BULK_TAG,
@@ -12,7 +12,22 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase, ItemQueryLayoutError } from "@zotlit/db/item-query";
 import type { StatementRun } from "@zotlit/db/item-query";
+import {
+  objectContaining,
+  stringContaining,
+} from "@zotlit/shared/__fixtures__/matchers";
 
+import type { RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
+import { isItemQueryError } from "./error.ts";
+import type {
+  ItemQuery,
+  ItemQueryRequest,
+  QueryDataset,
+  QueryResult,
+  QueryRow,
+  SortSpec,
+} from "./index.ts";
 import {
   ANNOTATIONS,
   ATTACHMENTS,
@@ -22,16 +37,6 @@ import {
   ItemQueryError,
   ItemQueryScheduler,
 } from "./index.ts";
-import type {
-  ItemQuery,
-  ItemQueryRequest,
-  QueryDataset,
-  QueryResult,
-  QueryRow,
-  SortSpec,
-} from "./index.ts";
-import { runEffect } from "./test-helpers.ts";
-import type { RunEvent, RunOptions } from "./test-helpers.ts";
 
 const { personal, group } = SCENARIO_LIBRARIES;
 
@@ -103,6 +108,8 @@ function attachmentReads(events: readonly RunEvent[]): StatementRun[] {
 }
 
 function itemIDsBound(statement: StatementRun): number[] {
+  const { itemIDs } = statement.params;
+  if (typeof itemIDs === "string") return JSON.parse(itemIDs) as number[];
   return Object.entries(statement.params)
     .filter(([name]) => /^id\d+$/.test(name))
     .map(([, param]) => param)
@@ -842,9 +849,9 @@ describe("collectQuery(ITEMS) failures", () => {
 
     expect(error).toMatchObject({
       _tag: "ItemQueryDatabaseError",
-      query: expect.stringContaining("deletedItems"),
-      cause: expect.objectContaining({
-        message: expect.stringContaining("deletedItems"),
+      query: stringContaining("deletedItems"),
+      cause: objectContaining({
+        message: stringContaining("deletedItems"),
       }),
     });
   });
@@ -876,7 +883,7 @@ describe("collectQuery(ITEMS) on the layout of the Zotero database", () => {
     expect(error).toMatchObject({
       _tag: "ItemQueryLayoutError",
       missing: [{ table: "fieldsCombined", column: "custom" }],
-      message: expect.stringContaining("Update ZotLit"),
+      message: stringContaining("Update ZotLit"),
     });
   });
 
@@ -897,22 +904,27 @@ describe("collectQuery(ITEMS) on the layout of the Zotero database", () => {
 });
 
 describe("collectQuery(ITEMS) under a scheduler", () => {
-  it("pauses between operations and gives the result of the exported scheduler", async () => {
-    using scenario = openScenarioDatabase(connectClient);
-    const request: ItemQueryRequest = { libraries: [personal], limit: 4 };
+  it.live(
+    "pauses between operations and gives the result of the exported scheduler",
+    () =>
+      Effect.gen(function* () {
+        const scenario = yield* Effect.acquireDisposable(
+          Effect.sync(() => openScenarioDatabase(connectClient)),
+        );
+        const request: ItemQueryRequest = { libraries: [personal], limit: 4 };
 
-    const stepped = await run(scenario, request);
-    const production = await Effect.runPromiseExit(
-      Effect.provideService(collectQuery(ITEMS, request), ItemQueryDatabase, {
-        client: scenario.db,
+        const stepped = yield* Effect.promise(() => run(scenario, request));
+        const production = yield* collectQuery(ITEMS, request).pipe(
+          Effect.provideService(ItemQueryDatabase, { client: scenario.db }),
+          Effect.provideService(Scheduler.Scheduler, new ItemQueryScheduler()),
+          Effect.exit,
+        );
+
+        expect(stepped.pauses).toBeGreaterThan(0);
+        expect(Exit.isSuccess(production)).toBe(true);
+        expect(stepped.exit).toEqual(production);
       }),
-      { scheduler: new ItemQueryScheduler() },
-    );
-
-    expect(stepped.pauses).toBeGreaterThan(0);
-    expect(Exit.isSuccess(production)).toBe(true);
-    expect(stepped.exit).toEqual(production);
-  });
+  );
 });
 
 describe("collectQuery(ITEMS) sort", () => {
@@ -2711,7 +2723,7 @@ describe("incremental query consumption", () => {
                 expect(chunk.length).toBeLessThanOrEqual(2);
                 rows.push(...chunk);
               }),
-            end: () => Effect.succeed({ ...metadata, rows }),
+            end: Effect.sync(() => ({ ...metadata, rows })),
           };
         }),
       );
@@ -2754,10 +2766,9 @@ describe("incremental query consumption", () => {
                 beganWrite();
                 await blocked;
               }).pipe(Effect.andThen(Effect.fail(failed))),
-            end: () =>
-              Effect.sync(() => {
-                ended = true;
-              }),
+            end: Effect.sync(() => {
+              ended = true;
+            }),
           }),
       ),
       {
@@ -2783,7 +2794,7 @@ describe("incremental query consumption", () => {
 });
 
 interface DatasetCase {
-  readonly dataset: QueryDataset<ItemQueryRequest>;
+  readonly dataset: QueryDataset;
   readonly scenario: { readonly annotations: boolean };
   readonly defaults: Pick<ItemQuery, "fields" | "sort">;
   readonly fields: readonly string[];
@@ -3248,7 +3259,7 @@ it("keeps invalid group paths and corrections on the group argument", async () =
   using scenario = openScenarioDatabase(connectClient);
   for (const group of ["titl", 'custom["review.statu"]']) {
     const error = await failure(scenario, { libraries: [personal], group });
-    if (!(error instanceof ItemQueryError)) throw error;
+    if (!isItemQueryError(error)) throw error;
     expect(error.diagnostic.location).toMatchObject({
       argument: "group",
       path: "group",
@@ -3327,6 +3338,8 @@ it("orders Last Activity by Zotero work and request Uses before applying the lim
   ]);
 });
 
+const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
 it("Last Activity follows child edits and additions and names its signal, with nulls last and stable ties", async () => {
   using scenario = openScenarioDatabase(connectClient, { annotations: true });
   scenario.sqlite
@@ -3344,11 +3357,7 @@ it("Last Activity follows child edits and additions and names its signal, with n
     sort: [{ field: "lastActivity", direction: "desc" }],
   };
   const project = async (uses?: Record<string, number>) =>
-    JSON.parse(
-      JSON.stringify(
-        (await result(scenario, uses ? { ...request, uses } : request)).rows,
-      ),
-    );
+    wire((await result(scenario, uses ? { ...request, uses } : request)).rows);
   expect(await project()).toEqual([
     {
       indexedKey: "ART2FULL",
@@ -3372,7 +3381,7 @@ it("Last Activity follows child edits and additions and names its signal, with n
   scenario.sqlite.exec(
     "UPDATE items SET dateModified = '2024-01-04 00:00:00' WHERE key = 'NTE2CHLD'",
   );
-  expect((await project())[0]).toEqual({
+  expect(await project()).toHaveProperty([0], {
     indexedKey: "ART2FULL",
     values: {
       lastActivity: "2024-01-04T00:00:00Z",
@@ -3396,15 +3405,77 @@ it("Last Activity follows child edits and additions and names its signal, with n
   scenario.sqlite.exec(
     "UPDATE itemAttachments SET lastRead = 1704326400 WHERE itemID = (SELECT itemID FROM items WHERE key = 'PDF2LIVE')",
   );
-  expect((await project())[0].values.lastActivitySource).toBe("read");
-  expect(
-    (await project({ ART2FULL: 1704326400000 }))[0].values.lastActivitySource,
-  ).toBe("use");
+  expect(await project()).toHaveProperty(
+    [0, "values", "lastActivitySource"],
+    "read",
+  );
+  expect(await project({ ART2FULL: 1704326400000 })).toHaveProperty(
+    [0, "values", "lastActivitySource"],
+    "use",
+  );
   const added = await result(scenario, {
     ...request,
     filter: 'lastActivitySource == "added"',
   });
   expect(keys(added)).toEqual(["GRP2BK22g4815"]);
+});
+
+it("Last Activity reads the read time of link modes 0 to 3, leaves out trashed children, and breaks a tie by the order read, note, annotation, added", async () => {
+  using scenario = openScenarioDatabase(connectClient, { annotations: true });
+  scenario.sqlite
+    .exec(`UPDATE items SET dateAdded = '2024-01-01 00:00:00', dateModified = '2020-01-01 00:00:00';
+    UPDATE itemAttachments SET lastRead = NULL;`);
+  const source = async () =>
+    wire(
+      (
+        await result(scenario, {
+          libraries: [personal],
+          fields: ["lastActivity", "lastActivitySource"],
+          filter: 'key == "ART2FULL"',
+        })
+      ).rows![0]!.values,
+    );
+  const set = (statement: string) => scenario.sqlite.exec(statement);
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-01T00:00:00Z",
+    lastActivitySource: "added",
+  });
+
+  set(
+    "UPDATE items SET dateModified = '2024-01-01 00:00:00' WHERE key = 'NTE2CHLD'",
+  );
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-01T00:00:00Z",
+    lastActivitySource: "note",
+  });
+  set(
+    "UPDATE items SET dateModified = '2024-01-01 00:00:00' WHERE key = 'ANN2HGHT'",
+  );
+  expect(await source()).toHaveProperty("lastActivitySource", "note");
+  set(
+    "UPDATE items SET dateModified = '2024-01-02 00:00:00' WHERE key = 'ANN2HGHT'",
+  );
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-02T00:00:00Z",
+    lastActivitySource: "annotation",
+  });
+
+  set(`UPDATE items SET dateModified = '2030-01-01 00:00:00' WHERE key IN ('NTE2TRSH', 'PDF2TRSH');
+    UPDATE itemAttachments SET lastRead = 1893456000 WHERE itemID = (SELECT itemID FROM items WHERE key = 'PDF2TRSH');
+    INSERT INTO deletedItems (itemID) SELECT itemID FROM items WHERE key = 'ANN2UNDR';
+    UPDATE items SET dateModified = '2030-01-01 00:00:00' WHERE key = 'ANN2UNDR';`);
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-02T00:00:00Z",
+    lastActivitySource: "annotation",
+  });
+
+  set(`UPDATE itemAttachments SET parentItemID = (SELECT itemID FROM items WHERE key = 'ART2FULL' AND libraryID = 1), lastRead = 1893456000
+      WHERE itemID = (SELECT itemID FROM items WHERE key = 'IMG2EMBD');
+    UPDATE itemAttachments SET lastRead = 1704240000 WHERE itemID = (SELECT itemID FROM items WHERE key = 'URL2LIVE');`);
+  expect(await source()).toEqual({
+    lastActivity: "2024-01-03T00:00:00Z",
+    lastActivitySource: "read",
+  });
 });
 
 it("offers Last Activity on Item Query only", async () => {

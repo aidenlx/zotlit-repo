@@ -1,12 +1,18 @@
-import { Effect, Stream } from "effect";
+import { Array as Arr, Effect, Stream } from "effect";
+import type { RpcClientError } from "effect/rpc";
 
 import type { CiteRef } from "@zotlit/db";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import type { ZoteroReadsApi } from "@zotlit/zotero-reads/client/service.ts";
+import type {
+  DbUnavailable,
+  ReadTooLarge,
+  SnapshotExpired,
+} from "@zotlit/zotero-reads/contract/rpc.ts";
 
+import type { TemplateDataError, TemplateDataServices } from "./data.ts";
 import { readTemplateData } from "./data.ts";
-import type { TemplateDataServices } from "./data.ts";
 
 export interface MigrationVerificationData {
   readonly note: object;
@@ -15,15 +21,20 @@ export interface MigrationVerificationData {
   readonly citation: readonly CiteRef[];
 }
 
+export type MigrationVerificationError =
+  | TemplateDataError
+  | DbUnavailable
+  | ReadTooLarge
+  | SnapshotExpired
+  | RpcClientError.RpcClientError;
+
 interface Verified {
   readonly base: MigrationVerificationData;
   readonly complete: MigrationVerificationData | null;
 }
 
 const load = (indexedKey: string, root: "note" | "filename" | "annotation") =>
-  readTemplateData(indexedKey, root).pipe(
-    Effect.mapError(({ cause }) => cause),
-  );
+  readTemplateData(indexedKey, root);
 
 export const readMigrationVerificationData = Effect.fn(
   "TemplateMigration.readVerificationData",
@@ -31,16 +42,15 @@ export const readMigrationVerificationData = Effect.fn(
   annotation: boolean;
 }): Effect.fn.Return<
   MigrationVerificationData | null,
-  unknown,
+  MigrationVerificationError,
   TemplateDataServices | LibraryScope
 > {
   const libraryScope = yield* LibraryScope;
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const reads = yield* (yield* ZoteroReads).snapshot;
-      const scope = yield* libraryScope.resolveLibraries(
-        yield* reads.Libraries({}),
-      );
+      const libraries = yield* reads.Libraries({});
+      const scope = yield* libraryScope.resolveLibraries(libraries);
       const candidates = Stream.fromIterable(scope.available, {
         chunkSize: 1,
       }).pipe(
@@ -119,7 +129,7 @@ const citationVerificationRefs = Effect.fnUntraced(function* (
 });
 
 function firstAnnotationIndexedKey(data: object): string | undefined {
-  if (!("annotations" in data) || !Array.isArray(data.annotations)) {
+  if (!("annotations" in data) || !Arr.isArray(data.annotations)) {
     return undefined;
   }
   for (const annotation of data.annotations) {

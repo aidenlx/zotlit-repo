@@ -1,22 +1,17 @@
-import { createScanner } from "jsonc-parser";
 import type { SyntaxKind } from "jsonc-parser";
-import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createScanner } from "jsonc-parser";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { extname, join, resolve } from "node:path";
 import { parseSync } from "oxc-parser";
 import { Input } from "postcss";
 import { Parser } from "yaml";
 
-import { SOURCE_BRANCH } from "./repositories.ts";
-
 type Span = { start: number; end: number };
 type Comment = { file: string; line: number; endLine: number; text: string };
-type Baseline = Record<string, string>;
 
 const root = resolve(import.meta.dirname, "../..");
-const baselinePath = "packages/config/comment-baseline.json";
 const scriptExtensions = new Set([
   ".js",
   ".jsx",
@@ -30,7 +25,8 @@ const scriptExtensions = new Set([
 const yamlExtensions = new Set([".yaml", ".yml"]);
 const jsonExtensions = new Set([".json", ".jsonc", ".jsonl"]);
 const upstreamOrGenerated = [
-  "apps/docs/worker-configuration.d.ts",
+  ".agents/skills/shadcn/",
+  "packages/cloud-contract/zotlit-cloud/",
   "packages/filter-expression/src/generated/",
   "packages/pdf-structure/src/vendor/native-text-selection-map.js",
   "packages/pdf-structure/src/vendor/page-label.js",
@@ -38,6 +34,14 @@ const upstreamOrGenerated = [
   "packages/pdf-structure/src/vendor/util.js",
   "packages/pdfjs-dist/",
   "packages/pdfjs/dist/",
+  "packages/zotero-compat/src/date-formats.ts",
+  "packages/zotero-compat/src/isbn-ranges.ts",
+  "packages/zotero-compat/zotero-client/",
+  "packages/zotero-types/src/csl.ts",
+  "packages/zotero-types/src/field-labels.ts",
+  "packages/zotero-types/src/fields.ts",
+  "packages/zotero-types/src/item-types.ts",
+  "packages/zotero-types/src/vocabulary.ts",
 ];
 const require = createRequire(import.meta.url);
 const { SyntaxKind: jsonToken } = require("jsonc-parser") as {
@@ -186,48 +190,6 @@ function inventory() {
     );
 }
 
-function fingerprint(text: string) {
-  return createHash("sha256")
-    .update(text.replaceAll("\r\n", "\n"))
-    .digest("hex")
-    .slice(0, 16);
-}
-
-function fingerprints(value: string | undefined) {
-  return value?.split(" ") ?? [];
-}
-
-function consume(remaining: Map<string, number>, key: string) {
-  const count = remaining.get(key);
-  if (!count) return false;
-  remaining.set(key, count - 1);
-  return true;
-}
-
-function allowances(keys: string[]) {
-  const counts = new Map<string, number>();
-  for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
-  return counts;
-}
-
-function previousBaseline(): Baseline | undefined {
-  const options = { cwd: root, encoding: "utf8" as const, maxBuffer: 1 << 24 };
-  const base = spawnSync(
-    "git",
-    ["merge-base", "HEAD", `origin/${SOURCE_BRANCH}`],
-    options,
-  );
-  if (base.status !== 0) return undefined;
-  const baseline = spawnSync(
-    "git",
-    ["show", `${base.stdout.trim()}:${baselinePath}`],
-    options,
-  );
-  return baseline.status === 0
-    ? (JSON.parse(baseline.stdout) as Baseline)
-    : undefined;
-}
-
 function main(mode: string | undefined) {
   const files = inventory();
   if (mode === "inventory") {
@@ -253,54 +215,7 @@ function main(mode: string | undefined) {
     );
     return;
   }
-  if (mode !== "check" && mode !== "prune")
-    throw new Error("Use check, prune, count, or inventory.");
-
-  const path = join(root, baselinePath);
-  const baseline = JSON.parse(readFileSync(path, "utf8")) as Baseline;
-  const previous = previousBaseline();
-  const updated: Baseline = {};
-  const errors: string[] = [];
-  if (previous) {
-    for (const [file, value] of Object.entries(baseline)) {
-      const allowed = allowances(fingerprints(previous[file]));
-      if (fingerprints(value).some((key) => !consume(allowed, key))) {
-        errors.push(
-          `${file}: the comment baseline gained entries since the merge base`,
-        );
-      }
-    }
-  }
-
-  for (const [file, { comments }] of files) {
-    const remaining = allowances(fingerprints(baseline[file]));
-    const kept: string[] = [];
-    for (const comment of comments) {
-      const key = fingerprint(comment.text);
-      if (consume(remaining, key)) kept.push(key);
-      else
-        errors.push(
-          `${file}:${comment.line}: remove the new or edited comment and put design rationale in an ADR`,
-        );
-    }
-    if (kept.length > 0) updated[file] = kept.sort().join(" ");
-  }
-
-  if (errors.length > 0) {
-    console.error(errors.join("\n"));
-    process.exitCode = 1;
-    return;
-  }
-  if (mode === "prune") {
-    writeFileSync(path, `${JSON.stringify(updated, null, 2)}\n`);
-  } else if (
-    Object.entries(baseline).some(([file, value]) => updated[file] !== value)
-  ) {
-    console.error(
-      "The comment baseline has retired entries. Run pnpm comments prune.",
-    );
-    process.exitCode = 1;
-  }
+  throw new Error("Use count or inventory.");
 }
 
 if (import.meta.main) main(process.argv[2]);

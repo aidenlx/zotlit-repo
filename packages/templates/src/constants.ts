@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 export type TemplateLanguage = "liquid" | "eta";
 
@@ -9,11 +9,7 @@ export const MANAGED_BLOCK_TAG_NAMES: readonly [string, string] = [
   "endmanaged",
 ];
 
-export const autoTrimSchema = v.union([
-  v.literal(false),
-  v.literal("nl"),
-  v.literal("slurp"),
-]);
+export const autoTrimSchema = Schema.Literals([false, "nl", "slurp"]);
 
 export const DEFAULT_AUTO_TRIM: Readonly<
   Record<"leading" | "trailing", AutoTrim>
@@ -22,16 +18,15 @@ export const DEFAULT_AUTO_TRIM: Readonly<
   trailing: false,
 };
 
-export type AutoTrim = v.InferOutput<typeof autoTrimSchema>;
+export type AutoTrim = typeof autoTrimSchema.Type;
 
-export const frontmatterMergeStrategySchema = v.picklist([
+export const frontmatterMergeStrategySchema = Schema.Literals([
   "replace",
   "append",
   "keep",
 ]);
-export type FrontmatterMergeStrategy = v.InferOutput<
-  typeof frontmatterMergeStrategySchema
->;
+export type FrontmatterMergeStrategy =
+  typeof frontmatterMergeStrategySchema.Type;
 
 export const RESERVED_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   "zotero-key",
@@ -41,15 +36,16 @@ export const RESERVED_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   "zotlit-csl",
 ]);
 
-export const frontmatterLanguageSchema = v.picklist(["liquid", "javascript"]);
-export type FrontmatterLanguage = v.InferOutput<
-  typeof frontmatterLanguageSchema
->;
+export const frontmatterLanguageSchema = Schema.Literals([
+  "liquid",
+  "javascript",
+]);
+export type FrontmatterLanguage = typeof frontmatterLanguageSchema.Type;
 
-export const frontmatterFieldSchema = v.object({
-  key: v.pipe(v.string(), v.trim(), v.nonEmpty()),
-  expr: v.pipe(v.string(), v.trim(), v.nonEmpty()),
+export const frontmatterFieldSchema = Schema.Struct({
+  key: Schema.Trim.check(Schema.isNonEmpty()),
+  expr: Schema.Trim.check(Schema.isNonEmpty()),
   merge: frontmatterMergeStrategySchema,
   language: frontmatterLanguageSchema,
 });
-export type FrontmatterField = v.InferOutput<typeof frontmatterFieldSchema>;
+export type FrontmatterField = typeof frontmatterFieldSchema.Type;

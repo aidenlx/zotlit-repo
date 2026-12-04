@@ -9,8 +9,8 @@ import type {
 import type { ItemQueryError } from "./error.ts";
 import type { FilterPlan } from "./filter-plan.ts";
 import type { QuerySources } from "./query-sources.ts";
-import { loadRelation, relationChunk } from "./relation-hydration.ts";
 import type { RelationChunk } from "./relation-hydration.ts";
+import { loadRelation, relationChunk } from "./relation-hydration.ts";
 import type { ItemQueryPlan, TargetLibrary } from "./request.ts";
 
 export type Read<A> = Effect.Effect<A, ItemQueryReaderError, ItemQueryDatabase>;
@@ -184,8 +184,10 @@ const openPass = Effect.fnUntraced(function* <
         keyof Links,
         (index: number) => Links[keyof Links] | undefined
       >();
-      for (const [name, loader] of related)
-        links.set(name, yield* loader.load(chunk, libraryAt, relations));
+      for (const [name, loader] of related) {
+        const loadResult = yield* loader.load(chunk, libraryAt, relations);
+        links.set(name, loadResult);
+      }
       return chunk.map((scan, index) => {
         const related: Partial<Links> = {};
         for (const [name, at] of links) related[name] = at(index);

@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 
 import * as electron from "@zotlit/obsidian-desktop/require.ts";
+import { Notice } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
 import {
   copyBackupFolderPath,
   openBackupFolder,
+  showPandocIntegrationBackupNotice,
 } from "./integration-backup-notice.ts";
 
 const BACKUPS = [
@@ -55,5 +57,24 @@ it("fails with the reason the system cannot open the backup folder", async () =>
 
   await expect(openBackupFolder(BACKUPS)).rejects.toThrow(
     "Failed to open path",
+  );
+});
+
+it("shows the backup list again after Copy path closes the notice", () => {
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+  });
+  Notice.instances.length = 0;
+
+  showPandocIntegrationBackupNotice(BACKUPS);
+  const [first] = Notice.instances;
+  first!.buttons[0]!.callback({} as MouseEvent);
+
+  expect(first!.hidden).toBe(true);
+  const shown = Notice.instances.filter((notice) => !notice.hidden);
+  expect(shown).toHaveLength(1);
+  expect(shown[0]!.message).toBe(first!.message);
+  expect(shown[0]!.buttons.map(({ text }) => text)).toEqual(
+    first!.buttons.map(({ text }) => text),
   );
 });

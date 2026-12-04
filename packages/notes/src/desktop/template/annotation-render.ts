@@ -3,7 +3,6 @@ import { basename } from "node:path";
 import {
   buildAnnotationsTemplateData,
   formatAnnotationSubpath,
-  narrowBaseDataToCiteItemData,
   withAnnotationCitation,
 } from "@zotlit/db";
 import type {
@@ -27,6 +26,8 @@ import {
   createCommentTurndown,
 } from "@zotlit/plugin-kernel/turndown/comment.ts";
 import type { AttachmentImportBatch } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
+
+import { annotationCiteRefs } from "#obsidian/note-feature/annotation-citation.ts";
 
 export function attachmentFileLink(
   attachment: Attachment,
@@ -137,19 +138,4 @@ export function annotationCitation(
 ): string | null {
   const refs = annotationCiteRefs(parentItem, pageLabel);
   return refs && template.renderCitation(refs, "main");
-}
-
-export function annotationCiteRefs(
-  parentItem: TemplateParentItemData | null,
-  pageLabel: string | null,
-): readonly CiteRef[] | null {
-  if (!parentItem?.citekey) return null;
-  return [
-    {
-      citationKey: parentItem.citekey,
-      item: narrowBaseDataToCiteItemData(parentItem, parentItem.citekey),
-      label: "page",
-      locator: pageLabel,
-    },
-  ];
 }

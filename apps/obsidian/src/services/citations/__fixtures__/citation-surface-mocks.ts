@@ -1,19 +1,8 @@
-import type { BibliographyItemRef } from "@zotlit/citations/desktop/pandoc/bibliography.ts";
-import { Effect } from "effect";
 
 import type { CslItemData } from "@zotlit/db";
 
 import type { SeededWork } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
-
-export const clipboardWrites: { html: string; text: string }[] = [];
-
-export function collectClipboardWrite(content: {
-  html: string;
-  text: string;
-}): Promise<"rich"> {
-  clipboardWrites.push(content);
-  return Promise.resolve("rich");
-}
+import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 export const exportRun = {
   referencesStyleId: null as string | null,
@@ -42,20 +31,23 @@ export interface CitedWork {
 
 export const citedWorks = new Map<string, CitedWork>();
 
-export function fetchCitedBibliography(_refs: readonly BibliographyItemRef[]): Effect.Effect<{
-  source: "local-api";
-  items: Map<string, CslItemData>;
-}> {
-  return Effect.succeed({
-    source: "local-api",
-    items: new Map(
-      [...citedWorks].map(([indexedKey, work]) => [indexedKey, work.csl]),
-    ),
-  });
-}
+const LOCAL_API_ITEMS = /^\/api\/(?:users\/0|groups\/(\d+))\/items$/;
+
+export const answerZotero: typeof globalThis.fetch = (input) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  const library = LOCAL_API_ITEMS.exec(url.pathname);
+  if (!library) return Promise.resolve(new Response("", { status: 404 }));
+  const groupID = library[1] ? Number(library[1]) : null;
+  const held = (url.searchParams.get("itemKey") ?? "")
+    .split(",")
+    .flatMap((key) => {
+      const cited = citedWorks.get(formatIndexedKey(key, groupID));
+      return cited ? [{ key, csljson: JSON.stringify([cited.csl]) }] : [];
+    });
+  return Promise.resolve(Response.json(held));
+};
 
 export function resetCitationSurfaceMocks(): void {
-  clipboardWrites.length = 0;
   exportRun.referencesStyleId = null;
   exportRun.destination = "";
   exportRun.override = undefined;

@@ -1,8 +1,9 @@
 import type { PdfReader, ReaderIntent } from "#/core/index.ts";
 import type { Mounted, ReaderLayer } from "#/obsidian/layer.ts";
-import type { Menu, TFile, WorkspaceLeaf } from "obsidian";
+import type { Menu, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { EditableFileView, Scope } from "obsidian";
 
+import { fileOf, keptOf, keptValues } from "#/obsidian/kept.ts";
 import { bindReaderKeys } from "#/obsidian/keys.ts";
 
 interface PendingMount {
@@ -48,6 +49,10 @@ function focusWhenReady(reader: PdfReader, request: FocusRequest): void {
 export abstract class PdfReaderView extends EditableFileView {
   #pending: PendingMount | null = null;
   #mounted: Mounted | null = null;
+  readonly #kept = new Map<string, string>();
+  readonly #keptValues = keptValues(this.#kept, () => {
+    void this.app.workspace.requestSaveLayout();
+  });
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
@@ -96,6 +101,25 @@ export abstract class PdfReaderView extends EditableFileView {
       timer: win.setTimeout(() => this.#mount(null), 0),
       focus: null,
     };
+  }
+
+  override getState(): Record<string, unknown> {
+    const state = super.getState();
+    return this.#kept.size === 0
+      ? state
+      : { ...state, kept: Object.fromEntries(this.#kept) };
+  }
+
+  override async setState(
+    state: unknown,
+    result: ViewStateResult,
+  ): Promise<void> {
+    const kept = keptOf(state);
+    if (kept !== null || fileOf(state) !== this.file?.path) {
+      this.#kept.clear();
+      for (const [key, value] of kept ?? []) this.#kept.set(key, value);
+    }
+    await super.setState(state, result);
   }
 
   override setEphemeralState(state: unknown): void {
@@ -198,6 +222,7 @@ export abstract class PdfReaderView extends EditableFileView {
       component: this,
       sourcePath: null,
       restored: pending.restored,
+      kept: this.#keptValues,
       subpath,
     });
     if (pending.focus && this.#mounted)

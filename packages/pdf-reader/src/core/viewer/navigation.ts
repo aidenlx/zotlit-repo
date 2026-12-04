@@ -19,10 +19,20 @@ import type {
   SurfaceKind,
 } from "#/core/types.ts";
 import type { PageRegistry } from "#/core/viewer/pages.ts";
-import type { ReaderViewer } from "#/core/viewer/viewer.ts";
+import type { ReaderViewer, ViewArea } from "#/core/viewer/viewer.ts";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import type * as Fiber from "effect/Fiber";
 
 import { SpreadMode } from "@zotlit/pdfjs/viewer";
 
+import {
+  forkIn,
+  latestSlot,
+  readerServices,
+  settleIn,
+} from "#/core/internal/scheduler.ts";
 import { readPosition } from "#/core/persist/position.ts";
 import { intended, turned } from "#/core/state/transitions.ts";
 import { clampZoom } from "#/core/state/zoom.ts";
@@ -57,7 +67,8 @@ export interface Kept extends Spot {
 interface Highlight {
   readonly target: HighlightTarget;
   readonly cause: PageChangeCause;
-  readonly links: SelectionLinks | null;
+  readonly links: SelectionLinks;
+  readonly loading: Fiber.Fiber<void> | null;
   painted: Painted | null;
   revealed: boolean;
 }
@@ -83,9 +94,9 @@ interface NavigationOptions {
 export class Navigation {
   readonly #options: NavigationOptions;
   readonly #motion: Motion;
-  #shown = false;
+  #held: Held | null = null;
   #initialPending = false;
-  #navigation = 0;
+  readonly #latest = latestSlot();
   #navigating = 0;
   #highlight: Highlight | null = null;
 
@@ -106,7 +117,7 @@ export class Navigation {
   }
 
   get shown(): boolean {
-    return this.#shown;
+    return this.#held !== null;
   }
 
   navigate(target: NavigationTarget): Promise<NavigateOutcome> {
@@ -114,12 +125,16 @@ export class Navigation {
     if (atoms.state.get().status === "failed") {
       return Promise.resolve("no-document");
     }
-    if (!this.#shown || this.#initialPending) {
-      if (this.#initialPending) this.#navigation++;
-      return lifetime.queue(target);
+    const held = this.#held;
+    if (!held || this.#initialPending) {
+      const queued = lifetime.queue(target);
+      if (this.#initialPending) this.#latest.supersede();
+      return queued;
     }
     this.#navigating++;
-    return this.#apply(target, "navigate", ++this.#navigation).finally(() => {
+    return Effect.runPromiseWith(readerServices)(
+      this.#apply(held, target, "navigate"),
+    ).finally(() => {
       this.#navigating--;
       lifetime.check();
     });
@@ -136,22 +151,32 @@ export class Navigation {
     const first = lifetime.hadReady ? null : mount;
     const spread = saved?.spread;
     if (spread) atoms.update((state) => intended(state, { spread }));
-    this.#shown = true;
+    this.#held = held;
     this.#motion.run("restore", () => {
       viewer.pdfViewer.spreadMode = SPREADS[atoms.state.get().spread];
       this.#applyZoom(kept?.zoom ?? atoms.state.get().zoom);
     });
     this.#initialPending = true;
-    return this.#applyInitial(held, { queued, mount: first, stored }).finally(
-      () => {
-        if (lifetime.current === held) this.#initialPending = false;
-      },
+    const initial = this.#applyInitial(held, {
+      queued,
+      mount: first,
+      stored,
+    }).pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (Exit.isSuccess(exit) || !Cause.hasInterruptsOnly(exit.cause)) {
+            this.#initialPending = false;
+          }
+        }),
+      ),
     );
+    return settleIn(held.scope, initial, { interrupted: undefined });
   }
 
   closing(): void {
-    this.#shown = false;
+    this.#held = null;
     this.#initialPending = false;
+    this.#latest.release();
     this.clearHighlight();
   }
 
@@ -179,51 +204,36 @@ export class Navigation {
     const highlight = this.#highlight;
     if (!highlight) return false;
     this.#highlight = null;
+    highlight.loading?.interruptUnsafe();
     highlight.painted?.clear();
     this.#options.lifetime.check();
     return true;
   }
 
-  async destination(
+  destination(
     dest: string | readonly unknown[],
   ): Promise<ResolvedDestination | null> {
-    const { lifetime } = this.#options;
-    const held = lifetime.current;
-    if (!held) return null;
-    const { proxy } = held.headless;
-    const explicit: unknown =
-      typeof dest === "string"
-        ? await proxy.getDestination(dest).catch(() => null)
-        : dest;
-    if (!Array.isArray(explicit)) return null;
-    const [reference] = explicit as readonly unknown[];
-    let pageIndex: number | null = null;
-    if (Number.isInteger(reference)) {
-      pageIndex = reference as number;
-    } else if (typeof reference === "object" && reference !== null) {
-      pageIndex = await proxy
-        .getPageIndex(reference as Parameters<typeof proxy.getPageIndex>[0])
-        .catch(() => null);
-    }
-    if (pageIndex === null || lifetime.current !== held) return null;
-    return { explicit: explicit as readonly unknown[], pageIndex };
+    const held = this.#options.lifetime.current;
+    if (!held) return Promise.resolve(null);
+    return settleIn(held.scope, this.#destination(held, dest), {
+      interrupted: null,
+    });
   }
 
   goToDestination(dest: string | readonly unknown[]): void {
-    if (!this.#shown) return;
+    if (!this.#held) return;
     void this.#options.viewer.linkService.goToDestination(dest as unknown[]);
   }
 
   runAction(action: string): void {
-    if (this.#shown)
-      this.#options.viewer.linkService.executeNamedAction(action);
+    if (this.#held) this.#options.viewer.linkService.executeNamedAction(action);
   }
 
   set(view: {
     readonly spread?: ReaderState["spread"] | undefined;
     readonly zoom?: ReaderZoom | undefined;
   }): void {
-    if (!this.#shown) return;
+    if (!this.#held) return;
     const { spread, zoom } = view;
     this.#motion.run("user", () => {
       if (spread !== undefined) {
@@ -235,7 +245,7 @@ export class Navigation {
 
   fit(): void {
     const { zoom } = this.#options.atoms.state.get();
-    if (!this.#shown || typeof zoom === "number") return;
+    if (!this.#held || typeof zoom === "number") return;
     this.#motion.run("restore", () => this.#applyZoom(zoom));
   }
 
@@ -278,7 +288,7 @@ export class Navigation {
   step(direction: "next" | "previous"): boolean {
     const { pdfViewer } = this.#options.viewer;
     return (
-      this.#shown &&
+      this.#held !== null &&
       this.#motion.run("user", () =>
         direction === "next" ? pdfViewer.nextPage() : pdfViewer.previousPage(),
       )
@@ -286,10 +296,11 @@ export class Navigation {
   }
 
   kept(): Kept | null {
-    if (!this.#shown) return null;
+    if (!this.#held) return null;
     const { viewer, atoms } = this.#options;
     viewer.refreshLocation();
-    const location = viewer.pdfViewer._location;
+    const location: ViewArea["location"] | null | undefined =
+      viewer.pdfViewer._location;
     if (!location) return null;
     return {
       pageIndex: location.pageNumber - 1,
@@ -325,146 +336,213 @@ export class Navigation {
     lifetime.check();
   }
 
-  async #applyInitial(
+  #destination(
+    held: Held,
+    dest: string | readonly unknown[],
+  ): Effect.Effect<ResolvedDestination | null> {
+    const { proxy } = held.headless;
+    return Effect.gen(function* () {
+      const explicit: unknown =
+        typeof dest === "string"
+          ? yield* Effect.promise(() =>
+              proxy.getDestination(dest).catch(() => null),
+            )
+          : dest;
+      if (!Array.isArray(explicit)) return null;
+      const [reference] = explicit as readonly unknown[];
+      let pageIndex: number | null = null;
+      if (Number.isInteger(reference)) {
+        pageIndex = reference as number;
+      } else if (typeof reference === "object" && reference !== null) {
+        pageIndex = yield* Effect.promise(() =>
+          proxy
+            .getPageIndex(reference as Parameters<typeof proxy.getPageIndex>[0])
+            .catch(() => null),
+        );
+      }
+      if (pageIndex === null) return null;
+      return { explicit: explicit as readonly unknown[], pageIndex };
+    });
+  }
+
+  #run(
+    held: Held,
+    navigation: Effect.Effect<NavigateOutcome>,
+  ): Effect.Effect<NavigateOutcome> {
+    return this.#latest.join(held.scope, navigation);
+  }
+
+  #runQueued(held: Held, queued: Queued): Effect.Effect<void> {
+    return this.#apply(held, queued.target, "restore").pipe(
+      Effect.onExit((exit) =>
+        Effect.sync(() =>
+          queued.resolve(Exit.isSuccess(exit) ? exit.value : "no-document"),
+        ),
+      ),
+    );
+  }
+
+  #applyInitial(
     held: Held,
     initial: {
       readonly queued: Queued | null;
       readonly mount: Subpath | null;
       readonly stored: Spot | null;
     },
-  ): Promise<void> {
+  ): Effect.Effect<void> {
     const { viewer, lifetime } = this.#options;
     const { queued, mount, stored } = initial;
-    if (queued) {
-      queued.resolve(
-        await this.#apply(queued.target, "restore", ++this.#navigation),
-      );
-    } else if (mount) {
-      await this.#applySubpath(mount, "restore", {
-        announce: false,
-        navigation: ++this.#navigation,
-      });
-    } else if (stored) {
-      this.#motion.run("restore", () =>
-        viewer.scrollTo(
-          stored.pageIndex,
-          [null, { name: "XYZ" }, stored.left, stored.top, null],
-          { allowNegativeOffset: true },
-        ),
-      );
-    }
-    while (lifetime.current === held) {
-      const next = lifetime.takeQueued();
-      if (!next) break;
-      next.resolve(
-        await this.#apply(next.target, "restore", ++this.#navigation),
-      );
-    }
+    return Effect.gen({ self: this }, function* () {
+      if (queued) {
+        yield* this.#runQueued(held, queued);
+      } else if (mount) {
+        yield* this.#run(held, this.#applySubpath(held, mount, "restore"));
+      } else if (stored) {
+        this.#motion.run("restore", () =>
+          viewer.scrollTo(
+            stored.pageIndex,
+            [null, { name: "XYZ" }, stored.left, stored.top, null],
+            { allowNegativeOffset: true },
+          ),
+        );
+      }
+      for (
+        let next = lifetime.takeQueued();
+        next;
+        next = lifetime.takeQueued()
+      ) {
+        yield* this.#runQueued(held, next);
+      }
+    });
   }
 
   #apply(
+    held: Held,
     target: NavigationTarget,
     cause: PageChangeCause,
-    navigation: number,
-  ): Promise<NavigateOutcome> {
-    const { viewer, lifetime, cancelSearch } = this.#options;
-    if (typeof target === "string") {
-      const subpath = parseSubpath(target);
-      if (!subpath.search) cancelSearch();
-      return this.#applySubpath(subpath, cause, {
-        announce: true,
-        navigation,
-      });
+  ): Effect.Effect<NavigateOutcome> {
+    const { emitter, cancelSearch } = this.#options;
+    if (typeof target !== "string") {
+      return this.#run(
+        held,
+        Effect.sync(cancelSearch).pipe(
+          Effect.andThen(this.#applyTarget(held, target, cause)),
+        ),
+      );
     }
-    cancelSearch();
-    if ("dest" in target) {
-      return this.#applyDestination(target.dest, cause, navigation);
-    }
-    if (!lifetime.inRange(target.pageIndex)) {
-      return Promise.resolve("out-of-range");
-    }
-    this.#motion.run(cause, () =>
-      viewer.scrollTo(target.pageIndex, [
-        null,
-        { name: "XYZ" },
-        null,
-        target.top ?? null,
-        null,
-      ]),
+    const subpath = parseSubpath(target);
+    const navigation = this.#applySubpath(held, subpath, cause);
+    return this.#run(
+      held,
+      subpath.search
+        ? navigation
+        : Effect.sync(cancelSearch).pipe(Effect.andThen(navigation)),
+    ).pipe(
+      Effect.tap((outcome) =>
+        Effect.sync(() => {
+          if (outcome === "shown") emitter.emit("subpath", { subpath });
+        }),
+      ),
     );
-    return Promise.resolve("shown");
   }
 
-  async #applySubpath(
+  #applyTarget(
+    held: Held,
+    target: Exclude<NavigationTarget, string>,
+    cause: PageChangeCause,
+  ): Effect.Effect<NavigateOutcome> {
+    return Effect.suspend((): Effect.Effect<NavigateOutcome> => {
+      const { viewer, lifetime } = this.#options;
+      if ("dest" in target) {
+        return this.#applyDestination(held, target.dest, cause);
+      }
+      if (!lifetime.inRange(target.pageIndex)) {
+        return Effect.succeed("out-of-range");
+      }
+      this.#motion.run(cause, () =>
+        viewer.scrollTo(target.pageIndex, [
+          null,
+          { name: "XYZ" },
+          null,
+          target.top ?? null,
+          null,
+        ]),
+      );
+      return Effect.succeed("shown");
+    });
+  }
+
+  #applySubpath(
+    held: Held,
     subpath: Subpath,
     cause: PageChangeCause,
-    options: { readonly announce: boolean; readonly navigation: number },
-  ): Promise<NavigateOutcome> {
-    const { viewer, emitter, lifetime } = this.#options;
-    const destination = pageDestination(subpath);
-    let outcome: NavigateOutcome = "shown";
-    if (destination && subpath.page !== null) {
-      if (!lifetime.inRange(subpath.page - 1)) return "out-of-range";
-      this.clearHighlight();
-      this.#motion.run(cause, () =>
-        viewer.scrollTo(subpath.page! - 1, destination),
-      );
-      const target = highlightOf(subpath);
-      if (target) this.#setHighlight(target, cause);
-    } else if (subpath.dest !== null) {
-      outcome = await this.#applyDestination(
-        subpath.dest,
-        cause,
-        options.navigation,
-      );
-    } else {
-      const hash = viewerHash(subpath);
-      if (hash) this.#motion.run(cause, () => viewer.linkService.setHash(hash));
-    }
-    if (options.announce && outcome === "shown") {
-      emitter.emit("subpath", { subpath });
-    }
-    return outcome;
+  ): Effect.Effect<NavigateOutcome> {
+    return Effect.gen({ self: this }, function* () {
+      const { viewer, lifetime } = this.#options;
+      const destination = pageDestination(subpath);
+      let outcome: NavigateOutcome = "shown";
+      if (destination && subpath.page !== null) {
+        if (!lifetime.inRange(subpath.page - 1)) return "out-of-range";
+        this.clearHighlight();
+        this.#motion.run(cause, () =>
+          viewer.scrollTo(subpath.page! - 1, destination),
+        );
+        const target = highlightOf(subpath);
+        if (target) this.#setHighlight(held, target, cause);
+      } else if (subpath.dest !== null) {
+        outcome = yield* this.#applyDestination(held, subpath.dest, cause);
+      } else {
+        const hash = viewerHash(subpath);
+        if (hash) {
+          this.#motion.run(cause, () => viewer.linkService.setHash(hash));
+        }
+      }
+      return outcome;
+    });
   }
 
-  async #applyDestination(
+  #applyDestination(
+    held: Held,
     name: string,
     cause: PageChangeCause,
-    navigation: number,
-  ): Promise<NavigateOutcome> {
+  ): Effect.Effect<NavigateOutcome> {
     const { viewer, lifetime } = this.#options;
-    const held = lifetime.current;
-    if (!held) return "no-document";
-    const resolved = await this.destination(name);
-    if (lifetime.current !== held) return "no-document";
-    if (navigation !== this.#navigation) return "superseded";
-    if (!resolved || !lifetime.inRange(resolved.pageIndex)) {
-      return "unknown-destination";
-    }
-    this.#motion.run(cause, () =>
-      viewer.scrollTo(resolved.pageIndex, resolved.explicit),
-    );
-    return "shown";
+    return Effect.gen({ self: this }, function* () {
+      const resolved = yield* this.#destination(held, name);
+      if (!resolved || !lifetime.inRange(resolved.pageIndex)) {
+        return "unknown-destination";
+      }
+      this.#motion.run(cause, () =>
+        viewer.scrollTo(resolved.pageIndex, resolved.explicit),
+      );
+      return "shown";
+    });
   }
 
-  #setHighlight(target: HighlightTarget, cause: PageChangeCause): void {
-    const highlight: Highlight = {
+  #setHighlight(
+    held: Held,
+    target: HighlightTarget,
+    cause: PageChangeCause,
+  ): void {
+    const { links } = held;
+    this.#highlight = {
       target,
       cause,
-      links: this.#options.lifetime.current?.links ?? null,
+      links,
+      loading:
+        target.kind === "text"
+          ? forkIn(
+              held.scope,
+              Effect.promise(() => links.load(target.pageIndex)).pipe(
+                Effect.andThen(
+                  Effect.sync(() => this.#paintIfShown(target.pageIndex)),
+                ),
+              ),
+            )
+          : null,
       painted: null,
       revealed: false,
     };
-    this.#highlight = highlight;
-    if (target.kind === "text") {
-      void (highlight.links?.load(target.pageIndex) ?? Promise.resolve()).then(
-        () => {
-          if (this.#highlight === highlight) {
-            this.#paintIfShown(target.pageIndex);
-          }
-        },
-      );
-    }
     this.#paintIfShown(target.pageIndex);
   }
 
@@ -482,9 +560,9 @@ export class Navigation {
     const { target } = highlight;
     if (target.kind === "text") {
       const { links } = highlight;
-      if (links && !links.loaded(target.pageIndex)) return;
+      if (!links.loaded(target.pageIndex)) return;
       highlight.painted?.clear();
-      const range = links?.forkRange(view, target.range) ?? null;
+      const range = links.forkRange(view, target.range);
       highlight.painted = range ? paintText(view, range) : null;
       this.#reveal(highlight);
       return;

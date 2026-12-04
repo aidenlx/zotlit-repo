@@ -1,5 +1,4 @@
-import markSvg from "@brand/zotlit-mark-16.svg?raw";
-
+import markSvg from "@zotlit/brand/zotlit-mark-16.svg?raw";
 import { brandPaths } from "@zotlit/plugin-kernel/brand.ts";
 
 export const ZOTLIT_MARK_ICON = "zotlit-mark";

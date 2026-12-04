@@ -49,7 +49,8 @@ layer(NodeFileSystem.layer)("reapReadClones", (it) => {
     Effect.gen(function* () {
       yield* Effect.promise(() => readClone(DEAD_PID));
       yield* reapReadClones({ parent });
-      expect(yield* Effect.promise(() => names())).toEqual([]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([]);
     }),
   );
 
@@ -57,7 +58,8 @@ layer(NodeFileSystem.layer)("reapReadClones", (it) => {
     Effect.gen(function* () {
       const own = yield* Effect.promise(() => readClone(process.pid));
       yield* reapReadClones({ parent });
-      expect(yield* Effect.promise(() => names())).toEqual([own]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([own]);
     }),
   );
 
@@ -65,7 +67,8 @@ layer(NodeFileSystem.layer)("reapReadClones", (it) => {
     Effect.gen(function* () {
       const other = yield* Effect.promise(() => readClone(process.ppid));
       yield* reapReadClones({ parent });
-      expect(yield* Effect.promise(() => names())).toEqual([other]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([other]);
     }),
   );
 
@@ -79,7 +82,8 @@ layer(NodeFileSystem.layer)("reapReadClones", (it) => {
         writeFile(join(parent, `${ZOTERO_DB_READ_TEMP_PREFIX}-0-x`), "x"),
       );
       yield* reapReadClones({ parent });
-      expect(yield* Effect.promise(() => names())).toEqual([
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([
         "unrelated-dir",
         `${ZOTERO_DB_READ_TEMP_PREFIX}-0-x`,
         `${ZOTERO_DB_READ_TEMP_PREFIX}notapid`,
@@ -97,7 +101,8 @@ layer(NodeFileSystem.layer)("reapReadClones", (it) => {
       const own = `${ZOTERO_DB_READ_TEMP_PREFIX}${process.pid}-aBcDeF`;
       yield* Effect.promise(() => mkdir(join(beside, own)));
       yield* reapReadClones({ parent: beside });
-      expect(yield* Effect.promise(() => readdir(beside))).toEqual([own]);
+      const readdirResult = yield* Effect.promise(() => readdir(beside));
+      expect(readdirResult).toEqual([own]);
     }),
   );
 
@@ -105,7 +110,8 @@ layer(NodeFileSystem.layer)("reapReadClones", (it) => {
     Effect.gen(function* () {
       yield* Effect.promise(() => readClone(DEAD_PID, "0123456789ab"));
       yield* reapReadClones({ parent });
-      expect(yield* Effect.promise(() => names())).toEqual([]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([]);
     }),
   );
 
@@ -116,7 +122,8 @@ layer(NodeFileSystem.layer)("reapReadClones", (it) => {
         startImmediately: false,
       });
       yield* Fiber.interrupt(reap);
-      expect(yield* Effect.promise(() => names())).toEqual([dead]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([dead]);
     }),
   );
 });
@@ -134,10 +141,10 @@ layer(NodeFileSystem.layer)("reapWorkerClones", (it) => {
         owner: DEAD_WORKER,
         parents: [parent, beside],
       });
-      expect(yield* Effect.promise(() => names())).toEqual([
-        ZOTERO_DB_READ_PARENT_DIRNAME,
-      ]);
-      expect(yield* Effect.promise(() => readdir(beside))).toEqual([]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([ZOTERO_DB_READ_PARENT_DIRNAME]);
+      const readdirResult = yield* Effect.promise(() => readdir(beside));
+      expect(readdirResult).toEqual([]);
     }),
   );
 
@@ -151,7 +158,8 @@ layer(NodeFileSystem.layer)("reapWorkerClones", (it) => {
         owner: DEAD_WORKER,
         parents: [parent],
       });
-      expect(yield* Effect.promise(() => names())).toEqual([live]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([live]);
     }),
   );
 
@@ -176,7 +184,8 @@ layer(NodeFileSystem.layer)("reapWorkerClones", (it) => {
           owner: DEAD_WORKER,
           parents: [parent],
         });
-        expect(yield* Effect.promise(() => names())).toEqual(
+        const namesResult = yield* Effect.promise(() => names());
+        expect(namesResult).toEqual(
           [
             untagged,
             `${DEAD_WORKER}-aBcDeF`,
@@ -208,10 +217,10 @@ layer(NodeFileSystem.layer)("reapWorkerClones", (it) => {
             join(moved, "zotero.sqlite"),
           ],
         });
-        expect(yield* Effect.promise(() => readdir(besides[0]!))).toEqual([
-          live,
-        ]);
-        expect(yield* Effect.promise(() => readdir(besides[1]!))).toEqual([]);
+        const readdirResult = yield* Effect.promise(() => readdir(besides[0]!));
+        expect(readdirResult).toEqual([live]);
+        const secondListing = yield* Effect.promise(() => readdir(besides[1]!));
+        expect(secondListing).toEqual([]);
       }),
   );
 
@@ -222,7 +231,8 @@ layer(NodeFileSystem.layer)("reapWorkerClones", (it) => {
         owner: DEAD_WORKER,
         parents: [join(parent, "absent"), parent],
       });
-      expect(yield* Effect.promise(() => names())).toEqual([]);
+      const namesResult = yield* Effect.promise(() => names());
+      expect(namesResult).toEqual([]);
     }),
   );
 });

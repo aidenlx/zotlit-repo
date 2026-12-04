@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { Context, Effect } from "effect";
-import type { Setting as ObsidianSetting, SettingGroup } from "obsidian";
+import type { SettingGroup, WorkspaceLeaf } from "obsidian";
 import { expect, it, onTestFinished, vi } from "vitest";
 
 import {
   ButtonComponent,
+  obsidianSetting,
   Setting,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -20,12 +21,8 @@ import { resourcesGroup } from "./settings-resources.ts";
 
 import { testSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { openWelcomeView } from "#desktop/library/welcome-register.ts";
+import { LIBRARY_VIEW_TYPE, LibraryView } from "#desktop/library/view.ts";
 import { Release } from "#obsidian/release/service.ts";
-
-vi.mock("#desktop/library/welcome-register.ts", () => ({
-  openWelcomeView: vi.fn(async () => {}),
-}));
 
 function renderResources(
   ctx: SettingTabContext,
@@ -43,7 +40,7 @@ function renderResources(
         : (item.desc?.textContent ?? ""),
     );
     item.render(
-      setting as unknown as ObsidianSetting,
+      obsidianSetting(setting),
       stubService<SettingGroup>("SettingGroup", {}),
     );
     for (const component of setting.components) {
@@ -70,8 +67,48 @@ function findButton(
     );
 }
 
+function libraryWorkspace() {
+  const queried: string[] = [];
+  const focused: WorkspaceLeaf[] = [];
+  const revealed: WorkspaceLeaf[] = [];
+  const welcomeRequested = Promise.withResolvers<void>();
+  const view = Object.assign(
+    Object.create(LibraryView.prototype) as LibraryView,
+    {
+      arrive: () => {},
+      welcome: stubService<LibraryView["welcome"]>("WelcomeBanner", {
+        request: () => welcomeRequested.resolve(),
+      }),
+    },
+  );
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", { view });
+  const workspace = stubService<SettingTabContext["app"]["workspace"]>(
+    "Workspace",
+    {
+      getLeavesOfType: (type) => {
+        queried.push(type);
+        return [leaf];
+      },
+      setActiveLeaf: (target: WorkspaceLeaf) => void focused.push(target),
+      revealLeaf: (target) => {
+        revealed.push(target);
+        return Promise.resolve();
+      },
+    },
+  );
+  return {
+    workspace,
+    leaf,
+    queried,
+    focused,
+    revealed,
+    welcomeRequested: welcomeRequested.promise,
+  };
+}
+
 function resourcesContext<S extends PluginSettings | Release>(
   services: Context.Context<S>,
+  app: Partial<SettingTabContext["app"]> = {},
 ) {
   return stubService<SettingTabContext>("SettingTabContext", {
     tab: testSettingTab(
@@ -89,19 +126,22 @@ function resourcesContext<S extends PluginSettings | Release>(
         ),
       ),
     ).tab,
-    app: stubService<SettingTabContext["app"]>("App", {}),
+    app: stubService<SettingTabContext["app"]>("App", app),
     manifest: stubService<SettingTabContext["manifest"]>("PluginManifest", {
       version: "2.3.0",
     }),
   });
 }
 
-it("opens conversion review from the pending reminder and removes it after acceptance", () => {
+it("opens conversion review from the pending reminder and removes it after acceptance", async () => {
   let current = { ...defaults, "note.template-conversion-pending": true };
   const settings = stubService<PluginSettings["Service"]>("PluginSettings", {
     current: Effect.sync(() => current),
   });
-  const ctx = resourcesContext(Context.make(PluginSettings, settings));
+  const library = libraryWorkspace();
+  const ctx = resourcesContext(Context.make(PluginSettings, settings), {
+    workspace: library.workspace,
+  });
   const rendered = renderResources(ctx);
   expect(
     rendered.find(({ name }) => name === m.welcome_template_conversion_title())
@@ -111,7 +151,10 @@ it("opens conversion review from the pending reminder and removes it after accep
   const review = findButton(rendered, label);
   expect(review).toBeDefined();
   review!.click();
-  expect(openWelcomeView).toHaveBeenCalledWith(ctx.app);
+  await library.welcomeRequested;
+  expect(library.queried).toEqual([LIBRARY_VIEW_TYPE]);
+  expect(library.focused).toEqual([library.leaf]);
+  expect(library.revealed).toEqual([library.leaf]);
 
   current = {
     ...defaults,
@@ -130,7 +173,7 @@ function mountMigrationReminder() {
     acknowledgeMigration: Effect.tryPromise({
       try: () => save.promise,
       catch: (cause) =>
-        new SettingsMutationError({ message: "Save failed", cause }),
+        SettingsMutationError.make({ message: "Save failed", cause }),
     }).pipe(
       Effect.tap(() =>
         Effect.sync(() => {

@@ -31,7 +31,7 @@ export function assertCitationItems(
   items: readonly CitationItemInput[],
   invalid: InvalidCitationItems,
 ): void {
-  if (!Array.isArray(items)) {
+  if (!isArrayValue(items)) {
     throw invalid("Citation Items must be an array", null);
   }
   for (const [itemIndex, item] of items.entries()) {
@@ -50,6 +50,10 @@ export function assertCitationItems(
       );
     }
   }
+}
+
+function isArrayValue(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
 }
 
 function isLocator(value: unknown): value is CitationLocator | null {

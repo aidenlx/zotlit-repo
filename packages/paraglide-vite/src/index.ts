@@ -1,5 +1,5 @@
-import { compile } from "@inlang/paraglide-js";
 import type { CompilerOptions } from "@inlang/paraglide-js";
+import { compile } from "@inlang/paraglide-js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
@@ -19,7 +19,9 @@ export async function generateParaglide(
   });
 }
 
-export function paraglideVitePlugin(options: CompilerOptions): Plugin {
+export function paraglideVitePlugin(
+  options: Omit<CompilerOptions, "fs"> & { fs?: typeof fs },
+): Plugin {
   let previous: Awaited<ReturnType<typeof compile>> | undefined;
   let compilation: Promise<void> = Promise.resolve();
   let inputs = new Set<string>();

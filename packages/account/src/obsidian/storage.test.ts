@@ -1,0 +1,205 @@
+import { it } from "@effect/vitest";
+import { Effect, Option, Redacted } from "effect";
+import { expect } from "vitest";
+
+import { pendingStore, sessionSecretId, tokenStore } from "./storage.ts";
+
+function allVaultsStorage() {
+  const items = new Map<string, string>();
+  return {
+    get: (key: string) => items.get(key) ?? null,
+    set: (key: string, value: string) => void items.set(key, value),
+    remove: (key: string) => void items.delete(key),
+    keys: () => [...items.keys()],
+  };
+}
+
+function vaultStorage() {
+  const items = new Map<string, unknown>();
+  return {
+    loadLocalStorage: (key: string) => items.get(key) ?? null,
+    saveLocalStorage: (key: string, value: unknown) =>
+      void (value === null ? items.delete(key) : items.set(key, value)),
+  };
+}
+
+const SESSION_ID = "zotlit-cloud-session-7db47cc7c11d891553325ede0154513b";
+
+const ROUTE = {
+  state: "state-1",
+  vaultId: "vault-a",
+  expires: 1_000,
+};
+
+it.effect(
+  "shares the route record between the vaults and keeps the verifier in the vault that started the sign-in",
+  () =>
+    Effect.gen(function* () {
+      const allVaults = allVaultsStorage();
+      const vaultA = pendingStore({ allVaults, vault: vaultStorage() });
+      const vaultB = pendingStore({ allVaults, vault: vaultStorage() });
+
+      yield* vaultA.begin(ROUTE, "verifier-1");
+
+      const routeInB = yield* vaultB.route(ROUTE.state);
+      const verifierInB = yield* vaultB.verifier(ROUTE.state);
+      const verifierInA = yield* vaultA.verifier(ROUTE.state);
+      expect(routeInB).toEqual(Option.some(ROUTE));
+      expect(verifierInB).toEqual(Option.none());
+      expect(verifierInA).toEqual(Option.some("verifier-1"));
+    }),
+);
+
+it.effect(
+  "removes the route and the verifier of a sign-in at its one end",
+  () =>
+    Effect.gen(function* () {
+      const store = pendingStore({
+        allVaults: allVaultsStorage(),
+        vault: vaultStorage(),
+      });
+      yield* store.begin(ROUTE, "verifier-1");
+
+      yield* store.end(ROUTE.state);
+
+      const route = yield* store.route(ROUTE.state);
+      const verifier = yield* store.verifier(ROUTE.state);
+      expect(route).toEqual(Option.none());
+      expect(verifier).toEqual(Option.none());
+    }),
+);
+
+it.effect("reads a record that is not a route as no route", () =>
+  Effect.gen(function* () {
+    const allVaults = allVaultsStorage();
+    allVaults.set("state-1", "not a route");
+    const store = pendingStore({ allVaults, vault: vaultStorage() });
+
+    const route = yield* store.route(ROUTE.state);
+    const routes = yield* store.routes;
+    expect(route).toEqual(Option.none());
+    expect(routes).toEqual([]);
+  }),
+);
+
+it.effect("lists the route records of every vault", () =>
+  Effect.gen(function* () {
+    const allVaults = allVaultsStorage();
+    const store = pendingStore({ allVaults, vault: vaultStorage() });
+    const other = { ...ROUTE, state: "state-2", vaultId: "vault-b" };
+    yield* store.begin(ROUTE, "verifier-1");
+    yield* store.begin(other, "verifier-2");
+
+    const routes = yield* store.routes;
+
+    expect(routes).toEqual([ROUTE, other]);
+  }),
+);
+
+function secretStorage(held: Record<string, string> = {}) {
+  const writes: [id: string, secret: string][] = [];
+  return {
+    held,
+    writes,
+    getSecret: (id: string) => held[id] ?? null,
+    setSecret: (id: string, secret: string) => {
+      if (!/^[a-z0-9-]+$/.test(id) || id.length > 64)
+        throw new Error("The secret ID is invalid");
+      held[id] = secret;
+      writes.push([id, secret]);
+    },
+  };
+}
+
+it.effect(
+  "names the session record after its vault with an ID that Obsidian accepts, on a host that holds the secrets of every vault in one store",
+  () =>
+    Effect.gen(function* () {
+      const ids = yield* Effect.forEach(
+        [
+          "vault-a",
+          "0123456789abcdef",
+          "/storage/emulated/0/Documents/Test",
+          "documents/Fixture",
+          "documents/archive/Fixture",
+        ],
+        (vaultId) => sessionSecretId(vaultId),
+        { concurrency: 1 },
+      );
+
+      expect(ids[0]).toBe(SESSION_ID);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) expect(id).toMatch(/^[a-z0-9-]{1,64}$/);
+    }),
+);
+
+it.effect(
+  "keeps the session record as one secret under the ID of its vault, and reads it again",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage({ "another-secret": "kept" });
+      const store = tokenStore(secrets, SESSION_ID);
+
+      const empty = yield* store.read;
+      yield* store.write(Redacted.make("a record"));
+      const read = yield* tokenStore(secrets, SESSION_ID).read;
+      expect(empty).toEqual(Option.none());
+      expect(Option.map(read, (record) => Redacted.value(record))).toEqual(
+        Option.some("a record"),
+      );
+      expect(secrets.held).toEqual({
+        "another-secret": "kept",
+        [SESSION_ID]: "a record",
+      });
+    }),
+);
+
+it.effect(
+  "clears the record with an empty secret, which reads as no record, and writes nothing when no record is held",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage();
+      const store = tokenStore(secrets, SESSION_ID);
+
+      yield* store.clear;
+      const untouched = [...secrets.writes];
+      yield* store.write(Redacted.make("a record"));
+      yield* store.clear;
+      yield* store.clear;
+      const read = yield* store.read;
+
+      expect(untouched).toEqual([]);
+      expect(secrets.writes).toEqual([
+        [SESSION_ID, "a record"],
+        [SESSION_ID, ""],
+      ]);
+      expect(read).toEqual(Option.none());
+    }),
+);
+
+it.effect(
+  "fails a write and a clear that Obsidian's storage refuses, with an error that holds no value",
+  () =>
+    Effect.gen(function* () {
+      const secrets = secretStorage();
+      const store = tokenStore(
+        {
+          getSecret: secrets.getSecret,
+          setSecret: (id, secret) => {
+            if (secret !== "a record") throw new Error(secret);
+            secrets.setSecret(id, secret);
+          },
+        },
+        SESSION_ID,
+      );
+
+      const unsaved = yield* Effect.flip(store.write(Redacted.make("refused")));
+      yield* store.write(Redacted.make("a record"));
+      const uncleared = yield* Effect.flip(store.clear);
+
+      expect(JSON.stringify([unsaved, uncleared])).toBe(
+        '[{"_tag":"TokenStoreFailed"},{"_tag":"TokenStoreFailed"}]',
+      );
+      expect(secrets.held).toEqual({ [SESSION_ID]: "a record" });
+    }),
+);

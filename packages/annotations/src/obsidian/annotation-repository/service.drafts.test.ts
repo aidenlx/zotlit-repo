@@ -8,7 +8,6 @@ import {
   annotationItem,
   annotationPage,
   authorized,
-  freshnessSignal,
   keyRejected,
   rootOk,
   ROUGIER_ANNOTATIONS,
@@ -31,9 +30,10 @@ import {
   zoteroLibrary,
   colorOf,
   collect,
-  eventually,
+  draftUntil,
   settledDraft,
   scopedStack,
+  sentBody,
   zoteroTagging,
   TAGGED,
 } from "#__fixtures__/annotation-repository.ts";
@@ -62,6 +62,26 @@ const firstAnnotation = Effect.fnUntraced(function* (
   return found;
 });
 
+function sends() {
+  const values: string[] = [];
+  const waiters: { count: number; reached: () => void }[] = [];
+  return {
+    values,
+    push(value: string) {
+      values.push(value);
+      for (const waiter of waiters)
+        if (values.length >= waiter.count) waiter.reached();
+    },
+    reached: (count: number) =>
+      Effect.promise(() => {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        waiters.push({ count, reached: resolve });
+        if (values.length >= count) resolve();
+        return promise;
+      }),
+  };
+}
+
 it.effect(
   "names comment drafts by Zotero database as well as Annotation key",
   () =>
@@ -78,6 +98,8 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
       yield* service.editTextField("comment", "PUPR5FG5", "First database");
@@ -86,7 +108,8 @@ it.effect(
       prefEvents.emit("resolved-changed");
       yield* service.probe;
       yield* service.read("RGRPDF24");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toBeNull();
 
       serverID = SERVER_ID;
       prefEvents.emit("resolved-changed");
@@ -162,7 +185,8 @@ it.effect(
       yield* service.refresh("RGRPDF24");
 
       expect(new Set(announced)).toEqual(new Set(["K3JRFLFQ", "PUPR5FG5"]));
-      expect(yield* service.annotationState("K3JRFLFQ")).toMatchObject({
+      const annotationState = yield* service.annotationState("K3JRFLFQ");
+      expect(annotationState).toMatchObject({
         gone: true,
         textDrafts: { comment: null, text: null },
       });
@@ -183,13 +207,16 @@ it.effect.each(["comment", "text", "tags"] as const)(
         writable(stack),
       );
       const resume = Promise.withResolvers<void>();
+      const entered = Promise.withResolvers<void>();
       const acquire = acquireRead.getMockImplementation()!;
       acquireRead.mockImplementation(async () => {
+        entered.resolve();
         await resume.promise;
         return acquire();
       });
       try {
         dbEvents.emit("changed");
+        yield* Effect.promise(() => entered.promise);
         const draft =
           field === "tags"
             ? yield* service.editTags("PUPR5FG5")
@@ -225,10 +252,16 @@ it.effect(
           ({ key }) => key,
         ),
       ).toContain("PUPR5FG5");
-      expect(
-        yield* service.editTextField("comment", "PUPR5FG5"),
-      ).not.toBeNull();
-      expect(yield* service.patchComment("PUPR5FG5", "Recovered")).toEqual({
+      const editTextFieldResult = yield* service.editTextField(
+        "comment",
+        "PUPR5FG5",
+      );
+      expect(editTextFieldResult).not.toBeNull();
+      const patchCommentResult = yield* service.patchComment(
+        "PUPR5FG5",
+        "Recovered",
+      );
+      expect(patchCommentResult).toEqual({
         kind: "idle",
       });
     }),
@@ -239,7 +272,7 @@ it.effect("says a database switch hid an Annotation's drafts", () =>
     const stack = yield* scopedStack;
     let serverID = SERVER_ID;
     let answering = true;
-    const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+    const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
       () =>
         writable(stack, {
           root: () =>
@@ -255,7 +288,7 @@ it.effect("says a database switch hid an Annotation's drafts", () =>
 
     answering = false;
     const lost = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
     client.$client.exec(
@@ -264,7 +297,8 @@ it.effect("says a database switch hid an Annotation's drafts", () =>
     dbEvents.emit("changed");
     yield* service.read("RGRPDF24");
 
-    expect(yield* service.annotationState("PUPR5FG5")).toMatchObject({
+    const annotationState = yield* service.annotationState("PUPR5FG5");
+    expect(annotationState).toMatchObject({
       textDrafts: { comment: null, text: null },
       tagDraft: null,
       hidden: true,
@@ -284,7 +318,6 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
       dbEvents,
       prefEvents,
       requests,
-      serverEvents,
     } = yield* Effect.promise(() =>
       writable(
         stack,
@@ -299,12 +332,12 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
       ),
     );
     yield* service.editTextField("comment", "PUPR5FG5", "First database");
-    yield* adjustLayerClock("500 millis");
+    yield* adjustLayerClock("1 second");
     const hidden = yield* firstAnnotation(service, "hidden");
 
     answering = false;
     const lost = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
     client.$client.exec(
@@ -312,7 +345,8 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
     );
     dbEvents.emit("changed");
     yield* service.read("RGRPDF24");
-    expect(yield* Deferred.await(hidden)).toBe("PUPR5FG5");
+    const value = yield* Deferred.await(hidden);
+    expect(value).toBe("PUPR5FG5");
 
     answering = true;
     prefEvents.emit("resolved-changed");
@@ -322,7 +356,6 @@ it.effect("hides an old database draft and cancels its save schedule", () =>
     const sent = requests.length;
 
     yield* adjustLayerClock("500 millis");
-    yield* Effect.yieldNow;
 
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -334,7 +367,7 @@ it.effect("hides an offline draft after a different database is accepted", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     let answering = true;
-    const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+    const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
       () =>
         writable(stack, {
           root: () => (answering ? rootOk() : unreachable()),
@@ -343,7 +376,7 @@ it.effect("hides an offline draft after a different database is accepted", () =>
     yield* service.editTextField("comment", "PUPR5FG5", "First database");
     answering = false;
     const unavailable = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* unavailable;
 
     client.$client.exec(
@@ -352,7 +385,8 @@ it.effect("hides an offline draft after a different database is accepted", () =>
     dbEvents.emit("changed");
     yield* service.read("RGRPDF24");
 
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(textDraft).toBeNull();
   }),
 );
 
@@ -380,6 +414,8 @@ it.effect(
           { key: REMEMBERED_KEY },
         ),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       yield* switchServiceToLocalApi(service);
       yield* service.read("RGRPDF24");
       yield* service.editTextField("comment", "PUPR5FG5", "Keep this draft");
@@ -421,9 +457,7 @@ it.effect(
         () =>
           writable(stack, {
             write: (request) => {
-              saved = String(
-                JSON.parse(request.body ?? "{}").annotationComment,
-              );
+              saved = String(sentBody(request.body ?? "{}").annotationComment);
               version += 1;
               return writeAccepted();
             },
@@ -438,7 +472,7 @@ it.effect(
         requests
           .slice(sent)
           .filter(({ method }) => method === "PATCH")
-          .map(({ body }) => JSON.parse(body ?? "{}").annotationComment);
+          .map(({ body }) => sentBody(body ?? "{}").annotationComment);
 
       yield* service.editTextField("comment", "PUPR5FG5", "idle");
       yield* adjustLayerClock("999 millis");
@@ -475,7 +509,7 @@ it.effect(
         () =>
           writable(stack, {
             write: (request) => {
-              saved = String(JSON.parse(request.body ?? "{}").annotationText);
+              saved = String(sentBody(request.body ?? "{}").annotationText);
               version += 1;
               return writeAccepted();
             },
@@ -488,7 +522,7 @@ it.effect(
         requests
           .slice(sent)
           .filter(({ method }) => method === "PATCH")
-          .map(({ body }) => JSON.parse(body ?? "{}"));
+          .map(({ body }) => sentBody(body ?? "{}"));
 
       yield* service.editTextField("text", "PUPR5FG5", "Identify your message");
       yield* adjustLayerClock("999 millis");
@@ -542,7 +576,8 @@ it.effect("saves an emptied Quoted Text draft as a clear", () =>
       version: 11,
       annotationText: "",
     });
-    expect(yield* service.textDraftFor("text", "PUPR5FG5")).toBeNull();
+    const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");
+    expect(textDraft).toBeNull();
   }),
 );
 
@@ -555,13 +590,16 @@ it.effect(
       const first = new Promise<Response>((resolve) => {
         answerFirst = resolve;
       });
-      const submitted: string[] = [];
+      const submissions = sends();
+      const submitted = submissions.values;
       let writes = 0;
       let version = 20;
       const { service, adjustLayerClock } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            submitted.push(JSON.parse(request.body ?? "{}").annotationComment);
+            submissions.push(
+              String(sentBody(request.body ?? "{}").annotationComment),
+            );
             return writes++ === 0 ? first : writeAccepted();
           },
           item: () => {
@@ -578,18 +616,16 @@ it.effect(
 
       yield* service.editTextField("comment", "PUPR5FG5", "first");
       yield* adjustLayerClock("1000 millis");
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["first"])),
-      );
+      yield* submissions.reached(1);
+      expect(submitted).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       yield* service.editTextField("comment", "PUPR5FG5", "latest");
       yield* adjustLayerClock("10000 millis");
       expect(submitted).toEqual(["first"]);
 
       answerFirst(writeAccepted());
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["first", "latest"])),
-      );
+      yield* submissions.reached(2);
+      expect(submitted).toEqual(["first", "latest"]);
       yield* settledDraft(service, "comment");
     }),
 );
@@ -600,13 +636,16 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const submitted: string[] = [];
+      const submissions = sends();
+      const submitted = submissions.values;
       let writes = 0;
       let version = 20;
       const { service, adjustLayerClock } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            submitted.push(JSON.parse(request.body ?? "{}").annotationComment);
+            submissions.push(
+              String(sentBody(request.body ?? "{}").annotationComment),
+            );
             return writes++ === 0 ? first.promise : writeAccepted();
           },
           item: () =>
@@ -621,15 +660,13 @@ it.effect(
 
       yield* service.editTextField("comment", "PUPR5FG5", "temporary");
       yield* adjustLayerClock("1000 millis");
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["temporary"])),
-      );
+      yield* submissions.reached(1);
+      expect(submitted).toEqual(["temporary"]);
       yield* service.editTextField("comment", "PUPR5FG5", "");
       first.resolve(writeAccepted());
 
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["temporary", ""])),
-      );
+      yield* submissions.reached(2);
+      expect(submitted).toEqual(["temporary", ""]);
       yield* settledDraft(service, "comment");
     }),
 );
@@ -649,12 +686,12 @@ it.effect(
 
       yield* service.editTextField("comment", "PUPR5FG5", "keep me");
       yield* adjustLayerClock("1000 millis");
-      yield* eventually(
-        service.textDraftFor("comment", "PUPR5FG5"),
+      yield* draftUntil(
+        service,
+        { field: "comment", annotationKey: "PUPR5FG5" },
         (draft) => draft?.state.kind === "failed",
       );
       yield* adjustLayerClock("30000 millis");
-      yield* Effect.yieldNow;
 
       expect(
         requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -700,14 +737,14 @@ it.effect(
         service.submitTextField("comment", "PUPR5FG5"),
         { startImmediately: true },
       );
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      const capabilityBlockResult = capabilityBlock(capability, NOW);
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
       expect(
-        fieldEditorControls(
-          capabilityBlock(yield* service.capabilityFor("RGRPDF24"), NOW),
-          yield* service.textDraftFor("comment", "PUPR5FG5"),
-          NOW,
-        ).hint,
+        fieldEditorControls(capabilityBlockResult, textDraft, NOW).hint,
       ).toBe(m.annot_view_card_saving());
-      expect(yield* Fiber.join(saving)).toEqual({ kind: "idle" });
+      const savingResult = yield* Fiber.join(saving);
+      expect(savingResult).toEqual({ kind: "idle" });
       expect(
         requests.slice(sent).filter(({ method }) => method === "PATCH"),
       ).toHaveLength(1);
@@ -720,13 +757,16 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const submitted: string[] = [];
+      const submissions = sends();
+      const submitted = submissions.values;
       let version = 20;
       const { service, localApiService } = yield* Effect.promise(() =>
         writable(stack, {
           authorize: () => authorized({ remember: true }),
           write: (request) => {
-            submitted.push(JSON.parse(request.body ?? "{}").annotationComment);
+            submissions.push(
+              String(sentBody(request.body ?? "{}").annotationComment),
+            );
             return submitted.length === 1 ? first.promise : writeAccepted();
           },
           item: () =>
@@ -746,22 +786,19 @@ it.effect(
         service.submitTextField("comment", "PUPR5FG5"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(submitted).toEqual(["Held words"])),
-      );
+      yield* submissions.reached(1);
+      expect(submitted).toEqual(["Held words"]);
       yield* service.editTextField(
         "comment",
         "PUPR5FG5",
         "Held words, and more",
       );
       first.resolve(writeAccepted());
-      expect(yield* Fiber.join(saving)).toEqual({ kind: "idle" });
+      const savingResult = yield* Fiber.join(saving);
+      expect(savingResult).toEqual({ kind: "idle" });
 
-      yield* Effect.promise(() =>
-        vi.waitFor(() =>
-          expect(submitted).toEqual(["Held words", "Held words, and more"]),
-        ),
-      );
+      yield* submissions.reached(2);
+      expect(submitted).toEqual(["Held words", "Held words, and more"]);
       yield* settledDraft(service, "comment");
     }),
 );
@@ -812,14 +849,14 @@ it.effect("cancels a scheduled comment when deletion is confirmed", () =>
 
     yield* service.deleteAnnotation("PUPR5FG5");
     yield* adjustLayerClock("20000 millis");
-    yield* Effect.yieldNow;
 
     expect(
       requests
         .slice(sent)
         .filter(({ method }) => method === "PATCH" || method === "DELETE"),
     ).toMatchObject([{ method: "DELETE" }]);
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(textDraft).toBeNull();
   }),
 );
 
@@ -833,7 +870,6 @@ it.effect("discards scheduled session work when the repository unloads", () =>
 
     yield* Effect.promise(() => repository[Symbol.asyncDispose]());
     yield* adjustLayerClock("20000 millis");
-    yield* Effect.yieldNow;
 
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -855,7 +891,6 @@ it.effect(
         service.editTextField("comment", "PUPR5FG5", "after unload"),
       );
       yield* adjustLayerClock("20000 millis");
-      yield* Effect.yieldNow;
 
       expect(Exit.hasInterrupts(edit)).toBe(true);
       expect(
@@ -907,7 +942,8 @@ it.effect.each(["tags", "comment"] as const)(
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       readBack.resolve(zotero.answers.item());
 
-      expect(yield* Fiber.join(saving)).toEqual({ kind: "idle" });
+      const savingResult = yield* Fiber.join(saving);
+      expect(savingResult).toEqual({ kind: "idle" });
     }),
 );
 
@@ -937,7 +973,8 @@ it.effect(
       yield* Effect.promise(() => repository[Symbol.asyncDispose]());
       reply.resolve(writeAccepted());
 
-      expect(yield* Fiber.join(saving)).toEqual({
+      const savingResult = yield* Fiber.join(saving);
+      expect(savingResult).toEqual({
         kind: "failed",
         failure: { kind: "unknown-outcome" },
       });
@@ -961,8 +998,11 @@ it.effect(
           }),
         );
       const warnings: unknown[] = [];
+      const warned = yield* Deferred.make<void>();
       const collector = Logger.make(({ message, logLevel }) => {
-        if (logLevel === "Warn") warnings.push(...[message].flat());
+        if (logLevel !== "Warn") return;
+        warnings.push(...[message].flat());
+        Deferred.doneUnsafe(warned, Exit.void);
       });
 
       yield* service
@@ -976,12 +1016,8 @@ it.effect(
       acquireRead.mockRejectedValueOnce(new Error("database gone"));
       reply.resolve(writeAccepted(20));
 
-      expect(
-        yield* eventually(
-          Effect.succeed(warnings),
-          (logged) => logged.length > 0,
-        ),
-      ).toEqual(["An automatic text save failed"]);
+      yield* Deferred.await(warned);
+      expect(warnings).toEqual(["An automatic text save failed"]);
     }),
 );
 
@@ -1011,14 +1047,14 @@ it.effect(
       yield* service.refresh("RGRPDF24");
 
       expect(started?.serverID).toBe(SERVER_ID);
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toMatchObject({
         baseline: "",
         text: "My draft",
         state: { kind: "editing" },
       });
-      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-        "#ff6666",
-      );
+      const readResult = yield* service.read("RGRPDF24");
+      expect(colorOf(readResult, "PUPR5FG5")).toBe("#ff6666");
     }),
 );
 
@@ -1043,12 +1079,14 @@ it.effect("requires a choice when Zotero changes a drafted comment", () =>
 
     yield* service.submitTextField("comment", "PUPR5FG5");
 
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(textDraft).toMatchObject({
       baseline: "",
       text: "My draft",
       state: { kind: "conflict", fresh: "Zotero draft" },
     });
-    expect(yield* service.mutationFor("PUPR5FG5")).toEqual({
+    const mutation = yield* service.mutationFor("PUPR5FG5");
+    expect(mutation).toEqual({
       kind: "conflict",
       conflict: {
         write: "comment",
@@ -1068,7 +1106,7 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       let answering = true;
-      const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+      const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
         () =>
           writable(stack, {
             root: () => (answering ? rootOk() : unreachable()),
@@ -1078,7 +1116,7 @@ it.effect(
 
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       client.$client.exec(`
     update libraries set clientVersion = 38 where libraryID = 1;
@@ -1094,12 +1132,14 @@ it.effect(
         database: { serverID: SERVER_ID },
         libraryRevision: 38,
       });
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toMatchObject({
         baseline: "",
         text: "My offline draft",
         state: { kind: "conflict", fresh: "Changed in Zotero" },
       });
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({
         kind: "conflict",
         conflict: {
           write: "comment",
@@ -1145,7 +1185,8 @@ it.effect(
         version: 20,
         annotationComment: "My latest draft",
       });
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toBeNull();
     }),
 );
 
@@ -1183,9 +1224,12 @@ it.effect("keeps newer typing when a reviewed comment retry succeeds", () =>
     );
     yield* service.editTextField("comment", "PUPR5FG5", "typed during retry");
     accepted.resolve(writeAccepted());
-    expect(yield* Fiber.join(duplicate)).toEqual(yield* Fiber.join(retrying));
+    const duplicateResult = yield* Fiber.join(duplicate);
+    const retryingResult = yield* Fiber.join(retrying);
+    expect(duplicateResult).toEqual(retryingResult);
 
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(textDraft).toMatchObject({
       baseline: "reviewed draft",
       text: "typed during retry",
       state: { kind: "pending" },
@@ -1280,7 +1324,7 @@ it.effect("keeps the reviewed choice through an unrelated version change", () =>
       requests
         .slice(sent)
         .filter(({ method }) => method === "PATCH")
-        .map(({ body }) => JSON.parse(body ?? "")),
+        .map(({ body }) => sentBody(body ?? "")),
     ).toEqual([
       { version: 20, annotationComment: "My draft" },
       { version: 21, annotationComment: "My draft" },
@@ -1307,7 +1351,8 @@ it.effect("settles an equal remote comment without another write", () =>
 
     yield* service.refresh("RGRPDF24");
 
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(textDraft).toBeNull();
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
     ).toEqual([]);
@@ -1329,8 +1374,10 @@ it.effect("discards a draft only when its own source confirms deletion", () =>
 
     yield* service.refresh("RGRPDF24");
 
-    expect(yield* Deferred.await(deleted)).toBe("PUPR5FG5");
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+    const value = yield* Deferred.await(deleted);
+    expect(value).toBe("PUPR5FG5");
+    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(textDraft).toBeNull();
   }),
 );
 
@@ -1345,7 +1392,7 @@ it.effect(
         client,
         dbEvents,
         requests,
-        serverEvents,
+        prefEvents,
         adjustLayerClock,
       } = yield* Effect.promise(() =>
         writable(stack, {
@@ -1362,7 +1409,7 @@ it.effect(
 
       answering = false;
       const lost = yield* nextChangeOf(service);
-      freshnessSignal(serverEvents);
+      prefEvents.emit("resolved-changed");
       yield* lost;
       client.$client.exec(`
       update libraries set clientVersion = 38 where libraryID = 1;
@@ -1372,7 +1419,8 @@ it.effect(
       dbEvents.emit("changed");
 
       const list = yield* service.read("RGRPDF24");
-      expect(yield* Deferred.await(deleted)).toBe("PUPR5FG5");
+      const value = yield* Deferred.await(deleted);
+      expect(value).toBe("PUPR5FG5");
       yield* adjustLayerClock("20 seconds");
 
       expect(list?.source).toMatchObject({
@@ -1381,7 +1429,8 @@ it.effect(
         libraryRevision: 38,
       });
       expect(list?.annotations.map(({ key }) => key)).not.toContain("PUPR5FG5");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toBeNull();
       expect(
         requests.slice(sent).filter(({ method }) => method === "PATCH"),
       ).toEqual([]);
@@ -1457,7 +1506,8 @@ it.effect(
       answer.resolve(writeAccepted());
       yield* Fiber.join(saving);
       expect(drawn).not.toContain(before);
-      expect(commentOf(yield* service.read("RGRPDF24"))).toBe("Blurred words");
+      const readResult = yield* service.read("RGRPDF24");
+      expect(commentOf(readResult)).toBe("Blurred words");
     }),
 );
 
@@ -1467,14 +1517,15 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const sent: string[] = [];
+      const sending = sends();
+      const sent = sending.values;
       const stored = () =>
         afterWrite("PUPR5FG5", { comment: sent.at(-1) ?? "" });
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            sent.push(
-              String(JSON.parse(request.body ?? "{}").annotationComment),
+            sending.push(
+              String(sentBody(request.body ?? "{}").annotationComment),
             );
             return sent.length === 1 ? first.promise : writeAccepted();
           },
@@ -1502,9 +1553,8 @@ it.effect(
         service.submitTextField("comment", "PUPR5FG5"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(sent).toEqual(["first"])),
-      );
+      yield* sending.reached(1);
+      expect(sent).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       yield* Effect.forkChild(service.submitTextField("comment", "PUPR5FG5"), {
         startImmediately: true,
@@ -1513,13 +1563,15 @@ it.effect(
       yield* Effect.forkChild(service.submitTextField("comment", "PUPR5FG5"), {
         startImmediately: true,
       });
-      expect(yield* drawn).toBe("third");
+      const drawnResult = yield* drawn;
+      expect(drawnResult).toBe("third");
 
       first.resolve(writeAccepted());
       yield* Fiber.join(saved);
       yield* settledDraft(service, "comment");
       expect(sent).toEqual(["first", "third"]);
-      expect(yield* drawn).toBe("third");
+      const drawnAfterSave = yield* drawn;
+      expect(drawnAfterSave).toBe("third");
     }),
 );
 
@@ -1533,12 +1585,13 @@ it.effect(
         vi.unstubAllGlobals();
       });
       const first = Promise.withResolvers<Response>();
-      const sent: string[] = [];
+      const sending = sends();
+      const sent = sending.values;
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            sent.push(
-              String(JSON.parse(request.body ?? "{}").annotationComment),
+            sending.push(
+              String(sentBody(request.body ?? "{}").annotationComment),
             );
             return sent.length === 1 ? first.promise : writeAccepted();
           },
@@ -1549,9 +1602,8 @@ it.effect(
       yield* Effect.forkChild(service.submitTextField("comment", "PUPR5FG5"), {
         startImmediately: true,
       });
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(sent).toEqual(["first"])),
-      );
+      yield* sending.reached(1);
+      expect(sent).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       const queued = yield* Effect.forkChild(
         service.submitTextField("comment", "PUPR5FG5"),
@@ -1559,7 +1611,8 @@ it.effect(
       );
       first.resolve(writeAccepted());
 
-      expect(yield* Fiber.join(queued)).toMatchObject({ kind: "idle" });
+      const queuedResult = yield* Fiber.join(queued);
+      expect(queuedResult).toMatchObject({ kind: "idle" });
       expect(sent).toEqual(["first", "second"]);
     }),
 );
@@ -1570,12 +1623,13 @@ it.effect(
     Effect.gen(function* () {
       const stack = yield* scopedStack;
       const first = Promise.withResolvers<Response>();
-      const sent: string[] = [];
+      const sending = sends();
+      const sent = sending.values;
       const { service } = yield* Effect.promise(() =>
         writable(stack, {
           write: (request) => {
-            sent.push(
-              String(JSON.parse(request.body ?? "{}").annotationComment),
+            sending.push(
+              String(sentBody(request.body ?? "{}").annotationComment),
             );
             return first.promise;
           },
@@ -1587,9 +1641,8 @@ it.effect(
         service.submitTextField("comment", "PUPR5FG5"),
         { startImmediately: true },
       );
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(sent).toEqual(["first"])),
-      );
+      yield* sending.reached(1);
+      expect(sent).toEqual(["first"]);
       yield* service.editTextField("comment", "PUPR5FG5", "second");
       const queued = yield* Effect.forkChild(
         service.submitTextField("comment", "PUPR5FG5"),
@@ -1601,7 +1654,8 @@ it.effect(
       yield* Fiber.join(queued);
 
       expect(sent).toEqual(["first"]);
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toMatchObject({
         text: "second",
         manualSave: true,
         state: { kind: "failed" },
@@ -1615,14 +1669,20 @@ it.effect("drops a comment draft holding what Zotero already has", () =>
     const { service, requests } = yield* Effect.promise(() => writable(stack));
     const sent = requests.length;
 
-    expect(yield* service.editTextField("comment", "PUPR5FG5")).not.toBeNull();
+    const editTextFieldResult = yield* service.editTextField(
+      "comment",
+      "PUPR5FG5",
+    );
+    expect(editTextFieldResult).not.toBeNull();
     yield* service.submitTextField("comment", "PUPR5FG5", { automatic: true });
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+    const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(textDraft).toBeNull();
 
     yield* service.editTextField("comment", "PUPR5FG5", "Second thoughts");
     yield* service.editTextField("comment", "PUPR5FG5", "");
     yield* service.submitTextField("comment", "PUPR5FG5", { automatic: true });
-    expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+    const clearedDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+    expect(clearedDraft).toBeNull();
 
     expect(
       requests.slice(sent).filter(({ method }) => method === "PATCH"),
@@ -1634,12 +1694,14 @@ it.effect("draws nothing while an automatic comment save is in flight", () =>
   Effect.gen(function* () {
     const stack = yield* scopedStack;
     const answer = Promise.withResolvers<Response>();
+    const sending = Promise.withResolvers<void>();
     let saved = "";
     const { service, repository, adjustLayerClock } = yield* Effect.promise(
       () =>
         writable(stack, {
           write: (request) => {
-            saved = String(JSON.parse(request.body ?? "{}").annotationComment);
+            saved = String(sentBody(request.body ?? "{}").annotationComment);
+            sending.resolve();
             return answer.promise;
           },
           item: () =>
@@ -1676,7 +1738,8 @@ it.effect("draws nothing while an automatic comment save is in flight", () =>
     );
 
     yield* adjustLayerClock("1 second");
-    yield* Effect.promise(() => vi.waitFor(() => expect(saved).toBe("typed")));
+    yield* Effect.promise(() => sending.promise);
+    expect(saved).toBe("typed");
     frames.push(drawn());
     answer.resolve(writeAccepted());
     yield* settledDraft(service, "comment");
@@ -1713,18 +1776,22 @@ it.effect(
       const saving = yield* Effect.forkChild(service.submitTags("PUPR5FG5"), {
         startImmediately: true,
       });
-      expect(yield* drawn).toEqual(["review", "todo", "figure"]);
+      const drawnResult = yield* drawn;
+      expect(drawnResult).toEqual(["review", "todo", "figure"]);
       release();
       yield* Fiber.join(saving);
-      expect(yield* drawn).toEqual(["review", "todo", "figure"]);
+      const drawnAfterSave = yield* drawn;
+      expect(drawnAfterSave).toEqual(["review", "todo", "figure"]);
 
       release = zotero.holdWrites();
       const undoing = yield* Effect.forkChild(service.undo("RGRPDF24"), {
         startImmediately: true,
       });
-      expect(yield* drawn).toEqual(["review", "todo", "nlp"]);
+      const drawnWhileUndoing = yield* drawn;
+      expect(drawnWhileUndoing).toEqual(["review", "todo", "nlp"]);
       release();
-      expect(yield* Fiber.join(undoing)).toMatchObject({ kind: "stepped" });
+      const undoingResult = yield* Fiber.join(undoing);
+      expect(undoingResult).toMatchObject({ kind: "stepped" });
       expect(zotero.tags).toEqual(["review", "todo", { tag: "nlp", type: 1 }]);
     }),
 );
@@ -1755,7 +1822,8 @@ it.effect(
       ]);
       expect(zotero.patches).toEqual([]);
 
-      expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+      const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+      expect(submitTagsResult).toEqual({ kind: "idle" });
 
       expect(zotero.patches).toEqual([
         {
@@ -1768,7 +1836,8 @@ it.effect(
           ],
         },
       ]);
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toBeNull();
       const record = (yield* service.peek("RGRPDF24"))?.value.annotations.find(
         ({ key }) => key === "PUPR5FG5",
       );
@@ -1794,8 +1863,11 @@ it.effect(
     insert into tags (tagID, name) values (991, 'review'), (992, 'nlp'), (993, 'todo');
     insert into itemTags (itemID, tagID, type) values (48, 991, 0), (48, 992, 1), (48, 993, 0);
   `);
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
-      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({
         kind: "writable",
       });
 
@@ -1818,12 +1890,14 @@ it.effect(
       const saving = yield* Effect.forkChild(service.submitTags("PUPR5FG5"), {
         startImmediately: true,
       });
-      expect(yield* drawn).toEqual({
+      const drawnResult = yield* drawn;
+      expect(drawnResult).toEqual({
         source: "zotero-db",
         tags: ["review", "nlp", "todo", "figure"],
       });
       release();
-      expect(yield* Fiber.join(saving)).toEqual({ kind: "idle" });
+      const savingResult = yield* Fiber.join(saving);
+      expect(savingResult).toEqual({ kind: "idle" });
       expect(zotero.tags).toEqual([
         "review",
         { tag: "nlp", type: 1 },
@@ -1842,25 +1916,35 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, zotero.answers, { key: REMEMBERED_KEY }),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
-      expect(yield* service.capabilityFor("RGRPDF24")).toEqual({
+      const capability = yield* service.capabilityFor("RGRPDF24");
+      expect(capability).toEqual({
         kind: "writable",
       });
 
-      expect(yield* service.editTextField("comment", "PUPR5FG5")).toMatchObject(
-        {
-          attachmentKey: "RGRPDF24",
-          baseline: "",
-          state: { kind: "editing" },
-        },
+      const editTextFieldResult = yield* service.editTextField(
+        "comment",
+        "PUPR5FG5",
       );
+      expect(editTextFieldResult).toMatchObject({
+        attachmentKey: "RGRPDF24",
+        baseline: "",
+        state: { kind: "editing" },
+      });
       yield* service.editTextField("comment", "PUPR5FG5", "Worth citing");
 
-      expect(yield* service.submitTextField("comment", "PUPR5FG5")).toEqual({
+      const submitTextFieldResult = yield* service.submitTextField(
+        "comment",
+        "PUPR5FG5",
+      );
+      expect(submitTextFieldResult).toEqual({
         kind: "idle",
       });
       expect(zotero.comment).toBe("Worth citing");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toBeNull();
     }),
 );
 
@@ -1873,11 +1957,17 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, zotero.answers, { key: REMEMBERED_KEY }),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       yield* service.editTextField("comment", "PUPR5FG5", "My draft");
       zotero.changeInZotero({ comment: "Zotero note" });
 
-      expect(yield* service.submitTextField("comment", "PUPR5FG5")).toEqual({
+      const submitTextFieldResult = yield* service.submitTextField(
+        "comment",
+        "PUPR5FG5",
+      );
+      expect(submitTextFieldResult).toEqual({
         kind: "conflict",
         conflict: {
           write: "comment",
@@ -1886,7 +1976,8 @@ it.effect(
         },
       });
       expect(zotero.comment).toBe("Zotero note");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toMatchObject({
         baseline: "",
         text: "My draft",
         state: { kind: "conflict", fresh: "Zotero note" },
@@ -1903,14 +1994,21 @@ it.effect(
       const { service } = yield* Effect.promise(() =>
         setup(stack, zotero.answers, { key: REMEMBERED_KEY }),
       );
+      const holdResult = yield* service.hold(["RGRPDF24"]);
+      stack.use(holdResult);
       expect((yield* service.read("RGRPDF24"))?.source.kind).toBe("zotero-db");
       yield* service.editTextField("comment", "PUPR5FG5", "My draft");
 
-      expect(yield* service.retryTextDraft("comment", "PUPR5FG5")).toEqual({
+      const retryTextDraftResult = yield* service.retryTextDraft(
+        "comment",
+        "PUPR5FG5",
+      );
+      expect(retryTextDraftResult).toEqual({
         kind: "idle",
       });
       expect(zotero.comment).toBe("My draft");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toBeNull();
     }),
 );
 
@@ -1940,9 +2038,11 @@ it.effect("ends a session that changed nothing with no write", () =>
     yield* service.editTags("PUPR5FG5", ["review", "nlp", "todo", "figure"]);
     yield* service.editTags("PUPR5FG5", ["review", "nlp", "todo"]);
 
-    expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+    const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+    expect(submitTagsResult).toEqual({ kind: "idle" });
     expect(zotero.patches).toEqual([]);
-    expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(tagDraft).toBeNull();
   }),
 );
 
@@ -1990,7 +2090,8 @@ it.effect(
       yield* service.editTags("PUPR5FG5", ["review", "nlp", "figure"]);
       zotero.changeInZotero({ tags: [...TAGGED, "from Zotero"] });
 
-      expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+      const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+      expect(submitTagsResult).toEqual({ kind: "idle" });
 
       expect(zotero.patches.map(({ version }) => version)).toEqual([11, 12]);
       expect(zotero.tags).toEqual([
@@ -2000,8 +2101,10 @@ it.effect(
         "figure",
       ]);
       expect(conflicts).toBe(0);
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({ kind: "idle" });
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toBeNull();
     }),
 );
 
@@ -2020,22 +2123,23 @@ it.effect(
       );
 
       yield* service.editTags("PUPR5FG5", ["review", "figure"]);
-      expect(yield* service.editTags("PUPR5FG5")).toMatchObject({
+      const editTagsResult = yield* service.editTags("PUPR5FG5");
+      expect(editTagsResult).toMatchObject({
         names: ["review", "figure"],
       });
       zotero.changeInZotero({ color: "#ff6666" });
       yield* service.refresh("RGRPDF24");
 
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toMatchObject({
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toMatchObject({
         serverID: SERVER_ID,
         baseline: ["review", "nlp", "todo"],
         names: ["review", "figure"],
         state: { kind: "editing" },
       });
       expect(announced).toContain("PUPR5FG5");
-      expect(colorOf(yield* service.read("RGRPDF24"), "PUPR5FG5")).toBe(
-        "#ff6666",
-      );
+      const readResult = yield* service.read("RGRPDF24");
+      expect(colorOf(readResult, "PUPR5FG5")).toBe("#ff6666");
     }),
 );
 
@@ -2059,7 +2163,8 @@ it.effect(
 
       expect(zotero.tags).toEqual(["review", "figure"]);
       expect(zotero.comment).toBeUndefined();
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toMatchObject({
         text: "Worth citing",
         state: { kind: "editing" },
       });
@@ -2070,8 +2175,10 @@ it.effect(
 
       expect(zotero.comment).toBe("Worth citing");
       expect(zotero.tags).toEqual(["review", "figure"]);
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toMatchObject({
+      const savedDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(savedDraft).toBeNull();
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toMatchObject({
         baseline: ["review", "figure"],
         names: ["review", "figure", "todo"],
         state: { kind: "editing" },
@@ -2085,7 +2192,11 @@ it.effect(
 
       expect(zotero.tags).toEqual(["review", "figure", "todo"]);
       expect(zotero.comment).toBe("From Zotero");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const conflictedDraft = yield* service.textDraftFor(
+        "comment",
+        "PUPR5FG5",
+      );
+      expect(conflictedDraft).toMatchObject({
         text: "Worth citing twice",
         state: { kind: "conflict", fresh: "From Zotero" },
       });
@@ -2100,14 +2211,18 @@ it.effect(
 
       yield* service.editTags("PUPR5FG5", ["review"]);
       yield* service.discardTagDraft("PUPR5FG5");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const keptDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(keptDraft).toMatchObject({
         text: "Worth citing twice",
       });
       yield* service.editTags("PUPR5FG5", ["review"]);
       yield* service.discardTextDraft("comment", "PUPR5FG5");
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toMatchObject({
+      const discardedDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(discardedDraft).toBeNull();
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({ kind: "idle" });
+      const reeditedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(reeditedTagDraft).toMatchObject({
         names: ["review"],
       });
       expect(zotero.comment).toBe("From Zotero");
@@ -2137,7 +2252,8 @@ it.effect(
       yield* service.refresh("RGRPDF24");
 
       expect(conflicts).toBe(1);
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({
         kind: "conflict",
         conflict: {
           write: "text",
@@ -2149,12 +2265,14 @@ it.effect(
       expect(patches(sent)).toEqual([]);
 
       yield* service.retryTextDraft("text", "PUPR5FG5");
-      expect(patches(sent).map(({ body }) => JSON.parse(body ?? ""))).toEqual([
+      expect(patches(sent).map(({ body }) => sentBody(body ?? ""))).toEqual([
         { version: 12, annotationText: "My correction" },
       ]);
       expect(zotero.text).toBe("My correction");
-      expect(yield* service.textDraftFor("text", "PUPR5FG5")).toBeNull();
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+      const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");
+      expect(textDraft).toBeNull();
+      const appliedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(appliedMutation).toEqual({ kind: "idle" });
 
       yield* service.editTextField("text", "PUPR5FG5", "Another correction");
       zotero.changeInZotero({ text: "Edited in Zotero's sidebar" });
@@ -2165,8 +2283,10 @@ it.effect(
 
       expect(patches(sent)).toEqual([]);
       expect(zotero.text).toBe("Edited in Zotero's sidebar");
-      expect(yield* service.textDraftFor("text", "PUPR5FG5")).toBeNull();
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+      const discardedDraft = yield* service.textDraftFor("text", "PUPR5FG5");
+      expect(discardedDraft).toBeNull();
+      const discardedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(discardedMutation).toEqual({ kind: "idle" });
     }),
 );
 
@@ -2196,16 +2316,19 @@ it.effect(
         service.submitTextField("text", "PUPR5FG5"),
         { startImmediately: true },
       );
-      expect(yield* drawn).toBe("Fixed ligature");
+      const drawnResult = yield* drawn;
+      expect(drawnResult).toBe("Fixed ligature");
 
       zotero.changeInZotero({ text: "Edited in Zotero" });
       release();
-      expect(yield* Fiber.join(saving)).toMatchObject({
+      const savingResult = yield* Fiber.join(saving);
+      expect(savingResult).toMatchObject({
         kind: "conflict",
         conflict: { write: "text" },
       });
       expect(confirmed).toBe("Identify Your Message");
-      expect(yield* drawn).toBe("Edited in Zotero");
+      const drawnAfterConflict = yield* drawn;
+      expect(drawnAfterConflict).toBe("Edited in Zotero");
     }),
 );
 
@@ -2230,8 +2353,10 @@ it.effect(
       yield* service.submitTextField("text", "PUPR5FG5");
 
       expect(conflicts).toBe(0);
-      expect(yield* service.textDraftFor("text", "PUPR5FG5")).toBeNull();
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+      const textDraft = yield* service.textDraftFor("text", "PUPR5FG5");
+      expect(textDraft).toBeNull();
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual({ kind: "idle" });
       expect(
         requests.slice(sent).filter(({ method }) => method === "PATCH"),
       ).toEqual([]);
@@ -2262,7 +2387,8 @@ it.effect(
 
       expect(zotero.text).toBe("Fixed ligature");
       expect(zotero.comment).toBeUndefined();
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toMatchObject({
         text: "Worth citing",
         state: { kind: "editing" },
       });
@@ -2273,19 +2399,27 @@ it.effect(
       yield* service.submitTextField("text", "PUPR5FG5");
 
       expect(zotero.text).toBe("Fixed ligature twice");
-      expect(yield* service.textDraftFor("text", "PUPR5FG5")).toBeNull();
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual(commentConflict);
+      const savedTextDraft = yield* service.textDraftFor("text", "PUPR5FG5");
+      expect(savedTextDraft).toBeNull();
+      const mutation = yield* service.mutationFor("PUPR5FG5");
+      expect(mutation).toEqual(commentConflict);
 
       yield* service.editTextField("text", "PUPR5FG5", "Third fix");
       zotero.changeInZotero({ text: "Changed range" });
       yield* service.refresh("RGRPDF24");
-      expect(yield* service.textDraftFor("text", "PUPR5FG5")).toMatchObject({
+      const conflictedTextDraft = yield* service.textDraftFor(
+        "text",
+        "PUPR5FG5",
+      );
+      expect(conflictedTextDraft).toMatchObject({
         state: { kind: "conflict", fresh: "Changed range" },
       });
       yield* service.discardTextDraft("text", "PUPR5FG5");
 
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual(commentConflict);
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toMatchObject({
+      const discardedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(discardedMutation).toEqual(commentConflict);
+      const commentDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(commentDraft).toMatchObject({
         text: "Worth citing",
         state: { kind: "conflict", fresh: "From Zotero" },
       });
@@ -2293,7 +2427,8 @@ it.effect(
       yield* service.retryTextDraft("comment", "PUPR5FG5");
       expect(zotero.comment).toBe("Worth citing");
       expect(zotero.text).toBe("Changed range");
-      expect(yield* service.mutationFor("PUPR5FG5")).toEqual({ kind: "idle" });
+      const retriedMutation = yield* service.mutationFor("PUPR5FG5");
+      expect(retriedMutation).toEqual({ kind: "idle" });
     }),
 );
 
@@ -2312,9 +2447,8 @@ it.effect(
       const saved = yield* Effect.forkChild(service.submitTags("PUPR5FG5"), {
         startImmediately: true,
       });
-      yield* Effect.promise(() =>
-        vi.waitFor(() => expect(zotero.patches).toHaveLength(1)),
-      );
+      yield* Effect.promise(() => zotero.patched(1));
+      expect(zotero.patches).toHaveLength(1);
 
       expect((yield* service.tagDraftFor("PUPR5FG5"))?.state).toEqual({
         kind: "pending",
@@ -2332,8 +2466,9 @@ it.effect(
         write: "tags",
         session: true,
       });
+      const capability = yield* service.capabilityFor("RGRPDF24");
       const verbs = cardControls({
-        blocks: capabilityBlocks(yield* service.capabilityFor("RGRPDF24"), NOW),
+        blocks: capabilityBlocks(capability, NOW),
         mutation,
         hasTags: true,
         type: "highlight",
@@ -2364,7 +2499,7 @@ it.effect("hides an old database's tag draft when the database switches", () =>
     const stack = yield* scopedStack;
     let serverID = SERVER_ID;
     let answering = true;
-    const { service, client, dbEvents, serverEvents } = yield* Effect.promise(
+    const { service, client, dbEvents, prefEvents } = yield* Effect.promise(
       () =>
         writable(
           stack,
@@ -2383,7 +2518,7 @@ it.effect("hides an old database's tag draft when the database switches", () =>
 
     answering = false;
     const lost = yield* nextChangeOf(service);
-    freshnessSignal(serverEvents);
+    prefEvents.emit("resolved-changed");
     yield* lost;
     serverID = "Zzzz11119999";
     client.$client.exec(
@@ -2392,8 +2527,10 @@ it.effect("hides an old database's tag draft when the database switches", () =>
     dbEvents.emit("changed");
     yield* service.read("RGRPDF24");
 
-    expect(yield* Deferred.await(hidden)).toBe("PUPR5FG5");
-    expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+    const value = yield* Deferred.await(hidden);
+    expect(value).toBe("PUPR5FG5");
+    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(tagDraft).toBeNull();
   }),
 );
 
@@ -2411,25 +2548,30 @@ it.effect(
       yield* localApiService.forgetAuthorization;
       expect((yield* service.tagDraftFor("PUPR5FG5"))?.manualSave).toBe(true);
       yield* service.editTags("PUPR5FG5", ["review", "nlp", "todo", "figure"]);
-      expect(
-        yield* service.submitTags("PUPR5FG5", { automatic: true }),
-      ).toEqual({
+      const submitTagsResult = yield* service.submitTags("PUPR5FG5", {
+        automatic: true,
+      });
+      expect(submitTagsResult).toEqual({
         kind: "idle",
       });
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toMatchObject({
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toMatchObject({
         names: ["review", "nlp", "todo", "figure"],
         held: true,
         state: { kind: "editing" },
       });
-      expect(yield* service.editTags("FDRFQ7C2")).toBeNull();
+      const editTagsResult = yield* service.editTags("FDRFQ7C2");
+      expect(editTagsResult).toBeNull();
 
       yield* localApiService.authorize;
       yield* service.submitTags("PUPR5FG5", { automatic: true });
       expect(zotero.patches).toEqual([]);
 
-      expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+      const manualSubmit = yield* service.submitTags("PUPR5FG5");
+      expect(manualSubmit).toEqual({ kind: "idle" });
       expect(zotero.patches).toHaveLength(1);
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+      const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(savedTagDraft).toBeNull();
     }),
 );
 
@@ -2447,11 +2589,13 @@ it.effect("holds a refused tag save with its reason until Save tags", () =>
     );
 
     yield* service.editTags("PUPR5FG5", ["review", "nlp", "todo", "figure"]);
-    expect(yield* service.submitTags("PUPR5FG5")).toEqual({
+    const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+    expect(submitTagsResult).toEqual({
       kind: "failed",
       failure: { kind: "unauthorized" },
     });
-    expect(yield* service.tagDraftFor("PUPR5FG5")).toMatchObject({
+    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(tagDraft).toMatchObject({
       names: ["review", "nlp", "todo", "figure"],
       manualSave: true,
       held: true,
@@ -2462,14 +2606,16 @@ it.effect("holds a refused tag save with its reason until Save tags", () =>
     yield* localApiService.authorize;
     yield* service.submitTags("PUPR5FG5", { automatic: true });
     expect(zotero.patches).toEqual([]);
-    expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+    const manualSubmit = yield* service.submitTags("PUPR5FG5");
+    expect(manualSubmit).toEqual({ kind: "idle" });
     expect(zotero.tags).toEqual([
       "review",
       { tag: "nlp", type: 1 },
       "todo",
       "figure",
     ]);
-    expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+    const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(savedTagDraft).toBeNull();
   }),
 );
 
@@ -2492,11 +2638,13 @@ it.effect(
       );
 
       yield* service.editTags("PUPR5FG5", ["review", "nlp", "todo", "figure"]);
-      expect(yield* service.submitTags("PUPR5FG5")).toMatchObject({
+      const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+      expect(submitTagsResult).toMatchObject({
         kind: "failed",
         failure: { kind: "unreachable" },
       });
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toMatchObject({
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toMatchObject({
         manualSave: true,
         held: true,
         state: { kind: "failed", failure: { kind: "unreachable" } },
@@ -2505,7 +2653,8 @@ it.effect(
       lose = false;
       yield* service.submitTags("PUPR5FG5", { automatic: true });
       expect(zotero.patches).toHaveLength(1);
-      expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+      const manualSubmit = yield* service.submitTags("PUPR5FG5");
+      expect(manualSubmit).toEqual({ kind: "idle" });
       expect(zotero.patches).toHaveLength(2);
       expect(zotero.tags).toEqual([
         "review",
@@ -2513,7 +2662,8 @@ it.effect(
         "todo",
         "figure",
       ]);
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+      const savedTagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(savedTagDraft).toBeNull();
     }),
 );
 
@@ -2535,13 +2685,15 @@ it.effect(
       yield* service.submitTags("PUPR5FG5", { automatic: true });
       refuse = false;
       yield* localApiService.authorize;
-      expect(yield* service.submitTags("PUPR5FG5")).toEqual({ kind: "idle" });
+      const submitTagsResult = yield* service.submitTags("PUPR5FG5");
+      expect(submitTagsResult).toEqual({ kind: "idle" });
       expect(zotero.patches).toHaveLength(1);
 
       yield* service.editTags("PUPR5FG5", ["review", "nlp", "figure"]);
-      expect(
-        yield* service.submitTags("PUPR5FG5", { automatic: true }),
-      ).toEqual({
+      const nextSessionSubmit = yield* service.submitTags("PUPR5FG5", {
+        automatic: true,
+      });
+      expect(nextSessionSubmit).toEqual({
         kind: "idle",
       });
       expect(zotero.patches).toHaveLength(2);
@@ -2550,7 +2702,8 @@ it.effect(
         { tag: "nlp", type: 1 },
         "figure",
       ]);
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toBeNull();
     }),
 );
 
@@ -2575,8 +2728,12 @@ it.effect("discards a tag draft when deletion is confirmed in Zotero", () =>
     yield* service.refresh("RGRPDF24");
 
     expect(new Set(deleted)).toEqual(new Set(["PUPR5FG5"]));
-    expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
-    expect(yield* service.submitTags("PUPR5FG5", { automatic: true })).toEqual({
+    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(tagDraft).toBeNull();
+    const submitTagsResult = yield* service.submitTags("PUPR5FG5", {
+      automatic: true,
+    });
+    expect(submitTagsResult).toEqual({
       kind: "idle",
     });
   }),
@@ -2593,8 +2750,10 @@ it.effect(
 
       yield* service.deleteAnnotation("PUPR5FG5");
 
-      expect(yield* service.textDraftFor("comment", "PUPR5FG5")).toBeNull();
-      expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+      const textDraft = yield* service.textDraftFor("comment", "PUPR5FG5");
+      expect(textDraft).toBeNull();
+      const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+      expect(tagDraft).toBeNull();
     }),
 );
 
@@ -2611,7 +2770,8 @@ it.effect("discards a held tag draft and keeps the tags Zotero holds", () =>
 
     yield* service.discardTagDraft("PUPR5FG5");
 
-    expect(yield* service.tagDraftFor("PUPR5FG5")).toBeNull();
+    const tagDraft = yield* service.tagDraftFor("PUPR5FG5");
+    expect(tagDraft).toBeNull();
     expect(zotero.patches).toEqual([]);
   }),
 );

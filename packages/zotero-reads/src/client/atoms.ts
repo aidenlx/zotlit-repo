@@ -5,7 +5,7 @@ import { held } from "@zotlit/obsidian-kit/view-atoms.ts";
 
 import { changed } from "./events.ts";
 import type { ZoteroReadsState } from "./service.ts";
-import { ZoteroReads } from "./service.ts";
+import { ZoteroReads, readsReadable, readsUnavailable } from "./service.ts";
 
 declare module "@zotlit/obsidian-kit/view-atoms.ts" {
   interface ViewServiceRegistry {
@@ -16,8 +16,9 @@ declare module "@zotlit/obsidian-kit/view-atoms.ts" {
 export const zoteroRevisionAtom: Atom.Atom<number> = held(
   Stream.unwrap(
     Effect.gen(function* () {
+      const zoteroReads = yield* ZoteroReads;
       return Stream.scan(
-        changed(yield* ZoteroReads),
+        changed(zoteroReads),
         () => 0,
         (revision) => revision + 1,
       );
@@ -40,13 +41,12 @@ export const zoteroStateAtom: Atom.Atom<ZoteroReadsState> =
 
 export const zoteroUnavailableAtom = Atom.map(
   zoteroStateAtom,
-  (state) =>
-    state.state === "degraded" || (state.error !== null && state.moved),
+  (state) => readsUnavailable(state) || (state.error !== null && state.moved),
 );
 
 export const zoteroTreeUnavailableAtom = Atom.map(
   zoteroStateAtom,
-  (state) => state.state === "degraded" || state.dbFileMissing,
+  (state) => readsUnavailable(state) || state.dbFileMissing,
 );
 
 export const zoteroQueryUnavailableRevisionAtom = held(
@@ -67,7 +67,4 @@ export const zoteroQueryUnavailableRevisionAtom = held(
   0,
 );
 
-export const zoteroReadyAtom = Atom.map(
-  zoteroStateAtom,
-  (state) => state.state === "ready",
-);
+export const zoteroReadyAtom = Atom.map(zoteroStateAtom, readsReadable);

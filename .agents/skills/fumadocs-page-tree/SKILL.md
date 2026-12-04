@@ -8,7 +8,7 @@ description: |
 
 # Fumadocs page tree
 
-Page URLs and the sidebar both derive from the content directory layout plus per-folder `meta.json`. This file covers the load-bearing rules and the traps; verify anything beyond it against the local checkout `~/repo/fumadocs` — conventions in `apps/docs/content/docs/headless/page-conventions.mdx`, ground truth in `packages/core/src/source/plugins/slugs.ts` (slugs) and `packages/core/src/source/page-tree/builder.ts` (tree). In this repo `fumadocs-ui` is aliased to `@fumadocs/base-ui` (`packages/base-ui` in the checkout); the layout API is identical.
+Page URLs and the sidebar both derive from the content directory layout plus per-folder `meta.json`. This file covers the load-bearing rules and the traps; verify anything beyond it against the `fumadocs-core` package that the docs site installs: `dist/source/plugins/slugs.js` (slugs) and the page tree builder under `dist/source` (tree). The conventions page is `https://fumadocs.dev/docs/headless/page-conventions`. Read the docs site's `package.json` for the package that `fumadocs-ui` resolves to: an alias of `@fumadocs/base-ui` has the same layout API.
 
 ## Slugs
 

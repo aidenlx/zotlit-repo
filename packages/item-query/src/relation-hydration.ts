@@ -51,15 +51,18 @@ const readCached = Effect.fnUntraced(function* <Row>(
     readonly parentID: (row: Row) => number;
   },
 ) {
-  const missing = [...new Set(ids)].filter((id) => !cache.has(id));
-  if (missing.length) {
+  let missing = [...new Set(ids)]
+    .filter((id) => !cache.has(id))
+    .sort((a, b) => a - b);
+  if (missing.length > 0) {
     const groups = new Map<number, Row[]>(missing.map((id) => [id, []]));
     let after: Row | undefined;
     for (;;) {
       const page = yield* read(missing, after);
       for (const row of page) groups.get(parentID(row))!.push(row);
       if (page.length < SCAN_PAGE_SIZE) break;
-      after = page.at(-1);
+      after = page.at(-1)!;
+      missing = missing.slice(missing.indexOf(parentID(after)));
     }
     for (const [id, list] of groups) cache.set(id, list);
   }

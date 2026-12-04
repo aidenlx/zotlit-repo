@@ -1,16 +1,32 @@
+import { Effect as EntryEffect } from "effect";
+import * as NativeEffect from "effect/Effect";
 import { Scheduler } from "effect/Scheduler";
 import { expect, it } from "vitest";
 
 import { browserScheduler } from "./browser-scheduler.ts";
+import { pluginLogger } from "./effect-log.ts";
+import * as Effect from "./effect-runtime.ts";
 import {
   Context,
-  Effect,
   Exit,
   Fiber,
   FiberSet,
   Logger,
   Scope,
+  Tracer,
 } from "./effect.ts";
+
+it("is the Effect that effect and effect/Effect resolve to", () => {
+  expect(EntryEffect.runSync).toBe(Effect.runSync);
+  expect(NativeEffect.runSync).toBe(Effect.runSync);
+});
+
+it("runs with the runtime services", () => {
+  const services = Effect.runSync(Effect.context<never>());
+  expect(Context.get(services, Scheduler)).toBe(browserScheduler);
+  expect(Context.get(services, Logger.CurrentLoggers)).toContain(pluginLogger);
+  expect(Context.get(services, Tracer.DisablePropagation)).toBe(true);
+});
 
 it("uses Chromium scheduling in every async entry point", async () => {
   const context = Context.empty();

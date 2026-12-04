@@ -1,6 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { useEffect, useMemo, useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
@@ -10,12 +10,20 @@ import { useOptionalEditor, useWorkbenchModel } from "./editor.tsx";
 import { useContainerName, useWorkbenchHost } from "./host.tsx";
 import { setTab as tabTransition } from "./model.ts";
 import { SliceEditorVisibility } from "./slice-editor.tsx";
-import { TABS, tabDocs, tabLabel, tabLede } from "./tabs.ts";
 import type { WorkbenchTab } from "./tabs.ts";
+import {
+  enabledTabs,
+  tabDisabled,
+  TABS,
+  tabDocs,
+  tabLabel,
+  tabLede,
+} from "./tabs.ts";
 import { useRetention } from "./visited.ts";
 
-const tabBarTabBar =
-  "zt:flex zt:shrink-0 zt:flex-wrap zt:gap-1 zt:border-b zt:border-border zt:px-3 zt:py-2";
+const tabBarTabBar = cn(
+  "zt:flex zt:shrink-0 zt:flex-wrap zt:gap-1 zt:border-b zt:border-border zt:px-3 zt:py-2",
+);
 const tabPanelDocsLink = "external-link";
 const tabPanelDescription = cn(
   "zt:text-xs zt:leading-normal zt:text-muted-foreground zt:text-pretty",
@@ -66,16 +74,19 @@ export function TabBar({
   const current = useAtomValue(model.controller);
   const controller = editor === null ? undefined : current;
   const disabled = editor === null;
-  const identity = useRef({
+  const [identity, setIdentity] = useState({
     controller,
     id: controller?.document?.manifest.id,
   });
-  if (identity.current.controller !== controller)
-    identity.current = { controller, id: undefined };
-  if (controller?.document)
-    identity.current.id = controller.document.manifest.id;
-  const isDefault = defaultProfile ?? identity.current.id === "default";
-  const enabledTabs = tabs.filter((id) => !(isDefault && id === "match"));
+  const id = controller?.document
+    ? controller.document.manifest.id
+    : identity.controller === controller
+      ? identity.id
+      : undefined;
+  if (identity.controller !== controller || identity.id !== id)
+    setIdentity({ controller, id });
+  const isDefault = defaultProfile ?? id === "default";
+  const activeTabs = enabledTabs(tabs, isDefault);
   useEffect(() => {
     if (isDefault && tab === "match") setView(tabTransition("note"));
   }, [isDefault, tab, setView]);
@@ -83,12 +94,12 @@ export function TabBar({
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const target = keyTarget(
       event.key,
-      enabledTabs.indexOf(tab),
-      enabledTabs.length,
+      activeTabs.indexOf(tab),
+      activeTabs.length,
     );
     if (target === null) return;
     event.preventDefault();
-    const next = enabledTabs[target]!;
+    const next = activeTabs[target]!;
     setTab(next);
     onTabChange?.(next);
     event.currentTarget
@@ -107,8 +118,11 @@ export function TabBar({
     >
       {name.hiddenName}
       {tabs.map((id) => {
-        const tabDisabled = disabled || (isDefault && id === "match");
-        const active = id === tab && !tabDisabled;
+        const disabledTab = tabDisabled(id, {
+          editor: !disabled,
+          defaultProfile: isDefault,
+        });
+        const active = id === tab && !disabledTab;
         return (
           <button
             key={id}
@@ -117,19 +131,20 @@ export function TabBar({
             id={tabId(prefix, id)}
             aria-selected={active}
             aria-controls={panelId(prefix, id)}
-            aria-disabled={tabDisabled || undefined}
-            disabled={tabDisabled}
+            aria-disabled={disabledTab || undefined}
+            disabled={disabledTab}
             tabIndex={active ? 0 : -1}
             onClick={() => {
-              if (tabDisabled) return;
+              if (disabledTab) return;
               setTab(id);
               onTabChange?.(id);
             }}
             data-part="tab"
             data-state={active ? "active" : "inactive"}
-            className={iconButton({
-              className: "zt:disabled:opacity-50 zt:shrink-0 zt:text-sm",
-            })}
+            className={cn(
+              iconButton(),
+              "zt:disabled:opacity-50 zt:shrink-0 zt:text-sm",
+            )}
           >
             {tabLabel(id)}
           </button>

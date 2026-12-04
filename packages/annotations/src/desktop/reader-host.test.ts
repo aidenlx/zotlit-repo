@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Events } from "obsidian";
 import type { App, SecretStorage } from "obsidian";
+import { Events } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
@@ -29,7 +29,7 @@ const base = Layer.mergeAll(
   testNotifier().layer,
   testPluginHost({
     app: stubService<App>("App", {
-      workspace: new Events() as unknown as App["workspace"],
+      workspace: new Events() as App["workspace"],
     }),
     manifest: { id: "zotlit" },
   }).layer,
@@ -56,7 +56,7 @@ const base = Layer.mergeAll(
 it("orders a reader host's services after the stubs they read", () => {
   const order = serviceOrder(readerFeatures);
   expect(order.indexOf("AnnotationRepository")).toBeGreaterThan(
-    order.indexOf("stub zotlit/zotero-reads/ZoteroReads"),
+    order.indexOf("stub @zotlit/zotero-reads/client/service/ZoteroReads"),
   );
 });
 

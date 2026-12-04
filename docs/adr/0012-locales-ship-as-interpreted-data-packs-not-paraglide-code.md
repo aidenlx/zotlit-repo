@@ -7,8 +7,9 @@ emitted runtime with a ZotLit-owned build-time compiler (reading the project
 through `@inlang/sdk`) that emits typed message wrappers, a bundled English
 pack, and one pure-data JSON Language Pack per other locale, executed by a
 small eval-free interpreter in the plugin; non-English packs are downloaded
-only on explicit user consent from a rolling GitHub release and applied after
-restart.
+only on explicit user consent from the plugin release's parallel Resource
+Release ([ADR 0019](0019-runtime-assets-ship-on-a-parallel-resource-release.md))
+and applied after restart.
 
 ## Considered Options
 
@@ -27,13 +28,11 @@ restart.
 
 - The compiler and interpreter are owned code, maintained against their own
   contract tests once the one-time Paraglide parity gate is deleted.
-- Translations update only with plugin releases; there is no independent
-  translation release channel and no version pointer — the pack cache is
-  keyed by plugin version, so an update triggers one refetch per device.
-- The rolling release named here is superseded by ADR 0019 (via ADR 0018): each
-  plugin release now has its own Resource Release carrying the Language Pack
-  assets. The rest of this decision — remote, consent-gated, eval-free data
-  packs — stands.
+- Translations update only with plugin releases, carried on each release's
+  parallel Resource Release ([ADR 0019](0019-runtime-assets-ship-on-a-parallel-resource-release.md));
+  there is no independent translation release channel and no version pointer —
+  the pack cache is keyed by plugin version, so an update triggers one refetch
+  per device.
 
 ## Compiling the Obsidian plugin's Language Packs
 

@@ -1,13 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-import { testDefaults } from "@zotlit/config/vitest";
+import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
 export default defineConfig({
-  define: {
-    __PLUGIN_ID__: JSON.stringify("zotlit"),
-  },
+  define: buildConstants,
   plugins: [
     effectEntry("renderer", {
       vitest: true,

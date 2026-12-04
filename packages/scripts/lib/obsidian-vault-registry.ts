@@ -1,6 +1,8 @@
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
+import { isErrnoException } from "#errno";
+
 export interface VaultEntry {
   path: string;
   ts: number;
@@ -20,12 +22,10 @@ export async function unregisterVaultFile(
 ): Promise<string | undefined> {
   const configPath = join(userData, "obsidian.json");
 
-  const raw = await readFile(configPath, "utf-8").catch(
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return undefined;
-      throw error;
-    },
-  );
+  const raw = await readFile(configPath, "utf-8").catch((error: unknown) => {
+    if (isErrnoException(error, "ENOENT")) return undefined;
+    throw error;
+  });
   if (raw === undefined) return undefined;
 
   let config: { vaults?: Record<string, VaultEntry> };

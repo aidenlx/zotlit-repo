@@ -1,5 +1,5 @@
-import { Context, toValueSync, Value } from "liquidjs";
 import type { Liquid } from "liquidjs";
+import { Context, toValueSync, Value } from "liquidjs";
 import { stringify as stringifyYaml } from "yaml";
 
 import { basename } from "./basename.ts";
@@ -8,15 +8,15 @@ import type {
   FrontmatterLanguage,
   FrontmatterMergeStrategy,
 } from "./constants.ts";
+import type { FrontmatterJsonValue } from "./frontmatter-json-e.ts";
 import {
   assertFrontmatterOutputDomain,
   assertFrontmatterSpreadOutput,
   ManagedFrontmatterError,
   renderJsonEFrontmatterValue,
 } from "./frontmatter-json-e.ts";
-import type { FrontmatterJsonValue } from "./frontmatter-json-e.ts";
-import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
 import type { EvaluatedFrontmatterField } from "./frontmatter-merge.ts";
+import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
 import type { ManagedFrontmatterEntry } from "./literature-note-template.ts";
 
 export {
@@ -234,7 +234,7 @@ export function compileFrontmatterFields(
 }
 
 function compileExpr(expr: string): FrontmatterEvaluator {
-  // oxlint-disable-next-line no-implied-eval
+  // oxlint-disable-next-line no-implied-eval -- frontmatter expressions are JavaScript that the user writes in the template, and compiling them is the feature
   return new Function(
     "zt",
     "basename",
@@ -283,7 +283,7 @@ export function evalFrontmatterFields(
   zt: object,
   onError?: (key: string, error: unknown) => void,
 ): Record<string, unknown> {
-  const fm: Record<string, unknown> = Object.create(null);
+  const fm: Record<string, unknown> = { __proto__: null };
   for (const field of fields) {
     try {
       const value = field.fn(zt, basename);

@@ -1,5 +1,5 @@
-import type { ProbeData } from "@e2e-fixtures/reader-probe-plugin/main.ts";
-import type ReaderProbePlugin from "@e2e-fixtures/reader-probe-plugin/main.ts";
+import type { ProbeData } from "#fixtures/reader-probe-plugin/main.ts";
+import type ReaderProbePlugin from "#fixtures/reader-probe-plugin/main.ts";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
@@ -14,6 +15,7 @@ import type {
   FileExplorerView,
   PagePdfReaderView,
 } from "./page-notes-types.ts";
+import { parseJson } from "./parse-json.ts";
 import { raiseWindow } from "./reader-gestures.ts";
 import {
   installReaderProbe,
@@ -344,7 +346,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         const lightness = (x: number, y: number) => {
           const target = reader.pageAt(0)!;
           const canvas = target.div.querySelector("canvas")!;
-          const [vx = 0, vy = 0] = target.viewport.convertToViewportPoint(x, y);
+          const viewport: {
+            convertToViewportPoint(x: number, y: number): number[];
+          } = target.viewport;
+          const [vx = 0, vy = 0] = viewport.convertToViewportPoint(x, y);
           const [r = 0, g = 0, b = 0] = canvas
             .getContext("2d")!
             .getImageData(
@@ -754,7 +759,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       vaultId,
       async ({ app, page }, { path, note, canvasFile }) => {
         await using cleanup = new AsyncDisposableStack();
-        const registries = app as unknown as Registries;
+        const registries = app as typeof app & Registries;
         const opened = cleanup.adopt(app.workspace.getLeaf("tab"), (tab) =>
           tab.detach(),
         );
@@ -919,9 +924,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         )!;
         const liveToolbar = await page.until(
           "the Live Preview embed's toolbar",
-          () =>
-            live.querySelector<HTMLElement>('[data-zpr-part="toolbar"]')
-              ?.offsetHeight || null,
+          () => {
+            const height = live.querySelector<HTMLElement>(
+              '[data-zpr-part="toolbar"]',
+            )?.offsetHeight;
+            return height === undefined || height === 0 ? null : height;
+          },
         );
         const livePreview = {
           fixedHeight:
@@ -1049,8 +1057,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         const farCanvas = await page.until(
           "the far canvas zoomed out",
           () => {
-            const found = (farLeaf.view as unknown as { canvas?: FarCanvas })
-              .canvas;
+            const found = (
+              farLeaf.view as typeof farLeaf.view & { canvas?: FarCanvas }
+            ).canvas;
             return found &&
               found.nodes.size === 2 &&
               found.zoom < found.zoomBreakpoint
@@ -1141,6 +1150,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           },
           10000,
         );
+        root.scrollIntoView({ block: "center", behavior: "instant" });
+        const before = await page.until(
+          "the first embed's text",
+          () => root.querySelector(".textLayer span"),
+          10000,
+        );
         app.workspace.moveLeafToPopout(leaf);
         const popout = await page.until(
           "the note in a pop-out window",
@@ -1152,7 +1167,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         );
         await page.until(
           "the embed's text in the pop-out window",
-          () => root.querySelector(".textLayer span"),
+          () => {
+            const text = root.querySelector(".textLayer span");
+            return text !== before && text;
+          },
           10000,
         );
         return {
@@ -1171,7 +1189,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
       vaultId,
       async ({ app, page }, { id, path, note }) => {
         await using cleanup = new AsyncDisposableStack();
-        const registries = app as unknown as Registries;
+        const registries = app as typeof app & Registries;
         const readerCreator = registries.embedRegistry.embedByExtension.pdf;
         const file = app.vault.getFileByPath(path)!;
         const openedIn = async () => {
@@ -1217,6 +1235,18 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           });
           link.scrollIntoView({ block: "center", behavior: "instant" });
           const box = link.getBoundingClientRect();
+          const input = (
+            require("@electron/remote") as typeof import("@electron/remote")
+          ).getCurrentWebContents().debugger;
+          if (!input.isAttached()) {
+            input.attach("1.3");
+            cleanup.defer(() => input.detach());
+          }
+          await input.sendCommand("Input.dispatchMouseEvent", {
+            type: "mouseMoved",
+            x: 1,
+            y: 1,
+          });
           const popovers = new Set(
             leaf.view.containerEl.doc.querySelectorAll(".hover-popover"),
           );
@@ -1245,7 +1275,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
                   !popovers.has(found) &&
                   found.querySelector(
                     '.zpr-root[data-zpr-kind="hover"], .pdf-container, .pdf-toolbar',
-                  ),
+                  ) !== null,
               ) ?? null,
             10000,
           );
@@ -1958,19 +1988,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const { view, reader } = await open(chrome);
           const { win } = view.containerEl;
           const keys = page.trusted(win);
-          const contents = (
-            win as Window & {
-              electronWindow: {
-                webContents: { sendInputEvent(event: object): void };
-              };
-            }
-          ).electronWindow.webContents;
           const type = async (text: string) => {
-            for (const char of text) {
-              contents.sendInputEvent({ type: "keyDown", keyCode: char });
-              contents.sendInputEvent({ type: "char", keyCode: char });
-              contents.sendInputEvent({ type: "keyUp", keyCode: char });
-            }
+            for (const char of text)
+              page.input.sendKey(char, { char: true, win });
             await keys.key("Shift");
           };
           const phases = new Set<string>();
@@ -2090,52 +2110,31 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const watch = (event: KeyboardEvent) => {
             if (event.key === "Escape") {
               escapes.push({
-                composing: event.isComposing,
+                composing: page.input.composing(event),
                 prevented: event.defaultPrevented,
               });
             }
           };
           win.addEventListener("keydown", watch);
           cleanup.defer(() => win.removeEventListener("keydown", watch));
-          await cdp.sendCommand("Input.imeSetComposition", {
-            text: "ni",
-            selectionStart: 2,
-            selectionEnd: 2,
-          });
-          await cdp.sendCommand("Input.dispatchKeyEvent", {
-            type: "rawKeyDown",
-            key: "Escape",
-            code: "Escape",
-            windowsVirtualKeyCode: 27,
-          });
-          await cdp.sendCommand("Input.dispatchKeyEvent", {
-            type: "keyUp",
-            key: "Escape",
-            code: "Escape",
-            windowsVirtualKeyCode: 27,
-          });
+          await page.input.composeThenEscape(cdp, "ni");
           const before = reader.state.get().find.result?.current ?? null;
           for (const [key, modifiers] of [
             ["F3", {}],
             ["g", mod === "meta" ? { metaKey: true } : { ctrlKey: true }],
           ] as const) {
-            input.dispatchEvent(
-              new KeyboardEvent("keydown", {
-                key,
-                isComposing: true,
-                keyCode: 229,
-                bubbles: true,
-                cancelable: true,
-                ...modifiers,
-              }),
-            );
+            page.input.imeKeydown(input, key, {
+              form: "both",
+              cancelable: true,
+              ...modifiers,
+            });
           }
           const composing = {
             open: reader.state.get().find.open,
             escapes,
             kept: (reader.state.get().find.result?.current ?? null) === before,
           };
-          await cdp.sendCommand("Input.insertText", { text: "" });
+          await page.input.endComposition(cdp);
           cdp.detach();
 
           const second = await open(navigation);
@@ -2627,7 +2626,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             await reader.navigate({ pageIndex });
             await reader.settled();
             const rendered = (await reader.whenRendered(pageIndex))!;
-            const [left, top] = rendered.viewport.convertToViewportPoint(x, y);
+            const viewport: {
+              convertToViewportPoint(x: number, y: number): number[];
+            } = rendered.viewport;
+            const [left = 0, top = 0] = viewport.convertToViewportPoint(x, y);
             const box = rendered.div.getBoundingClientRect();
             return [
               box.left + rendered.div.clientLeft + left,
@@ -2782,7 +2784,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         popup: {
           contents: "Check this sentence.",
           meta: annotations.popup.expectedMeta,
-          expectedMeta: expect.stringMatching(/^Ada Lovelace · .*2024/),
+          expectedMeta: stringMatching(/^Ada Lovelace · .*2024/),
           copied: `> The highlighted sentence on page two.\n\n[[chrome.pdf#page=2&annotation=9R]]\n\nCheck this sentence.`,
         },
         titles: ["Copy annotation", "Copy link to annotation"],
@@ -3024,7 +3026,10 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             first.reader.container.getBoundingClientRect().top -
             pdfPage.div.getBoundingClientRect().top -
             pdfPage.div.clientTop;
-          const [, pdfTop] = pdfPage.viewport.convertToPdfPoint(0, offset);
+          const viewport: {
+            convertToPdfPoint(x: number, y: number): number[];
+          } = pdfPage.viewport;
+          const [, pdfTop] = viewport.convertToPdfPoint(0, offset);
           await page.until("the stored scroll", () => {
             const position = storedPosition();
             return (
@@ -3196,7 +3201,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           });
           const root = noteLeaf.view.containerEl;
           const editor = (
-            noteLeaf.view as unknown as {
+            noteLeaf.view as typeof noteLeaf.view & {
               editor: {
                 setCursor(line: number, ch: number): void;
                 getCursor(): { line: number; ch: number };
@@ -3269,12 +3274,17 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             page.until(
               `the embed ${src}`,
               () => {
-                const found = preview.querySelector<HTMLElement>(
-                  `.internal-embed.pdf-embed[src="${src}"]:has(.zpr-root[data-zpr-kind="embed"] .page canvas)`,
+                const embed = preview.querySelector<HTMLElement>(
+                  `.internal-embed.pdf-embed[src="${src}"]`,
                 );
-                if (!found) preview.scrollTop += preview.clientHeight / 2;
-                if (found)
-                  found.scrollIntoView({ block: "start", behavior: "instant" });
+                const found = embed?.matches(
+                  ':has(.zpr-root[data-zpr-kind="embed"] .page canvas)',
+                )
+                  ? embed
+                  : null;
+                if (embed)
+                  embed.scrollIntoView({ block: "start", behavior: "instant" });
+                else preview.scrollTop += preview.clientHeight / 2;
                 const height = found && heightOf(found);
                 return height && height.toolbar > 0 ? { found, height } : null;
               },
@@ -3981,12 +3991,12 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
     });
 
     it("refuses a probe that claims version 2, keeps the Reader's tab working, and the probe reports the refusal (I-7)", async () => {
-      const readerVersion = JSON.parse(
+      const readerVersion = parseJson<{ version: string }>(
         await readFile(
           join(vaultPath, ".obsidian", "plugins", READER_ID, "manifest.json"),
           "utf8",
         ),
-      ).version as string;
+      ).version;
       expect(await enableProbe({ major: 2 })).toEqual({
         state: "refused",
         reason: { supported: [1], readerVersion },

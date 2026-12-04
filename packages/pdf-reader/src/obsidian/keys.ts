@@ -2,6 +2,8 @@ import type { PdfReader, ReaderCommand, ReaderState } from "#/core/index.ts";
 import type { Scope } from "obsidian";
 import { Keymap } from "obsidian";
 
+import { composing } from "@zotlit/ui/ime.ts";
+
 const TEXT_ENTRY = "input, textarea, select, [contenteditable]";
 
 function inTextEntry(event: KeyboardEvent): boolean {
@@ -17,7 +19,7 @@ function commandOf(
   event: KeyboardEvent,
   state: ReaderState,
 ): ReaderCommand | null {
-  if (event.isComposing || event.keyCode === 229) return null;
+  if (composing(event)) return null;
   switch (event.key) {
     case "ArrowLeft":
     case "ArrowRight": {

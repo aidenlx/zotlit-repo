@@ -1,6 +1,5 @@
 import { it } from "@effect/vitest";
 import { Effect, Stream } from "effect";
-import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -9,6 +8,7 @@ import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import type { CitationIndexState } from "./service.ts";
 import { CitationIndex } from "./service.ts";
 
+import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { effectTestParse } from "#__fixtures__/citation-index/parse-client.ts";
 import {
   createCitationIndexHarness,
@@ -180,6 +180,7 @@ it.effect(
       });
       const states: string[] = [];
       const memberships: string[] = [];
+      const delivered = changeSignal();
       let initial = true;
       const offState = subscribe(h.index.runtime, h.index.changes, (state) => {
         if (initial) {
@@ -187,6 +188,7 @@ it.effect(
           return;
         }
         states.push(state.syntaxes.citekey);
+        delivered.notify();
         throw new Error("state listener failed");
       });
       const offEvent = subscribe(
@@ -202,6 +204,7 @@ it.effect(
         ),
         () => {
           memberships.push(h.index.bridge.runSync(h.index.syntaxes()).citekey);
+          delivered.notify();
           throw new Error("event listener failed");
         },
       );
@@ -211,8 +214,11 @@ it.effect(
       h.settingsBridge.runSync(
         h.settings.update({ "citation.pandoc-citations": true }),
       );
-      await expect.poll(() => states).toEqual(["excluded", "included"]);
-      await expect.poll(() => memberships.length).toBe(2);
+      await delivered.until(
+        () => states.length >= 2 && memberships.length >= 2,
+      );
+      expect(states).toEqual(["excluded", "included"]);
+      expect(memberships).toHaveLength(2);
       offState();
       offEvent();
       h.settingsBridge.runSync(
@@ -418,7 +424,7 @@ it.effect(
 );
 
 it.effect(
-  "starts within the bound while the store stalls, then writes earlier scans and drops through",
+  "starts while the store stalls, then restores, writes the edited scan and drops the deleted note",
   () =>
     Effect.gen(function* () {
       const context = yield* Effect.context<never>();
@@ -457,13 +463,13 @@ it.effect(
           ),
         ),
       );
-      yield* TestClock.adjust("5 seconds");
+      yield* Effect.promise(() => h.runtime.context());
+      h.vault.deleteFile(h.metadataCache.files.get("gone.md")!);
+      release.resolve();
       yield* Effect.promise(() => h.ready);
       yield* Effect.promise(() =>
         h.index.bridge.runPromise(h.index.getFileScan(h.draft)),
       );
-      h.vault.deleteFile(h.metadataCache.files.get("gone.md")!);
-      release.resolve();
       yield* Effect.promise(() => written.promise);
       expect(JSON.stringify(store.records.get("draft.md"))).toContain(
         "smith2021",

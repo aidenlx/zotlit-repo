@@ -1,22 +1,27 @@
-import { Effect, Option } from "effect";
+import { Cause, Effect, Fiber, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
-import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
+import type {
+  ViewRegistryHandle,
+  ViewServices,
+} from "@zotlit/obsidian-kit/view-atoms.ts";
 import { answerOf, makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
+import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
+import type { LibraryViewDocument } from "./document.ts";
 import {
   DEFAULT_LIBRARY_VIEW_DOCUMENT,
   parseLibraryViewDocument,
   serializeLibraryViewDocument,
   withText,
 } from "./document.ts";
-import type { LibraryViewDocument } from "./document.ts";
 
-import { waitForRead } from "#obsidian/library/model.ts";
+import { readOnView } from "#obsidian/library/model.ts";
 
 const savedDocumentAtom = viewRuntime.atom(
   Effect.gen(function* () {
@@ -36,9 +41,12 @@ const updateDocumentCommand = viewRuntime.fn(
   { concurrent: true },
 );
 
+const awaitDetached = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(Effect.forkDetach(effect), (fiber) => Fiber.join(fiber));
+
 const flushDocument = Effect.andThen(
   Effect.yieldNow,
-  PluginSettings.use((settings) => settings.flush),
+  PluginSettings.use((settings) => awaitDetached(settings.flush)),
 );
 
 export class LibraryViewStorage {
@@ -51,7 +59,6 @@ export class LibraryViewStorage {
   #release: (() => void) | null;
   #runner: ViewRunner | null = null;
   #taken: string | null = null;
-  readonly #waiting = new Set<() => void>();
 
   constructor(registry: ViewRegistryHandle, toolbar: () => string | null) {
     this.#registry = registry;
@@ -80,16 +87,19 @@ export class LibraryViewStorage {
     };
   }
 
-  async load(): Promise<void> {
+  async load(): Promise<boolean> {
     this.#release ??= this.#hold();
     this.#registry.refresh(savedDocumentAtom);
-    await waitForRead(this.#registry, savedDocumentAtom, new Set());
+    const runner = this.#runner!;
+    if (!(await readOnView(runner.run, this.#registry, savedDocumentAtom)))
+      return false;
     const saved = Option.getOrElse(
       AsyncResult.value(this.#registry.get(savedDocumentAtom)),
       () => DEFAULT_LIBRARY_VIEW_DOCUMENT,
     );
     this.#registry.set(this.model.document, saved);
     this.#taken = this.#toolbar();
+    return true;
   }
 
   document(): LibraryViewDocument {
@@ -105,32 +115,42 @@ export class LibraryViewStorage {
     this.#registry.set(this.model.document, change(this.document()));
   }
 
-  async save(): Promise<void> {
+  #requestSave(): void {
     this.#registry.set(this.model.save, { document: this.document() });
-    if (!this.#runner) return;
-    const written = answerOf(this.#runner.run(flushDocument), undefined);
-    let finish = () => {};
-    const closed = new Promise<void>((resolve) => {
-      finish = resolve;
-      this.#waiting.add(finish);
-    });
-    try {
-      await Promise.race([written, closed]);
-    } finally {
-      this.#waiting.delete(finish);
-    }
   }
 
-  change(
-    change: (doc: LibraryViewDocument) => LibraryViewDocument,
+  #flush<E>(flushing: Effect.Effect<void, E, ViewServices>): Promise<void> {
+    if (!this.#runner) return Promise.resolve();
+    return answerOf(this.#runner.run(flushing), undefined);
+  }
+
+  keep(
+    failureMessage: string,
+    change?: (doc: LibraryViewDocument) => LibraryViewDocument,
   ): Promise<void> {
-    this.set(change);
-    return this.save();
+    if (change) this.set(change);
+    this.#requestSave();
+    return this.#flush(
+      flushDocument.pipe(
+        recover(
+          (cause) =>
+            Effect.logWarning(failureMessage).pipe(
+              Effect.annotateLogs({ error: Cause.squash(cause) }),
+              withLogCategory("library-view"),
+            ),
+          Effect.void,
+        ),
+      ),
+    );
+  }
+
+  save(): Promise<void> {
+    this.#requestSave();
+    return this.#flush(flushDocument);
   }
 
   close(): void {
     this.#release?.();
     this.#release = null;
-    for (const finish of this.#waiting) finish();
   }
 }

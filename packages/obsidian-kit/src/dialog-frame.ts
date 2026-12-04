@@ -1,17 +1,20 @@
-import { ButtonComponent } from "obsidian";
+import { cx } from "class-variance-authority";
 import type { Modal } from "obsidian";
+import { ButtonComponent } from "obsidian";
 
 const WIDE_DIALOG_CLASSES = [
-  "zt:[--dialog-width:var(--modal-width)]",
-  "zt:[--dialog-max-width:var(--modal-max-width)]",
+  cx("zt:[--dialog-width:var(--modal-width)]"),
+  cx("zt:[--dialog-max-width:var(--modal-max-width)]"),
 ];
 
-const FIELD_CLASS = "zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5";
-const FIELD_NAME_CLASS = "zt:text-sm zt:leading-(--line-height-tight)";
-const HEADING_CLASS =
-  "zt:text-sm zt:leading-(--line-height-tight) zt:font-semibold";
-export const NOTE_CLASS =
-  "zt:text-xs zt:leading-(--line-height-tight) zt:text-pretty zt:text-muted-foreground";
+const FIELD_CLASS = cx("zt:flex zt:min-w-0 zt:flex-col zt:gap-1.5");
+const FIELD_NAME_CLASS = cx("zt:text-sm zt:leading-(--line-height-tight)");
+const HEADING_CLASS = cx(
+  "zt:text-sm zt:leading-(--line-height-tight) zt:font-semibold",
+);
+export const NOTE_CLASS = cx(
+  "zt:text-xs zt:leading-(--line-height-tight) zt:text-pretty zt:text-muted-foreground",
+);
 
 export function frameDialog(modal: Modal, options: { wide?: boolean } = {}) {
   modal.modalEl.addClass("mod-scrollable-content");
@@ -37,13 +40,13 @@ export function twoColumns(contentEl: HTMLElement): {
   preview: HTMLElement;
 } {
   const layout = contentEl.createDiv({
-    cls: "zt:grid zt:grid-cols-1 zt:gap-6 zt:md:grid-cols-2",
+    cls: cx("zt:grid zt:grid-cols-1 zt:gap-6 zt:md:grid-cols-2"),
   });
   return {
     controls: layout.createDiv({
-      cls: "zt:flex zt:min-w-0 zt:flex-col zt:gap-4",
+      cls: cx("zt:flex zt:min-w-0 zt:flex-col zt:gap-4"),
     }),
-    preview: layout.createDiv({ cls: "zt:min-w-0" }),
+    preview: layout.createDiv({ cls: cx("zt:min-w-0") }),
   };
 }
 
@@ -58,7 +61,7 @@ export function heading(parent: HTMLElement, text: string): HTMLElement {
 export function field(parent: HTMLElement, name: string): HTMLElement {
   const label = parent.createEl("label", { cls: FIELD_CLASS });
   label.createSpan({ text: name, cls: FIELD_NAME_CLASS });
-  return label.createDiv({ cls: "zt:flex zt:min-w-0 zt:*:w-full" });
+  return label.createDiv({ cls: cx("zt:flex zt:min-w-0 zt:*:w-full") });
 }
 
 export function note(
@@ -73,8 +76,8 @@ export function note(
   return {
     set(text, tone = "muted") {
       el.setText(text);
-      el.toggleClass("zt:text-(--text-error)", tone === "error");
-      el.toggleClass("zt:text-muted-foreground", tone === "muted");
+      el.toggleClass(cx("zt:text-(--text-error)"), tone === "error");
+      el.toggleClass(cx("zt:text-muted-foreground"), tone === "muted");
     },
   };
 }

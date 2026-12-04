@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
@@ -13,11 +13,11 @@ import {
 
 export const readerSettings = settingsSlice(
   {
-    "reader.focus-annot-view": v.boolean(),
-    "reader.open-file-links": v.boolean(),
-    "reader.open-annotation-links": v.boolean(),
+    "reader.focus-annot-view": Schema.Boolean,
+    "reader.open-file-links": Schema.Boolean,
+    "reader.open-annotation-links": Schema.Boolean,
     "reader.annotation-colors": annotationToolColorsSchema,
-    "reader.recent-colors": v.array(v.string()),
+    "reader.recent-colors": Schema.mutable(Schema.Array(Schema.String)),
     "reader.ink-width": inkWidthSchema,
     "reader.text-font-size": textFontSizeSchema,
   },

@@ -1,20 +1,27 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import { and, count, asc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, count, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Effect } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import type { TagCandidateLeaf, KeysCandidateLeaf } from "./candidate-leaf.ts";
 import { candidateTag, candidateKeys } from "./candidate-predicates.ts";
-import { defineStatement, idSlots, unindexed } from "./database.ts";
+import { countInWindows } from "./candidate-set.ts";
 import type {
   IdSlot,
   ItemQueryDatabase,
   ItemQueryReaderError,
 } from "./database.ts";
+import { defineStatement, idSlots, unindexed } from "./database.ts";
 import { HYDRATE_CHUNK_SIZE } from "./hydrate-chunk.ts";
 import { recordUniverse } from "./record-universe.ts";
-import { SCAN_PAGE_SIZE } from "./scan-page.ts";
 import type { ScanRow } from "./scan-page.ts";
+import {
+  epochMilliseconds,
+  itemIdWindow,
+  SCAN_PAGE_SIZE,
+} from "./scan-page.ts";
 
 import {
   itemData,
@@ -35,26 +42,28 @@ export interface AttachmentScanRow extends ScanRow {
   parent: ScanRow;
 }
 
+const attachmentFields = {
+  itemID: items.itemID,
+  key: items.key,
+  itemType: sql<string>`'attachment'`,
+  dateAdded: epochMilliseconds(items.dateAdded),
+  dateModified: epochMilliseconds(items.dateModified),
+  lastRead: sql<number | null>`${itemAttachments.lastRead} * 1000`.mapWith(
+    Number,
+  ),
+  libraryID: items.libraryID,
+  parent: {
+    itemID: parent.itemID,
+    key: parent.key,
+    itemType: itemTypesCombined.typeName,
+    dateAdded: epochMilliseconds(parent.dateAdded),
+    dateModified: epochMilliseconds(parent.dateModified),
+  },
+};
+
 function selectAttachments(db: ZoteroDatabase) {
   return db
-    .select({
-      itemID: items.itemID,
-      key: items.key,
-      itemType: sql<string>`'attachment'`,
-      dateAdded: sql<number | null>`unixepoch(${items.dateAdded}) * 1000`,
-      dateModified: sql<number | null>`unixepoch(${items.dateModified}) * 1000`,
-      lastRead: sql<number | null>`${itemAttachments.lastRead} * 1000`,
-      libraryID: items.libraryID,
-      parent: {
-        itemID: parent.itemID,
-        key: parent.key,
-        itemType: itemTypesCombined.typeName,
-        dateAdded: sql<number | null>`unixepoch(${parent.dateAdded}) * 1000`,
-        dateModified: sql<
-          number | null
-        >`unixepoch(${parent.dateModified}) * 1000`,
-      },
-    })
+    .select(attachmentFields)
     .from(items)
     .innerJoin(itemAttachments, eq(itemAttachments.itemID, items.itemID))
     .innerJoin(parent, eq(parent.itemID, itemAttachments.parentItemID))
@@ -71,6 +80,7 @@ function universe(db: ZoteroDatabase) {
 const scan = defineStatement<{
   libraryID: number;
   afterItemID: number;
+  throughItemID: number;
   limit: number;
 }>("attachment-scan-page")((db, { placeholder }) =>
   selectAttachments(db)
@@ -78,6 +88,7 @@ const scan = defineStatement<{
       and(
         eq(unindexed(items.libraryID), placeholder("libraryID")),
         gt(items.itemID, placeholder("afterItemID")),
+        lte(items.itemID, placeholder("throughItemID")),
         ...universe(db),
       ),
     )
@@ -92,7 +103,7 @@ export function readAttachmentScanPage(page: {
 }) {
   return scan.all({
     libraryID: page.libraryID,
-    afterItemID: page.afterItemID ?? 0,
+    ...itemIdWindow(page.afterItemID ?? 0),
     limit: Math.min(page.size ?? SCAN_PAGE_SIZE, SCAN_PAGE_SIZE),
   });
 }
@@ -120,10 +131,12 @@ export function readAttachmentUniverseRows(chunk: {
   itemIDs: readonly number[];
 }) {
   if (chunk.itemIDs.length > SCAN_PAGE_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads an Attachment universe in chunks of at most ${SCAN_PAGE_SIZE} IDs`,
       new RangeError("An Attachment universe chunk holds at most 500 IDs."),
     );
-  if (!chunk.itemIDs.length) return Effect.succeed([] as AttachmentScanRow[]);
+  if (chunk.itemIDs.length === 0)
+    return Effect.succeed([] as AttachmentScanRow[]);
   return universeRows.all({
     libraryID: chunk.libraryID,
     ...universeSlots.bind(chunk.itemIDs),
@@ -132,20 +145,32 @@ export function readAttachmentUniverseRows(chunk: {
 
 const slots = idSlots(HYDRATE_CHUNK_SIZE);
 const itemAttachmentsStatement = defineStatement<
-  Record<IdSlot, number | null> & { afterKey: string; afterItemID: number }
+  Record<IdSlot, number | null> & {
+    afterParentID: number;
+    afterKey: string;
+    afterItemID: number;
+  }
 >("item-attachments")((db, { placeholder }) =>
-  selectAttachments(db)
+  db
+    .select(attachmentFields)
+    .from(parent)
+    .crossJoin(itemTypesCombined)
+    .crossJoin(itemAttachments)
+    .crossJoin(items)
     .where(
       and(
         inArray(
           parent.itemID,
           slots.names.map((name) => placeholder(name)),
         ),
-        sql`(${items.key}, ${items.itemID}) > (${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
+        eq(itemTypesCombined.itemTypeID, parent.itemTypeID),
+        eq(itemAttachments.parentItemID, parent.itemID),
+        eq(items.itemID, itemAttachments.itemID),
+        sql`(${parent.itemID}, ${items.key}, ${items.itemID}) > (${placeholder("afterParentID")}, ${placeholder("afterKey")}, ${placeholder("afterItemID")})`,
         ...universe(db),
       ),
     )
-    .orderBy(asc(items.key), asc(items.itemID))
+    .orderBy(asc(parent.itemID), asc(items.key), asc(items.itemID))
     .limit(SCAN_PAGE_SIZE),
 );
 
@@ -154,12 +179,14 @@ export function readItemAttachments(
   after?: AttachmentScanRow,
 ) {
   if (itemIDs.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query reads attachments in relation chunks of at most ${HYDRATE_CHUNK_SIZE} parent IDs`,
       new RangeError("A relation chunk holds at most 250 parent IDs."),
     );
-  if (!itemIDs.length) return Effect.succeed([] as AttachmentScanRow[]);
+  if (itemIDs.length === 0) return Effect.succeed([] as AttachmentScanRow[]);
   return itemAttachmentsStatement.all({
     ...slots.bind(itemIDs),
+    afterParentID: after?.parent.itemID ?? 0,
     afterKey: after?.key ?? "",
     afterItemID: after?.itemID ?? 0,
   });
@@ -190,8 +217,8 @@ const details = defineStatement<Record<IdSlot, number | null>>(
       contentType: itemAttachments.contentType,
       dateAdded: items.dateAdded,
       dateModified: items.dateModified,
-      title: sql<string | number | null>`${titleValue.value}`,
-      url: sql<string | number | null>`${urlValue.value}`,
+      title: titleValue.value,
+      url: urlValue.value,
     })
     .from(itemAttachments)
     .innerJoin(items, eq(items.itemID, itemAttachments.itemID))
@@ -250,7 +277,8 @@ export function readAttachmentHydrateChunk(chunk: {
   ItemQueryDatabase
 > {
   if (chunk.rows.length > HYDRATE_CHUNK_SIZE)
-    return Effect.die(
+    return cannotFail(
+      `Item Query hydrates Attachments in chunks of at most ${HYDRATE_CHUNK_SIZE} rows`,
       new RangeError("An Attachment hydrate chunk holds at most 250 rows."),
     );
   return Effect.gen(function* () {
@@ -260,7 +288,7 @@ export function readAttachmentHydrateChunk(chunk: {
     >();
     for (const row of chunk.rows)
       result.set(row.itemID, chunk.tags ? { tags: [] } : {});
-    if (!chunk.rows.length) return result;
+    if (chunk.rows.length === 0) return result;
     const bound = slots.bind(chunk.rows.map((row) => row.itemID));
     if (chunk.details) {
       for (const row of yield* details.all(bound)) {
@@ -278,19 +306,31 @@ export function readAttachmentHydrateChunk(chunk: {
     return result;
   });
 }
-const attachmentCount = defineStatement<{ libraryID: number }>(
-  "attachment-row-count",
-)((db, { placeholder }) =>
+const attachmentCount = defineStatement<{
+  libraryID: number;
+  afterItemID: number;
+  throughItemID: number;
+}>("attachment-row-count")((db, { placeholder }) =>
   db.select({ rows: count() }).from(
     selectAttachments(db)
       .where(
-        and(eq(items.libraryID, placeholder("libraryID")), ...universe(db)),
+        and(
+          gt(items.itemID, placeholder("afterItemID")),
+          lte(items.itemID, placeholder("throughItemID")),
+          eq(unindexed(items.libraryID), placeholder("libraryID")),
+          ...universe(db),
+        ),
       )
       .as("attachmentUniverse"),
   ),
 );
-export const readAttachmentRowCount = (libraryID: number) =>
-  Effect.map(attachmentCount.all({ libraryID }), (rows) => rows[0]?.rows ?? 0);
+export const readAttachmentRowCount = countInWindows(
+  ({ libraryID, afterItemID }) =>
+    Effect.map(
+      attachmentCount.all({ libraryID, ...itemIdWindow(afterItemID) }),
+      (rows) => rows[0]?.rows ?? 0,
+    ),
+);
 
 export type AttachmentCandidateLeaf =
   | KeysCandidateLeaf

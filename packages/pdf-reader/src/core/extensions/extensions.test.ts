@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFailed } from "vitest";
 
-import { runInElectron, testElectron } from "@zotlit/scripts/electron-renderer";
+import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { ExtensionsReport } from "./extensions.browser-test.ts";
 
@@ -18,7 +18,9 @@ it.skipIf(!testElectron)(
       alias: readerAlias,
       timeoutMs: 90_000,
     })) as ExtensionsReport;
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
     expect(report.fence.reports).toEqual([
       { extension: "broken", phase: "attach" },
       { extension: "subscriber", phase: "subscribe:state" },
@@ -37,6 +39,8 @@ it.skipIf(!testElectron)(
       document: false,
       disposed: 0,
     };
+    const anyString: unknown = expect.any(String);
+    const anyNumber: unknown = expect.any(Number);
     expect(report.status).toEqual({
       encrypted: {
         ...attached,
@@ -49,7 +53,7 @@ it.skipIf(!testElectron)(
         ...attached,
         final: {
           status: "failed",
-          failure: { reason: "invalid", message: expect.any(String) },
+          failure: { reason: "invalid", message: anyString },
           passwordRetry: false,
         },
         queued: "no-document",
@@ -60,7 +64,7 @@ it.skipIf(!testElectron)(
         ...attached,
         final: {
           status: "failed",
-          failure: { reason: "invalid", message: expect.any(String) },
+          failure: { reason: "invalid", message: anyString },
           passwordRetry: false,
         },
         queued: "no-document",
@@ -75,8 +79,8 @@ it.skipIf(!testElectron)(
       embedOnly: 0,
       whileLive: {
         slot: 1,
-        drawn: expect.any(Number),
-        marks: expect.any(Number),
+        drawn: anyNumber,
+        marks: anyNumber,
       },
       removed: { slot: 0, drawn: 0, marks: 0 },
       disposedOnRemove: 1,

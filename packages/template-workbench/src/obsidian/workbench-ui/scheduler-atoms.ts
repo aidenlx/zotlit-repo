@@ -5,7 +5,7 @@ import type {
   RenderedProperty,
   RenderIdentity,
 } from "#core/render/result.ts";
-import { Cause, Effect, Option } from "effect";
+import { Cause, Effect, Option, Schema } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
@@ -385,8 +385,9 @@ export function makeRenderSchedulerAtoms<
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause);
         const failure = Cause.squash(cause);
-        const error =
-          failure instanceof WorkbenchHostError ? failure.cause : failure;
+        const error = Schema.is(WorkbenchHostError)(failure)
+          ? failure.cause
+          : failure;
         return Effect.succeed(
           failed(
             failedRender(renderIdentity(request), {

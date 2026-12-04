@@ -11,8 +11,8 @@ const logged = withLogCategory("excerpt-image");
 export const encodeExcerptImage = Effect.fn("ExcerptImage.encode")(function* (
   canvas: HTMLCanvasElement,
 ) {
-  const blob = yield* Effect.tryPromise(
-    () =>
+  const arrayBuffer = yield* Effect.tryPromise({
+    try: () =>
       new Promise<Blob>((resolve, reject) =>
         canvas.toBlob(
           (encoded) =>
@@ -23,10 +23,21 @@ export const encodeExcerptImage = Effect.fn("ExcerptImage.encode")(function* (
           1,
         ),
       ),
+    catch: (cause) =>
+      ExcerptImageError.make({ message: "Excerpt encoding failed", cause }),
+  }).pipe(
+    Effect.flatMap((blob) =>
+      Effect.tryPromise({
+        try: () => blob.arrayBuffer(),
+        catch: (cause) =>
+          ExcerptImageError.make({
+            message: "Excerpt bytes unreadable",
+            cause,
+          }),
+      }),
+    ),
   );
-  const bytes = new Uint8Array(
-    yield* Effect.tryPromise(() => blob.arrayBuffer()),
-  );
+  const bytes = new Uint8Array(arrayBuffer);
   if (usableExcerptWebp(bytes, { width: canvas.width, height: canvas.height }))
     return { bytes, format: WEBP_FORMAT };
   if (detectExcerptImageFormat(bytes) === PNG_FORMAT) {
@@ -41,7 +52,7 @@ export const encodeExcerptImage = Effect.fn("ExcerptImage.encode")(function* (
     );
     return { bytes, format: PNG_FORMAT };
   }
-  return yield* new ExcerptImageError({
+  return yield* ExcerptImageError.make({
     message: "Canvas produced an unsupported image payload",
   });
 }, logged);

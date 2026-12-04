@@ -2,8 +2,8 @@ import type { EditorView } from "@codemirror/view";
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
 import { Effect, FiberSet, Scope } from "effect";
-import { TFile } from "obsidian";
 import type { App, Editor, MarkdownFileInfo } from "obsidian";
+import { TFile } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
@@ -14,6 +14,7 @@ import { annotationAction } from "@zotlit/notes/__fixtures__/note-feature/annota
 import type { AnnotationInsert } from "@zotlit/notes/desktop/note-feature/insert-annotation.ts";
 import type { HostSources } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import type { NoticeMessage } from "@zotlit/obsidian-kit/notice.ts";
 import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
@@ -93,13 +94,13 @@ async function harness(
     execute: (request) =>
       annotationAction(
         request,
-        Effect.tryPromise((signal) => {
+        Effect.promise((signal) => {
           signal.throwIfAborted();
           return prepare(signal);
         }),
         {
           repository,
-          serverID: "A8sf5Zsz8ySw",
+          serverID: "XmplSrv00Id1",
           ledger: useLedger.runtime.runSync(UseLedger),
         },
       ),
@@ -110,7 +111,7 @@ async function harness(
       ),
     ),
   };
-  const notify = vi.fn<(message: string | DocumentFragment) => void>();
+  const notify = vi.fn<(message: NoticeMessage) => void>();
   const start = (target: AnnotationHit, from: number, to: number) => {
     const fiber = insertAnnotation(
       {

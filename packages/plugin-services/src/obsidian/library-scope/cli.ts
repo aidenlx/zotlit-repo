@@ -6,16 +6,16 @@ import type {
   CliHost,
 } from "@zotlit/obsidian-kit/cli-command.ts";
 import {
-  INVALID_ARGUMENT_HINT,
-  createCliDiagnostics,
-} from "@zotlit/obsidian-kit/cli-diagnostic.ts";
-import {
   catchRejection,
   decodeCliParams,
   noCliParams,
 } from "@zotlit/obsidian-kit/cli-params.ts";
 import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import {
+  INVALID_ARGUMENT_HINT,
+  createCliDiagnostics,
+} from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
 
 import { LibraryScope } from "./service.ts";
 
@@ -68,7 +68,8 @@ export const layerLibraryScopeCli: Layer.Layer<
 > = __DEV__
   ? Layer.effectDiscard(
       Effect.gen(function* () {
-        registerLibraryScopeCli(yield* PluginHost, {
+        const pluginHost = yield* PluginHost;
+        registerLibraryScopeCli(pluginHost, {
           libraryScope: yield* LibraryScope,
         });
       }),

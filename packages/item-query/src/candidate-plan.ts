@@ -153,7 +153,10 @@ export function planCandidates<Item, Leaf = CandidateLeaf>(
       node.args.length === 1 && node.args[0]?.kind === "list"
         ? node.args[0].elements
         : node.args;
-    if (!values.length || values.some((value) => stringLiteral(value) === null))
+    if (
+      values.length === 0 ||
+      values.some((value) => stringLiteral(value) === null)
+    )
       return null;
     const plans = values.map((value) =>
       planCandidates(

@@ -1,5 +1,5 @@
-import { Cause, Duration, Effect, Layer, RcRef, Schema, Stream } from "effect";
 import type { Context, Scope } from "effect";
+import { Cause, Duration, Effect, Layer, RcRef, Schema, Stream } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { refusalStatus } from "@zotlit/resource-pack/status.ts";
@@ -10,8 +10,8 @@ import type {
 import { PackBinaryRefusalSchema } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { ResourcePackPlatform } from "./pack-platform.ts";
-import { makePackStatus } from "./pack-status.ts";
 import type { PackStatusApi } from "./pack-status.ts";
+import { makePackStatus } from "./pack-status.ts";
 
 export class ManagedBinaryError extends Schema.TaggedError<
   ManagedBinaryError,
@@ -32,7 +32,7 @@ class EngineReleaseError extends Schema.TaggedError<
 
 function startError(cause: unknown): ManagedBinaryError {
   const message = Error.isError(cause) ? cause.message : String(cause);
-  return new ManagedBinaryError({
+  return ManagedBinaryError.make({
     message,
     status: { kind: "failed", detail: message },
     cause,
@@ -156,7 +156,7 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
             else engine[Symbol.dispose]();
           },
           catch: (cause) =>
-            new EngineReleaseError({
+            EngineReleaseError.make({
               message: Error.isError(cause) ? cause.message : String(cause),
               cause,
             }),
@@ -185,7 +185,7 @@ const makePackBinary = Effect.fn("PackBinary.make")(function* <
       const loaded = yield* load();
       if (!loaded.ok) {
         yield* publish(loaded.status);
-        return yield* new ManagedBinaryError({
+        return yield* ManagedBinaryError.make({
           message: `The Resource Pack gave no ${binary.label}: ${loaded.status.kind}`,
           status: loaded.status,
         });

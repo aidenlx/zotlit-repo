@@ -1,4 +1,8 @@
-import type { DbUnavailable, SnapshotExpired } from "#contract/rpc.ts";
+import type {
+  DbUnavailable,
+  ReadTooLarge,
+  SnapshotExpired,
+} from "#contract/rpc.ts";
 import { Effect, Stream } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
@@ -15,7 +19,7 @@ export const readDisplayRef = Effect.fn("readDisplayRef")(function* (
   itemID: number,
 ): Effect.fn.Return<
   ItemDisplayRef | null,
-  DbUnavailable | SnapshotExpired | RpcClientError.RpcClientError
+  DbUnavailable | ReadTooLarge | SnapshotExpired | RpcClientError.RpcClientError
 > {
   const slices = yield* Stream.runCollect(
     reads.DisplayRefs({ itemIDs: [itemID] }),

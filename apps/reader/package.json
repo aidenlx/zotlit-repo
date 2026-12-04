@@ -14,12 +14,9 @@
     }
   },
   "scripts": {
-    "build": "vite build && npm run typecheck",
+    "build": "vite build",
     "build:dev": "vite build --mode development",
     "dev": "vite build --watch --mode development",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
-    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "lint": "oxlint",
     "test": "vitest run"
   },
@@ -63,5 +60,8 @@
   },
   "pluginSources": [
     "@zotlit/pdf-reader"
-  ]
+  ],
+  "zotlit": {
+    "layer": "obsidian"
+  }
 }

@@ -8,7 +8,7 @@ The reference documents the stable hook names and their activation. Literal-name
 
 An annotation selection uses the merged mark silhouette. The note glyph inherits its stroke width from the group. Its crease is open geometry so it only paints a stroke. Temporary selection rectangles, ink strokes, and text drafts sit on the page until capture ends, the user discards the draft, or the saved mark replaces it. Paint pending ink below saved annotation marks. Arm the ink tool by setting the inking attribute on the container so the stylesheet can disable page touch panning. The reader's toolbar owns the busy editing indicator and the split creation tools. The tools share their armed appearance and each half keeps its own hover behavior. For the current marks, controls, and selectors, see the public reference in `apps/docs/content/docs/reference/theme-hooks.mdx`.
 
-The editor sheet tests check the literal `zt-pdf-comment-sheet` on a Mark Popup sheet. The card editor has its own surface and does not carry that PDF hook. [Editor sheet test](../../../../packages/annotations/src/obsidian/annot-view/editor-sheet.test.ts)
+The editor sheet tests check `themeHook.pdfCommentSheet` (`zt-pdf-comment-sheet`) on a Mark Popup sheet. The card editor has its own surface and does not carry that PDF hook. [Editor sheet test](../../../../packages/annotations/src/obsidian/annot-view/editor-sheet.test.ts)
 
 ### Template Workbench native theme
 

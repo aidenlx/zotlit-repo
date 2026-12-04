@@ -2,6 +2,7 @@ import { DateTime, Effect, FiberHandle, Queue, Stream } from "effect";
 import type { ButtonComponent, Setting, SettingGroupItem } from "obsidian";
 
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
@@ -32,14 +33,14 @@ function renderEditingRow(
 ): () => void {
   const desc = createFragment();
   const statusEl = createDiv({
-    cls: "zt:font-medium zt:text-foreground",
+    cls: cn("zt:font-medium zt:text-foreground"),
     attr: { role: "status" },
   });
   desc.append(statusEl);
-  const detailEl = createSpan({ cls: "zt:block zt:text-(--text-muted)" });
+  const detailEl = createSpan({ cls: cn("zt:block zt:text-(--text-muted)") });
   desc.append(detailEl);
   const rememberedEl = createDiv({
-    cls: "zt:mt-1 zt:text-muted-foreground",
+    cls: cn("zt:mt-1 zt:text-muted-foreground"),
     text: m.settings_zotero_editing_saved(),
   });
   desc.append(rememberedEl);
@@ -103,16 +104,13 @@ function renderEditingRow(
         checking = true;
         yield* apply;
         yield* repository.probe;
-        const result = editingCapabilityCopy(
-          yield* repository.capability,
-          yield* DateTime.now,
-        );
-        new BaseNotice(
-          BaseNotice.render((notice) => {
-            notice.setTitle(result.label);
-            if (result.detail) notice.addText(result.detail);
-          }),
-        );
+        const capability = yield* repository.capability;
+        const now = yield* DateTime.now;
+        const result = editingCapabilityCopy(capability, now);
+        new BaseNotice({
+          title: result.label,
+          ...(result.detail ? { lines: [result.detail] } : {}),
+        });
       }).pipe(
         Effect.ensuring(
           Effect.suspend(() => {

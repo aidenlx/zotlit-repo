@@ -4,9 +4,11 @@ import { isDeepStrictEqual } from "node:util";
 import type { WorkspaceLeaf, MarkdownView, FileView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
+import type { StoredLibraryViewDocument } from "@zotlit/library-view/desktop/library/document.ts";
 import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { AnnotationView as AnnotView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
-import type { QueryFileView } from "@zotlit/query-views/desktop/query-view/file-view.ts";
+import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import {
   ATTACHMENTS,
   COLLECTIONS,
@@ -27,8 +29,8 @@ import {
   positionDocumentItem,
   readingState,
 } from "./e2e-run-fixture.ts";
-import { activeTab, pdfOpened, unreadOf } from "./e2e-run-helpers.ts";
 import type { ActiveTab } from "./e2e-run-helpers.ts";
+import { activeTab, pdfOpened, unreadOf } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import {
   pressPromptKey,
@@ -43,6 +45,7 @@ import type {
   LibraryWorkerMessage,
 } from "./page-library-types.ts";
 import type {} from "./page-library-types.ts";
+import { parseJson } from "./parse-json.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
@@ -52,13 +55,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+        };
       },
       undefined,
     );
@@ -66,15 +68,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit, page }, { snapshot }) => {
+        async ({ app, zotlit, page }, { snapshot: saved }) => {
           delete page.scratch.zotlitE2EBeside;
-          const saved = JSON.parse(snapshot);
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -882,17 +883,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }, { libraryScopeSettingKey }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-          scope:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              libraryScopeSettingKey
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+          scope: zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )[libraryScopeSettingKey],
+        };
       },
       { libraryScopeSettingKey: LIBRARY_SCOPE_SETTING_KEY },
     );
@@ -902,9 +901,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async (
           { app, zotlit },
-          { snapshot, libraryScopeSettingKey, savedpath },
+          { snapshot: saved, libraryScopeSettingKey, savedpath },
         ) => {
-          const saved = JSON.parse(snapshot);
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -913,7 +911,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
           const file = app.vault.getFileByPath(savedpath);
           if (file) await app.vault.delete(file);
         },
@@ -1153,7 +1151,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ? view
             : null;
         })();
-        if (!(view as QueryFileView)?.query) return null;
+        if ((view as QueryFileView)?.query == null) return null;
         await (view as QueryFileView).query.settled;
         const el = (view! as QueryFileView).contentEl;
         return {
@@ -1227,13 +1225,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+        };
       },
       undefined,
     );
@@ -1241,14 +1238,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -1324,7 +1320,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   [
                     ...el.querySelectorAll<HTMLElement>("[data-library-facet]"),
                   ].map((n) => [
-                    n.getAttribute("data-library-facet"),
+                    n.getAttribute("data-library-facet")!,
                     n.getAttribute("aria-pressed") === "true",
                   ]),
                 ),
@@ -1878,13 +1874,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+        };
       },
       undefined,
     );
@@ -1892,14 +1887,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -2196,17 +2190,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }, { libraryScopeSettingKey }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-          scope:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              libraryScopeSettingKey
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+          scope: zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )[libraryScopeSettingKey],
+        };
       },
       { libraryScopeSettingKey: LIBRARY_SCOPE_SETTING_KEY },
     );
@@ -2214,8 +2206,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, libraryScopeSettingKey }) => {
-          const saved = JSON.parse(snapshot);
+        async (
+          { app, zotlit },
+          { snapshot: saved, libraryScopeSettingKey },
+        ) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({
@@ -2224,7 +2218,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         {
           snapshot: snapshot,
@@ -2863,13 +2857,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        });
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
+          document: (zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+        };
       },
       undefined,
     );
@@ -2878,8 +2871,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, notepath }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved, notepath }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
@@ -2887,7 +2879,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await bridge.runPromise(settings.flush);
           const file = app.vault.getFileByPath(notepath);
           if (file) await app.vault.delete(file);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot, notepath: notePath },
       );
@@ -3588,15 +3580,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app, zotlit }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
           data: await app.vault.adapter.read(
             `${app.vault.configDir}/plugins/zotlit/data.json`,
           ),
           dataDir: zotlit.services.bridge.runSync(
             zotlit.services.zoteroPref.current,
           ).dataDirOverride,
-        });
+        };
       },
       undefined,
     );
@@ -3604,8 +3596,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           zotlit.services.bridge.runSync(
             zotlit.services.zoteroPref.setDataDir(saved.dataDir),
           );
@@ -3618,7 +3609,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             saved.data,
           );
           await app.plugins.enablePlugin("zotlit");
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
@@ -3775,15 +3766,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ],
             open: run.m.welcome_step_folder_title(),
             help: [
-              "https://zotlit.aidenlx.site/learn",
-              "https://zotlit.aidenlx.site/community",
+              "https://zotlit.com/learn",
+              "https://zotlit.com/community",
               "https://github.com/aidenlx/zotlit",
-              "https://zotlit.aidenlx.site/docs/reference/templates",
-              "https://zotlit.aidenlx.site/docs/how-to/insert-citations",
-              "https://zotlit.aidenlx.site/blog",
-              "https://zotlit.aidenlx.site/changelog",
+              "https://zotlit.com/docs/reference/templates",
+              "https://zotlit.com/docs/how-to/insert-citations",
+              "https://zotlit.com/blog",
+              "https://zotlit.com/changelog",
               "https://github.com/sponsors/aidenlx",
-              "https://zotlit.aidenlx.site/docs/how-to/migrate-from-v1",
+              "https://zotlit.com/docs/how-to/migrate-from-v1",
             ],
             companion: true,
           }),
@@ -4031,7 +4022,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await zotlit.services.bridge.runPromise(
             zotlit.services.settings.flush,
           );
-          const saved = JSON.parse(
+          const saved = page.json<Record<string, unknown>>(
             await app.vault.adapter.read(
               `${app.vault.configDir}/plugins/zotlit/data.json`,
             ),
@@ -4171,7 +4162,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           zotlit.services.zoteroPref.setDataDir(dataDir),
         );
       },
-      { dataDir: JSON.parse(snapshot).dataDir },
+      { dataDir: snapshot.dataDir },
     );
     await obRunUntil(
       run.vaultId,
@@ -4213,12 +4204,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const snapshot = await obRun(
       run.vaultId,
       async ({ app }) => {
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
           data: await app.vault.adapter.read(
             `${app.vault.configDir}/plugins/zotlit/data.json`,
           ),
-        });
+        };
       },
       undefined,
     );
@@ -4226,8 +4217,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot, aside }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved, aside }) => {
           await zotlit.services.bridge.runPromise(
             zotlit.services.settings.flush,
           );
@@ -4242,7 +4232,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             saved.data,
           );
           await app.plugins.enablePlugin("zotlit");
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot, aside: aside },
       );
@@ -4345,12 +4335,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async ({ app, zotlit }) => {
         await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
-        return JSON.stringify({
-          layout: app.workspace.getLayout(),
+        return {
+          layout: JSON.stringify(app.workspace.getLayout()),
           data: await app.vault.adapter.read(
             `${app.vault.configDir}/plugins/zotlit/data.json`,
           ),
-        });
+        };
       },
       undefined,
     );
@@ -4358,8 +4348,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           await zotlit.services.bridge.runPromise(
             zotlit.services.settings.flush,
           );
@@ -4369,14 +4358,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             saved.data,
           );
           await app.plugins.enablePlugin("zotlit");
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot: snapshot },
       );
     });
 
     const seeded = {
-      ...(JSON.parse(JSON.parse(snapshot).data) as Record<string, unknown>),
+      ...parseJson<Record<string, unknown>>(snapshot.data),
       "release.previous-version": "2.1.0",
       "release.notices-enabled": true,
       "welcome.dismissed": true,
@@ -4564,7 +4553,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toBe(
       JSON.stringify({
-        urls: [`https://zotlit.aidenlx.site/changelog/${version}`],
+        urls: [`https://zotlit.com/changelog/${version}`],
         pending: false,
       }),
     );
@@ -4606,7 +4595,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ) as (WorkspaceLeaf & { view: LibraryView })[]
               )[0]!.view.contentEl,
           );
-          await new Promise((r) => setTimeout(r, 500));
+          const { welcome } = (
+            app.workspace.getLeavesOfType(
+              "zotlit-library",
+            ) as (WorkspaceLeaf & {
+              view: LibraryView;
+            })[]
+          )[0]!.view;
+          await welcome.decided;
+          await welcome.settled;
           return JSON.stringify({
             opened,
             banner: !!(
@@ -4767,7 +4764,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 ) as (WorkspaceLeaf & { view: LibraryView })[]
               )[0]!.view.contentEl,
           );
-          await new Promise((r) => setTimeout(r, 500));
+          const { welcome } = (
+            app.workspace.getLeavesOfType(
+              "zotlit-library",
+            ) as (WorkspaceLeaf & {
+              view: LibraryView;
+            })[]
+          )[0]!.view;
+          await welcome.decided;
+          await welcome.settled;
           return JSON.stringify({
             banner: !!(
               app.workspace.getLeavesOfType(
@@ -4800,10 +4805,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     ] as const;
     const snapshot = await obRun(
       run.vaultId,
-      async ({ app, zotlit }, { keys }) => {
+      async ({ app, zotlit, require }, { keys }) => {
         return JSON.stringify({
           layout: app.workspace.getLayout(),
-          size: require("@electron/remote").getCurrentWindow().getSize(),
+          size: require("@electron/remote").getCurrentWindow().getContentSize(),
           folder: zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["note.default-profile"].bindings["note.literature-folder"],
@@ -4823,8 +4828,21 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit, require, page }, { snapshot }) => {
+          const saved = page.json<{
+            layout: unknown;
+            size: [number, number];
+            folder: string;
+            settings: Pick<
+              Settings,
+              | "welcome.dismissed"
+              | "welcome.requested"
+              | "welcome.steps-shown"
+              | "release.update-pending"
+              | "release.notices-enabled"
+              | "note.template-conversion-pending"
+            >;
+          }>(snapshot);
           const { settings, bridge } = zotlit.services;
           bridge.runSync(settings.update(saved.settings));
           bridge.runSync(
@@ -4841,7 +4859,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await bridge.runPromise(settings.flush);
           require("@electron/remote")
             .getCurrentWindow()
-            .setSize(...saved.size);
+            .setContentSize(...saved.size);
           await app.workspace.changeLayout(saved.layout);
         },
         { snapshot: snapshot },
@@ -4969,8 +4987,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       for (const [size, width] of Object.entries(widths)) {
         await obRun(
           run.vaultId,
-          async (_context, { width }) => {
-            require("@electron/remote").getCurrentWindow().setSize(width, 900);
+          async ({ require }, { width }) => {
+            require("@electron/remote")
+              .getCurrentWindow()
+              .setContentSize(width, 900);
           },
           { width: width },
         );
@@ -4989,7 +5009,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             )[0]?.view;
             await until(
               `the window at ${width}px`,
-              () => activeWindow.outerWidth === width,
+              () => activeWindow.innerWidth === width,
               5000,
             );
             await view!.welcome.decided;
@@ -5025,7 +5045,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             const all = (...s: string[]) => {
               for (const q of s) {
                 const n = [...b.querySelectorAll<HTMLElement>(q)];
-                if (n.length) return n;
+                if (n.length > 0) return n;
               }
               return [];
             };
@@ -5045,7 +5065,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               banner,
               contentStart: banner.l + Number.parseFloat(cs.paddingLeft),
               contentEnd: banner.r - Number.parseFloat(cs.paddingRight),
-              gap: Number.parseFloat(getComputedStyle(grid!).columnGap) || 0,
+              gap: Number.isNaN(
+                Number.parseFloat(getComputedStyle(grid!).columnGap),
+              )
+                ? 0
+                : Number.parseFloat(getComputedStyle(grid!).columnGap),
               lockup: R(
                 b.querySelector<HTMLElement>("[data-welcome-lockup]") ??
                   b.querySelector<HTMLElement>(
@@ -5159,28 +5183,25 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   it("offers Untitled, not Recent, as the name of a query file saved from a new Library View", async () => {
     const snapshot = await obRun(
       run.vaultId,
-      ({ app, zotlit }) =>
-        JSON.stringify({
-          layout: app.workspace.getLayout(),
-          document:
-            zotlit.services.bridge.runSync(zotlit.services.settings.current)[
-              "library.document"
-            ] ?? null,
-        }),
+      ({ app, zotlit }) => ({
+        layout: JSON.stringify(app.workspace.getLayout()),
+        document: (zotlit.services.bridge.runSync(
+          zotlit.services.settings.current,
+        )["library.document"] ?? null) as StoredLibraryViewDocument | null,
+      }),
       undefined,
     );
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await obRun(
         run.vaultId,
-        async ({ app, zotlit }, { snapshot }) => {
-          const saved = JSON.parse(snapshot);
+        async ({ app, zotlit }, { snapshot: saved }) => {
           const { settings, bridge } = zotlit.services;
           bridge.runSync(
             settings.update({ "library.document": saved.document }),
           );
           await bridge.runPromise(settings.flush);
-          await app.workspace.changeLayout(saved.layout);
+          await app.workspace.changeLayout(JSON.parse(saved.layout));
         },
         { snapshot },
       );

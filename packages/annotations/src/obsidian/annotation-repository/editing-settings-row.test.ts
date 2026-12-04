@@ -11,6 +11,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { ZoteroLocalApi } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { EditingCapability } from "./capability.ts";
 import { editingRowModel } from "./editing-settings-model.ts";
@@ -22,6 +23,12 @@ import { deadlineAfter } from "#__fixtures__/annotation-repository/capability.ts
 import { scopedSettingTab } from "#__fixtures__/setting-tab.ts";
 
 const NOW = DateTime.makeUnsafe("2026-09-16T15:52:21Z");
+
+function descriptionOf({ desc }: { desc: unknown }): DocumentFragment {
+  if (!(desc instanceof DocumentFragment))
+    throw new Error("The row describes itself with plain text");
+  return desc;
+}
 
 it("shows a manual connection check while the service retains its last result", () => {
   const model = editingRowModel({
@@ -48,8 +55,12 @@ it("reserves authorization for an available API and offers a separate connection
   expect(
     row({ kind: "read-only", reason: "local-api-disabled" }).check.shown,
   ).toBe(true);
-  expect(row({ kind: "authorizing" }).enable.disabled).toBe(true);
-  expect(row({ kind: "authorizing" }).check.shown).toBe(false);
+  expect(row({ kind: "authorizing", awaiting: "zotero" }).enable.disabled).toBe(
+    true,
+  );
+  expect(row({ kind: "authorizing", awaiting: "zotero" }).check.shown).toBe(
+    false,
+  );
   expect(row({ kind: "authorization-required" }).enable).toEqual({
     shown: true,
     disabled: false,
@@ -72,18 +83,22 @@ it("redraws on a clock only while a cooldown runs", () => {
     row({ kind: "cooldown", retryAfter: deadlineAfter(NOW, 30) }).countsDown,
   ).toBe(true);
   expect(row({ kind: "writable" }).countsDown).toBe(false);
-  expect(row({ kind: "authorizing" }).countsDown).toBe(false);
+  expect(row({ kind: "authorizing", awaiting: "zotero" }).countsDown).toBe(
+    false,
+  );
 });
 
 it.effect(
   "counts a cooldown down each second on the Effect clock and stops when it ends",
   () =>
     Effect.gen(function* () {
+      const now = yield* DateTime.now;
       let capability: EditingCapability = {
         kind: "cooldown",
-        retryAfter: deadlineAfter(yield* DateTime.now, 3),
+        retryAfter: deadlineAfter(now, 3),
       };
       let reads = 0;
+      const probed = yield* Deferred.make<void>();
       const { tab } = yield* scopedSettingTab(
         Context.make(
           AnnotationRepository,
@@ -92,7 +107,7 @@ it.effect(
               reads++;
               return capability;
             }),
-            probe: Effect.void,
+            probe: Deferred.succeed(probed, undefined).pipe(Effect.asVoid),
             capabilityChanges: Stream.never,
           }),
         ).pipe(
@@ -113,10 +128,9 @@ it.effect(
       );
       const setting = renderRow(item);
       yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-      const desc = () =>
-        (setting.desc as unknown as DocumentFragment).textContent;
+      const desc = () => descriptionOf(setting).textContent;
 
-      yield* TestClock.adjust("0 millis");
+      yield* Deferred.await(probed);
       expect(desc()).toContain(m.capability_cooldown_detail({ seconds: 3 }));
       yield* TestClock.adjust("1 second");
       expect(desc()).toContain(m.capability_cooldown_detail({ seconds: 2 }));
@@ -135,6 +149,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const changes = yield* Queue.unbounded<void>();
+      const remembered = yield* Queue.unbounded<number>();
       let reads = 0;
       const { tab } = yield* scopedSettingTab(
         Context.make(
@@ -148,11 +163,19 @@ it.effect(
           Context.add(
             ZoteroLocalApi,
             stubService<ZoteroLocalApi["Service"]>("ZoteroLocalApi", {
-              remembered: Effect.suspend(() =>
-                reads++ === 0
-                  ? Effect.die(new Error("The keychain is locked"))
-                  : Effect.succeed(true),
-              ),
+              remembered: Effect.suspend(() => {
+                reads++;
+                return Queue.offer(remembered, reads).pipe(
+                  Effect.andThen(
+                    reads === 1
+                      ? cannotFail(
+                          "The test makes one keystore read fail",
+                          new Error("The keychain is locked"),
+                        )
+                      : Effect.succeed(true),
+                  ),
+                );
+              }),
             }),
           ),
           Context.add(
@@ -167,18 +190,20 @@ it.effect(
         ),
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
-      yield* TestClock.adjust("0 millis");
-      expect(reads).toBe(1);
+      const item = yield* Queue.take(remembered);
+      expect(item).toBe(1);
 
       yield* Queue.offer(changes, undefined);
-      yield* TestClock.adjust("0 millis");
-      expect(reads).toBe(2);
+      const secondRead = yield* Queue.take(remembered);
+      expect(secondRead).toBe(2);
     }),
 );
 
 it.effect("keeps the check running when it is pressed again", () =>
   Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
+    const probes = yield* Queue.unbounded<void>();
+    const ran = yield* Queue.unbounded<void>();
     const { tab } = yield* scopedSettingTab(
       Context.make(
         AnnotationRepository,
@@ -187,7 +212,9 @@ it.effect("keeps the check running when it is pressed again", () =>
             kind: "read-only",
             reason: "local-api-disabled",
           }),
-          probe: Deferred.await(gate),
+          probe: Queue.offer(probes, undefined).pipe(
+            Effect.andThen(Deferred.await(gate)),
+          ),
           capabilityChanges: Stream.never,
         }),
       ).pipe(
@@ -205,7 +232,16 @@ it.effect("keeps the check running when it is pressed again", () =>
     );
     const setting = renderRow(
       zoteroEditingRow(
-        stubService<SettingTabContext>("SettingTabContext", { tab }),
+        stubService<SettingTabContext>("SettingTabContext", {
+          tab: {
+            ...tab,
+            run: (effect, label) =>
+              tab.run(
+                effect.pipe(Effect.ensuring(Queue.offer(ran, undefined))),
+                label,
+              ),
+          },
+        }),
       ),
     );
     yield* Effect.addFinalizer(() => Effect.sync(() => setting.cleanup?.()));
@@ -215,17 +251,17 @@ it.effect("keeps the check running when it is pressed again", () =>
         control.text === m.settings_zotero_editing_check(),
     )!;
     const status = () =>
-      (setting.desc as unknown as DocumentFragment).querySelector(
-        '[role="status"]',
-      )?.textContent;
-    yield* TestClock.adjust("0 millis");
+      descriptionOf(setting).querySelector('[role="status"]')?.textContent;
+    yield* Queue.take(probes);
 
     check.click();
-    yield* TestClock.adjust("0 millis");
+    yield* Queue.take(probes);
     expect(status()).toBe(m.capability_probing());
     check.click();
-    yield* TestClock.adjust("0 millis");
+    yield* Queue.take(ran);
     expect(status()).toBe(m.capability_probing());
+    const size = yield* Queue.size(probes);
+    expect(size).toBe(0);
   }),
 );
 

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { pathStartsWith, samePath } from "./row-path.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+
 import type { RowPath } from "./row-path.ts";
+import { pathStartsWith, samePath } from "./row-path.ts";
 
 const DRAG_TYPE = "application/x-zotlit-reorder";
+const DRAG_IMAGE_LAYER = cn("zt:transform-gpu");
 
 interface DropTarget {
   group: RowPath;
@@ -86,7 +89,7 @@ export function useReorder({
         return;
       }
       event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      if (event.dataTransfer != null) event.dataTransfer.dropEffect = "move";
       setOver(next);
     };
   }
@@ -120,22 +123,20 @@ export function useReorder({
         if (disabled) return;
         event.stopPropagation();
         event.dataTransfer?.setData(DRAG_TYPE, pathKey(path));
-        if (event.dataTransfer) {
+        if (event.dataTransfer != null) {
           event.dataTransfer.effectAllowed = "move";
           const row =
             event.currentTarget.closest<HTMLElement>("[data-reorder-row]");
           if (row) {
             const rect = row.getBoundingClientRect();
-            const transform = row.style.transform;
-            // oxlint-disable-next-line obsidianmd/no-static-styles-assignment -- the layer is set and cleared within one drag start, which a stylesheet class cannot time.
-            row.style.transform = "translateZ(0)";
+            row.addClass(DRAG_IMAGE_LAYER);
             event.dataTransfer.setDragImage?.(
               row,
               event.clientX - rect.left,
               event.clientY - rect.top,
             );
             row.win.setTimeout(() => {
-              row.style.transform = transform;
+              row.removeClass(DRAG_IMAGE_LAYER);
             });
           }
         }

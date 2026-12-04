@@ -3,12 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import {
-  CollectionCache,
-  fetchNoteContext,
-  getItemsByKey,
-  USER_LIBRARY_ID,
-} from "@zotlit/db";
+import { fetchNoteContext, getItemsByKey, USER_LIBRARY_ID } from "@zotlit/db";
 import type {
   Annotation,
   Attachment,
@@ -20,11 +15,11 @@ import { createClient } from "@zotlit/db/client/node";
 import { attachmentAbsPath, resolveAnnotCachePath } from "@zotlit/db/path";
 import { inertPlaceholderReason } from "@zotlit/db/template-data";
 
-import { buildInertNoteResolvers } from "./inert-resolvers.ts";
 import type {
   InertNoteFile,
   InertNoteResolverDeps,
 } from "./inert-resolvers.ts";
+import { buildInertNoteResolvers } from "./inert-resolvers.ts";
 
 type ItemRef = Parameters<NoteResolvers["item"]["notePath"]>[0];
 
@@ -133,7 +128,7 @@ function makeResolverDeps(
       if (!absPath) return () => null;
       const defaultAlias = basename(absPath) || "attachment";
       const defaultSubpath = anchor?.page == null ? "" : `#page=${anchor.page}`;
-      const href = pathToFileURL(absPath).href;
+      const href = pathToFileURL(absPath, { windows: false }).href;
       return (alias = defaultAlias, subpath = defaultSubpath) =>
         `[${alias}](${href}${subpath})`;
     },
@@ -145,7 +140,7 @@ function makeResolverDeps(
     commentToMarkdown: (html) => (html === "<b>hi</b>" ? "**hi**" : html),
     authorsShort: () => "Host author summary",
     fileUrlLink: (absPath, defaultAlias) => {
-      const href = pathToFileURL(absPath).href;
+      const href = pathToFileURL(absPath, { windows: false }).href;
       return (alias = defaultAlias, subpath = "") =>
         `[${alias}](${href}${subpath})`;
     },
@@ -378,7 +373,7 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
     visited.add(value);
     for (const key of Object.keys(value)) {
       const desc = Object.getOwnPropertyDescriptor(value, key)!;
-      const child = desc.get ? desc.get.call(value) : desc.value;
+      const child: unknown = desc.get ? desc.get.call(value) : desc.value;
       fullyWalk(child, visited);
     }
   }
@@ -388,22 +383,16 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
     seedFullContext(client.$client);
 
     const noteIndex = {
-      getNotesByItemKey: (indexedKey: string) => {
-        return indexedKey === MAIN_KEY ? [{ path: MAIN_NOTE_PATH }] : [];
-      },
-      getImportedNoteByNoteKey: (_noteKey: string) => {
-        return [];
-      },
+      getNotesByItemKey: (indexedKey: string) =>
+        indexedKey === MAIN_KEY ? [{ path: MAIN_NOTE_PATH }] : [],
+      getImportedNoteByNoteKey: (_noteKey: string) => [],
     };
     const vault = {
-      getFileByPath: (_path: string) => {
-        return null;
-      },
+      getFileByPath: (_path: string) => null,
     };
     const fileManager = {
-      generateMarkdownLink: (...args: unknown[]) => {
-        return makeFakeFileManager().generateMarkdownLink(...args);
-      },
+      generateMarkdownLink: (...args: unknown[]) =>
+        makeFakeFileManager().generateMarkdownLink(...args),
     };
 
     const resolvers = buildInertNoteResolvers(
@@ -424,7 +413,6 @@ describe("buildInertNoteResolvers over a real fetchNoteContext tree", () => {
 
     const ctx = fetchNoteContext(client, main!, {
       resolvers,
-      collectionCache: new CollectionCache(),
       username: null,
     });
 

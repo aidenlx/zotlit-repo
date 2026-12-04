@@ -1,5 +1,6 @@
 import type { WorkbenchDocumentAtoms } from "#core/document/atoms.ts";
 import type { WorkbenchDocumentController } from "#core/document/controller.ts";
+import type { WorkbenchDocumentKind } from "#core/document/controller.ts";
 import type { WorkbenchItemChoice } from "#core/editor/selection-data.ts";
 import type { RenderRequest } from "#core/render/request.ts";
 import type { TemplateRenderResult } from "#core/render/result.ts";
@@ -25,11 +26,11 @@ import type { WorkbenchReportContext } from "@zotlit/notes/core/template/render-
 import type { MatchTree } from "@zotlit/templates/facade";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
+import type { AnnotationExamples } from "./annotation-samples.ts";
 import {
   annotationExamples,
   sampleAnnotationParent,
 } from "./annotation-samples.ts";
-import type { AnnotationExamples } from "./annotation-samples.ts";
 import type {
   WorkbenchClipboardError,
   WorkbenchHostError,
@@ -37,12 +38,6 @@ import type {
   WorkbenchMatchResult,
 } from "./host.tsx";
 import type { WorkbenchInsertTarget } from "./host.tsx";
-import {
-  hideFields,
-  INITIAL_PANELS,
-  pinFields,
-  placePanels,
-} from "./panel-layout.ts";
 import type {
   FieldsPanelState,
   FieldsPin,
@@ -52,14 +47,21 @@ import type {
   ViewSize,
   WorkbenchPanels,
 } from "./panel-layout.ts";
+import {
+  hideFields,
+  INITIAL_PANELS,
+  pinFields,
+  placePanels,
+} from "./panel-layout.ts";
 import { patch, patchAt } from "./patch.ts";
-import { makeRenderSchedulerAtoms } from "./scheduler-atoms.ts";
 import type {
   RenderSchedulerAtoms,
   RenderSchedulerInput,
 } from "./scheduler-atoms.ts";
+import { makeRenderSchedulerAtoms } from "./scheduler-atoms.ts";
 import type { SliceReveal } from "./slice-editor.tsx";
 import type { WorkbenchTab } from "./tabs.ts";
+import { TABS } from "./tabs.ts";
 
 import { workbenchDocumentAtoms } from "#core/document/atoms.ts";
 
@@ -176,6 +178,23 @@ export const choosePartialProfile = (partialProfile: string | null) =>
   patch<WorkbenchChoices>({ partialProfile });
 export const setPreview = (settings: Partial<WorkbenchPreviewSettings>) =>
   patchAt<WorkbenchChoices, "preview">("preview", settings);
+
+export function applyDocumentKindDefaults(
+  state: WorkbenchViewState,
+  kind: WorkbenchDocumentKind,
+  partialContext: TemplateRoot = "note",
+): WorkbenchViewState {
+  if (kind === "profile")
+    return TABS.includes(state.tab)
+      ? state
+      : { ...state, tab: "note", root: "note" };
+  return {
+    ...state,
+    tab: kind,
+    root: kind === "citation" ? "citation" : partialContext,
+    advanced: false,
+  };
+}
 
 function sameFields<A extends object>(a: A | null, b: A | null): boolean {
   if (a === b) return true;
@@ -429,9 +448,12 @@ export function makeWorkbenchModel<R extends TemplateRenderResult>({
           ctx.set(panels, hideFields(true)(ctx.get(panels)));
         else if (fields === "popover") ctx.set(fieldsPanel, "closed");
         else if (canPin && ctx.get(panels).fields.pinned) {
-          ctx.set(fieldsFocus, true);
           ctx.set(panels, hideFields(false)(ctx.get(panels)));
-        } else ctx.set(fieldsPanel, "open");
+          ctx.set(fieldsFocus, true);
+        } else {
+          ctx.set(fieldsFocus, true);
+          ctx.set(fieldsPanel, "open");
+        }
       },
     ),
     fieldsPin: Atom.writable(
@@ -443,12 +465,13 @@ export function makeWorkbenchModel<R extends TemplateRenderResult>({
         if (!ctx.get(placement).canPin) return;
         if (ctx.get(panels).fields.pinned) {
           ctx.set(panels, pinFields(false)(ctx.get(panels)));
+          ctx.set(fieldsFocus, true);
           ctx.set(fieldsPanel, "open");
           return;
         }
-        ctx.set(fieldsFocus, true);
         ctx.set(fieldsPanel, "to-editor");
         ctx.set(panels, pinFields(true)(ctx.get(panels)));
+        ctx.set(fieldsFocus, true);
       },
     ),
     fieldsFocus,
@@ -538,10 +561,9 @@ export function makeWorkbenchModel<R extends TemplateRenderResult>({
           Effect.flatMap((id) =>
             id === null ? Effect.void : Effect.sync(() => job.chosen(id)),
           ),
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.failCause(cause)
-              : Effect.void,
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            () => Effect.void,
           ),
         ),
       ),
@@ -550,10 +572,9 @@ export function makeWorkbenchModel<R extends TemplateRenderResult>({
       runtime.fn((job: CreatePartialJob) =>
         job.create.pipe(
           Effect.flatMap((insert) => Effect.sync(() => job.created(insert))),
-          Effect.catchCause((cause) =>
-            Cause.hasInterruptsOnly(cause)
-              ? Effect.failCause(cause)
-              : Effect.void,
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            () => Effect.void,
           ),
         ),
       ),
@@ -566,6 +587,33 @@ export function pressFieldsAction(
   model: Pick<WorkbenchModel, "fieldsAction">,
 ): void {
   registry.set(model.fieldsAction, undefined);
+}
+
+export type FieldsFocusHolder = "free" | "pin" | "other";
+export type FieldsFocusMove = "search" | "pin" | null;
+
+export type FieldsFocusAsk =
+  | { readonly moment: "open"; readonly search: boolean }
+  | { readonly moment: "search"; readonly holder: FieldsFocusHolder };
+
+export function fieldsFocusMove(
+  pending: boolean,
+  ask: FieldsFocusAsk,
+): FieldsFocusMove {
+  if (!pending) return null;
+  if (ask.moment === "open") return ask.search ? "search" : "pin";
+  return ask.holder === "other" ? null : "search";
+}
+
+export function moveFieldsFocus(
+  registry: AtomRegistry.AtomRegistry,
+  model: Pick<WorkbenchModel, "fieldsFocus">,
+  ask: FieldsFocusAsk,
+): FieldsFocusMove {
+  const pending = registry.get(model.fieldsFocus);
+  const move = fieldsFocusMove(pending, ask);
+  if (pending && move !== "pin") registry.set(model.fieldsFocus, false);
+  return move;
 }
 
 export function pressFieldsPin(
@@ -598,6 +646,7 @@ export function holdWorkbenchModel<R extends TemplateRenderResult>(
     registry.subscribe(
       model.placement,
       ({ fields }) => {
+        if (fields === "closed") registry.set(model.fieldsFocus, false);
         if (fields !== "docked" || registry.get(model.fieldsPanel) !== "open")
           return;
         registry.set(model.fieldsFocus, true);

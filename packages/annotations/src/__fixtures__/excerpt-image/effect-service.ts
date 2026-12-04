@@ -7,7 +7,8 @@ import type { ExcerptDeps } from "#desktop/excerpt-image/layer.ts";
 import { layerReaderRefusingLoads } from "#__fixtures__/pdf-engine.ts";
 
 export const excerptImageFixture = Effect.fnUntraced(function* (deps: ExcerptDeps = {}) {
-  const scope = yield* Scope.fork(yield* Scope.Scope);
+  const scopeResult = yield* Scope.Scope;
+  const scope = yield* Scope.fork(scopeResult);
   const context = yield* Layer.buildWithScope(layerExcerptImage(deps).pipe(Layer.provide([NodeFileSystem.layer, layerReaderRefusingLoads])), scope);
   const service = Context.get(context, ExcerptImageService);
   return {

@@ -4,7 +4,7 @@ import type {
   EmbedRegistry,
   ViewRegistry,
 } from "#/obsidian/private.ts";
-import type { App } from "obsidian";
+import type { App, TFile } from "obsidian";
 
 export type TakeoverState = "off" | "on" | "unavailable";
 
@@ -35,10 +35,8 @@ function hasMembers(
 }
 
 function registriesOf(app: App): Registries | null {
-  const { viewRegistry, embedRegistry } = app as unknown as Record<
-    string,
-    unknown
-  >;
+  const viewRegistry: unknown = Reflect.get(app, "viewRegistry");
+  const embedRegistry: unknown = Reflect.get(app, "embedRegistry");
   if (
     !hasMembers(
       viewRegistry,
@@ -59,9 +57,12 @@ function registriesOf(app: App): Registries | null {
   };
 }
 
+export type EmbedRoute = (file: TFile, subpath: string) => boolean;
+
 export interface Takeover extends Disposable {
   readonly state: Observable<TakeoverState>;
   set(on: boolean): TakeoverState;
+  routeEmbeds(route: EmbedRoute): () => void;
 }
 
 export function makeTakeover(
@@ -77,7 +78,13 @@ export function makeTakeover(
   >();
   let state: TakeoverState = "off";
   let saved: Saved | null = null;
+  let installed: "all" | "embeds" | null = null;
   let reported = false;
+  const routes = new Set<EmbedRoute>();
+  const routed: EmbedCreator = (context, file, subpath) =>
+    [...routes].some((route) => route(file, subpath))
+      ? options.creator(context, file, subpath)
+      : (saved?.creator?.(context, file, subpath) ?? null);
 
   const change = (next: TakeoverState): TakeoverState => {
     const previous = state;
@@ -97,6 +104,7 @@ export function makeTakeover(
     const registries = registriesOf(app);
     const kept = saved;
     saved = null;
+    installed = null;
     if (!registries || !kept) return;
     const { views, embeds } = registries;
     views.unregisterExtensions([EXTENSION]);
@@ -109,10 +117,29 @@ export function makeTakeover(
     }
   };
 
-  const take = (): TakeoverState => {
-    if (saved) return change("on");
+  const install = (want: "all" | "embeds"): boolean => {
     const registries = registriesOf(app);
-    if (!registries) {
+    if (!registries) return false;
+    const { views, embeds } = registries;
+    saved ??= {
+      viewType: views.typeByExtension[EXTENSION],
+      creator: embeds.embedByExtension[EXTENSION],
+    };
+    const viewType = want === "all" ? options.viewType : saved.viewType;
+    views.unregisterExtensions([EXTENSION]);
+    if (viewType !== undefined) views.registerExtensions([EXTENSION], viewType);
+    embeds.unregisterExtension(EXTENSION);
+    embeds.registerExtension(
+      EXTENSION,
+      want === "all" ? options.creator : routed,
+    );
+    installed = want;
+    return true;
+  };
+
+  const take = (): TakeoverState => {
+    if (installed === "all") return change("on");
+    if (!install("all")) {
       if (!reported) {
         reported = true;
         options.report(
@@ -124,15 +151,6 @@ export function makeTakeover(
       }
       return change("unavailable");
     }
-    const { views, embeds } = registries;
-    saved = {
-      viewType: views.typeByExtension[EXTENSION],
-      creator: embeds.embedByExtension[EXTENSION],
-    };
-    views.unregisterExtensions([EXTENSION]);
-    views.registerExtensions([EXTENSION], options.viewType);
-    embeds.unregisterExtension(EXTENSION);
-    embeds.registerExtension(EXTENSION, options.creator);
     return change("on");
   };
 
@@ -149,10 +167,20 @@ export function makeTakeover(
     set: (on) => {
       if (on) return take();
       restore();
+      if (routes.size > 0) install("embeds");
       return change("off");
+    },
+    routeEmbeds: (route) => {
+      routes.add(route);
+      if (installed === null && state !== "on") install("embeds");
+      return () => {
+        if (!routes.delete(route)) return;
+        if (routes.size === 0 && installed === "embeds") restore();
+      };
     },
     [Symbol.dispose]: () => {
       restore();
+      routes.clear();
       state = "off";
       listeners.clear();
     },

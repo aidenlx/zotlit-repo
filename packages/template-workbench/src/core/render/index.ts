@@ -40,7 +40,6 @@ import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.
 
 import { renderFailureDiagnosticWithCallSite } from "./call-attribution.ts";
 import type { RenderOptions } from "./request.ts";
-import { failedRender, renderIdentity } from "./result.ts";
 import type {
   SliceSite,
   TemplateRenderResult,
@@ -48,6 +47,7 @@ import type {
   RenderedProperty,
   RenderedRange,
 } from "./result.ts";
+import { failedRender, renderIdentity } from "./result.ts";
 
 export {
   CITATION_EXAMPLE_IDS,
@@ -98,12 +98,14 @@ export { restoreTemplateData } from "@zotlit/notes/core/template-preview/restore
 export { SAMPLE_ANNOTATIONS } from "@zotlit/notes/core/template-preview/sample-annotations.ts";
 export type { AnnotationExample } from "@zotlit/notes/core/template-preview/sample-annotations.ts";
 
-export const SAMPLE_ITEMS = [
+const SAMPLE_SNAPSHOTS: readonly object[] = [
   journalArticle,
   conferencePaper,
   book,
   thesis,
-] as unknown as readonly ItemSnapshot[];
+];
+
+export const SAMPLE_ITEMS = SAMPLE_SNAPSHOTS as readonly ItemSnapshot[];
 
 export function renderProfile(
   source: string,
@@ -315,7 +317,8 @@ function withRenderedCitation(
   restored: Record<string, unknown>,
   hasCitationTemplate: boolean,
 ): AnnotationTemplateContext {
-  const annotation = restored as unknown as TemplateAnnotation;
+  const restoredObject: object = restored;
+  const annotation = restoredObject as TemplateAnnotation;
   return withAnnotationCitation(annotation, () => {
     const parent = annotation.parentItem;
     if (!hasCitationTemplate || !parent?.citekey) return null;

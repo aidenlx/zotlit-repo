@@ -1,5 +1,5 @@
-import { Context } from "effect";
 import type { Effect } from "effect";
+import { Context } from "effect";
 
 import type { Attachment } from "@zotlit/db";
 import type {
@@ -87,7 +87,7 @@ export interface CandidateParentRelation {
   >;
 }
 
-export interface CandidateDataset<Leaf = any> {
+export interface CandidateDataset<Leaf = ParentCandidateLeaf> {
   readonly id: "items" | "attachments" | "annotations";
   readonly lowerCandidate: (
     node: FilterNode<never>,
@@ -107,12 +107,13 @@ export interface CandidateDataset<Leaf = any> {
   readonly candidateRelations: Readonly<
     Record<string, CandidateRelation | CandidateParentRelation>
   >;
-  readonly filterField: (name: string) => FilterField<any, any> | undefined;
+  readonly filterField: (
+    name: string,
+  ) => FilterField<never, unknown> | undefined;
 }
 
-export interface QueryDataset<
-  Request extends ItemQueryRequest = ItemQueryRequest,
-> extends CandidateDataset {
+export interface QueryDataset {
+  readonly id: CandidateDataset["id"];
   readonly noun: string;
   readonly family: string;
   readonly customPrefix: string;
@@ -121,35 +122,48 @@ export interface QueryDataset<
   readonly tieBreakers: readonly SortSpec[];
   readonly names: readonly string[];
   readonly sortableFields: readonly string[];
-  readonly definition: (name: string) => FieldDefinition<any, any> | undefined;
-  readonly filterField: (name: string) => FilterField<any, any> | undefined;
+  readonly definition: (
+    name: string,
+  ) => FieldDefinition<never, unknown> | undefined;
+  readonly filterField: (
+    name: string,
+  ) => FilterField<never, unknown> | undefined;
   readonly planFilter: (
     text: string,
     context?: QueryContext,
-    formula?: FormulaResolver<any, any>,
-  ) => FilterPlan<any, any> | FilterProblem | FaultedFormulaRead;
+    formula?: FormulaResolver<never, unknown>,
+  ) => FilterPlan<never, unknown> | FilterProblem | FaultedFormulaRead;
   readonly planSubexpression: (
     text: string,
     at: Span,
     options?: {
       readonly context?: QueryContext;
-      readonly formula?: FormulaResolver<any, any>;
+      readonly formula?: FormulaResolver<never, unknown>;
     },
   ) => PlannedSubexpression | undefined;
-  readonly sortable: (name: string) => SortableField<any, any> | undefined;
+  readonly sortable: (
+    name: string,
+  ) => SortableField<never, unknown> | undefined;
   readonly resolvePath: (segments: readonly PathSegment[]) =>
     | {
-        readonly field: FieldDefinition<any, any>;
+        readonly field: FieldDefinition<never, unknown>;
         readonly rest: readonly PathSegment[];
       }
     | undefined;
   readonly rootName: (name: string) => string;
+}
+
+export interface QueryEngine<
+  Item extends { scan: ScanRow } = never,
+  Needs = unknown,
+  Leaf = ParentCandidateLeaf,
+> extends CandidateDataset<Leaf> {
   readonly readScanPage: (page: {
     libraryID: number;
     afterItemID: number;
     size: number;
   }) => Effect.Effect<
-    readonly ScanRow[],
+    readonly Item["scan"][],
     ItemQueryReaderError,
     ItemQueryDatabase
   >;
@@ -157,16 +171,16 @@ export interface QueryDataset<
     libraryID: number;
     itemIDs: readonly number[];
   }) => Effect.Effect<
-    readonly ScanRow[],
+    readonly Item["scan"][],
     ItemQueryReaderError,
     ItemQueryDatabase
   >;
   open(
-    plan: ItemQueryPlan,
-    request: Request,
+    plan: ItemQueryPlan<Item, Needs>,
+    request: ItemQueryRequest,
     context: { readonly clock: QueryClock; readonly sources: QuerySources },
   ): Effect.Effect<
-    DatasetRun<any>,
+    DatasetRun<Item>,
     ItemQueryError | ItemQueryReaderError,
     ItemQueryDatabase
   >;

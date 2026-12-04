@@ -1,26 +1,31 @@
 import type { HoverParent } from "obsidian";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 
 import { SingletonHoverPopover } from "@zotlit/obsidian-kit/singleton-hover-popover.ts";
 
 import "./style.css";
 
-const WAIT_TIME = 300;
+export const CITATION_POPOVER_WAIT_TIME = 300;
 
-export const PLACEMENT_CLASS = {
-  above: "zt-citation-popover-above",
-  below: "zt-citation-popover-below",
-} as const;
+export function citationPopoverPlacement(style: {
+  readonly top: string;
+  readonly bottom: string;
+}): "above" | "below" | undefined {
+  if (style.top !== "") return "below";
+  if (style.bottom !== "") return "above";
+  return undefined;
+}
 
 export class CitationHoverPopover extends SingletonHoverPopover {
   #root: Root | null;
 
   constructor(parent: HoverParent, targetEl: HTMLElement) {
-    super(parent, targetEl, WAIT_TIME);
+    super(parent, targetEl, CITATION_POPOVER_WAIT_TIME);
     this.hoverEl.classList.add("zt-citation-popover");
+    this.hoverEl.dataset.citationPopover = "";
     const mount = this.hoverEl.createDiv();
     mount.classList.add("zt-root", "zt-citation-popover-content");
     this.#root = createRoot(mount);
@@ -47,8 +52,9 @@ export class CitationHoverPopover extends SingletonHoverPopover {
 
   override position(): void {
     super.position();
-    const { style } = this.hoverEl;
-    this.hoverEl.classList.toggle(PLACEMENT_CLASS.above, style.bottom !== "");
-    this.hoverEl.classList.toggle(PLACEMENT_CLASS.below, style.top !== "");
+    const { style, dataset } = this.hoverEl;
+    const placement = citationPopoverPlacement(style);
+    if (placement) dataset.citationPopoverPlacement = placement;
+    else delete dataset.citationPopoverPlacement;
   }
 }

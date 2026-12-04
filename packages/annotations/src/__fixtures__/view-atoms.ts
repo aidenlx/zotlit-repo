@@ -17,7 +17,7 @@ import { CapabilityNotices } from "#obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
 import { AnnotationNoteActions } from "#obsidian/annot-view/note-actions.ts";
 import { PdfAnnotationEditor } from "#obsidian/pdf-annotation-editor/service.ts";
-import { ExcerptDisplays } from "#desktop/excerpt-image/display.ts";
+import { ExcerptDisplays } from "#obsidian/excerpt-image/display.ts";
 import { ReaderConnection } from "#obsidian/reader-connection/service.ts";
 
 export const layerUnreadViewServices = Layer.mergeAll(

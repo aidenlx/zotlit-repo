@@ -153,8 +153,10 @@ export function deriveTagChips(
     };
   });
 
-  return chips.sort(
-    (a, b) => b.hitCount - a.hitCount || a.name.localeCompare(b.name),
+  return chips.sort((a, b) =>
+    b.hitCount - a.hitCount !== 0
+      ? b.hitCount - a.hitCount
+      : a.name.localeCompare(b.name),
   );
 }
 

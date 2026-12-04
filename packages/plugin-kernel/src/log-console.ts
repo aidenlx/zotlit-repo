@@ -13,6 +13,6 @@ const METHODS = {
 } as const satisfies Record<LogLevel, keyof Console>;
 
 export const consoleLogSink = Logger.make<LogRecord, void>(({ message }) => {
-  // oxlint-disable-next-line effecttsgo/global-console, obsidianmd/rule-custom-message -- the console sink of the plugin's logger
+  // oxlint-disable-next-line obsidianmd/rule-custom-message -- the console sink of the plugin's logger
   console[METHODS[message.level]](...devToolsFormatter(message));
 });

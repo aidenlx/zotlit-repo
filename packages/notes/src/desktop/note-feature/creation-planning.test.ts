@@ -107,7 +107,10 @@ describe("Companion note target", () => {
       const duplicate = noteAt("Other/Paper.md");
       return Effect.gen(function* () {
         for (const profile of [undefined, BOOKS]) {
-          expect(yield* resolveCompanionNote("ABC23456", { profile })).toEqual({
+          const companionNote = yield* resolveCompanionNote("ABC23456", {
+            profile,
+          });
+          expect(companionNote).toEqual({
             outcome: "existing",
             files: [file, duplicate],
             keptProfile: undefined,
@@ -192,19 +195,29 @@ describe("creation Profile", () => {
     "preselects headless over Default, lets an asked choice override it, and ignores a remembered Profile",
     () =>
       Effect.gen(function* () {
-        expect(yield* resolveCreationProfile()).toEqual({
+        const creationProfile = yield* resolveCreationProfile();
+        expect(creationProfile).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
         });
-        expect(yield* resolveCreationProfile({ headless: PAPERS })).toEqual({
+        const headlessProfile = yield* resolveCreationProfile({
+          headless: PAPERS,
+        });
+        expect(headlessProfile).toEqual({
           selector: PAPERS,
           source: "headless",
           shouldAsk: true,
         });
-        expect(
-          yield* resolveCreationProfile({ headless: PAPERS, asked: "default" }),
-        ).toEqual({ selector: "default", source: "asked", shouldAsk: true });
+        const askedProfile = yield* resolveCreationProfile({
+          headless: PAPERS,
+          asked: "default",
+        });
+        expect(askedProfile).toEqual({
+          selector: "default",
+          source: "asked",
+          shouldAsk: true,
+        });
       }).pipe(
         Effect.provide(
           services({
@@ -223,13 +236,14 @@ describe("creation Profile", () => {
     () => {
       const missing = "Missing12345" as ProfileId;
       return Effect.gen(function* () {
-        expect(
-          yield* resolveCreationProfile({ headless: missing }).pipe(
-            Effect.provide(
-              services({ profiles: [{ id: BOOKS, label: "Books" }] }).layer,
-            ),
+        const creationProfile = yield* resolveCreationProfile({
+          headless: missing,
+        }).pipe(
+          Effect.provide(
+            services({ profiles: [{ id: BOOKS, label: "Books" }] }).layer,
           ),
-        ).toEqual({
+        );
+        expect(creationProfile).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -240,14 +254,18 @@ describe("creation Profile", () => {
           },
         });
         const alone = services().layer;
-        expect(
-          yield* resolveCreationProfile().pipe(Effect.provide(alone)),
-        ).toEqual({ selector: "default", source: "bound", shouldAsk: false });
-        expect(
-          yield* resolveCreationProfile({ asked: missing }).pipe(
-            Effect.provide(alone),
-          ),
-        ).toEqual({
+        const withoutProfiles = yield* resolveCreationProfile().pipe(
+          Effect.provide(alone),
+        );
+        expect(withoutProfiles).toEqual({
+          selector: "default",
+          source: "bound",
+          shouldAsk: false,
+        });
+        const askedMissing = yield* resolveCreationProfile({
+          asked: missing,
+        }).pipe(Effect.provide(alone));
+        expect(askedMissing).toEqual({
           selector: "default",
           source: "bound",
           shouldAsk: true,
@@ -263,7 +281,7 @@ describe("creation Profile", () => {
 });
 
 it("a refused profile note names the properties to fix", () => {
-  const refusal = new ManagedFrontmatterRefused({
+  const refusal = ManagedFrontmatterRefused.make({
     fields: ["Date Added", "Authors"],
   });
 

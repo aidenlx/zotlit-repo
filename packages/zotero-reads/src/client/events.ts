@@ -1,5 +1,5 @@
-import { Stream } from "effect";
 import type { Stream as StreamType } from "effect";
+import { Stream } from "effect";
 
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 
@@ -42,4 +42,10 @@ export function refreshFailed(
 
 export function refreshing(source: EventsSource): StreamType.Stream<boolean> {
   return byTag(source, "refreshing").pipe(Stream.map((event) => event.active));
+}
+
+export function searchIndex(
+  source: EventsSource,
+): StreamType.Stream<EventOf<"search-index">["state"]> {
+  return byTag(source, "search-index").pipe(Stream.map((event) => event.state));
 }

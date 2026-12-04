@@ -1,9 +1,9 @@
-import { stepMedia } from "@/components/learn/step-picture.tsx";
-import * as m from "@/paraglide/messages.js";
-
 import type { SiteLocale } from "./i18n.ts";
 import { docsPageTitle, learnRoute } from "./shared.ts";
 import { lessonFurther, source } from "./source.ts";
+
+import { stepMedia } from "#components/learn/step-picture.tsx";
+import * as m from "#paraglide/messages.js";
 
 const installPath = "/docs/install-zotlit";
 

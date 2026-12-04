@@ -1,4 +1,4 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { Cause, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
@@ -8,8 +8,16 @@ import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
+import {
+  anyOf,
+  arrayContaining,
+  objectContaining,
+  stringContaining,
+  stringMatching,
+} from "@zotlit/shared/__fixtures__/matchers";
 
 import { checkLayout } from "./database.ts";
+import type { ScanRow } from "./index.ts";
 import {
   ItemQueryDatabase,
   ItemQueryDatabaseError,
@@ -19,9 +27,8 @@ import {
   readUniverseRows,
   SCAN_PAGE_SIZE,
 } from "./index.ts";
-import type { ScanRow } from "./index.ts";
 
-import { connectClient } from "#client/node.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { relations } from "#drizzle/relations.ts";
 
 function run<A, E>(
@@ -85,7 +92,7 @@ describe("readScanPage", () => {
 
     expect(rows).toEqual([
       {
-        itemID: expect.any(Number),
+        itemID: anyOf(Number),
         key: "ART2FULL",
         itemType: "journalArticle",
         dateAdded: Temporal.Instant.from("2020-03-16T09:30:00Z")
@@ -154,7 +161,7 @@ describe("readScanPage", () => {
 
   it("fails with the tagged database error that carries the statement", () => {
     using scenario = openScenarioDatabase(connectClient);
-    runOk(scenario, checkLayout());
+    runOk(scenario, checkLayout);
     scenario.sqlite.exec("alter table items rename column dateAdded to added");
 
     const exit = run(
@@ -168,10 +175,10 @@ describe("readScanPage", () => {
     expect(error).toBeInstanceOf(ItemQueryDatabaseError);
     expect(error).toMatchObject({
       _tag: "ItemQueryDatabaseError",
-      query: expect.stringMatching(/^select .+ from "items"/),
-      params: expect.arrayContaining([group.libraryID, 1, 500]),
-      cause: expect.objectContaining({
-        message: expect.stringContaining("dateAdded"),
+      query: stringMatching(/^select .+ from "items"/),
+      params: arrayContaining([group.libraryID, 1, 500]),
+      cause: objectContaining({
+        message: stringContaining("dateAdded"),
       }),
     });
   });
@@ -284,7 +291,10 @@ describe("readUniverseRows", () => {
     );
     if (!Exit.isFailure(exit)) throw new Error("the read did not fail.");
     expect(Cause.hasDies(exit.cause)).toBe(true);
-    expect(Cause.squash(exit.cause)).toBeInstanceOf(RangeError);
+    expect(Cause.squash(exit.cause)).toMatchObject({
+      message: "Item Query reads a universe in chunks of at most 500 Item IDs",
+      cause: anyOf(RangeError),
+    });
   });
 });
 

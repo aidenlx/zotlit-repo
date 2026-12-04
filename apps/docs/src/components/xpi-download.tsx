@@ -1,9 +1,10 @@
-import { ActionLink } from "@/components/action-link.tsx";
-import { Message } from "@/components/message.tsx";
-import { useReleaseSnapshot } from "@/components/release-snapshot.tsx";
-import { releasesUrl } from "@/lib/github-releases.ts";
-import type { ReleaseChannel } from "@/lib/github-releases.ts";
-import * as m from "@/paraglide/messages.js";
+import type { ReleaseChannel } from "#lib/github-releases.ts";
+
+import { ActionLink } from "#components/action-link.tsx";
+import { Message } from "#components/message.tsx";
+import { useReleaseSnapshot } from "#components/release-snapshot.tsx";
+import { releasesUrl } from "#lib/github-releases.ts";
+import * as m from "#paraglide/messages.js";
 
 export interface XpiDownloadProps {
   channel?: ReleaseChannel;

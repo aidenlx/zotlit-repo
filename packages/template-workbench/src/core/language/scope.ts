@@ -72,7 +72,7 @@ export function localsAt(
         branches.push({ before: new Map(locals), writes: new Set() });
         continue;
       }
-      if (/^\s*(?:else|elsif|when)\b/.test(statement) && branches.length) {
+      if (/^\s*(?:else|elsif|when)\b/.test(statement) && branches.length > 0) {
         locals = new Map(branches.at(-1)!.before);
         continue;
       }

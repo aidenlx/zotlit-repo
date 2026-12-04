@@ -3,10 +3,11 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 
 import type { E2eServices } from "@zotlit/obsidian/e2e";
 import type { Effect as PluginEffect } from "@zotlit/plugin-kernel/effect.ts";
-import type { QueryView } from "@zotlit/query-views/desktop/query-view/view.tsx";
+import type { QueryView } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type { TemplateWorkbenchView } from "@zotlit/template-workbench/desktop/view/view.tsx";
 
-import type { RenameListener, PageApp } from "./page-host.ts";
+import type { PageApp } from "./page-host.ts";
+import type { createPageInput } from "./page-input.ts";
 import type {
   LinkMarkdownView,
   LinkSettings,
@@ -41,14 +42,15 @@ export type QueryViewElement = HTMLElement & {
 };
 export interface PageScratch {
   windowBeforeReload?: boolean;
-  listenersBeforeReload?: Set<RenameListener>;
 }
 
 export function createPageHelpers(
   app: PageApp,
   createReader: typeof createReaderHandle,
+  createInput: typeof createPageInput,
 ) {
   const scratch: PageScratch = {};
+  const input = createInput();
   function press<T extends HTMLElement>(
     el: T | null | undefined,
     what: string,
@@ -82,6 +84,11 @@ export function createPageHelpers(
       (row) => row.querySelector(".setting-item-name")?.textContent === name,
     );
   }
+  function truthy<T>(
+    value: T,
+  ): value is NonNullable<Exclude<T, false | 0 | "">> {
+    return Boolean(value);
+  }
   async function until<T>(
     what: string,
     ok: () => T | Promise<T>,
@@ -90,7 +97,7 @@ export function createPageHelpers(
     const end = performance.now() + timeout;
     for (;;) {
       const value = await ok();
-      if (value) return value as NonNullable<Exclude<T, false | 0 | "">>;
+      if (truthy(value)) return value;
       if (performance.now() > end) throw new Error(`Timed out: ${what}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
@@ -226,8 +233,7 @@ export function createPageHelpers(
     return {
       key: async (keyCode: string, modifiers: string[] = []) => {
         const up = delivered("keyup");
-        contents.sendInputEvent({ type: "keyDown", keyCode, modifiers });
-        contents.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+        input.sendKey(keyCode, { modifiers, win });
         await up;
       },
       click: async (el: Element, offset?: { x: number; y: number }) => {
@@ -241,6 +247,29 @@ export function createPageHelpers(
         const up = delivered("mouseup");
         contents.sendInputEvent({ type: "mouseDown", ...at });
         contents.sendInputEvent({ type: "mouseUp", ...at });
+        await up;
+      },
+      drag: async (
+        from: { x: number; y: number },
+        to: { x: number; y: number },
+      ) => {
+        const point = ({ x, y }: { x: number; y: number }) => ({
+          x: Math.round(x * zoom),
+          y: Math.round(y * zoom),
+        });
+        const button = { button: "left", clickCount: 1 };
+        const up = delivered("mouseup");
+        contents.sendInputEvent({
+          type: "mouseDown",
+          ...point(from),
+          ...button,
+        });
+        contents.sendInputEvent({
+          type: "mouseMove",
+          ...point(to),
+          modifiers: ["leftbuttondown"],
+        });
+        contents.sendInputEvent({ type: "mouseUp", ...point(to), ...button });
         await up;
       },
     };
@@ -357,6 +386,7 @@ export function createPageHelpers(
   }
   function menuEvent(currentTarget: HTMLElement): ReactMouseEvent<HTMLElement> {
     const nativeEvent = new MouseEvent("click");
+    let stopped = false;
     return {
       currentTarget,
       target: currentTarget,
@@ -384,8 +414,11 @@ export function createPageHelpers(
       isTrusted: false,
       preventDefault: () => nativeEvent.preventDefault(),
       isDefaultPrevented: () => nativeEvent.defaultPrevented,
-      stopPropagation: () => nativeEvent.stopPropagation(),
-      isPropagationStopped: () => nativeEvent.cancelBubble,
+      stopPropagation: () => {
+        stopped = true;
+        nativeEvent.stopPropagation();
+      },
+      isPropagationStopped: () => stopped,
       persist: () => {},
       timeStamp: nativeEvent.timeStamp,
       type: "click",
@@ -409,7 +442,7 @@ export function createPageHelpers(
     trial.preparation = context.mapUnsafe.get(
       "zotlit/excerpt-image/ExcerptPreparation",
     ) as PreparationService;
-    if (!trial.preparation)
+    if (trial.preparation == null)
       throw new Error("ExcerptPreparation service missing");
     // oxlint-disable-next-line typescript/unbound-method -- the original method is replaced for the test and restored by identity
     trial.originalPreparation = trial.preparation.forCard;
@@ -442,7 +475,7 @@ export function createPageHelpers(
   }
   function restoreAnnotationPreparation(trial: PreparationTrial) {
     trial.release?.();
-    if (trial.originalPreparation)
+    if (trial.originalPreparation != null)
       trial.preparation.forCard = trial.originalPreparation;
   }
   function leavesOfType<K extends keyof WalkthroughViews>(
@@ -477,26 +510,6 @@ export function createPageHelpers(
       );
     }
     throw lastError!;
-  }
-  async function pressKey(
-    debugger_: {
-      sendCommand(method: string, params: object): Promise<unknown>;
-    },
-    key: string,
-    code: number,
-  ) {
-    await debugger_.sendCommand("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      key,
-      code: key,
-      windowsVirtualKeyCode: code,
-    });
-    await debugger_.sendCommand("Input.dispatchKeyEvent", {
-      type: "keyUp",
-      key,
-      code: key,
-      windowsVirtualKeyCode: code,
-    });
   }
   async function annotationOpenSubpath(
     gesture: () => void | Promise<void>,
@@ -1029,7 +1042,7 @@ export function createPageHelpers(
           (el) =>
             el.isShown() &&
             (kind.src === null || el.getAttribute("src") === kind.src) &&
-            viewOf(el)?.zotlitQueryView,
+            viewOf(el)?.zotlitQueryView != null,
         )
         .find((el) => {
           const line = lineOf(el);
@@ -1075,12 +1088,19 @@ export function createPageHelpers(
     }
   }
 
+  function json<T>(text: string): T {
+    const value: unknown = JSON.parse(text);
+    return value as T;
+  }
+
   return {
+    json,
     reader: readerHandle,
     leavesOfType,
     measure,
     waitFor,
-    pressKey,
+    input,
+    pressKey: input.pressCdpKey,
     settingRow,
     scratch,
     revealQueryView,

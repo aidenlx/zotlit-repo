@@ -5,10 +5,11 @@ import type {
 import type {
   BibliographyRenderEvent,
   BibliographyRenderState,
+  ReadOptions,
   RenderPresentation,
 } from "#obsidian/pandoc/render-cache.ts";
-import { hashKey } from "@tanstack/query-core";
 import type { QueryFunction } from "@tanstack/query-core";
+import { hashKey } from "@tanstack/query-core";
 import {
   Cause,
   Effect,
@@ -56,7 +57,7 @@ import {
 const BIBLIOGRAPHY_RENDER = "bibliography-render";
 
 const renderError = (cause: unknown) =>
-  new BibliographyRenderError({
+  BibliographyRenderError.make({
     message: Error.isError(cause) ? cause.message : String(cause),
     cause,
   });
@@ -86,8 +87,9 @@ export const layerBibliographyRender = Layer.effect(
     const styles = new InstalledStyleCache();
     const fileSystem = yield* FileSystem.FileSystem;
     let closed = false;
+    const current = yield* settings.current;
     const state = yield* SubscriptionRef.make<BibliographyRenderState>({
-      vaultPresentation: vaultPresentation(yield* settings.current, profile),
+      vaultPresentation: vaultPresentation(current, profile),
       missingStyle: null,
     });
     const events = yield* Effect.acquireRelease(
@@ -124,7 +126,8 @@ export const layerBibliographyRender = Layer.effect(
     yield* listen(reads.events, (event) =>
       event._tag === "changed" ? invalidate() : Effect.void,
     );
-    const initialUsable = engineUsable(yield* engine.current);
+    const initialStatus = yield* engine.current;
+    const initialUsable = engineUsable(initialStatus);
     yield* listen(
       engine.changes.pipe(
         Stream.map((status) => engineUsable(status)),
@@ -196,7 +199,8 @@ export const layerBibliographyRender = Layer.effect(
 
     const prepare = Effect.fn("BibliographyRender.prepare")(
       function* (presentation: RenderPresentation | undefined) {
-        const refusal = engineRefusal(yield* engine.current);
+        const current = yield* engine.current;
+        const refusal = engineRefusal(current);
         if (refusal) {
           yield* noticeRefusal(refusal);
           return { reason: "engine-absent" } as const;
@@ -334,7 +338,7 @@ export const layerBibliographyRender = Layer.effect(
         },
       ),
       readBibliography: Effect.fn("BibliographyRender.readBibliography")(
-        function* (items, { presentation } = {}) {
+        function* (items, { presentation }: ReadOptions = {}) {
           const prepared = yield* prepare(presentation);
           if (prepared.reason !== undefined) return null;
           return yield* queries.readFresh(
@@ -347,7 +351,7 @@ export const layerBibliographyRender = Layer.effect(
       readCitations: Effect.fn("BibliographyRender.readCitations")(function* (
         citations,
         items,
-        { presentation } = {},
+        { presentation }: ReadOptions = {},
       ) {
         const prepared = yield* prepare(presentation);
         if (prepared.reason !== undefined) return null;

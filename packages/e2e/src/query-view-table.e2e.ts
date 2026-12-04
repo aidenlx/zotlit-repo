@@ -53,7 +53,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await app.vault.modify(app.vault.getFileByPath(filePath)!, original);
           for (const path of created) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
           await app.workspace.changeLayout(JSON.parse(layout));
         },
@@ -76,7 +76,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const view = app.workspace.getMostRecentLeaf()!.view;
         if (view.getViewType() !== "zotlit-query-file") return "none";
         await (
-          view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+          view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
         ).query.settled;
         return (
           (
@@ -115,7 +115,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               const keys = (kind: string) =>
@@ -150,9 +150,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   [
                     ...el.querySelectorAll<HTMLElement>("[data-query-note]"),
                   ].map((n) => [
-                    n
-                      .closest<HTMLTableRowElement>("tr")!
-                      .getAttribute("data-query-key"),
+                    String(
+                      n
+                        .closest<HTMLTableRowElement>("tr")!
+                        .getAttribute("data-query-key"),
+                    ),
                     n.getAttribute("data-query-note"),
                   ]),
                 ),
@@ -675,7 +677,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             leaf.detach();
           for (const path of created) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
           for (const [at, path] of seeded.entries())
             await app.vault.modify(
@@ -699,7 +701,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         ) =>
           app.fileManager.processFrontMatter(
             app.vault.getFileByPath(path)!,
-            (fm) => Object.assign(fm, props),
+            (fm: Record<string, unknown>) => Object.assign(fm, props),
           );
         await set(firstNotePath, {
           "zt-status": "unread",
@@ -726,14 +728,18 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           run.vaultId,
           async ({ app, zotlit }, { tieFirst, tieSecond }) => {
             return JSON.stringify(
-              [tieFirst, tieSecond].map((key) => [
-                key,
-                zotlit.services.bridge
-                  .runSync(zotlit.services.noteIndex.getNotesByItemKey(key))
-                  .map((file) => file.path),
-                app.metadataCache.getCache(`literatures/${key}.md`)
-                  ?.frontmatter?.["zt-rank"] ?? null,
-              ]),
+              [tieFirst, tieSecond].map((key) => {
+                const rank: unknown = app.metadataCache.getCache(
+                  `literatures/${key}.md`,
+                )?.frontmatter?.["zt-rank"];
+                return [
+                  key,
+                  zotlit.services.bridge
+                    .runSync(zotlit.services.noteIndex.getNotesByItemKey(key))
+                    .map((file) => file.path),
+                  rank ?? null,
+                ];
+              }),
             );
           },
           { tieFirst, tieSecond },
@@ -770,9 +776,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             async ({ app }) => {
               const view =
                 app.workspace.getLeavesOfType("zotlit-query-file")[0]!.view;
-              if (!view) return "null";
+              if (view == null) return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({
@@ -781,9 +787,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                     '[data-query-table-row="item"]',
                   ),
                 ].map((n) => n.getAttribute("data-query-key")),
-                editing: !!el.querySelector<HTMLInputElement>(
-                  "[data-query-vault-input]",
-                )!,
+                editing:
+                  el.querySelector<HTMLInputElement>(
+                    "[data-query-vault-input]",
+                  ) != null,
                 cells: Object.fromEntries(
                   [
                     ...el.querySelectorAll<HTMLElement>(
@@ -899,30 +906,22 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           { target, button },
         ),
       ).toBe("clicked");
-    const key = async (keyCode: string, modifiers: string[] = []) =>
+    const key = async (name: string, modifiers: string[] = []) =>
       obRun(
         run.vaultId,
-        async (_context, { keyCode, modifiers }) => {
-          const contents = require("@electron/remote").getCurrentWebContents();
-          contents.sendInputEvent({
-            type: "keyDown",
-            keyCode: keyCode,
-            modifiers: modifiers,
-          });
-          contents.sendInputEvent({
-            type: "keyUp",
-            keyCode: keyCode,
-            modifiers: modifiers,
-          });
+        async ({ page }, { name, modifiers }) => {
+          page.input.sendKey(name, { modifiers });
           return String(true);
         },
-        { keyCode, modifiers },
+        { name, modifiers },
       );
     const typeText = async (text: string) =>
       obRun(
         run.vaultId,
-        async (_context, { text }) => {
-          require("@electron/remote").getCurrentWebContents().insertText(text);
+        async ({ require }, { text }) => {
+          await require("@electron/remote")
+            .getCurrentWebContents()
+            .insertText(text);
           return String(true);
         },
         { text },
@@ -966,11 +965,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const chip = (editor ?? el).querySelector<HTMLElement>(
             "[data-query-vault-chip]",
           )!;
-          if (chip) return chip.getBoundingClientRect().top - row;
-          const field = editor
-            ? editor.querySelector<HTMLInputElement>("textarea,input")!
-            : el.querySelector<HTMLElement>("[data-query-vault-date]")!;
-          if (field) {
+          if (chip != null) return chip.getBoundingClientRect().top - row;
+          const field =
+            editor != null
+              ? editor.querySelector<HTMLInputElement>("textarea,input")!
+              : el.querySelector<HTMLElement>("[data-query-vault-date]")!;
+          if (field != null) {
             const style = getComputedStyle(field);
             return (
               field.getBoundingClientRect().top +
@@ -984,17 +984,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             NodeFilter.SHOW_TEXT,
             { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) },
           );
-          const text = walker.nextNode();
-          const range = activeDocument.createRange();
-          range.selectNodeContents(text!);
-          const rect = range.getClientRects()[0];
+          const host = walker.nextNode()!.parentElement!;
+          const style = getComputedStyle(host);
           return (
-            rect!.top -
-            (Number.parseFloat(
-              getComputedStyle(text!.parentElement!).lineHeight,
-            ) -
-              rect!.height) /
-              2 -
+            host.getBoundingClientRect().top +
+            Number.parseFloat(style.borderTopWidth) +
+            Number.parseFloat(style.paddingTop) -
             row
           );
         },
@@ -1032,11 +1027,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const chip = (editor ?? el).querySelector<HTMLElement>(
             "[data-query-vault-chip]",
           )!;
-          if (chip) return chip.getBoundingClientRect().top - row;
-          const field = editor
-            ? editor.querySelector<HTMLInputElement>("textarea,input")!
-            : el.querySelector<HTMLElement>("[data-query-vault-date]")!;
-          if (field) {
+          if (chip != null) return chip.getBoundingClientRect().top - row;
+          const field =
+            editor != null
+              ? editor.querySelector<HTMLInputElement>("textarea,input")!
+              : el.querySelector<HTMLElement>("[data-query-vault-date]")!;
+          if (field != null) {
             const style = getComputedStyle(field);
             return (
               field.getBoundingClientRect().top +
@@ -1050,17 +1046,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             NodeFilter.SHOW_TEXT,
             { acceptNode: (n) => (n.textContent!.trim() ? 1 : 3) },
           );
-          const text = walker.nextNode();
-          const range = activeDocument.createRange();
-          range.selectNodeContents(text!);
-          const rect = range.getClientRects()[0];
+          const host = walker.nextNode()!.parentElement!;
+          const style = getComputedStyle(host);
           return (
-            rect!.top -
-            (Number.parseFloat(
-              getComputedStyle(text!.parentElement!).lineHeight,
-            ) -
-              rect!.height) /
-              2 -
+            host.getBoundingClientRect().top +
+            Number.parseFloat(style.borderTopWidth) +
+            Number.parseFloat(style.paddingTop) -
             row
           );
         },
@@ -1098,9 +1089,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await obRunUntil(
           run.vaultId,
           async (_context) => {
-            return !!activeDocument.querySelector<HTMLElement>(
-              "[data-query-vault-editor]",
-            )!;
+            return (
+              activeDocument.querySelector<HTMLElement>(
+                "[data-query-vault-editor]",
+              ) != null
+            );
           },
           undefined,
           {
@@ -1117,9 +1110,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await obRunUntil(
         run.vaultId,
         async (_context) => {
-          return !!activeDocument.querySelector<HTMLElement>(
-            "[data-query-vault-editor]",
-          )!;
+          return (
+            activeDocument.querySelector<HTMLElement>(
+              "[data-query-vault-editor]",
+            ) != null
+          );
         },
         undefined,
         {
@@ -1203,7 +1198,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRunUntil(
       run.vaultId,
       async (_context) => {
-        return !!activeDocument.querySelector<HTMLElement>("body > .menu")!;
+        return (
+          activeDocument.querySelector<HTMLElement>("body > .menu") != null
+        );
       },
       undefined,
       { what: "the vault value menu to open in the document body" },
@@ -1223,15 +1220,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         run.vaultId,
         async ({ app }, { tieFirst }) => {
           return (
-            !!(
+            (
               app.workspace.getLeavesOfType("zotlit-query-file")[0]!
                 .view as import("obsidian").ItemView
             ).contentEl
               .querySelector<HTMLElement>(
                 `[data-query-key="${tieFirst}"] [data-query-vault-cell][data-query-vault-name="zt-projects"]`,
               )!
-              .querySelector<HTMLElement>('[data-query-vault-chip="c"]')! &&
-            !!activeDocument.querySelector<HTMLElement>("body > .menu")!
+              .querySelector<HTMLElement>('[data-query-vault-chip="c"]') !=
+              null &&
+            activeDocument.querySelector<HTMLElement>("body > .menu") != null
           );
         },
         { tieFirst },
@@ -1241,7 +1239,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRunUntil(
       run.vaultId,
       async (_context) => {
-        return !!activeDocument.querySelector<HTMLElement>("body > .menu")!;
+        return (
+          activeDocument.querySelector<HTMLElement>("body > .menu") != null
+        );
       },
       undefined,
       {
@@ -1363,7 +1363,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRun(
         run.vaultId,
-        async ({ app }) => {
+        async ({ app, require }) => {
           const el = (
             app.workspace.getLeavesOfType("zotlit-query-file")[0]!
               .view as import("obsidian").ItemView
@@ -1382,9 +1382,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 !!hit &&
                 el.contains(hit) &&
                 !table.contains(hit) &&
-                !hit.closest<HTMLInputElement>(
+                hit.closest<HTMLInputElement>(
                   "button,input,select,a,[role],[tabindex],[popover]",
-                )!;
+                ) == null;
             }
           if (!found) return "no empty space";
           const zoom = require("electron").webFrame.getZoomFactor();
@@ -1436,26 +1436,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       await waitFor(async () => {
         const found = await obRun(
           run.vaultId,
-          async ({ zotlit }, { fresh }) => {
+          async ({ zotlit, page }, { fresh }) => {
             const note = zotlit.services.bridge.runSync(
               zotlit.services.noteIndex.getNotesByItemKey(fresh),
             )[0];
             if (note) return note.path;
             const prompt =
               activeDocument.querySelector<HTMLInputElement>(".prompt input")!;
-            if (prompt)
-              prompt.dispatchEvent(
-                new (activeWindow as Window & typeof globalThis).KeyboardEvent(
-                  "keydown",
-                  {
-                    key: "Enter",
-                    code: "Enter",
-                    keyCode: 13,
-                    which: 13,
-                    bubbles: true,
-                  },
-                ),
-              );
+            if (prompt != null) page.input.legacyKeydown(prompt, "Enter");
             return "none";
           },
           { fresh },
@@ -1525,9 +1513,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const text = app.metadataCache.getFileCache(noteOf(last))!.frontmatter![
           "note"
         ] as string;
-        await app.fileManager.processFrontMatter(target, (fm) => {
-          fm["note"] = text;
-        });
+        await app.fileManager.processFrontMatter(
+          target,
+          (fm: Record<string, unknown>) => {
+            fm["note"] = text;
+          },
+        );
         return { path: target.path, original, text };
       },
       { last, middle },
@@ -1582,8 +1573,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       run.vaultId,
       async ({ app }, { middle, text }) => {
         const view = app.workspace.getLeavesOfType("zotlit-query-file")[0]
-          ?.view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView;
-        if (!view) return [];
+          ?.view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView;
+        if (view == null) return [];
         await view.query.settled;
         const box =
           view.contentEl.querySelector<HTMLElement>(".zt-table-scroller");
@@ -1656,7 +1647,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             leaf.detach();
           for (const path of paths) {
             const file = app.vault.getFileByPath(path)!;
-            if (file) await app.vault.delete(file);
+            if (file != null) await app.vault.delete(file);
           }
           await app.workspace.changeLayout(JSON.parse(layout));
         },
@@ -1782,7 +1773,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               )
                 return "null";
               await (
-                view as import("@zotlit/query-views/desktop/query-view/file-view.ts").QueryFileView
+                view as import("@zotlit/query-views/obsidian/query-view/file-view.ts").QueryFileView
               ).query.settled;
               const el = (view as import("obsidian").ItemView).contentEl;
               return JSON.stringify({

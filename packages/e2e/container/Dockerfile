@@ -23,8 +23,11 @@ RUN node -p 'require("node:tls").rootCertificates.join("\n")' > /tmp/snapshot-ca
         libnss3 \
         libxt6t64 \
         lsof \
+        scrot \
         x11-apps \
+        x11-utils \
         x11vnc \
+        xdotool \
         xvfb \
         xz-utils \
     && rm -rf /var/lib/apt/lists/* /tmp/snapshot-ca.pem /etc/apt/apt.conf.d/99snapshot-ca
@@ -49,8 +52,8 @@ RUN echo '42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  /opt
 ARG ZOTERO_VERSION
 RUN set -eu; \
     case "$TARGETARCH" in \
-      arm64) target=arm64; sha=3ef4eece2d4ee8db82e44cc203e41638824d3e8587b99f0b509efd2053e97c3a ;; \
-      amd64) target=x86_64; sha=fad10b2bee0b6178248a0ffb7b4add0bc2b1e71088f47d5549423e1cc80034b8 ;; \
+      arm64) target=arm64; sha=395ae276330049dc9fa8bad3a40fe9625c52b85054d1b787db83f35314152da6 ;; \
+      amd64) target=x86_64; sha=a704cfd49f5de65507910e0cada4acf72097572201b3576583f0a92a32c1032b ;; \
     esac; \
     curl --fail --silent --show-error --location --retry 3 "https://download.zotero.org/client/release/${ZOTERO_VERSION}/Zotero-${ZOTERO_VERSION}_linux-${target}.tar.xz" -o /tmp/zotero.tar.xz; \
     echo "$sha  /tmp/zotero.tar.xz" | sha256sum -c -; \
@@ -61,9 +64,14 @@ ENV ZOTERO_APP=/opt/zotero
 
 ARG PNPM_VERSION
 RUN --mount=type=cache,target=/root/.npm npm install --global "pnpm@${PNPM_VERSION}"
-RUN install -d -o node -g node -m 0775 /workspace /pnpm-store
+RUN install -d -o node -g node -m 0775 /workspace /workspace/worktree /pnpm-store
 
 USER node
-WORKDIR /workspace
+WORKDIR /workspace/worktree
+ENV HOME=/tmp/run-home \
+    XDG_RUNTIME_DIR=/tmp/run-runtime \
+    XDG_CONFIG_HOME=/tmp/run-home/.config \
+    DISPLAY=:99 \
+    LIBGL_ALWAYS_SOFTWARE=1
 COPY --chmod=755 entry.sh /opt/run-e2e
 ENTRYPOINT ["/opt/run-e2e"]

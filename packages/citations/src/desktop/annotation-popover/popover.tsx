@@ -3,10 +3,6 @@ import type { PopoverPart } from "#obsidian/citation-popover/visits.ts";
 import { Effect } from "effect";
 import type { Component } from "obsidian";
 
-import type {
-  ExcerptDisplayDemand,
-  ExcerptDisplays,
-} from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import type { CommentRenderer } from "@zotlit/annotations/obsidian/annot-view/comment-render.ts";
 import type {
   AnnotationList,
@@ -14,6 +10,10 @@ import type {
   AnnotationRepository,
   AnnotationSource,
 } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import type {
+  ExcerptDisplayDemand,
+  ExcerptDisplays,
+} from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import type { ExcerptRequest } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";

@@ -3,7 +3,8 @@ import type { App, ExtendedHotkey, TFile, View } from "obsidian";
 export interface RenameListener {
   fn: (file: TFile, oldPath: string) => unknown;
 }
-export type PageApp = App & {
+export type PageApp = Omit<App, "loadLocalStorage"> & {
+  loadLocalStorage(key: string): unknown;
   commands: App["commands"] & {
     commands: Record<string, import("obsidian").Command>;
   };
@@ -58,10 +59,12 @@ export type PageApp = App & {
     _: { rename?: RenameListener[] };
     readPluginData(dir: string): Promise<unknown>;
     setConfig(key: "trashOption", value: "local" | "system" | "none"): void;
-    getConfig(key: "nativeMenus" | "settingsPopoutWindow"): boolean;
+    getConfig(
+      key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",
+    ): boolean;
     getConfig(key: "theme"): "obsidian" | "moonstone" | "system";
     setConfig(
-      key: "nativeMenus" | "settingsPopoutWindow",
+      key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",
       value: boolean,
     ): void;
   };

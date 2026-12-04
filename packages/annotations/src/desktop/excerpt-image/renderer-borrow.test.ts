@@ -11,19 +11,19 @@ import { Effect } from "effect";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-
-import type { HeadlessDocument } from "@zotlit/pdf-reader";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { excerptKey } from "./key.ts";
 
+import { fakeCanvas } from "#__fixtures__/excerpt-image/canvas.ts";
 import { NodeExcerptImageFixture as ExcerptImageService } from "#__fixtures__/excerpt-image/node-service.ts";
 import { sizedWebp } from "#__fixtures__/excerpt-image/webp.ts";
 import {
   fakePdfEngine,
   fakeReaderApi,
   fakeReaderEngine,
+  headlessDocument,
   layerReaderLoading,
 } from "#__fixtures__/pdf-engine.ts";
 import { OBSIDIAN_PDFJS_ENGINE } from "#obsidian/excerpt-image/obsidian-pdfjs.ts";
@@ -115,7 +115,7 @@ function cropPage(
   return {
     page: Object.assign(page, {
       _intentStates: new Map([[1, { renderTasks }]]),
-    }) as unknown as ExcerptCropPage & { cleanup: Mock },
+    }) satisfies LoadedCropPage,
     tasks,
     readerTask,
     cleanup,
@@ -135,13 +135,11 @@ function canvasFixture() {
       height: 0,
       getContext: () => ({}),
       toBlob(callback: (blob: Blob) => void) {
-        callback(
-          new Blob([sizedWebp(this.width, this.height) as unknown as BlobPart]),
-        );
+        callback(new Blob([sizedWebp(this.width, this.height) as BlobPart]));
       },
     };
     canvases.push(created);
-    return created as unknown as HTMLCanvasElement;
+    return fakeCanvas(created);
   };
   return { canvas, canvases };
 }
@@ -153,13 +151,7 @@ function detachedLibrary(options: { page?: () => LoadedCropPage } = {}) {
     options.page ? options.page() : cropPage().page,
   );
   const destroy = vi.fn(async () => undefined);
-  const load = vi.fn(
-    async () =>
-      ({
-        page: pages,
-        [Symbol.asyncDispose]: destroy,
-      }) as unknown as HeadlessDocument,
-  );
+  const load = vi.fn(async () => headlessDocument(pages, destroy));
   const engine = fakePdfEngine(load);
   return { load, engine, pages, destroy };
 }
@@ -437,15 +429,34 @@ it("stops waiting on a borrowed byte read that never settles", async () => {
   caller.abort();
 
   await rejected;
-  await vi.waitFor(() =>
-    expect(f.service.queueDiagnostics).toMatchObject({
-      rendering: 0,
-      queued: 0,
-    }),
-  );
+  await f.service.queueIdle();
+  expect(f.service.queueDiagnostics).toMatchObject({
+    rendering: 0,
+    queued: 0,
+  });
   expect(reader.page).not.toHaveBeenCalled();
   expect(f.detached.load).not.toHaveBeenCalled();
   expect(f.entries.size).toBe(0);
+});
+
+it("reports the queue idle once an abandoned resolution has left it", async () => {
+  const reader = readerDocument({ bytes: PDF_BYTES });
+  const reading = Promise.withResolvers<Uint8Array | null>();
+  reader.bytes.mockImplementation(() => reading.promise);
+  await using f = await harness({ reader: holdingReader(reader) });
+  await f.service.queueIdle();
+  const caller = new AbortController();
+  const pending = f.service.resolve(f.request, caller.signal);
+  const rejected = expect(pending).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await vi.waitFor(() => expect(reader.bytes).toHaveBeenCalledTimes(1));
+  expect(f.service.queueDiagnostics.admitted).toBe(1);
+  const settled = f.service.queueIdle();
+  caller.abort();
+  await rejected;
+  await settled;
+  expect(f.service.queueDiagnostics).toMatchObject({ rendering: 0, queued: 0 });
 });
 
 it("reads the file when the reader replaces its document while the page is resolving", async () => {
@@ -594,6 +605,9 @@ it("admits borrowed crops through the shared queue, one at a time", async () => 
     },
   });
 
+  await vi.waitFor(() =>
+    expect(f.service.queueDiagnostics).toMatchObject({ queued: 1 }),
+  );
   expect(renders).toEqual(["first"]);
   gate.resolve();
   expect(await held).toMatchObject({ kind: "available" });

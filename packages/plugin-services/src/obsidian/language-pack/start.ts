@@ -6,8 +6,8 @@ import { layerDeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage
 import { layerObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { runtimeServices } from "@zotlit/plugin-kernel/effect-services.ts";
 
-import { startLanguagePack } from "./service.ts";
 import type { LanguagePackIdentity, LanguagePackStartup } from "./service.ts";
+import { startLanguagePack } from "./service.ts";
 
 export function startI18n(
   app: App,
@@ -15,9 +15,15 @@ export function startI18n(
   manifest: Pick<PluginManifest, "version" | "name">,
 ): LanguagePackStartup {
   return Effect.runSyncWith(runtimeServices)(
-    startLanguagePack(identity, manifest.version, manifest.name).pipe(
-      Effect.provide(Layer.merge(layerObsidianEnv, layerDeviceStorage)),
-      Effect.provideService(ObsidianApp, app),
-    ),
+    Effect.gen(function* () {
+      const services = yield* Layer.build(
+        Layer.merge(layerObsidianEnv, layerDeviceStorage),
+      );
+      return yield* startLanguagePack(
+        identity,
+        manifest.version,
+        manifest.name,
+      ).pipe(Effect.provideContext(services));
+    }).pipe(Effect.scoped, Effect.provideService(ObsidianApp, app)),
   );
 }

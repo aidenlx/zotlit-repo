@@ -51,6 +51,7 @@ const physicalProperty = regex(
   "^(?:margin|padding|border)-(?:left|right)(?:-|$)|^(?:left|right)$",
 );
 const pxSize = regex("^([0-9.]+)px$");
+const arbitraryProperty = regex("^\\[([^:\\]]+):");
 
 function utility(token: string): string {
   let depth = 0;
@@ -67,8 +68,10 @@ function classProblems(tokens: string[]): string[] {
   const utilities = tokens.map(utility);
   const problems = new Set<string>();
   for (const value of utilities) {
+    const property = arbitraryProperty.exec(value)?.[1];
     if (
       physicalUtility.test(value) ||
+      (property !== undefined && physicalProperty.test(property)) ||
       value === "text-left" ||
       value === "text-right"
     )
@@ -94,7 +97,12 @@ export function annotationCssProblems(
   source: string,
 ): { line: number; reason: string }[] {
   const problems: { line: number; reason: string }[] = [];
-  postcss.parse(source).walkDecls((declaration) => {
+  const root = postcss.parse(source);
+  root.walkAtRules("apply", (rule) => {
+    for (const reason of classProblems(rule.params.split(whitespace)))
+      problems.push({ line: rule.source?.start?.line ?? 1, reason });
+  });
+  root.walkDecls((declaration) => {
     const property = declaration.prop.toLowerCase();
     const value = declaration.value.toLowerCase().trim();
     const add = (reason: string) =>

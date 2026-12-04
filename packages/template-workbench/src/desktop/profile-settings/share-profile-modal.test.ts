@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
-import { Effect } from "effect";
-import { expect, vi } from "vitest";
+import { Deferred, Effect, Exit } from "effect";
+import { assert, expect, vi } from "vitest";
 
 import { profileServiceFixture } from "@zotlit/notes/__fixtures__/profile/service.ts";
 import { ShareProfileModal } from "@zotlit/notes/obsidian/profile/share-profile-modal.ts";
@@ -12,7 +12,6 @@ import {
   renderRow,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { eventually } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
@@ -48,8 +47,18 @@ effectIt.effect.each(["default", id] as const)(
           }),
         ),
       );
+      const shown = Deferred.makeUnsafe<void>();
+      const opener: { open: () => void } = Modal.prototype;
+      const open = opener.open;
       const opened = yield* Effect.acquireDisposable(
-        Effect.sync(() => vi.spyOn(Modal.prototype, "open")),
+        Effect.sync(() =>
+          vi.spyOn(Modal.prototype, "open").mockImplementation(function (
+            this: Modal,
+          ) {
+            open.call(this);
+            Deferred.doneUnsafe(shown, Exit.void);
+          }),
+        ),
       );
       const services = yield* Effect.promise(() => f.runtime.context());
       const page = profilesPage(
@@ -64,7 +73,7 @@ effectIt.effect.each(["default", id] as const)(
         "type" in item && item.type === "list" ? (item.items ?? []) : [item],
       );
       const row = rows.find((item) => "name" in item && item.name === label);
-      if (!row) throw new Error("Profile row missing");
+      assert(row, "Profile row missing");
       const setting = renderRow(row);
       const more = setting.components
         .filter((control) => control instanceof ExtraButtonComponent)
@@ -77,7 +86,8 @@ effectIt.effect.each(["default", id] as const)(
         .at(-1)!
         .items.find((item) => item.title === m.settings_profile_share())!
         .click();
-      yield* eventually(() => expect(opened).toHaveBeenCalledOnce());
+      yield* Deferred.await(shown);
+      expect(opened).toHaveBeenCalledOnce();
       const modal = Modal.instances.at(-1)!;
       expect(modal).toBeInstanceOf(ShareProfileModal);
       modal.onOpen();

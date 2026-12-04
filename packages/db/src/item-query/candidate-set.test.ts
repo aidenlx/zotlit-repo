@@ -1,6 +1,10 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
+import type { ZoteroDatabase } from "#client/database.ts";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-sqlite";
 import { Effect } from "effect";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
@@ -8,6 +12,7 @@ import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
 } from "@zotlit/db-testing/scenario";
+import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 
 import {
   ItemQueryDatabase,
@@ -18,8 +23,14 @@ import {
   readLibraryRowCount,
 } from "./index.ts";
 
-import { connectClient } from "#client/node.ts";
+import { openWasmClient } from "#client/wasm.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { relations } from "#drizzle/relations.ts";
+import {
+  openNodeReplica,
+  openParityPair,
+} from "#replica/__fixtures__/parity.ts";
+import { findLibraryID } from "#replica/index.ts";
 
 function runOk<A, E>(
   scenario: ScenarioDatabase<NodeDatabaseClient>,
@@ -188,7 +199,7 @@ describe("readCandidateSet for a field value", () => {
         scenario,
         runOk(
           scenario,
-          Effect.flatMap(readFieldVocabulary(), (vocabulary) =>
+          Effect.flatMap(readFieldVocabulary, (vocabulary) =>
             readCandidateSet({
               libraryID: library.libraryID,
               leaf: {
@@ -291,6 +302,171 @@ describe("readCandidateSet for a field value", () => {
   });
 });
 
+describe.each(["node:sqlite", "sqlite-wasm"] as const)(
+  "readCandidateSet for a field value stored as text, INTEGER and REAL, on %s",
+  (engine) => {
+    const driverRequire = createRequire(
+      createRequire(import.meta.url).resolve("@zotlit/drizzle-sqlite-wasm"),
+    );
+    const sqliteWasm = loadSqliteWasm({
+      wasm: readFileSync(
+        driverRequire.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm"),
+      ),
+      storage: "memory",
+    });
+    let files = 0;
+    const openWasm = async () =>
+      openWasmClient(await sqliteWasm, { file: `/typed-${++files}.sqlite` });
+
+    const sources = {
+      "the Zotero database": async () => {
+        const scenario = openScenarioDatabase(connectClient);
+        if (engine === "node:sqlite")
+          return {
+            db: scenario.db as ZoteroDatabase,
+            close: () => scenario.close(),
+          };
+        const client = await openWasm();
+        client.import(scenario.sqlite.serialize());
+        scenario.close();
+        return { db: client.db as ZoteroDatabase, close: () => client.close() };
+      },
+      "the Web Library Replica": async () => {
+        const wasm = engine === "sqlite-wasm" ? await openWasm() : undefined;
+        const pair = openParityPair({
+          openReplica: wasm
+            ? () => ({ db: wasm.db, close: () => wasm.close() })
+            : openNodeReplica,
+        });
+        return { db: pair.replica.db, close: () => pair[Symbol.dispose]() };
+      },
+    };
+
+    function storeVolumes(db: ZoteroDatabase, numeric: "integer" | "real") {
+      const libraryID = findLibraryID(db, { type: "user" })!;
+      db.run(sql`insert or ignore into itemDataValues (value) values ('12')`);
+      db.run(
+        sql`update itemData set valueID = (select valueID from itemDataValues where value = '12')
+          where valueID in (select valueID from itemDataValues where value = 12)`,
+      );
+      db.run(sql`delete from itemDataValues where value = 12`);
+      db.run(
+        sql`insert into itemDataValues (value) values (cast(12 as ${sql.raw(numeric)}))`,
+      );
+      db.run(
+        sql`update itemData set valueID = (select valueID from itemDataValues where value = 12)
+          where valueID = (select valueID from itemDataValues where value = '12')
+          and itemID = (select itemID from items where key = 'ART2FULL' and libraryID = ${libraryID})`,
+      );
+      return libraryID;
+    }
+
+    const storedClasses = (db: ZoteroDatabase, libraryID: number) =>
+      db.all<{ key: string; type: string }>(
+        sql`select items.key, typeof(itemDataValues.value) as type
+          from itemData join itemDataValues using (valueID) join items using (itemID)
+          where items.libraryID = ${libraryID}
+          and itemData.fieldID = (select fieldID from fieldsCombined where fieldName = 'volume')
+          order by items.key`,
+      );
+
+    const seek = (db: ZoteroDatabase, libraryID: number, value: string) =>
+      Effect.runSync(
+        Effect.provideService(
+          Effect.flatMap(readFieldVocabulary, (vocabulary) =>
+            readCandidateSet({
+              libraryID,
+              leaf: {
+                kind: "field",
+                fieldIDs: vocabulary.fieldIDsOf("volume"),
+                value,
+              },
+              limit: 100,
+            }),
+          ),
+          ItemQueryDatabase,
+          { client: db },
+        ),
+      ).map(
+        (itemID) =>
+          db.get<{ key: string }>(
+            sql`select key from items where itemID = ${itemID}`,
+          )!.key,
+      );
+
+    describe.each(Object.entries(sources))("in %s", (_, open) => {
+      it.each(["integer", "real"] as const)(
+        "gives the Items whose value is the text 12 or the %s 12",
+        async (numeric) => {
+          const { db, close } = await open();
+          try {
+            const libraryID = storeVolumes(db, numeric);
+            expect(storedClasses(db, libraryID)).toEqual([
+              { key: "ART2FULL", type: numeric },
+              { key: "TIE2AAAA", type: "text" },
+              { key: "TIE2BBBB", type: "text" },
+            ]);
+            expect(seek(db, libraryID, "12").toSorted()).toEqual([
+              "ART2FULL",
+              "TIE2AAAA",
+              "TIE2BBBB",
+            ]);
+            expect(seek(db, libraryID, "12.0")).toEqual([]);
+            expect(seek(db, libraryID, "012")).toEqual([]);
+          } finally {
+            close();
+          }
+        },
+      );
+    });
+  },
+);
+
+it("seeks each form of a field value on the unique value index of the Zotero database", () => {
+  using scenario = openScenarioDatabase(connectClient);
+  const queries: { sql: string; params: unknown[] }[] = [];
+  scenario.db = drizzle({
+    client: scenario.sqlite,
+    relations,
+    logger: {
+      logQuery(sql, params) {
+        queries.push({ sql, params });
+      },
+    },
+  });
+  const vocabulary = runOk(scenario, readFieldVocabulary);
+  runOk(
+    scenario,
+    readCandidateSet({
+      libraryID: personal.libraryID,
+      leaf: {
+        kind: "field",
+        fieldIDs: vocabulary.fieldIDsOf("volume"),
+        value: "12",
+      },
+      limit: 100,
+    }),
+  );
+  const query = queries.at(-1)!;
+  const details = scenario.sqlite
+    .prepare(`EXPLAIN QUERY PLAN ${query.sql}`)
+    .all(...(query.params as (string | number | bigint | null)[]))
+    .map((row) => String(row.detail));
+  const unique = scenario.sqlite
+    .prepare("PRAGMA index_list(itemDataValues)")
+    .all()
+    .find((row) => row.origin === "u")!;
+  expect(details.slice(0, 7)).toEqual([
+    "MULTI-INDEX OR",
+    "INDEX 1",
+    `SEARCH itemDataValues USING COVERING INDEX ${String(unique.name)} (value=?)`,
+    "INDEX 2",
+    `SEARCH itemDataValues USING COVERING INDEX ${String(unique.name)} (value=?)`,
+    "INDEX 3",
+    `SEARCH itemDataValues USING COVERING INDEX ${String(unique.name)} (value=?)`,
+  ]);
+});
+
 describe("readCandidateSet for Collections", () => {
   const collectionIDs = (
     scenario: ScenarioDatabase<NodeDatabaseClient>,
@@ -386,7 +562,7 @@ it("reads a text window on the itemData primary key without a temporary B-tree",
       },
     },
   });
-  const vocabulary = runOk(scenario, readFieldVocabulary());
+  const vocabulary = runOk(scenario, readFieldVocabulary);
   const ids = runOk(
     scenario,
     readTextSweepWindow({

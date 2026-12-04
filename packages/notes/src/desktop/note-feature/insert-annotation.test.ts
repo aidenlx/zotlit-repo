@@ -10,15 +10,16 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { FileSystemAdapter } from "obsidian";
 import type { TFile } from "obsidian";
-import { expect, vi } from "vitest";
+import { FileSystemAdapter } from "obsidian";
+import { describe, expect, vi } from "vitest";
 
 import { availableOutcome } from "@zotlit/annotations/__fixtures__/excerpt-image/outcome.ts";
 import { redPng } from "@zotlit/annotations/__fixtures__/excerpt-image/png.ts";
 import { PNG_FORMAT } from "@zotlit/annotations/core/excerpt-image/format.ts";
 import { layerExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/prepare.ts";
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
+import type { AnnotationList } from "@zotlit/annotations/obsidian/annotation-repository/core/model.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import type { AnnotationRecord } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
@@ -33,11 +34,16 @@ import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.t
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import type { FileManagerSource } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
+import type { LibrarySourceKind } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import type { Use } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import { layerVaultDiskOver } from "@zotlit/plugin-shell/desktop/__fixtures__/vault-disk.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   DEFAULT_ANNOTATION_LIQUID as annotationTemplate,
@@ -112,7 +118,7 @@ function pausingFileSystem() {
   };
 }
 
-async function openFixture(mode: string) {
+async function openFixture(mode: string, library: LibrarySourceKind = "file") {
   const parent = join(
     await getWorkspaceRoot(import.meta.dirname),
     ".scratch/insert-tests",
@@ -123,7 +129,7 @@ async function openFixture(mode: string) {
   createFixtureSchema(client.$client);
   client.$client.exec(`
     insert into libraries (libraryID, type) values (1, 'user');
-    insert into settings (setting,key,value) values ('localAPI','serverID','SERVER000001');
+    ${library === "file" ? "insert into settings (setting,key,value) values ('localAPI','serverID','SERVER000001');" : ""}
     insert into items (itemID,itemTypeID,dateAdded,dateModified,libraryID,key) values
       (1,1,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RUGIER24'),
       (2,2,'2025-01-01 00:00:00','2025-01-01 00:00:00',1,'RGRPDF24');
@@ -188,21 +194,56 @@ async function openFixture(mode: string) {
     Layer.provide(
       Layer.mergeAll(
         layerHost({ vault, fileManager }),
+        layerVaultDiskOver(vault),
         fileSystem.layer,
         pref,
         Layer.succeed(
           ExcerptImageService,
           stubService<ExcerptImageService["Service"]>("ExcerptImages", {
             resolve: (request) =>
-              Effect.tryPromise(() => resolver.resolve(request)),
+              Effect.promise(() => resolver.resolve(request)),
           }),
         ),
       ),
     ),
   );
+  let valid = true;
+  const options: AnnotationInsertOptions = {
+    annotation: card,
+    source:
+      library === "file"
+        ? { kind: "zotero-local-api", serverID: "SERVER000001" }
+        : {
+            kind: "zotero-db",
+            database: { userID: null, localUserKey: null, serverID: null },
+            libraryID: 1,
+            libraryRevision: null,
+          },
+    sourceScope: "/zotero",
+    notePath: "Target.md",
+    valid: () => valid,
+  };
   const layer = Layer.mergeAll(
-    Layer.mock(AnnotationRepository, {}),
-    Layer.mock(UseLedger, {}),
+    Layer.succeed(
+      LibrarySource,
+      stubService<LibrarySource["Service"]>("LibrarySource", {
+        active: library,
+      }),
+    ),
+    Layer.mock(AnnotationRepository, {
+      read: (attachmentKey) =>
+        Effect.succeed(
+          attachmentKey === options.annotation.parentKey
+            ? stubService<AnnotationList>("AnnotationList", {
+                source: options.source,
+                annotations: [options.annotation],
+              })
+            : null,
+        ),
+    }),
+    Layer.mock(UseLedger, {
+      record: () => Effect.succeed(stubService<Use>("Use", {})),
+    }),
     excerpts,
     Layer.mock(ZoteroReads, {
       reads: zoteroReads.reads,
@@ -223,14 +264,6 @@ async function openFixture(mode: string) {
       renderCitation: () => Effect.succeed(""),
     }),
   );
-  let valid = true;
-  const options: AnnotationInsertOptions = {
-    annotation: card,
-    source: { kind: "zotero-local-api", serverID: "SERVER000001" },
-    sourceScope: "/zotero",
-    notePath: "Target.md",
-    valid: () => valid,
-  };
   if (mode === "write-failure")
     await writeFile(join(root, "Images"), "occupied");
   return {
@@ -242,15 +275,28 @@ async function openFixture(mode: string) {
     zoteroPref,
     pauseTemporaryWrite: fileSystem.arm,
     insert: () => prepareAnnotationInsert(options).pipe(Effect.provide(layer)),
-    action: (commit: (text: string) => boolean) =>
+    action: (
+      commit: (text: string) => boolean,
+      subject: "card" | "suggester" = "card",
+    ) =>
       Effect.gen(function* () {
         const notes = yield* AnnotationNoteActions;
         return yield* notes.insert({
-          annotation: options.annotation,
-          snapshot: {
-            source: options.source,
-            sourceScope: options.sourceScope,
-          },
+          ...(subject === "card"
+            ? {
+                annotation: options.annotation,
+                snapshot: {
+                  source: options.source,
+                  sourceScope: options.sourceScope,
+                },
+              }
+            : {
+                hit: {
+                  key: options.annotation.key,
+                  attachmentKey: options.annotation.parentKey,
+                  itemKey: "RUGIER24",
+                },
+              }),
           notePath: options.notePath,
           target: {
             valid: options.valid,
@@ -274,9 +320,9 @@ async function openFixture(mode: string) {
   };
 }
 
-const fixture = (mode: string) =>
+const fixture = (mode: string, library?: LibrarySourceKind) =>
   Effect.acquireRelease(
-    Effect.promise(() => openFixture(mode)),
+    Effect.promise(() => openFixture(mode, library)),
     (f) => Effect.promise(() => f.close()),
   );
 
@@ -298,9 +344,10 @@ it.effect.each([
       expect(result?.text).toContain(`![[Images/${names[0]}]]`);
       expect(result?.text).toContain(`Page [3](${DURABLE_LINK})`);
       expect(result?.text).not.toContain("file://");
-      expect(
-        yield* read(() => readFile(join(f.root, "Images", names[0]!))),
-      ).toEqual(redPng);
+      const file = yield* read(() =>
+        readFile(join(f.root, "Images", names[0]!)),
+      );
+      expect(file).toEqual(redPng);
       expect(result?.summary).toEqual({ zotero, unchecked: 0, unavailable: 0 });
       expect(
         f.resolver.resolve.mock.calls.map(([request]) => request.annotation),
@@ -343,8 +390,10 @@ it.effect("cancels between resolution and materialization", () =>
         freshness: "checked",
       });
     });
-    expect(yield* f.insert()).toBeNull();
-    expect(yield* read(() => readdir(f.root))).toEqual([]);
+    const insertResult = yield* f.insert();
+    expect(insertResult).toBeNull();
+    const readdirResult = yield* read(() => readdir(f.root));
+    expect(readdirResult).toEqual([]);
     expect(f.render).not.toHaveBeenCalled();
   }).pipe(Effect.scoped),
 );
@@ -354,7 +403,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture("success");
-      const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+      const context = yield* Effect.context<never>();
+      const runPromise = Effect.runPromiseWith(context);
       f.resolver.resolve.mockImplementation(async () => {
         await runPromise(
           SubscriptionRef.set(f.zoteroPref, zoteroPrefAt("/moved")),
@@ -366,8 +416,10 @@ it.effect(
           freshness: "checked",
         });
       });
-      expect(yield* f.insert()).toBeNull();
-      expect(yield* read(() => readdir(f.root))).toEqual([]);
+      const insertResult = yield* f.insert();
+      expect(insertResult).toBeNull();
+      const readdirResult = yield* read(() => readdir(f.root));
+      expect(readdirResult).toEqual([]);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -386,7 +438,8 @@ it.effect(
       expect(result?.text).toContain("Captured text from the card");
       expect(f.render).toHaveBeenCalledTimes(1);
       expect(f.resolver.resolve).not.toHaveBeenCalled();
-      expect(yield* read(() => readdir(f.root))).toEqual([]);
+      const readdirResult = yield* read(() => readdir(f.root));
+      expect(readdirResult).toEqual([]);
     }).pipe(Effect.scoped),
 );
 
@@ -452,8 +505,12 @@ it.effect.each(["interrupt", "target"])(
         ),
         Effect.ensuring(Effect.sync(() => release.resolve())),
       );
-      if (mode === "target") expect(yield* Fiber.join(pending)).toBeNull();
-      expect(yield* read(() => readdir(join(f.root, "Images")))).toEqual([]);
+      if (mode === "target") {
+        const pendingResult = yield* Fiber.join(pending);
+        expect(pendingResult).toBeNull();
+      }
+      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
+      expect(readdirResult).toEqual([]);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -472,10 +529,10 @@ it.effect.each([false, true])(
           f.invalidate();
         },
       );
-      expect(yield* f.insert()).toBeNull();
-      expect(yield* read(() => readdir(join(f.root, "Images")))).toHaveLength(
-        existing ? 1 : 0,
-      );
+      const insertResult = yield* f.insert();
+      expect(insertResult).toBeNull();
+      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
+      expect(readdirResult).toHaveLength(existing ? 1 : 0);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -512,12 +569,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const f = yield* fixture("disabled");
-      const failure = new ProfileOperationError({
+      const failure = ProfileOperationError.make({
         message: "The Profile registry is not readable",
         cause: new Error("The Profile registry is not readable"),
       });
       f.failProfile(failure);
-      expect(yield* Effect.flip(f.insert())).toBe(failure);
+      const error = yield* Effect.flip(f.insert());
+      expect(error).toBe(failure);
       expect(f.render).not.toHaveBeenCalled();
     }).pipe(Effect.scoped),
 );
@@ -553,7 +611,7 @@ it.effect("interrupted insertion commits no text and produces no outcome", () =>
       Effect.sync(() => started.resolve()).pipe(Effect.andThen(Effect.never)),
     );
     const commit = vi.fn(() => true);
-    const report = vi.fn();
+    const report = vi.fn<(outcome: unknown) => void>();
     const pending = yield* f.action(commit).pipe(
       Effect.tap((outcome) => Effect.sync(() => report(outcome))),
       Effect.forkChild({ startImmediately: true }),
@@ -572,12 +630,68 @@ it.effect(
       const f = yield* fixture("disabled");
       f.options.sourceScope = "/previous-zotero";
       let text = "";
-      expect(
-        yield* f.action((insert) => {
-          text = insert;
-          return true;
-        }),
-      ).toEqual({ kind: "fallback", landed: true });
+      const action = yield* f.action((insert) => {
+        text = insert;
+        return true;
+      });
+      expect(action).toEqual({ kind: "fallback", landed: true });
       expect(text).toContain("annotation=FDRFQ7C2");
+    }).pipe(Effect.scoped),
+);
+
+describe.each(["file", "web-api"] as const)(
+  "annotation insert under the %s library source",
+  (library) => {
+    it.effect.each(["card", "suggester"] as const)(
+      "renders a text highlight through the annotation template (%s)",
+      (subject) =>
+        Effect.gen(function* () {
+          const f = yield* fixture("success", library);
+          f.options.annotation = {
+            ...card,
+            type: "highlight",
+            text: "Highlighted claim about figures",
+          };
+          let inserted = "";
+          const outcome = yield* f.action((text) => {
+            inserted = text;
+            return true;
+          }, subject);
+          expect(outcome).toEqual({
+            kind: "inserted",
+            summary: { zotero: 0, unchecked: 0, unavailable: 0 },
+          });
+          expect(f.render).toHaveBeenCalledTimes(1);
+          expect(inserted).toContain("Highlighted claim about figures");
+          expect(inserted).toContain(`Page [3](${DURABLE_LINK})`);
+          expect(f.resolver.resolve).not.toHaveBeenCalled();
+        }).pipe(Effect.scoped),
+    );
+  },
+);
+
+it.effect.each(["card", "suggester"] as const)(
+  "renders an image annotation of the online library with its image not available (%s)",
+  (subject) =>
+    Effect.gen(function* () {
+      const f = yield* fixture("success", "web-api");
+      let inserted = "";
+      const outcome = yield* f.action((text) => {
+        inserted = text;
+        return true;
+      }, subject);
+      expect(outcome).toEqual({
+        kind: "inserted",
+        summary: { zotero: 0, unchecked: 0, unavailable: 1 },
+      });
+      expect(f.render).toHaveBeenCalledTimes(1);
+      expect(inserted).toContain(`Page [3](${DURABLE_LINK})`);
+      expect(inserted).toContain(
+        `${m.excerpt_image_unavailable()} [Zotero](${DURABLE_LINK})`,
+      );
+      expect(inserted).not.toContain("![[");
+      expect(f.resolver.resolve).not.toHaveBeenCalled();
+      const readdirResult = yield* read(() => readdir(f.root));
+      expect(readdirResult).toEqual([]);
     }).pipe(Effect.scoped),
 );

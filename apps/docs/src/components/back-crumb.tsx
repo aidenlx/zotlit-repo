@@ -1,5 +1,5 @@
-import { Link } from "@tanstack/react-router";
 import type { LinkProps } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
 export function BackCrumb({
   to,
@@ -12,7 +12,7 @@ export function BackCrumb({
     <p className="mt-11.5">
       <Link
         to={to}
-        className="inline-flex items-center gap-1.5 font-mono text-xs font-medium tracking-widest text-fd-muted-foreground uppercase hover:text-fd-primary"
+        className="inline-flex items-center gap-1.5 label-voice text-xs font-medium text-fd-muted-foreground hover:text-fd-primary"
       >
         <span aria-hidden>←</span> {label}
       </Link>

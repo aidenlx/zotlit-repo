@@ -1,14 +1,14 @@
+import type { VariantProps } from "class-variance-authority";
+import { cva } from "class-variance-authority";
 import type { IconName } from "obsidian";
 import type { HTMLAttributes, ReactNode, Ref } from "react";
-import type { VariantProps } from "tailwind-variants";
 
-import { tv } from "@zotlit/plugin-kernel/tw.ts";
-
-import { Icon } from "./icon.tsx";
 import type { IconSize } from "./icon.tsx";
+import { Icon } from "./icon.tsx";
 
-export const iconButton = tv({
-  base: "clickable-icon",
+import { cn } from "#utils.ts";
+
+export const iconButton = cva("clickable-icon", {
   variants: {
     active: { true: "is-active" },
     warning: { true: "mod-warning" },
@@ -55,12 +55,10 @@ export function IconButton({
       aria-disabled={inert || undefined}
       aria-pressed={pressed}
       {...rest}
-      className={iconButton({
-        active: active ?? pressed,
-        warning,
-        blocked,
+      className={cn(
+        iconButton({ active: active ?? pressed, warning, blocked }),
         className,
-      })}
+      )}
       onClick={(e) => {
         if (inert) return;
         onClick?.(e);
@@ -90,7 +88,7 @@ export function IconButtonSpace({
   className?: string;
 }) {
   return (
-    <span className={iconButton({ className: ["zt:invisible", className] })}>
+    <span className={cn(iconButton(), "zt:invisible", className)}>
       <Icon name={icon} size={size} />
     </span>
   );

@@ -1,10 +1,11 @@
 import { Effect, FileSystem } from "effect";
 
-import { ExcerptDisplays } from "@zotlit/annotations/desktop/excerpt-image/display.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
+import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -25,8 +26,9 @@ import {
   citationPresentationFileMenu,
   registerCitationPresentation,
 } from "./citation-presentation/register.ts";
-import { registerPandocExport } from "./pandoc-export/register.ts";
+import { openPandocExportModal } from "./pandoc-export/modal.ts";
 import type { PandocExportServices } from "./pandoc-export/register.ts";
+import { registerPandocExport } from "./pandoc-export/register.ts";
 import { pandocIntegrationDefinition } from "./pandoc/integration-settings-row.ts";
 import { layerPandocResolve } from "./pandoc/register.ts";
 import { layerBibliographyRender } from "./pandoc/render-cache-layer.ts";
@@ -113,10 +115,14 @@ export const citations = extendFeature(obsidianCitations, {
     const workspace = read(Workspace);
     registerPandocExport(plugin, {
       app,
-      vault: read(ObsidianEnv),
+      vault: {
+        basePath: read(VaultDisk).basePath,
+        vaultName: read(ObsidianEnv).vaultName,
+      },
       workspace,
       context: read(Effect.context<PandocExportServices>()),
       bridge,
+      openModal: openPandocExportModal,
     });
     const presentation = {
       workspace,

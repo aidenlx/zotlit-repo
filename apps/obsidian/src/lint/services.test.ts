@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
@@ -16,6 +17,7 @@ import {
   scopedRunner,
   serviceTagId,
   temporalInEffect,
+  timerInEffect,
   workerRpc,
 } from "../../../../packages/config/oxlint-plugin-services.ts";
 
@@ -23,6 +25,7 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const tester = new RuleTester({
+  cwd: import.meta.dirname,
   languageOptions: { parserOptions: { lang: "ts" } },
 });
 
@@ -41,6 +44,10 @@ tester.run("effect-native-resources", effectNativeResources, {
   invalid: [
     {
       code: "Effect.gen(function* () { using sub = registerEvent(ref); })",
+      errors: [{ messageId: "using" }],
+    },
+    {
+      code: 'import { Effect as E } from "effect";\nE.gen(function* () { using sub = registerEvent(ref); })',
       errors: [{ messageId: "using" }],
     },
     {
@@ -152,6 +159,9 @@ tester.run("no-nanoevents", noNanoevents, {
   valid: [
     'import { PubSub, SubscriptionRef } from "effect";',
     'import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";',
+    'import { Component } from "obsidian";\nclass Panel extends Component {}',
+    'import { Events } from "./events.ts";\nclass Feed extends Events {}',
+    "class Feed extends Events {}",
   ],
   invalid: [
     {
@@ -169,6 +179,18 @@ tester.run("no-nanoevents", noNanoevents, {
     {
       code: 'const events = await import("nanoevents");',
       errors: [{ messageId: "nanoevents" }],
+    },
+    {
+      code: 'import { Events } from "obsidian";\nclass Feed extends Events {}',
+      errors: [{ messageId: "emitter" }],
+    },
+    {
+      code: 'import { Events as Emitter } from "obsidian";\nconst Feed = class extends Emitter {};',
+      errors: [{ messageId: "emitter" }],
+    },
+    {
+      code: 'import * as obsidian from "obsidian";\nclass Feed extends obsidian.Events {}',
+      errors: [{ messageId: "emitter" }],
     },
   ],
 });
@@ -243,8 +265,18 @@ tester.run("obsidian-capabilities", obsidianCapabilities, {
     })`,
     `${effect}settings.vault.getName(); emitter.on("change", run);`,
     `${effect}app["vault"];`,
+    'import { Effect } from "effect";\nconst file = app.vault.getFileByPath(path);\nEffect.logDebug("Effect.gen reads {path}");',
+    'import { Effect as E } from "effect";\nconst file = app.vault.getFileByPath(path);\nE.logDebug("Read {path}");',
   ],
   invalid: [
+    {
+      code: 'import { subscribe } from "./effect-stream.ts";\nconst file = app.vault.getFileByPath(path);',
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/plugin-kernel/src/probe.ts",
+      ),
+      errors: [{ messageId: "capability" }],
+    },
     {
       code: `${effect}const file = app.vault.getFileByPath(path);`,
       errors: [{ messageId: "capability" }],
@@ -327,6 +359,7 @@ tester.run("scoped-runner", scopedRunner, {
     'import { Effect } from "effect";\nimport { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";\nEffect.gen(function* () { const bridge = yield* scopedBridge; bridge.runPromise(x); });',
     'import { Effect, FiberSet } from "effect";\nEffect.gen(function* () { const run = yield* FiberSet.makeRuntimePromise(); });',
     'import { Effect } from "effect";\nEffect.runSyncWith(ctx)(x);',
+    'import { Effect } from "effect";\nEffect.runSyncExitWith(ctx)(x);',
     "const Effect = { runPromiseWith: () => 0 };\nEffect.runPromiseWith(ctx);",
     'import { Effect } from "./not-effect";\nEffect.runPromiseWith(ctx);',
   ],
@@ -341,6 +374,14 @@ tester.run("scoped-runner", scopedRunner, {
     },
     {
       code: 'import { Effect as E } from "effect";\nawait E.runPromiseWith(ctx)(x);',
+      errors: [{ messageId: "captured" }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst run = Effect.runForkWith(ctx);',
+      errors: [{ messageId: "captured" }],
+    },
+    {
+      code: 'import { Effect } from "effect";\nconst run = Effect.runCallbackWith(ctx);',
       errors: [{ messageId: "captured" }],
     },
   ],
@@ -447,6 +488,10 @@ tester.run("temporal-in-effect", temporalInEffect, {
       code: `${effectImport}const at = DateTime.makeUnsafe(text);\nconst api = options.Temporal;\nconst names = { Temporal: 1 };`,
       filename: library,
     },
+    {
+      code: 'import { instantClock } from "@zotlit/obsidian-kit/worker/effect-clock.ts";\nconst spy = vi.spyOn(Temporal.Now, "instant");',
+      filename: library,
+    },
   ],
   invalid: [
     {
@@ -475,9 +520,103 @@ tester.run("temporal-in-effect", temporalInEffect, {
       errors: [temporal],
     },
     {
-      code: 'import { instantClock } from "@zotlit/plugin-kernel/effect-clock.ts";\nconst spy = vi.spyOn(Temporal.Now, "instant");',
+      code: 'import { instantClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";\nconst spy = vi.spyOn(Temporal.Now, "instant");',
       filename: library,
       errors: [temporal],
+    },
+  ],
+});
+
+const timer = { messageId: "timer" };
+
+tester.run("timer-in-effect", timerInEffect, {
+  valid: [
+    { code: "const id = window.setTimeout(save, 250);", filename: library },
+    {
+      code: `${effectImport}class Hover { hold() { this.id = this.win.setInterval(tick, 50); } }`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}const wait = Effect.gen(function* () { yield* Effect.sleep("1 second"); });`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}const publish = Effect.gen(function* () { queueMicrotask(() => emit(file)); });`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}const wait = Effect.gen(function* () { yield* Effect.sync(() => node.win.clearTimeout(id)); });`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 5));\nexport const later = () => wait();\nexport const read = Effect.sync(() => 1);`,
+      filename: library,
+    },
+    {
+      code: `${effectImport}it.effect("waits", () => Effect.promise(() => new Promise((r) => setTimeout(r, 5))));`,
+      filename: "/repo/packages/plugin-kernel/src/example.test.ts",
+    },
+  ],
+  invalid: [
+    {
+      code: `${effectImport}const wait = Effect.gen(function* () { node.win.setTimeout(done, 5); });`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: 'import { Effect } from "./effect.ts";\nconst wait = Effect.promise(() => new Promise<void>((resolve) => { activeWindow.setTimeout(resolve, 5); }));',
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const wait = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const wait = Effect.tryPromise(() => new Promise<void>((resolve) => { activeWindow.setTimeout(resolve, 5); }));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const poll = Effect.sync(() => window.setInterval(sample, 4));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const hop = Effect.fn("hop")(function* () { setImmediate(next); });`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const hop = Effect.promise(() => new Promise<void>((resolve) => queueMicrotask(resolve)));`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: 'import { Effect as E } from "effect";\nconst wait = E.gen(function* () { win.setTimeout(done, 5); });',
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: 'import * as Effect from "effect/Effect";\nconst wait = Effect.gen(function* () { setTimeout(done, 5); });',
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 5));\nconst run = Effect.promise(() => wait());`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}function pause() { return new Promise<void>((resolve) => activeWindow.setTimeout(resolve, 5)); }\nconst wait = () => pause();\nconst run = Effect.promise(wait);`,
+      filename: library,
+      errors: [timer],
+    },
+    {
+      code: `${effectImport}const fake = { read: () => Effect.promise(() => new Promise((r) => setTimeout(r, 5))) };\nit.effect("reads", () => fake.read());`,
+      filename: "/repo/packages/plugin-kernel/src/example.test.ts",
+      errors: [timer],
     },
   ],
 });
@@ -485,7 +624,7 @@ tester.run("temporal-in-effect", temporalInEffect, {
 tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
   valid: [
     {
-      code: 'import { Template } from "@/services/template/service";',
+      code: 'import { Template } from "#services/template/service";',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
     },
     {
@@ -495,7 +634,7 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
   ],
   invalid: [
     {
-      code: 'import type { PlainTemplate } from "@/services/template/plain";',
+      code: 'import type { PlainTemplate } from "#services/template/plain";',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
       errors: [{ messageId: "adapter" }],
     },
@@ -510,13 +649,21 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
       errors: [{ messageId: "adapter" }],
     },
     {
-      code: 'export * from "@/services/pandoc/render-cache/plain";',
+      code: 'export * from "#services/pandoc/render-cache/plain";',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
       errors: [{ messageId: "adapter" }],
     },
     {
-      code: 'const adapter = import("@/services/template/plain");',
+      code: 'const adapter = import("#services/template/plain");',
       filename: "/repo/packages/plugin-kernel/src/render.ts",
+      errors: [{ messageId: "adapter" }],
+    },
+    {
+      code: 'import { plain } from "#core/x/plain.ts";',
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/config/__fixtures__/services/annotations/src/core/x/user.ts",
+      ),
       errors: [{ messageId: "adapter" }],
     },
   ],

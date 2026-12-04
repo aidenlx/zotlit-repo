@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
 
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
 import { recover } from "./effect-cause.ts";
 
 describe("recover", () => {
@@ -37,7 +39,10 @@ describe("recover", () => {
   it.effect("logs a defect and answers the fallback", () =>
     Effect.gen(function* () {
       const logged: Cause.Cause<unknown>[] = [];
-      const answer = yield* Effect.die("defect").pipe(
+      const answer = yield* cannotFail(
+        "The test dies on purpose",
+        "defect",
+      ).pipe(
         recover(
           (cause) => Effect.sync(() => logged.push(cause)),
           Effect.succeed("fallback"),
@@ -45,7 +50,9 @@ describe("recover", () => {
       );
 
       expect(answer).toBe("fallback");
-      expect(logged.map(Cause.squash)).toEqual(["defect"]);
+      expect(logged.map(Cause.squash)).toEqual([
+        new Error("The test dies on purpose", { cause: "defect" }),
+      ]);
     }),
   );
 

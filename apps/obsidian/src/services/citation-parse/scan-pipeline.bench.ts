@@ -9,8 +9,8 @@ import { scanCitekeyOccurrences } from "@zotlit/citations/__fixtures__/citation-
 import { effectTestParseClient } from "@zotlit/citations/__fixtures__/citation-index/parse-client.ts";
 import { syntheticNote } from "@zotlit/citations/__fixtures__/citation-index/scan-pipeline-note.ts";
 import { createCitationIndexHarness } from "@zotlit/citations/__fixtures__/citation-index/test-harness.ts";
-import { scanNote } from "@zotlit/citations/core/citation-index/scan-note.ts";
 import type { ParseReply } from "@zotlit/citations/core/citation-parse/client.ts";
+import { scanNote } from "@zotlit/citations/worker/citation-index/scan-note.ts";
 import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -242,7 +242,7 @@ it("meets the host scanner and worker budgets", async () => {
         );
     }
   for (const cell of cells) {
-    if (cell.workerMs.length)
+    if (cell.workerMs.length > 0)
       check(
         `1M worker ms: dense=${cell.dense}, links=${cell.links}`,
         median(cell.workerMs),
@@ -272,20 +272,17 @@ it("meets the host scanner and worker budgets", async () => {
       2,
     ),
   );
-  // oxlint-disable-next-line effecttsgo/global-console -- the benchmark reports its measured medians.
   console.table(
     cells.map((cell) => ({
       size: cell.size,
       dense: cell.dense,
       links: cell.links,
       parseMs: median(cell.parseMs),
-      workerMs: cell.workerMs.length ? median(cell.workerMs) : null,
-      hostPostApplyMs: cell.hostPostApplyMs.length
-        ? median(cell.hostPostApplyMs)
-        : null,
+      workerMs: cell.workerMs.length > 0 ? median(cell.workerMs) : null,
+      hostPostApplyMs:
+        cell.hostPostApplyMs.length > 0 ? median(cell.hostPostApplyMs) : null,
     })),
   );
-  // oxlint-disable-next-line effecttsgo/global-console -- show the spread across all three backfill trials.
   console.table(
     backfill.trials.map((trial, index) => ({
       trial: index + 1,
@@ -294,7 +291,6 @@ it("meets the host scanner and worker budgets", async () => {
       ratio: trial.ratio,
     })),
   );
-  // oxlint-disable-next-line effecttsgo/global-console -- report every gate before failing the run.
   console.table(checks);
   expect(checks.filter((check) => !check.passed)).toEqual([]);
 }, 180_000);

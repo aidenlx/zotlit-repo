@@ -43,7 +43,7 @@ describe("agentSkillAssets", () => {
       await readFile(
         resolve(
           workspaceRoot,
-          "packages/query-views/src/desktop/item-query/contract-version.json",
+          "packages/query-views/src/worker/item-query/contract-version.json",
         ),
         "utf8",
       ),
@@ -111,7 +111,7 @@ describe("agentSkillAssets", () => {
         },
       );
 
-    const utc = JSON.parse(build("UTC"));
+    const utc: unknown = JSON.parse(build("UTC"));
     for (const timeZone of ["Asia/Shanghai", "America/Los_Angeles"]) {
       expect.soft(JSON.parse(build(timeZone)), timeZone).toEqual(utc);
     }

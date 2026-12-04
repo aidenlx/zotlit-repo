@@ -1,14 +1,15 @@
 import type { WorkbenchRunner } from "#core/language/host-effects.ts";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Stream } from "effect";
+import type { App, IconName } from "obsidian";
 import {
   prepareSimpleSearch,
   renderMatches,
   setIcon,
   SuggestModal,
 } from "obsidian";
-import type { App, IconName } from "obsidian";
 
 import { awaitModal, openModalIn } from "@zotlit/obsidian-kit/effect-modal.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -26,6 +27,7 @@ export interface WorkbenchSuggesterOption {
   readonly label: string;
   readonly hint?: string;
   readonly icon?: IconName;
+  readonly inert?: boolean;
 }
 
 export interface WorkbenchSuggesterGroup {
@@ -46,6 +48,7 @@ export interface WorkbenchSuggesterRequest {
     readonly items: (
       query: string,
     ) => Effect.Effect<readonly WorkbenchSuggesterOption[]>;
+    readonly refresh?: Stream.Stream<unknown>;
   };
 }
 
@@ -66,6 +69,7 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
   readonly #settle: (answer: string | null) => void;
   #picked = false;
   #search = prepareSimpleSearch("");
+  #refreshing: Fiber.Fiber<void> | null = null;
   readonly #request: WorkbenchSuggesterRequest;
   constructor(
     app: App,
@@ -139,18 +143,20 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
         option.icon,
       );
     const content = el.createDiv({
-      cls: "suggestion-content zt:min-w-0 zt:gap-0.5",
+      cls: cn("suggestion-content zt:min-w-0 zt:gap-0.5"),
     });
     renderMatches(
       content.createDiv({
-        cls: "suggestion-title zt:truncate zt:text-sm zt:leading-tight zt:font-medium",
+        cls: cn(
+          "suggestion-title zt:truncate zt:text-sm zt:leading-tight zt:font-medium",
+        ),
       }),
       option.label,
       this.#search(option.label)?.matches ?? null,
     );
     if (option.hint || option.group) {
       const note = content.createDiv({
-        cls: "suggestion-note zt:leading-tight",
+        cls: cn("suggestion-note zt:leading-tight"),
       });
       if (option.hint)
         renderMatches(
@@ -159,10 +165,14 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
           this.#search(option.hint)?.matches ?? null,
         );
       if (option.group)
-        appendInlineFlair(note, option.group, option.hint ? "zt:ms-1.5" : "");
+        appendInlineFlair(
+          note,
+          option.group,
+          option.hint ? cn("zt:ms-1.5") : "",
+        );
     }
     for (const match of el.querySelectorAll(".suggestion-highlight")) {
-      match.classList.add("zt:text-accent-foreground");
+      match.classList.add(cn("zt:text-accent-foreground"));
     }
     if (option.id === this.#request.selected) {
       el.setAttribute("aria-current", "true");
@@ -187,6 +197,7 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
     value: GroupedSuggestion,
     event: MouseEvent | KeyboardEvent,
   ): void {
+    if (value.inert) return;
     this.#current.choose(value, event, (option) => {
       this.#picked = true;
       super.selectSuggestion(option, event);
@@ -195,8 +206,21 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
   override onChooseSuggestion(option: WorkbenchSuggesterOption): void {
     this.#settle(option.id);
   }
+  override onOpen(): void {
+    void super.onOpen();
+    const search = this.#request.search;
+    if (search?.refresh)
+      this.#refreshing = search.run(
+        Stream.runForEach(search.refresh, () =>
+          Effect.sync(() => this.inputEl.dispatchEvent(new Event("input"))),
+        ),
+      );
+  }
   override onClose(): void {
     super.onClose();
+    const refreshing = this.#refreshing;
+    this.#refreshing = null;
+    if (refreshing) this.#request.search?.run(Fiber.interrupt(refreshing));
     if (!this.#picked) this.#settle(null);
     this.#revision++;
     this.#latest = [];

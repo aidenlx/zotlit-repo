@@ -1,11 +1,12 @@
-import { Effect, FileSystem } from "effect";
 import type { PlatformError, Scope } from "effect";
+import { Effect, FileSystem } from "effect";
 import { realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 
 import { isCaseInsensitivePlatform } from "@zotlit/db/path";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isErrno, nodeFileSystemCall } from "@zotlit/plugin-kernel/errno.ts";
+import type { OperatingSystem } from "@zotlit/shared/platform";
 
 import type { AttachmentCopySource } from "./copy-attachments.ts";
 
@@ -36,7 +37,7 @@ export type AttachmentSource =
     }
   | BlockedSource;
 
-export type SourceBlock = "no-trusted-root" | "outside-trusted-root";
+type SourceBlock = "no-trusted-root" | "outside-trusted-root";
 
 export interface BlockedSource {
   approved: false;
@@ -67,19 +68,23 @@ export const NO_ROOTS: CanonicalRoots = Object.freeze({
 });
 
 export interface RootSources {
-  dataDir: string;
+  dataDir: string | null;
   baseAttachmentPath: string | null;
   approvedFolders: readonly string[];
 }
 
 export const buildCanonicalRoots = Effect.fnUntraced(function* (
   sources: RootSources,
-  platform: NodeJS.Platform,
+  platform: OperatingSystem,
 ) {
   const [storage, annotationCache, base, approved] = yield* Effect.all(
     [
-      trustedRoot(join(sources.dataDir, "storage")),
-      trustedRoot(join(sources.dataDir, "cache")),
+      sources.dataDir === null
+        ? Effect.succeed(null)
+        : trustedRoot(join(sources.dataDir, "storage")),
+      sources.dataDir === null
+        ? Effect.succeed(null)
+        : trustedRoot(join(sources.dataDir, "cache")),
       sources.baseAttachmentPath === null
         ? Effect.succeed(null)
         : trustedRoot(sources.baseAttachmentPath),

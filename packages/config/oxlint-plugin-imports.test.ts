@@ -1,0 +1,172 @@
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { RuleTester } from "oxlint/plugins-dev";
+
+import { noRestrictedModule } from "./oxlint-plugin-imports.ts";
+
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
+const tester = new RuleTester({
+  languageOptions: { parserOptions: { lang: "ts" } },
+});
+
+const repo = join(import.meta.dirname, "../..");
+const message = "Use the contract.";
+const worker = [
+  {
+    modules: [{ files: ["**/packages/zotero-reads/src/worker/**"], message }],
+  },
+];
+const pluginSource = [
+  {
+    modules: [
+      {
+        files: ["**/apps/obsidian/src/**"],
+        allowTypeImports: true,
+        message,
+      },
+    ],
+  },
+];
+const effect = [
+  {
+    modules: [{ files: ["**/packages/plugin-kernel/src/effect.ts"], message }],
+  },
+];
+const wrappers = [
+  {
+    modules: [
+      { files: ["**/packages/plugin-kernel/src/effect.ts"], message },
+      { files: ["**/packages/plugin-kernel/src/effect-runtime.ts"], message },
+    ],
+  },
+];
+const kernelFile = (name: string) =>
+  join(repo, "packages/plugin-kernel/src", name);
+const kernel = kernelFile("probe.ts");
+const contract = join(repo, "packages/zotero-reads/src/contract/probe.ts");
+const script = join(repo, "apps/obsidian/scripts/replica-benchmark/probe.ts");
+const restricted = (source: string) => ({
+  messageId: "restricted",
+  data: { source, message },
+});
+
+tester.run("no-restricted-module", noRestrictedModule, {
+  valid: [
+    {
+      code: 'import { x } from "#contract/item-query.ts";',
+      filename: contract,
+      options: worker,
+    },
+    {
+      code: 'import { x } from "effect";',
+      filename: contract,
+      options: worker,
+    },
+    {
+      code: 'import { Effect } from "effect";',
+      filename: kernel,
+      options: effect,
+    },
+    {
+      code: 'import { it } from "./effect-vitest.ts";',
+      filename: kernel,
+      options: effect,
+    },
+    {
+      code: 'export * as Effect from "./effect-runtime.ts";',
+      filename: kernelFile("effect.ts"),
+      options: wrappers,
+    },
+    {
+      code: 'import * as Effect from "./effect-runtime.ts";\nimport { Context } from "./effect.ts";',
+      filename: kernelFile("effect-runtime.test.ts"),
+      options: wrappers,
+    },
+    {
+      code: 'import { serve } from "./serve.ts";',
+      filename: join(repo, "packages/zotero-reads/src/worker/launch.ts"),
+      options: worker,
+    },
+    {
+      code: 'import { floorSyntax } from "#scripts/floor-syntax.ts";',
+      filename: script,
+      options: pluginSource,
+    },
+    {
+      code: 'import { floorSyntax } from "../floor-syntax.ts";',
+      filename: script,
+      options: pluginSource,
+    },
+    {
+      code: 'import type { Plugin } from "../../src/zt-main.ts";',
+      filename: script,
+      options: pluginSource,
+    },
+    {
+      code: 'import { type Plugin } from "../../src/zt-main.ts";',
+      filename: script,
+      options: pluginSource,
+    },
+  ],
+  invalid: [
+    {
+      code: 'import { serve } from "#worker/serve.ts";',
+      filename: contract,
+      options: worker,
+      errors: [restricted("#worker/serve.ts")],
+    },
+    {
+      code: 'import { serve } from "@zotlit/zotero-reads/worker/serve.ts";',
+      filename: contract,
+      options: worker,
+      errors: [restricted("@zotlit/zotero-reads/worker/serve.ts")],
+    },
+    {
+      code: 'export * from "./../worker/serve.ts";',
+      filename: contract,
+      options: worker,
+      errors: [restricted("./../worker/serve.ts")],
+    },
+    {
+      code: 'import { Effect } from "./effect.ts";',
+      filename: kernel,
+      options: effect,
+      errors: [restricted("./effect.ts")],
+    },
+    {
+      code: 'import * as runtime from "./effect-runtime.ts";',
+      filename: kernelFile("probe.test.ts"),
+      options: wrappers,
+      errors: [restricted("./effect-runtime.ts")],
+    },
+    {
+      code: 'import { Effect } from "./effect.ts";',
+      filename: kernelFile("effect-log.ts"),
+      options: wrappers,
+      errors: [restricted("./effect.ts")],
+    },
+    {
+      code: 'import type { Effect } from "@zotlit/plugin-kernel/effect.ts";',
+      filename: join(repo, "packages/obsidian-kit/src/probe.ts"),
+      options: effect,
+      errors: [restricted("@zotlit/plugin-kernel/effect.ts")],
+    },
+    {
+      code: 'import main from "../../src/zt-main.ts";',
+      filename: script,
+      options: pluginSource,
+      errors: [restricted("../../src/zt-main.ts")],
+    },
+    {
+      code: 'export { x } from "#zt-body.ts";',
+      filename: join(repo, "apps/obsidian/scripts/probe.ts"),
+      options: pluginSource,
+      errors: [restricted("#zt-body.ts")],
+    },
+  ],
+});

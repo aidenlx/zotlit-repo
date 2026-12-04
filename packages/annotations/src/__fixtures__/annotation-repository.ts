@@ -7,6 +7,8 @@ import {
   Exit,
   Layer,
   PubSub,
+  Queue,
+  Schema,
   Scope,
   Stream,
 } from "effect";
@@ -20,7 +22,7 @@ import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { toInstant } from "@zotlit/plugin-kernel/effect-clock.ts";
+import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import {
   layerQueryClients,
@@ -71,7 +73,12 @@ import type {
   AnnotationRecord,
   AnnotationSource,
 } from "#obsidian/annotation-repository/service.ts";
-import { layerAnnotationRepository, AnnotationRepository } from "#obsidian/annotation-repository/service.ts";
+import {
+  AnnotationRepository,
+  DatabaseChangeRounds,
+  layerAnnotationRepository,
+} from "#obsidian/annotation-repository/service.ts";
+import type { TextFieldDraft } from "#obsidian/annotation-repository/core/model.ts";
 import type { GeometryEdit, TextField } from "#obsidian/annotation-repository/write.ts";
 
 export const NOW = toInstant(DateTime.makeUnsafe("2026-09-16T15:52:21Z"));
@@ -124,7 +131,11 @@ export const FIXTURE_ROWS = `
         '{"type":"FragmentSelector","value":"epubcfi(/6/4!/4/2)"}', 0);
 `;
 
-export const REMEMBERED_KEY = "5ixBzUhQfLu8i8RIhU6OEzENW4pAITLf";
+export const REMEMBERED_KEY = "XmplApiKey0000000000000000000001";
+
+export const sentBody = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 export async function writable(
   stack: AsyncDisposableStack,
@@ -146,9 +157,10 @@ export async function writable(
     },
     { key, writeToken, external },
   );
+  const held = stack.use(harness.repository.hold(["RGRPDF24"]));
   await switchToLocalApi(harness.repository);
   await harness.repository.read("RGRPDF24");
-  return harness;
+  return { ...harness, held };
 }
 
 export function afterWrite(
@@ -212,9 +224,9 @@ export async function setup(
     },
   };
   const unavailable = (error: unknown) =>
-    error instanceof DbUnavailable
+    Schema.is(DbUnavailable)(error)
       ? error
-      : new DbUnavailable({
+      : DbUnavailable.make({
           message: error instanceof Error ? error.message : String(error),
         });
   const readsService = stubService<ZoteroReads["Service"]>("ZoteroReads", {
@@ -236,7 +248,6 @@ export async function setup(
     service: localApiService,
     bridge: localApiBridge,
     requests,
-    serverEvents,
     prefEvents,
   } = await localApiClient(answers, clientOptions);
   stack.use(localApiDisposable);
@@ -280,14 +291,35 @@ export async function setup(
   const closeRepository = () =>
     runtime.runPromise(Scope.close(repositoryScope, Exit.void));
   stack.defer(closeRepository);
+  let changesHandled = 0;
+  const handledWaiters = new Set<() => void>();
   const repositoryContext = await runtime.runPromise(
     Layer.buildWithScope(
       layerAnnotationRepository({ writeToken }).pipe(
-        Layer.provide(Layer.succeedContext(dependencies)),
+        Layer.provide(
+          Layer.succeedContext(
+            Context.add(dependencies, DatabaseChangeRounds, {
+              handled: () => {
+                changesHandled += 1;
+                for (const waiter of handledWaiters) waiter();
+              },
+            }),
+          ),
+        ),
       ),
       repositoryScope,
     ),
   );
+  const databaseChangesHandled = (count: number): Promise<void> =>
+    new Promise((resolve) => {
+      const waiter = () => {
+        if (changesHandled < count) return;
+        handledWaiters.delete(waiter);
+        resolve();
+      };
+      handledWaiters.add(waiter);
+      waiter();
+    });
   const service = Context.get(repositoryContext, AnnotationRepository);
   const bridge = effectBridge(runtime);
   const repository = repositoryClient(service, bridge, closeRepository);
@@ -308,6 +340,7 @@ export async function setup(
     client,
     db: { acquireRead, refresh },
     dbEvents,
+    databaseChangesHandled,
     acquireRead,
     excerptBaselines,
     queryClient,
@@ -315,7 +348,6 @@ export async function setup(
     localApiBridge,
     bridge,
     requests,
-    serverEvents,
     prefEvents,
   };
 }
@@ -325,13 +357,24 @@ export const scopedStack = Effect.acquireRelease(
   (stack) => Effect.promise(() => stack.disposeAsync()),
 );
 
-export function eventually<A, E, R>(
-  read: Effect.Effect<A, E, R>,
-  done: (value: A) => boolean,
-): Effect.Effect<A, E, R> {
-  return Effect.yieldNow.pipe(
-    Effect.andThen(read),
-    Effect.repeat({ until: done }),
+export function draftUntil(
+  service: AnnotationRepository["Service"],
+  { field, annotationKey }: { field: TextField; annotationKey: string },
+  done: (draft: TextFieldDraft | null) => boolean,
+): Effect.Effect<TextFieldDraft | null> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const changed = yield* Queue.unbounded<void>();
+      yield* Stream.runForEach(service.annotationChanged, (key) =>
+        key === annotationKey ? Queue.offer(changed, undefined) : Effect.void,
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      let draft = yield* service.textDraftFor(field, annotationKey);
+      while (!done(draft)) {
+        yield* Queue.take(changed);
+        draft = yield* service.textDraftFor(field, annotationKey);
+      }
+      return draft;
+    }),
   );
 }
 
@@ -340,10 +383,7 @@ export function settledDraft(
   field: TextField,
   annotationKey = "PUPR5FG5",
 ) {
-  return eventually(
-    service.textDraftFor(field, annotationKey),
-    (draft) => !draft,
-  );
+  return draftUntil(service, { field, annotationKey }, (draft) => !draft);
 }
 
 type FixtureEvents = {
@@ -562,32 +602,35 @@ export function collect<A>(
 
 export function nextChange(
   repository: RepositoryClient,
+  expected = 1,
 ): Promise<readonly string[]> {
   return new Promise((resolve) => {
     const announced: string[] = [];
     const off = repository.listen("annotations-changed", (key) => {
       announced.push(key);
-      queueMicrotask(() => {
-        off();
-        resolve(announced);
-      });
+      if (announced.length < expected) return;
+      off();
+      resolve(announced);
     });
   });
 }
 
 export function nextChangeOf(
   service: Shape,
+  expected = 1,
 ): Effect.Effect<Effect.Effect<readonly string[]>> {
   const announced: string[] = [];
-  return Effect.flatMap(Deferred.make<void>(), (first) =>
+  return Effect.flatMap(Deferred.make<void>(), (reached) =>
     collect(service.annotationsChanged, (key) =>
-      Effect.sync(() => announced.push(key)).pipe(
-        Effect.andThen(Deferred.succeed(first, undefined)),
-      ),
+      Effect.suspend(() => {
+        announced.push(key);
+        return announced.length < expected
+          ? Effect.void
+          : Deferred.succeed(reached, undefined);
+      }),
     ).pipe(
       Effect.as(
-        Deferred.await(first).pipe(
-          Effect.andThen(Effect.yieldNow),
+        Deferred.await(reached).pipe(
           Effect.map((): readonly string[] => announced),
         ),
       ),
@@ -597,7 +640,7 @@ export function nextChangeOf(
 
 export const switchServiceToLocalApi = Effect.fnUntraced(function* (
   service: Shape,
-  attachmentKey = "RGRPDF24",
+  attachmentKey: string = "RGRPDF24",
 ) {
   const announced = yield* nextChangeOf(service);
   yield* service.read(attachmentKey);
@@ -930,6 +973,7 @@ function zoteroTagging(
 ) {
   let stored: WireAnnotation = { ...afterWrite(annotationKey, {}), tags };
   const patches: { version: number; tags: SentTag[] }[] = [];
+  const patchWaiters: { count: number; reached: () => void }[] = [];
   let hold: Promise<void> | null = null;
   return {
     answers: {
@@ -948,7 +992,11 @@ function zoteroTagging(
           annotationText?: string;
         };
         const { tags: sent, annotationComment, annotationText } = body;
-        if (sent) patches.push({ version: body.version, tags: sent });
+        if (sent) {
+          patches.push({ version: body.version, tags: sent });
+          for (const waiter of patchWaiters)
+            if (patches.length >= waiter.count) waiter.reached();
+        }
         if (hold) await hold;
         if (body.version !== stored.version) return staleVersionPatch();
         stored = {
@@ -968,6 +1016,12 @@ function zoteroTagging(
       },
     } satisfies ZoteroAnswers,
     patches,
+    patched(count: number): Promise<void> {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      patchWaiters.push({ count, reached: resolve });
+      if (patches.length >= count) resolve();
+      return promise;
+    },
     get tags() {
       return stored.tags;
     },

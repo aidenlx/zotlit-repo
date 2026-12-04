@@ -1,10 +1,10 @@
-import * as v from "valibot";
+import { Schema } from "effect";
 
 import { settingsSlice } from "@zotlit/plugin-services/core/settings/slice.ts";
 import type { SliceSettings } from "@zotlit/plugin-services/core/settings/slice.ts";
 
 export const readerSettings = settingsSlice(
-  { "reader.open-all-pdfs": v.boolean() },
+  { "reader.open-all-pdfs": Schema.Boolean },
   { "reader.open-all-pdfs": true },
 );
 

@@ -1,4 +1,4 @@
-import type { NodeDatabaseClient } from "#client/node.ts";
+import type { NodeDatabaseClient } from "#desktop/node-client.ts";
 import type { Item } from "#queries/items.ts";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
@@ -14,14 +14,11 @@ import type {
   ScenarioItemName,
 } from "@zotlit/db-testing/scenario";
 
-import { connectClient } from "#client/node.ts";
+import { connectClient } from "#desktop/node-client.ts";
 import { parseItemDate } from "#lib/zt-date.ts";
 import { getAnnotationsByParent } from "#queries/annotations.ts";
 import { getAttachmentsByParents } from "#queries/attachments.ts";
-import {
-  getCollectionIDsByItem,
-  getCollectionNodesByLibrary,
-} from "#queries/collections.ts";
+import { getCollectionNodesByLibrary } from "#queries/collections.ts";
 import { getItemsByKey, getItemsByLibrary } from "#queries/items.ts";
 import { getChildNotes } from "#queries/notes.ts";
 import { getSchemaVersions } from "#queries/schema-version.ts";
@@ -33,7 +30,7 @@ describe("openScenarioDatabase", () => {
 
     expect(scenario.path).toBe(":memory:");
     expect(getSchemaVersions(scenario.db)).toEqual({
-      userdata: 129,
+      userdata: 131,
       compatibility: 9,
       supported: true,
     });
@@ -115,8 +112,10 @@ describe("scenario seed", () => {
     if (!found) throw new Error(`no live top-level Item ${name}`);
     return found;
   };
-  const fieldOf = (found: Item, name: string): string | null =>
-    (found.fields as object as Partial<Record<string, string>>)[name] ?? null;
+  const fieldOf = (found: Item, name: string): string | null => {
+    const value: unknown = Reflect.get(found.fields, name);
+    return typeof value === "string" ? value : null;
+  };
   const isTrashed = (
     scenario: ScenarioDatabase<NodeDatabaseClient>,
     name: ScenarioItemName,
@@ -270,9 +269,10 @@ describe("scenario seed", () => {
     const nameOf = new Map(nodes.map((n) => [n.collectionID, n]));
     const paths = nodes
       .map((n) => {
-        const parent = n.parentCollectionID
-          ? nameOf.get(n.parentCollectionID)
-          : undefined;
+        const parent =
+          n.parentCollectionID !== null && n.parentCollectionID !== 0
+            ? nameOf.get(n.parentCollectionID)
+            : undefined;
         return parent
           ? `${parent.collectionName}/${n.collectionName}`
           : n.collectionName;
@@ -286,10 +286,15 @@ describe("scenario seed", () => {
       "Thesis/Methods",
     ]);
 
-    const memberships = getCollectionIDsByItem(
-      db,
-      item(scenario, "yearMonthBook").itemID,
-    ).map((id) => nameOf.get(id)?.key);
+    const memberships = (
+      db.$client
+        .prepare(
+          "select collectionID from collectionItems where itemID = ? and collectionID not in (select collectionID from deletedCollections)",
+        )
+        .all(item(scenario, "yearMonthBook").itemID) as {
+        collectionID: number;
+      }[]
+    ).map((row) => nameOf.get(row.collectionID)?.key);
     expect(memberships).toEqual(["CL2TCMTH"]);
   });
 

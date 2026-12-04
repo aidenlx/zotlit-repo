@@ -7,9 +7,9 @@ description: "Add a property, such as the journal name or the Zotero tags, to th
 import { Accordion, Accordions } from "fumadocs-ui/components/accordion";
 import { Card, Cards } from "fumadocs-ui/components/card";
 import { Steps, Step } from "fumadocs-ui/components/steps";
-import { Command } from "@/components/command";
-import { UiLabel } from "@/components/ui-label";
-import { m } from "@/paraglide/messages.js";
+import { Command } from "#components/command.tsx";
+import { UiLabel } from "#components/ui-label.tsx";
+import { m } from "#paraglide/messages.js";
 
 Open the <UiLabel name={m.workbench_tab_properties()} /> tab, select <UiLabel name={m.workbench_properties_add()} />, and link a property to a Zotero field. Then run <Command inline name={m.command_update_note_metadata_name()} /> to bring it into a note you already have.
 

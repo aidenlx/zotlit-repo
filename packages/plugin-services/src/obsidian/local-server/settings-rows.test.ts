@@ -1,6 +1,5 @@
 import type { Settings } from "#core/settings/schema.ts";
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
-// @vitest-environment happy-dom
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Stream } from "effect";
 import type { SettingDefinitionItem } from "obsidian";

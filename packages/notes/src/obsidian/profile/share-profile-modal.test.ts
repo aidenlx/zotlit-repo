@@ -1,6 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 // @vitest-environment happy-dom
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,14 +20,13 @@ import type {
   ProfileId,
   ProfileSelector,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import { until } from "@zotlit/plugin-kernel/__fixtures__/eventually.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TemplateFacade } from "@zotlit/templates/facade";
 
 import type { Profile, ProfileShareOptions } from "./service.ts";
-import { ShareProfileModal } from "./share-profile-modal.ts";
 import type { ShareOutput } from "./share-profile-modal.ts";
+import { ShareProfileModal } from "./share-profile-modal.ts";
 
 import { profileServiceFixture } from "#__fixtures__/profile/service.ts";
 import { shareProfile } from "#desktop/profile/dialogs.ts";
@@ -72,7 +71,8 @@ const sharePlan = Effect.fnUntraced(function* (
   selector: ProfileSelector,
 ) {
   const plan = yield* profile.prepareShare(selector);
-  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+  const context = yield* Effect.context<never>();
+  const runSync = Effect.runSyncWith(context);
   return {
     ...plan,
     render: (options: ProfileShareOptions) => runSync(plan.render(options)),
@@ -126,11 +126,8 @@ effectIt.effect(
       );
       const before = new Map(f.vault.contents);
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, id),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, id);
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -176,11 +173,8 @@ effectIt.effect(
         Effect.promise(() => profileServiceFixture()),
       );
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, "default"),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, "default");
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -229,11 +223,8 @@ Annotation`;
         ),
       );
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, id),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, id);
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -273,11 +264,8 @@ effectIt.effect(
         ),
       );
       const share = recordedOutput();
-      const modal = new ShareProfileModal(
-        f.app,
-        yield* sharePlan(f.profileService, id),
-        share,
-      );
+      const sharePlanResult = yield* sharePlan(f.profileService, id);
+      const modal = new ShareProfileModal(f.app, sharePlanResult, share);
       modal.contentEl = document.createElement("div");
       using controls = observeControls(modal.contentEl);
       modal.onOpen();
@@ -391,20 +379,33 @@ const sharing = Effect.fnUntraced(function* (
   const clipboard = yield* spy(() =>
     vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(),
   );
-  const showSaveDialog = vi.fn(() => answer(folder));
+  const asked = yield* Deferred.make<void>();
+  const showSaveDialog = vi.fn((): ReturnType<typeof answer> => {
+    Deferred.doneUnsafe(asked, Effect.void);
+    return answer(folder);
+  });
   yield* spy(() =>
     vi
       .spyOn(nativeDialog, "requireDialog")
       .mockReturnValue(dialogWith(showSaveDialog)),
   );
-  const opened = yield* spy(() => vi.spyOn(Modal.prototype, "open"));
+  const shown = yield* Deferred.make<void>();
+  const open = Reflect.get(Modal.prototype, "open");
+  yield* spy(() =>
+    vi.spyOn(Modal.prototype, "open").mockImplementation(function (
+      this: Modal,
+    ) {
+      open.call(this);
+      Deferred.doneUnsafe(shown, Effect.void);
+    }),
+  );
   const services = yield* Effect.promise(() => f.runtime.context());
   const pending = yield* shareProfile(f.app, id).pipe(
     Effect.provideContext(services),
     Effect.provide(Layer.merge(testNotifier().layer, NodeFileSystem.layer)),
     Effect.forkChild({ startImmediately: true }),
   );
-  yield* until(() => opened.mock.calls.length === 1);
+  yield* Deferred.await(shown);
   const modal = Modal.instances.at(-1)!;
   expect(modal).toBeInstanceOf(ShareProfileModal);
   const controls = yield* spy(() => observeControls(modal.contentEl));
@@ -415,6 +416,7 @@ const sharing = Effect.fnUntraced(function* (
     pending,
     clipboard,
     showSaveDialog,
+    asked,
     folder,
   };
 });
@@ -441,7 +443,8 @@ effectIt.effect(
       yield* output(s, m.profile_share_copy());
       const copied = s.clipboard.mock.calls[0]![0];
       yield* output(s, m.profile_share_save());
-      expect(yield* Effect.promise(() => readFile(saved, "utf8"))).toBe(copied);
+      const file = yield* Effect.promise(() => readFile(saved, "utf8"));
+      expect(file).toBe(copied);
       s.modal.onClose();
       yield* Fiber.join(s.pending);
     }),
@@ -451,10 +454,12 @@ effectIt.effect("cancels a save without writing", () =>
   Effect.gen(function* () {
     const s = yield* sharing();
     yield* press(s, m.profile_share_save());
-    yield* until(() => s.showSaveDialog.mock.calls.length === 1);
+    yield* Deferred.await(s.asked);
+    expect(s.showSaveDialog).toHaveBeenCalledOnce();
     s.modal.onClose();
     yield* Fiber.join(s.pending);
-    expect(yield* Effect.promise(() => readdir(s.folder))).toEqual([]);
+    const readdirResult = yield* Effect.promise(() => readdir(s.folder));
+    expect(readdirResult).toEqual([]);
   }),
 );
 
@@ -468,14 +473,16 @@ effectIt.effect(
       }>();
       const s = yield* sharing(() => selection.promise);
       yield* press(s, m.profile_share_save());
-      yield* until(() => s.showSaveDialog.mock.calls.length === 1);
+      yield* Deferred.await(s.asked);
+      expect(s.showSaveDialog).toHaveBeenCalledOnce();
       s.modal.onClose();
       selection.resolve({
         canceled: false,
         filePath: join(s.folder, "Default.md"),
       });
       yield* Fiber.join(s.pending);
-      expect(yield* Effect.promise(() => readdir(s.folder))).toEqual([]);
+      const readdirResult = yield* Effect.promise(() => readdir(s.folder));
+      expect(readdirResult).toEqual([]);
     }),
 );
 

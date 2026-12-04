@@ -14,7 +14,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-scope/atoms.ts";
 import type { LibraryScopeState } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { notedItemKeysAtom } from "@zotlit/plugin-services/obsidian/note-index/atoms.ts";
-import { QueryService } from "@zotlit/query-views/desktop/item-query/service.ts";
+import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import {
   zoteroRevisionAtom,
   zoteroTreeUnavailableAtom,
@@ -25,6 +25,7 @@ import type {
   LibraryScope,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
+import type { LibraryNode, ReadingStateFacet } from "./document.ts";
 import {
   nodeCount,
   nodeKey,
@@ -33,9 +34,8 @@ import {
   tagNames,
   unreadCount,
 } from "./document.ts";
-import type { LibraryNode, ReadingStateFacet } from "./document.ts";
-import { collectionTree, sameLibrary } from "./tree.ts";
 import type { LibraryCounts, TreeLibrary } from "./tree.ts";
+import { collectionTree, sameLibrary } from "./tree.ts";
 
 export interface TreeSession {
   readonly node: LibraryNode;
@@ -256,8 +256,11 @@ const readTree = (shown: readonly AvailableLibrary[]) =>
     const query = yield* QueryService;
     const paths = yield* Effect.gen(function* () {
       const snapshot = yield* reads.snapshot;
-      return yield* Effect.forEach(shown, ({ libraryID }) =>
-        snapshot.CollectionPaths({ libraryIDs: [libraryID] }),
+      return yield* Effect.forEach(
+        shown,
+        ({ libraryID }) =>
+          snapshot.CollectionPaths({ libraryIDs: [libraryID] }),
+        { concurrency: 1 },
       );
     }).pipe(
       Effect.scoped,

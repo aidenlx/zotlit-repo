@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import { maskWikilinks } from "./scan.ts";
 
-import { scanNote } from "#core/citation-index/scan-note.ts";
+import { scanNote } from "#worker/citation-index/scan-note.ts";
 
 it("groups an Author-in-text Citation with its trailing items", () => {
   const source = "Before @a [{p. 3}; @b] after";

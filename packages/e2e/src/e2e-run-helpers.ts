@@ -39,32 +39,19 @@ export function unreadOf(
 export async function openProfilesSettings(
   vaultId: string,
   pageId:
+    | "settings_page_account"
+    | "settings_page_citations"
     | "settings_page_profiles"
     | "settings_page_advanced"
     | "settings_page_zotero",
 ) {
   await obRun(
     vaultId,
-    async ({ app }) => {
+    async ({ app }, { pageId }) => {
       app.vault.setConfig("settingsPopoutWindow", false);
       app.setting.open();
-    },
-    undefined,
-  );
-  await obRun(
-    vaultId,
-    async ({ app }) => {
-      app.setting.openTabById("zotlit");
-    },
-    undefined,
-  );
-  await obRun(
-    vaultId,
-    async ({ app }, { pageId }) => {
-      app.setting.navigateToSearchResult({
-        tab: app.setting.activeTab!,
-        pagePath: [pageId],
-      });
+      const tab = app.setting.openTabById("zotlit")!;
+      app.setting.navigateToSearchResult({ tab, pagePath: [pageId] });
     },
     { pageId },
   );
@@ -162,9 +149,9 @@ export async function activeTab(vaultId: string): Promise<ActiveTab> {
         type: view?.getViewType() ?? null,
         path: file?.path ?? null,
         key: file
-          ? (app.metadataCache.getFileCache(file)?.frontmatter?.[
+          ? ((app.metadataCache.getFileCache(file)?.frontmatter?.[
               "zotero-key"
-            ] ?? null)
+            ] as string | undefined) ?? null)
           : null,
         opening: !!(app.workspace.activeLeaf as { working?: boolean } | null)
           ?.working,

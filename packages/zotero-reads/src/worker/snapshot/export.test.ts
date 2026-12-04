@@ -7,12 +7,28 @@ import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import annotationSchema from "@zotlit/db/contract/annotation.schema.json";
 import filenameSchema from "@zotlit/db/contract/filename.schema.json";
+import fullContract from "@zotlit/db/contract/ir.json" with { type: "json" };
+import runtimeContract from "@zotlit/db/contract/ir.runtime.json" with { type: "json" };
 import noteSchema from "@zotlit/db/contract/note.schema.json";
 import { planItemFilter, queryItemFrom } from "@zotlit/item-query";
+import { anyOf, arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
 import { MARKER_KEYS } from "./allowlist.ts";
 import { exportItemSnapshot } from "./export.ts";
+
+import { snapshotRevision } from "#desktop/snapshot-revision.ts";
+
+function guardContract<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  return new Proxy(value, {
+    get(target, key, receiver) {
+      if (key === "description" || key === "examples")
+        throw new Error(`The snapshot read template documentation: ${key}`);
+      return guardContract(Reflect.get(target, key, receiver) as unknown);
+    },
+  });
+}
 
 const CONTRACT_FIELD_ALIASES = ["abstract", "containerTitle", "citekey"];
 
@@ -35,15 +51,39 @@ const CUSTOM_FIELD_SEED = `
   insert into itemData (itemID, fieldID, valueID) values (1, 13, 103);
 `;
 const SEEDED_CUSTOM_FIELDS = ["shelfLocation"];
+const SAMPLE_OPTIONS = {
+  provenance: { kind: "sample", id: "journal-article" },
+  revision: snapshotRevision,
+} as const;
 
 describe("exportItemSnapshot", () => {
+  it("exports snapshot roots without reading template descriptions or examples", () => {
+    using fixture = createFixture();
+    using restore = new DisposableStack();
+    for (const contract of [fullContract, runtimeContract]) {
+      const types = contract.types;
+      restore.defer(() => {
+        contract.types = types;
+      });
+      contract.types = guardContract(types);
+    }
+    const snapshot = exportItemSnapshot(
+      fixture.client,
+      { library: { type: "personal" }, key: "MAIN2345" },
+      SAMPLE_OPTIONS,
+    );
+    expect(snapshot.roots.note.title).toBe("An exported paper");
+    expect(snapshot.roots.filename.title).toBe("An exported paper");
+    expect(snapshot.roots.annotations).toHaveLength(1);
+  });
+
   it("exports the selected Item with contract identity and provenance", () => {
     using fixture = createFixture();
 
     const snapshot = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
 
     expect(snapshot).toMatchObject({
@@ -63,13 +103,11 @@ describe("exportItemSnapshot", () => {
       },
       descriptors: {
         note: {
-          stringCoercions: expect.arrayContaining([
-            { path: ["date"], value: "2026" },
-          ]),
-          temporalValues: expect.arrayContaining([
+          stringCoercions: arrayContaining([{ path: ["date"], value: "2026" }]),
+          temporalValues: arrayContaining([
             { path: ["dateAdded"], type: "Temporal.Instant" },
           ]),
-          graphReferences: expect.any(Array),
+          graphReferences: anyOf(Array),
         },
       },
     });
@@ -87,7 +125,7 @@ describe("exportItemSnapshot", () => {
     const snapshot = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
 
     const item = queryItemFrom(snapshot.seed!);
@@ -109,7 +147,7 @@ describe("exportItemSnapshot", () => {
     const snapshot = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
     const json = JSON.stringify(snapshot);
 
@@ -139,7 +177,7 @@ describe("exportItemSnapshot", () => {
     const snapshot = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
 
     expect(snapshot.roots.note).not.toHaveProperty("undeclaredZoteroField");
@@ -159,7 +197,7 @@ describe("exportItemSnapshot", () => {
     const snapshot = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
 
     const undeclared = [
@@ -181,30 +219,25 @@ describe("exportItemSnapshot", () => {
     expect(undeclared).toEqual([]);
   });
 
-  it("redacts the personal-library web link and keeps the group form", () => {
+  it("carries the web link the note carries, personal or group", () => {
     using fixture = createFixture();
 
     const personal = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
     const group = exportItemSnapshot(
       fixture.client,
       { library: { type: "group", groupID: 4242 }, key: "GRUP2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
 
-    expect(personal.roots.note.weblink).toBeNull();
-    expect(JSON.stringify(personal)).not.toContain("Ada Researcher");
-    expect(personal.unavailable).toEqual(
-      expect.arrayContaining([
-        {
-          path: "zt.weblink",
-          reason:
-            "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots.",
-        },
-      ]),
+    expect(personal.roots.note.weblink).toBe(
+      "https://www.zotero.org/ada_researcher/items/MAIN2345",
+    );
+    expect(personal.unavailable).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: "zt.weblink" })]),
     );
     expect(group.roots.note.weblink).toBe(
       "https://www.zotero.org/groups/4242/items/GRUP2345",
@@ -220,22 +253,25 @@ describe("exportItemSnapshot", () => {
     const snapshot = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
 
     expect(snapshot.roots.annotations).toHaveLength(1);
     expect(snapshot.unavailable).toEqual(
       expect.arrayContaining([
         {
-          path: "annotations[0].zt.parentItem.weblink",
-          reason:
-            "A personal-library web link carries the Zotero account name, so it is not included in Item Snapshots.",
-        },
-        {
           path: "annotations[0].zt.parentAttachment.filePath",
           reason: "Attachment paths are not included in Item Snapshots.",
         },
       ]),
+    );
+    expect(snapshot.roots.annotations[0]).toMatchObject({
+      parentItem: {
+        weblink: "https://www.zotero.org/ada_researcher/items/MAIN2345",
+      },
+    });
+    expect(snapshot.unavailable.map(({ path }) => path)).not.toContain(
+      "annotations[0].zt.parentItem.weblink",
     );
   });
 
@@ -244,7 +280,7 @@ describe("exportItemSnapshot", () => {
     const snapshot = exportItemSnapshot(
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
-      { provenance: { kind: "sample", id: "journal-article" } },
+      SAMPLE_OPTIONS,
     );
     const ajv = new Ajv2020({ strict: true });
 
@@ -264,7 +300,7 @@ describe("exportItemSnapshot", () => {
       fixture.client,
       { library: { type: "personal" }, key: "MAIN2345" },
       {
-        provenance: { kind: "sample", id: "journal-article" },
+        ...SAMPLE_OPTIONS,
         vaultTargets: {
           notes: { NOTE2345: "Notes/Reading note.md" },
           attachments: { ATCH2345: "Attachments/paper.pdf" },
@@ -306,7 +342,7 @@ describe("exportItemSnapshot", () => {
         fixture.client,
         { library: { type: "personal" }, key: "MAIN2345" },
         {
-          provenance: { kind: "sample", id: "journal-article" },
+          ...SAMPLE_OPTIONS,
           vaultTargets: { attachments: { ATCH2345: path } },
         },
       );
@@ -332,6 +368,7 @@ describe("exportItemSnapshot", () => {
             installationId: "installation-1",
             vault: "/Users/researcher/Vault",
           },
+          revision: snapshotRevision,
         },
       ),
     ).toThrow("absolute path");

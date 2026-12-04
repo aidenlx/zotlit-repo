@@ -15,14 +15,17 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 
-import { ATTACHMENTS, collectQuery, consumeQuery, ITEMS } from "./index.ts";
+import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { ItemQueryRequest } from "./index.ts";
-import { runEffect } from "./test-helpers.ts";
+import { ATTACHMENTS, collectQuery, consumeQuery, ITEMS } from "./index.ts";
 
 setFlagsFromString("--no-opt");
 setFlagsFromString("--no-maglev");
 setFlagsFromString("--expose-gc");
-const collectGarbage = runInNewContext("gc") as () => void;
+const collectGarbage = runInNewContext("gc") as (options?: {
+  type: "minor";
+}) => void;
+const scavenge = () => collectGarbage({ type: "minor" });
 
 const BULK_ITEMS = 2600;
 const PERSONAL_ITEMS = 10;
@@ -236,6 +239,47 @@ describe("the rows a limited query retains", () => {
   );
 });
 
+it.each([
+  {
+    name: "a scan that loads nothing",
+    request: {
+      fields: [],
+      sort: [{ field: "dateModified", direction: "asc" }],
+    },
+  },
+  {
+    name: "a scan that hydrates every Item for the sort",
+    request: { fields: [], sort: byTitle },
+  },
+] satisfies { name: string; request: Request }[])(
+  "a scavenge frees the rows of a finished page in $name",
+  async ({ request }) => {
+    const scanned: WeakRef<object>[] = [];
+    const run = await runEffect(
+      collectQuery(ITEMS, { libraries: [BULK_LIBRARY], limit: 10, ...request }),
+      {
+        client: scenario.db,
+        keepStatements: false,
+        tuning: { scanPageSize: 50, hydrateChunkSize: 50 },
+        onEvent: (event) => {
+          if (event.type !== "statement") return;
+          const { reader, rows } = event.statement;
+          if (reader !== "scan-page") return;
+          scavenge();
+          for (const row of rows) scanned.push(new WeakRef(row as object));
+        },
+      },
+    );
+    expect(run.exit._tag).toBe("Success");
+    expect(scanned).toHaveLength(BULK_ITEMS);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    scavenge();
+    expect(scanned.filter((row) => row.deref()).length).toBeLessThan(
+      BULK_ITEMS / 10,
+    );
+  },
+);
+
 it.each([undefined, "library"])(
   "incremental delivery retains one projected batch (group: %s)",
   async (group) => {
@@ -262,7 +306,7 @@ it.each([undefined, "library"])(
                   projected.filter((row) => row.deref()).length,
                 );
               }),
-            end: () => Effect.succeed(summary),
+            end: Effect.succeed(summary),
           }),
       ),
       {
@@ -373,7 +417,7 @@ it("keeps the limit plus one row per group when papers fan out to many Tag group
           retained = scanned.filter((row) => row.deref()).length;
           return {
             write: () => Effect.void,
-            end: () => Effect.succeed(summary),
+            end: Effect.succeed(summary),
           };
         }),
     ),
@@ -392,7 +436,9 @@ it("keeps the limit plus one row per group when papers fan out to many Tag group
   const result = run.exit.value;
   expect(scanned).toHaveLength(BULK_ITEMS);
   const papers = (residue: number) => (residue < 200 ? 9 : 8);
-  expect(result.groups!.map(({ value, count }) => [value, count])).toEqual([
+  expect(
+    Array.from(result.groups!, ({ value, count }) => [value, count]),
+  ).toEqual([
     ["bulk", BULK_ITEMS],
     ["bulk-fifth", 520],
     ...Array.from({ length: TAGS }, (_, index) => [

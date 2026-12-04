@@ -1,12 +1,15 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Layer, Scope } from "effect";
+import { Deferred, Effect, Exit, Layer, Option, Scope } from "effect";
 import { describe, expect } from "vitest";
 
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { openTestBridge } from "@zotlit/plugin-kernel/__fixtures__/effect-bridge.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import {
   inProcessClient,
   memoryOpener,
@@ -41,7 +44,8 @@ function services(
       inProcessClient(layerRcRef(memoryOpener(() => seed).open)),
     ),
     Layer.mock(ZoteroPref, { current: zoteroPref }),
-    layerTestObsidianEnv({ basePath: "/vault" }),
+    layerTestObsidianEnv(),
+    layerTestVaultDisk({ basePath: "/vault" }),
   );
 }
 
@@ -54,13 +58,52 @@ const OPENABLE_FIXTURE = [
   },
 ];
 
+const NO_PDFS = { attachments: [], filesUnavailable: false };
+
 describe("literatureNoteAttachments", () => {
+  it.effect(
+    "answers no Attachments while the online library is the source, and says that its PDF files are not on this computer",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* literatureNoteAttachments("ABCD2345").pipe(
+          Effect.provide(services()),
+          Effect.provideService(
+            LibrarySource,
+            stubService<LibrarySource["Service"]>("LibrarySource", {
+              active: "web-api",
+            }),
+          ),
+        );
+        expect(result).toStrictEqual({
+          attachments: [],
+          filesUnavailable: true,
+        });
+      }),
+  );
+
+  it.effect(
+    "says nothing of files for an Item without a PDF under the online library",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* literatureNoteAttachments("NOPDF234").pipe(
+          Effect.provide(services()),
+          Effect.provideService(
+            LibrarySource,
+            stubService<LibrarySource["Service"]>("LibrarySource", {
+              active: "web-api",
+            }),
+          ),
+        );
+        expect(result).toStrictEqual(NO_PDFS);
+      }),
+  );
+
   it.effect("answers no Attachments while the database cannot be read", () =>
     Effect.gen(function* () {
       const result = yield* literatureNoteAttachments("ABCD2345").pipe(
         Effect.provide(services(null)),
       );
-      expect(result).toStrictEqual([]);
+      expect(result).toStrictEqual(NO_PDFS);
     }),
   );
 
@@ -71,7 +114,7 @@ describe("literatureNoteAttachments", () => {
         const result = yield* literatureNoteAttachments("ABCD2345g999").pipe(
           Effect.provide(services()),
         );
-        expect(result).toStrictEqual([]);
+        expect(result).toStrictEqual(NO_PDFS);
       }),
   );
 
@@ -82,7 +125,7 @@ describe("literatureNoteAttachments", () => {
         const result = yield* literatureNoteAttachments("ZZZZ2345").pipe(
           Effect.provide(services()),
         );
-        expect(result).toStrictEqual([]);
+        expect(result).toStrictEqual(NO_PDFS);
       }),
   );
 
@@ -91,8 +134,20 @@ describe("literatureNoteAttachments", () => {
       const result = yield* literatureNoteAttachments("NOPDF234").pipe(
         Effect.provide(services()),
       );
-      expect(result).toStrictEqual([]);
+      expect(result).toStrictEqual(NO_PDFS);
     }),
+  );
+
+  it.effect(
+    "answers no Attachments where the vault has no folder on disk",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* literatureNoteAttachments("ABCD2345").pipe(
+          Effect.provideService(VaultDiskOption, Option.none()),
+          Effect.provide(services()),
+        );
+        expect(result).toStrictEqual(NO_PDFS);
+      }),
   );
 
   it.effect("resolves the Item's Attachments through the database", () =>
@@ -100,7 +155,10 @@ describe("literatureNoteAttachments", () => {
       const result = yield* literatureNoteAttachments("ABCD2345").pipe(
         Effect.provide(services()),
       );
-      expect(result).toStrictEqual(OPENABLE_FIXTURE);
+      expect(result).toStrictEqual({
+        attachments: OPENABLE_FIXTURE,
+        filesUnavailable: false,
+      });
     }),
   );
 });
@@ -112,7 +170,8 @@ describe("bindLiteratureNoteAttachments", () => {
     const bridge = yield* Effect.acquireDisposable(
       Effect.sync(() => openTestBridge()),
     );
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+    const scopeResult = yield* Scope.Scope;
+    const scope = yield* Scope.fork(scopeResult);
     const context = yield* Layer.buildWithScope(layer, scope);
     return {
       handle: bindLiteratureNoteAttachments(bridge, context),
@@ -126,11 +185,13 @@ describe("bindLiteratureNoteAttachments", () => {
   it.effect("resolves with the Item's Attachments", () =>
     Effect.gen(function* () {
       const { handle } = yield* handleOver();
-      expect(
-        yield* Effect.promise(() =>
-          handle.literatureNoteAttachments("ABCD2345"),
-        ),
-      ).toStrictEqual(OPENABLE_FIXTURE);
+      const literatureNoteAttachments = yield* Effect.promise(() =>
+        handle.literatureNoteAttachments("ABCD2345"),
+      );
+      expect(literatureNoteAttachments).toStrictEqual({
+        attachments: OPENABLE_FIXTURE,
+        filesUnavailable: false,
+      });
     }),
   );
 
@@ -152,7 +213,8 @@ describe("bindLiteratureNoteAttachments", () => {
         yield* Deferred.await(reading);
         yield* unload;
 
-        expect(yield* Effect.promise(() => lookup)).toBeUndefined();
+        const lookupResult = yield* Effect.promise(() => lookup);
+        expect(lookupResult).toBeUndefined();
       }),
   );
 
@@ -160,11 +222,10 @@ describe("bindLiteratureNoteAttachments", () => {
     Effect.gen(function* () {
       const { handle, unload } = yield* handleOver();
       yield* unload;
-      expect(
-        yield* Effect.promise(() =>
-          handle.literatureNoteAttachments("ABCD2345"),
-        ),
-      ).toStrictEqual([]);
+      const literatureNoteAttachments = yield* Effect.promise(() =>
+        handle.literatureNoteAttachments("ABCD2345"),
+      );
+      expect(literatureNoteAttachments).toStrictEqual(NO_PDFS);
     }),
   );
 });

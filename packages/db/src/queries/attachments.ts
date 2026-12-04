@@ -1,12 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { Attachment } from "#lib/zt-attach.ts";
+import { sql } from "drizzle-orm";
 
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-import { defineQuery, defineKeyedQuery } from "./_shared.ts";
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
-import { groupIDForLibrary, resolveGroupID } from "./libraries.ts";
-import type { GroupIDMemo } from "./libraries.ts";
+import { defineQuery, defineKeyedQuery, itemIDOfKey } from "./_shared.ts";
+import { libraryGroupID } from "./libraries.ts";
 
 const attachmentFindOptions = {
   columns: {
@@ -24,6 +24,7 @@ const attachmentFindOptions = {
         dateAdded: true,
         dateModified: true,
       },
+      extras: { groupID: (item) => libraryGroupID(item.libraryID) },
       with: {
         itemData: {
           columns: {},
@@ -56,11 +57,13 @@ const attachmentByKeyQuery = defineQuery<{
 }>()((db, { placeholder }) =>
   db.query.itemAttachments.findMany({
     where: {
-      item_itemID: {
-        key: placeholder("key"),
-        libraryID: placeholder("libraryID"),
-        deletedItem: false,
-      },
+      RAW: (attachment) =>
+        itemIDOfKey(
+          attachment.itemID,
+          placeholder("libraryID"),
+          sql`= ${placeholder("key")}`,
+        ),
+      item_itemID: { deletedItem: false },
     },
     ...attachmentFindOptions,
   }),
@@ -70,14 +73,12 @@ const attachmentsByKeysQuery = defineKeyedQuery<
   string,
   { libraryID: number }
 >()(
-  (db, { placeholder, contains }) =>
+  (db, { placeholder, containsItemKey }) =>
     db.query.itemAttachments.findMany({
       where: {
-        item_itemID: {
-          RAW: (item) => contains(item.key),
-          libraryID: placeholder("libraryID"),
-          deletedItem: false,
-        },
+        RAW: (attachment) =>
+          containsItemKey(attachment.itemID, placeholder("libraryID")),
+        item_itemID: { deletedItem: false },
       },
       ...attachmentFindOptions,
     }),
@@ -117,7 +118,8 @@ const attachmentPageQuery = defineQuery<{
 type AttachmentRow = QueryRow<typeof attachmentsByParentsQuery>;
 type AttachmentWithParentRow = QueryRow<typeof attachmentPageQuery>;
 
-function toAttachment(row: AttachmentRow, groupID: number | null): Attachment {
+function toAttachment(row: AttachmentRow): Attachment {
+  const { groupID } = row.item_itemID;
   const path =
     row.linkMode === 3
       ? (row.item_itemID.itemData[0]?.itemDataValue?.value ?? null)
@@ -140,11 +142,9 @@ function toAttachment(row: AttachmentRow, groupID: number | null): Attachment {
 export function getAttachmentsByParents(
   db: ZoteroDatabase,
   parentItemIDs: readonly number[],
-  opts?: { memo?: GroupIDMemo },
 ): Attachment[] {
-  const memo = opts?.memo ?? new Map();
   return attachmentsByParentsQuery(db, parentItemIDs).map((row) =>
-    toAttachment(row, resolveGroupID(db, row.item_itemID.libraryID, memo)),
+    toAttachment(row),
   );
 }
 
@@ -153,10 +153,9 @@ export function getAttachmentsByKey(
   libraryID: number,
   keys: readonly string[],
 ): Attachment[] {
-  const rows = attachmentsByKeysQuery(db, keys, { params: { libraryID } });
-  if (rows.length === 0) return [];
-  const groupID = groupIDForLibrary(db, libraryID);
-  return rows.map((row) => toAttachment(row, groupID));
+  return attachmentsByKeysQuery(db, keys, { params: { libraryID } }).map(
+    (row) => toAttachment(row),
+  );
 }
 
 export function getAttachmentByKey(
@@ -165,8 +164,7 @@ export function getAttachmentByKey(
   libraryID: number,
 ): Attachment | null {
   const row = attachmentByKeyQuery.prepared(db).all({ libraryID, key })[0];
-  if (!row) return null;
-  return toAttachment(row, groupIDForLibrary(db, libraryID));
+  return row ? toAttachment(row) : null;
 }
 
 export interface AttachmentWithParentKey extends Attachment {
@@ -176,24 +174,20 @@ export interface AttachmentWithParentKey extends Attachment {
 export function getAttachmentPage(
   db: ZoteroDatabase,
   page: { afterItemID: number; limit: number },
-  opts?: { memo?: GroupIDMemo },
 ): AttachmentWithParentKey[] {
-  const memo = opts?.memo ?? new Map();
   return attachmentPageQuery
     .prepared(db)
     .all(page)
-    .map((row) => toAttachmentWithParentKey(db, row, memo));
+    .map((row) => toAttachmentWithParentKey(row));
 }
 
 function toAttachmentWithParentKey(
-  db: ZoteroDatabase,
   row: AttachmentWithParentRow,
-  memo: GroupIDMemo,
 ): AttachmentWithParentKey {
-  const groupID = resolveGroupID(db, row.item_itemID.libraryID, memo);
+  const { groupID } = row.item_itemID;
   const parentKey = row.item_parentItemID?.key;
   return {
-    ...toAttachment(row, groupID),
+    ...toAttachment(row),
     parentIndexedKey:
       parentKey === undefined ? null : formatIndexedKey(parentKey, groupID),
   };
@@ -202,10 +196,7 @@ function toAttachmentWithParentKey(
 export function getAttachmentByItemId(
   db: ZoteroDatabase,
   itemID: number,
-  opts?: { memo?: GroupIDMemo },
 ): Attachment | null {
   const row = attachmentByItemIdQuery.prepared(db).all({ itemID })[0];
-  if (!row) return null;
-  const memo = opts?.memo ?? new Map();
-  return toAttachment(row, resolveGroupID(db, row.item_itemID.libraryID, memo));
+  return row ? toAttachment(row) : null;
 }

@@ -49,6 +49,20 @@ export function tabsFor(kind: WorkbenchDocumentKind): readonly WorkbenchTab[] {
   return KIND_TABS[kind];
 }
 
+export function enabledTabs(
+  tabs: readonly WorkbenchTab[],
+  defaultProfile: boolean,
+): readonly WorkbenchTab[] {
+  return defaultProfile ? tabs.filter((tab) => tab !== "match") : tabs;
+}
+
+export function tabDisabled(
+  tab: WorkbenchTab,
+  options: { readonly editor: boolean; readonly defaultProfile: boolean },
+): boolean {
+  return !options.editor || (options.defaultProfile && tab === "match");
+}
+
 const TAB_LABEL: Record<WorkbenchTab, () => string> = {
   note: m.workbench_tab_note,
   annotation: m.workbench_tab_annotation,

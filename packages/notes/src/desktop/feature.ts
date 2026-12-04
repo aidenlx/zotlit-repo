@@ -4,16 +4,14 @@ import { ExcerptPreparation } from "@zotlit/annotations/desktop/excerpt-image/pr
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
-import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
-import { registerCitationSuggest } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import { profileRevision } from "@zotlit/obsidian-desktop/profile-revision.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { AttachmentImport } from "@zotlit/plugin-services/desktop/attachment-import/service.ts";
-import { bindItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/handle.ts";
-import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -26,18 +24,23 @@ import {
 import type { FeatureContext } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import {
+  layerLinkNotes,
+  layerLinkNotesCommand,
+  LinkNotes,
+  linkNotesDefinition,
+} from "./link-notes/service.ts";
 import { bindNoteActions } from "./note-feature/actions-handle.ts";
 import type { NoteActionServices } from "./note-feature/actions-view.ts";
 import {
   addNoteFeatureActions,
   noteFeatureFileMenu,
 } from "./note-feature/actions.ts";
-import { citationTemplateOf } from "./note-feature/citation-template.ts";
-import { bindNoteCitations } from "./note-feature/citations-handle.ts";
 import type { NoteCitationServices } from "./note-feature/citations-handle.ts";
+import { bindNoteCitations } from "./note-feature/citations-handle.ts";
 import { layerCitekeyNoteActions } from "./note-feature/citekey-actions.ts";
-import { bindNoteCreation } from "./note-feature/creation-handle.ts";
 import type { NoteCreationServices } from "./note-feature/creation-handle.ts";
+import { bindNoteCreation } from "./note-feature/creation-handle.ts";
 import { bindNoteFeature } from "./note-feature/handle.ts";
 import { layerNoteFeatureNotices } from "./note-feature/notices.ts";
 import type { NoteFeatureHandle } from "./note-feature/operations.ts";
@@ -224,6 +227,22 @@ export const notes = extendFeature(obsidianNotes, {
       },
       layerAnnotationNoteActions,
     ),
+    serviceGroup(
+      "LinkNotes",
+      {
+        provides: [LinkNotes],
+        requires: [
+          CitationLookup,
+          LibraryScope,
+          MetadataCache,
+          NoteIndex,
+          PluginSettings,
+          Vault,
+          ZoteroReads,
+        ],
+      },
+      layerLinkNotes,
+    ),
   ],
   registrations: [
     registration("NoteFeatureNotices", layerNoteFeatureNotices),
@@ -240,6 +259,7 @@ export const notes = extendFeature(obsidianNotes, {
     ),
     registration("ProfileActions", layerProfileActions),
     registration("NoteLinkRequests", layerNoteLinkRequests),
+    registration("LinkNotesCommand", layerLinkNotesCommand),
   ],
   protocol: noteLinks(),
   settingTab: {
@@ -247,6 +267,7 @@ export const notes = extendFeature(obsidianNotes, {
       [literatureNoteSlots.citationStyle]: (ctx) => [
         referencesStyleDefinition(ctx),
       ],
+      [literatureNoteSlots.linkNotes]: (ctx) => [linkNotesDefinition(ctx)],
     },
   },
   handles: (ctx) => {
@@ -270,19 +291,9 @@ export const notes = extendFeature(obsidianNotes, {
     };
   },
   onload: (ctx) => {
-    const { plugin, app, bridge, read } = ctx;
+    const { plugin } = ctx;
     const deps = noteActionDeps(ctx);
     addNoteFeatureActions(plugin, deps);
-    registerCitationSuggest(plugin, {
-      app,
-      lookup: bindItemLookup(bridge, read(ItemLookup)),
-      citationTemplate: citationTemplateOf(noteFeatureHandle(ctx)),
-      settings: read(PluginSettings),
-      bridge,
-      citationLookup: read(CitationLookup),
-      citationIndex: read(CitationIndex),
-      useLedger: read(UseLedger),
-    });
     return { fileMenu: { "note-feature": noteFeatureFileMenu(deps) } };
   },
 });

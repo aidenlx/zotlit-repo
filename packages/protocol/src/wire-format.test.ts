@@ -1,9 +1,14 @@
-import type * as v from "valibot";
+import type { Schema } from "effect";
+import { SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { noteStatusResponseSchema } from "./note-status.ts";
 import { notifyEventSchema } from "./notify.ts";
-import { SOURCE_ID_HEADER, SOURCE_MISMATCH_STATUS } from "./source-id.ts";
+import {
+  SOURCE_ID_HEADER,
+  SOURCE_MISMATCH_STATUS,
+  sourceMismatchResponseSchema,
+} from "./source-id.ts";
 import {
   batchUpdateRequestSchema,
   buildBatchProtocolUrl,
@@ -32,34 +37,17 @@ import { PROTOCOL_VERSION } from "./version.ts";
 const SOURCE = "a1b2c3d4";
 const COLLECTION = "ABCD2345";
 
-type ObjectSchema = v.ObjectSchema<
-  v.ObjectEntries,
-  v.ErrorMessage<v.ObjectIssue> | undefined
->;
-type VariantOption = ObjectSchema & {
-  entries: {
-    event: { literal: string };
-  };
-};
-type PipedObjectSchema = {
-  pipe: readonly [
-    ObjectSchema & { entries: Record<string, unknown> },
-    ...unknown[],
-  ];
-};
-
-function pipedObjectKeys(schema: unknown): string[] {
-  return Object.keys((schema as PipedObjectSchema).pipe[0].entries).sort();
+function encodedKeys(schema: Schema.Top): string[] {
+  const encoded = SchemaAST.toEncoded(schema.ast);
+  if (!SchemaAST.isObjects(encoded)) throw new Error("expected an object");
+  return encoded.propertySignatures.map(({ name }) => String(name)).sort();
 }
 
 function notifyWireSurface(): unknown {
-  return notifyEventSchema.options.map((option) => {
-    const entries = (option as VariantOption).entries;
-    return {
-      event: entries.event.literal,
-      fields: Object.keys(entries).sort(),
-    };
-  });
+  return notifyEventSchema.members.map((member) => ({
+    event: member.fields.event.literal,
+    fields: encodedKeys(member),
+  }));
 }
 
 function protocolUrlWireSurface(): unknown {
@@ -68,28 +56,28 @@ function protocolUrlWireSurface(): unknown {
     examples: protocolActions.map((action) =>
       buildProtocolUrl(action, 42, { sourceId: SOURCE }),
     ),
-    params: pipedObjectKeys(protocolQuerySchema),
+    params: encodedKeys(protocolQuerySchema),
   };
 }
 
 function updateManyUrlWireSurface(): unknown {
   return {
     example: buildBatchProtocolUrl([1, 2, 3], { sourceId: SOURCE }),
-    params: pipedObjectKeys(protocolBatchQuerySchema),
+    params: encodedKeys(protocolBatchQuerySchema),
   };
 }
 
 function exploreUrlWireSurface(): unknown {
   return {
     example: buildExploreProtocolUrl(42, { sourceId: SOURCE }),
-    params: pipedObjectKeys(exploreProtocolQuerySchema),
+    params: encodedKeys(exploreProtocolQuerySchema),
   };
 }
 
 function showInLibraryUrlWireSurface(): unknown {
   return {
     example: libraryViewUri("ABCD2345", 7),
-    params: pipedObjectKeys(showInLibraryProtocolQuerySchema),
+    params: encodedKeys(showInLibraryProtocolQuerySchema),
   };
 }
 
@@ -99,7 +87,7 @@ function importNoteUrlWireSurface(): unknown {
       sourceId: SOURCE,
       mode: "note",
     }),
-    params: pipedObjectKeys(importProtocolQuerySchema),
+    params: encodedKeys(importProtocolQuerySchema),
   };
 }
 
@@ -109,50 +97,55 @@ function importNotesUrlWireSurface(): unknown {
       sourceId: SOURCE,
       mode: "child",
     }),
-    params: pipedObjectKeys(importManyProtocolQuerySchema),
+    params: encodedKeys(importManyProtocolQuerySchema),
   };
 }
 
 function updateAllUrlWireSurface(): unknown {
   return {
     example: buildUpdateAllProtocolUrl(SOURCE, 7, COLLECTION),
-    params: pipedObjectKeys(updateAllProtocolQuerySchema),
+    params: encodedKeys(updateAllProtocolQuerySchema),
   };
 }
 
 function importAllNotesUrlWireSurface(): unknown {
   return {
     example: buildImportAllNotesProtocolUrl(SOURCE, 7, COLLECTION),
-    params: pipedObjectKeys(importAllNotesProtocolQuerySchema),
+    params: encodedKeys(importAllNotesProtocolQuerySchema),
+  };
+}
+
+function sourceMismatchBodyWireSurface(): unknown {
+  return {
+    reason: sourceMismatchResponseSchema.fields.reason.literals,
   };
 }
 
 function literatureNotesWireSurface(): unknown {
-  const schema = batchUpdateRequestSchema as ObjectSchema;
   return {
     method: "PUT",
     sourceHeader: SOURCE_ID_HEADER,
     sourceMismatchStatus: SOURCE_MISMATCH_STATUS,
-    body: Object.keys(schema.entries).sort(),
+    sourceMismatchBody: sourceMismatchBodyWireSurface(),
+    body: encodedKeys(batchUpdateRequestSchema),
   };
 }
 
 function noteStatusWireSurface(): unknown {
-  const schema = noteStatusResponseSchema as ObjectSchema;
   return {
     method: "GET",
     sourceHeader: SOURCE_ID_HEADER,
-    body: Object.keys(schema.entries).sort(),
+    body: encodedKeys(noteStatusResponseSchema),
   };
 }
 
 function zoteroNotesWireSurface(): unknown {
-  const schema = importNotesRequestSchema as ObjectSchema;
   return {
     method: "PUT",
     sourceHeader: SOURCE_ID_HEADER,
     sourceMismatchStatus: SOURCE_MISMATCH_STATUS,
-    body: Object.keys(schema.entries).sort(),
+    sourceMismatchBody: sourceMismatchBodyWireSurface(),
+    body: encodedKeys(importNotesRequestSchema),
   };
 }
 
@@ -216,6 +209,12 @@ describe("wire format", () => {
           ],
           "method": "PUT",
           "sourceHeader": "X-Zotlit-Source-Id",
+          "sourceMismatchBody": {
+            "reason": [
+              "other-database",
+              "online-library",
+            ],
+          },
           "sourceMismatchStatus": 409,
         },
         "noteStatus": {
@@ -313,6 +312,12 @@ describe("wire format", () => {
           ],
           "method": "PUT",
           "sourceHeader": "X-Zotlit-Source-Id",
+          "sourceMismatchBody": {
+            "reason": [
+              "other-database",
+              "online-library",
+            ],
+          },
           "sourceMismatchStatus": 409,
         },
       }

@@ -1,13 +1,15 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
+import { join, resolve } from "node:path";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { layerTestVaultDisk } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault-disk.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import {
-  DATA_DIR,
+  DATA_DIR as RESOLVER_DATA_DIR,
   openResolver,
 } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
 import type { ResolverHarnessOptions } from "@zotlit/plugin-services/obsidian/attachment-resolver/__fixtures__.ts";
@@ -16,16 +18,24 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import { defaults } from "./settings.ts";
 
-import { layerTargetOpener, TargetOpener } from "#desktop/attachment-open/open-target.ts";
-import type { NativeOpener, ReaderOutcome } from "#desktop/attachment-open/open-target.ts";
+import { layerTargetOpener } from "#desktop/attachment-open/open-target.ts";
+import type { NativeOpener } from "#desktop/attachment-open/open-target.ts";
+import { TargetOpener } from "#obsidian/attachment-open/open-target.ts";
+import type { ReaderOutcome } from "#obsidian/attachment-open/open-target.ts";
 import type { ObsidianOpenableAttachment } from "#core/attachment-open/resolve.ts";
 
-export const VAULT = "/fixture/vault";
+export const VAULT = resolve("/fixture/vault");
+export const DATA_DIR = resolve(RESOLVER_DATA_DIR);
+
+class FixtureReaderFailed extends Schema.TaggedError<
+  FixtureReaderFailed,
+  { readonly brand: unique symbol }
+>()("FixtureReaderFailed", { path: Schema.String }) {}
 
 export const FILES = {
-  rougier: `${VAULT}/attachments/rougier-2014.pdf`,
-  stored: `${DATA_DIR}/storage/PDFSTR22/sakimas song.pdf`,
-  grouped: `${DATA_DIR}/storage/RGRGRUP9/shared.pdf`,
+  rougier: join(VAULT, "attachments", "rougier-2014.pdf"),
+  stored: join(DATA_DIR, "storage", "PDFSTR22", "sakimas song.pdf"),
+  grouped: join(DATA_DIR, "storage", "RGRGRUP9", "shared.pdf"),
 } as const;
 
 export const OPENER_ROWS = `
@@ -79,7 +89,7 @@ export async function openOpener(
     [];
   const handed: string[] = [];
   const harness = await openResolver(
-    { rows: OPENER_ROWS, ...options },
+    { rows: OPENER_ROWS, dataDir: DATA_DIR, ...options },
     context,
   );
   stack.defer(() => harness.close());
@@ -87,9 +97,14 @@ export async function openOpener(
   const runtime = buildRuntime(
     layerTargetOpener({
       reader: Effect.succeed({
-        open: (attachment, pane): Effect.Effect<ReaderOutcome, Error> => {
+        open: (
+          attachment,
+          pane,
+        ): Effect.Effect<ReaderOutcome, FixtureReaderFailed> => {
           if (broken.includes(attachment.absolutePath))
-            return Effect.fail(new Error("the reader failed"));
+            return Effect.fail(
+              FixtureReaderFailed.make({ path: attachment.absolutePath }),
+            );
           if (missing.includes(attachment.absolutePath))
             return Effect.succeed("file-missing");
           opened.push({ attachment, pane });
@@ -97,7 +112,6 @@ export async function openOpener(
         },
       }),
       native: native ?? ((url) => void handed.push(url)),
-      platform: "linux",
     }).pipe(
       Layer.provide(
         Layer.mergeAll(
@@ -105,10 +119,9 @@ export async function openOpener(
           Layer.mock(PluginSettings, { current: Effect.sync(() => settings) }),
           Layer.succeed(
             ObsidianEnv,
-            stubService<ObsidianEnv["Service"]>("ObsidianEnv", {
-              basePath: VAULT,
-            }),
+            stubService<ObsidianEnv["Service"]>("ObsidianEnv", { os: "linux" }),
           ),
+          layerTestVaultDisk({ basePath: VAULT }),
           notifier.layer,
         ),
       ),

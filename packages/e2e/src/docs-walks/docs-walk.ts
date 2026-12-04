@@ -1,43 +1,14 @@
-import { prepareRunWindow } from "@e2e/background-throttling.ts";
-import type { CameraEvent, Rect } from "@e2e/docs-walks/camera.ts";
-import { captureObsidianLayer } from "@e2e/docs-walks/capture.ts";
-import {
-  encodeClip,
-  encodeMovie,
-  readTrack,
-} from "@e2e/docs-walks/clip-encode.ts";
+import type { CameraEvent, Rect } from "#docs-walks/camera.ts";
 import type {
   CameraLog,
   ClipSequence,
   RecordedFrame,
-} from "@e2e/docs-walks/clip-encode.ts";
-import { clipSettings } from "@e2e/docs-walks/clip-settings.ts";
-import type { ClipSettings } from "@e2e/docs-walks/clip-settings.ts";
-import type {
-  DocsBrowser,
-  DocsBrowserPage,
-} from "@e2e/docs-walks/docs-browser.ts";
-import { bringToFront, recordDesktop } from "@e2e/docs-walks/macos-desktop.ts";
-import type { DesktopShot } from "@e2e/docs-walks/macos-desktop.ts";
-import {
-  arrowStyle,
-  pointerGlide,
-  pointerLook,
-  ringStyle,
-} from "@e2e/docs-walks/pointer-look.ts";
-import {
-  outputSizes,
-  takeRecipe,
-  takeRecordFile,
-  takeRun,
-  videoLength,
-  writeTake,
-} from "@e2e/docs-walks/takes.ts";
-import type { TakeRun } from "@e2e/docs-walks/takes.ts";
-import { cli, obRun } from "@e2e/obsidian-cli.ts";
-import { openPairedEnvironment } from "@e2e/paired-environment.ts";
-import { openZoteroRdp } from "@e2e/paired-zotero.ts";
-import type { ZoteroRdp } from "@e2e/paired-zotero.ts";
+} from "#docs-walks/clip-encode.ts";
+import type { ClipSettings } from "#docs-walks/clip-settings.ts";
+import type { DocsBrowser, DocsBrowserPage } from "#docs-walks/docs-browser.ts";
+import type { DesktopShot } from "#docs-walks/macos-desktop.ts";
+import type { TakeRun } from "#docs-walks/takes.ts";
+import type { ZoteroRdp } from "#paired-zotero.ts";
 import { execFile, spawn } from "node:child_process";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -45,6 +16,29 @@ import { promisify } from "node:util";
 import { expect } from "vitest";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+
+import { prepareRunWindow } from "#background-throttling.ts";
+import { captureObsidianLayer } from "#docs-walks/capture.ts";
+import { encodeClip, encodeMovie, readTrack } from "#docs-walks/clip-encode.ts";
+import { clipSettings } from "#docs-walks/clip-settings.ts";
+import { bringToFront, recordDesktop } from "#docs-walks/macos-desktop.ts";
+import {
+  arrowStyle,
+  pointerGlide,
+  pointerLook,
+  ringStyle,
+} from "#docs-walks/pointer-look.ts";
+import {
+  outputSizes,
+  takeRecipe,
+  takeRecordFile,
+  takeRun,
+  videoLength,
+  writeTake,
+} from "#docs-walks/takes.ts";
+import { cli, obRun } from "#obsidian-cli.ts";
+import { openPairedEnvironment } from "#paired-environment.ts";
+import { openZoteroRdp } from "#paired-zotero.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -164,6 +158,7 @@ export interface DocsWalkOptions {
   slug: string;
   collection: string;
   vaultCase?: string;
+  install?: string;
   window?: { width: number; height: number };
   clip?: Partial<ClipSettings>;
 }
@@ -224,6 +219,7 @@ export async function openDocsWalk(
     await openPairedEnvironment(root, {
       name: "docs-walk",
       vaultCase: options.vaultCase ?? "demo",
+      install: options.install,
     }),
   );
   const { vaultId } = environment;
@@ -250,7 +246,7 @@ export async function openDocsWalk(
   const layouts = join(import.meta.dirname, `${options.slug}.layouts`);
   const tracks = join(import.meta.dirname, `${options.slug}.camera`);
   const settings = clipSettings(options.clip);
-  const takes = await takeRecordFile(root, options.slug);
+  const takes = takeRecordFile(root, options.slug);
   let run: TakeRun | undefined;
   const runFacts = async () =>
     (run ??= await takeRun(root, {
@@ -305,7 +301,7 @@ export async function openDocsWalk(
   return {
     vaultId,
     zotero,
-    async capture(layer, { notice } = {}) {
+    async capture(layer, { notice }: Parameters<DocsWalk["capture"]>[1] = {}) {
       if (!captureRequested()) return;
       const recordedNotice = taken.get(layer);
       taken.delete(layer);
@@ -335,7 +331,11 @@ export async function openDocsWalk(
         { windowsHide: true },
       );
     },
-    async record(name, actions, { notice } = {}) {
+    async record(
+      name,
+      actions,
+      { notice }: Parameters<DocsWalk["record"]>[2] = {},
+    ) {
       if (!recordRequested(name)) return actions();
       const frames = join(captures, `${name}.frames`);
       await rm(frames, { recursive: true, force: true });
@@ -391,7 +391,10 @@ export async function openDocsWalk(
         return join(frames, dir);
       };
       const result = await run({
-        async obsidian(actions, { notice } = {}) {
+        async obsidian(
+          actions,
+          { notice }: Parameters<ClipShots["obsidian"]>[1] = {},
+        ) {
           const dir = shot("obsidian");
           await mkdir(dir, { recursive: true });
           await startRecording(vaultId, dir, settings);
@@ -706,7 +709,10 @@ async function startRecording(
       };
 
       page.scratch.docsWalkPointer = {
-        async point(el, { inset } = {}) {
+        async point(
+          el,
+          { inset }: Parameters<DocsWalkPointer["point"]>[1] = {},
+        ) {
           const { x, y, rect } = aim(el, inset);
           await glide(x, y);
           events.push({ kind: "point", t: now(), x, y, rect });
@@ -754,7 +760,10 @@ async function startRecording(
           );
           events.push({ kind: "keys", t, end: now(), ...(rect && { rect }) });
         },
-        async look(target, { padding } = {}) {
+        async look(
+          target,
+          { padding }: Parameters<DocsWalkPointer["look"]>[1] = {},
+        ) {
           const targets = (
             Array.isArray(target) ? target : [target]
           ) as readonly LookTarget[];
