@@ -15,6 +15,7 @@ cloud.accountOrigin;
 cloud.apiOrigin;
 const account = await cloud.createAccount({ email, password, planUntil });
 cloud.setPlan(account.id, { planUntil: null });
+await cloud.endRefreshReuse();
 await cloud.stop();
 ```
 
@@ -24,7 +25,7 @@ await cloud.stop();
 - A test derives two strings from the origins. The issuer is `${cloud.accountOrigin}/api/auth`: the `iss` of the callback and of each token. The api audience is `${cloud.apiOrigin}/`, with the final slash: the `resource` of the authorize and token requests.
 - A plan state is the part of `Me` beside the account: `planUntil`, the end of the paid period. An empty plan state, or a `planUntil` in the past, gives `planUntil: null`. `setPlan` replaces the plan state, and a token issued earlier shows the new plan.
 - `completeSignIn(authorizeUrl, { email, password, consent? })` does the browser's part of a sign-in over HTTP: it signs in, answers the consent and returns the URL that the browser would open (the redirect URI with `code`, `state` and `iss`, or with `error=access_denied`). The stand-in serves no sign-in or consent page.
-- The authorize request and the token request send `resource` = the api audience. A sign-in that names no resource gets an opaque access token, and the api refuses it. The access token lasts 15 minutes, and each refresh retires the refresh token that it used. The revocation endpoint (`/api/auth/oauth2/revoke`, with `client_id`) retires a refresh token too: a refresh with a retired token gets `invalid_grant`.
+- The authorize request and the token request send `resource` = the api audience. A sign-in that names no resource gets an opaque access token, and the api refuses it. The access token lasts 15 minutes, and each refresh retires the refresh token that it used. As on the cloud, a resend of a retired token within 60 s gets the same answer again, and a later one gets `invalid_grant`; `endRefreshReuse` ends those 60 s at once. The revocation endpoint (`/api/auth/oauth2/revoke`, with `client_id`) retires a refresh token too: a refresh with it gets `invalid_grant`, and a second revocation of it answers 200 and keeps the other sign-ins of the account. The root `patches/` holds the cloud's patch of `@better-auth/oauth-provider` for that revocation answer.
 - The device endpoints answer for the seeded client: `/api/auth/device/code` gives a device code and a user code, and the token endpoint answers `authorization_pending` until the code is answered, and `slow_down` to a poll within the interval. `codeIntervalSeconds` sets that interval (5 by default, as on the cloud), and `codeLifetimeSeconds` the life of a code (600 by default, as on the cloud); the token endpoint answers `expired_token` for a code past its life. `answerCode(accountOrigin, userCode, { email, password, approve? })` does the researcher's part on the website over HTTP: it signs in and sends the answer as JSON to `POST /device`, as the code page of the cloud does. A failed step throws an error that names the route and the status. As on the cloud, the device routes of Better Auth are closed. The stand-in serves no code page.
 
 ## Use

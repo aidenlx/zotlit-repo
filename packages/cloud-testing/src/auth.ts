@@ -9,6 +9,7 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import type { VerifyAccessTokenRequestOptions } from "better-auth/oauth2";
 import { jwt } from "better-auth/plugins";
+import { DateTime } from "effect";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -39,6 +40,7 @@ export const ACCOUNT_CORS: CorsRule = {
   rejectCookies: true,
 };
 const ACCESS_TOKEN_SECONDS = 15 * 60;
+const REFRESH_REUSE_SECONDS = 60;
 const API_RESOURCE_ID = "zotlit-api";
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
@@ -82,6 +84,7 @@ export async function startAuth(
         loginPage: SIGN_IN_PATH,
         consentPage: CONSENT_PATH,
         cachedTrustedClients: new Set([OAUTH_CLIENT_ID]),
+        refreshTokenReuseInterval: REFRESH_REUSE_SECONDS,
         accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
       }),
       oauthDeviceAuthorization({
@@ -175,6 +178,17 @@ export async function startAuth(
       return auth.handler(request);
     },
     keySet: (() => auth.api.getJwks()) satisfies KeySetFetch,
+    endRefreshReuse: async (): Promise<void> => {
+      await context.adapter.updateMany({
+        model: "oauthRefreshToken",
+        where: [],
+        update: {
+          rotationReplayExpiresAt: DateTime.toDateUtc(
+            DateTime.subtract(DateTime.nowUnsafe(), { seconds: 1 }),
+          ),
+        },
+      });
+    },
     createAccount: async ({
       email,
       password,

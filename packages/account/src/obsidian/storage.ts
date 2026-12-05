@@ -5,12 +5,7 @@ import type { AllVaultsStorage } from "@zotlit/obsidian-kit/obsidian-device-stor
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { Transaction } from "#core/oauth.ts";
-import {
-  PendingRoute,
-  PendingStore,
-  TokenStore,
-  TokenStoreFailed,
-} from "#core/ports.ts";
+import { PendingRoute, PendingStore, TokenStore } from "#core/ports.ts";
 
 export const CLOUD_ORIGINS_KEY = "zotlit-cloud-origins";
 
@@ -27,17 +22,6 @@ const SESSION_SECRET_ID = /^zotlit-cloud-session-[0-9a-f]{32}$/;
 const hexText = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
-export const sessionSecretId = (vaultId: string): Effect.Effect<string> =>
-  Effect.promise(() =>
-    crypto.subtle.digest("SHA-256", new TextEncoder().encode(vaultId)),
-  ).pipe(
-    Effect.map(
-      (digest) =>
-        SESSION_SECRET_PREFIX +
-        hexText(new Uint8Array(digest, 0, VAULT_DIGEST_BYTES)),
-    ),
-  );
-
 export interface VaultSecretIds {
   readonly session: string;
   readonly revocation: string;
@@ -48,40 +32,17 @@ const secretIdsOf = (suffix: string): VaultSecretIds => ({
   revocation: REVOCATION_SECRET_PREFIX + suffix,
 });
 
-interface VaultSecrets {
-  readonly appId: string;
-  readonly secrets: Pick<SecretStorage, "getSecret" | "setSecret">;
-  readonly vault: {
-    loadLocalStorage(key: string): unknown;
-    saveLocalStorage(key: string, value: unknown): void;
-  };
-}
-
-const moveVaultIdSession = ({
-  appId,
-  secrets,
-  session,
-}: Omit<VaultSecrets, "vault"> & { readonly session: string }) =>
-  Effect.map(sessionSecretId(appId), (earlier) => {
-    const record = secrets.getSecret(earlier) ?? "";
-    if (record === "") return;
-    secrets.setSecret(session, record);
-    secrets.setSecret(earlier, "");
-  });
-
-export const vaultSecretIds = ({
-  appId,
-  secrets,
-  vault,
-}: VaultSecrets): Effect.Effect<VaultSecretIds> =>
-  Effect.gen(function* () {
+export const vaultSecretIds = (vault: {
+  loadLocalStorage(key: string): unknown;
+  saveLocalStorage(key: string, value: unknown): void;
+}): Effect.Effect<VaultSecretIds> =>
+  Effect.sync(() => {
     const kept = vault.loadLocalStorage(SESSION_SECRET_KEY);
     if (typeof kept === "string" && SESSION_SECRET_ID.test(kept))
       return secretIdsOf(kept.slice(SESSION_SECRET_PREFIX.length));
     const ids = secretIdsOf(
       hexText(crypto.getRandomValues(new Uint8Array(VAULT_DIGEST_BYTES))),
     );
-    yield* moveVaultIdSession({ appId, secrets, session: ids.session });
     vault.saveLocalStorage(SESSION_SECRET_KEY, ids.session);
     return ids;
   });
@@ -142,11 +103,8 @@ export function tokenStore(
 ): TokenStore["Service"] {
   const held = () => secrets.getSecret(id) ?? "";
   const set = (record: string) =>
-    Effect.try({
-      try: () => {
-        secrets.setSecret(id, record);
-      },
-      catch: () => TokenStoreFailed.make({}),
+    Effect.sync(() => {
+      secrets.setSecret(id, record);
     });
   return TokenStore.of({
     read: Effect.sync(() => {

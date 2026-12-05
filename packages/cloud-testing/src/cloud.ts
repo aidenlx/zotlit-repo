@@ -21,6 +21,7 @@ export interface Cloud extends AsyncDisposable {
   readonly apiOrigin: string;
   readonly createAccount: (account: NewAccount & PlanState) => Promise<Account>;
   readonly setPlan: (accountId: string, plan: PlanState) => void;
+  readonly endRefreshReuse: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -68,6 +69,7 @@ export async function startCloud({
       if (!entry) throw new Error(`The stand-in has no account ${accountId}.`);
       accounts.set(accountId, { ...entry, plan });
     },
+    endRefreshReuse: auth.endRefreshReuse,
     stop,
     [Symbol.asyncDispose]: stop,
   };

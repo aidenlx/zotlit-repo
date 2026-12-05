@@ -219,7 +219,7 @@ describe("the cloud stand-in", () => {
   );
 
   it.live(
-    "exchanges a refresh token for a new access token and retires the old refresh token",
+    "exchanges a refresh token for a new access token, answers a resend of it within sixty seconds with the same answer, and retires it after that",
     () =>
       Effect.gen(function* () {
         const cloud = yield* cloudStandIn;
@@ -240,6 +240,10 @@ describe("the cloud stand-in", () => {
         const me = yield* client.account.me();
         assert.deepStrictEqual(me.account, account);
 
+        const resent = yield* tokenRequest(cloud, refresh);
+        assert.strictEqual(resent.status, 200);
+        assert.strictEqual(resent.body.refresh_token, body.refresh_token);
+        yield* Effect.promise(() => cloud.endRefreshReuse());
         const replay = yield* tokenRequest(cloud, refresh);
         assert.strictEqual(replay.status, 400);
         assert.strictEqual(replay.body.error, "invalid_grant");
@@ -270,6 +274,39 @@ describe("the cloud stand-in", () => {
         });
         assert.strictEqual(refresh.status, 400);
         assert.strictEqual(refresh.body.error, "invalid_grant");
+      }),
+  );
+
+  it.live(
+    "answers 200 to a second revocation of a refresh token and leaves another sign-in of the account able to refresh",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount(ADA));
+        const here = yield* signIn(cloud);
+        const there = yield* signIn(cloud);
+
+        const statuses = yield* Effect.promise(async () => {
+          const first = await revocation(
+            cloud,
+            "app://obsidian.md",
+            here.refreshToken,
+          );
+          const second = await revocation(
+            cloud,
+            "app://obsidian.md",
+            here.refreshToken,
+          );
+          return [first.status, second.status];
+        });
+
+        assert.deepStrictEqual(statuses, [200, 200]);
+        const refresh = yield* tokenRequest(cloud, {
+          grant_type: "refresh_token",
+          refresh_token: there.refreshToken,
+          resource: audienceOf(cloud),
+        });
+        assert.strictEqual(refresh.status, 200);
       }),
   );
 

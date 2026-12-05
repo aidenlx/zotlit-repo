@@ -43,11 +43,7 @@ export function accountOn(
         Layer.unwrap(
           Effect.gen(function* () {
             const { app, manifest } = yield* PluginHost;
-            const secretIds = yield* vaultSecretIds({
-              appId: app.appId,
-              secrets: app.secretStorage,
-              vault: app,
-            });
+            const secretIds = yield* vaultSecretIds(app);
             return layerAccount({
               vaultId: app.appId,
               clientVersion: manifest.version,

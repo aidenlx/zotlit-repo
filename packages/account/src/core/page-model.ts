@@ -42,7 +42,6 @@ const signOutRow = (): AccountRow => ({
 function noticeText(notice: SignedOutNotice): string | undefined {
   switch (notice) {
     case "none":
-    case "revoke-retry":
       return undefined;
     case "cancelled":
       return m.settings_account_sign_in_cancelled();

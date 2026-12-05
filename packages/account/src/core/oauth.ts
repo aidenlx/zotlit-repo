@@ -1,4 +1,4 @@
-import { Clock, DateTime, Effect, Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Option, Redacted, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -139,17 +139,11 @@ export interface OAuthClient {
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
-function retryAfterOf(
-  value: string | undefined,
-  now: number,
-): number | undefined {
+function retryAfterOf(value: string | undefined): number | undefined {
   const text = value?.trim();
-  if (!text) return undefined;
-  if (/^\d+$/u.test(text)) return Number(text) * 1000;
-  return Option.match(DateTime.make(text), {
-    onNone: () => undefined,
-    onSome: (at) => Math.max(0, DateTime.toEpochMillis(at) - now),
-  });
+  return text !== undefined && /^\d+$/u.test(text)
+    ? Number(text) * 1000
+    : undefined;
 }
 
 export function isSecureIssuer(issuer: string): boolean {
@@ -198,10 +192,9 @@ export const oauthClient = Effect.gen(function* () {
       if (status < 200 || status >= 300) {
         const body = yield* Effect.option(response.json);
         const refusal = Option.flatMap(body, (json) => decodeRefusal(json));
-        const now = yield* Clock.currentTimeMillis;
         const retryAfterMs =
           status === 429
-            ? retryAfterOf(response.headers["retry-after"], now)
+            ? retryAfterOf(response.headers["retry-after"])
             : undefined;
         return yield* TokenRequestFailed.make({
           ...Option.match(refusal, {

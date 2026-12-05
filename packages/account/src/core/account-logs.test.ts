@@ -108,40 +108,33 @@ describe("what the account writes to the console of the plugin", () => {
       cloud.script.revoke = refusedWith(SECRETS.body);
       yield* service.signOut;
       const unreadable = `{"refreshToken":"${SECRETS.refresh}"}`;
-      const uncleared = memoryTokenStore(unreadable);
-      uncleared.held.refusesClears = true;
-      for (const store of [memoryTokenStore(unreadable), uncleared])
-        yield* Layer.build(
-          layerAccount({
-            vaultId: "vault-b",
-            clientVersion: "2.3.0",
-            config: Effect.succeed(SCRIPTED_CLOUD),
-          }).pipe(
-            Layer.provide([
-              memoryPendingStore().layer,
-              recordingBrowser().layer,
-              store.layer,
-              memoryRevocationStore().layer,
-              cloud.layer,
-            ]),
-          ),
-        );
+      yield* Layer.build(
+        layerAccount({
+          vaultId: "vault-b",
+          clientVersion: "2.3.0",
+          config: Effect.succeed(SCRIPTED_CLOUD),
+        }).pipe(
+          Layer.provide([
+            memoryPendingStore().layer,
+            recordingBrowser().layer,
+            memoryTokenStore(unreadable).layer,
+            memoryRevocationStore().layer,
+            cloud.layer,
+          ]),
+        ),
+      );
 
       const written = consoles.flatMap((spy) => spy.mock.calls);
       const text = textIn(written);
       assert.lengthOf(verifiers, 5);
       for (const secret of [...Object.values(SECRETS), ...verifiers])
         assert.notInclude(text, secret);
-      assert.lengthOf(written, 10);
+      assert.lengthOf(written, 9);
       assert.lengthOf(
         written.filter((line) =>
           textIn(line).includes("Removed a stored account session"),
         ),
         1,
-      );
-      assert.include(
-        textIn(written.at(-1)),
-        "Could not change the stored account session",
       );
       for (const part of [
         "exchange",

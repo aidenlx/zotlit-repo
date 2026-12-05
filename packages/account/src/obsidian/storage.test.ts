@@ -2,13 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect, Option, Redacted } from "effect";
 import { expect } from "vitest";
 
-import {
-  pendingStore,
-  SESSION_SECRET_KEY,
-  sessionSecretId,
-  tokenStore,
-  vaultSecretIds,
-} from "./storage.ts";
+import { pendingStore, tokenStore, vaultSecretIds } from "./storage.ts";
 
 function allVaultsStorage() {
   const items = new Map<string, string>();
@@ -128,28 +122,6 @@ function secretStorage(held: Record<string, string> = {}) {
 }
 
 it.effect(
-  "names the session record after its vault with an ID that Obsidian accepts, on a host that holds the secrets of every vault in one store",
-  () =>
-    Effect.gen(function* () {
-      const ids = yield* Effect.forEach(
-        [
-          "vault-a",
-          "0123456789abcdef",
-          "/storage/emulated/0/Documents/Test",
-          "documents/Fixture",
-          "documents/archive/Fixture",
-        ],
-        (vaultId) => sessionSecretId(vaultId),
-        { concurrency: 1 },
-      );
-
-      expect(ids[0]).toBe(SESSION_ID);
-      expect(new Set(ids).size).toBe(ids.length);
-      for (const id of ids) expect(id).toMatch(/^[a-z0-9-]{1,64}$/);
-    }),
-);
-
-it.effect(
   "keeps the session record as one secret under the ID of its vault, and reads it again",
   () =>
     Effect.gen(function* () {
@@ -193,33 +165,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "fails a write and a clear that Obsidian's storage refuses, with an error that holds no value",
-  () =>
-    Effect.gen(function* () {
-      const secrets = secretStorage();
-      const store = tokenStore(
-        {
-          getSecret: secrets.getSecret,
-          setSecret: (id, secret) => {
-            if (secret !== "a record") throw new Error(secret);
-            secrets.setSecret(id, secret);
-          },
-        },
-        SESSION_ID,
-      );
-
-      const unsaved = yield* Effect.flip(store.write(Redacted.make("refused")));
-      yield* store.write(Redacted.make("a record"));
-      const uncleared = yield* Effect.flip(store.clear);
-
-      expect(JSON.stringify([unsaved, uncleared])).toBe(
-        '[{"_tag":"TokenStoreFailed"},{"_tag":"TokenStoreFailed"}]',
-      );
-      expect(secrets.held).toEqual({ [SESSION_ID]: "a record" });
-    }),
-);
-
 function renamableVault(appId: string) {
   const items = new Map<string, unknown>();
   const vault = {
@@ -246,21 +191,13 @@ it.effect(
     Effect.gen(function* () {
       const secrets = secretStorage();
       const vault = renamableVault("documents/Thesis");
-      const before = yield* vaultSecretIds({
-        appId: vault.appId,
-        secrets,
-        vault,
-      });
+      const before = yield* vaultSecretIds(vault);
       yield* tokenStore(secrets, before.session).write(
         Redacted.make("a record"),
       );
 
       vault.rename("documents/Thesis 2026");
-      const after = yield* vaultSecretIds({
-        appId: vault.appId,
-        secrets,
-        vault,
-      });
+      const after = yield* vaultSecretIds(vault);
 
       expect(after).toEqual(before);
       expect(after.session).toMatch(/^[a-z0-9-]{1,64}$/);
@@ -270,11 +207,9 @@ it.effect(
 
 it.effect("gives each vault its own secrets", () =>
   Effect.gen(function* () {
-    const secrets = secretStorage();
     const ids = yield* Effect.forEach(
       ["documents/A", "documents/B"],
-      (appId) =>
-        vaultSecretIds({ appId, secrets, vault: renamableVault(appId) }),
+      (appId) => vaultSecretIds(renamableVault(appId)),
       { concurrency: 1 },
     );
     expect(
@@ -282,23 +217,4 @@ it.effect("gives each vault its own secrets", () =>
         .size,
     ).toBe(4);
   }),
-);
-
-it.effect(
-  "moves a session record from the secret named after the vault ID to the secret of the vault, and empties the earlier one",
-  () =>
-    Effect.gen(function* () {
-      const secrets = secretStorage({ [SESSION_ID]: "a record" });
-      const vault = renamableVault("vault-a");
-
-      const { session } = yield* vaultSecretIds({
-        appId: vault.appId,
-        secrets,
-        vault,
-      });
-
-      expect(session).not.toBe(SESSION_ID);
-      expect(secrets.held).toEqual({ [SESSION_ID]: "", [session]: "a record" });
-      expect(vault.loadLocalStorage(SESSION_SECRET_KEY)).toBe(session);
-    }),
 );

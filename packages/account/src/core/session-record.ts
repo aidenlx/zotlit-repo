@@ -20,7 +20,6 @@ const RevocationList = Schema.Struct({
     Schema.Struct({
       refreshToken: Schema.NonEmptyString,
       issuer: Schema.String,
-      endSession: Schema.optionalKey(Schema.Literal(true)),
     }),
   ),
 });
@@ -57,13 +56,9 @@ export const sessionText = ({
     cannotFail("A session record is a struct of JSON values"),
   );
 
-export interface QueuedRevocation extends StoredSession {
-  readonly endSession?: true;
-}
-
 export const revocationsOf = (
   text: Redacted.Redacted,
-): readonly QueuedRevocation[] =>
+): readonly StoredSession[] =>
   Option.match(decodeList(Redacted.value(text)), {
     onNone: () => [],
     onSome: ({ revocations }) =>
@@ -74,7 +69,7 @@ export const revocationsOf = (
   });
 
 export const revocationsText = (
-  revocations: readonly QueuedRevocation[],
+  revocations: readonly StoredSession[],
 ): Effect.Effect<Redacted.Redacted> =>
   encodeList({
     version: SESSION_RECORD_VERSION,

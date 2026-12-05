@@ -88,7 +88,12 @@ describe("the account feature of a build with a cloud line", () => {
         onTestFinished(() => {
           vi.unstubAllGlobals();
         });
-        const vaultValues = new Map<string, unknown>();
+        const vaultValues = new Map<string, unknown>([
+          [
+            SESSION_SECRET_KEY,
+            "zotlit-cloud-session-7db47cc7c11d891553325ede0154513b",
+          ],
+        ]);
         const host = stubService<PluginHost["Service"]>("PluginHost", {
           app: stubService<App>("App", {
             appId: "vault-a",
@@ -117,7 +122,6 @@ describe("the account feature of a build with a cloud line", () => {
 
         expect(values).toEqual({ "another-feature:old": route });
         expect(secrets).toEqual({
-          [String(vaultValues.get(SESSION_SECRET_KEY))]: "",
           "zotlit-cloud-session-7db47cc7c11d891553325ede0154513b": "",
           "zotlit-cloud-session-9f9f5111f7b27a781f1f1ddde5ebc2dd":
             "the record of another vault",
