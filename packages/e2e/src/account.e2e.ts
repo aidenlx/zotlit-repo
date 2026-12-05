@@ -396,14 +396,43 @@ describe.skipIf(!reachable)("Account", () => {
         `${cloud.accountOrigin}/device`,
         "the Account page to show the sign-in code and its address",
       );
-      const shownCode = /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(codeText)?.[0] ?? "";
       expect(codeText).toBe(
         m.settings_account_code_desc({
-          code: shownCode,
           address: `${cloud.accountOrigin}/device`,
         }),
       );
+      const rowText = await obRun(
+        run.vaultId,
+        ({ page }, { rowName }) =>
+          page.settingRow(rowName)?.querySelector(".setting-item-info")
+            ?.textContent ?? "",
+        { rowName: m.settings_account_code_name() },
+      );
+      const shownCode = /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(rowText)?.[0] ?? "";
+      expect(shownCode).not.toBe("");
       await screenshot("code-shown");
+      await press(
+        m.settings_account_code_name(),
+        m.settings_account_code_copy_link_action(),
+        "Copy link",
+      );
+      expect(
+        await obRunUntil(
+          run.vaultId,
+          () => {
+            const { clipboard } =
+              require("electron") as typeof import("electron");
+            return clipboard.readText();
+          },
+          undefined,
+          {
+            ready: (text) => text.includes("user_code="),
+            what: "the link with the sign-in code to reach the clipboard",
+          },
+        ),
+      ).toBe(
+        `${cloud.accountOrigin}/device?user_code=${shownCode.replace("-", "")}`,
+      );
       await answerCode(cloud.accountOrigin, shownCode, RESEARCHER);
       await rowShows(
         m.settings_account_email_name(),

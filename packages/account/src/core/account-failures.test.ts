@@ -9,6 +9,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Result,
   Stream,
 } from "effect";
 import { Base64Url } from "effect/encoding";
@@ -1706,6 +1707,28 @@ describe("the poll of a sign-in with a code", () => {
   );
 
   it.effect(
+    "builds the link to the code page from the address and the code when the cloud gives no complete link",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        cloud.script.device = codeIssued(60);
+        cloud.script.token = pending;
+
+        yield* service.signInWithCode;
+
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SigningIn");
+        assert.strictEqual(
+          state._tag === "SigningIn"
+            ? state.attempt.code?.verificationUriComplete
+            : undefined,
+          `${SCRIPTED_CLOUD.accountOrigin}/device?user_code=ABCD-EFGH`,
+        );
+        yield* service.cancelSignIn;
+      }),
+  );
+
+  it.effect(
     "doubles the wait after each lost poll and ends at the code deadline",
     () =>
       Effect.gen(function* () {
@@ -1764,6 +1787,136 @@ describe("the poll of a sign-in with a code", () => {
         );
       }),
   );
+
+  describe("its browser page", () => {
+    type CodeVault = Effect.Success<typeof vault>;
+    const codePageOpen = (expiresIn = 60) =>
+      Effect.gen(function* () {
+        const started = yield* vault;
+        started.cloud.script.device = codeIssued(expiresIn);
+        started.cloud.script.token = pending;
+        started.cloud.script.me = answers.json(200, ME);
+        yield* started.service.signInWithCode;
+        yield* started.service.openCodePage;
+        return started;
+      });
+
+    it.effect(
+      "opens the code page with the code filled in, and closes it when the code is allowed",
+      () =>
+        Effect.gen(function* () {
+          const { browser, cloud, service } = yield* codePageOpen();
+          const opened = [...browser.calls];
+          cloud.script.token = granted;
+          yield* TestClock.adjust(Duration.seconds(1));
+
+          assert.deepStrictEqual(opened, ["open"]);
+          assert.deepStrictEqual(browser.opened, [
+            `${SCRIPTED_CLOUD.accountOrigin}/device?user_code=ABCD-EFGH`,
+          ]);
+          assert.strictEqual((yield* service.state)._tag, "SignedIn");
+          assert.deepStrictEqual(browser.calls, ["open", "close"]);
+        }),
+    );
+
+    it.effect.each([
+      [
+        "the code expires",
+        (_started: CodeVault) => TestClock.adjust(Duration.seconds(3)),
+      ],
+      [
+        "the researcher denies the code",
+        (started: CodeVault) =>
+          Effect.sync(() => {
+            started.cloud.script.token = answers.json(400, {
+              error: "access_denied",
+            });
+          }).pipe(Effect.andThen(TestClock.adjust(Duration.seconds(1)))),
+      ],
+      [
+        "the sign-in is cancelled",
+        (started: CodeVault) => started.service.cancelSignIn,
+      ],
+      [
+        "a new code sign-in starts",
+        (started: CodeVault) => started.service.signInWithCode,
+      ],
+    ] as const)("closes the code page when %s", ([, end]) =>
+      Effect.gen(function* () {
+        const started = yield* codePageOpen(3);
+        yield* end(started);
+
+        assert.deepStrictEqual(started.browser.calls, ["open", "close"]);
+      }),
+    );
+
+    it.effect("closes the code page at the unload of the plugin", () =>
+      Effect.gen(function* () {
+        const browser = yield* Effect.scoped(
+          Effect.map(codePageOpen(), (started) => started.browser),
+        );
+
+        assert.deepStrictEqual(browser.calls, ["open", "close"]);
+      }),
+    );
+
+    it.effect("sends no close at Cancel when the code page did not open", () =>
+      Effect.gen(function* () {
+        const started = yield* vault;
+        started.cloud.script.device = codeIssued(60);
+        started.cloud.script.token = pending;
+        started.browser.page.refusesOpen = true;
+        yield* started.service.signInWithCode;
+        const opened = yield* Effect.result(started.service.openCodePage);
+        yield* started.service.cancelSignIn;
+
+        assert.isTrue(Result.isFailure(opened));
+        assert.deepStrictEqual(started.browser.calls, []);
+      }),
+    );
+
+    it.effect(
+      "closes nothing at a sign-in callback or a sign-out return that names the code attempt, and Cancel still closes the code page",
+      () =>
+        Effect.gen(function* () {
+          const { browser, service } = yield* codePageOpen();
+          const waiting = yield* service.state;
+          const id = waiting._tag === "SigningIn" ? waiting.attempt.id : "";
+
+          yield* service.receiveCallback({
+            state: id,
+            code: SECRETS.code,
+            iss: SCRIPTED_CLOUD.issuer,
+          });
+          yield* service.receiveSignedOut(id);
+          const after = [...browser.calls];
+          yield* service.cancelSignIn;
+
+          assert.deepStrictEqual(after, ["open"]);
+          assert.deepStrictEqual(browser.calls, ["open", "close"]);
+        }),
+    );
+
+    it.effect(
+      "closes no sign-out page when a code sign-in ends, and the return of that sign-out still closes it",
+      () =>
+        Effect.gen(function* () {
+          const { browser, cloud, service, signedIn } = yield* vault;
+          yield* signedIn;
+          yield* service.signOut;
+          const state = new URL(browser.ended[0]!).searchParams.get("state")!;
+          cloud.script.device = codeIssued(60);
+          cloud.script.token = pending;
+          yield* service.signInWithCode;
+          yield* service.cancelSignIn;
+          const after = [...browser.calls];
+          yield* service.receiveSignedOut(state);
+
+          assert.deepStrictEqual(after, ["open", "close"]);
+          assert.deepStrictEqual(browser.calls, ["open", "close", "close"]);
+        }),
+    );
+  });
 });
 
 describe("the ID token of a session", () => {

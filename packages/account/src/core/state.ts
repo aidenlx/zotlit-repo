@@ -16,6 +16,7 @@ export type ReadFailure = "connection" | "other";
 export interface SignInCode {
   readonly userCode: string;
   readonly verificationUri: string;
+  readonly verificationUriComplete: string;
 }
 
 export interface SignInAttempt {

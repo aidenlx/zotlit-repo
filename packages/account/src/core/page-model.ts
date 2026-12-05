@@ -10,11 +10,26 @@ export type AccountAction =
   | "refresh"
   | "sign-out";
 
+export type AccountShortcut =
+  | {
+      readonly kind: "open-code-page";
+      readonly label: string;
+      readonly primary: boolean;
+    }
+  | {
+      readonly kind: "copy";
+      readonly label: string;
+      readonly text: string;
+      readonly copied: string;
+    };
+
 export interface AccountRow {
   readonly id: string;
   readonly name: string;
   readonly desc: string;
   readonly warning?: string;
+  readonly code?: string;
+  readonly shortcuts?: readonly AccountShortcut[];
   readonly action?: {
     readonly kind: AccountAction;
     readonly label: string;
@@ -31,7 +46,7 @@ const refresh = {
 const signOutRow = (): AccountRow => ({
   id: "settings_account_sign_out",
   name: m.settings_account_sign_out_name(),
-  desc: m.settings_account_sign_out_desc(),
+  desc: "",
   action: {
     kind: "sign-out",
     label: m.settings_account_sign_out_action(),
@@ -95,18 +110,39 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
         primary: false,
       } as const;
       const { code } = state.attempt;
-      if (code !== undefined)
+      if (code !== undefined) {
+        const shown = shownCode(code.userCode);
         return [
           {
             id: "settings_account_code",
             name: m.settings_account_code_name(),
             desc: m.settings_account_code_desc({
-              code: shownCode(code.userCode),
               address: code.verificationUri,
             }),
+            code: shown,
+            shortcuts: [
+              {
+                kind: "open-code-page",
+                label: m.settings_account_code_open_action(),
+                primary: true,
+              },
+              {
+                kind: "copy",
+                label: m.settings_account_code_copy_link_action(),
+                text: code.verificationUriComplete,
+                copied: m.settings_account_code_link_copied(),
+              },
+              {
+                kind: "copy",
+                label: m.settings_account_code_copy_action(),
+                text: shown,
+                copied: m.settings_account_code_copied(),
+              },
+            ],
             action: cancel,
           },
         ];
+      }
       return [
         {
           id: "settings_account_waiting",

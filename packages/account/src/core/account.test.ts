@@ -932,6 +932,10 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
           code.verificationUri,
           `${cloud.accountOrigin}/device`,
         );
+        assert.strictEqual(
+          code.verificationUriComplete,
+          `${cloud.accountOrigin}/device?user_code=${code.userCode}`,
+        );
         assert.lengthOf(browser.opened, 0);
         assert.deepStrictEqual(
           state,

@@ -88,6 +88,7 @@ export interface DeviceCode {
   readonly deviceCode: Redacted.Redacted;
   readonly userCode: string;
   readonly verificationUri: string;
+  readonly verificationUriComplete: string;
   readonly expiresInSeconds: number;
   readonly intervalSeconds: number;
 }
@@ -196,6 +197,12 @@ const usableDeviceCode = (answer: DeviceCodeAnswer) =>
   isFilled(answer.verification_uri) &&
   answer.expires_in > 0 &&
   isPositive(answer.interval);
+
+const completeUriOf = (answer: DeviceCodeAnswer) =>
+  answer.verification_uri_complete !== undefined &&
+  isFilled(answer.verification_uri_complete)
+    ? answer.verification_uri_complete
+    : `${answer.verification_uri}${answer.verification_uri.includes("?") ? "&" : "?"}${new URLSearchParams({ user_code: answer.user_code })}`;
 
 function retryAfterOf(value: string | undefined): number | undefined {
   const text = value?.trim();
@@ -425,6 +432,7 @@ export const oauthClient = Effect.gen(function* () {
           deviceCode: answer.device_code,
           userCode: answer.user_code,
           verificationUri: answer.verification_uri,
+          verificationUriComplete: completeUriOf(answer),
           expiresInSeconds: answer.expires_in,
           intervalSeconds: answer.interval ?? DEFAULT_POLL_SECONDS,
         } satisfies DeviceCode;

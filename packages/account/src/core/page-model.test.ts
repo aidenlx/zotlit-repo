@@ -72,7 +72,7 @@ describe("the rows of the Account page", () => {
     expect(actionsOf(state)).toEqual(["cancel", "sign-in-code"]);
   });
 
-  it("shows the code in two groups of four with the address, and only a way to cancel", () => {
+  it("names the address and the code below it, and offers only a way to cancel", () => {
     const state = AccountState.SigningIn({
       attempt: {
         id: "state-1",
@@ -85,17 +85,75 @@ describe("the rows of the Account page", () => {
         code: {
           userCode: "WDJBMJHT",
           verificationUri: "https://account.test/device",
+          verificationUriComplete:
+            "https://account.test/device?user_code=WDJBMJHT",
         },
       },
     });
 
     expect(accountRows(state).map((row) => row.desc)).toEqual([
       m.settings_account_code_desc({
-        code: "WDJB-MJHT",
         address: "https://account.test/device",
       }),
     ]);
     expect(actionsOf(state)).toEqual(["cancel"]);
+  });
+
+  it("gives the code row the code to read and shortcuts that open the code page, copy the link with the code, and copy the code", () => {
+    const state = AccountState.SigningIn({
+      attempt: {
+        id: "state-1",
+        config: {
+          accountOrigin: "https://account.test",
+          apiOrigin: "https://api.test",
+          apiAudience: "https://api.test/",
+          issuer: "https://account.test/api/auth",
+        },
+        code: {
+          userCode: "WDJBMJHT",
+          verificationUri: "https://account.test/device",
+          verificationUriComplete:
+            "https://account.test/device?user_code=WDJBMJHT",
+        },
+      },
+    });
+
+    const [row] = accountRows(state);
+    expect(row?.code).toBe("WDJB-MJHT");
+    expect(row?.shortcuts).toEqual([
+      {
+        kind: "open-code-page",
+        label: m.settings_account_code_open_action(),
+        primary: true,
+      },
+      {
+        kind: "copy",
+        label: m.settings_account_code_copy_link_action(),
+        text: "https://account.test/device?user_code=WDJBMJHT",
+        copied: m.settings_account_code_link_copied(),
+      },
+      {
+        kind: "copy",
+        label: m.settings_account_code_copy_action(),
+        text: "WDJB-MJHT",
+        copied: m.settings_account_code_copied(),
+      },
+    ]);
+  });
+
+  it("offers no code shortcuts outside the code sign-in", () => {
+    const states = [
+      AccountState.SignedOut({ notice: "none" }),
+      signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
+    ];
+
+    expect(
+      states.flatMap((state) =>
+        accountRows(state).flatMap(({ code, shortcuts }) =>
+          code === undefined && shortcuts === undefined ? [] : [state._tag],
+        ),
+      ),
+    ).toEqual([]);
   });
 
   it("shows the e-mail address and the plan of the signed-in account", () => {
@@ -118,7 +176,7 @@ describe("the rows of the Account page", () => {
       },
       {
         id: "settings_account_sign_out",
-        desc: m.settings_account_sign_out_desc(),
+        desc: "",
         warning: undefined,
       },
     ]);
@@ -135,7 +193,7 @@ describe("the rows of the Account page", () => {
     expect(accountRows(signedIn(account)).at(-1)).toEqual({
       id: "settings_account_sign_out",
       name: m.settings_account_sign_out_name(),
-      desc: m.settings_account_sign_out_desc(),
+      desc: "",
       action: {
         kind: "sign-out",
         label: m.settings_account_sign_out_action(),
@@ -152,7 +210,7 @@ describe("the rows of the Account page", () => {
       accountRows(loading).map(({ desc, warning }) => ({ desc, warning })),
     ).toEqual([
       { desc: m.settings_account_loading_desc(), warning: undefined },
-      { desc: m.settings_account_sign_out_desc(), warning: undefined },
+      { desc: "", warning: undefined },
     ]);
     expect(actionsOf(loading)).toEqual(["sign-out"]);
     expect(accountRows(unread)).not.toEqual(accountRows(loading));
@@ -176,7 +234,7 @@ describe("the rows of the Account page", () => {
       accountRows(state).map(({ desc, warning }) => ({ desc, warning })),
     ).toEqual([
       { desc: "", warning: m.settings_account_load_failed() },
-      { desc: m.settings_account_sign_out_desc(), warning: undefined },
+      { desc: "", warning: undefined },
     ]);
     expect(actionsOf(state)).toEqual(["refresh", "sign-out"]);
   });

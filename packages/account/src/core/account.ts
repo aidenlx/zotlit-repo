@@ -28,6 +28,7 @@ import { makeAccountApi } from "./api.ts";
 import type { CloudConfig } from "./cloud.ts";
 import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
 import { oauthClient } from "./oauth.ts";
+import type { BrowserOpenFailed } from "./ports.ts";
 import { Browser, PendingStore, RevocationStore, TokenStore } from "./ports.ts";
 import type { Revocation, StoredSession } from "./session-record.ts";
 import {
@@ -67,6 +68,7 @@ export class Account extends Context.Service<
     readonly signIn: Effect.Effect<void>;
     readonly signInWithCode: Effect.Effect<void>;
     readonly cancelSignIn: Effect.Effect<void>;
+    readonly openCodePage: Effect.Effect<void, BrowserOpenFailed>;
     receiveCallback(params: CallbackParams): Effect.Effect<CallbackOutcome>;
     receiveSignedOut(state: string | undefined): Effect.Effect<void>;
     readonly reload: Effect.Effect<void>;
@@ -117,7 +119,7 @@ const isFinal = (outcome: RevocationOutcome | undefined) =>
   outcome === "confirmed" || outcome === "refused";
 
 interface PageOwner {
-  readonly flow: "sign-in" | "sign-out";
+  readonly flow: "sign-in" | "sign-out" | "code";
   readonly state: string;
 }
 
@@ -613,6 +615,7 @@ export const layerAccount = (options: AccountOptions) =>
             code: {
               userCode: code.userCode,
               verificationUri: code.verificationUri,
+              verificationUriComplete: code.verificationUriComplete,
             },
           }),
         );
@@ -624,12 +627,32 @@ export const layerAccount = (options: AccountOptions) =>
             config,
             code,
             expiresAt: issuedAt + code.expiresInSeconds * 1000,
-          }),
+          }).pipe(Effect.ensuring(closePage("code", id))),
         );
       }).pipe(
         Effect.withSpan("Account.signInWithCode"),
         withLogCategory("account"),
       );
+
+      const openCodePage = Effect.gen(function* () {
+        const current = yield* SubscriptionRef.get(state);
+        if (current._tag !== "SigningIn" || current.attempt.code === undefined)
+          return;
+        const { id, code } = current.attempt;
+        yield* Ref.set(page, Option.some({ flow: "code", state: id })).pipe(
+          Effect.andThen(browser.open(code.verificationUriComplete)),
+          Effect.tapError(() =>
+            Ref.update(page, (owner) =>
+              Option.exists(
+                owner,
+                (held) => held.flow === "code" && held.state === id,
+              )
+                ? Option.none()
+                : owner,
+            ),
+          ),
+        );
+      }).pipe(Effect.withSpan("Account.openCodePage"));
 
       const failed = (reason: CallbackFailure) =>
         CallbackOutcome.Failed({ reason });
@@ -749,6 +772,7 @@ export const layerAccount = (options: AccountOptions) =>
         signIn,
         signInWithCode,
         cancelSignIn,
+        openCodePage,
         receiveCallback,
         receiveSignedOut,
         reload,

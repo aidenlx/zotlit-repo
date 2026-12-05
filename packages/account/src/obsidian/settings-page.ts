@@ -1,7 +1,14 @@
-import type { AccountAction, AccountRow } from "#core/page-model.ts";
+import type {
+  AccountAction,
+  AccountRow,
+  AccountShortcut,
+} from "#core/page-model.ts";
 import { Effect } from "effect";
 import type { SettingDefinitionPage, SettingGroupItem } from "obsidian";
+import { ButtonComponent } from "obsidian";
 
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
@@ -27,9 +34,28 @@ const run = (action: AccountAction) =>
     }
   });
 
+function runShortcut(ctx: SettingTabContext, shortcut: AccountShortcut) {
+  if (shortcut.kind === "open-code-page") {
+    void ctx.tab.run(
+      Account.use((account) => account.openCodePage),
+      m.settings_failed_account(),
+    );
+    return;
+  }
+  const written = navigator.clipboard.writeText(shortcut.text);
+  void ctx.tab.run(
+    Effect.promise(() => written).pipe(
+      Effect.andThen(
+        Notifier.use((notifier) => notifier.show(shortcut.copied)),
+      ),
+    ),
+    m.settings_failed_account(),
+  );
+}
+
 function rowItem(
   ctx: SettingTabContext,
-  { id, name, desc, warning, action }: AccountRow,
+  { id, name, desc, warning, code, shortcuts, action }: AccountRow,
 ): SettingGroupItem<SettingsKey> {
   return {
     id,
@@ -38,6 +64,25 @@ function rowItem(
     render: (setting) => {
       if (warning !== undefined)
         setting.descEl.createDiv({ cls: "mod-warning", text: warning });
+      if (code !== undefined)
+        setting.infoEl.createDiv({
+          cls: cn(
+            "zt:mt-2 zt:font-mono zt:text-xl zt:tracking-widest zt:select-text zt:text-foreground",
+          ),
+          text: code,
+        });
+      if (shortcuts !== undefined) {
+        const bar = setting.infoEl.createDiv({
+          cls: cn("zt:mt-2 zt:flex zt:flex-wrap zt:gap-2"),
+        });
+        for (const shortcut of shortcuts) {
+          const button = new ButtonComponent(bar)
+            .setButtonText(shortcut.label)
+            .onClick(() => runShortcut(ctx, shortcut));
+          if (shortcut.kind === "open-code-page" && shortcut.primary)
+            button.setCta();
+        }
+      }
       if (action === undefined) return;
       setting.addButton((button) => {
         button.setButtonText(action.label).onClick(() => {
