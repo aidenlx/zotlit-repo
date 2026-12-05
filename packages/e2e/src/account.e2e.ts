@@ -11,7 +11,7 @@ import {
   SESSION_SECRET_KEY,
   TRANSACTION_NAMESPACE,
 } from "@zotlit/account/obsidian/storage.ts";
-import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
+import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
 import { obsidianLaunch } from "./container-obsidian.ts";
 import { reachable } from "./e2e-run-fixture.ts";
@@ -40,7 +40,7 @@ const PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until Try again confirms the sign-out", async () => {
+  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until Try again confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     await cloud.createAccount({
@@ -92,6 +92,20 @@ describe.skipIf(!reachable)("Account", () => {
       ]);
     };
     let sessionId = "";
+    let codeSessionId = "";
+    const press = (rowName: string, label: string, what: string) =>
+      obRun(
+        run.vaultId,
+        ({ page }, { rowName, label, what }) => {
+          page.press(
+            Array.from(
+              page.settingRow(rowName)?.querySelectorAll("button") ?? [],
+            ).find((button) => button.textContent === label),
+            what,
+          );
+        },
+        { rowName, label, what },
+      );
     const sessionRecord = () =>
       obRun(
         run.vaultId,
@@ -357,14 +371,94 @@ describe.skipIf(!reachable)("Account", () => {
       );
       expect(revocations).toEqual([200]);
       expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
+
+      await obRun(
+        run.vaultId,
+        async ({ page }, { rowName, label }) => {
+          const native = window.open;
+          let opened = false;
+          window.open = () => {
+            opened = true;
+            return null;
+          };
+          try {
+            page.press(
+              Array.from(
+                page.settingRow(rowName)?.querySelectorAll("button") ?? [],
+              ).find((button) => button.textContent === label),
+              "Sign in",
+            );
+            await page.until(
+              "the sign-in page to open in the browser",
+              () => (opened ? true : null),
+              10_000,
+            );
+          } finally {
+            window.open = native;
+          }
+        },
+        {
+          rowName: m.settings_account_sign_in_name(),
+          label: m.settings_account_sign_in_action(),
+        },
+      );
+      await rowShows(
+        m.settings_account_use_code_name(),
+        m.settings_account_use_code_desc(),
+        "the Account page to offer a sign-in with a code",
+      );
+      await press(
+        m.settings_account_use_code_name(),
+        m.settings_account_use_code_action(),
+        "Use a code",
+      );
+      const codeText = await rowShows(
+        m.settings_account_code_name(),
+        `${cloud.accountOrigin}/device`,
+        "the Account page to show the sign-in code and its address",
+      );
+      const shownCode = /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(codeText)?.[0] ?? "";
+      expect(codeText).toBe(
+        m.settings_account_code_desc({
+          code: shownCode,
+          address: `${cloud.accountOrigin}/device`,
+        }),
+      );
+      await screenshot("code-shown");
+      await answerCode(cloud.accountOrigin, shownCode, RESEARCHER);
+      await rowShows(
+        m.settings_account_email_name(),
+        RESEARCHER.email,
+        "the Account page to show the account after the code was allowed",
+      );
+      await screenshot("signed-in-with-code");
+      expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+      codeSessionId = await obRun(
+        run.vaultId,
+        ({ app }, { key }) => String(app.loadLocalStorage(key)),
+        { key: SESSION_SECRET_KEY },
+      );
+      await press(
+        m.settings_account_sign_out_name(),
+        m.settings_account_sign_out_action(),
+        "Sign out",
+      );
+      await rowShows(
+        m.settings_account_revocation_name(),
+        m.settings_account_revoked(),
+        "the Account page to show the confirmed sign-out of the code session",
+      );
+      expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
     }
 
     expect(
       await obRun(
         run.vaultId,
-        ({ app }, { secret }) =>
-          app.secretStorage.listSecrets().includes(secret),
-        { secret: sessionId },
+        ({ app }, { secrets }) =>
+          secrets.some((secret) =>
+            app.secretStorage.listSecrets().includes(secret),
+          ),
+        { secrets: [sessionId, codeSessionId] },
       ),
     ).toBe(false);
   });

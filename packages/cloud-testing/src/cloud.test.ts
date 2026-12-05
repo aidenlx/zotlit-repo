@@ -17,7 +17,7 @@ import {
 import { startApi } from "./api.ts";
 import type { KeySetFetch } from "./auth.ts";
 import type { Cloud } from "./index.ts";
-import { completeSignIn, startCloud } from "./index.ts";
+import { answerCode, completeSignIn, startCloud } from "./index.ts";
 
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
@@ -52,6 +52,19 @@ async function postForm(
     status: response.status,
     body: (await response.json()) as Record<string, unknown>,
   };
+}
+
+async function routeStatus(
+  url: string,
+  method: "GET" | "POST",
+  body: object,
+): Promise<number> {
+  const response = await fetch(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
+  });
+  return response.status;
 }
 
 const revocation = (cloud: Cloud, origin: string, token: string) =>
@@ -400,6 +413,60 @@ describe("the cloud stand-in", () => {
       assert.strictEqual(poll.body.error, "authorization_pending");
     }),
   );
+
+  it.live(
+    "takes the answer to a code only through the JSON POST /device of the account website",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* Effect.acquireRelease(
+          Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
+          (cloud) => Effect.promise(() => cloud.stop()),
+        );
+        yield* Effect.promise(() => cloud.createAccount({ ...ADA, ...PRO }));
+        const device = yield* Effect.promise(() =>
+          postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
+            scope: OAUTH_SCOPES.join(" "),
+            resource: audienceOf(cloud),
+          }),
+        );
+        const userCode = String(device.body.user_code);
+
+        const closed = yield* Effect.forEach(
+          [
+            [`/api/auth/device?user_code=${userCode}`, "GET"],
+            ["/api/auth/device/approve", "POST"],
+            ["/api/auth/device/deny", "POST"],
+          ] as const,
+          ([path, method]) =>
+            Effect.promise(() =>
+              routeStatus(`${cloud.accountOrigin}${path}`, method, {
+                userCode,
+              }),
+            ),
+          { concurrency: 1 },
+        );
+        const wrong = yield* Effect.promise(() =>
+          answerCode(cloud.accountOrigin, "WRONGCDE", ADA).then(
+            () => "answered",
+            (error: Error) => error.message,
+          ),
+        );
+        yield* Effect.promise(() =>
+          answerCode(cloud.accountOrigin, userCode, ADA),
+        );
+        yield* Effect.sleep("1100 millis");
+        const poll = yield* tokenRequest(cloud, {
+          grant_type: DEVICE_CODE_GRANT,
+          device_code: String(device.body.device_code),
+          resource: audienceOf(cloud),
+        });
+
+        assert.deepStrictEqual(closed, [404, 404, 404]);
+        assert.strictEqual(wrong, "/device answered 400.");
+        assert.strictEqual(poll.status, 200);
+        assert.isString(poll.body.access_token);
+      }),
+  );
 });
 
 describe("the cross-origin answers of the cloud stand-in", () => {
@@ -573,7 +640,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
         const cloud = yield* cloudStandIn;
 
         const route = yield* preflight(
-          `${cloud.accountOrigin}/api/auth/device/code`,
+          `${cloud.accountOrigin}/api/auth/sign-in/email`,
           OBSIDIAN,
           "POST",
         );

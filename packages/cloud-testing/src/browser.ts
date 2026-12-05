@@ -1,4 +1,4 @@
-import { AUTH_PATH, CONSENT_PATH, SIGN_IN_PATH } from "./auth.ts";
+import { AUTH_PATH, CONSENT_PATH, DEVICE_PATH, SIGN_IN_PATH } from "./auth.ts";
 
 export interface SignInAnswer {
   readonly email: string;
@@ -56,4 +56,34 @@ export async function completeSignIn(
       oauth_query: next.search.slice(1),
     });
   return next;
+}
+
+export interface CodeAnswer {
+  readonly email: string;
+  readonly password: string;
+  readonly approve?: boolean;
+}
+
+export async function answerCode(
+  accountOrigin: string,
+  userCode: string,
+  { email, password, approve = true }: CodeAnswer,
+): Promise<void> {
+  const cookies: string[] = [];
+  const post = async (route: string, body: object) => {
+    const response = await fetch(new URL(route, accountOrigin), {
+      method: "POST",
+      headers: {
+        cookie: cookies.join("; "),
+        "content-type": "application/json",
+        origin: accountOrigin,
+      },
+      body: JSON.stringify(body),
+    });
+    for (const cookie of response.headers.getSetCookie())
+      cookies.push(cookie.split(";")[0] ?? "");
+    if (!response.ok) throw new Error(`${route} answered ${response.status}.`);
+  };
+  await post(`${AUTH_PATH}/sign-in/email`, { email, password });
+  await post(DEVICE_PATH, { userCode, approve });
 }

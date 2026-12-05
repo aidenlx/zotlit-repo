@@ -12,6 +12,8 @@ const EACH_CLIENT_VERSION = "0.0.0";
 export interface CloudOptions {
   readonly minimumClientVersion?: string;
   readonly allowedOrigins?: readonly string[];
+  readonly codeIntervalSeconds?: number;
+  readonly codeLifetimeSeconds?: number;
 }
 
 export interface Cloud extends AsyncDisposable {
@@ -25,10 +27,15 @@ export interface Cloud extends AsyncDisposable {
 export async function startCloud({
   minimumClientVersion = EACH_CLIENT_VERSION,
   allowedOrigins = OBSIDIAN_ORIGINS,
+  codeIntervalSeconds = 5,
+  codeLifetimeSeconds = 10 * 60,
 }: CloudOptions = {}): Promise<Cloud> {
   const accountServer = await listen();
   const apiServer = await listen();
-  const auth = await startAuth(accountServer.origin, `${apiServer.origin}/`);
+  const auth = await startAuth(accountServer.origin, `${apiServer.origin}/`, {
+    intervalSeconds: codeIntervalSeconds,
+    lifetimeSeconds: codeLifetimeSeconds,
+  });
   const accounts = new Map<string, { account: Account; plan: PlanState }>();
   const api = startApi({
     issuer: auth.issuer,

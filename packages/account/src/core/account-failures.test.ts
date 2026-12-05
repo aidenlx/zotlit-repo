@@ -1,7 +1,9 @@
 import type { Scripted } from "#__fixtures__/scripted-cloud.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  Clock,
   Context,
+  DateTime,
   Deferred,
   Duration,
   Effect,
@@ -2076,5 +2078,116 @@ describe("a sign-in whose record cannot be saved", () => {
       assert.strictEqual(error._tag, "AccountSignedOut");
       assert.lengthOf(cloud.apiRequests(), 0);
     }),
+  );
+});
+
+describe("the poll of a sign-in with a code", () => {
+  const codeIssued = (expiresIn: number) =>
+    answers.json(200, {
+      device_code: "DeviceMarker",
+      user_code: "ABCD-EFGH",
+      verification_uri: `${SCRIPTED_CLOUD.accountOrigin}/device`,
+      expires_in: expiresIn,
+      interval: 1,
+    });
+  const pending = answers.json(400, { error: "authorization_pending" });
+  const polled = (polls: number[], answer: (now: number) => Scripted) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) => {
+      polls.push(now);
+      return answer(now);
+    });
+
+  it.effect.each([
+    ["seconds", () => "4"],
+    [
+      "an HTTP date",
+      (now: number) =>
+        DateTime.toDateUtc(DateTime.makeUnsafe(now + 4000)).toUTCString(),
+    ],
+  ] as const)(
+    "waits the Retry-After of a 429 in %s, longer than the doubled wait, before the next poll",
+    ([, retryAfter]) =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        const polls: number[] = [];
+        cloud.script.device = codeIssued(60);
+        cloud.script.token = polled(polls, (now) =>
+          polls.length === 1
+            ? Effect.succeed({
+                status: 429,
+                body: "",
+                headers: { "retry-after": retryAfter(now) },
+              })
+            : granted,
+        );
+        cloud.script.me = answers.json(200, ME);
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(5));
+
+        assert.deepStrictEqual(polls, [1000, 5000]);
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
+      }),
+  );
+
+  it.effect(
+    "doubles the wait after each lost poll and ends at the code deadline",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        const polls: number[] = [];
+        cloud.script.device = codeIssued(10);
+        cloud.script.token = polled(polls, () => answers.transport);
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(10));
+
+        assert.deepStrictEqual(polls, [1000, 3000, 7000]);
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "code-expired" }),
+        );
+      }),
+  );
+
+  it.effect("stops asking the cloud when the sign-in is cancelled", () =>
+    Effect.gen(function* () {
+      const { cloud, service } = yield* vault;
+      const polls: number[] = [];
+      cloud.script.device = codeIssued(60);
+      cloud.script.token = polled(polls, () => pending);
+
+      yield* service.signInWithCode;
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* service.cancelSignIn;
+      yield* TestClock.adjust(Duration.seconds(10));
+
+      assert.deepStrictEqual(polls, [1000]);
+      const state = yield* service.state;
+      assert.deepStrictEqual(state, AccountState.SignedOut({ notice: "none" }));
+    }),
+  );
+
+  it.effect(
+    "signs out with the reason that the code expired when nobody answers it in time",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        const polls: number[] = [];
+        cloud.script.device = codeIssued(3);
+        cloud.script.token = polled(polls, () => pending);
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(3));
+
+        assert.deepStrictEqual(polls, [1000, 2000]);
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "code-expired" }),
+        );
+      }),
   );
 });

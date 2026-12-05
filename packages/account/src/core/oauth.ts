@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Redacted, Schema } from "effect";
+import { Clock, DateTime, Effect, Option, Redacted, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -13,6 +13,23 @@ import type { CloudConfig } from "./cloud.ts";
 import type { CallbackParams } from "./state.ts";
 import { TokenFailure } from "./state.ts";
 
+const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
+
+export const DeviceAnswer = Schema.Literals([
+  "pending",
+  "slow-down",
+  "expired",
+  "denied",
+]);
+export type DeviceAnswer = typeof DeviceAnswer.Type;
+
+const deviceAnswers = new Map<string, DeviceAnswer>([
+  ["authorization_pending", "pending"],
+  ["slow_down", "slow-down"],
+  ["expired_token", "expired"],
+  ["access_denied", "denied"],
+]);
+
 export class TokenRequestFailed extends Schema.TaggedError<
   TokenRequestFailed,
   { readonly brand: unique symbol }
@@ -20,6 +37,8 @@ export class TokenRequestFailed extends Schema.TaggedError<
   reason: TokenFailure,
   status: Schema.optionalKey(Schema.Finite),
   invalidGrant: Schema.optionalKey(Schema.Literal(true)),
+  deviceAnswer: Schema.optionalKey(DeviceAnswer),
+  retryAfterMs: Schema.optionalKey(Schema.Finite),
 }) {}
 
 export class InsecureIssuer extends Schema.TaggedError<
@@ -64,6 +83,24 @@ const TokenAnswer = Schema.Struct({
   expires_in: Schema.Finite.check(Schema.isGreaterThan(0)),
 });
 
+const DeviceCodeAnswer = Schema.Struct({
+  device_code: Schema.NonEmptyString,
+  user_code: Schema.NonEmptyString,
+  verification_uri: Schema.NonEmptyString,
+  expires_in: Schema.Finite.check(Schema.isGreaterThan(0)),
+  interval: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
+});
+
+const DEFAULT_POLL_SECONDS = 5;
+
+export interface DeviceCode {
+  readonly deviceCode: Redacted.Redacted;
+  readonly userCode: string;
+  readonly verificationUri: string;
+  readonly expiresInSeconds: number;
+  readonly intervalSeconds: number;
+}
+
 const TokenRefusal = Schema.Struct({ error: Schema.String });
 const decodeRefusal = Schema.decodeUnknownOption(TokenRefusal);
 
@@ -90,6 +127,10 @@ export interface OAuthClient {
   refresh(
     refreshToken: Redacted.Redacted,
   ): Effect.Effect<Tokens, TokenRequestFailed>;
+  readonly requestDeviceCode: Effect.Effect<DeviceCode, TokenRequestFailed>;
+  deviceToken(
+    deviceCode: Redacted.Redacted,
+  ): Effect.Effect<Tokens, TokenRequestFailed>;
   revoke(
     token: Redacted.Redacted,
     options: { readonly tokenTypeHint: "refresh_token" },
@@ -97,6 +138,19 @@ export interface OAuthClient {
 }
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+function retryAfterOf(
+  value: string | undefined,
+  now: number,
+): number | undefined {
+  const text = value?.trim();
+  if (!text) return undefined;
+  if (/^\d+$/u.test(text)) return Number(text) * 1000;
+  return Option.match(DateTime.make(text), {
+    onNone: () => undefined,
+    onSome: (at) => Math.max(0, DateTime.toEpochMillis(at) - now),
+  });
+}
 
 export function isSecureIssuer(issuer: string): boolean {
   if (!URL.canParse(issuer)) return false;
@@ -144,16 +198,28 @@ export const oauthClient = Effect.gen(function* () {
       if (status < 200 || status >= 300) {
         const body = yield* Effect.option(response.json);
         const refusal = Option.flatMap(body, (json) => decodeRefusal(json));
-        return yield* TokenRequestFailed.make(
-          Option.match(refusal, {
-            onNone: () => ({ reason: "status", status }),
-            onSome: ({ error }) => ({
-              reason: "refused",
-              status,
-              ...(error === "invalid_grant" ? { invalidGrant: true } : {}),
-            }),
+        const now = yield* Clock.currentTimeMillis;
+        const retryAfterMs =
+          status === 429
+            ? retryAfterOf(response.headers["retry-after"], now)
+            : undefined;
+        return yield* TokenRequestFailed.make({
+          ...Option.match(refusal, {
+            onNone: () => ({ reason: "status" as const, status }),
+            onSome: ({ error }) => {
+              const deviceAnswer = deviceAnswers.get(error);
+              return {
+                reason: "refused" as const,
+                status,
+                ...(error === "invalid_grant"
+                  ? { invalidGrant: true as const }
+                  : {}),
+                ...(deviceAnswer === undefined ? {} : { deviceAnswer }),
+              };
+            },
           }),
-        );
+          ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+        });
       }
       return response;
     });
@@ -248,6 +314,34 @@ export const oauthClient = Effect.gen(function* () {
         tokenRequest({
           grant_type: "refresh_token",
           refresh_token: Redacted.value(refreshToken),
+        }),
+      requestDeviceCode: Effect.gen(function* () {
+        const response = yield* accepted(`${config.issuer}/device/code`, {
+          scope: OAUTH_SCOPES.join(" "),
+          resource: config.apiAudience,
+        });
+        const answer = yield* HttpClientResponse.schemaBodyJson(
+          DeviceCodeAnswer,
+        )(response).pipe(
+          Effect.mapError(() =>
+            TokenRequestFailed.make({
+              reason: "malformed",
+              status: response.status,
+            }),
+          ),
+        );
+        return {
+          deviceCode: Redacted.make(answer.device_code),
+          userCode: answer.user_code,
+          verificationUri: answer.verification_uri,
+          expiresInSeconds: answer.expires_in,
+          intervalSeconds: answer.interval ?? DEFAULT_POLL_SECONDS,
+        } satisfies DeviceCode;
+      }),
+      deviceToken: (deviceCode) =>
+        tokenRequest({
+          grant_type: DEVICE_CODE_GRANT_TYPE,
+          device_code: Redacted.value(deviceCode),
         }),
       revoke: (token, { tokenTypeHint }) =>
         Effect.asVoid(

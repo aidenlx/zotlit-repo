@@ -2,7 +2,9 @@ import type { Stream } from "effect";
 import {
   Clock,
   Context,
+  Duration,
   Effect,
+  FiberHandle,
   Layer,
   Option,
   Redacted,
@@ -12,6 +14,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
+import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -19,7 +22,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { AccountApi, AccountApiError } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
 import type { CloudConfig } from "./cloud.ts";
-import type { TokenRequestFailed, Tokens } from "./oauth.ts";
+import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
 import { oauthClient } from "./oauth.ts";
 import { Browser, PendingStore, RevocationStore, TokenStore } from "./ports.ts";
 import type { QueuedRevocation, StoredSession } from "./session-record.ts";
@@ -47,6 +50,11 @@ import {
 
 const SIGN_IN_LIFETIME_MS = 10 * 60 * 1000;
 const ACCESS_TOKEN_MARGIN_MS = 30 * 1000;
+const SLOW_DOWN_MS = 5 * 1000;
+const MAX_BACKOFF_MS = 60 * 1000;
+
+const keepsWaiting = ({ status }: TokenRequestFailed) =>
+  status === undefined || status === 429 || status >= 500;
 
 export class Account extends Context.Service<
   Account,
@@ -54,6 +62,7 @@ export class Account extends Context.Service<
     readonly state: Effect.Effect<AccountState>;
     readonly changes: Stream.Stream<AccountState>;
     readonly signIn: Effect.Effect<void>;
+    readonly signInWithCode: Effect.Effect<void>;
     readonly cancelSignIn: Effect.Effect<void>;
     receiveCallback(params: CallbackParams): Effect.Effect<CallbackOutcome>;
     readonly reload: Effect.Effect<void>;
@@ -86,7 +95,7 @@ interface UnsettledRefreshes {
 }
 
 const tokenFailureLog = (
-  operation: "exchange" | "refresh" | "revoke",
+  operation: "exchange" | "refresh" | "revoke" | "code" | "code-token",
   { reason, status }: TokenRequestFailed,
 ) =>
   Effect.logWarning("An account token request failed").pipe(
@@ -158,6 +167,8 @@ export const layerAccount = (options: AccountOptions) =>
       const browser = yield* Browser;
       const http = yield* HttpClient.HttpClient;
       const clientFor = yield* oauthClient;
+      const random = yield* SecureRandom.SecureRandom;
+      const codePoll = yield* FiberHandle.make<void, never>();
       const state = yield* SubscriptionRef.make<AccountState>(
         AccountState.SignedOut({ notice: "none" }),
       );
@@ -625,7 +636,125 @@ export const layerAccount = (options: AccountOptions) =>
         Effect.flatMap((cancelled) =>
           Option.isSome(cancelled) ? closePage(cancelled.value) : Effect.void,
         ),
+        Effect.andThen(FiberHandle.clear(codePoll)),
         Effect.withSpan("Account.cancelSignIn"),
+      );
+
+      const finishSignIn = (id: string, config: CloudConfig, tokens: Tokens) =>
+        Semaphore.withPermit(tokenLock)(
+          Effect.gen(function* () {
+            const waiting = yield* SubscriptionRef.get(state);
+            if (waiting._tag !== "SigningIn" || waiting.attempt.id !== id)
+              return "cancelled" as const;
+            const saved = yield* Effect.result(keep(config, tokens));
+            if (Result.isFailure(saved)) return "unsaved" as const;
+            yield* apply(AccountEvent.AttemptSucceeded({ attempt: id }));
+            return "signed-in" as const;
+          }),
+        );
+
+      const pollCode = Effect.fnUntraced(function* ({
+        id,
+        config,
+        code,
+        expiresAt,
+      }: {
+        readonly id: string;
+        readonly config: CloudConfig;
+        readonly code: DeviceCode;
+        readonly expiresAt: number;
+      }) {
+        const client = clientFor(config);
+        const end = (notice: "cancelled" | "failed" | "code-expired") =>
+          apply(AccountEvent.AttemptEnded({ attempt: id, notice }));
+        let waitMs = code.intervalSeconds * 1000;
+        let nextMs = waitMs;
+        let misses = 0;
+        for (;;) {
+          const left = expiresAt - (yield* Clock.currentTimeMillis);
+          yield* Effect.sleep(
+            Duration.millis(Math.max(0, Math.min(nextMs, left))),
+          );
+          if ((yield* Clock.currentTimeMillis) >= expiresAt)
+            return yield* end("code-expired");
+          const answer = yield* Effect.result(
+            client.deviceToken(code.deviceCode),
+          );
+          if (Result.isSuccess(answer)) {
+            const kept = yield* finishSignIn(id, config, answer.success);
+            if (kept === "unsaved") {
+              yield* storeFailureLog("save");
+              return yield* end("failed");
+            }
+            if (kept === "signed-in") yield* load;
+            return;
+          }
+          const failure = answer.failure;
+          const backsOff =
+            failure.status === undefined ||
+            (failure.status === 429 && failure.retryAfterMs === undefined);
+          misses = backsOff ? misses + 1 : 0;
+          nextMs =
+            failure.retryAfterMs === undefined
+              ? Math.min(waitMs * 2 ** misses, Math.max(waitMs, MAX_BACKOFF_MS))
+              : Math.max(waitMs, failure.retryAfterMs);
+          if (failure.deviceAnswer === "pending") continue;
+          if (failure.deviceAnswer === "slow-down") {
+            waitMs += SLOW_DOWN_MS;
+            nextMs = waitMs;
+            continue;
+          }
+          if (failure.deviceAnswer === "expired")
+            return yield* end("code-expired");
+          if (failure.deviceAnswer === "denied") return yield* end("cancelled");
+          yield* tokenFailureLog("code-token", failure);
+          if (!keepsWaiting(failure)) return yield* end("failed");
+        }
+      }, withLogCategory("account"));
+
+      const signInWithCode = Effect.gen(function* () {
+        yield* cancelSignIn;
+        const config = yield* options.config;
+        const idBytes = yield* random.randomBytes(16);
+        const id = Base64Url.encode(idBytes);
+        const started = yield* apply(
+          AccountEvent.SignInStarted({ attempt: { id, config } }),
+        );
+        if (Option.isNone(started)) return;
+        const requested = yield* Effect.result(
+          clientFor(config).requestDeviceCode,
+        );
+        if (Result.isFailure(requested)) {
+          yield* tokenFailureLog("code", requested.failure);
+          yield* apply(
+            AccountEvent.AttemptEnded({ attempt: id, notice: "failed" }),
+          );
+          return;
+        }
+        const code = requested.success;
+        const issuedAt = yield* Clock.currentTimeMillis;
+        const shown = yield* apply(
+          AccountEvent.CodeIssued({
+            attempt: id,
+            code: {
+              userCode: code.userCode,
+              verificationUri: code.verificationUri,
+            },
+          }),
+        );
+        if (Option.isNone(shown)) return;
+        yield* FiberHandle.run(
+          codePoll,
+          pollCode({
+            id,
+            config,
+            code,
+            expiresAt: issuedAt + code.expiresInSeconds * 1000,
+          }),
+        );
+      }).pipe(
+        Effect.withSpan("Account.signInWithCode"),
+        withLogCategory("account"),
       );
 
       const failed = (reason: CallbackFailure) =>
@@ -727,17 +856,7 @@ export const layerAccount = (options: AccountOptions) =>
           yield* tokenFailureLog("exchange", tokens.failure);
           return yield* fail(id, "exchange");
         }
-        const kept = yield* Semaphore.withPermit(tokenLock)(
-          Effect.gen(function* () {
-            const waiting = yield* SubscriptionRef.get(state);
-            if (waiting._tag !== "SigningIn" || waiting.attempt.id !== id)
-              return "cancelled";
-            const saved = yield* Effect.result(keep(config, tokens.success));
-            if (Result.isFailure(saved)) return "unsaved";
-            yield* apply(AccountEvent.AttemptSucceeded({ attempt: id }));
-            return "signed-in";
-          }),
-        );
+        const kept = yield* finishSignIn(id, config, tokens.success);
         if (kept === "unsaved") {
           yield* storeFailureLog("save");
           return yield* fail(id, "store");
@@ -751,6 +870,7 @@ export const layerAccount = (options: AccountOptions) =>
         state: SubscriptionRef.get(state),
         changes: SubscriptionRef.changes(state),
         signIn,
+        signInWithCode,
         cancelSignIn,
         receiveCallback,
         reload,

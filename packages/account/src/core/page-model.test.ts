@@ -41,6 +41,7 @@ describe("the rows of the Account page", () => {
   it.each([
     ["cancelled", m.settings_account_sign_in_cancelled()],
     ["failed", m.settings_account_sign_in_failed()],
+    ["code-expired", m.settings_account_code_expired()],
   ] as const)(
     "keeps the sign-in beside the line of a %s sign-in",
     (notice, warning) => {
@@ -104,6 +105,33 @@ describe("the rows of the Account page", () => {
 
     expect(accountRows(state).map((row) => row.desc)).toEqual([
       m.settings_account_waiting_desc(),
+      m.settings_account_use_code_desc(),
+    ]);
+    expect(actionsOf(state)).toEqual(["cancel", "sign-in-code"]);
+  });
+
+  it("shows the code in two groups of four with the address, and only a way to cancel", () => {
+    const state = AccountState.SigningIn({
+      attempt: {
+        id: "state-1",
+        config: {
+          accountOrigin: "https://account.test",
+          apiOrigin: "https://api.test",
+          apiAudience: "https://api.test/",
+          issuer: "https://account.test/api/auth",
+        },
+        code: {
+          userCode: "WDJBMJHT",
+          verificationUri: "https://account.test/device",
+        },
+      },
+    });
+
+    expect(accountRows(state).map((row) => row.desc)).toEqual([
+      m.settings_account_code_desc({
+        code: "WDJB-MJHT",
+        address: "https://account.test/device",
+      }),
     ]);
     expect(actionsOf(state)).toEqual(["cancel"]);
   });

@@ -13,7 +13,7 @@ import { TestClock } from "effect/testing";
 
 import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI } from "@zotlit/cloud-contract";
 import type { Cloud } from "@zotlit/cloud-testing";
-import { completeSignIn, startCloud } from "@zotlit/cloud-testing";
+import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction } from "./callback-action.ts";
@@ -38,6 +38,11 @@ const VAULT = "vault-a";
 
 const cloudStandIn = Effect.acquireRelease(
   Effect.promise(() => startCloud()),
+  (cloud) => Effect.promise(() => cloud.stop()),
+);
+
+const quickCodeCloud = Effect.acquireRelease(
+  Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
   (cloud) => Effect.promise(() => cloud.stop()),
 );
 
@@ -725,5 +730,88 @@ describe("a sign-out while the cloud cannot be reached, against the cloud stand-
           "Read",
         );
       }),
+  );
+});
+
+const codeVault = Effect.gen(function* () {
+  const cloud = yield* quickCodeCloud;
+  const account = yield* Effect.promise(() =>
+    cloud.createAccount({ ...ADA, ...PRO }),
+  );
+  const vault = yield* vaultOver(cloud);
+  const until = (done: (state: AccountState) => boolean) =>
+    vault.service.changes.pipe(
+      Stream.filter((state) => done(state)),
+      Stream.runHead,
+      Effect.map((state) => Option.getOrThrow(state)),
+    );
+  const shownCode = Effect.gen(function* () {
+    yield* vault.service.signInWithCode;
+    const state = yield* vault.service.state;
+    assert.strictEqual(state._tag, "SigningIn");
+    const code = state._tag === "SigningIn" ? state.attempt.code : undefined;
+    assert.isDefined(code);
+    return code;
+  });
+  const answer = (userCode: string, approve: boolean) =>
+    Effect.promise(() =>
+      answerCode(cloud.accountOrigin, userCode, {
+        email: ADA.email,
+        password: PASSWORD,
+        approve,
+      }),
+    );
+  return { cloud, account, ...vault, until, shownCode, answer };
+});
+
+describe("a sign-in with a code, against the cloud stand-in", () => {
+  it.live(
+    "shows the code and the address, and signs in after the researcher allows the code on another device",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, browser, store, until, shownCode, answer } =
+          yield* codeVault;
+
+        const code = yield* shownCode;
+        yield* answer(code.userCode, true);
+        const state = yield* until(
+          (state) => state._tag === "SignedIn" && state.account._tag === "Read",
+        );
+
+        assert.strictEqual(
+          code.verificationUri,
+          `${cloud.accountOrigin}/device`,
+        );
+        assert.lengthOf(browser.opened, 0);
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: { account, ...PRO },
+              failure: "none",
+            }),
+          }),
+        );
+        assert.isTrue(Option.isSome(store.held.record));
+        const restarted = yield* vaultOver(cloud, store);
+        const later = yield* restarted.settled;
+        assert.deepStrictEqual(later, state);
+      }),
+  );
+
+  it.live("gives the cancelled state when the researcher denies the code", () =>
+    Effect.gen(function* () {
+      const { store, until, shownCode, answer } = yield* codeVault;
+
+      const code = yield* shownCode;
+      yield* answer(code.userCode, false);
+      const state = yield* until((state) => state._tag === "SignedOut");
+
+      assert.deepStrictEqual(
+        state,
+        AccountState.SignedOut({ notice: "cancelled" }),
+      );
+      assert.deepStrictEqual(store.held.record, Option.none());
+    }),
   );
 });

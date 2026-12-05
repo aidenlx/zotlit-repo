@@ -21,6 +21,7 @@ export interface ScriptedRequest {
 export interface ScriptedAnswer {
   readonly status: number;
   readonly body: string;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export type Scripted = Effect.Effect<ScriptedAnswer, "transport">;
@@ -46,6 +47,7 @@ export function scriptedCloud() {
     token: answers.transport as Scripted,
     me: answers.transport as Scripted,
     revoke: answers.transport as Scripted,
+    device: answers.transport as Scripted,
   };
   const client = HttpClient.make((request, url) => {
     requests.push({
@@ -58,14 +60,16 @@ export function scriptedCloud() {
       ? script.token
       : url.pathname.endsWith("/oauth2/revoke")
         ? script.revoke
-        : script.me;
+        : url.pathname.endsWith("/device/code")
+          ? script.device
+          : script.me;
     return Effect.mapBoth(answer, {
-      onSuccess: ({ status, body }) =>
+      onSuccess: ({ status, body, headers }) =>
         HttpClientResponse.fromWeb(
           request,
           new Response(body, {
             status,
-            headers: { "content-type": "application/json" },
+            headers: { "content-type": "application/json", ...headers },
           }),
         ),
       onFailure: () =>

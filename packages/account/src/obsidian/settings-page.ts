@@ -27,6 +27,8 @@ const run = (action: AccountAction) =>
     switch (action) {
       case "sign-in":
         return account.signIn;
+      case "sign-in-code":
+        return account.signInWithCode;
       case "cancel":
         return account.cancelSignIn;
       case "refresh":

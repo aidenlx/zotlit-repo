@@ -13,13 +13,20 @@ export type SignedOutNotice =
   | "cancelled"
   | "failed"
   | "ended"
+  | "code-expired"
   | RevocationNotice;
 
 export type ReadFailure = "connection" | "other";
 
+export interface SignInCode {
+  readonly userCode: string;
+  readonly verificationUri: string;
+}
+
 export interface SignInAttempt {
   readonly id: string;
   readonly config: CloudConfig;
+  readonly code?: SignInCode;
 }
 
 export type AccountRead = Data.TaggedEnum<{
@@ -42,9 +49,10 @@ export const AccountState = Data.taggedEnum<AccountState>();
 export type AccountEvent = Data.TaggedEnum<{
   SignInStarted: { readonly attempt: SignInAttempt };
   SignInCancelled: object;
+  CodeIssued: { readonly attempt: string; readonly code: SignInCode };
   AttemptEnded: {
     readonly attempt: string;
-    readonly notice: "cancelled" | "failed";
+    readonly notice: "cancelled" | "failed" | "code-expired";
   };
   AttemptSucceeded: { readonly attempt: string };
   AccountLoaded: { readonly me: Me };
@@ -83,6 +91,14 @@ export function transition(
     case "SignInCancelled":
       return state._tag === "SigningIn"
         ? Option.some(AccountState.SignedOut({ notice: "none" }))
+        : Option.none();
+    case "CodeIssued":
+      return state._tag === "SigningIn" && state.attempt.id === event.attempt
+        ? Option.some(
+            AccountState.SigningIn({
+              attempt: { ...state.attempt, code: event.code },
+            }),
+          )
         : Option.none();
     case "AttemptEnded":
       return waitsFor(state, event.attempt)

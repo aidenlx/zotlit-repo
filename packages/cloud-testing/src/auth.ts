@@ -6,6 +6,7 @@ import {
   oauthProviderAuthServerMetadata,
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import type { VerifyAccessTokenRequestOptions } from "better-auth/oauth2";
 import { jwt } from "better-auth/plugins";
 import { randomBytes } from "node:crypto";
@@ -23,6 +24,7 @@ import type { CorsRule } from "./cors.ts";
 export const AUTH_PATH = "/api/auth";
 export const SIGN_IN_PATH = "/sign-in";
 export const CONSENT_PATH = "/consent";
+export const DEVICE_PATH = "/device";
 const METADATA_PATH = `/.well-known/oauth-authorization-server${AUTH_PATH}`;
 export const ACCOUNT_CORS: CorsRule = {
   routes: [
@@ -31,6 +33,7 @@ export const ACCOUNT_CORS: CorsRule = {
     { method: "GET", path: METADATA_PATH },
     { method: "GET", path: `${AUTH_PATH}/.well-known/openid-configuration` },
     { method: "GET", path: `${AUTH_PATH}/jwks` },
+    { method: "POST", path: `${AUTH_PATH}/device/code` },
   ],
   allowedHeaders: ["content-type"],
   rejectCookies: true,
@@ -49,7 +52,11 @@ export interface NewAccount {
   readonly name?: string;
 }
 
-export async function startAuth(accountOrigin: string, apiAudience: string) {
+export async function startAuth(
+  accountOrigin: string,
+  apiAudience: string,
+  code: { readonly intervalSeconds: number; readonly lifetimeSeconds: number },
+) {
   const db: MemoryDB = {};
   const auth = betterAuth({
     appName: "ZotLit",
@@ -58,7 +65,13 @@ export async function startAuth(accountOrigin: string, apiAudience: string) {
     database: memoryAdapter(db),
     emailAndPassword: { enabled: true, disableSignUp: true },
     telemetry: { enabled: false },
-    disabledPaths: ["/token"],
+    disabledPaths: [
+      "/token",
+      "/device",
+      "/device/approve",
+      "/device/deny",
+      "/device/token",
+    ],
     rateLimit: { enabled: false },
     plugins: [
       jwt({ disableSettingJwtHeader: true }),
@@ -71,7 +84,10 @@ export async function startAuth(accountOrigin: string, apiAudience: string) {
         cachedTrustedClients: new Set([OAUTH_CLIENT_ID]),
         accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
       }),
-      oauthDeviceAuthorization(),
+      oauthDeviceAuthorization({
+        expiresIn: `${code.lifetimeSeconds}s`,
+        interval: `${code.intervalSeconds}s`,
+      }),
     ],
   });
   const context = await auth.$context;
@@ -121,12 +137,43 @@ export async function startAuth(accountOrigin: string, apiAudience: string) {
 
   const metadata = oauthProviderAuthServerMetadata(auth);
 
+  const decide = async (request: Request): Promise<Response> => {
+    const refused = (status: number) => new Response(null, { status });
+    const { headers } = request;
+    if (
+      headers.get("origin") !== accountOrigin ||
+      headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
+        "application/json"
+    )
+      return refused(403);
+    if (!(await auth.api.getSession({ headers }))) return refused(401);
+    const body = (await request.json().catch(() => undefined)) as
+      | { readonly userCode?: unknown; readonly approve?: unknown }
+      | undefined;
+    const userCode = body?.userCode;
+    if (typeof userCode !== "string" || typeof body?.approve !== "boolean")
+      return refused(400);
+    try {
+      await auth.api.deviceVerify({ query: { user_code: userCode }, headers });
+      await (body.approve ? auth.api.deviceApprove : auth.api.deviceDeny)({
+        body: { userCode },
+        headers,
+      });
+    } catch (cause) {
+      return refused(cause instanceof APIError ? cause.statusCode : 500);
+    }
+    return Response.json({});
+  };
+
   return {
     issuer: `${accountOrigin}${AUTH_PATH}`,
-    handler: (request: Request): Promise<Response> =>
-      new URL(request.url).pathname === METADATA_PATH
-        ? metadata(request)
-        : auth.handler(request),
+    handler: (request: Request): Promise<Response> => {
+      const { pathname } = new URL(request.url);
+      if (pathname === METADATA_PATH) return metadata(request);
+      if (pathname === DEVICE_PATH && request.method === "POST")
+        return decide(request);
+      return auth.handler(request);
+    },
     keySet: (() => auth.api.getJwks()) satisfies KeySetFetch,
     createAccount: async ({
       email,

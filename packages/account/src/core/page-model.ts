@@ -10,6 +10,7 @@ import type {
 
 export type AccountAction =
   | "sign-in"
+  | "sign-in-code"
   | "cancel"
   | "refresh"
   | "sign-out"
@@ -84,6 +85,8 @@ function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_sign_in_failed();
     case "ended":
       return m.settings_account_sign_in_ended();
+    case "code-expired":
+      return m.settings_account_code_expired();
   }
 }
 
@@ -97,6 +100,11 @@ export function planText({ planUntil }: Me): string {
     ? m.settings_account_plan_none()
     : m.settings_account_plan_until({ date: planUntil.getTime() });
 }
+
+const shownCode = (userCode: string) =>
+  userCode.length === 8
+    ? `${userCode.slice(0, 4)}-${userCode.slice(4)}`
+    : userCode;
 
 export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
@@ -120,19 +128,44 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
         },
       ];
     }
-    case "SigningIn":
+    case "SigningIn": {
+      const cancel = {
+        kind: "cancel",
+        label: m.settings_account_cancel_action(),
+        primary: false,
+      } as const;
+      const { code } = state.attempt;
+      if (code !== undefined)
+        return [
+          {
+            id: "settings_account_code",
+            name: m.settings_account_code_name(),
+            desc: m.settings_account_code_desc({
+              code: shownCode(code.userCode),
+              address: code.verificationUri,
+            }),
+            action: cancel,
+          },
+        ];
       return [
         {
           id: "settings_account_waiting",
           name: m.settings_account_sign_in_name(),
           desc: m.settings_account_waiting_desc(),
+          action: cancel,
+        },
+        {
+          id: "settings_account_use_code",
+          name: m.settings_account_use_code_name(),
+          desc: m.settings_account_use_code_desc(),
           action: {
-            kind: "cancel",
-            label: m.settings_account_cancel_action(),
+            kind: "sign-in-code",
+            label: m.settings_account_use_code_action(),
             primary: false,
           },
         },
       ];
+    }
     case "SignedIn": {
       const account = {
         id: "settings_account_email",
