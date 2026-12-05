@@ -41,7 +41,7 @@ const PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian", async () => {
+  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian, opening the code page in the system browser (which no step can close on desktop) and copying the code; with the settings in their own window, a cancelled sign-in brings that window to the front with its notice", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     await cloud.createAccount({
@@ -107,6 +107,72 @@ describe.skipIf(!reachable)("Account", () => {
         },
         { rowName, label, what },
       );
+    const pressOpening = (rowName: string, label: string, what: string) =>
+      obRun(
+        run.vaultId,
+        async ({ page }, { rowName, label, what }) => {
+          const native = window.open;
+          const opened: string[] = [];
+          window.open = (url) => {
+            opened.push(String(url));
+            return null;
+          };
+          try {
+            page.press(
+              Array.from(
+                page.settingRow(rowName)?.querySelectorAll("button") ?? [],
+              ).find((button) => button.textContent === label),
+              what,
+            );
+            return await page.until(
+              `the page of ${what} to open in the browser`,
+              () => opened[0] ?? null,
+              10_000,
+            );
+          } finally {
+            window.open = native;
+          }
+        },
+        { rowName, label, what },
+      );
+    const focusVaultWindow = () =>
+      obRun(
+        run.vaultId,
+        ({ app, page }) =>
+          page.activateLeafWindow(
+            app.workspace.getMostRecentLeaf(app.workspace.rootSplit)!,
+          ),
+        undefined,
+      );
+    const sendLink = (href: string) => {
+      const { binary, args } = obsidianLaunch();
+      return execFileAsync(binary, [...args, href], { timeout: 30_000 });
+    };
+    const screenshotSettingsWindow = async (name: string) => {
+      const folder = join(e2eResultsDir(), "screenshots");
+      await mkdir(folder, { recursive: true });
+      await obRun(
+        run.vaultId,
+        async ({ app }, { path }) => {
+          const win = app.setting.getPopoutWindow() as
+            | (Window & {
+                electronWindow: {
+                  webContents: {
+                    capturePage(): Promise<{ toPNG(): Uint8Array }>;
+                  };
+                };
+              })
+            | null;
+          if (!win) throw new Error("The settings have no window of their own");
+          const image = await win.electronWindow.webContents.capturePage();
+          (require("node:fs") as typeof import("node:fs")).writeFileSync(
+            path,
+            image.toPNG(),
+          );
+        },
+        { path: join(folder, `account-${name}.png`) },
+      );
+    };
     const sessionRecord = () =>
       obRun(
         run.vaultId,
@@ -193,6 +259,117 @@ describe.skipIf(!reachable)("Account", () => {
           },
         },
       );
+      {
+        await using step = new AsyncDisposableStack();
+        const settingsPopout = await obRun(
+          run.vaultId,
+          ({ app }) => app.vault.getConfig("settingsPopoutWindow"),
+          undefined,
+        );
+        step.defer(() =>
+          obRun(
+            run.vaultId,
+            ({ app }, { settingsPopout }) => {
+              app.setting.close();
+              app.vault.setConfig("settingsPopoutWindow", settingsPopout);
+            },
+            { settingsPopout },
+          ),
+        );
+        await obRun(
+          run.vaultId,
+          ({ app }) => {
+            app.vault.setConfig("settingsPopoutWindow", true);
+            app.setting.open();
+            const tab = app.setting.openTabById("zotlit")!;
+            app.setting.navigateToSearchResult({
+              tab,
+              pagePath: ["settings_page_account"],
+            });
+          },
+          undefined,
+        );
+        await rowShows(
+          m.settings_account_sign_in_name(),
+          m.settings_account_sign_in_desc(),
+          "the Account page in the settings window to offer the sign-in",
+        );
+        const windowAttempt = new URL(
+          await pressOpening(
+            m.settings_account_sign_in_name(),
+            m.settings_account_sign_in_action(),
+            "Sign in",
+          ),
+        ).searchParams.get("state");
+        await rowShows(
+          m.settings_account_sign_in_name(),
+          m.settings_account_waiting_desc(),
+          "the Account page in the settings window to wait for the browser",
+        );
+        await screenshotSettingsWindow("settings-window-waiting");
+        const stealing = (
+          await execFileAsync("herbstclient", [
+            "get",
+            "focus_stealing_prevention",
+          ])
+        ).stdout.trim();
+        step.defer(async () => {
+          await execFileAsync("herbstclient", [
+            "set",
+            "focus_stealing_prevention",
+            stealing,
+          ]);
+        });
+        await execFileAsync("herbstclient", [
+          "set",
+          "focus_stealing_prevention",
+          "false",
+        ]);
+        await focusVaultWindow();
+        const cancel = new URL("obsidian://zotlit-auth/callback");
+        cancel.search = new URLSearchParams({
+          state: windowAttempt ?? "",
+          error: "access_denied",
+          iss: `${cloud.accountOrigin}/api/auth`,
+        }).toString();
+        await sendLink(cancel.href);
+        await rowShows(
+          m.settings_account_sign_in_name(),
+          m.settings_account_sign_in_cancelled(),
+          "the Account page in the settings window to show the cancelled sign-in",
+        );
+        expect(
+          await obRun(
+            run.vaultId,
+            ({ app }, { notice }) => {
+              const win = app.setting.getPopoutWindow();
+              const notices = (doc: Document) =>
+                Array.from(
+                  doc.querySelectorAll(".notice"),
+                  (node) => node.textContent,
+                ).filter((text) => text === notice);
+              return {
+                settingsFocused: win?.document.hasFocus() ?? null,
+                vaultFocused: document.hasFocus(),
+                tab: app.setting.activeTab?.id ?? null,
+                page: app.setting.pageStack.at(-1)?.page.pagePath ?? null,
+                settingsNotices: win ? notices(win.document) : null,
+                vaultNotices: notices(document),
+              };
+            },
+            { notice: m.notice_account_sign_in_cancelled() },
+          ),
+        ).toEqual({
+          settingsFocused: true,
+          vaultFocused: false,
+          tab: "zotlit",
+          page: ["settings_page_account"],
+          settingsNotices: [m.notice_account_sign_in_cancelled()],
+          vaultNotices: [],
+        });
+        await screenshotSettingsWindow("settings-window-cancelled");
+      }
+
       await openProfilesSettings(run.vaultId, "settings_page_account");
       await rowShows(
         m.settings_account_sign_in_name(),
@@ -201,35 +378,10 @@ describe.skipIf(!reachable)("Account", () => {
       );
       await screenshot("signed-out");
 
-      const authorizeUrl = await obRun(
-        run.vaultId,
-        async ({ page }, { rowName, label }) => {
-          const native = window.open;
-          const opened: string[] = [];
-          window.open = (url) => {
-            opened.push(String(url));
-            return null;
-          };
-          try {
-            page.press(
-              Array.from(
-                page.settingRow(rowName)?.querySelectorAll("button") ?? [],
-              ).find((button) => button.textContent === label),
-              "Sign in",
-            );
-            return await page.until(
-              "the sign-in page to open in the browser",
-              () => opened[0] ?? null,
-              10_000,
-            );
-          } finally {
-            window.open = native;
-          }
-        },
-        {
-          rowName: m.settings_account_sign_in_name(),
-          label: m.settings_account_sign_in_action(),
-        },
+      const authorizeUrl = await pressOpening(
+        m.settings_account_sign_in_name(),
+        m.settings_account_sign_in_action(),
+        "Sign in",
       );
       await rowShows(
         m.settings_account_sign_in_name(),
@@ -240,22 +392,8 @@ describe.skipIf(!reachable)("Account", () => {
 
       const callback = await completeSignIn(authorizeUrl, RESEARCHER);
       expect(callback.href).toMatch(/^obsidian:\/\/zotlit-auth\/callback\?/);
-      await obRun(
-        run.vaultId,
-        () => {
-          (require("@electron/remote") as typeof import("@electron/remote"))
-            .getCurrentWindow()
-            .focus();
-        },
-        undefined,
-      );
-      await obRunUntil(run.vaultId, () => document.hasFocus(), undefined, {
-        what: "the window of the vault to take the focus",
-      });
-      const { binary, args } = obsidianLaunch();
-      await execFileAsync(binary, [...args, callback.href], {
-        timeout: 30_000,
-      });
+      await focusVaultWindow();
+      await sendLink(callback.href);
 
       await rowShows(
         m.settings_account_email_name(),
@@ -411,6 +549,42 @@ describe.skipIf(!reachable)("Account", () => {
       const shownCode = /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(rowText)?.[0] ?? "";
       expect(shownCode).not.toBe("");
       await screenshot("code-shown");
+      expect(
+        await pressOpening(
+          m.settings_account_code_name(),
+          m.settings_account_code_open_action(),
+          "Open sign-in page",
+        ),
+      ).toBe(
+        `${cloud.accountOrigin}/device?user_code=${shownCode.replace("-", "")}`,
+      );
+      await press(
+        m.settings_account_code_name(),
+        m.settings_account_code_copy_action(),
+        "Copy code",
+      );
+      expect(
+        await obRunUntil(
+          run.vaultId,
+          (_context, { notice }) => {
+            const { clipboard } =
+              require("electron") as typeof import("electron");
+            return {
+              clipboard: clipboard.readText(),
+              notice: Array.from(
+                document.querySelectorAll(".notice"),
+                (node) => node.textContent,
+              ).includes(notice),
+            };
+          },
+          { notice: m.settings_account_code_copied() },
+          {
+            ready: ({ clipboard, notice }) =>
+              notice && !clipboard.includes("user_code="),
+            what: "the sign-in code to reach the clipboard with its notice",
+          },
+        ),
+      ).toEqual({ clipboard: shownCode, notice: true });
       await press(
         m.settings_account_code_name(),
         m.settings_account_code_copy_link_action(),

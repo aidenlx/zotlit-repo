@@ -79,7 +79,9 @@ export function createPageHelpers(
   }
   function settingRow(name: string): HTMLElement | undefined {
     return Array.from(
-      app.setting.containerEl.querySelectorAll<HTMLElement>(".setting-item"),
+      (
+        app.setting.getPopoutWindow()?.document ?? app.setting.containerEl
+      ).querySelectorAll<HTMLElement>(".setting-item"),
     ).find(
       (row) => row.querySelector(".setting-item-name")?.textContent === name,
     );
