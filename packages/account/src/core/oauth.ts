@@ -1,19 +1,27 @@
-import { Clock, Effect, Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Redacted, Result, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import type { HttpClientError, HttpClientResponse } from "effect/http";
+import { HttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 
+import type {
+  DeviceCodeAnswer,
+  OAuthRateLimited,
+  TokenAnswer,
+} from "@zotlit/cloud-contract";
 import {
+  DEVICE_CODE_GRANT_TYPE,
   OAUTH_CLIENT_ID,
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
+  OAuthApi,
+  OAuthError,
 } from "@zotlit/cloud-contract";
 
 import type { CloudConfig } from "./cloud.ts";
 import type { CallbackParams } from "./state.ts";
 import { TokenFailure } from "./state.ts";
-
-const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 
 export const DeviceAnswer = Schema.Literals([
   "pending",
@@ -74,23 +82,6 @@ export const Transaction = Schema.Struct({
 });
 export type Transaction = typeof Transaction.Type;
 
-const TokenAnswer = Schema.Struct({
-  access_token: Schema.NonEmptyString,
-  refresh_token: Schema.NonEmptyString,
-  token_type: Schema.String.check(
-    Schema.makeFilter((type) => type.toLowerCase() === "bearer"),
-  ),
-  expires_in: Schema.Finite.check(Schema.isGreaterThan(0)),
-});
-
-const DeviceCodeAnswer = Schema.Struct({
-  device_code: Schema.NonEmptyString,
-  user_code: Schema.NonEmptyString,
-  verification_uri: Schema.NonEmptyString,
-  expires_in: Schema.Finite.check(Schema.isGreaterThan(0)),
-  interval: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
-});
-
 const DEFAULT_POLL_SECONDS = 5;
 
 export interface DeviceCode {
@@ -100,9 +91,6 @@ export interface DeviceCode {
   readonly expiresInSeconds: number;
   readonly intervalSeconds: number;
 }
-
-const TokenRefusal = Schema.Struct({ error: Schema.String });
-const decodeRefusal = Schema.decodeUnknownOption(TokenRefusal);
 
 export interface Tokens {
   readonly accessToken: Redacted.Redacted;
@@ -139,6 +127,58 @@ export interface OAuthClient {
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
+type OAuthApiClient = HttpApiClient.ForApi<typeof OAuthApi>;
+
+type AnswerDecodeError =
+  | OAuthError
+  | OAuthRateLimited
+  | HttpClientError.HttpClientError
+  | Schema.SchemaError;
+
+const isOAuthError = Schema.is(OAuthError);
+
+const decodeToken = HttpApiClient.decodeResponse(OAuthApi, {
+  group: "oauth",
+  endpoint: "token",
+});
+const decodeRevokeAnswer = HttpApiClient.decodeResponse(OAuthApi, {
+  group: "oauth",
+  endpoint: "revoke",
+});
+const decodeDeviceCode = HttpApiClient.decodeResponse(OAuthApi, {
+  group: "oauth",
+  endpoint: "deviceCode",
+});
+
+const decodeRevoke = (response: HttpClientResponse.HttpClientResponse) =>
+  response.status >= 200 && response.status < 300
+    ? Effect.void
+    : decodeRevokeAnswer(response);
+
+const isFilled = (value: Redacted.Redacted<string> | string | undefined) =>
+  value !== undefined &&
+  (typeof value === "string" ? value : Redacted.value(value)) !== "";
+
+const isPositive = (value: number | undefined) =>
+  value === undefined || value > 0;
+
+const usableTokens = (
+  answer: TokenAnswer,
+): answer is TokenAnswer & {
+  readonly refresh_token: Redacted.Redacted<string>;
+} =>
+  isFilled(answer.access_token) &&
+  isFilled(answer.refresh_token) &&
+  answer.token_type.toLowerCase() === "bearer" &&
+  answer.expires_in > 0;
+
+const usableDeviceCode = (answer: DeviceCodeAnswer) =>
+  isFilled(answer.device_code) &&
+  isFilled(answer.user_code) &&
+  isFilled(answer.verification_uri) &&
+  answer.expires_in > 0 &&
+  isPositive(answer.interval);
+
 function retryAfterOf(value: string | undefined): number | undefined {
   const text = value?.trim();
   return text !== undefined && /^\d+$/u.test(text)
@@ -168,78 +208,107 @@ export const oauthClient = Effect.gen(function* () {
   return (config: CloudConfig): OAuthClient => {
     const secure = isSecureIssuer(config.issuer);
 
-    const accepted = Effect.fnUntraced(function* (
-      url: string,
-      params: Readonly<Record<string, string>>,
-    ) {
-      if (!secure)
-        return yield* TokenRequestFailed.make({ reason: "insecure" });
-      const response = yield* http
-        .execute(
-          HttpClientRequest.post(url).pipe(
-            HttpClientRequest.bodyUrlParams({
-              client_id: OAUTH_CLIENT_ID,
-              ...params,
-            }),
-          ),
-        )
-        .pipe(
+    const answered = <A>(
+      send: (
+        client: OAuthApiClient,
+      ) => Effect.Effect<
+        HttpClientResponse.HttpClientResponse,
+        HttpClientError.HttpClientError | Schema.SchemaError
+      >,
+      decode: (
+        response: HttpClientResponse.HttpClientResponse,
+      ) => Effect.Effect<A, AnswerDecodeError>,
+    ) =>
+      Effect.gen(function* () {
+        if (!secure)
+          return yield* TokenRequestFailed.make({ reason: "insecure" });
+        const client = yield* HttpApiClient.makeWith(OAuthApi, {
+          httpClient: http,
+          baseUrl: config.issuer,
+        });
+        const response = yield* send(client).pipe(
           Effect.mapError(() =>
             TokenRequestFailed.make({ reason: "transport" }),
           ),
         );
-      const { status } = response;
-      if (status < 200 || status >= 300) {
-        const body = yield* Effect.option(response.json);
-        const refusal = Option.flatMap(body, (json) => decodeRefusal(json));
-        const retryAfterMs =
-          status === 429
-            ? retryAfterOf(response.headers["retry-after"])
-            : undefined;
-        return yield* TokenRequestFailed.make({
-          ...Option.match(refusal, {
-            onNone: () => ({ reason: "status" as const, status }),
-            onSome: ({ error }) => {
-              const deviceAnswer = deviceAnswers.get(error);
-              return {
-                reason: "refused" as const,
-                status,
-                ...(error === "invalid_grant"
-                  ? { invalidGrant: true as const }
-                  : {}),
-                ...(deviceAnswer === undefined ? {} : { deviceAnswer }),
-              };
-            },
-          }),
-          ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
-        });
-      }
-      return response;
-    });
-
-    const tokenRequest = Effect.fnUntraced(function* (
-      grant: Readonly<Record<string, string>>,
-    ) {
-      const response = yield* accepted(`${config.issuer}/oauth2/token`, {
-        resource: config.apiAudience,
-        ...grant,
-      });
-      const answer = yield* HttpClientResponse.schemaBodyJson(TokenAnswer)(
-        response,
-      ).pipe(
-        Effect.mapError(() =>
-          TokenRequestFailed.make({
+        const { status } = response;
+        const decoded = yield* Effect.result(decode(response));
+        if (status < 200 || status >= 300) {
+          const refusal =
+            Result.isFailure(decoded) && isOAuthError(decoded.failure)
+              ? decoded.failure
+              : undefined;
+          const retryAfterMs =
+            status === 429
+              ? retryAfterOf(response.headers["retry-after"])
+              : undefined;
+          const deviceAnswer =
+            refusal === undefined
+              ? undefined
+              : deviceAnswers.get(refusal.error);
+          return yield* TokenRequestFailed.make({
+            ...(refusal === undefined
+              ? { reason: "status" as const, status }
+              : {
+                  reason: "refused" as const,
+                  status,
+                  ...(refusal.error === "invalid_grant"
+                    ? { invalidGrant: true as const }
+                    : {}),
+                  ...(deviceAnswer === undefined ? {} : { deviceAnswer }),
+                }),
+            ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+          });
+        }
+        if (Result.isFailure(decoded))
+          return yield* TokenRequestFailed.make({
             reason: "malformed",
-            status: response.status,
-          }),
-        ),
-      );
-      return {
-        accessToken: Redacted.make(answer.access_token),
-        refreshToken: Redacted.make(answer.refresh_token),
-        expiresInSeconds: answer.expires_in,
-      } satisfies Tokens;
-    });
+            status,
+          });
+        return { status, answer: decoded.success };
+      });
+
+    const tokenRequest = (
+      grant:
+        | {
+            readonly grant_type: "authorization_code";
+            readonly code: Redacted.Redacted<string>;
+            readonly code_verifier: Redacted.Redacted<string>;
+            readonly redirect_uri: string;
+          }
+        | {
+            readonly grant_type: "refresh_token";
+            readonly refresh_token: Redacted.Redacted<string>;
+          }
+        | {
+            readonly grant_type: typeof DEVICE_CODE_GRANT_TYPE;
+            readonly device_code: Redacted.Redacted<string>;
+          },
+    ) =>
+      Effect.gen(function* () {
+        const { status, answer } = yield* answered(
+          (client) =>
+            client.oauth.token({
+              payload: {
+                ...grant,
+                client_id: OAUTH_CLIENT_ID,
+                resource: config.apiAudience,
+              },
+              responseMode: "response-only",
+            }),
+          decodeToken,
+        );
+        if (!usableTokens(answer))
+          return yield* TokenRequestFailed.make({
+            reason: "malformed",
+            status,
+          });
+        return {
+          accessToken: answer.access_token,
+          refreshToken: answer.refresh_token,
+          expiresInSeconds: answer.expires_in,
+        } satisfies Tokens;
+      });
 
     return {
       authorize: Effect.gen(function* () {
@@ -250,18 +319,22 @@ export const oauthClient = Effect.gen(function* () {
           Digest.sha256,
           new TextEncoder().encode(codeVerifier),
         );
-        const url = new URL(`${config.issuer}/oauth2/authorize`);
-        for (const [key, value] of [
-          ["response_type", "code"],
-          ["client_id", OAUTH_CLIENT_ID],
-          ["redirect_uri", OAUTH_REDIRECT_URI],
-          ["scope", OAUTH_SCOPES.join(" ")],
-          ["state", state],
-          ["code_challenge", Base64Url.encode(challenge)],
-          ["code_challenge_method", "S256"],
-          ["resource", config.apiAudience],
-        ] as const)
-          url.searchParams.append(key, value);
+        const url = new URL(
+          HttpApiClient.urlBuilder(OAuthApi, {
+            baseUrl: config.issuer,
+          }).oauth.authorize({
+            query: {
+              response_type: "code",
+              client_id: OAUTH_CLIENT_ID,
+              redirect_uri: OAUTH_REDIRECT_URI,
+              scope: OAUTH_SCOPES.join(" "),
+              state,
+              code_challenge: Base64Url.encode(challenge),
+              code_challenge_method: "S256",
+              resource: config.apiAudience,
+            },
+          }),
+        );
         return {
           url,
           transaction: {
@@ -299,32 +372,35 @@ export const oauthClient = Effect.gen(function* () {
       exchangeCode: ({ code, codeVerifier, redirectUri }) =>
         tokenRequest({
           grant_type: "authorization_code",
-          code,
+          code: Redacted.make(code),
           redirect_uri: redirectUri,
-          code_verifier: codeVerifier,
+          code_verifier: Redacted.make(codeVerifier),
         }),
       refresh: (refreshToken) =>
         tokenRequest({
           grant_type: "refresh_token",
-          refresh_token: Redacted.value(refreshToken),
+          refresh_token: refreshToken,
         }),
       requestDeviceCode: Effect.gen(function* () {
-        const response = yield* accepted(`${config.issuer}/device/code`, {
-          scope: OAUTH_SCOPES.join(" "),
-          resource: config.apiAudience,
-        });
-        const answer = yield* HttpClientResponse.schemaBodyJson(
-          DeviceCodeAnswer,
-        )(response).pipe(
-          Effect.mapError(() =>
-            TokenRequestFailed.make({
-              reason: "malformed",
-              status: response.status,
+        const { status, answer } = yield* answered(
+          (client) =>
+            client.oauth.deviceCode({
+              payload: {
+                client_id: OAUTH_CLIENT_ID,
+                scope: OAUTH_SCOPES.join(" "),
+                resource: config.apiAudience,
+              },
+              responseMode: "response-only",
             }),
-          ),
+          decodeDeviceCode,
         );
+        if (!usableDeviceCode(answer))
+          return yield* TokenRequestFailed.make({
+            reason: "malformed",
+            status,
+          });
         return {
-          deviceCode: Redacted.make(answer.device_code),
+          deviceCode: answer.device_code,
           userCode: answer.user_code,
           verificationUri: answer.verification_uri,
           expiresInSeconds: answer.expires_in,
@@ -334,14 +410,22 @@ export const oauthClient = Effect.gen(function* () {
       deviceToken: (deviceCode) =>
         tokenRequest({
           grant_type: DEVICE_CODE_GRANT_TYPE,
-          device_code: Redacted.value(deviceCode),
+          device_code: deviceCode,
         }),
       revoke: (token, { tokenTypeHint }) =>
         Effect.asVoid(
-          accepted(`${config.issuer}/oauth2/revoke`, {
-            token: Redacted.value(token),
-            token_type_hint: tokenTypeHint,
-          }),
+          answered(
+            (client) =>
+              client.oauth.revoke({
+                payload: {
+                  client_id: OAUTH_CLIENT_ID,
+                  token,
+                  token_type_hint: tokenTypeHint,
+                },
+                responseMode: "response-only",
+              }),
+            decodeRevoke,
+          ),
         ),
     };
   };

@@ -8,12 +8,12 @@ The vendored copy of the ZotLit Cloud api contract: one Effect `HttpApi` definit
 
 ## Entries
 
-| Entry                           | Holds                                                                                                                                                                                                   |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@zotlit/cloud-contract`        | The client side: `ZotlitApi`, the Schemas (`Me`, `Account`), the errors, the `BearerAuth` and `ClientVersion` middleware tags, `layerClientVersionClient`, the OAuth client constants and `lineOrigins` |
-| `@zotlit/cloud-contract/lines`  | `lineOrigins` alone: the account and api origins of a deploy line                                                                                                                                       |
-| `@zotlit/cloud-contract/fake`   | `layerFake`: the handlers of the contract over a list of accounts, for tests                                                                                                                            |
-| `@zotlit/cloud-contract/server` | The handlers and the server middleware Layers that the fake builds on                                                                                                                                   |
+| Entry                           | Holds                                                                                                                                                                                                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@zotlit/cloud-contract`        | The client side: `ZotlitApi`, the Schemas (`Me`, `Account`), the errors, the `BearerAuth` and `ClientVersion` middleware tags, `layerClientVersionClient`, the OAuth client constants, `OAuthApi` (the OAuth endpoints of the account origin with their Schemas) and `lineOrigins` |
+| `@zotlit/cloud-contract/lines`  | `lineOrigins` alone: the account and api origins of a deploy line                                                                                                                                                                                                                  |
+| `@zotlit/cloud-contract/fake`   | `layerFake`: the handlers of the contract over a list of accounts, for tests                                                                                                                                                                                                       |
+| `@zotlit/cloud-contract/server` | The handlers and the server middleware Layers that the fake builds on                                                                                                                                                                                                              |
 
 Plugin code imports the root entry or `lines`. The `fake` and `server` entries are test support.
 

@@ -1,3 +1,11 @@
+import { Schema } from "effect";
+import {
+  HttpApi,
+  HttpApiEndpoint,
+  HttpApiGroup,
+  HttpApiSchema,
+} from "effect/http-api";
+
 export const OAUTH_CLIENT_ID = "zotlit-obsidian";
 
 export const OAUTH_CLIENT_NAME = "ZotLit for Obsidian";
@@ -12,3 +20,136 @@ export const OAUTH_SCOPES = [
 ] as const;
 
 export const PRICING_URL = "https://zotlit.com/pricing";
+
+export const DEVICE_CODE_GRANT_TYPE =
+  "urn:ietf:params:oauth:grant-type:device_code";
+
+export class OAuthError extends Schema.Error<
+  OAuthError,
+  { readonly brand: unique symbol }
+>("OAuthError")({
+  error: Schema.String,
+  error_description: Schema.optionalKey(Schema.String),
+}) {}
+
+export class OAuthRateLimited extends Schema.Error<
+  OAuthRateLimited,
+  { readonly brand: unique symbol }
+>("OAuthRateLimited")({ message: Schema.String }) {}
+
+const oauthErrors = [
+  OAuthError.pipe(HttpApiSchema.status(400)),
+  OAuthError.pipe(HttpApiSchema.status(401)),
+  OAuthRateLimited.pipe(HttpApiSchema.status(429)),
+];
+
+export const AuthorizeQuery = Schema.Struct({
+  response_type: Schema.Literal("code"),
+  client_id: Schema.String,
+  redirect_uri: Schema.String,
+  scope: Schema.String,
+  state: Schema.String,
+  code_challenge: Schema.String,
+  code_challenge_method: Schema.Literal("S256"),
+  resource: Schema.optionalKey(Schema.String),
+  prompt: Schema.optionalKey(Schema.String),
+});
+export type AuthorizeQuery = typeof AuthorizeQuery.Type;
+
+export const AuthorizationCodeGrant = Schema.Struct({
+  grant_type: Schema.Literal("authorization_code"),
+  client_id: Schema.String,
+  code: Schema.RedactedFromValue(Schema.String),
+  code_verifier: Schema.RedactedFromValue(Schema.String),
+  redirect_uri: Schema.String,
+  resource: Schema.optionalKey(Schema.String),
+});
+
+export const RefreshTokenGrant = Schema.Struct({
+  grant_type: Schema.Literal("refresh_token"),
+  client_id: Schema.String,
+  refresh_token: Schema.RedactedFromValue(Schema.String),
+  resource: Schema.optionalKey(Schema.String),
+});
+
+export const DeviceCodeGrant = Schema.Struct({
+  grant_type: Schema.Literal(DEVICE_CODE_GRANT_TYPE),
+  client_id: Schema.String,
+  device_code: Schema.RedactedFromValue(Schema.String),
+  resource: Schema.optionalKey(Schema.String),
+});
+
+export const TokenGrant = Schema.Union([
+  AuthorizationCodeGrant,
+  RefreshTokenGrant,
+  DeviceCodeGrant,
+]);
+export type TokenGrant = typeof TokenGrant.Type;
+
+export const TokenAnswer = Schema.Struct({
+  access_token: Schema.RedactedFromValue(Schema.String),
+  token_type: Schema.String,
+  expires_in: Schema.Finite,
+  expires_at: Schema.optionalKey(Schema.Finite),
+  refresh_token: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
+  id_token: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)),
+  scope: Schema.optionalKey(Schema.String),
+});
+export type TokenAnswer = typeof TokenAnswer.Type;
+
+export const Revocation = Schema.Struct({
+  client_id: Schema.optionalKey(Schema.String),
+  token: Schema.RedactedFromValue(Schema.String),
+  token_type_hint: Schema.optionalKey(
+    Schema.Literals(["access_token", "refresh_token"]),
+  ),
+});
+export type Revocation = typeof Revocation.Type;
+
+export const DeviceCodeRequest = Schema.Struct({
+  client_id: Schema.String,
+  scope: Schema.optionalKey(Schema.String),
+  resource: Schema.optionalKey(Schema.String),
+});
+export type DeviceCodeRequest = typeof DeviceCodeRequest.Type;
+
+export const DeviceCodeAnswer = Schema.Struct({
+  device_code: Schema.RedactedFromValue(Schema.String),
+  user_code: Schema.String,
+  verification_uri: Schema.String,
+  verification_uri_complete: Schema.optionalKey(Schema.String),
+  expires_in: Schema.Finite,
+  interval: Schema.optionalKey(Schema.Finite),
+});
+export type DeviceCodeAnswer = typeof DeviceCodeAnswer.Type;
+
+export class OAuthGroup extends HttpApiGroup.make("oauth")
+  .add(
+    HttpApiEndpoint.get("authorize", "/oauth2/authorize", {
+      query: AuthorizeQuery,
+      success: HttpApiSchema.Empty(302),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("token", "/oauth2/token", {
+      payload: TokenGrant.pipe(HttpApiSchema.asFormUrlEncoded()),
+      success: TokenAnswer,
+      error: oauthErrors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("revoke", "/oauth2/revoke", {
+      payload: Revocation.pipe(HttpApiSchema.asFormUrlEncoded()),
+      success: HttpApiSchema.Empty(200),
+      error: oauthErrors,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("deviceCode", "/device/code", {
+      payload: DeviceCodeRequest.pipe(HttpApiSchema.asFormUrlEncoded()),
+      success: DeviceCodeAnswer,
+      error: oauthErrors,
+    }),
+  ) {}
+
+export class OAuthApi extends HttpApi.make("zotlit-oauth").add(OAuthGroup) {}
