@@ -1,6 +1,6 @@
 # @zotlit/e2e
 
-`pnpm e2e` runs the desktop and paired Vitest projects in one disposable Run Container. It starts its own Obsidian and, for paired cases, its own Zotero. The Run Container is the one place a journey runs; Vitest started on the host stops at setup. Start Docker before running a journey. The [Fixture guide](../../docs/fixture.md) owns the vault cases and data.
+`pnpm e2e` runs the desktop and paired Vitest projects in one disposable Run Container. It starts its own Obsidian and, for paired cases, its own Zotero. The Run Container is the one place a desktop or paired journey runs; Vitest started on the host stops at setup. The Android journey runs on an emulator of the Mac ([Android journey](src/mobile/AGENTS.md)). Start Docker before running a journey. The [Fixture guide](../../docs/fixture.md) owns the vault cases and data.
 
 ## Edit a journey
 

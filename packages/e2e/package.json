@@ -11,6 +11,7 @@
   "scripts": {
     "e2e": "vitest run",
     "docs-walk": "vitest run --config vitest.docs-walk.config.ts",
+    "mobile": "vitest run --config vitest.mobile.config.ts",
     "measure:query": "node src/query-measure.ts",
     "measure:startup": "node src/startup-measure.ts",
     "timings:baseline": "node src/timings-baseline.ts",

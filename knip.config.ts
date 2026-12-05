@@ -139,6 +139,8 @@ const config: KnipConfig = {
         "src/docs-walks/*.walk.ts",
         "src/docs-walks/docs-walk-setup.ts",
         "src/docs-walks/clip-encode.ts",
+        "src/mobile/*.mobile.ts",
+        "src/mobile/mobile-setup.ts",
       ],
     },
   },

@@ -1,0 +1,446 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import {
+  CLOUD_ORIGINS_KEY,
+  SESSION_SECRET_KEY,
+} from "@zotlit/account/obsidian/storage.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import {
+  ACCOUNT_ORIGIN,
+  activityStack,
+  activityStarts,
+  adb,
+  API_ORIGIN,
+  inChrome,
+  inObsidian,
+  savedLogcat,
+  screenshot,
+  topActivity,
+  waitForDevice,
+} from "./android.ts";
+
+import { e2eResultsDir } from "#results-dir.ts";
+
+const EMAIL = "oauth-suite@zotlit.test";
+const PASSWORD = process.env.ZOTLIT_E2E_CLOUD_PASSWORD ?? "";
+const CUSTOM_TAB =
+  "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
+const OBSIDIAN = "md.obsidian/.MainActivity";
+const BROWSER_CONTROLLER =
+  "md.obsidian/com.capacitorjs.plugins.browser.BrowserControllerActivity";
+
+const rowText = (rowName: string) =>
+  inObsidian(
+    ({ app }, { rowName }) =>
+      Array.from(app.setting.containerEl.querySelectorAll(".setting-item"))
+        .find(
+          (row) =>
+            row.querySelector(".setting-item-name")?.textContent === rowName,
+        )
+        ?.querySelector(".setting-item-description")?.textContent ?? "",
+    { rowName },
+  );
+
+const rowShows = (rowName: string, expected: string, what: string) =>
+  waitForDevice(() => rowText(rowName), {
+    ready: (text) => text.includes(expected),
+    what,
+  });
+
+const press = (rowName: string, label: string) =>
+  inObsidian(
+    ({ app }, { rowName, label }) => {
+      const row = Array.from(
+        app.setting.containerEl.querySelectorAll(".setting-item"),
+      ).find(
+        (candidate) =>
+          candidate.querySelector(".setting-item-name")?.textContent ===
+          rowName,
+      );
+      const button = Array.from(row?.querySelectorAll("button") ?? []).find(
+        (candidate) => candidate.textContent === label,
+      );
+      if (!button) throw new Error(`The row ${rowName} has no ${label}`);
+      button.click();
+    },
+    { rowName, label },
+  );
+
+const customTabOnTop = (what: string) =>
+  waitForDevice(topActivity, {
+    ready: (top) => top === CUSTOM_TAB,
+    what,
+  });
+
+const obsidianOnTopWithoutTab = (what: string, timeoutMs?: number) =>
+  waitForDevice(activityStack, {
+    ready: ({ top, history }) =>
+      top === OBSIDIAN &&
+      !history.includes(CUSTOM_TAB) &&
+      !history.includes(BROWSER_CONTROLLER),
+    what,
+    timeoutMs,
+  });
+
+const pageOpenings = async () =>
+  (await activityStarts()).flatMap((line) => {
+    if (line.includes(`cmp=${CUSTOM_TAB}`)) return ["in-app browser"];
+    if (
+      line.includes("dat=obsidian://zotlit-auth/") &&
+      line.includes("category.BROWSABLE")
+    )
+      return ["obsidian link from the browser"];
+    return [];
+  });
+
+const expectHandBack = (openings: string[]) => {
+  expect(openings.slice(0, 2)).toEqual([
+    "in-app browser",
+    "obsidian link from the browser",
+  ]);
+  expect(openings.filter((opening) => opening === "in-app browser")).toEqual([
+    "in-app browser",
+  ]);
+};
+
+const chromePage = () =>
+  waitForDevice(
+    () =>
+      inChrome(
+        ({ document }) => ({
+          heading: document.querySelector("h1")?.textContent ?? "",
+          fields: Array.from(document.querySelectorAll("label"), (label) =>
+            label.textContent.trim(),
+          ),
+          address: performance.getEntriesByType("navigation")[0]?.name ?? "",
+        }),
+        undefined,
+      ),
+    {
+      ready: (page) => page.heading !== "",
+      what: "the in-app browser to show a page of the account site",
+    },
+  );
+
+const signInInChrome = () =>
+  inChrome(
+    async ({ document }, { email, password }) => {
+      const field = (label: string) => {
+        const named = Array.from(document.querySelectorAll("label")).find(
+          (candidate) => candidate.textContent.trim() === label,
+        );
+        return named ? document.getElementById(named.htmlFor) : null;
+      };
+      let hydrated = false;
+      for (let attempt = 0; attempt < 60 && !hydrated; attempt++) {
+        const email = field("Email");
+        hydrated =
+          email !== null &&
+          Object.keys(email).some((key) => key.startsWith("__reactProps"));
+        if (!hydrated) await new Promise((wait) => setTimeout(wait, 250));
+      }
+      if (!hydrated)
+        throw new Error("The sign-in page did not finish loading its form");
+      for (const [label, value] of [
+        ["Email", email],
+        ["Password", password],
+      ] as const) {
+        const input = field(label)!;
+        Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      Array.from(document.querySelectorAll("button"))
+        .find((button) => button.textContent.trim() === "Sign in")!
+        .click();
+    },
+    { email: EMAIL, password: PASSWORD },
+  );
+
+const pressInChrome = (label: string) =>
+  inChrome(
+    async ({ document }, { label }) => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const button = Array.from(document.querySelectorAll("button")).find(
+          (candidate) =>
+            candidate.textContent.trim() === label && !candidate.disabled,
+        );
+        if (button) {
+          button.click();
+          return;
+        }
+        await new Promise((wait) => setTimeout(wait, 250));
+      }
+      throw new Error(`The account site shows no ${label}`);
+    },
+    { label },
+  );
+
+const sessionRecord = () =>
+  inObsidian(
+    ({ app }, { key, origin }) => {
+      const secret = app.loadLocalStorage(key);
+      const record =
+        typeof secret === "string"
+          ? (app.secretStorage.getSecret(secret) ?? "")
+          : "";
+      return { held: record !== "", ofCloud: record.includes(origin) };
+    },
+    { key: SESSION_SECRET_KEY, origin: ACCOUNT_ORIGIN },
+  );
+
+const capture = (name: string) =>
+  screenshot(join(e2eResultsDir(), `account-${name}.png`));
+
+describe("Account on Android", () => {
+  it("signs in on the real sign-in page in the in-app browser, which returns to Obsidian by itself; signs out with the in-app browser closing by itself; then the next sign-in asks for the password, and a code sign-in through Open sign-in page closes the code page by itself", async ({
+    onTestFailed,
+  }) => {
+    onTestFailed(async () => {
+      await capture("failure");
+      await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
+    });
+    expect(PASSWORD).not.toBe("");
+    await waitForDevice(
+      () =>
+        inObsidian(
+          ({ app }, { key, origins }) => {
+            app.saveLocalStorage(key, origins);
+            app.setting.open();
+            const tab = app.setting.openTabById("zotlit");
+            if (!tab) {
+              app.setting.close();
+              return false;
+            }
+            app.setting.navigateToSearchResult({
+              tab,
+              pagePath: ["settings_page_account"],
+            });
+            return true;
+          },
+          {
+            key: CLOUD_ORIGINS_KEY,
+            origins: { accountOrigin: ACCOUNT_ORIGIN, apiOrigin: API_ORIGIN },
+          },
+        ),
+      {
+        ready: (opened) => opened === true,
+        what: "the ZotLit settings to open on the Account page",
+      },
+    );
+    await rowShows(
+      m.settings_account_sign_in_name(),
+      m.settings_account_sign_in_desc(),
+      "the Account page to offer the sign-in",
+    );
+
+    await adb(["logcat", "-c"]);
+    await press(
+      m.settings_account_sign_in_name(),
+      m.settings_account_sign_in_action(),
+    );
+    await rowShows(
+      m.settings_account_sign_in_name(),
+      m.settings_account_waiting_desc(),
+      "the Account page to wait for the in-app browser",
+    );
+    await customTabOnTop("the sign-in page to open in the in-app browser");
+    const signInPage = await chromePage();
+    expect(signInPage.heading).toBe("Sign in to ZotLit");
+    const authorize = new URL(signInPage.address);
+    expect(authorize.origin).toBe(ACCOUNT_ORIGIN);
+    expect(authorize.searchParams.get("client_id")).toBe("zotlit-obsidian");
+    expect(authorize.searchParams.get("redirect_uri")).toBe(
+      "obsidian://zotlit-auth/callback",
+    );
+    await capture("sign-in-page");
+    await signInInChrome();
+    await obsidianOnTopWithoutTab(
+      "the browser to return to Obsidian and close the in-app browser after the sign-in",
+    );
+    expectHandBack(await pageOpenings());
+    await rowShows(
+      m.settings_account_email_name(),
+      EMAIL,
+      "the Account page to show the e-mail address of the account",
+    );
+    await rowShows(
+      m.settings_account_plan_name(),
+      m.settings_account_plan_none(),
+      "the Account page to show the plan of the account",
+    );
+    await capture("signed-in");
+    expect(
+      await inObsidian(
+        () =>
+          Object.keys(window.localStorage).filter((key) =>
+            key.includes("zotlit-auth-"),
+          ),
+        undefined,
+      ),
+    ).toEqual([]);
+    expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+
+    const refreshToken = await inObsidian(
+      ({ app }, { key }) =>
+        (
+          JSON.parse(
+            app.secretStorage.getSecret(String(app.loadLocalStorage(key))) ??
+              "{}",
+          ) as { refreshToken?: string }
+        ).refreshToken ?? "",
+      { key: SESSION_SECRET_KEY },
+    );
+    await obsidianOnTopWithoutTab(
+      "the in-app browser of the sign-in to leave the task before the sign-out",
+    );
+    await adb(["logcat", "-c"]);
+    await press(
+      m.settings_account_sign_out_name(),
+      m.settings_account_sign_out_action(),
+    );
+    await rowShows(
+      m.settings_account_sign_in_name(),
+      m.settings_account_sign_in_desc(),
+      "the Account page to offer the sign-in after the sign-out",
+    );
+    expectHandBack(
+      await waitForDevice(pageOpenings, {
+        ready: (openings) => openings.length >= 2,
+        what: "the sign-out page to open in the in-app browser and hand back to Obsidian",
+      }),
+    );
+    await obsidianOnTopWithoutTab(
+      "the sign-out page to return to Obsidian and close the in-app browser",
+    );
+    expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
+    const refreshed = await waitForDevice(
+      async () => ({
+        error: (
+          (await (
+            await fetch(`${ACCOUNT_ORIGIN}/api/auth/oauth2/token`, {
+              method: "POST",
+              body: new URLSearchParams({
+                grant_type: "refresh_token",
+                client_id: "zotlit-obsidian",
+                refresh_token: refreshToken,
+              }),
+            })
+          ).json()) as { error?: string }
+        ).error,
+      }),
+      {
+        ready: (answer) => answer.error === "invalid_grant",
+        what: "the cloud to refuse the refresh token of the signed-out session",
+      },
+    );
+    expect(refreshed.error).toBe("invalid_grant");
+    await capture("signed-out");
+
+    await press(
+      m.settings_account_sign_in_name(),
+      m.settings_account_sign_in_action(),
+    );
+    await customTabOnTop("the next sign-in page to open in the in-app browser");
+    const nextSignInPage = await chromePage();
+    expect(nextSignInPage.heading).toBe("Sign in to ZotLit");
+    expect(nextSignInPage.fields).toEqual(
+      expect.arrayContaining(["Email", "Password"]),
+    );
+    await capture("next-sign-in-asks-for-password");
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
+    await waitForDevice(topActivity, {
+      ready: (top) => top === OBSIDIAN,
+      what: "Obsidian to come back after the in-app browser is closed by hand",
+    });
+    await rowShows(
+      m.settings_account_use_code_name(),
+      m.settings_account_use_code_desc(),
+      "the Account page to offer a sign-in with a code",
+    );
+    await press(
+      m.settings_account_use_code_name(),
+      m.settings_account_use_code_action(),
+    );
+    const codeRow = await rowShows(
+      m.settings_account_code_name(),
+      `${ACCOUNT_ORIGIN}/device`,
+      "the Account page to show the sign-in code and its address",
+    );
+    const shownCode = await waitForDevice(
+      () =>
+        inObsidian(
+          ({ app }, { rowName }) =>
+            /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(
+              Array.from(
+                app.setting.containerEl.querySelectorAll(".setting-item"),
+              ).find(
+                (row) =>
+                  row.querySelector(".setting-item-name")?.textContent ===
+                  rowName,
+              )?.textContent ?? "",
+            )?.[0] ?? "",
+          { rowName: m.settings_account_code_name() },
+        ),
+      {
+        ready: (code) => code !== "",
+        what: "the Account page to show the code",
+      },
+    );
+    expect(codeRow).toBe(
+      m.settings_account_code_desc({ address: `${ACCOUNT_ORIGIN}/device` }),
+    );
+    await capture("code-shown");
+    await obsidianOnTopWithoutTab(
+      "the in-app browser of the next sign-in to leave the task before the code page opens",
+    );
+    await adb(["logcat", "-c"]);
+    await press(
+      m.settings_account_code_name(),
+      m.settings_account_code_open_action(),
+    );
+    await customTabOnTop("the code page to open in the in-app browser");
+    const codePage = await chromePage();
+    expect(codePage.address).toBe(
+      `${ACCOUNT_ORIGIN}/device?user_code=${shownCode.replace("-", "")}`,
+    );
+    expect(codePage.fields).toEqual(
+      expect.arrayContaining(["Email", "Password"]),
+    );
+    await signInInChrome();
+    expect(
+      await waitForDevice(
+        () =>
+          inChrome(
+            ({ document }) =>
+              document.querySelector<HTMLInputElement>("input[name=code]")
+                ?.value ?? "",
+            undefined,
+          ),
+        {
+          ready: (code) => code !== "",
+          what: "the code page to show the code after the sign-in",
+        },
+      ),
+    ).toBe(shownCode.replace("-", ""));
+    await pressInChrome("Continue");
+    await capture("code-allow");
+    await pressInChrome("Allow");
+    await obsidianOnTopWithoutTab(
+      "the in-app browser to close by itself after the code is allowed",
+      30_000,
+    );
+    await rowShows(
+      m.settings_account_email_name(),
+      EMAIL,
+      "the Account page to show the account after the code sign-in",
+    );
+    expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
+    await capture("signed-in-with-code");
+  });
+});
