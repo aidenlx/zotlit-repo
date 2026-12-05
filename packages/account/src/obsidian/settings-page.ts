@@ -50,6 +50,8 @@ function rowItem(
   };
 }
 
+export const accountPageId = "settings_page_account";
+
 export function accountPage(
   ctx: SettingTabContext,
 ): SettingDefinitionPage<SettingsKey> {
@@ -58,7 +60,7 @@ export function accountPage(
   );
   return {
     type: "page",
-    id: "settings_page_account",
+    id: accountPageId,
     name: m.settings_page_account(),
     desc: m.settings_page_account_desc(),
     items: accountRows(state).map((row) => rowItem(ctx, row)),

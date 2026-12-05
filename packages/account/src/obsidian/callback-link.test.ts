@@ -1,16 +1,21 @@
 import type { CallbackParams } from "#core/state.ts";
 import { it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { expect } from "vitest";
+import { Duration, Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import type { App, PluginManifest, SettingsModal, SettingTab } from "obsidian";
+import { describe, expect } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { authCallbackLink } from "./callback-link.ts";
+import { authCallbackLink, FOCUS_WAIT } from "./callback-link.ts";
 
 import { Account } from "#core/account.ts";
-import { CallbackOutcome } from "#core/state.ts";
+import { cloudConfig } from "#core/cloud.ts";
+import { AccountState, CallbackOutcome } from "#core/state.ts";
 
 it.effect.each([
   [CallbackOutcome.SignedIn(), [[m.notice_account_signed_in()]]],
@@ -50,7 +55,9 @@ it.effect.each([
         .pipe(
           Effect.provide([
             notifier.layer,
+            layerTestObsidianEnv(),
             Layer.mock(Account)({
+              state: Effect.succeed(AccountState.SignedOut({ notice: "none" })),
               receiveCallback: (params) =>
                 Effect.sync(() => {
                   received.push(params);
@@ -73,3 +80,225 @@ it.effect.each([
       expect(notifier.notices.map(({ messages }) => messages)).toEqual(notices);
     }),
 );
+
+describe("the window of the Account page after the callback", () => {
+  type ElectronHostWindow = Window & {
+    readonly electronWindow: {
+      isMinimized(): boolean;
+      restore(): void;
+      focus(): void;
+    };
+  };
+  type ShownSettings = Partial<
+    Pick<SettingsModal, "activeTab" | "pageStack" | "getPopoutWindow">
+  >;
+
+  const signingIn = (id: string) =>
+    AccountState.SigningIn({ attempt: { id, config: cloudConfig("beta") } });
+  const tab = (id: string) => stubService<SettingTab>("SettingTab", { id });
+
+  const settingsWindow = (minimized: boolean) => {
+    const calls: string[] = [];
+    const listeners = new Set<EventListener>();
+    const win = stubService<ElectronHostWindow>("Window", {
+      electronWindow: {
+        isMinimized: () => minimized,
+        restore: () => calls.push("restore"),
+        focus: () => calls.push("focus"),
+      },
+      addEventListener: (
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+      ) => {
+        if (type === "focus" && typeof listener === "function")
+          listeners.add(listener);
+      },
+      removeEventListener: (
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+      ) => {
+        if (typeof listener === "function") listeners.delete(listener);
+      },
+    });
+    const takeFocus = () => {
+      const once = [...listeners];
+      listeners.clear();
+      for (const listener of once) listener(new Event("focus"));
+    };
+    return { win, calls, listeners, takeFocus };
+  };
+
+  const shownSettings = (win: Window, shown: ShownSettings) =>
+    stubService<SettingsModal>("SettingsModal", {
+      activeTab: tab("zotlit"),
+      pageStack: [{ page: { pagePath: ["settings_page_account"] } }],
+      getPopoutWindow: () => win,
+      ...shown,
+    });
+
+  const receive = (options: {
+    readonly state: AccountState;
+    readonly setting: SettingsModal;
+    readonly mobile?: boolean;
+    readonly onReceive?: () => void;
+  }) =>
+    authCallbackLink
+      .handle({
+        action: "zotlit-auth/callback",
+        state: "state-1",
+        code: "code-1",
+        iss: "https://account.test/api/auth",
+      })
+      .pipe(
+        Effect.provide([
+          testNotifier().layer,
+          layerTestObsidianEnv({ mobile: options.mobile ?? false }),
+          Layer.succeed(
+            PluginHost,
+            stubService<PluginHost["Service"]>("PluginHost", {
+              app: stubService<App>("App", { setting: options.setting }),
+              manifest: stubService<PluginManifest>("Manifest", {
+                id: "zotlit",
+              }),
+            }),
+          ),
+          Layer.mock(Account)({
+            state: Effect.succeed(options.state),
+            receiveCallback: () =>
+              Effect.sync(() => {
+                options.onReceive?.();
+                return CallbackOutcome.SignedIn();
+              }),
+            api: stubService<Account["Service"]["api"]>("Account.api", {}),
+          }),
+        ]),
+      );
+
+  it.effect(
+    "brings the window that shows the Account page to the front, restored, and handles the callback once that window takes the focus, so its notice shows there, when the page waits for this attempt",
+    () =>
+      Effect.gen(function* () {
+        const { win, calls, listeners, takeFocus } = settingsWindow(true);
+
+        const handled = yield* receive({
+          state: signingIn("state-1"),
+          setting: shownSettings(win, {}),
+          onReceive: () => calls.push("receive"),
+        }).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        expect(calls).toEqual(["restore", "focus"]);
+
+        takeFocus();
+        yield* Fiber.join(handled);
+
+        expect(calls).toEqual(["restore", "focus", "receive"]);
+        expect(listeners.size).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "handles the callback after the focus wait when the window of the Account page takes no focus",
+    () =>
+      Effect.gen(function* () {
+        const { win, calls, listeners } = settingsWindow(false);
+
+        const handled = yield* receive({
+          state: signingIn("state-1"),
+          setting: shownSettings(win, {}),
+          onReceive: () => calls.push("receive"),
+        }).pipe(Effect.forkChild);
+        yield* TestClock.adjust(
+          Duration.subtract(FOCUS_WAIT, Duration.millis(1)),
+        );
+        expect(calls).toEqual(["focus"]);
+
+        yield* TestClock.adjust(Duration.millis(1));
+        yield* Fiber.join(handled);
+
+        expect(calls).toEqual(["focus", "receive"]);
+        expect(listeners.size).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "handles the callback as before, with no focus, when a member of the settings cannot be read",
+    () =>
+      Effect.gen(function* () {
+        const { win, calls } = settingsWindow(false);
+        const setting = stubService<SettingsModal>("SettingsModal", {
+          activeTab: tab("zotlit"),
+          getPopoutWindow: () => win,
+        });
+
+        yield* receive({
+          state: signingIn("state-1"),
+          setting,
+          onReceive: () => calls.push("receive"),
+        });
+
+        expect(calls).toEqual(["receive"]);
+      }),
+  );
+
+  const unshown: {
+    readonly when: string;
+    readonly state: AccountState;
+    readonly shown: ShownSettings;
+    readonly mobile: boolean;
+  }[] = [
+    {
+      when: "the vault is signed out",
+      state: AccountState.SignedOut({ notice: "none" }),
+      shown: {},
+      mobile: false,
+    },
+    {
+      when: "another attempt waits",
+      state: signingIn("state-2"),
+      shown: {},
+      mobile: false,
+    },
+    {
+      when: "the settings are closed or open in a modal of the main window",
+      state: signingIn("state-1"),
+      shown: { getPopoutWindow: () => null },
+      mobile: false,
+    },
+    {
+      when: "the settings show another tab",
+      state: signingIn("state-1"),
+      shown: { activeTab: tab("editor") },
+      mobile: false,
+    },
+    {
+      when: "the settings show the first page of the ZotLit tab",
+      state: signingIn("state-1"),
+      shown: { pageStack: [] },
+      mobile: false,
+    },
+    {
+      when: "the settings show another page of the ZotLit tab",
+      state: signingIn("state-1"),
+      shown: { pageStack: [{ page: { pagePath: ["settings_page_zotero"] } }] },
+      mobile: false,
+    },
+    {
+      when: "the app runs on Obsidian Mobile",
+      state: signingIn("state-1"),
+      shown: {},
+      mobile: true,
+    },
+  ];
+
+  it.effect.each(unshown)(
+    "leaves each window where it is when $when",
+    ({ state, shown, mobile }) =>
+      Effect.gen(function* () {
+        const { win, calls } = settingsWindow(false);
+
+        yield* receive({ state, setting: shownSettings(win, shown), mobile });
+
+        expect(calls).toEqual([]);
+      }),
+  );
+});

@@ -273,6 +273,8 @@ declare module "obsidian" {
 
   interface SettingsModal extends Modal {
     activeTab: SettingTab | null;
+    getPopoutWindow(): Window | null;
+    pageStack: { page: { pagePath?: readonly string[] } }[];
     searchIndex: SettingsSearchIndex;
     openTabById(id: string): SettingTab | null;
     openTab(tab: SettingTab): void;
