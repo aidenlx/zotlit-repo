@@ -67,6 +67,23 @@ async function routeStatus(
   return response.status;
 }
 
+async function sixAnswers(url: string, method: "GET" | "POST") {
+  const refused: boolean[] = [];
+  let retryAfter: string | null = null;
+  for (let sent = 0; sent < 6; sent++) {
+    const response = await fetch(url, {
+      method,
+      headers: { "content-type": "application/json" },
+      ...(method === "POST"
+        ? { body: JSON.stringify({ userCode: "WRONGCDE" }) }
+        : {}),
+    });
+    refused.push(response.status === 429);
+    retryAfter = response.headers.get("retry-after");
+  }
+  return { refused, retryAfter };
+}
+
 const revocation = (cloud: Cloud, origin: string, token: string) =>
   fetch(`${cloud.accountOrigin}/api/auth/oauth2/revoke`, {
     method: "POST",
@@ -439,7 +456,11 @@ describe("the cloud stand-in", () => {
 
       assert.strictEqual(device.status, 200);
       assert.isString(device.body.user_code);
-      assert.isString(device.body.verification_uri);
+      assert.strictEqual(
+        device.body.verification_uri,
+        `${cloud.accountOrigin}/device`,
+      );
+      assert.strictEqual(device.body.expires_in, 600);
 
       const poll = yield* tokenRequest(cloud, {
         grant_type: DEVICE_CODE_GRANT,
@@ -452,7 +473,7 @@ describe("the cloud stand-in", () => {
   );
 
   it.live(
-    "takes the answer to a code only through the JSON POST /device of the account website",
+    "takes the answer to a code through the native device routes and keeps /device/token closed",
     () =>
       Effect.gen(function* () {
         const cloud = yield* Effect.acquireRelease(
@@ -468,19 +489,12 @@ describe("the cloud stand-in", () => {
         );
         const userCode = String(device.body.user_code);
 
-        const closed = yield* Effect.forEach(
-          [
-            [`/api/auth/device?user_code=${userCode}`, "GET"],
-            ["/api/auth/device/approve", "POST"],
-            ["/api/auth/device/deny", "POST"],
-          ] as const,
-          ([path, method]) =>
-            Effect.promise(() =>
-              routeStatus(`${cloud.accountOrigin}${path}`, method, {
-                userCode,
-              }),
-            ),
-          { concurrency: 1 },
+        const sessionGrant = yield* Effect.promise(() =>
+          routeStatus(`${cloud.accountOrigin}/api/auth/device/token`, "POST", {
+            grant_type: DEVICE_CODE_GRANT,
+            device_code: String(device.body.device_code),
+            client_id: OAUTH_CLIENT_ID,
+          }),
         );
         const wrong = yield* Effect.promise(() =>
           answerCode(cloud.accountOrigin, "WRONGCDE", ADA).then(
@@ -498,10 +512,38 @@ describe("the cloud stand-in", () => {
           resource: audienceOf(cloud),
         });
 
-        assert.deepStrictEqual(closed, [404, 404, 404]);
-        assert.strictEqual(wrong, "/device answered 400.");
+        assert.strictEqual(sessionGrant, 404);
+        assert.strictEqual(wrong, "/api/auth/device answered 400.");
         assert.strictEqual(poll.status, 200);
         assert.isString(poll.body.access_token);
+      }),
+  );
+
+  it.live(
+    "refuses the sixth review, approval and denial of a code from one address within 600 s, with Retry-After",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const routes = [
+          ["/api/auth/device?user_code=WRONGCDE", "GET"],
+          ["/api/auth/device/approve", "POST"],
+          ["/api/auth/device/deny", "POST"],
+        ] as const;
+
+        const answers = yield* Effect.forEach(
+          routes,
+          ([path, method]) =>
+            Effect.promise(() =>
+              sixAnswers(`${cloud.accountOrigin}${path}`, method),
+            ),
+          { concurrency: 1 },
+        );
+
+        const once = {
+          refused: [false, false, false, false, false, true],
+          retryAfter: "600",
+        };
+        assert.deepStrictEqual(answers, [once, once, once]);
       }),
   );
 });

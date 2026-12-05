@@ -1,4 +1,4 @@
-import { AUTH_PATH, CONSENT_PATH, DEVICE_PATH, SIGN_IN_PATH } from "./auth.ts";
+import { AUTH_PATH, CONSENT_PATH, SIGN_IN_PATH } from "./auth.ts";
 
 export interface SignInAnswer {
   readonly email: string;
@@ -70,20 +70,27 @@ export async function answerCode(
   { email, password, approve = true }: CodeAnswer,
 ): Promise<void> {
   const cookies: string[] = [];
-  const post = async (route: string, body: object) => {
-    const response = await fetch(new URL(route, accountOrigin), {
-      method: "POST",
+  const send = async (route: string, body?: object) => {
+    const url = new URL(route, accountOrigin);
+    const response = await fetch(url, {
+      method: body ? "POST" : "GET",
       headers: {
         cookie: cookies.join("; "),
-        "content-type": "application/json",
+        ...(body ? { "content-type": "application/json" } : {}),
         origin: accountOrigin,
       },
-      body: JSON.stringify(body),
+      ...(body ? { body: JSON.stringify(body) } : {}),
     });
     for (const cookie of response.headers.getSetCookie())
       cookies.push(cookie.split(";")[0] ?? "");
-    if (!response.ok) throw new Error(`${route} answered ${response.status}.`);
+    if (!response.ok)
+      throw new Error(`${url.pathname} answered ${response.status}.`);
   };
-  await post(`${AUTH_PATH}/sign-in/email`, { email, password });
-  await post(DEVICE_PATH, { userCode, approve });
+  await send(`${AUTH_PATH}/sign-in/email`, { email, password });
+  await send(
+    `${AUTH_PATH}/device?${new URLSearchParams({ user_code: userCode }).toString()}`,
+  );
+  await send(`${AUTH_PATH}/device/${approve ? "approve" : "deny"}`, {
+    userCode,
+  });
 }

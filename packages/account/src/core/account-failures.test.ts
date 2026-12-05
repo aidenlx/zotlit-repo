@@ -1788,6 +1788,32 @@ describe("the poll of a sign-in with a code", () => {
       }),
   );
 
+  it.effect(
+    "ends the sign-in as failed, with no poll, when the cloud refuses the code request with a 429",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        const polls: number[] = [];
+        cloud.script.device = Effect.succeed({
+          status: 429,
+          body: "",
+          headers: { "retry-after": "600" },
+        });
+        cloud.script.token = polled(polls, () => pending);
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(10));
+
+        const state = yield* service.state;
+
+        assert.deepStrictEqual(polls, []);
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "failed" }),
+        );
+      }),
+  );
+
   describe("its browser page", () => {
     type CodeVault = Effect.Success<typeof vault>;
     const codePageOpen = (expiresIn = 60) =>

@@ -6,7 +6,6 @@ import {
   oauthProviderAuthServerMetadata,
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
-import { APIError } from "better-auth/api";
 import type { VerifyAccessTokenRequestOptions } from "better-auth/oauth2";
 import { jwt } from "better-auth/plugins";
 import { DateTime } from "effect";
@@ -26,7 +25,7 @@ import type { CorsRule } from "./cors.ts";
 export const AUTH_PATH = "/api/auth";
 export const SIGN_IN_PATH = "/sign-in";
 export const CONSENT_PATH = "/consent";
-export const DEVICE_PATH = "/device";
+const DEVICE_PATH = "/device";
 const METADATA_PATH = `/.well-known/oauth-authorization-server${AUTH_PATH}`;
 export const ACCOUNT_CORS: CorsRule = {
   routes: [
@@ -44,6 +43,7 @@ const ACCESS_TOKEN_SECONDS = 15 * 60;
 const REFRESH_REUSE_SECONDS = 60;
 const API_RESOURCE_ID = "zotlit-api";
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
+const DEVICE_CODE_LIMIT = { window: 600, max: 5 };
 
 export type KeySetFetch = NonNullable<
   VerifyAccessTokenRequestOptions["jwksFetch"]
@@ -53,6 +53,41 @@ export interface NewAccount {
   readonly email: string;
   readonly password: string;
   readonly name?: string;
+}
+
+function fixedWindows() {
+  const windows = new Map<string, { count: number; endsAt: number }>();
+  return async (
+    key: string,
+    { window, max }: { window: number; max: number },
+  ) => {
+    const now = Temporal.Now.instant().epochMilliseconds;
+    const held = windows.get(key);
+    const current =
+      held !== undefined && now < held.endsAt
+        ? held
+        : { count: 0, endsAt: now + window * 1000 };
+    current.count += 1;
+    windows.set(key, current);
+    return current.count <= max
+      ? { allowed: true, retryAfter: null }
+      : {
+          allowed: false,
+          retryAfter: Math.max(1, Math.ceil((current.endsAt - now) / 1000)),
+        };
+  };
+}
+
+function withRetryAfter(response: Response): Response {
+  const wait = response.headers.get("x-retry-after");
+  if (response.status !== 429 || wait === null) return response;
+  const headers = new Headers(response.headers);
+  headers.set("retry-after", wait);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 export async function startAuth(
@@ -68,14 +103,17 @@ export async function startAuth(
     database: memoryAdapter(db),
     emailAndPassword: { enabled: true, disableSignUp: true },
     telemetry: { enabled: false },
-    disabledPaths: [
-      "/token",
-      "/device",
-      "/device/approve",
-      "/device/deny",
-      "/device/token",
-    ],
-    rateLimit: { enabled: false },
+    disabledPaths: ["/token", "/device/token"],
+    rateLimit: {
+      enabled: true,
+      customRules: {
+        "/device": DEVICE_CODE_LIMIT,
+        "/device/approve": DEVICE_CODE_LIMIT,
+        "/device/deny": DEVICE_CODE_LIMIT,
+        "/**": false,
+      },
+      customStorage: { consume: fixedWindows() },
+    },
     plugins: [
       jwt({ disableSettingJwtHeader: true }),
       oauthProvider({
@@ -89,6 +127,7 @@ export async function startAuth(
         accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
       }),
       oauthDeviceAuthorization({
+        verificationUri: DEVICE_PATH,
         expiresIn: `${code.lifetimeSeconds}s`,
         interval: `${code.intervalSeconds}s`,
       }),
@@ -143,43 +182,12 @@ export async function startAuth(
 
   const metadata = oauthProviderAuthServerMetadata(auth);
 
-  const decide = async (request: Request): Promise<Response> => {
-    const refused = (status: number) => new Response(null, { status });
-    const { headers } = request;
-    if (
-      headers.get("origin") !== accountOrigin ||
-      headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !==
-        "application/json"
-    )
-      return refused(403);
-    if (!(await auth.api.getSession({ headers }))) return refused(401);
-    const body = (await request.json().catch(() => undefined)) as
-      | { readonly userCode?: unknown; readonly approve?: unknown }
-      | undefined;
-    const userCode = body?.userCode;
-    if (typeof userCode !== "string" || typeof body?.approve !== "boolean")
-      return refused(400);
-    try {
-      await auth.api.deviceVerify({ query: { user_code: userCode }, headers });
-      await (body.approve ? auth.api.deviceApprove : auth.api.deviceDeny)({
-        body: { userCode },
-        headers,
-      });
-    } catch (cause) {
-      return refused(cause instanceof APIError ? cause.statusCode : 500);
-    }
-    return Response.json({});
-  };
-
   return {
     issuer: `${accountOrigin}${AUTH_PATH}`,
-    handler: (request: Request): Promise<Response> => {
-      const { pathname } = new URL(request.url);
-      if (pathname === METADATA_PATH) return metadata(request);
-      if (pathname === DEVICE_PATH && request.method === "POST")
-        return decide(request);
-      return auth.handler(request);
-    },
+    handler: (request: Request): Promise<Response> =>
+      new URL(request.url).pathname === METADATA_PATH
+        ? metadata(request)
+        : auth.handler(request).then(withRetryAfter),
     keySet: (() => auth.api.getJwks()) satisfies KeySetFetch,
     endRefreshReuse: async (): Promise<void> => {
       await context.adapter.updateMany({
