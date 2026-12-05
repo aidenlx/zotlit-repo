@@ -11,10 +11,14 @@ import {
   Option,
   Stream,
 } from "effect";
+import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import { OAUTH_CLIENT_ID } from "@zotlit/cloud-contract";
+import {
+  OAUTH_CLIENT_ID,
+  OAUTH_POST_LOGOUT_REDIRECT_URI,
+} from "@zotlit/cloud-contract";
 import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
 
 import { Account, layerAccount } from "./account.ts";
@@ -64,6 +68,8 @@ const LATER: CloudConfig = {
 const recordOf = (refreshToken: string, { issuer } = SCRIPTED_CLOUD) =>
   JSON.stringify({ version: 1, refreshToken, issuer });
 const STORED = recordOf(SECRETS.refresh);
+const pagesOf = (urls: readonly string[]) =>
+  urls.map((url) => url.split("?")[0]);
 
 interface VaultStart {
   readonly record?: string;
@@ -1328,7 +1334,7 @@ describe("a sign-out", () => {
         );
         assert.deepStrictEqual(revoking.held.record, Option.none());
         assert.lengthOf(cloud.revokeRequests(), 1);
-        assert.deepStrictEqual(browser.ended, [
+        assert.deepStrictEqual(pagesOf(browser.ended), [
           `${SCRIPTED_CLOUD.issuer}/oauth2/end-session`,
         ]);
       }),
@@ -1411,7 +1417,7 @@ describe("a sign-out", () => {
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.deepStrictEqual(revoking.held.record, Option.none());
         assert.lengthOf(cloud.revokeRequests(), 0);
-        assert.deepStrictEqual(browser.ended, [
+        assert.deepStrictEqual(pagesOf(browser.ended), [
           `${SCRIPTED_CLOUD.issuer}/oauth2/end-session`,
         ]);
       }),
@@ -1519,7 +1525,7 @@ describe("a revocation that the cloud has not confirmed", () => {
           offline,
           AccountState.SignedOut({ notice: "none" }),
         );
-        assert.deepStrictEqual(browser.ended, [END_SESSION]);
+        assert.deepStrictEqual(pagesOf(browser.ended), [END_SESSION]);
         assert.deepStrictEqual(
           state,
           AccountState.SignedOut({ notice: "none" }),
@@ -1756,6 +1762,148 @@ describe("the poll of a sign-in with a code", () => {
           state,
           AccountState.SignedOut({ notice: "code-expired" }),
         );
+      }),
+  );
+});
+
+describe("the ID token of a session", () => {
+  const idToken = (claims: object) =>
+    ["e30", Base64Url.encode(JSON.stringify(claims)), "sig"].join(".");
+  const SESSION_ID = idToken({ sid: "SessionMarker" });
+  const storedId = ({ held }: ReturnType<typeof memoryTokenStore>) =>
+    Option.map(
+      held.record,
+      (text) => (JSON.parse(text) as { readonly idToken?: string }).idToken,
+    );
+  const hintOf = (url: string | undefined) =>
+    Object.fromEntries(new URL(url ?? "https://none.test").searchParams);
+
+  it.effect(
+    "keeps the ID token of the record when a refresh answer has none, and sends it with the return address and a new state at the sign-out",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* restartedVault({
+          record: JSON.stringify({
+            version: 1,
+            refreshToken: SECRETS.refresh,
+            idToken: SESSION_ID,
+            issuer: SCRIPTED_CLOUD.issuer,
+          }),
+        });
+        yield* started.settled;
+        const kept = storedId(started.store);
+
+        yield* started.service.signOut;
+        const { state, ...sent } = hintOf(started.browser.ended[0]);
+
+        assert.deepStrictEqual(kept, Option.some(SESSION_ID));
+        assert.lengthOf(started.browser.ended, 1);
+        assert.isTrue(
+          started.browser.ended[0]?.startsWith(
+            `${SCRIPTED_CLOUD.issuer}/oauth2/end-session?`,
+          ),
+        );
+        assert.deepStrictEqual(sent, {
+          id_token_hint: SESSION_ID,
+          client_id: OAUTH_CLIENT_ID,
+          post_logout_redirect_uri: OAUTH_POST_LOGOUT_REDIRECT_URI,
+        });
+        assert.isNotEmpty(state);
+      }),
+  );
+
+  it.effect(
+    "stores the ID token of a refresh answer in a record from before the plugin kept one",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* restartedVault({
+          token: answers.json(200, { ...TOKENS, id_token: SESSION_ID }),
+        });
+        yield* started.settled;
+
+        assert.deepStrictEqual(
+          storedId(started.store),
+          Option.some(SESSION_ID),
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps no ID token that names no browser session, and opens the end-session page of the cloud with the return address and a state but no hint",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* restartedVault({
+          token: answers.json(200, {
+            ...TOKENS,
+            id_token: idToken({ sub: "account-1" }),
+          }),
+        });
+        yield* started.settled;
+        const kept = storedId(started.store);
+
+        yield* started.service.signOut;
+
+        const { state, ...sent } = hintOf(started.browser.ended[0]);
+
+        assert.deepStrictEqual(kept, Option.some(undefined));
+        assert.deepStrictEqual(pagesOf(started.browser.ended), [
+          `${SCRIPTED_CLOUD.issuer}/oauth2/end-session`,
+        ]);
+        assert.deepStrictEqual(sent, {
+          client_id: OAUTH_CLIENT_ID,
+          post_logout_redirect_uri: OAUTH_POST_LOGOUT_REDIRECT_URI,
+        });
+        assert.isNotEmpty(state);
+      }),
+  );
+});
+
+describe("the browser page of a sign-out", () => {
+  it.effect(
+    "closes nothing at the return link of a sign-out that names the state of a waiting sign-in, and the callback of that sign-in still closes its page",
+    () =>
+      Effect.gen(function* () {
+        const { browser, cloud, service, callback } = yield* vault;
+        cloud.script.token = granted;
+        cloud.script.me = answers.json(200, ME);
+        yield* service.signIn;
+        const params = callback();
+
+        yield* service.receiveSignedOut(params.state);
+        const after = [...browser.calls];
+        const waiting = yield* service.state;
+        const outcome = yield* service.receiveCallback(params);
+
+        assert.deepStrictEqual(after, ["open"]);
+        assert.strictEqual(waiting._tag, "SigningIn");
+        assert.deepStrictEqual(outcome, CallbackOutcome.SignedIn());
+        assert.deepStrictEqual(browser.calls, ["open", "close"]);
+      }),
+  );
+
+  it.effect(
+    "closes nothing at a sign-in callback that names the state of a sign-out, and the return link of that sign-out still closes its page",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service, signedIn } = yield* vault;
+        yield* signedIn;
+        yield* service.signOut;
+        const state = new URL(browser.ended[0]!).searchParams.get("state")!;
+
+        const outcome = yield* service.receiveCallback({
+          state,
+          code: SECRETS.code,
+          iss: SCRIPTED_CLOUD.issuer,
+        });
+        const after = [...browser.calls];
+        yield* service.receiveSignedOut(state);
+
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "unknown-state" }),
+        );
+        assert.deepStrictEqual(after, ["open", "close"]);
+        assert.deepStrictEqual(browser.calls, ["open", "close", "close"]);
       }),
   );
 });

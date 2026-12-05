@@ -7,6 +7,7 @@ export const SESSION_RECORD_VERSION = 1;
 const SessionRecord = Schema.Struct({
   version: Schema.Literal(SESSION_RECORD_VERSION),
   refreshToken: Schema.NonEmptyString,
+  idToken: Schema.optionalKey(Schema.NonEmptyString),
   issuer: Schema.String,
 });
 
@@ -27,9 +28,13 @@ const ListText = Schema.fromJsonString(RevocationList);
 const decodeList = Schema.decodeUnknownOption(ListText);
 const encodeList = Schema.encodeEffect(ListText);
 
-export interface StoredSession {
+export interface Revocation {
   readonly refreshToken: Redacted.Redacted;
   readonly issuer: string;
+}
+
+export interface StoredSession extends Revocation {
+  readonly idToken: Option.Option<Redacted.Redacted>;
 }
 
 export const storedSession = (
@@ -37,28 +42,34 @@ export const storedSession = (
 ): Option.Option<StoredSession> =>
   Option.map(
     decodeRecord(Redacted.value(text)),
-    ({ refreshToken, issuer }) => ({
+    ({ refreshToken, idToken, issuer }) => ({
       refreshToken: Redacted.make(refreshToken),
+      idToken: Option.map(Option.fromUndefinedOr(idToken), (token) =>
+        Redacted.make(token),
+      ),
       issuer,
     }),
   );
 
 export const sessionText = ({
   refreshToken,
+  idToken,
   issuer,
 }: StoredSession): Effect.Effect<Redacted.Redacted> =>
   encodeRecord({
     version: SESSION_RECORD_VERSION,
     refreshToken: Redacted.value(refreshToken),
+    ...Option.match(idToken, {
+      onNone: () => ({}),
+      onSome: (token) => ({ idToken: Redacted.value(token) }),
+    }),
     issuer,
   }).pipe(
     Effect.map((text) => Redacted.make(text)),
     cannotFail("A session record is a struct of JSON values"),
   );
 
-export const revocationsOf = (
-  text: Redacted.Redacted,
-): readonly StoredSession[] =>
+export const revocationsOf = (text: Redacted.Redacted): readonly Revocation[] =>
   Option.match(decodeList(Redacted.value(text)), {
     onNone: () => [],
     onSome: ({ revocations }) =>
@@ -69,7 +80,7 @@ export const revocationsOf = (
   });
 
 export const revocationsText = (
-  revocations: readonly StoredSession[],
+  revocations: readonly Revocation[],
 ): Effect.Effect<Redacted.Redacted> =>
   encodeList({
     version: SESSION_RECORD_VERSION,

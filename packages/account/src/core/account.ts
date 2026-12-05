@@ -1,4 +1,4 @@
-import type { Redacted, Stream } from "effect";
+import type { Stream } from "effect";
 import {
   Clock,
   Context,
@@ -7,6 +7,7 @@ import {
   FiberHandle,
   Layer,
   Option,
+  Redacted,
   Ref,
   Result,
   Semaphore,
@@ -16,6 +17,10 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 
+import {
+  OAUTH_CLIENT_ID,
+  OAUTH_POST_LOGOUT_REDIRECT_URI,
+} from "@zotlit/cloud-contract";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { AccountApi, AccountApiError } from "./api.ts";
@@ -24,7 +29,7 @@ import type { CloudConfig } from "./cloud.ts";
 import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
 import { oauthClient } from "./oauth.ts";
 import { Browser, PendingStore, RevocationStore, TokenStore } from "./ports.ts";
-import type { StoredSession } from "./session-record.ts";
+import type { Revocation, StoredSession } from "./session-record.ts";
 import {
   revocationsOf,
   revocationsText,
@@ -63,6 +68,7 @@ export class Account extends Context.Service<
     readonly signInWithCode: Effect.Effect<void>;
     readonly cancelSignIn: Effect.Effect<void>;
     receiveCallback(params: CallbackParams): Effect.Effect<CallbackOutcome>;
+    receiveSignedOut(state: string | undefined): Effect.Effect<void>;
     readonly reload: Effect.Effect<void>;
     readonly signOut: Effect.Effect<void>;
     readonly api: AccountApi;
@@ -110,8 +116,25 @@ function revocationOutcome({ status }: TokenRequestFailed): RevocationOutcome {
 const isFinal = (outcome: RevocationOutcome | undefined) =>
   outcome === "confirmed" || outcome === "refused";
 
-const endSessionUrl = ({ issuer }: CloudConfig) =>
-  `${issuer}/oauth2/end-session`;
+interface PageOwner {
+  readonly flow: "sign-in" | "sign-out";
+  readonly state: string;
+}
+
+const endSessionUrl = (
+  { issuer }: CloudConfig,
+  idToken: Option.Option<Redacted.Redacted>,
+  state: string,
+) =>
+  `${issuer}/oauth2/end-session?${new URLSearchParams({
+    ...Option.match(idToken, {
+      onNone: () => ({}),
+      onSome: (token) => ({ id_token_hint: Redacted.value(token) }),
+    }),
+    client_id: OAUTH_CLIENT_ID,
+    post_logout_redirect_uri: OAUTH_POST_LOGOUT_REDIRECT_URI,
+    state,
+  })}`;
 
 const ofIssuer = (
   record: Option.Option<Option.Option<StoredSession>>,
@@ -162,16 +185,19 @@ export const layerAccount = (options: AccountOptions) =>
       const unsettled = yield* Ref.make(false);
       const tokenLock = yield* Semaphore.make(1);
       const revokeLock = yield* Semaphore.make(1);
-      const page = yield* Ref.make(Option.none<string>());
+      const page = yield* Ref.make(Option.none<PageOwner>());
       const ended = yield* Ref.make(new Map<string, "used" | "expired">());
 
       const remember = (attempt: string, how: "used" | "expired") =>
         Ref.update(ended, (known) => new Map(known).set(attempt, how));
 
-      const closePage = (attempt: string) =>
+      const closePage = (flow: PageOwner["flow"], state: string) =>
         Ref.modify(page, (owner) =>
-          Option.contains(owner, attempt)
-            ? [true, Option.none<string>()]
+          Option.exists(
+            owner,
+            (held) => held.flow === flow && held.state === state,
+          )
+            ? [true, Option.none<PageOwner>()]
             : [false, owner],
         ).pipe(
           Effect.flatMap((owned) => (owned ? browser.close : Effect.void)),
@@ -218,14 +244,14 @@ export const layerAccount = (options: AccountOptions) =>
         Option.match(text, { onNone: () => [], onSome: revocationsOf }),
       );
 
-      const keepRevocations = (list: readonly StoredSession[]) =>
+      const keepRevocations = (list: readonly Revocation[]) =>
         list.length === 0
           ? revocations.clear
           : Effect.flatMap(revocationsText(list), (text) =>
               revocations.write(text),
             );
 
-      const queueRevocation = (entry: StoredSession) =>
+      const queueRevocation = (entry: Revocation) =>
         Semaphore.withPermit(revokeLock)(
           Effect.flatMap(waitingRevocations, (list) =>
             keepRevocations([...list, entry]),
@@ -271,6 +297,7 @@ export const layerAccount = (options: AccountOptions) =>
       ) {
         const record = yield* sessionText({
           refreshToken: tokens.refreshToken,
+          idToken: tokens.idToken,
           issuer: config.issuer,
         });
         yield* tokenStore.write(record);
@@ -307,7 +334,7 @@ export const layerAccount = (options: AccountOptions) =>
 
       const refresh = Effect.fnUntraced(function* (
         config: CloudConfig,
-        refreshToken: Redacted.Redacted,
+        { refreshToken, idToken }: StoredSession,
       ) {
         const answer = yield* Effect.result(
           clientFor(config).refresh(refreshToken),
@@ -318,7 +345,10 @@ export const layerAccount = (options: AccountOptions) =>
           if (failure.invalidGrant) return yield* end;
           return yield* unsettle(failure.reason);
         }
-        return yield* keep(config, answer.success);
+        return yield* keep(config, {
+          ...answer.success,
+          idToken: Option.orElse(answer.success.idToken, () => idToken),
+        });
       });
 
       const access = Semaphore.withPermit(tokenLock)(
@@ -336,7 +366,7 @@ export const layerAccount = (options: AccountOptions) =>
             Option.flatten(text),
           );
           if (Option.isNone(record)) return yield* end;
-          return yield* refresh(config, record.value.refreshToken);
+          return yield* refresh(config, record.value);
         }),
       ).pipe(withLogCategory("account"));
 
@@ -402,17 +432,30 @@ export const layerAccount = (options: AccountOptions) =>
             yield* Ref.set(session, Option.none());
             const open = yield* Ref.get(unsettled);
             const sendable = open ? Option.none<StoredSession>() : record;
-            if (Option.isSome(sendable)) yield* queueRevocation(sendable.value);
+            if (Option.isSome(sendable))
+              yield* queueRevocation({
+                refreshToken: sendable.value.refreshToken,
+                issuer: sendable.value.issuer,
+              });
             yield* apply(AccountEvent.SignOutRequested({ notice: "none" }));
             return Option.some({
               config,
               token: Option.map(sendable, ({ refreshToken }) => refreshToken),
+              hint: Option.flatMap(record, ({ idToken }) => idToken),
             });
           }),
         );
         if (Option.isNone(left)) return;
-        const { config, token } = left.value;
-        yield* Effect.ignore(browser.endSession(endSessionUrl(config)));
+        const { config, token, hint } = left.value;
+        const stateBytes = yield* random.randomBytes(16);
+        const state = Base64Url.encode(stateBytes);
+        yield* Ref.set(page, Option.some({ flow: "sign-out", state })).pipe(
+          Effect.andThen(
+            browser.endSession(endSessionUrl(config, hint, state)),
+          ),
+          Effect.tapError(() => Ref.set(page, Option.none())),
+          Effect.ignore,
+        );
         if (Option.isSome(token)) yield* settle(config);
       }).pipe(Effect.withSpan("Account.signOut"), withLogCategory("account"));
 
@@ -441,7 +484,10 @@ export const layerAccount = (options: AccountOptions) =>
           },
           transaction,
         );
-        const opened = yield* Ref.set(page, Option.some(id)).pipe(
+        const opened = yield* Ref.set(
+          page,
+          Option.some({ flow: "sign-in", state: id }),
+        ).pipe(
           Effect.andThen(browser.open(url.href)),
           Effect.tapError(() => Ref.set(page, Option.none())),
           Effect.result,
@@ -465,7 +511,9 @@ export const layerAccount = (options: AccountOptions) =>
         }),
       ).pipe(
         Effect.flatMap((cancelled) =>
-          Option.isSome(cancelled) ? closePage(cancelled.value) : Effect.void,
+          Option.isSome(cancelled)
+            ? closePage("sign-in", cancelled.value)
+            : Effect.void,
         ),
         Effect.andThen(FiberHandle.clear(codePoll)),
         Effect.withSpan("Account.cancelSignIn"),
@@ -621,7 +669,10 @@ export const layerAccount = (options: AccountOptions) =>
           }),
         );
         if (Option.isSome(resumed))
-          yield* Ref.set(page, Option.some(route.value.state));
+          yield* Ref.set(
+            page,
+            Option.some({ flow: "sign-in", state: route.value.state }),
+          );
         const current = yield* SubscriptionRef.get(state);
         if (
           current._tag !== "SigningIn" ||
@@ -634,11 +685,11 @@ export const layerAccount = (options: AccountOptions) =>
         if (now >= route.value.expires) {
           yield* pending.end(id);
           yield* remember(id, "expired");
-          yield* closePage(id);
+          yield* closePage("sign-in", id);
           return yield* fail(id, "expired");
         }
         const consume = Effect.all(
-          [pending.end(id), remember(id, "used"), closePage(id)],
+          [pending.end(id), remember(id, "used"), closePage("sign-in", id)],
           { concurrency: 1 },
         );
         const transaction = yield* pending.transaction(id);
@@ -686,6 +737,12 @@ export const layerAccount = (options: AccountOptions) =>
         return CallbackOutcome.SignedIn();
       }, withLogCategory("account"));
 
+      const receiveSignedOut = (signedOutState: string | undefined) =>
+        (signedOutState
+          ? closePage("sign-out", signedOutState)
+          : Effect.void
+        ).pipe(Effect.withSpan("Account.receiveSignedOut"));
+
       return Account.of({
         state: SubscriptionRef.get(state),
         changes: SubscriptionRef.changes(state),
@@ -693,6 +750,7 @@ export const layerAccount = (options: AccountOptions) =>
         signInWithCode,
         cancelSignIn,
         receiveCallback,
+        receiveSignedOut,
         reload,
         signOut,
         api,

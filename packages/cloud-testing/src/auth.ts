@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import {
   OAUTH_CLIENT_ID,
   OAUTH_CLIENT_NAME,
+  OAUTH_POST_LOGOUT_REDIRECT_URI,
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
 } from "@zotlit/cloud-contract";
@@ -104,6 +105,8 @@ export async function startAuth(
       clientId: OAUTH_CLIENT_ID,
       name: OAUTH_CLIENT_NAME,
       redirectUris: [OAUTH_REDIRECT_URI],
+      postLogoutRedirectUris: [OAUTH_POST_LOGOUT_REDIRECT_URI],
+      enableEndSession: true,
       scopes: [...OAUTH_SCOPES],
       tokenEndpointAuthMethod: "none",
       applicationType: "native",

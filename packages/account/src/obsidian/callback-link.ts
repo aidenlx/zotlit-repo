@@ -11,7 +11,7 @@ import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { accountPageId } from "./settings-page.ts";
 
 import { Account } from "#core/account.ts";
-import { authCallbackAction } from "#core/callback-action.ts";
+import { authCallbackAction, signedOutAction } from "#core/callback-action.ts";
 import { CallbackOutcome } from "#core/state.ts";
 
 interface ElectronWindow {
@@ -95,4 +95,8 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
     if (Option.isSome(notice)) yield* notifier.show(notice.value);
     return outcome;
   }),
+);
+
+export const signedOutLink = protocolHandler(signedOutAction, (data) =>
+  Effect.flatMap(Account, (account) => account.receiveSignedOut(data.state)),
 );

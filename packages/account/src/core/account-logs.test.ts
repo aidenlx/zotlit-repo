@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Context, Duration, Effect, Layer } from "effect";
+import { Base64Url } from "effect/encoding";
 import { TestClock } from "effect/testing";
 import { onTestFinished, vi } from "vitest";
 
@@ -25,12 +26,18 @@ const SECRETS = {
   code: "CodeMarker",
   access: "AccessMarker",
   refresh: "RefreshMarker",
+  id: [
+    "e30",
+    Base64Url.encode(JSON.stringify({ sid: "IdMarker" })),
+    "sig",
+  ].join("."),
   body: "BodyMarker",
 };
 const granted = () =>
   Response.json({
     access_token: SECRETS.access,
     refresh_token: SECRETS.refresh,
+    id_token: SECRETS.id,
     token_type: "Bearer",
     expires_in: 900,
   });
@@ -127,6 +134,7 @@ describe("what the account writes to the console of the plugin", () => {
       const written = consoles.flatMap((spy) => spy.mock.calls);
       const text = textIn(written);
       assert.lengthOf(verifiers, 5);
+      assert.include(browser.ended.at(-1), "id_token_hint=");
       for (const secret of [...Object.values(SECRETS), ...verifiers])
         assert.notInclude(text, secret);
       assert.lengthOf(written, 9);

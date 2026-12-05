@@ -12,6 +12,9 @@ export const OAUTH_CLIENT_NAME = "ZotLit for Obsidian";
 
 export const OAUTH_REDIRECT_URI = "obsidian://zotlit-auth/callback";
 
+export const OAUTH_POST_LOGOUT_REDIRECT_URI =
+  "obsidian://zotlit-auth/signed-out";
+
 export const OAUTH_SCOPES = [
   "openid",
   "profile",

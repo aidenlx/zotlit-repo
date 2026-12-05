@@ -1,4 +1,7 @@
-import { authCallbackAction } from "@zotlit/account/core/callback-action.ts";
+import {
+  authCallbackAction,
+  signedOutAction,
+} from "@zotlit/account/core/callback-action.ts";
 import {
   batchProtocolActionId,
   exploreProtocolActionId,
@@ -12,7 +15,9 @@ import {
 } from "@zotlit/protocol/actions";
 
 const accountLinkActions =
-  __CLOUD_LINE__ === null ? [] : ([authCallbackAction] as const);
+  __CLOUD_LINE__ === null
+    ? []
+    : ([authCallbackAction, signedOutAction] as const);
 
 export const linkActions = [
   protocolActionId("open"),

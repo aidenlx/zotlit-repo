@@ -10,7 +10,7 @@ import {
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { layerBrowser } from "./browser.ts";
-import { authCallbackLink } from "./callback-link.ts";
+import { authCallbackLink, signedOutLink } from "./callback-link.ts";
 import { accountPage } from "./settings-page.ts";
 import {
   CLOUD_ORIGINS_KEY,
@@ -77,7 +77,7 @@ export function accountOn(
         ),
       ),
     ],
-    protocol: [authCallbackLink],
+    protocol: [authCallbackLink, signedOutLink],
     settingTab: {
       entries: { account: (ctx) => [accountPage(ctx)] },
       rebuild: [

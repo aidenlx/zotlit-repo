@@ -647,7 +647,7 @@ describe("layerProtocolHandlers", () => {
   );
 
   vitestIt(
-    "registers every action the Zotero side, the notes and the sign-in link to, once",
+    "registers every action the Zotero side, the notes, the sign-in and the sign-out link to, once",
     () => {
       const actions = features.flatMap((feature) =>
         feature.protocol.map(({ action }) => action),
@@ -655,6 +655,7 @@ describe("layerProtocolHandlers", () => {
       expect(actions.toSorted()).toEqual(
         [
           "zotlit-auth/callback",
+          "zotlit-auth/signed-out",
           "zotlit/explore",
           "zotlit/import-all-notes",
           "zotlit/import-note",

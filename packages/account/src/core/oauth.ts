@@ -1,4 +1,4 @@
-import { Clock, Effect, Redacted, Result, Schema } from "effect";
+import { Clock, Effect, Option, Redacted, Result, Schema } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import type { HttpClientError, HttpClientResponse } from "effect/http";
@@ -95,6 +95,7 @@ export interface DeviceCode {
 export interface Tokens {
   readonly accessToken: Redacted.Redacted;
   readonly refreshToken: Redacted.Redacted;
+  readonly idToken: Option.Option<Redacted.Redacted>;
   readonly expiresInSeconds: number;
 }
 
@@ -158,6 +159,23 @@ const decodeRevoke = (response: HttpClientResponse.HttpClientResponse) =>
 const isFilled = (value: Redacted.Redacted<string> | string | undefined) =>
   value !== undefined &&
   (typeof value === "string" ? value : Redacted.value(value)) !== "";
+
+const SessionClaim = Schema.fromJsonString(
+  Schema.Struct({ sid: Schema.NonEmptyString }),
+);
+const decodeSessionClaim = Schema.decodeUnknownOption(SessionClaim);
+
+const namesBrowserSession = (idToken: Redacted.Redacted<string>) =>
+  Option.isSome(
+    Option.flatMap(
+      Option.fromUndefinedOr(Redacted.value(idToken).split(".")[1]),
+      (payload) =>
+        Option.flatMap(
+          Result.getSuccess(Base64Url.decodeString(payload)),
+          (json) => decodeSessionClaim(json),
+        ),
+    ),
+  );
 
 const isPositive = (value: number | undefined) =>
   value === undefined || value > 0;
@@ -306,6 +324,10 @@ export const oauthClient = Effect.gen(function* () {
         return {
           accessToken: answer.access_token,
           refreshToken: answer.refresh_token,
+          idToken: Option.filter(
+            Option.fromUndefinedOr(answer.id_token),
+            (token) => namesBrowserSession(token),
+          ),
           expiresInSeconds: answer.expires_in,
         } satisfies Tokens;
       });

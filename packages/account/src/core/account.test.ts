@@ -11,13 +11,18 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { request } from "node:http";
 
-import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI } from "@zotlit/cloud-contract";
+import {
+  OAUTH_CLIENT_ID,
+  OAUTH_POST_LOGOUT_REDIRECT_URI,
+  OAUTH_REDIRECT_URI,
+} from "@zotlit/cloud-contract";
 import type { Cloud } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
 import { Account, layerAccount } from "./account.ts";
-import { authCallbackAction } from "./callback-action.ts";
+import { authCallbackAction, signedOutAction } from "./callback-action.ts";
 import { cloudConfig } from "./cloud.ts";
 import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
 
@@ -62,6 +67,63 @@ async function refreshAnswer(cloud: Cloud, refreshToken: string) {
     body: (await response.json()) as { error?: string },
   };
 }
+
+interface Navigation {
+  readonly status: number;
+  readonly location: string | undefined;
+  readonly cookie: string;
+}
+
+const navigate = (url: string, confirmWith?: { readonly cookie: string }) =>
+  Effect.promise(
+    () =>
+      new Promise<Navigation>((resolve, reject) => {
+        const sent = request(
+          url,
+          {
+            method: confirmWith ? "POST" : "GET",
+            headers: {
+              accept: "text/html",
+              "sec-fetch-mode": "navigate",
+              ...(confirmWith && {
+                cookie: confirmWith.cookie,
+                "content-type": "application/x-www-form-urlencoded",
+              }),
+            },
+          },
+          (answer) => {
+            answer.resume();
+            resolve({
+              status: answer.statusCode ?? 0,
+              location: answer.headers.location,
+              cookie: (answer.headers["set-cookie"] ?? [])
+                .map((line) => line.split(";")[0])
+                .join("; "),
+            });
+          },
+        );
+        sent.on("error", reject);
+        sent.end(confirmWith ? "action=confirm" : undefined);
+      }),
+  );
+
+const sentEndSession = (ended: readonly string[]) => {
+  assert.lengthOf(ended, 1);
+  const url = new URL(ended[0]!);
+  return { url: url.href, state: url.searchParams.get("state") };
+};
+
+const returnsToObsidian = (
+  { status, location }: Navigation,
+  state: string | null,
+) =>
+  assert.deepStrictEqual(
+    { status, location },
+    {
+      status: 302,
+      location: `${OAUTH_POST_LOGOUT_REDIRECT_URI}?state=${state}`,
+    },
+  );
 
 const vaultOver = Effect.fnUntraced(function* (
   cloud: Cloud,
@@ -164,6 +226,13 @@ const signedInVault = Effect.gen(function* () {
 describe("the account core against the cloud stand-in", () => {
   it("names the action of the redirect URI that the cloud accepts", () => {
     assert.strictEqual(`obsidian://${authCallbackAction}`, OAUTH_REDIRECT_URI);
+  });
+
+  it("names the action of the sign-out return address that the cloud accepts", () => {
+    assert.strictEqual(
+      `obsidian://${signedOutAction}`,
+      OAUTH_POST_LOGOUT_REDIRECT_URI,
+    );
   });
 
   it.live("signs in through the browser and shows the account and plan", () =>
@@ -421,18 +490,51 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live("opens the sign-out page of the cloud at a sign-out", () =>
-    Effect.gen(function* () {
-      const { cloud, browser, service, signedIn } = yield* signedInVault;
-      yield* signedIn;
+  it.live(
+    "opens the end-session page of the cloud with the ID token of the sign-in at a sign-out; the cloud returns to Obsidian with no page, also for a browser session that already ended, and the return of that sign-out closes the in-app browser once",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service, signedIn } = yield* signedInVault;
+        yield* signedIn;
 
-      yield* service.signOut;
-      yield* service.signOut;
+        yield* service.signOut;
+        yield* service.signOut;
+        const sent = sentEndSession(browser.ended);
+        const first = yield* navigate(sent.url);
+        const again = yield* navigate(sent.url);
+        yield* service.receiveSignedOut("another-state");
+        yield* service.receiveSignedOut(undefined);
+        const before = [...browser.calls];
+        yield* service.receiveSignedOut(sent.state ?? undefined);
+        yield* service.receiveSignedOut(sent.state ?? undefined);
 
-      assert.deepStrictEqual(browser.ended, [
-        `${cloud.accountOrigin}/api/auth/oauth2/end-session`,
-      ]);
-    }),
+        returnsToObsidian(first, sent.state);
+        returnsToObsidian(again, sent.state);
+        assert.deepStrictEqual(before, ["open", "close"]);
+        assert.deepStrictEqual(browser.calls, ["open", "close", "close"]);
+      }),
+  );
+
+  it.effect(
+    "keeps the ID token across a refresh, and the cloud returns to Obsidian at the sign-out",
+    () =>
+      Effect.gen(function* () {
+        const { browser, service, answer, tokenRequests } =
+          yield* signedInVault;
+        yield* service.signIn;
+        yield* Effect.flatMap(answer(), (params) =>
+          service.receiveCallback(params),
+        );
+        yield* TestClock.adjust(Duration.minutes(16));
+        yield* service.api.me;
+
+        yield* service.signOut;
+        const sent = sentEndSession(browser.ended);
+        const returned = yield* navigate(sent.url);
+
+        assert.strictEqual(tokenRequests(), 2);
+        returnsToObsidian(returned, sent.state);
+      }),
   );
 });
 
@@ -757,9 +859,10 @@ describe("a sign-out while the cloud cannot be reached, against the cloud stand-
           AccountState.SignedOut({ notice: "none" }),
         );
         assert.isTrue(Option.isSome(queued));
-        assert.deepStrictEqual(offline.browser.ended, [
-          `${here.cloud.accountOrigin}/api/auth/oauth2/end-session`,
-        ]);
+        assert.deepStrictEqual(
+          offline.browser.ended.map((url) => url.split("?")[0]),
+          [`${here.cloud.accountOrigin}/api/auth/oauth2/end-session`],
+        );
         assert.deepStrictEqual(revoking.held.record, Option.none());
         assert.deepStrictEqual(next.browser.ended, []);
         assert.deepStrictEqual(
@@ -843,6 +946,34 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
         const restarted = yield* vaultOver(cloud, store);
         const later = yield* restarted.settled;
         assert.deepStrictEqual(later, state);
+      }),
+  );
+
+  it.live(
+    "opens the end-session page of the cloud with no ID token at a sign-out after a sign-in with a code, because the ID token of a code names no browser session; the cloud asks, returns to Obsidian after the confirmation, and the return closes the in-app browser",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, browser, service, until, shownCode, answer } =
+          yield* codeVault;
+        const code = yield* shownCode;
+        yield* answer(code.userCode, true);
+        yield* until(
+          (state) => state._tag === "SignedIn" && state.account._tag === "Read",
+        );
+
+        yield* service.signOut;
+        const sent = sentEndSession(browser.ended);
+        const asked = yield* navigate(sent.url);
+        const returned = yield* navigate(
+          `${cloud.accountOrigin}/api/auth/oauth2/end-session/confirm`,
+          { cookie: asked.cookie },
+        );
+        yield* service.receiveSignedOut(sent.state ?? undefined);
+
+        assert.isFalse(new URL(sent.url).searchParams.has("id_token_hint"));
+        assert.strictEqual(asked.status, 200);
+        returnsToObsidian(returned, sent.state);
+        assert.deepStrictEqual(browser.calls, ["close"]);
       }),
   );
 

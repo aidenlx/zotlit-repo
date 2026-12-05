@@ -11,7 +11,11 @@ import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { authCallbackLink, FOCUS_WAIT } from "./callback-link.ts";
+import {
+  authCallbackLink,
+  FOCUS_WAIT,
+  signedOutLink,
+} from "./callback-link.ts";
 
 import { Account } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
@@ -302,3 +306,30 @@ describe("the window of the Account page after the callback", () => {
       }),
   );
 });
+
+it.effect(
+  "hands the state of the sign-out return to the account and shows no notice",
+  () =>
+    Effect.gen(function* () {
+      const received: (string | undefined)[] = [];
+      const notifier = testNotifier();
+
+      yield* signedOutLink
+        .handle({ action: "zotlit-auth/signed-out", state: "state-1" })
+        .pipe(
+          Effect.provide([
+            notifier.layer,
+            Layer.mock(Account)({
+              receiveSignedOut: (state) =>
+                Effect.sync(() => {
+                  received.push(state);
+                }),
+              api: stubService<Account["Service"]["api"]>("Account.api", {}),
+            }),
+          ]),
+        );
+
+      expect(received).toEqual(["state-1"]);
+      expect(notifier.notices).toEqual([]);
+    }),
+);
