@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Me } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { accountRows, planText, revocationNotice } from "./page-model.ts";
+import { accountRows, planText } from "./page-model.ts";
 import { AccountRead, AccountState } from "./state.ts";
 
 const PLAN_UNTIL = DateTime.toDateUtc(
@@ -51,44 +51,6 @@ describe("the rows of the Account page", () => {
       expect(actionsOf(state)).toEqual(["sign-in"]);
     },
   );
-
-  it.each([
-    {
-      notice: "revoked",
-      line: { desc: m.settings_account_revoked() },
-      actions: ["sign-in"],
-    },
-    {
-      notice: "revoke-retry",
-      line: { desc: "", warning: m.settings_account_revoke_retry() },
-      actions: ["retry-revocation", "sign-in"],
-    },
-  ] as const)(
-    "tells a sign-out that the cloud confirmed apart from one on this device only, for $notice",
-    ({ notice, line, actions }) => {
-      const state = AccountState.SignedOut({ notice });
-      const [revocation, signIn] = accountRows(state);
-
-      expect({ ...revocation, action: undefined }).toEqual({
-        id: "settings_account_revocation",
-        name: m.settings_account_revocation_name(),
-        ...line,
-        action: undefined,
-      });
-      expect(signIn?.id).toBe("settings_account_sign_in");
-      expect(signIn?.warning).toBeUndefined();
-      expect(actionsOf(state)).toEqual(actions);
-    },
-  );
-
-  it("gives a notice only for a sign-out that the cloud confirmed", () => {
-    expect(
-      (["revoked", "revoke-retry", "none"] as const).map((notice) =>
-        revocationNotice(AccountState.SignedOut({ notice })),
-      ),
-    ).toEqual([m.settings_account_revoked(), undefined, undefined]);
-    expect(revocationNotice(signedIn(AccountRead.Loading()))).toBeUndefined();
-  });
 
   it("offers only a way to cancel while the browser has the sign-in", () => {
     const state = AccountState.SigningIn({

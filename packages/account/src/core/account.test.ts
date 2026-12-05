@@ -515,7 +515,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "revoked" }),
+          AccountState.SignedOut({ notice: "none" }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.strictEqual(requests.at(-1)?.path, "/api/auth/oauth2/revoke");
@@ -685,43 +685,53 @@ describe("a sign-in on a phone, against the cloud stand-in", () => {
 
 describe("a sign-out while the cloud cannot be reached, against the cloud stand-in", () => {
   it.live(
-    "keeps the revocation and sends it at Try again, which confirms it, opens the sign-out page of the cloud and leaves another vault of the account signed in",
+    "keeps the revocation and sends it at the next start, which confirms it, opens the sign-out page of the cloud and leaves another vault of the account signed in",
     () =>
       Effect.gen(function* () {
         const here = yield* signedInVault;
         const there = yield* vaultOver(here.cloud);
         yield* there.signedIn;
         const network = { now: true };
+        const revoking = memoryRevocationStore();
         const offline = yield* vaultOver(here.cloud, here.store, {
           revokesReach: network,
+          revoking,
         });
         yield* offline.signedIn;
         network.now = false;
 
         yield* offline.service.signOut;
         const waiting = yield* offline.service.state;
-        const endedOffline = [...offline.browser.ended];
-        network.now = true;
-        yield* offline.service.retryRevocation;
+        const next = yield* vaultOver(here.cloud, here.store, { revoking });
+        const confirmed = yield* next.service.changes.pipe(
+          Stream.filter(
+            (state) =>
+              state._tag === "SignedOut" && state.revocation === undefined,
+          ),
+          Stream.runHead,
+          Effect.map((state) => Option.getOrThrow(state)),
+        );
 
         assert.deepStrictEqual(
           waiting,
           AccountState.SignedOut({ notice: "revoke-retry", revocation: 1 }),
         );
-        assert.deepStrictEqual(endedOffline, []);
-        const confirmed = yield* offline.service.state;
+        assert.deepStrictEqual(offline.browser.ended, []);
         assert.deepStrictEqual(
           confirmed,
-          AccountState.SignedOut({ notice: "revoked" }),
+          AccountState.SignedOut({ notice: "none" }),
         );
-        assert.deepStrictEqual(offline.browser.ended, [
+        assert.deepStrictEqual(revoking.held.record, Option.none());
+        assert.deepStrictEqual(next.browser.ended, [
           `${here.cloud.accountOrigin}/api/auth/oauth2/end-session`,
         ]);
         assert.deepStrictEqual(
-          offline.requests
-            .map(({ path }) => path)
-            .filter((path) => path.endsWith("/oauth2/revoke")),
-          ["/api/auth/oauth2/revoke", "/api/auth/oauth2/revoke"],
+          [offline, next].map(({ requests }) =>
+            requests
+              .map(({ path }) => path)
+              .filter((path) => path.endsWith("/oauth2/revoke")),
+          ),
+          [["/api/auth/oauth2/revoke"], ["/api/auth/oauth2/revoke"]],
         );
         const restarted = yield* vaultOver(here.cloud, there.store);
         const state = yield* restarted.settled;

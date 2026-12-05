@@ -2,7 +2,6 @@ import type { AccountAction, AccountRow } from "#core/page-model.ts";
 import { Effect } from "effect";
 import type { SettingDefinitionPage, SettingGroupItem } from "obsidian";
 
-import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
@@ -10,17 +9,7 @@ import type {
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
 import { Account } from "#core/account.ts";
-import { accountRows, revocationNotice } from "#core/page-model.ts";
-
-const told = (change: Effect.Effect<void, never, Account>) =>
-  Effect.gen(function* () {
-    yield* change;
-    const account = yield* Account;
-    const notifier = yield* Notifier;
-    const state = yield* account.state;
-    const text = revocationNotice(state);
-    if (text !== undefined) yield* notifier.show(text);
-  });
+import { accountRows } from "#core/page-model.ts";
 
 const run = (action: AccountAction) =>
   Effect.flatMap(Account, (account) => {
@@ -34,9 +23,7 @@ const run = (action: AccountAction) =>
       case "refresh":
         return account.reload;
       case "sign-out":
-        return told(account.signOut);
-      case "retry-revocation":
-        return told(account.retryRevocation);
+        return account.signOut;
     }
   });
 

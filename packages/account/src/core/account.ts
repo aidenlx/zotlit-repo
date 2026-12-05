@@ -67,7 +67,6 @@ export class Account extends Context.Service<
     receiveCallback(params: CallbackParams): Effect.Effect<CallbackOutcome>;
     readonly reload: Effect.Effect<void>;
     readonly signOut: Effect.Effect<void>;
-    readonly retryRevocation: Effect.Effect<void>;
     readonly api: AccountApi;
   }
 >()("zotlit/account/Account") {}
@@ -330,12 +329,7 @@ export const layerAccount = (options: AccountOptions) =>
             );
             if (Result.isFailure(kept)) yield* storeFailureLog("save");
             const notice: SettledNotice =
-              left.length > 0
-                ? "revoke-retry"
-                : outcomes.includes("refused") ||
-                    !outcomes.includes("confirmed")
-                  ? "none"
-                  : "revoked";
+              left.length > 0 ? "revoke-retry" : "none";
             return notice;
           }),
         );
@@ -344,10 +338,9 @@ export const layerAccount = (options: AccountOptions) =>
         config: CloudConfig,
         refreshToken: Redacted.Redacted,
       ) {
-        const outcome = yield* revokeAt(config, refreshToken);
+        yield* revokeAt(config, refreshToken);
         yield* endSessionWhenSignedOut(config, true);
-        const notice: SettledNotice =
-          outcome === "confirmed" ? "revoked" : "none";
+        const notice: SettledNotice = "none";
         return notice;
       });
 
@@ -566,22 +559,6 @@ export const layerAccount = (options: AccountOptions) =>
           : yield* sendOnce(config, token.value);
         yield* apply(AccountEvent.RevocationSettled({ notice, revocation }));
       }).pipe(Effect.withSpan("Account.signOut"), withLogCategory("account"));
-
-      const retryRevocation = Effect.gen(function* () {
-        const current = yield* SubscriptionRef.get(state);
-        const config = yield* options.config;
-        const notice = yield* settle(config, Option.none());
-        if (current._tag === "SignedOut" && current.revocation !== undefined)
-          yield* apply(
-            AccountEvent.RevocationSettled({
-              notice,
-              revocation: current.revocation,
-            }),
-          );
-      }).pipe(
-        Effect.withSpan("Account.retryRevocation"),
-        withLogCategory("account"),
-      );
 
       const signIn = Effect.gen(function* () {
         const config = yield* options.config;
@@ -875,7 +852,6 @@ export const layerAccount = (options: AccountOptions) =>
         receiveCallback,
         reload,
         signOut,
-        retryRevocation,
         api,
       });
     }),

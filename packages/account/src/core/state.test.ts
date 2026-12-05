@@ -105,8 +105,8 @@ describe("the transitions of the account state", () => {
     [
       "shows the outcome of a revocation that was waiting",
       AccountState.SignedOut({ notice: "revoke-retry", revocation: 1 }),
-      AccountEvent.RevocationSettled({ notice: "revoked", revocation: 1 }),
-      AccountState.SignedOut({ notice: "revoked" }),
+      AccountEvent.RevocationSettled({ notice: "none", revocation: 1 }),
+      AccountState.SignedOut({ notice: "none" }),
     ],
     [
       "waits for a revocation of an earlier sign-out at the start",
@@ -140,12 +140,12 @@ describe("the transitions of the account state", () => {
     [
       "the outcome of a revocation while signed in",
       read,
-      AccountEvent.RevocationSettled({ notice: "revoked", revocation: 1 }),
+      AccountEvent.RevocationSettled({ notice: "none", revocation: 1 }),
     ],
     [
       "the outcome of the revocation of another sign-out",
       AccountState.SignedOut({ notice: "none", revocation: 2 }),
-      AccountEvent.RevocationSettled({ notice: "revoked", revocation: 1 }),
+      AccountEvent.RevocationSettled({ notice: "none", revocation: 1 }),
     ],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());

@@ -23,6 +23,7 @@ import { e2eResultsDir } from "./results-dir.ts";
 declare module "./page-helpers.ts" {
   interface PageScratch {
     accountOnlineFetch?: typeof fetch;
+    accountRefusedRevocations?: number;
   }
 }
 
@@ -40,7 +41,7 @@ const PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until Try again confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian", async () => {
+  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     await cloud.createAccount({
@@ -119,16 +120,6 @@ describe.skipIf(!reachable)("Account", () => {
         },
         { key: SESSION_SECRET_KEY, origin: cloud.accountOrigin },
       );
-    const noticeShows = (text: string, what: string) =>
-      obRunUntil(
-        run.vaultId,
-        (_context, { text }) =>
-          [...document.querySelectorAll(".notice")].some((notice) =>
-            notice.textContent?.includes(text),
-          ),
-        { text },
-        { what },
-      );
     const goOnline = () =>
       obRun(
         run.vaultId,
@@ -136,6 +127,7 @@ describe.skipIf(!reachable)("Account", () => {
           const online = page.scratch.accountOnlineFetch;
           if (online !== undefined) window.fetch = online;
           delete page.scratch.accountOnlineFetch;
+          delete page.scratch.accountRefusedRevocations;
         },
         undefined,
       );
@@ -300,10 +292,16 @@ describe.skipIf(!reachable)("Account", () => {
           performance.clearResourceTimings();
           const online = window.fetch;
           page.scratch.accountOnlineFetch = online;
-          window.fetch = (input, init) =>
-            (input instanceof Request ? input.url : String(input)) === revoke
-              ? Promise.reject(new TypeError("Failed to fetch"))
-              : online(input, init);
+          page.scratch.accountRefusedRevocations = 0;
+          window.fetch = (input, init) => {
+            if (
+              (input instanceof Request ? input.url : String(input)) !== revoke
+            )
+              return online(input, init);
+            page.scratch.accountRefusedRevocations =
+              (page.scratch.accountRefusedRevocations ?? 0) + 1;
+            return Promise.reject(new TypeError("Failed to fetch"));
+          };
           page.press(
             Array.from(
               page.settingRow(rowName)?.querySelectorAll("button") ?? [],
@@ -322,39 +320,20 @@ describe.skipIf(!reachable)("Account", () => {
         m.settings_account_sign_in_desc(),
         "the Account page to offer the sign-in after the sign-out",
       );
-      await rowShows(
-        m.settings_account_revocation_name(),
-        m.settings_account_revoke_retry(),
-        "the Account page to show that the sign-out waits for the cloud",
-      );
       await screenshot("signed-out-after-sign-out");
+      await obRunUntil(
+        run.vaultId,
+        ({ page }) => page.scratch.accountRefusedRevocations ?? 0,
+        undefined,
+        {
+          ready: (refused) => refused === 1,
+          what: "the revocation of the sign-out to fail while the cloud cannot be reached",
+        },
+      );
 
       await goOnline();
-      await obRun(
-        run.vaultId,
-        ({ page }, { rowName, label }) => {
-          page.press(
-            Array.from(
-              page.settingRow(rowName)?.querySelectorAll("button") ?? [],
-            ).find((button) => button.textContent === label),
-            "Try again",
-          );
-        },
-        {
-          rowName: m.settings_account_revocation_name(),
-          label: m.settings_account_revoke_retry_action(),
-        },
-      );
-      await rowShows(
-        m.settings_account_revocation_name(),
-        m.settings_account_revoked(),
-        "the Account page to show the confirmed sign-out after Try again",
-      );
-      await noticeShows(
-        m.settings_account_revoked(),
-        "the notice of the confirmed sign-out",
-      );
-      await screenshot("sign-out-confirmed");
+      await reloadPlugin();
+      await openProfilesSettings(run.vaultId, "settings_page_account");
       const revocations = await obRunUntil(
         run.vaultId,
         (_context, { url }) =>
@@ -366,7 +345,7 @@ describe.skipIf(!reachable)("Account", () => {
         { url: `${cloud.accountOrigin}/api/auth/oauth2/revoke` },
         {
           ready: (answers) => answers.length > 0,
-          what: "the revocation request of the sign-out to get its answer",
+          what: "the start-up to send the queued revocation of the sign-out and get its answer",
         },
       );
       expect(revocations).toEqual([200]);
@@ -444,10 +423,26 @@ describe.skipIf(!reachable)("Account", () => {
         "Sign out",
       );
       await rowShows(
-        m.settings_account_revocation_name(),
-        m.settings_account_revoked(),
-        "the Account page to show the confirmed sign-out of the code session",
+        m.settings_account_sign_in_name(),
+        m.settings_account_sign_in_desc(),
+        "the Account page to offer the sign-in after the sign-out of the code session",
       );
+      expect(
+        await obRunUntil(
+          run.vaultId,
+          (_context, { url }) =>
+            performance
+              .getEntriesByName(url, "resource")
+              .map(
+                (entry) => (entry as PerformanceResourceTiming).responseStatus,
+              ),
+          { url: `${cloud.accountOrigin}/api/auth/oauth2/revoke` },
+          {
+            ready: (answers) => answers.length > 1,
+            what: "the revocation of the code session to get its answer",
+          },
+        ),
+      ).toEqual([200, 200]);
       expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
     }
 

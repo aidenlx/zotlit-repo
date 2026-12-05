@@ -4,9 +4,7 @@ import type { Me } from "@zotlit/cloud-contract";
 
 import type { CloudConfig } from "./cloud.ts";
 
-export type RevocationNotice = "revoked" | "revoke-retry";
-
-export type SettledNotice = RevocationNotice | "none";
+export type SettledNotice = "revoke-retry" | "none";
 
 export type SignedOutNotice =
   | "none"
@@ -14,7 +12,7 @@ export type SignedOutNotice =
   | "failed"
   | "ended"
   | "code-expired"
-  | RevocationNotice;
+  | "revoke-retry";
 
 export type ReadFailure = "connection" | "other";
 
