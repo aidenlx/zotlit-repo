@@ -98,14 +98,32 @@ describe("the account row after a sign-in", () => {
     "is revealed when the sign-in that the settings started ends signed in %#",
     (attempt) => {
       expect(
-        revealsAccountRow(attempt, signedIn(AccountRead.Loading()), true),
+        revealsAccountRow(attempt, signedIn(AccountRead.Loading()), {
+          startedInSettings: true,
+          desktop: true,
+        }),
       ).toBe(true);
+    },
+  );
+
+  it.each([browserAttempt, codeAttempt])(
+    "is not revealed on Mobile when the sign-in that the settings started ends signed in %#",
+    (attempt) => {
+      expect(
+        revealsAccountRow(attempt, signedIn(AccountRead.Loading()), {
+          startedInSettings: true,
+          desktop: false,
+        }),
+      ).toBe(false);
     },
   );
 
   it("is not revealed when the sign-in started in the Library View or the command", () => {
     expect(
-      revealsAccountRow(browserAttempt, signedIn(AccountRead.Loading()), false),
+      revealsAccountRow(browserAttempt, signedIn(AccountRead.Loading()), {
+        startedInSettings: false,
+        desktop: true,
+      }),
     ).toBe(false);
   });
 
@@ -118,7 +136,12 @@ describe("the account row after a sign-in", () => {
       signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
     ],
   ] as const)("is not revealed after %s", (_case, before, after) => {
-    expect(revealsAccountRow(before, after, true)).toBe(false);
+    expect(
+      revealsAccountRow(before, after, {
+        startedInSettings: true,
+        desktop: true,
+      }),
+    ).toBe(false);
   });
 });
 

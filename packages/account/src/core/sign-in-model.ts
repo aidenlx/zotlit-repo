@@ -46,9 +46,15 @@ export const entryAction = (state: AccountState): EntryAction =>
 export const revealsAccountRow = (
   before: AccountState,
   after: AccountState,
-  startedInSettings: boolean,
+  {
+    startedInSettings,
+    desktop,
+  }: { startedInSettings: boolean; desktop: boolean },
 ): boolean =>
-  startedInSettings && before._tag === "SigningIn" && after._tag === "SignedIn";
+  desktop &&
+  startedInSettings &&
+  before._tag === "SigningIn" &&
+  after._tag === "SignedIn";
 
 export const startEndNotice = (
   before: AccountState,

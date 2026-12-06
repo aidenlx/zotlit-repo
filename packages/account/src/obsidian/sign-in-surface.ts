@@ -2,6 +2,7 @@ import { Context, Effect, Layer, Schema, Stream } from "effect";
 
 import { openModalIn } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -36,13 +37,14 @@ export class SignInSurface extends Context.Service<
 export const layerSignInSurface: Layer.Layer<
   SignInSurface,
   never,
-  Account | Notifier | PluginHost
+  Account | Notifier | ObsidianEnv | PluginHost
 > = Layer.effect(
   SignInSurface,
   Effect.gen(function* () {
     const account = yield* Account;
     const notifier = yield* Notifier;
     const { app, manifest } = yield* PluginHost;
+    const { platform } = yield* ObsidianEnv;
     const bridge = yield* scopedBridge;
     let current = yield* account.state;
     let shown: { readonly dialog: SignInDialog; readonly win: Window } | null =
@@ -99,8 +101,10 @@ export const layerSignInSurface: Layer.Layer<
       Effect.gen(function* () {
         const notice = attemptEndNotice(current, state);
         const reveal =
-          revealsAccountRow(current, state, origin === "settings") &&
-          app.setting.isOpen;
+          revealsAccountRow(current, state, {
+            startedInSettings: origin === "settings",
+            desktop: platform.isDesktopApp,
+          }) && app.setting.isOpen;
         current = state;
         if (state._tag === "SignedIn") close();
         else shown?.dialog.draw(signInView(state));
