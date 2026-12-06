@@ -267,7 +267,7 @@ describe("the account core against the cloud stand-in", () => {
   );
 
   it.live(
-    "opens the account page and the plan page of the account origin of the session, and closes neither page at the unload",
+    "opens the account page of the account origin of the session, and does not close it at the unload",
     () =>
       Effect.gen(function* () {
         const { cloud, browser, before } = yield* Effect.scoped(
@@ -279,16 +279,14 @@ describe("the account core against the cloud stand-in", () => {
             yield* vault.signedIn;
             const before = vault.browser.calls.length;
             yield* vault.service.openCloudPage("account");
-            yield* vault.service.openCloudPage("billing");
             return { ...vault, before };
           }),
         );
 
-        assert.deepStrictEqual(browser.opened.slice(-2), [
+        assert.deepStrictEqual(browser.opened.slice(-1), [
           `${cloud.accountOrigin}/account`,
-          `${cloud.accountOrigin}/billing`,
         ]);
-        assert.deepStrictEqual(browser.calls.slice(before), ["open", "open"]);
+        assert.deepStrictEqual(browser.calls.slice(before), ["open"]);
       }),
   );
 

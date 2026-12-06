@@ -2,16 +2,21 @@ import { Effect, Layer, Stream } from "effect";
 import type { App } from "obsidian";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { allVaultsStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   defineFeature,
+  registration,
   serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { layerBrowser } from "./browser.ts";
 import { authCallbackLink, signedOutLink } from "./callback-link.ts";
-import { accountPage } from "./settings-page.ts";
+import { layerAccountEntry, layerNoAccountEntry } from "./entry.ts";
+import { accountGroup } from "./settings-page.ts";
+import { layerSignInCommand } from "./sign-in-command.ts";
+import { layerSignInSurface, SignInSurface } from "./sign-in-surface.ts";
 import {
   CLOUD_ORIGINS_KEY,
   pendingStore,
@@ -27,6 +32,13 @@ import { layerCloudHttpClient } from "#core/transport.ts";
 
 export const accountOff = defineFeature({
   name: "account",
+  services: [
+    serviceGroup(
+      "AccountEntry",
+      { provides: [AccountEntry] },
+      layerNoAccountEntry,
+    ),
+  ],
   settingTab: { entries: { account: () => [] } },
 });
 
@@ -39,12 +51,12 @@ export function accountOn(
     services: [
       serviceGroup(
         "Account",
-        { provides: [Account] },
+        { provides: [Account, SignInSurface, AccountEntry] },
         Layer.unwrap(
           Effect.gen(function* () {
             const { app, manifest } = yield* PluginHost;
             const secretIds = yield* vaultSecretIds(app);
-            return layerAccount({
+            const layer = layerAccount({
               vaultId: app.appId,
               clientVersion: manifest.version,
               config: Effect.sync(() =>
@@ -73,13 +85,18 @@ export function accountOn(
                 layerCloudHttpClient,
               ]),
             );
+            return layerAccountEntry.pipe(
+              Layer.provideMerge(layerSignInSurface),
+              Layer.provideMerge(layer),
+            );
           }),
         ),
       ),
     ],
+    registrations: [registration("SignInCommand", layerSignInCommand)],
     protocol: [authCallbackLink, signedOutLink],
     settingTab: {
-      entries: { account: (ctx) => [accountPage(ctx)] },
+      entries: { account: (ctx) => [accountGroup(ctx)] },
       rebuild: [
         Effect.map(Account, (account) => Stream.drop(account.changes, 1)),
       ],

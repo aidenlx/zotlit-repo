@@ -1,13 +1,11 @@
 import type { CallbackParams } from "#core/state.ts";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer } from "effect";
+import { Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import type { App, PluginManifest, SettingsModal, SettingTab } from "obsidian";
 import { describe, expect } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -16,6 +14,7 @@ import {
   FOCUS_WAIT,
   signedOutLink,
 } from "./callback-link.ts";
+import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
@@ -85,7 +84,7 @@ it.effect.each([
     }),
 );
 
-describe("the window of the Account page after the callback", () => {
+describe("the window of the Sign-in dialog after the callback", () => {
   type ElectronHostWindow = Window & {
     readonly electronWindow: {
       isMinimized(): boolean;
@@ -93,18 +92,17 @@ describe("the window of the Account page after the callback", () => {
       focus(): void;
     };
   };
-  type ShownSettings = Partial<
-    Pick<SettingsModal, "activeTab" | "pageStack" | "getPopoutWindow">
-  >;
 
   const signingIn = (id: string) =>
     AccountState.SigningIn({ attempt: { id, config: cloudConfig("beta") } });
-  const tab = (id: string) => stubService<SettingTab>("SettingTab", { id });
 
-  const settingsWindow = (minimized: boolean) => {
+  const dialogWindow = (minimized: boolean, focused = false) => {
     const calls: string[] = [];
     const listeners = new Set<EventListener>();
     const win = stubService<ElectronHostWindow>("Window", {
+      document: stubService<Document>("Document", {
+        hasFocus: () => focused,
+      }),
       electronWindow: {
         isMinimized: () => minimized,
         restore: () => calls.push("restore"),
@@ -132,17 +130,9 @@ describe("the window of the Account page after the callback", () => {
     return { win, calls, listeners, takeFocus };
   };
 
-  const shownSettings = (win: Window, shown: ShownSettings) =>
-    stubService<SettingsModal>("SettingsModal", {
-      activeTab: tab("zotlit"),
-      pageStack: [{ page: { pagePath: ["settings_page_account"] } }],
-      getPopoutWindow: () => win,
-      ...shown,
-    });
-
   const receive = (options: {
     readonly state: AccountState;
-    readonly setting: SettingsModal;
+    readonly win: Option.Option<Window>;
     readonly mobile?: boolean;
     readonly onReceive?: () => void;
   }) =>
@@ -157,15 +147,7 @@ describe("the window of the Account page after the callback", () => {
         Effect.provide([
           testNotifier().layer,
           layerTestObsidianEnv({ mobile: options.mobile ?? false }),
-          Layer.succeed(
-            PluginHost,
-            stubService<PluginHost["Service"]>("PluginHost", {
-              app: stubService<App>("App", { setting: options.setting }),
-              manifest: stubService<PluginManifest>("Manifest", {
-                id: "zotlit",
-              }),
-            }),
-          ),
+          Layer.mock(SignInSurface)({ window: Effect.succeed(options.win) }),
           Layer.mock(Account)({
             state: Effect.succeed(options.state),
             receiveCallback: () =>
@@ -179,14 +161,14 @@ describe("the window of the Account page after the callback", () => {
       );
 
   it.effect(
-    "brings the window that shows the Account page to the front, restored, and handles the callback once that window takes the focus, so its notice shows there, when the page waits for this attempt",
+    "brings the window of the Sign-in dialog to the front, restored, and handles the callback once that window takes the focus, so its notice shows there, when the dialog waits for this attempt",
     () =>
       Effect.gen(function* () {
-        const { win, calls, listeners, takeFocus } = settingsWindow(true);
+        const { win, calls, listeners, takeFocus } = dialogWindow(true);
 
         const handled = yield* receive({
           state: signingIn("state-1"),
-          setting: shownSettings(win, {}),
+          win: Option.some(win),
           onReceive: () => calls.push("receive"),
         }).pipe(Effect.forkChild);
         yield* Effect.yieldNow;
@@ -201,14 +183,14 @@ describe("the window of the Account page after the callback", () => {
   );
 
   it.effect(
-    "handles the callback after the focus wait when the window of the Account page takes no focus",
+    "handles the callback after the focus wait when the window of the Sign-in dialog takes no focus",
     () =>
       Effect.gen(function* () {
-        const { win, calls, listeners } = settingsWindow(false);
+        const { win, calls, listeners } = dialogWindow(false);
 
         const handled = yield* receive({
           state: signingIn("state-1"),
-          setting: shownSettings(win, {}),
+          win: Option.some(win),
           onReceive: () => calls.push("receive"),
         }).pipe(Effect.forkChild);
         yield* TestClock.adjust(
@@ -225,18 +207,14 @@ describe("the window of the Account page after the callback", () => {
   );
 
   it.effect(
-    "handles the callback as before, with no focus, when a member of the settings cannot be read",
+    "handles the callback as before, with no focus, when the window of the dialog cannot be focused",
     () =>
       Effect.gen(function* () {
-        const { win, calls } = settingsWindow(false);
-        const setting = stubService<SettingsModal>("SettingsModal", {
-          activeTab: tab("zotlit"),
-          getPopoutWindow: () => win,
-        });
+        const calls: string[] = [];
 
         yield* receive({
           state: signingIn("state-1"),
-          setting,
+          win: Option.some(stubService<Window>("Window", {})),
           onReceive: () => calls.push("receive"),
         });
 
@@ -247,60 +225,54 @@ describe("the window of the Account page after the callback", () => {
   const unshown: {
     readonly when: string;
     readonly state: AccountState;
-    readonly shown: ShownSettings;
+    readonly open: boolean;
     readonly mobile: boolean;
+    readonly focused?: boolean;
   }[] = [
     {
       when: "the vault is signed out",
       state: AccountState.SignedOut({ notice: "none" }),
-      shown: {},
+      open: true,
       mobile: false,
     },
     {
       when: "another attempt waits",
       state: signingIn("state-2"),
-      shown: {},
+      open: true,
       mobile: false,
     },
     {
-      when: "the settings are closed or open in a modal of the main window",
+      when: "no Sign-in dialog is open",
       state: signingIn("state-1"),
-      shown: { getPopoutWindow: () => null },
+      open: false,
       mobile: false,
     },
     {
-      when: "the settings show another tab",
+      when: "the window of the dialog has the focus already",
       state: signingIn("state-1"),
-      shown: { activeTab: tab("editor") },
+      open: true,
       mobile: false,
-    },
-    {
-      when: "the settings show the first page of the ZotLit tab",
-      state: signingIn("state-1"),
-      shown: { pageStack: [] },
-      mobile: false,
-    },
-    {
-      when: "the settings show another page of the ZotLit tab",
-      state: signingIn("state-1"),
-      shown: { pageStack: [{ page: { pagePath: ["settings_page_zotero"] } }] },
-      mobile: false,
+      focused: true,
     },
     {
       when: "the app runs on Obsidian Mobile",
       state: signingIn("state-1"),
-      shown: {},
+      open: true,
       mobile: true,
     },
   ];
 
   it.effect.each(unshown)(
     "leaves each window where it is when $when",
-    ({ state, shown, mobile }) =>
+    ({ state, open, mobile, focused }) =>
       Effect.gen(function* () {
-        const { win, calls } = settingsWindow(false);
+        const { win, calls } = dialogWindow(false, focused);
 
-        yield* receive({ state, setting: shownSettings(win, shown), mobile });
+        yield* receive({
+          state,
+          win: open ? Option.some(win) : Option.none(),
+          mobile,
+        });
 
         expect(calls).toEqual([]);
       }),

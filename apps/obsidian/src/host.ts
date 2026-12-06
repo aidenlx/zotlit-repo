@@ -19,7 +19,7 @@ export const host = defineHost({
     repository: RELEASE_REPOSITORY,
   },
   settingTab: {
-    top: ["resources", "literature-notes"],
+    top: ["account", "resources", "literature-notes"],
     pages: [
       "profiles",
       "note-import",
@@ -27,7 +27,6 @@ export const host = defineHost({
       "zotero",
       "attachments",
       "reader",
-      "account",
       "advanced",
     ],
   },

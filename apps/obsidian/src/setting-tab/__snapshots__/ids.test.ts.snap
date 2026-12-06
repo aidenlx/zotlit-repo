@@ -1,7 +1,9 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`places every page and row of the Mobile tab in its order 1`] = `
-"settings_profile_folder
+"settings_account
+  settings_account_user
+settings_profile_folder
 settings_note_import_folder
 settings_pages
   settings_page_citations
@@ -47,8 +49,6 @@ settings_pages
       settings_zotero_editing
     settings_zotero_search
       settings_search_index
-  settings_page_account
-    settings_account_sign_in
   settings_page_advanced
     settings_update_notices
     settings_advanced_template_engine
@@ -70,7 +70,9 @@ settings_pages
 `;
 
 exports[`places every page and row of the composed tab in its order 1`] = `
-"settings_resources
+"settings_account
+  settings_account_user
+settings_resources
   settings_resources_whats_new
   settings_resources_docs
   settings_resources_help
@@ -179,8 +181,6 @@ settings_pages
     settings_reader_focus_annot_view
     settings_reader_open_file_links
     settings_reader_open_annotation_links
-  settings_page_account
-    settings_account_sign_in
   settings_page_advanced
     settings_update_notices
     settings_advanced_template_engine

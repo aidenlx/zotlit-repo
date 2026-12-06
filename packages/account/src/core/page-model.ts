@@ -5,68 +5,62 @@ import type { AccountState, ReadFailure, SignedOutNotice } from "./state.ts";
 
 export type AccountAction =
   | "sign-in"
-  | "sign-in-code"
-  | "cancel"
+  | "continue"
   | "refresh"
   | "manage-account"
-  | "manage-plan"
   | "sign-out";
-
-export type AccountShortcut =
-  | {
-      readonly kind: "open-code-page";
-      readonly label: string;
-      readonly primary: boolean;
-    }
-  | {
-      readonly kind: "copy";
-      readonly label: string;
-      readonly text: string;
-      readonly copied: string;
-    };
 
 export interface AccountRow {
   readonly id: string;
   readonly name: string;
   readonly desc: string;
+  readonly plan?: string;
   readonly warning?: string;
-  readonly code?: string;
-  readonly shortcuts?: readonly AccountShortcut[];
   readonly actions?: readonly AccountRowAction[];
 }
 
-export interface AccountRowAction {
-  readonly kind: AccountAction;
-  readonly label: string;
-  readonly primary: boolean;
-}
+export type AccountRowAction =
+  | {
+      readonly kind: AccountAction;
+      readonly label: string;
+      readonly look: "cta" | "plain" | "destructive";
+    }
+  | {
+      readonly kind: AccountAction;
+      readonly label: string;
+      readonly look: "icon";
+      readonly icon: string;
+    };
 
-const refresh = {
+export const ACCOUNT_GROUP_ID = "settings_account";
+export const ACCOUNT_ROW_ID = "settings_account_user";
+
+const refresh = (): AccountRowAction => ({
   kind: "refresh",
   label: m.settings_account_refresh_action(),
-  primary: false,
-} as const;
-
-const manageAccount = {
-  kind: "manage-account",
-  label: m.settings_account_manage_action(),
-  primary: false,
-} as const;
-
-const signOut = {
-  kind: "sign-out",
-  label: m.settings_account_sign_out_action(),
-  primary: false,
-} as const;
-
-const sessionRow = (): AccountRow => ({
-  id: "settings_account_session",
-  name: m.settings_account_session_name(),
-  desc: m.settings_account_session_desc(),
-  actions: [refresh, signOut],
+  look: "icon",
+  icon: "refresh-cw",
 });
 
-function noticeText(notice: SignedOutNotice): string | undefined {
+const manageAccount = (): AccountRowAction => ({
+  kind: "manage-account",
+  label: m.settings_account_manage_action(),
+  look: "plain",
+});
+
+const signOut = (): AccountRowAction => ({
+  kind: "sign-out",
+  label: m.settings_account_sign_out_action(),
+  look: "destructive",
+});
+
+const accountRow = (row: Omit<AccountRow, "id" | "name">): AccountRow => ({
+  id: ACCOUNT_ROW_ID,
+  name: m.settings_account_name(),
+  ...row,
+});
+
+export function noticeText(notice: SignedOutNotice): string | undefined {
   switch (notice) {
     case "none":
       return undefined;
@@ -81,10 +75,16 @@ function noticeText(notice: SignedOutNotice): string | undefined {
   }
 }
 
-const failureText = (failure: ReadFailure) =>
+export const failureText = (failure: ReadFailure) =>
   failure === "connection"
     ? m.settings_account_load_failed_connection()
     : m.settings_account_load_failed();
+
+export function identityText({ account: { name, email } }: Me): string {
+  return name.trim() === ""
+    ? m.settings_account_signed_in_as_email({ email })
+    : m.settings_account_signed_in_as({ name, email });
+}
 
 export function planText({ planUntil }: Me): string {
   return planUntil === null
@@ -92,143 +92,63 @@ export function planText({ planUntil }: Me): string {
     : m.settings_account_plan_until({ date: planUntil.getTime() });
 }
 
-const shownCode = (userCode: string) =>
-  userCode.length === 8
-    ? `${userCode.slice(0, 4)}-${userCode.slice(4)}`
-    : userCode;
-
 export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
       const warning = noticeText(state.notice);
       return [
-        {
-          id: "settings_account_sign_in",
-          name: m.settings_account_sign_in_name(),
+        accountRow({
           desc: m.settings_account_sign_in_desc(),
           ...(warning === undefined ? {} : { warning }),
           actions: [
             {
               kind: "sign-in",
               label: m.settings_account_sign_in_action(),
-              primary: true,
+              look: "cta",
             },
           ],
-        },
+        }),
       ];
     }
-    case "SigningIn": {
-      const cancel = {
-        kind: "cancel",
-        label: m.settings_account_cancel_action(),
-        primary: false,
-      } as const;
-      const { code } = state.attempt;
-      if (code !== undefined) {
-        const shown = shownCode(code.userCode);
-        return [
-          {
-            id: "settings_account_code",
-            name: m.settings_account_code_name(),
-            desc: m.settings_account_code_desc({
-              address: code.verificationUri,
-            }),
-            code: shown,
-            shortcuts: [
-              {
-                kind: "open-code-page",
-                label: m.settings_account_code_open_action(),
-                primary: true,
-              },
-              {
-                kind: "copy",
-                label: m.settings_account_code_copy_link_action(),
-                text: code.verificationUriComplete,
-                copied: m.settings_account_code_link_copied(),
-              },
-              {
-                kind: "copy",
-                label: m.settings_account_code_copy_action(),
-                text: shown,
-                copied: m.settings_account_code_copied(),
-              },
-            ],
-            actions: [cancel],
-          },
-        ];
-      }
+    case "SigningIn":
       return [
-        {
-          id: "settings_account_waiting",
-          name: m.settings_account_sign_in_name(),
-          desc: m.settings_account_waiting_desc(),
-          actions: [cancel],
-        },
-        {
-          id: "settings_account_use_code",
-          name: m.settings_account_use_code_name(),
-          desc: m.settings_account_use_code_desc(),
+        accountRow({
+          desc: m.settings_account_in_progress_desc(),
           actions: [
             {
-              kind: "sign-in-code",
-              label: m.settings_account_use_code_action(),
-              primary: false,
+              kind: "continue",
+              label: m.settings_account_continue_action(),
+              look: "cta",
             },
           ],
-        },
+        }),
       ];
-    }
     case "SignedIn": {
-      const account = {
-        id: "settings_account_email",
-        name: m.settings_account_email_name(),
-      };
       switch (state.account._tag) {
         case "Loading":
           return [
-            { ...account, desc: m.settings_account_loading_desc() },
-            {
-              id: "settings_account_session",
-              name: m.settings_account_session_name(),
-              desc: m.settings_account_session_desc(),
-              actions: [signOut],
-            },
+            accountRow({
+              desc: m.settings_account_loading_desc(),
+              actions: [signOut()],
+            }),
           ];
         case "Unread":
           return [
-            {
-              ...account,
-              desc: "",
+            accountRow({
+              desc: m.settings_account_session_desc(),
               warning: failureText(state.account.failure),
-              actions: [manageAccount],
-            },
-            sessionRow(),
+              actions: [refresh(), manageAccount(), signOut()],
+            }),
           ];
         case "Read": {
           const { me, failure } = state.account;
           return [
-            {
-              ...account,
-              desc: me.account.email,
+            accountRow({
+              desc: identityText(me),
+              plan: planText(me),
               ...(failure === "none" ? {} : { warning: failureText(failure) }),
-              actions: [manageAccount],
-            },
-            {
-              id: "settings_account_plan",
-              name: m.settings_account_plan_name(),
-              desc: planText(me),
-              actions: [
-                {
-                  kind: "manage-plan",
-                  label:
-                    me.planUntil === null
-                      ? m.settings_account_plan_buy_action()
-                      : m.settings_account_plan_manage_action(),
-                  primary: false,
-                },
-              ],
-            },
-            sessionRow(),
+              actions: [refresh(), manageAccount(), signOut()],
+            }),
           ];
         }
       }

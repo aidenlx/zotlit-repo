@@ -10,7 +10,7 @@ export interface CloudConfig {
   readonly issuer: string;
 }
 
-export type CloudPage = "account" | "billing";
+export type CloudPage = "account";
 
 export const cloudPageUrl = ({ accountOrigin }: CloudConfig, page: CloudPage) =>
   `${accountOrigin}/${page}`;

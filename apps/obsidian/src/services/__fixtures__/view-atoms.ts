@@ -1,4 +1,4 @@
-import { FileSystem, Layer, Stream } from "effect";
+import { FileSystem, Layer, Option, Stream } from "effect";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -39,6 +39,7 @@ import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.t
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 
@@ -96,6 +97,7 @@ export const layerUnreadViewServices = Layer.mergeAll(
   Layer.mock(PluginSettings, {}),
   Layer.mock(Release, { version: "" }),
   Layer.mock(ShowInLibrary, {}),
+  Layer.succeed(AccountEntry, Option.none()),
   Layer.mock(QueryClients, {
     client: stubService<QueryClients["Service"]["client"]>("QueryClient", {}),
   }),

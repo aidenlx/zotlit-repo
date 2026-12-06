@@ -15,8 +15,8 @@ import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
 import { obsidianLaunch } from "./container-obsidian.ts";
 import { reachable } from "./e2e-run-fixture.ts";
-import { openProfilesSettings } from "./e2e-run-helpers.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
+import * as suite from "./e2e-run-suite-helpers.ts";
 import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
 import { e2eResultsDir } from "./results-dir.ts";
 
@@ -44,7 +44,7 @@ const LATER_PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in through the browser, opens the account page and the plan page of the cloud in the browser, shows a plan changed on the website after Check again, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian, opening the code page in the system browser (which no step can close on desktop) and copying the code; with the settings in their own window, a cancelled sign-in brings that window to the front with its notice", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback, opens the account page of the cloud from the account Menu and shows a plan changed on the website after Check again, shows the account again after a plugin reload, signs out from the Menu while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes and hands it back through Continue in the settings; with the settings in their own window, the dialog opens there and a cancelled sign-in brings that window to the front with its notice, a later press in the vault window moves the dialog there with the same code, and a denied code shows its reason in the open dialog with no notice", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -95,25 +95,23 @@ describe.skipIf(!reachable)("Account", () => {
         `path=${join(folder, `account-${name}.png`)}`,
       ]);
     };
+    const signedInAs = m.settings_account_signed_in_as({
+      name: RESEARCHER.name,
+      email: RESEARCHER.email,
+    });
     let sessionId = "";
     let codeSessionId = "";
-    const press = (rowName: string, label: string, what: string) =>
+    type Target = {
+      readonly row?: string;
+      readonly dialog?: true;
+      readonly menu?: true;
+      readonly selector?: string;
+      readonly label?: string;
+    };
+    const pressAt = (target: Target, what: string, opens = false) =>
       obRun(
         run.vaultId,
-        ({ page }, { rowName, label, what }) => {
-          page.press(
-            Array.from(
-              page.settingRow(rowName)?.querySelectorAll("button") ?? [],
-            ).find((button) => button.textContent === label),
-            what,
-          );
-        },
-        { rowName, label, what },
-      );
-    const pressOpening = (rowName: string, label: string, what: string) =>
-      obRun(
-        run.vaultId,
-        async ({ page }, { rowName, label, what }) => {
+        async ({ app, page }, { target, what, opens }) => {
           const native = window.open;
           const opened: string[] = [];
           window.open = (url) => {
@@ -121,22 +119,180 @@ describe.skipIf(!reachable)("Account", () => {
             return null;
           };
           try {
-            page.press(
-              Array.from(
-                page.settingRow(rowName)?.querySelectorAll("button") ?? [],
-              ).find((button) => button.textContent === label),
-              what,
-            );
+            const docs = [document, app.setting.getPopoutWindow()?.document];
+            const scope = target.row
+              ? page.settingRow(target.row)
+              : target.dialog
+                ? docs
+                    .map((doc) =>
+                      doc?.querySelector<HTMLElement>("[data-zotlit-sign-in]"),
+                    )
+                    .find((el) => el != null)
+                : target.menu
+                  ? document.querySelector<HTMLElement>(".menu")
+                  : app.workspace.getLeavesOfType("zotlit-library")[0]?.view
+                      .containerEl;
+            if (target.menu) await page.menuReady();
+            const el =
+              target.label === undefined
+                ? scope?.querySelector<HTMLElement>(target.selector ?? "")
+                : Array.from(
+                    scope?.querySelectorAll<HTMLElement>(
+                      target.selector ?? "button",
+                    ) ?? [],
+                  ).find(
+                    (candidate) =>
+                      candidate.textContent === target.label ||
+                      candidate.getAttribute("aria-label") === target.label,
+                  );
+            page.press(el, what);
             return await page.until(
               `the page of ${what} to open in the browser`,
-              () => opened[0] ?? null,
+              () => (opens ? (opened[0] ?? null) : "pressed"),
               10_000,
             );
           } finally {
             window.open = native;
           }
         },
-        { rowName, label, what },
+        { target, what, opens },
+      );
+    const signInDialog = (ready: (state: string) => boolean, what: string) =>
+      obRunUntil(
+        run.vaultId,
+        ({ app }) => {
+          const docs = [document, app.setting.getPopoutWindow()?.document];
+          const dialogs = docs.flatMap((doc) =>
+            Array.from(
+              doc?.querySelectorAll<HTMLElement>("[data-zotlit-sign-in]") ?? [],
+            ),
+          );
+          const el = dialogs[0];
+          if (el)
+            return {
+              state: el.getAttribute("data-state") ?? "",
+              text: el.textContent,
+              code: el.querySelector("[data-sign-in-code]")?.textContent ?? "",
+              settingsWindow: el.ownerDocument !== document,
+              dialogs: dialogs.length,
+            };
+          return {
+            state: "closed",
+            text: "",
+            code: "",
+            settingsWindow: false,
+            dialogs: 0,
+          };
+        },
+        undefined,
+        { ready: ({ state }) => ready(state), what },
+      );
+    const closeTopWithEscape = () =>
+      obRun(
+        run.vaultId,
+        () => {
+          document.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
+        },
+        undefined,
+      );
+    const menuShows = (expected: string, what: string) =>
+      obRunUntil(
+        run.vaultId,
+        () =>
+          Array.from(
+            document.querySelectorAll(".menu .menu-item"),
+            (item) => item.textContent,
+          ),
+        undefined,
+        { ready: (items) => items.includes(expected), what },
+      );
+    const noticeShows = (notice: string, what: string) =>
+      obRunUntil(
+        run.vaultId,
+        (_context, { notice }) =>
+          Array.from(
+            document.querySelectorAll(".notice"),
+            (node) => node.textContent,
+          ).includes(notice),
+        { notice },
+        { ready: (shown) => shown, what },
+      );
+    const libraryRowShows = (label: string, what: string) =>
+      obRunUntil(
+        run.vaultId,
+        ({ app }) =>
+          app.workspace
+            .getLeavesOfType("zotlit-library")[0]
+            ?.view.containerEl.querySelector("[data-library-account]")
+            ?.textContent ?? "",
+        undefined,
+        { ready: (text) => text === label, what },
+      );
+    const openLibraryView = (closeSettings = true) =>
+      obRun(
+        run.vaultId,
+        async ({ app, page }, { closeSettings }) => {
+          const { until } = page;
+          if (closeSettings) app.setting.close();
+          for (const notice of document.querySelectorAll<HTMLElement>(
+            ".notice",
+          ))
+            notice.click();
+          await until("the notices to close", () =>
+            document.querySelector(".notice") === null ? true : null,
+          );
+          app.commands.executeCommandById("zotlit:open-library-view");
+          const leaf = await until(
+            "the Library View",
+            () => app.workspace.getLeavesOfType("zotlit-library")[0],
+          );
+          await app.workspace.revealLeaf(leaf);
+          const el = leaf.view.containerEl;
+          const pane = await until("the Library Tree pane", () =>
+            el.querySelector<HTMLElement>("[data-library-tree]"),
+          );
+          if (getComputedStyle(pane).display === "none")
+            page.press(
+              el.querySelector<HTMLElement>("[data-library-tree-toggle]"),
+              "Library Tree button",
+            );
+          await until("the account row of the Library Tree", () =>
+            getComputedStyle(pane).display !== "none"
+              ? pane.querySelector("[data-library-account]")
+              : null,
+          );
+        },
+        { closeSettings },
+      );
+    const closeNotices = () =>
+      obRun(
+        run.vaultId,
+        async ({ page }) => {
+          for (const notice of document.querySelectorAll<HTMLElement>(
+            ".notice",
+          ))
+            notice.click();
+          await page.until("the notices to close", () =>
+            document.querySelector(".notice") === null ? true : null,
+          );
+        },
+        undefined,
+      );
+    const libraryRow = { selector: "[data-library-account]" } as const;
+    const libraryAction = {
+      selector: `.view-actions [aria-label="${m.library_view_account_action()}"]`,
+    } as const;
+    const openSettingsHome = () =>
+      obRun(
+        run.vaultId,
+        ({ app }) => {
+          app.vault.setConfig("settingsPopoutWindow", false);
+          app.setting.open();
+          app.setting.openTabById("zotlit");
+        },
+        undefined,
       );
     const focusVaultWindow = () =>
       obRun(
@@ -284,30 +440,35 @@ describe.skipIf(!reachable)("Account", () => {
           ({ app }) => {
             app.vault.setConfig("settingsPopoutWindow", true);
             app.setting.open();
-            const tab = app.setting.openTabById("zotlit")!;
-            app.setting.navigateToSearchResult({
-              tab,
-              pagePath: ["settings_page_account"],
-            });
+            app.setting.openTabById("zotlit");
           },
           undefined,
         );
         await rowShows(
-          m.settings_account_sign_in_name(),
+          m.settings_account_name(),
           m.settings_account_sign_in_desc(),
-          "the Account page in the settings window to offer the sign-in",
+          "the Account group in the settings window to offer the sign-in",
         );
         const windowAttempt = new URL(
-          await pressOpening(
-            m.settings_account_sign_in_name(),
-            m.settings_account_sign_in_action(),
+          await pressAt(
+            {
+              row: m.settings_account_name(),
+              label: m.settings_account_sign_in_action(),
+            },
             "Sign in",
+            true,
           ),
         ).searchParams.get("state");
+        expect(
+          await signInDialog(
+            (state) => state === "waiting",
+            "the Sign-in dialog to wait for the browser in the settings window",
+          ),
+        ).toMatchObject({ settingsWindow: true });
         await rowShows(
-          m.settings_account_sign_in_name(),
-          m.settings_account_waiting_desc(),
-          "the Account page in the settings window to wait for the browser",
+          m.settings_account_name(),
+          m.settings_account_in_progress_desc(),
+          "the Account group in the settings window to say that the sign-in is in progress",
         );
         await screenshotSettingsWindow("settings-window-waiting");
         const stealing = (
@@ -336,11 +497,12 @@ describe.skipIf(!reachable)("Account", () => {
           iss: `${cloud.accountOrigin}/api/auth`,
         }).toString();
         await sendLink(cancel.href);
-        await rowShows(
-          m.settings_account_sign_in_name(),
-          m.settings_account_sign_in_cancelled(),
-          "the Account page in the settings window to show the cancelled sign-in",
-        );
+        expect(
+          await signInDialog(
+            (state) => state === "start",
+            "the Sign-in dialog in the settings window to show the cancelled sign-in",
+          ),
+        ).toMatchObject({ settingsWindow: true });
         expect(
           await obRun(
             run.vaultId,
@@ -354,8 +516,10 @@ describe.skipIf(!reachable)("Account", () => {
               return {
                 settingsFocused: win?.document.hasFocus() ?? null,
                 vaultFocused: document.hasFocus(),
-                tab: app.setting.activeTab?.id ?? null,
-                page: app.setting.pageStack.at(-1)?.page.pagePath ?? null,
+                reason:
+                  win?.document.querySelector(
+                    "[data-zotlit-sign-in] .mod-warning",
+                  )?.textContent ?? null,
                 settingsNotices: win ? notices(win.document) : null,
                 vaultNotices: notices(document),
               };
@@ -365,75 +529,304 @@ describe.skipIf(!reachable)("Account", () => {
         ).toEqual({
           settingsFocused: true,
           vaultFocused: false,
-          tab: "zotlit",
-          page: ["settings_page_account"],
+          reason: m.settings_account_sign_in_cancelled(),
           settingsNotices: [m.notice_account_sign_in_cancelled()],
           vaultNotices: [],
         });
+        await rowShows(
+          m.settings_account_name(),
+          m.settings_account_sign_in_cancelled(),
+          "the Account group in the settings window to show the cancelled sign-in",
+        );
         await screenshotSettingsWindow("settings-window-cancelled");
+        await pressAt(
+          { dialog: true, label: m.account_sign_in_use_code_action() },
+          "Use a code in the settings window",
+        );
+        const windowCode = await signInDialog(
+          (state) => state === "code",
+          "the Sign-in dialog in the settings window to show a code",
+        );
+        expect(windowCode.settingsWindow).toBe(true);
+        await pressAt(
+          { dialog: true, label: m.account_sign_in_code_copy_action() },
+          "Copy code in the settings window",
+        );
+        expect(
+          await obRunUntil(
+            run.vaultId,
+            () => {
+              const { clipboard } =
+                require("electron") as typeof import("electron");
+              return clipboard.readText();
+            },
+            undefined,
+            {
+              ready: (text) => text === windowCode.code,
+              what: "the code of the dialog in the settings window to reach the clipboard",
+            },
+          ),
+        ).toBe(windowCode.code);
+        await openLibraryView(false);
+        await pressAt(libraryRow, "the account row of the Library Tree");
+        expect(
+          await signInDialog(
+            (state) => state === "code",
+            "the Sign-in dialog to move to the vault window with the same code",
+          ),
+        ).toMatchObject({
+          code: windowCode.code,
+          settingsWindow: false,
+          dialogs: 1,
+        });
+        await obRun(
+          run.vaultId,
+          ({ app }) => {
+            for (const doc of [
+              document,
+              app.setting.getPopoutWindow()?.document,
+            ])
+              for (const notice of doc?.querySelectorAll<HTMLElement>(
+                ".notice",
+              ) ?? [])
+                notice.click();
+          },
+          undefined,
+        );
+        await answerCode(cloud.accountOrigin, windowCode.code, {
+          ...RESEARCHER,
+          approve: false,
+        });
+        expect(
+          await signInDialog(
+            (state) => state === "start",
+            "the Sign-in dialog to show the denied code",
+          ),
+        ).toMatchObject({ settingsWindow: false, dialogs: 1 });
+        expect(
+          await obRun(
+            run.vaultId,
+            ({ app }) => ({
+              reason:
+                document.querySelector("[data-zotlit-sign-in] .mod-warning")
+                  ?.textContent ?? null,
+              notices: [
+                document,
+                app.setting.getPopoutWindow()?.document,
+              ].flatMap((doc) =>
+                Array.from(
+                  doc?.querySelectorAll(".notice") ?? [],
+                  (node) => node.textContent,
+                ),
+              ),
+            }),
+            undefined,
+          ),
+        ).toEqual({
+          reason: m.settings_account_sign_in_cancelled(),
+          notices: [],
+        });
+        await pressAt(
+          { dialog: true, label: m.account_sign_in_use_code_action() },
+          "Use a code in the vault window",
+        );
+        await signInDialog(
+          (state) => state === "code",
+          "the Sign-in dialog in the vault window to show a new code",
+        );
+        await pressAt(
+          { dialog: true, label: m.account_sign_in_cancel_action() },
+          "Cancel in the vault window",
+        );
+        await signInDialog(
+          (state) => state === "closed",
+          "Cancel to end the sign-in and close the dialog",
+        );
       }
 
-      await openProfilesSettings(run.vaultId, "settings_page_account");
+      await openSettingsHome();
       await rowShows(
-        m.settings_account_sign_in_name(),
+        m.settings_account_name(),
         m.settings_account_sign_in_desc(),
-        "the Account page to offer the sign-in",
+        "the Account group to offer the sign-in",
       );
-      await screenshot("signed-out");
+      await screenshot("settings-signed-out");
 
-      const authorizeUrl = await pressOpening(
-        m.settings_account_sign_in_name(),
-        m.settings_account_sign_in_action(),
-        "Sign in",
+      await suite.wideWindow(cleanup);
+      await openLibraryView();
+      await libraryRowShows(
+        m.library_view_account_sign_in(),
+        "the account row of the Library Tree to offer the sign-in",
       );
-      await rowShows(
-        m.settings_account_sign_in_name(),
-        m.settings_account_waiting_desc(),
-        "the Account page to wait for the browser",
+      const authorizeUrl = await pressAt(
+        libraryRow,
+        "the account row of the Library Tree",
+        true,
       );
-      await screenshot("signing-in");
+      const waitingDialog = await signInDialog(
+        (state) => state === "waiting",
+        "the Sign-in dialog to wait for the browser",
+      );
+      expect(waitingDialog.settingsWindow).toBe(false);
+      expect(waitingDialog.text).toContain(m.account_sign_in_waiting());
+      await libraryRowShows(
+        m.library_view_account_signing_in(),
+        "the account row of the Library Tree to say Signing in…",
+      );
+      expect(
+        await obRun(
+          run.vaultId,
+          () => document.querySelector(".modal.mod-settings") === null,
+          undefined,
+        ),
+      ).toBe(true);
+      await screenshot("dialog-waiting");
 
       const callback = await completeSignIn(authorizeUrl, RESEARCHER);
       expect(callback.href).toMatch(/^obsidian:\/\/zotlit-auth\/callback\?/);
       await focusVaultWindow();
       await sendLink(callback.href);
-
-      await rowShows(
-        m.settings_account_email_name(),
-        RESEARCHER.email,
-        "the Account page to show the e-mail address of the account",
+      await signInDialog(
+        (state) => state === "closed",
+        "the Sign-in dialog to close itself after the sign-in",
       );
-      await rowShows(
-        m.settings_account_plan_name(),
-        m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
-        "the Account page to show the last day of the plan",
+      await noticeShows(
+        m.notice_account_signed_in(),
+        "the notice of the sign-in",
       );
-      await screenshot("signed-in");
+      await libraryRowShows(
+        RESEARCHER.name,
+        "the account row of the Library Tree to name the signed-in account",
+      );
       expect(
-        await pressOpening(
-          m.settings_account_email_name(),
-          m.settings_account_manage_action(),
+        await obRun(
+          run.vaultId,
+          ({ app }, { label }) => {
+            const el =
+              app.workspace.getLeavesOfType("zotlit-library")[0]!.view
+                .containerEl;
+            const pane = el.querySelector<HTMLElement>("[data-library-tree]")!;
+            const row = pane.querySelector<HTMLElement>(
+              "[data-library-account]",
+            )!;
+            return {
+              action:
+                el
+                  .querySelector(`.view-actions [aria-label="${label}"]`)
+                  ?.querySelector("svg") != null,
+              rowIcon: row.querySelector("svg") !== null,
+              atBottom:
+                pane.getBoundingClientRect().bottom -
+                  row.getBoundingClientRect().bottom <
+                1,
+            };
+          },
+          { label: m.library_view_account_action() },
+        ),
+      ).toEqual({ action: true, rowIcon: true, atBottom: true });
+      await screenshot("library-view-signed-in");
+
+      await pressAt(libraryRow, "the account row of the Library Tree");
+      expect(
+        await menuShows(
+          m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
+          "the account Menu to show the plan",
+        ),
+      ).toEqual([
+        RESEARCHER.email,
+        m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
+        m.settings_account_refresh_action(),
+        m.account_menu_manage_action(),
+        m.settings_account_sign_out_action(),
+      ]);
+      expect(
+        await pressAt(
+          {
+            menu: true,
+            selector: ".menu-item",
+            label: m.account_menu_manage_action(),
+          },
           "Manage account",
+          true,
         ),
       ).toBe(`${cloud.accountOrigin}/account`);
-      expect(
-        await pressOpening(
-          m.settings_account_plan_name(),
-          m.settings_account_plan_manage_action(),
-          "Manage plan",
-        ),
-      ).toBe(`${cloud.accountOrigin}/billing`);
-      cloud.setPlan(researcher.id, { planUntil: LATER_PLAN_UNTIL });
-      await press(
-        m.settings_account_session_name(),
+      cloud.setPlan(researcher.id, {});
+      await pressAt(libraryRow, "the account row of the Library Tree");
+      await menuShows(
         m.settings_account_refresh_action(),
+        "the account Menu to offer Check again",
+      );
+      await pressAt(
+        {
+          menu: true,
+          selector: ".menu-item",
+          label: m.settings_account_refresh_action(),
+        },
         "Check again",
       );
-      await rowShows(
-        m.settings_account_plan_name(),
-        m.settings_account_plan_until({ date: LATER_PLAN_UNTIL.getTime() }),
-        "the Account page to show the plan that changed on the website after Check again",
+      await obRunUntil(
+        run.vaultId,
+        async ({ app, page }, { row, plan }) => {
+          if (document.querySelector(".menu") === null)
+            page.press(
+              app.workspace
+                .getLeavesOfType("zotlit-library")[0]
+                ?.view.containerEl.querySelector<HTMLElement>(row),
+              "the account row of the Library Tree",
+            );
+          await page.menuReady();
+          const items = Array.from(
+            document.querySelectorAll(".menu .menu-item"),
+            (item) => item.textContent,
+          );
+          if (!items.includes(plan))
+            document.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+            );
+          return items;
+        },
+        { row: libraryRow.selector, plan: m.settings_account_plan_none() },
+        {
+          ready: (items) => items.includes(m.settings_account_plan_none()),
+          what: "the account Menu to show that the account has no plan after Check again",
+        },
       );
+      await closeTopWithEscape();
+      cloud.setPlan(researcher.id, { planUntil: LATER_PLAN_UNTIL });
+      await closeNotices();
+      await pressAt(libraryAction, "the Account action of the Library View");
+      await menuShows(
+        m.settings_account_refresh_action(),
+        "the account Menu of the Account action to offer Check again",
+      );
+      await screenshot("menu");
+      await pressAt(
+        {
+          menu: true,
+          selector: ".menu-item",
+          label: m.settings_account_refresh_action(),
+        },
+        "Check again",
+      );
+      await openSettingsHome();
+      await rowShows(
+        m.settings_account_name(),
+        signedInAs,
+        "the Account group to say who is signed in",
+      );
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_plan_until({ date: LATER_PLAN_UNTIL.getTime() }),
+        "the Account group to show the plan that changed on the website after Check again in the Menu",
+      );
+      expect(
+        await obRun(
+          run.vaultId,
+          ({ app }) => app.setting.activeTab?.settingItems[0]?.id ?? null,
+          undefined,
+        ),
+      ).toBe("settings_account");
+      await screenshot("settings-signed-in");
       expect(await signInKeys()).toEqual([]);
       expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
       sessionId = await obRun(
@@ -443,18 +836,22 @@ describe.skipIf(!reachable)("Account", () => {
       );
 
       await reloadPlugin();
-      await openProfilesSettings(run.vaultId, "settings_page_account");
+      await openSettingsHome();
       await rowShows(
-        m.settings_account_email_name(),
-        RESEARCHER.email,
-        "the Account page to show the account again after the plugin reload",
+        m.settings_account_name(),
+        signedInAs,
+        "the Account group to show the account again after the plugin reload",
       );
-      await screenshot("signed-in-after-reload");
+      await openLibraryView();
+      await libraryRowShows(
+        RESEARCHER.name,
+        "the account row of the Library Tree to name the account again after the plugin reload",
+      );
 
       cleanup.defer(goOnline);
       await obRun(
         run.vaultId,
-        ({ page }, { rowName, label, revoke }) => {
+        ({ page }, { revoke }) => {
           performance.clearResourceTimings();
           const online = window.fetch;
           page.scratch.accountOnlineFetch = online;
@@ -468,25 +865,26 @@ describe.skipIf(!reachable)("Account", () => {
               (page.scratch.accountRefusedRevocations ?? 0) + 1;
             return Promise.reject(new TypeError("Failed to fetch"));
           };
-          page.press(
-            Array.from(
-              page.settingRow(rowName)?.querySelectorAll("button") ?? [],
-            ).find((button) => button.textContent === label),
-            "Sign out",
-          );
         },
+        { revoke: `${cloud.accountOrigin}/api/auth/oauth2/revoke` },
+      );
+      await pressAt(libraryRow, "the account row of the Library Tree");
+      await menuShows(
+        m.settings_account_sign_out_action(),
+        "the account Menu to offer the sign-out",
+      );
+      await pressAt(
         {
-          rowName: m.settings_account_session_name(),
+          menu: true,
+          selector: ".menu-item",
           label: m.settings_account_sign_out_action(),
-          revoke: `${cloud.accountOrigin}/api/auth/oauth2/revoke`,
         },
+        "Sign out",
       );
-      await rowShows(
-        m.settings_account_sign_in_name(),
-        m.settings_account_sign_in_desc(),
-        "the Account page to offer the sign-in after the sign-out",
+      await libraryRowShows(
+        m.library_view_account_sign_in(),
+        "the account row of the Library Tree to offer the sign-in after the sign-out",
       );
-      await screenshot("signed-out-after-sign-out");
       await obRunUntil(
         run.vaultId,
         ({ page }) => page.scratch.accountRefusedRevocations ?? 0,
@@ -499,7 +897,7 @@ describe.skipIf(!reachable)("Account", () => {
 
       await goOnline();
       await reloadPlugin();
-      await openProfilesSettings(run.vaultId, "settings_page_account");
+      await openSettingsHome();
       const revocations = await obRunUntil(
         run.vaultId,
         (_context, { url }) =>
@@ -517,78 +915,43 @@ describe.skipIf(!reachable)("Account", () => {
       expect(revocations).toEqual([200]);
       expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
 
-      await obRun(
-        run.vaultId,
-        async ({ page }, { rowName, label }) => {
-          const native = window.open;
-          let opened = false;
-          window.open = () => {
-            opened = true;
-            return null;
-          };
-          try {
-            page.press(
-              Array.from(
-                page.settingRow(rowName)?.querySelectorAll("button") ?? [],
-              ).find((button) => button.textContent === label),
-              "Sign in",
-            );
-            await page.until(
-              "the sign-in page to open in the browser",
-              () => (opened ? true : null),
-              10_000,
-            );
-          } finally {
-            window.open = native;
-          }
-        },
-        {
-          rowName: m.settings_account_sign_in_name(),
-          label: m.settings_account_sign_in_action(),
-        },
+      await openLibraryView();
+      await pressAt(
+        libraryAction,
+        "the Account action of the Library View",
+        true,
       );
-      await rowShows(
-        m.settings_account_use_code_name(),
-        m.settings_account_use_code_desc(),
-        "the Account page to offer a sign-in with a code",
+      await signInDialog(
+        (state) => state === "waiting",
+        "the Sign-in dialog of the Account action to wait for the browser",
       );
-      await press(
-        m.settings_account_use_code_name(),
-        m.settings_account_use_code_action(),
+      await pressAt(
+        { dialog: true, label: m.account_sign_in_use_code_action() },
         "Use a code",
       );
-      const codeText = await rowShows(
-        m.settings_account_code_name(),
-        `${cloud.accountOrigin}/device`,
-        "the Account page to show the sign-in code and its address",
+      const codeDialog = await signInDialog(
+        (state) => state === "code",
+        "the Sign-in dialog to show the sign-in code and its address",
       );
-      expect(codeText).toBe(
-        m.settings_account_code_desc({
+      expect(codeDialog.text).toContain(
+        m.account_sign_in_code_desc({
           address: `${cloud.accountOrigin}/device`,
         }),
       );
-      const rowText = await obRun(
-        run.vaultId,
-        ({ page }, { rowName }) =>
-          page.settingRow(rowName)?.querySelector(".setting-item-info")
-            ?.textContent ?? "",
-        { rowName: m.settings_account_code_name() },
-      );
-      const shownCode = /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(rowText)?.[0] ?? "";
-      expect(shownCode).not.toBe("");
-      await screenshot("code-shown");
+      const shownCode = codeDialog.code;
+      expect(shownCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+      await screenshot("dialog-code");
       expect(
-        await pressOpening(
-          m.settings_account_code_name(),
-          m.settings_account_code_open_action(),
+        await pressAt(
+          { dialog: true, label: m.account_sign_in_code_open_action() },
           "Open sign-in page",
+          true,
         ),
       ).toBe(
         `${cloud.accountOrigin}/device?user_code=${shownCode.replace("-", "")}`,
       );
-      await press(
-        m.settings_account_code_name(),
-        m.settings_account_code_copy_action(),
+      await pressAt(
+        { dialog: true, label: m.account_sign_in_code_copy_action() },
         "Copy code",
       );
       expect(
@@ -605,7 +968,7 @@ describe.skipIf(!reachable)("Account", () => {
               ).includes(notice),
             };
           },
-          { notice: m.settings_account_code_copied() },
+          { notice: m.account_sign_in_code_copied() },
           {
             ready: ({ clipboard, notice }) =>
               notice && !clipboard.includes("user_code="),
@@ -613,9 +976,8 @@ describe.skipIf(!reachable)("Account", () => {
           },
         ),
       ).toEqual({ clipboard: shownCode, notice: true });
-      await press(
-        m.settings_account_code_name(),
-        m.settings_account_code_copy_link_action(),
+      await pressAt(
+        { dialog: true, label: m.account_sign_in_code_copy_link_action() },
         "Copy link",
       );
       expect(
@@ -635,11 +997,52 @@ describe.skipIf(!reachable)("Account", () => {
       ).toBe(
         `${cloud.accountOrigin}/device?user_code=${shownCode.replace("-", "")}`,
       );
-      await answerCode(cloud.accountOrigin, shownCode, RESEARCHER);
+      await closeTopWithEscape();
+      await signInDialog(
+        (state) => state === "closed",
+        "Escape to close the Sign-in dialog",
+      );
+      await libraryRowShows(
+        m.library_view_account_signing_in(),
+        "the account row of the Library Tree to say Signing in… after the dialog closed",
+      );
+      await openSettingsHome();
       await rowShows(
-        m.settings_account_email_name(),
-        RESEARCHER.email,
-        "the Account page to show the account after the code was allowed",
+        m.settings_account_name(),
+        m.settings_account_in_progress_desc(),
+        "the Account group to say that the sign-in is in progress",
+      );
+      await screenshot("settings-continue");
+      await pressAt(
+        {
+          row: m.settings_account_name(),
+          label: m.settings_account_continue_action(),
+        },
+        "Continue",
+      );
+      expect(
+        (
+          await signInDialog(
+            (state) => state === "code",
+            "Continue to open the Sign-in dialog with the same code",
+          )
+        ).code,
+      ).toBe(shownCode);
+      await screenshot("dialog-over-settings");
+      await closeTopWithEscape();
+      await signInDialog(
+        (state) => state === "closed",
+        "Escape to close the Sign-in dialog above the settings",
+      );
+      await obRun(run.vaultId, ({ app }) => app.setting.close(), undefined);
+      await answerCode(cloud.accountOrigin, shownCode, RESEARCHER);
+      await noticeShows(
+        m.notice_account_signed_in(),
+        "the notice of the code sign-in while the dialog is closed",
+      );
+      await libraryRowShows(
+        RESEARCHER.name,
+        "the account row of the Library Tree to name the account after the code was allowed",
       );
       await screenshot("signed-in-with-code");
       expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
@@ -648,15 +1051,27 @@ describe.skipIf(!reachable)("Account", () => {
         ({ app }, { key }) => String(app.loadLocalStorage(key)),
         { key: SESSION_SECRET_KEY },
       );
-      await press(
-        m.settings_account_session_name(),
-        m.settings_account_sign_out_action(),
+      await openSettingsHome();
+      await rowShows(
+        m.settings_account_name(),
+        signedInAs,
+        "the Account group to show the account of the code sign-in",
+      );
+      await pressAt(
+        {
+          row: m.settings_account_name(),
+          label: m.settings_account_sign_out_action(),
+        },
         "Sign out",
       );
       await rowShows(
-        m.settings_account_sign_in_name(),
+        m.settings_account_name(),
         m.settings_account_sign_in_desc(),
-        "the Account page to offer the sign-in after the sign-out of the code session",
+        "the Account group to offer the sign-in after the sign-out of the code session",
+      );
+      await libraryRowShows(
+        m.library_view_account_sign_in(),
+        "the account row of the Library Tree to offer the sign-in after the sign-out",
       );
       expect(
         await obRunUntil(

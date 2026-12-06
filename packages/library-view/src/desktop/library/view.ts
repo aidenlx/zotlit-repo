@@ -7,6 +7,7 @@ import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
 import { debounce, ItemView, Keymap, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { holdScopeWhileFocused } from "@zotlit/obsidian-kit/focus-scope.ts";
 import { showMenuAtButton } from "@zotlit/obsidian-kit/menu.ts";
 import {
@@ -99,6 +100,7 @@ import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
 
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
+import { ACCOUNT_ICON, AccountRow } from "#desktop/library/account-row.tsx";
 import { WelcomeBanner } from "#desktop/welcome/banner.tsx";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
 import "./style.css";
@@ -402,6 +404,25 @@ export class LibraryView extends ItemView {
     );
   }
 
+  #addAccountEntry(treePane: HTMLElement): void {
+    const entry = this.#runner.runSync(AccountEntry);
+    if (Option.isNone(entry)) return;
+    const activate = (anchor: HTMLElement) =>
+      this.#runner.runSync(entry.value.activate(anchor));
+    const action = this.addAction(
+      ACCOUNT_ICON,
+      m.library_view_account_action(),
+      () => activate(action),
+    );
+    this.#parts.push(
+      new AccountRow(
+        this.#deps.registry,
+        treePane.createDiv({ cls: cn("zt:shrink-0") }),
+        activate,
+      ),
+    );
+  }
+
   override getDisplayText(): string {
     return m.library_view_name();
   }
@@ -588,6 +609,7 @@ export class LibraryView extends ItemView {
       ),
       this.welcome,
     );
+    this.#addAccountEntry(treePane);
     for (const part of this.#parts) part.load();
     this.#addWelcomeAction();
     this.tree.load();

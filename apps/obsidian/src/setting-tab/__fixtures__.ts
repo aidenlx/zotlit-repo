@@ -2,6 +2,7 @@ import { Context, Effect, FileSystem, Layer, Stream } from "effect";
 
 import { Account } from "@zotlit/account/core/account.ts";
 import { AccountState } from "@zotlit/account/core/state.ts";
+import { SignInSurface } from "@zotlit/account/obsidian/sign-in-surface.ts";
 import { CapabilityNotices } from "@zotlit/annotations/obsidian/annotation-repository/notices.ts";
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { ExcerptDisplays } from "@zotlit/annotations/obsidian/excerpt-image/display.ts";
@@ -80,6 +81,7 @@ export const unimplementedTabServices = Layer.mergeAll(
     changes: Stream.empty,
     api: stubService<Account["Service"]["api"]>("Account.api", {}),
   }),
+  Layer.mock(SignInSurface)({}),
   Layer.mock(Release)({ version: "0.0.0" }),
   Layer.mock(AnnotationRepository)({}),
   Layer.mock(ZoteroLocalApi)({}),

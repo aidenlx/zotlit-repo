@@ -1,117 +1,81 @@
-import type {
-  AccountAction,
-  AccountRow,
-  AccountShortcut,
-} from "#core/page-model.ts";
+import type { AccountAction, AccountRow } from "#core/page-model.ts";
 import { Effect } from "effect";
-import type { SettingDefinitionPage, SettingGroupItem } from "obsidian";
-import { ButtonComponent } from "obsidian";
+import type { SettingDefinitionGroup, SettingGroupItem } from "obsidian";
 
-import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
-import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
   SettingsKey,
   SettingTabContext,
 } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 
-import { Account } from "#core/account.ts";
-import { accountRows } from "#core/page-model.ts";
+import { SignInSurface } from "./sign-in-surface.ts";
 
-const run = (action: AccountAction) =>
+import { Account } from "#core/account.ts";
+import { ACCOUNT_GROUP_ID, accountRows } from "#core/page-model.ts";
+
+const run = (action: AccountAction, win: Window) =>
   Effect.flatMap(Account, (account) => {
     switch (action) {
       case "sign-in":
-        return account.signIn;
-      case "sign-in-code":
-        return account.signInWithCode;
-      case "cancel":
-        return account.cancelSignIn;
+      case "continue":
+        return SignInSurface.use((surface) => surface.start(win));
       case "refresh":
         return account.reload;
       case "manage-account":
         return account.openCloudPage("account");
-      case "manage-plan":
-        return account.openCloudPage("billing");
       case "sign-out":
         return account.signOut;
     }
   });
 
-function runShortcut(ctx: SettingTabContext, shortcut: AccountShortcut) {
-  if (shortcut.kind === "open-code-page") {
-    void ctx.tab.run(
-      Account.use((account) => account.openCodePage),
-      m.settings_failed_account(),
-    );
-    return;
-  }
-  const written = navigator.clipboard.writeText(shortcut.text);
-  void ctx.tab.run(
-    Effect.promise(() => written).pipe(
-      Effect.andThen(
-        Notifier.use((notifier) => notifier.show(shortcut.copied)),
-      ),
-    ),
-    m.settings_failed_account(),
-  );
-}
-
 function rowItem(
   ctx: SettingTabContext,
-  { id, name, desc, warning, code, shortcuts, actions }: AccountRow,
+  { id, name, desc, plan, warning, actions }: AccountRow,
 ): SettingGroupItem<SettingsKey> {
   return {
     id,
     name,
     desc,
     render: (setting) => {
+      if (plan !== undefined) setting.descEl.createDiv({ text: plan });
       if (warning !== undefined)
         setting.descEl.createDiv({ cls: "mod-warning", text: warning });
-      if (code !== undefined)
-        setting.infoEl.createDiv({
-          cls: cn(
-            "zt:mt-2 zt:font-mono zt:text-xl zt:tracking-widest zt:select-text zt:text-foreground",
-          ),
-          text: code,
-        });
-      if (shortcuts !== undefined) {
-        const bar = setting.infoEl.createDiv({
-          cls: cn("zt:mt-2 zt:flex zt:flex-wrap zt:gap-2"),
-        });
-        for (const shortcut of shortcuts) {
-          const button = new ButtonComponent(bar)
-            .setButtonText(shortcut.label)
-            .onClick(() => runShortcut(ctx, shortcut));
-          if (shortcut.kind === "open-code-page" && shortcut.primary)
-            button.setCta();
-        }
-      }
-      for (const action of actions ?? [])
-        setting.addButton((button) => {
-          button.setButtonText(action.label).onClick(() => {
-            button.buttonEl.blur();
-            void ctx.tab.run(run(action.kind), m.settings_failed_account());
+      const press = (el: HTMLElement, kind: AccountAction) => {
+        el.blur();
+        void ctx.tab.run(run(kind, el.win), m.settings_failed_account());
+      };
+      for (const action of actions ?? []) {
+        if (action.look === "icon") {
+          setting.addExtraButton((button) => {
+            button
+              .setIcon(action.icon)
+              .setTooltip(action.label)
+              .onClick(() => press(button.extraSettingsEl, action.kind));
           });
-          if (action.primary) button.setCta();
+          continue;
+        }
+        setting.addButton((button) => {
+          button
+            .setButtonText(action.label)
+            .onClick(() => press(button.buttonEl, action.kind));
+          if (action.look === "cta") button.setCta();
+          if (action.look === "destructive") button.setClass("mod-destructive");
         });
+      }
     },
   };
 }
 
-export const accountPageId = "settings_page_account";
-
-export function accountPage(
+export function accountGroup(
   ctx: SettingTabContext,
-): SettingDefinitionPage<SettingsKey> {
+): SettingDefinitionGroup<SettingsKey> {
   const state = ctx.tab.sync(
     Effect.flatMap(Account, (account) => account.state),
   );
   return {
-    type: "page",
-    id: accountPageId,
-    name: m.settings_page_account(),
-    desc: m.settings_page_account_desc(),
+    type: "group",
+    id: ACCOUNT_GROUP_ID,
+    heading: m.settings_account_heading(),
     items: accountRows(state).map((row) => rowItem(ctx, row)),
   };
 }
@@ -119,5 +83,6 @@ export function accountPage(
 declare module "@zotlit/plugin-services/obsidian/setting-tab/effect-tab.ts" {
   interface SettingTabServiceRegistry {
     Account: Account;
+    SignInSurface: SignInSurface;
   }
 }

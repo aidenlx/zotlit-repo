@@ -1,8 +1,9 @@
-import { Effect, FileSystem, Layer } from "effect";
+import { Effect, FileSystem, Layer, Option } from "effect";
 import type { Context } from "effect";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
+import { AccountEntry } from "#account-entry.ts";
 import { Notifier } from "#notifier.ts";
 import { ObsidianEnv } from "#obsidian-env.ts";
 import { FileManager } from "#obsidian-file-manager.ts";
@@ -22,6 +23,7 @@ export const layerUnreadKitViewServices = Layer.mergeAll(
   ),
   Layer.mock(Notifier, {}),
   Layer.mock(ShowInLibrary, {}),
+  Layer.succeed(AccountEntry, Option.none()),
 );
 
 export const scopedViewRegistry = (context: Context.Context<ViewServices>) =>

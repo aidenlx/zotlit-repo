@@ -1,33 +1,49 @@
 import { it as effectIt } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { App, PluginManifest, SecretStorage } from "obsidian";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import { settingDefinitions } from "@zotlit/plugin-shell/obsidian/setting-tab/tab.ts";
 
 import { accountOff, accountOn } from "./feature.ts";
+import { SignInSurface } from "./sign-in-surface.ts";
 import { SESSION_SECRET_KEY } from "./storage.ts";
 
 import { Account } from "#core/account.ts";
 import { authCallbackAction, signedOutAction } from "#core/callback-action.ts";
 
 describe("the account feature of a build with no cloud line", () => {
-  it("adds no service, no link action and no reason to rebuild the setting tab", () => {
-    expect(accountOff.services).toEqual([]);
+  it("adds no link action and no reason to rebuild the setting tab", () => {
     expect(accountOff.registrations).toEqual([]);
     expect(accountOff.protocol).toEqual([]);
     expect(accountOff.settingTab.rebuild ?? []).toEqual([]);
   });
 
-  it("leaves the place of the Account page in the setting tab empty", () => {
+  effectIt.effect("gives the Library View no account entry", () =>
+    Effect.gen(function* () {
+      expect(
+        accountOff.services.flatMap((group) =>
+          group.provides.map((tag) => tag.key),
+        ),
+      ).toEqual([AccountEntry.key]);
+      const entry = yield* AccountEntry.pipe(
+        Effect.provide(accountOff.services[0]!.layer),
+      );
+      expect(Option.isNone(entry)).toBe(true);
+    }),
+  );
+
+  it("leaves the place of the Account group in the setting tab empty", () => {
     const definitions = settingDefinitions(
       stubService<SettingTabContext>("SettingTabContext", {}),
       [accountOff],
-      { top: [], pages: ["account"] },
+      { top: ["account"], pages: [] },
     );
 
     expect(definitions).toEqual([
@@ -46,10 +62,13 @@ describe("the account feature of a build with a cloud line", () => {
     ]);
   });
 
-  it("gives the Account service and the Account page", () => {
+  it("gives the Account service, the Sign-in dialog, the account entry, the sign-in command and the Account group", () => {
     expect(
       feature.services.flatMap((group) => group.provides.map((tag) => tag.key)),
-    ).toEqual([Account.key]);
+    ).toEqual([Account.key, SignInSurface.key, AccountEntry.key]);
+    expect(feature.registrations.map(({ name }) => name)).toEqual([
+      "SignInCommand",
+    ]);
     expect(Object.keys(feature.settingTab.entries ?? {})).toEqual(["account"]);
     expect(feature.settingTab.rebuild).toHaveLength(1);
   });
@@ -119,6 +138,7 @@ describe("the account feature of a build with a cloud line", () => {
           Layer.provide(feature.services[0]!.layer, [
             Layer.succeed(PluginHost, host),
             layerTestObsidianEnv(),
+            testNotifier().layer,
           ]),
         );
 

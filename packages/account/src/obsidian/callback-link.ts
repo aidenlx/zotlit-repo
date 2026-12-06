@@ -1,14 +1,12 @@
 import { Duration, Effect, Option } from "effect";
-import type { App } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
-import { accountPageId } from "./settings-page.ts";
+import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
 import { authCallbackAction, signedOutAction } from "#core/callback-action.ts";
@@ -22,18 +20,9 @@ interface ElectronWindow {
 
 export const FOCUS_WAIT = Duration.millis(500);
 
-const focusAccountPageWindow = (app: App, tabId: string) =>
+const focusSignInWindow = (win: Window) =>
   Effect.gen(function* () {
-    const { setting } = app;
-    const win = setting.getPopoutWindow();
-    const page = setting.pageStack.at(-1)?.page.pagePath;
-    if (
-      !win ||
-      setting.activeTab?.id !== tabId ||
-      page?.length !== 1 ||
-      page[0] !== accountPageId
-    )
-      return;
+    if (win.document.hasFocus()) return;
     const { electronWindow } = win as Window & {
       electronWindow: ElectronWindow;
     };
@@ -46,10 +35,9 @@ const focusAccountPageWindow = (app: App, tabId: string) =>
     }).pipe(Effect.timeoutOption(FOCUS_WAIT));
   }).pipe(
     Effect.catchDefect((error) =>
-      Effect.logWarning("Could not bring the Account page to the front").pipe(
-        Effect.annotateLogs({ error }),
-        withLogCategory("account"),
-      ),
+      Effect.logWarning(
+        "Could not bring the window of the Sign-in dialog to the front",
+      ).pipe(Effect.annotateLogs({ error }), withLogCategory("account")),
     ),
   );
 
@@ -64,8 +52,8 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
       state._tag === "SigningIn" &&
       state.attempt.id === data.state
     ) {
-      const { app, manifest } = yield* PluginHost;
-      yield* focusAccountPageWindow(app, manifest.id);
+      const win = yield* SignInSurface.use((surface) => surface.window);
+      if (Option.isSome(win)) yield* focusSignInWindow(win.value);
     }
     const outcome = yield* account.receiveCallback({
       state: data.state,

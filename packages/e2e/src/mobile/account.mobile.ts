@@ -69,6 +69,32 @@ const press = (rowName: string, label: string) =>
     { rowName, label },
   );
 
+const signInDialog = (ready: (state: string) => boolean, what: string) =>
+  waitForDevice(
+    () =>
+      inObsidian(() => {
+        const el = document.querySelector<HTMLElement>("[data-zotlit-sign-in]");
+        return {
+          state: el?.getAttribute("data-state") ?? "closed",
+          text: el?.textContent ?? "",
+          code: el?.querySelector("[data-sign-in-code]")?.textContent ?? "",
+        };
+      }, undefined),
+    { ready: ({ state }) => ready(state), what },
+  );
+
+const pressInDialog = (label: string) =>
+  inObsidian(
+    (_context, { label }) => {
+      const button = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-zotlit-sign-in] button"),
+      ).find((candidate) => candidate.textContent === label);
+      if (!button) throw new Error(`The Sign-in dialog has no ${label}`);
+      button.click();
+    },
+    { label },
+  );
+
 const customTabOnTop = (what: string) =>
   waitForDevice(topActivity, {
     ready: (top) => top === CUSTOM_TAB,
@@ -205,7 +231,7 @@ const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `account-${name}.png`));
 
 describe("Account on Android", () => {
-  it("signs in on the real sign-in page in the in-app browser, which returns to Obsidian by itself; signs out with the in-app browser closing by itself; then the next sign-in asks for the password, and a code sign-in through Open sign-in page closes the code page by itself", async ({
+  it("signs in from the settings row through the Sign-in dialog on the real sign-in page in the in-app browser, which returns to Obsidian by itself; signs out with the in-app browser closing by itself; then the next sign-in asks for the password, and a code sign-in in the dialog above the settings through Open sign-in page closes the code page by itself", async ({
     onTestFailed,
   }) => {
     onTestFailed(async () => {
@@ -224,10 +250,6 @@ describe("Account on Android", () => {
               app.setting.close();
               return false;
             }
-            app.setting.navigateToSearchResult({
-              tab,
-              pagePath: ["settings_page_account"],
-            });
             return true;
           },
           {
@@ -237,24 +259,20 @@ describe("Account on Android", () => {
         ),
       {
         ready: (opened) => opened === true,
-        what: "the ZotLit settings to open on the Account page",
+        what: "the ZotLit settings to open on the page with the Account group",
       },
     );
     await rowShows(
-      m.settings_account_sign_in_name(),
+      m.settings_account_name(),
       m.settings_account_sign_in_desc(),
-      "the Account page to offer the sign-in",
+      "the Account group to offer the sign-in",
     );
 
     await adb(["logcat", "-c"]);
-    await press(
-      m.settings_account_sign_in_name(),
-      m.settings_account_sign_in_action(),
-    );
-    await rowShows(
-      m.settings_account_sign_in_name(),
-      m.settings_account_waiting_desc(),
-      "the Account page to wait for the in-app browser",
+    await press(m.settings_account_name(), m.settings_account_sign_in_action());
+    await signInDialog(
+      (state) => state === "waiting",
+      "the Sign-in dialog to wait for the in-app browser",
     );
     await customTabOnTop("the sign-in page to open in the in-app browser");
     const signInPage = await chromePage();
@@ -271,14 +289,18 @@ describe("Account on Android", () => {
       "the browser to return to Obsidian and close the in-app browser after the sign-in",
     );
     await rowShows(
-      m.settings_account_email_name(),
+      m.settings_account_name(),
       EMAIL,
-      "the Account page to show the e-mail address of the account",
+      "the Account group to show the e-mail address of the account",
     );
     await rowShows(
-      m.settings_account_plan_name(),
+      m.settings_account_name(),
       m.settings_account_plan_none(),
-      "the Account page to show the plan of the account",
+      "the Account group to show the plan of the account",
+    );
+    await signInDialog(
+      (state) => state === "closed",
+      "the Sign-in dialog to close itself after the sign-in",
     );
     await capture("signed-in");
     expect(
@@ -305,13 +327,13 @@ describe("Account on Android", () => {
     expectHandBack(await pageOpenings());
     await adb(["logcat", "-c"]);
     await press(
-      m.settings_account_session_name(),
+      m.settings_account_name(),
       m.settings_account_sign_out_action(),
     );
     await rowShows(
-      m.settings_account_sign_in_name(),
+      m.settings_account_name(),
       m.settings_account_sign_in_desc(),
-      "the Account page to offer the sign-in after the sign-out",
+      "the Account group to offer the sign-in after the sign-out",
     );
     await obsidianOnTopWithoutTab(
       "the sign-out page to return to Obsidian and close the in-app browser",
@@ -341,10 +363,7 @@ describe("Account on Android", () => {
     expectHandBack(await pageOpenings());
     await capture("signed-out");
 
-    await press(
-      m.settings_account_sign_in_name(),
-      m.settings_account_sign_in_action(),
-    );
+    await press(m.settings_account_name(), m.settings_account_sign_in_action());
     await customTabOnTop("the next sign-in page to open in the in-app browser");
     const nextSignInPage = await chromePage();
     expect(nextSignInPage.heading).toBe("Sign in to ZotLit");
@@ -358,48 +377,23 @@ describe("Account on Android", () => {
       what: "Obsidian to come back after the in-app browser is closed by hand",
     });
     await adb(["logcat", "-c"]);
-    await rowShows(
-      m.settings_account_use_code_name(),
-      m.settings_account_use_code_desc(),
-      "the Account page to offer a sign-in with a code",
+    await signInDialog(
+      (state) => state === "waiting",
+      "the Sign-in dialog to offer a sign-in with a code above the settings",
     );
-    await press(
-      m.settings_account_use_code_name(),
-      m.settings_account_use_code_action(),
+    await capture("dialog-waiting");
+    await pressInDialog(m.account_sign_in_use_code_action());
+    const codeDialog = await signInDialog(
+      (state) => state === "code",
+      "the Sign-in dialog to show the sign-in code and its address",
     );
-    const codeRow = await rowShows(
-      m.settings_account_code_name(),
-      `${ACCOUNT_ORIGIN}/device`,
-      "the Account page to show the sign-in code and its address",
-    );
-    const shownCode = await waitForDevice(
-      () =>
-        inObsidian(
-          ({ app }, { rowName }) =>
-            /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(
-              Array.from(
-                app.setting.containerEl.querySelectorAll(".setting-item"),
-              ).find(
-                (row) =>
-                  row.querySelector(".setting-item-name")?.textContent ===
-                  rowName,
-              )?.textContent ?? "",
-            )?.[0] ?? "",
-          { rowName: m.settings_account_code_name() },
-        ),
-      {
-        ready: (code) => code !== "",
-        what: "the Account page to show the code",
-      },
-    );
-    expect(codeRow).toBe(
-      m.settings_account_code_desc({ address: `${ACCOUNT_ORIGIN}/device` }),
+    const shownCode = codeDialog.code;
+    expect(shownCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    expect(codeDialog.text).toContain(
+      m.account_sign_in_code_desc({ address: `${ACCOUNT_ORIGIN}/device` }),
     );
     await capture("code-shown");
-    await press(
-      m.settings_account_code_name(),
-      m.settings_account_code_open_action(),
-    );
+    await pressInDialog(m.account_sign_in_code_open_action());
     await customTabOnTop("the code page to open in the in-app browser");
     expect(await pageOpenings()).toEqual([
       "account page sent by Obsidian",
@@ -410,10 +404,7 @@ describe("Account on Android", () => {
       "the code page closed by hand to leave the task",
     );
     await adb(["logcat", "-c"]);
-    await press(
-      m.settings_account_code_name(),
-      m.settings_account_code_open_action(),
-    );
+    await pressInDialog(m.account_sign_in_code_open_action());
     await customTabOnTop(
       "the code page to open again in the in-app browser after Back",
     );
@@ -453,9 +444,13 @@ describe("Account on Android", () => {
       "close of the in-app browser",
     ]);
     await rowShows(
-      m.settings_account_email_name(),
+      m.settings_account_name(),
       EMAIL,
-      "the Account page to show the account after the code sign-in",
+      "the Account group to show the account after the code sign-in",
+    );
+    await signInDialog(
+      (state) => state === "closed",
+      "the Sign-in dialog to close itself after the code sign-in",
     );
     expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
     await capture("signed-in-with-code");

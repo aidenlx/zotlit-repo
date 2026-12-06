@@ -1,7 +1,7 @@
 import { obRun } from "./obsidian-cli.ts";
 
 export const installMemoryClipboard = (vaultId: string): Promise<void> =>
-  obRun(vaultId, () => {
+  obRun(vaultId, ({ app }) => {
     if (window.__ztMemoryClipboard) return;
     window.__ztMemoryClipboard = true;
     const { clipboard, nativeImage } =
@@ -39,30 +39,62 @@ export const installMemoryClipboard = (vaultId: string): Promise<void> =>
         store = empty();
       },
     });
-    navigator.clipboard.readText = async () => store.text;
-    navigator.clipboard.writeText = async (text) => {
-      clipboard.writeText(text);
+    const install = (win: Window & typeof globalThis) => {
+      const focused = () => {
+        if (!win.document.hasFocus())
+          throw new win.DOMException(
+            "Document is not focused.",
+            "NotAllowedError",
+          );
+      };
+      win.navigator.clipboard.readText = async () => store.text;
+      win.navigator.clipboard.writeText = async (text) => {
+        focused();
+        clipboard.writeText(text);
+      };
+      win.navigator.clipboard.write = async (items) => {
+        focused();
+        const read = async (item: ClipboardItem, type: string) =>
+          item.types.includes(type) ? (await item.getType(type)).text() : "";
+        const [item] = items;
+        clipboard.write(
+          item
+            ? {
+                text: await read(item, "text/plain"),
+                html: await read(item, "text/html"),
+              }
+            : {},
+        );
+      };
+      win.navigator.clipboard.read = async () => {
+        const types: Record<string, Blob> = {};
+        if (store.text)
+          types["text/plain"] = new win.Blob([store.text], {
+            type: "text/plain",
+          });
+        if (store.html)
+          types["text/html"] = new win.Blob([store.html], {
+            type: "text/html",
+          });
+        return Object.keys(types).length > 0
+          ? [new win.ClipboardItem(types)]
+          : [];
+      };
     };
-    navigator.clipboard.write = async (items) => {
-      const read = async (item: ClipboardItem, type: string) =>
-        item.types.includes(type) ? (await item.getType(type)).text() : "";
-      const [item] = items;
-      clipboard.write(
-        item
-          ? {
-              text: await read(item, "text/plain"),
-              html: await read(item, "text/html"),
-            }
-          : {},
-      );
+    install(window);
+    const covered = new Set<Window>([window]);
+    const cover = (win: Window | null | undefined) => {
+      if (!win || covered.has(win)) return;
+      covered.add(win);
+      install(win as Window & typeof globalThis);
     };
-    navigator.clipboard.read = async () => {
-      const types: Record<string, Blob> = {};
-      if (store.text)
-        types["text/plain"] = new Blob([store.text], { type: "text/plain" });
-      if (store.html)
-        types["text/html"] = new Blob([store.html], { type: "text/html" });
-      return Object.keys(types).length > 0 ? [new ClipboardItem(types)] : [];
+    app.workspace.iterateAllLeaves((leaf) => cover(leaf.getContainer().win));
+    cover(app.setting.getPopoutWindow());
+    const open = window.open;
+    window.open = function (...args) {
+      const win = open.apply(this, args);
+      cover(win);
+      return win;
     };
   });
 

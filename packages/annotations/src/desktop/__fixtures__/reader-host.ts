@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Layer, Stream } from "effect";
+import { Effect, FileSystem, Layer, Option, Stream } from "effect";
 import type { Context } from "effect";
 
 import { RELEASE_REPOSITORY } from "@zotlit/config/repositories";
@@ -7,6 +7,7 @@ import {
   VaultDisk,
   VaultDiskOption,
 } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { catalog } from "@zotlit/plugin-messages/catalog.ts";
@@ -102,6 +103,11 @@ export const readerCapabilities = defineFeature({
     }),
     stub(PdfTargetReader),
     stub(ShowInLibrary),
+    serviceGroup(
+      "empty AccountEntry",
+      { provides: [AccountEntry] },
+      Layer.succeed(AccountEntry, Option.none()),
+    ),
   ],
 });
 
