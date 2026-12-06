@@ -823,10 +823,14 @@
   "settings_account_plan_name": "Plan",
   "settings_account_loading_desc": "Loading your account…",
   "settings_account_load_failed": "ZotLit could not load your account. Try again.",
-  "settings_account_load_failed_connection": "ZotLit could not load your account. Check your connection, then select Refresh.",
-  "settings_account_refresh_action": "Refresh",
-  "settings_account_sign_out_name": "Sign out",
+  "settings_account_load_failed_connection": "ZotLit could not load your account. Check your connection, then select Check again.",
+  "settings_account_refresh_action": "Check again",
   "settings_account_sign_out_action": "Sign out",
+  "settings_account_session_name": "This vault",
+  "settings_account_session_desc": "Signed in to ZotLit Cloud. Changes that you make on the website can take a moment to show here.",
+  "settings_account_plan_manage_action": "Manage plan",
+  "settings_account_plan_buy_action": "Buy a plan",
+  "settings_account_manage_action": "Manage account",
   "settings_account_plan_none": "No plan",
   "settings_account_plan_until": [
     {

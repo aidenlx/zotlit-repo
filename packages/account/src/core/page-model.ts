@@ -8,6 +8,8 @@ export type AccountAction =
   | "sign-in-code"
   | "cancel"
   | "refresh"
+  | "manage-account"
+  | "manage-plan"
   | "sign-out";
 
 export type AccountShortcut =
@@ -30,11 +32,13 @@ export interface AccountRow {
   readonly warning?: string;
   readonly code?: string;
   readonly shortcuts?: readonly AccountShortcut[];
-  readonly action?: {
-    readonly kind: AccountAction;
-    readonly label: string;
-    readonly primary: boolean;
-  };
+  readonly actions?: readonly AccountRowAction[];
+}
+
+export interface AccountRowAction {
+  readonly kind: AccountAction;
+  readonly label: string;
+  readonly primary: boolean;
 }
 
 const refresh = {
@@ -43,15 +47,23 @@ const refresh = {
   primary: false,
 } as const;
 
-const signOutRow = (): AccountRow => ({
-  id: "settings_account_sign_out",
-  name: m.settings_account_sign_out_name(),
-  desc: "",
-  action: {
-    kind: "sign-out",
-    label: m.settings_account_sign_out_action(),
-    primary: false,
-  },
+const manageAccount = {
+  kind: "manage-account",
+  label: m.settings_account_manage_action(),
+  primary: false,
+} as const;
+
+const signOut = {
+  kind: "sign-out",
+  label: m.settings_account_sign_out_action(),
+  primary: false,
+} as const;
+
+const sessionRow = (): AccountRow => ({
+  id: "settings_account_session",
+  name: m.settings_account_session_name(),
+  desc: m.settings_account_session_desc(),
+  actions: [refresh, signOut],
 });
 
 function noticeText(notice: SignedOutNotice): string | undefined {
@@ -95,11 +107,13 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
           name: m.settings_account_sign_in_name(),
           desc: m.settings_account_sign_in_desc(),
           ...(warning === undefined ? {} : { warning }),
-          action: {
-            kind: "sign-in",
-            label: m.settings_account_sign_in_action(),
-            primary: true,
-          },
+          actions: [
+            {
+              kind: "sign-in",
+              label: m.settings_account_sign_in_action(),
+              primary: true,
+            },
+          ],
         },
       ];
     }
@@ -139,7 +153,7 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
                 copied: m.settings_account_code_copied(),
               },
             ],
-            action: cancel,
+            actions: [cancel],
           },
         ];
       }
@@ -148,17 +162,19 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
           id: "settings_account_waiting",
           name: m.settings_account_sign_in_name(),
           desc: m.settings_account_waiting_desc(),
-          action: cancel,
+          actions: [cancel],
         },
         {
           id: "settings_account_use_code",
           name: m.settings_account_use_code_name(),
           desc: m.settings_account_use_code_desc(),
-          action: {
-            kind: "sign-in-code",
-            label: m.settings_account_use_code_action(),
-            primary: false,
-          },
+          actions: [
+            {
+              kind: "sign-in-code",
+              label: m.settings_account_use_code_action(),
+              primary: false,
+            },
+          ],
         },
       ];
     }
@@ -171,7 +187,12 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
         case "Loading":
           return [
             { ...account, desc: m.settings_account_loading_desc() },
-            signOutRow(),
+            {
+              id: "settings_account_session",
+              name: m.settings_account_session_name(),
+              desc: m.settings_account_session_desc(),
+              actions: [signOut],
+            },
           ];
         case "Unread":
           return [
@@ -179,9 +200,9 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
               ...account,
               desc: "",
               warning: failureText(state.account.failure),
-              action: refresh,
+              actions: [manageAccount],
             },
-            signOutRow(),
+            sessionRow(),
           ];
         case "Read": {
           const { me, failure } = state.account;
@@ -190,14 +211,24 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
               ...account,
               desc: me.account.email,
               ...(failure === "none" ? {} : { warning: failureText(failure) }),
-              action: refresh,
+              actions: [manageAccount],
             },
             {
               id: "settings_account_plan",
               name: m.settings_account_plan_name(),
               desc: planText(me),
+              actions: [
+                {
+                  kind: "manage-plan",
+                  label:
+                    me.planUntil === null
+                      ? m.settings_account_plan_buy_action()
+                      : m.settings_account_plan_manage_action(),
+                  primary: false,
+                },
+              ],
             },
-            signOutRow(),
+            sessionRow(),
           ];
         }
       }

@@ -37,14 +37,17 @@ const RESEARCHER = {
 const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
 );
+const LATER_PLAN_UNTIL = DateTime.toDateUtc(
+  DateTime.makeUnsafe("2100-06-15T12:00:00Z"),
+);
 
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in through the browser, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian, opening the code page in the system browser (which no step can close on desktop) and copying the code; with the settings in their own window, a cancelled sign-in brings that window to the front with its notice", async () => {
+  it("signs in through the browser, opens the account page and the plan page of the cloud in the browser, shows a plan changed on the website after Check again, shows the account again after a plugin reload, and signs out while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code when the browser cannot return to Obsidian, opening the code page in the system browser (which no step can close on desktop) and copying the code; with the settings in their own window, a cancelled sign-in brings that window to the front with its notice", async () => {
     const m = run.m;
     await using cloud = await startCloud();
-    await cloud.createAccount({
+    const researcher = await cloud.createAccount({
       ...RESEARCHER,
       planUntil: PLAN_UNTIL,
     });
@@ -406,6 +409,31 @@ describe.skipIf(!reachable)("Account", () => {
         "the Account page to show the last day of the plan",
       );
       await screenshot("signed-in");
+      expect(
+        await pressOpening(
+          m.settings_account_email_name(),
+          m.settings_account_manage_action(),
+          "Manage account",
+        ),
+      ).toBe(`${cloud.accountOrigin}/account`);
+      expect(
+        await pressOpening(
+          m.settings_account_plan_name(),
+          m.settings_account_plan_manage_action(),
+          "Manage plan",
+        ),
+      ).toBe(`${cloud.accountOrigin}/billing`);
+      cloud.setPlan(researcher.id, { planUntil: LATER_PLAN_UNTIL });
+      await press(
+        m.settings_account_session_name(),
+        m.settings_account_refresh_action(),
+        "Check again",
+      );
+      await rowShows(
+        m.settings_account_plan_name(),
+        m.settings_account_plan_until({ date: LATER_PLAN_UNTIL.getTime() }),
+        "the Account page to show the plan that changed on the website after Check again",
+      );
       expect(await signInKeys()).toEqual([]);
       expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
       sessionId = await obRun(
@@ -448,7 +476,7 @@ describe.skipIf(!reachable)("Account", () => {
           );
         },
         {
-          rowName: m.settings_account_sign_out_name(),
+          rowName: m.settings_account_session_name(),
           label: m.settings_account_sign_out_action(),
           revoke: `${cloud.accountOrigin}/api/auth/oauth2/revoke`,
         },
@@ -621,7 +649,7 @@ describe.skipIf(!reachable)("Account", () => {
         { key: SESSION_SECRET_KEY },
       );
       await press(
-        m.settings_account_sign_out_name(),
+        m.settings_account_session_name(),
         m.settings_account_sign_out_action(),
         "Sign out",
       );

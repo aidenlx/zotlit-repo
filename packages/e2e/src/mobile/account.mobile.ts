@@ -303,7 +303,7 @@ describe("Account on Android", () => {
     expectHandBack(await pageOpenings());
     await adb(["logcat", "-c"]);
     await press(
-      m.settings_account_sign_out_name(),
+      m.settings_account_session_name(),
       m.settings_account_sign_out_action(),
     );
     await rowShows(

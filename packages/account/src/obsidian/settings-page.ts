@@ -29,6 +29,10 @@ const run = (action: AccountAction) =>
         return account.cancelSignIn;
       case "refresh":
         return account.reload;
+      case "manage-account":
+        return account.openCloudPage("account");
+      case "manage-plan":
+        return account.openCloudPage("billing");
       case "sign-out":
         return account.signOut;
     }
@@ -55,7 +59,7 @@ function runShortcut(ctx: SettingTabContext, shortcut: AccountShortcut) {
 
 function rowItem(
   ctx: SettingTabContext,
-  { id, name, desc, warning, code, shortcuts, action }: AccountRow,
+  { id, name, desc, warning, code, shortcuts, actions }: AccountRow,
 ): SettingGroupItem<SettingsKey> {
   return {
     id,
@@ -83,14 +87,14 @@ function rowItem(
             button.setCta();
         }
       }
-      if (action === undefined) return;
-      setting.addButton((button) => {
-        button.setButtonText(action.label).onClick(() => {
-          button.buttonEl.blur();
-          void ctx.tab.run(run(action.kind), m.settings_failed_account());
+      for (const action of actions ?? [])
+        setting.addButton((button) => {
+          button.setButtonText(action.label).onClick(() => {
+            button.buttonEl.blur();
+            void ctx.tab.run(run(action.kind), m.settings_failed_account());
+          });
+          if (action.primary) button.setCta();
         });
-        if (action.primary) button.setCta();
-      });
     },
   };
 }

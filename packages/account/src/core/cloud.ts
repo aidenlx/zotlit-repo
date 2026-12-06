@@ -10,6 +10,11 @@ export interface CloudConfig {
   readonly issuer: string;
 }
 
+export type CloudPage = "account" | "billing";
+
+export const cloudPageUrl = ({ accountOrigin }: CloudConfig, page: CloudPage) =>
+  `${accountOrigin}/${page}`;
+
 const CloudOrigins = Schema.Struct({
   accountOrigin: Schema.String,
   apiOrigin: Schema.String,

@@ -18,7 +18,9 @@ const ADA: Me = {
 const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });
 
 const actionsOf = (state: AccountState) =>
-  accountRows(state).flatMap(({ action }) => (action ? [action.kind] : []));
+  accountRows(state).flatMap(({ actions }) =>
+    (actions ?? []).map(({ kind }) => kind),
+  );
 
 describe("the rows of the Account page", () => {
   it("offers the sign-in and says that the browser opens while signed out", () => {
@@ -29,11 +31,13 @@ describe("the rows of the Account page", () => {
         id: "settings_account_sign_in",
         name: m.settings_account_sign_in_name(),
         desc: m.settings_account_sign_in_desc(),
-        action: {
-          kind: "sign-in",
-          label: m.settings_account_sign_in_action(),
-          primary: true,
-        },
+        actions: [
+          {
+            kind: "sign-in",
+            label: m.settings_account_sign_in_action(),
+            primary: true,
+          },
+        ],
       },
     ]);
   });
@@ -175,8 +179,8 @@ describe("the rows of the Account page", () => {
         warning: undefined,
       },
       {
-        id: "settings_account_sign_out",
-        desc: "",
+        id: "settings_account_session",
+        desc: m.settings_account_session_desc(),
         warning: undefined,
       },
     ]);
@@ -190,15 +194,17 @@ describe("the rows of the Account page", () => {
     ],
     ["beside the account", AccountRead.Read({ me: ADA, failure: "none" })],
   ])("offers the sign-out in the last row %s", (_case, account) => {
-    expect(accountRows(signedIn(account)).at(-1)).toEqual({
-      id: "settings_account_sign_out",
-      name: m.settings_account_sign_out_name(),
-      desc: "",
-      action: {
-        kind: "sign-out",
-        label: m.settings_account_sign_out_action(),
-        primary: false,
-      },
+    const last = accountRows(signedIn(account)).at(-1);
+
+    expect(last).toMatchObject({
+      id: "settings_account_session",
+      name: m.settings_account_session_name(),
+      desc: m.settings_account_session_desc(),
+    });
+    expect(last?.actions?.at(-1)).toEqual({
+      kind: "sign-out",
+      label: m.settings_account_sign_out_action(),
+      primary: false,
     });
   });
 
@@ -210,7 +216,7 @@ describe("the rows of the Account page", () => {
       accountRows(loading).map(({ desc, warning }) => ({ desc, warning })),
     ).toEqual([
       { desc: m.settings_account_loading_desc(), warning: undefined },
-      { desc: "", warning: undefined },
+      { desc: m.settings_account_session_desc(), warning: undefined },
     ]);
     expect(actionsOf(loading)).toEqual(["sign-out"]);
     expect(accountRows(unread)).not.toEqual(accountRows(loading));
@@ -224,7 +230,12 @@ describe("the rows of the Account page", () => {
       undefined,
       undefined,
     ]);
-    expect(actionsOf(state)).toEqual(["refresh", "sign-out"]);
+    expect(actionsOf(state)).toEqual([
+      "manage-account",
+      "manage-plan",
+      "refresh",
+      "sign-out",
+    ]);
   });
 
   it("shows the failure line alone when the account was never read", () => {
@@ -234,9 +245,9 @@ describe("the rows of the Account page", () => {
       accountRows(state).map(({ desc, warning }) => ({ desc, warning })),
     ).toEqual([
       { desc: "", warning: m.settings_account_load_failed() },
-      { desc: "", warning: undefined },
+      { desc: m.settings_account_session_desc(), warning: undefined },
     ]);
-    expect(actionsOf(state)).toEqual(["refresh", "sign-out"]);
+    expect(actionsOf(state)).toEqual(["manage-account", "refresh", "sign-out"]);
   });
 
   it("names the connection only for a read that did not reach the cloud", () => {
@@ -251,6 +262,40 @@ describe("the rows of the Account page", () => {
       m.settings_account_load_failed_connection(),
     );
   });
+
+  it.each([
+    ["Manage plan", PLAN_UNTIL, m.settings_account_plan_manage_action()],
+    ["Buy a plan", null, m.settings_account_plan_buy_action()],
+  ] as const)(
+    "offers Manage account on the account row, %s on the plan row, and Check again beside Sign out",
+    (_case, planUntil, planLabel) => {
+      const rows = accountRows(
+        signedIn(
+          AccountRead.Read({ me: { ...ADA, planUntil }, failure: "none" }),
+        ),
+      );
+
+      expect(
+        rows.map(({ id, actions }) => ({
+          id,
+          labels: (actions ?? []).map(({ label }) => label),
+        })),
+      ).toEqual([
+        {
+          id: "settings_account_email",
+          labels: [m.settings_account_manage_action()],
+        },
+        { id: "settings_account_plan", labels: [planLabel] },
+        {
+          id: "settings_account_session",
+          labels: [
+            m.settings_account_refresh_action(),
+            m.settings_account_sign_out_action(),
+          ],
+        },
+      ]);
+    },
+  );
 
   it("tells a researcher whose sign-in ended to sign in again", () => {
     const state = AccountState.SignedOut({ notice: "ended" });

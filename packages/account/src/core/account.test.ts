@@ -266,6 +266,32 @@ describe("the account core against the cloud stand-in", () => {
     }),
   );
 
+  it.live(
+    "opens the account page and the plan page of the account origin of the session, and closes neither page at the unload",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, browser, before } = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const vault = yield* signedInVault;
+            yield* vault.service.openCloudPage("account");
+            assert.deepStrictEqual(vault.browser.opened, []);
+
+            yield* vault.signedIn;
+            const before = vault.browser.calls.length;
+            yield* vault.service.openCloudPage("account");
+            yield* vault.service.openCloudPage("billing");
+            return { ...vault, before };
+          }),
+        );
+
+        assert.deepStrictEqual(browser.opened.slice(-2), [
+          `${cloud.accountOrigin}/account`,
+          `${cloud.accountOrigin}/billing`,
+        ]);
+        assert.deepStrictEqual(browser.calls.slice(before), ["open", "open"]);
+      }),
+  );
+
   it.live("shows a changed plan after a new read", () =>
     Effect.gen(function* () {
       const { cloud, account, service, answer } = yield* signedInVault;

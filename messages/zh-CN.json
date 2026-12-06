@@ -1860,10 +1860,14 @@
   "settings_account_plan_name": "方案",
   "settings_account_loading_desc": "正在加载账户信息…",
   "settings_account_load_failed": "ZotLit 无法加载账户信息，请重试。",
-  "settings_account_load_failed_connection": "ZotLit 无法加载账户信息。请检查网络连接，然后选择“刷新”。",
-  "settings_account_refresh_action": "刷新",
-  "settings_account_sign_out_name": "退出登录",
+  "settings_account_load_failed_connection": "ZotLit 无法加载账户信息。请检查网络连接，然后选择“重新检查”。",
+  "settings_account_refresh_action": "重新检查",
   "settings_account_sign_out_action": "退出登录",
+  "settings_account_session_name": "当前仓库",
+  "settings_account_session_desc": "已登录 ZotLit Cloud。你在网站上所做的更改可能需要稍等才会显示在这里。",
+  "settings_account_plan_manage_action": "管理方案",
+  "settings_account_plan_buy_action": "购买方案",
+  "settings_account_manage_action": "管理账户",
   "settings_account_plan_none": "无方案",
   "settings_account_plan_until": [
     {

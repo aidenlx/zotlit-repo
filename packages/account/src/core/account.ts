@@ -25,7 +25,8 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import type { AccountApi, AccountApiError } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
-import type { CloudConfig } from "./cloud.ts";
+import type { CloudConfig, CloudPage } from "./cloud.ts";
+import { cloudPageUrl } from "./cloud.ts";
 import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
 import { oauthClient } from "./oauth.ts";
 import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
@@ -69,6 +70,7 @@ export class Account extends Context.Service<
     readonly signInWithCode: Effect.Effect<void>;
     readonly cancelSignIn: Effect.Effect<void>;
     readonly openCodePage: Effect.Effect<void, BrowserOpenFailed>;
+    openCloudPage(page: CloudPage): Effect.Effect<void, BrowserOpenFailed>;
     receiveCallback(params: CallbackParams): Effect.Effect<CallbackOutcome>;
     receiveSignedOut(state: string | undefined): Effect.Effect<void>;
     readonly reload: Effect.Effect<void>;
@@ -658,6 +660,14 @@ export const layerAccount = (options: AccountOptions) =>
         );
       }).pipe(Effect.withSpan("Account.openCodePage"));
 
+      const openCloudPage = Effect.fn("Account.openCloudPage")(function* (
+        cloudPage: CloudPage,
+      ) {
+        const current = yield* Ref.get(session);
+        if (Option.isNone(current)) return;
+        yield* browser.open(cloudPageUrl(current.value.config, cloudPage));
+      });
+
       const failed = (reason: CallbackFailure) =>
         CallbackOutcome.Failed({ reason });
 
@@ -781,6 +791,7 @@ export const layerAccount = (options: AccountOptions) =>
         signInWithCode,
         cancelSignIn,
         openCodePage,
+        openCloudPage,
         receiveCallback,
         receiveSignedOut,
         reload,
