@@ -1,7 +1,6 @@
 // oxlint-disable-next-line typescript/triple-slash-reference -- the inlang plugins ship no types, and the reference carries their ambient modules to each consumer of this source
 /// <reference path="./inlang-plugins.d.ts" />
 
-import mFunctionMatcherPlugin from "@inlang/plugin-m-function-matcher";
 import messageFormatPlugin from "@inlang/plugin-message-format";
 import type {
   BundleNested,
@@ -242,10 +241,7 @@ const RESERVED_IDENTIFIERS = new Set([
   "yield",
 ]);
 
-export const INLANG_PLUGINS: InlangPlugin[] = [
-  messageFormatPlugin,
-  mFunctionMatcherPlugin,
-];
+export const INLANG_PLUGINS: InlangPlugin[] = [messageFormatPlugin];
 
 export async function compile(
   options: CompileOptions = {},

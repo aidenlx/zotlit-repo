@@ -2151,9 +2151,6 @@ importers:
 
   packages/obsidian-i18n:
     dependencies:
-      '@inlang/plugin-m-function-matcher':
-        specifier: 2.2.9
-        version: 2.2.9
       '@inlang/plugin-message-format':
         specifier: 'catalog:'
         version: 4.4.1
@@ -2300,10 +2297,10 @@ importers:
       '@inlang/paraglide-js':
         specifier: ^2.24.1
         version: 2.24.1(typescript@7.0.2)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0))
-    devDependencies:
       '@inlang/plugin-message-format':
         specifier: 'catalog:'
         version: 4.4.1
+    devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
@@ -4680,18 +4677,11 @@ packages:
       vite:
         optional: true
 
-  '@inlang/plugin-m-function-matcher@2.2.9':
-    resolution: {integrity: sha512-FqrEw6p5UKn0fVLedILx5vjEAPAl01Uuv1xlF6pQ9XMxpDsTUSOAPrjWuus1jiPBnYEdbK8cP43Ni0e3IPz9aQ==}
-
   '@inlang/plugin-message-format@4.4.1':
     resolution: {integrity: sha512-gI918CgIbOzrSk8BdETtARYVo3WcojjD33ASmn+taeNunkgrN5U4TkEqpC3yDJ+G0tMZm1mhEzS3dn3JwJpQoA==}
 
   '@inlang/recommend-sherlock@0.2.1':
     resolution: {integrity: sha512-ckv8HvHy/iTqaVAEKrr+gnl+p3XFNwe5D2+6w6wJk2ORV2XkcRkKOJ/XsTUJbPSiyi4PI+p+T3bqbmNx/rDUlg==}
-
-  '@inlang/sdk@2.10.2':
-    resolution: {integrity: sha512-O1ki72SNK6LPagaGrvlioBb1mWKvump7cO7P85hfGZjdFTmDdn3icI0A6MvaBsB3P9KQHAjzyubnN1OslGufTw==}
-    engines: {node: '>=20.0.0'}
 
   '@inlang/sdk@2.9.3':
     resolution: {integrity: sha512-E/SxcSji8WIt4DqQG9APlOs6tVtJxrrOUS3dE4ho3pWRCLLIY0PIVzgNwSukuFT+m8LuJDFwpRY5VY3ryzyGWQ==}
@@ -12312,12 +12302,6 @@ snapshots:
       typescript: 7.0.2
       vite: 8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.0)
 
-  '@inlang/plugin-m-function-matcher@2.2.9':
-    dependencies:
-      '@inlang/sdk': 2.10.2
-    transitivePeerDependencies:
-      - babel-plugin-macros
-
   '@inlang/plugin-message-format@4.4.1':
     dependencies:
       flat: 6.0.1
@@ -12325,16 +12309,6 @@ snapshots:
   '@inlang/recommend-sherlock@0.2.1':
     dependencies:
       comment-json: 4.6.2
-
-  '@inlang/sdk@2.10.2':
-    dependencies:
-      '@lix-js/sdk': 0.4.10
-      '@sinclair/typebox': 0.31.28
-      kysely: 0.28.17
-      sqlite-wasm-kysely: 0.3.0(kysely@0.28.17)
-      uuid: 14.0.0
-    transitivePeerDependencies:
-      - babel-plugin-macros
 
   '@inlang/sdk@2.9.3':
     dependencies:

@@ -12,10 +12,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@inlang/paraglide-js": "^2.24.1"
+    "@inlang/paraglide-js": "^2.24.1",
+    "@inlang/plugin-message-format": "catalog:"
   },
   "devDependencies": {
-    "@inlang/plugin-message-format": "catalog:",
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",
     "oxlint": "catalog:",
