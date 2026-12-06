@@ -18,7 +18,7 @@ const run = (action: AccountAction, win: Window) =>
     switch (action) {
       case "sign-in":
       case "continue":
-        return SignInSurface.use((surface) => surface.start(win));
+        return SignInSurface.use((surface) => surface.start(win, "settings"));
       case "refresh":
         return account.reload;
       case "manage-account":
@@ -75,7 +75,6 @@ export function accountGroup(
   return {
     type: "group",
     id: ACCOUNT_GROUP_ID,
-    heading: m.settings_account_heading(),
     items: accountRows(state).map((row) => rowItem(ctx, row)),
   };
 }

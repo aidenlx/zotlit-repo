@@ -24,6 +24,8 @@ declare module "./page-helpers.ts" {
   interface PageScratch {
     accountOnlineFetch?: typeof fetch;
     accountRefusedRevocations?: number;
+    accountRowFlashed?: boolean;
+    accountRowObserver?: MutationObserver;
   }
 }
 
@@ -44,7 +46,7 @@ const LATER_PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback, opens the account page of the cloud from the account Menu and shows a plan changed on the website after Check again, shows the account again after a plugin reload, signs out from the Menu while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes and hands it back through Continue in the settings; with the settings in their own window, the dialog opens there and a cancelled sign-in brings that window to the front with its notice, a later press in the vault window moves the dialog there with the same code, and a denied code shows its reason in the open dialog with no notice", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a cancelled sign-in brings that window to the front with its notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -104,7 +106,6 @@ describe.skipIf(!reachable)("Account", () => {
     type Target = {
       readonly row?: string;
       readonly dialog?: true;
-      readonly menu?: true;
       readonly selector?: string;
       readonly label?: string;
     };
@@ -128,11 +129,8 @@ describe.skipIf(!reachable)("Account", () => {
                       doc?.querySelector<HTMLElement>("[data-zotlit-sign-in]"),
                     )
                     .find((el) => el != null)
-                : target.menu
-                  ? document.querySelector<HTMLElement>(".menu")
-                  : app.workspace.getLeavesOfType("zotlit-library")[0]?.view
-                      .containerEl;
-            if (target.menu) await page.menuReady();
+                : app.workspace.getLeavesOfType("zotlit-library")[0]?.view
+                    .containerEl;
             const el =
               target.label === undefined
                 ? scope?.querySelector<HTMLElement>(target.selector ?? "")
@@ -197,16 +195,72 @@ describe.skipIf(!reachable)("Account", () => {
         },
         undefined,
       );
-    const menuShows = (expected: string, what: string) =>
-      obRunUntil(
+    const pressRevealing = (selector: string, what: string) =>
+      obRun(
         run.vaultId,
-        () =>
-          Array.from(
-            document.querySelectorAll(".menu .menu-item"),
-            (item) => item.textContent,
-          ),
-        undefined,
-        { ready: (items) => items.includes(expected), what },
+        async ({ app, page }, { selector, what, rowName }) => {
+          app.setting.close();
+          app.vault.setConfig("settingsPopoutWindow", false);
+          let flashed = false;
+          const observer = new MutationObserver((records) => {
+            for (const { target } of records)
+              if (
+                target instanceof HTMLElement &&
+                target.classList.contains("is-flashing") &&
+                target.querySelector(".setting-item-name")?.textContent ===
+                  rowName
+              )
+                flashed = true;
+          });
+          observer.observe(document.body, {
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["class"],
+          });
+          try {
+            page.press(
+              app.workspace
+                .getLeavesOfType("zotlit-library")[0]
+                ?.view.containerEl.querySelector<HTMLElement>(selector),
+              what,
+            );
+            await page.until(
+              `${what} to reveal the account row in the settings`,
+              () => (flashed ? true : null),
+              10_000,
+            );
+            return {
+              open: app.setting.isOpen,
+              tab: app.setting.activeTab?.id ?? null,
+              pages: app.setting.pageStack.length,
+              dialog: document.querySelector("[data-zotlit-sign-in]") !== null,
+            };
+          } finally {
+            observer.disconnect();
+          }
+        },
+        { selector, what, rowName: m.settings_account_name() },
+      );
+    const accountCard = () =>
+      obRun(
+        run.vaultId,
+        ({ app, page }, { rowName }) => {
+          const card = page.settingRow(rowName)?.closest(".setting-group");
+          const names = (group: Element | null | undefined) =>
+            Array.from(
+              group?.querySelectorAll(".setting-item-name") ?? [],
+              (name) => name.textContent,
+            );
+          return {
+            top: (app.setting.activeTab?.settingItems ?? [])
+              .slice(0, 3)
+              .map((item) => item.id),
+            heading: card?.querySelector(".setting-item-heading") != null,
+            before: names(card?.previousElementSibling),
+            after: names(card?.nextElementSibling)[0] ?? null,
+          };
+        },
+        { rowName: m.settings_account_name() },
       );
     const noticeShows = (notice: string, what: string) =>
       obRunUntil(
@@ -449,6 +503,19 @@ describe.skipIf(!reachable)("Account", () => {
           m.settings_account_sign_in_desc(),
           "the Account group in the settings window to offer the sign-in",
         );
+        const card = await accountCard();
+        expect(card).toMatchObject({
+          top: [
+            "settings_resources",
+            "settings_account",
+            "settings_profile_folder",
+          ],
+          heading: false,
+          after: m.settings_profile_folder_name(),
+        });
+        expect(card.before).toContain(m.settings_resources_docs_name());
+        expect(card.before).toContain(m.settings_resources_help_name());
+        await screenshotSettingsWindow("settings-window-home");
         const windowAttempt = new URL(
           await pressAt(
             {
@@ -516,10 +583,6 @@ describe.skipIf(!reachable)("Account", () => {
               return {
                 settingsFocused: win?.document.hasFocus() ?? null,
                 vaultFocused: document.hasFocus(),
-                reason:
-                  win?.document.querySelector(
-                    "[data-zotlit-sign-in] .mod-warning",
-                  )?.textContent ?? null,
                 settingsNotices: win ? notices(win.document) : null,
                 vaultNotices: notices(document),
               };
@@ -529,7 +592,6 @@ describe.skipIf(!reachable)("Account", () => {
         ).toEqual({
           settingsFocused: true,
           vaultFocused: false,
-          reason: m.settings_account_sign_in_cancelled(),
           settingsNotices: [m.notice_account_sign_in_cancelled()],
           vaultNotices: [],
         });
@@ -600,16 +662,13 @@ describe.skipIf(!reachable)("Account", () => {
         expect(
           await signInDialog(
             (state) => state === "start",
-            "the Sign-in dialog to show the denied code",
+            "the Sign-in dialog to offer the sign-in again after the denied code",
           ),
         ).toMatchObject({ settingsWindow: false, dialogs: 1 });
         expect(
           await obRun(
             run.vaultId,
             ({ app }) => ({
-              reason:
-                document.querySelector("[data-zotlit-sign-in] .mod-warning")
-                  ?.textContent ?? null,
               notices: [
                 document,
                 app.setting.getPopoutWindow()?.document,
@@ -623,8 +682,7 @@ describe.skipIf(!reachable)("Account", () => {
             undefined,
           ),
         ).toEqual({
-          reason: m.settings_account_sign_in_cancelled(),
-          notices: [],
+          notices: [m.notice_account_sign_in_cancelled()],
         });
         await pressAt(
           { dialog: true, label: m.account_sign_in_use_code_action() },
@@ -641,6 +699,144 @@ describe.skipIf(!reachable)("Account", () => {
         await signInDialog(
           (state) => state === "closed",
           "Cancel to end the sign-in and close the dialog",
+        );
+        await obRun(
+          run.vaultId,
+          ({ app }) => {
+            for (const doc of [
+              document,
+              app.setting.getPopoutWindow()?.document,
+            ])
+              for (const notice of doc?.querySelectorAll<HTMLElement>(
+                ".notice",
+              ) ?? [])
+                notice.click();
+          },
+          undefined,
+        );
+        await rowShows(
+          m.settings_account_name(),
+          m.settings_account_sign_in_desc(),
+          "the account row in the settings window to offer the sign-in after the Cancel",
+        );
+        const settingsAuthorizeUrl = await pressAt(
+          {
+            row: m.settings_account_name(),
+            label: m.settings_account_sign_in_action(),
+          },
+          "Sign in in the settings window",
+          true,
+        );
+        expect(
+          await signInDialog(
+            (state) => state === "waiting",
+            "the Sign-in dialog of the settings row to wait for the browser in the settings window",
+          ),
+        ).toMatchObject({ settingsWindow: true });
+        const settingsCallback = await completeSignIn(
+          settingsAuthorizeUrl,
+          RESEARCHER,
+        );
+        await obRun(
+          run.vaultId,
+          ({ app, page }, { rowName }) => {
+            const win = app.setting.getPopoutWindow()!;
+            page.scratch.accountRowFlashed = false;
+            const observer = new MutationObserver((records) => {
+              for (const { target } of records)
+                if (
+                  target.nodeType === Node.ELEMENT_NODE &&
+                  (target as Element).classList.contains("is-flashing") &&
+                  (target as Element).querySelector(".setting-item-name")
+                    ?.textContent === rowName
+                )
+                  page.scratch.accountRowFlashed = true;
+            });
+            observer.observe(win.document.body, {
+              subtree: true,
+              attributes: true,
+              attributeFilter: ["class"],
+            });
+            page.scratch.accountRowObserver = observer;
+          },
+          { rowName: m.settings_account_name() },
+        );
+        step.defer(() =>
+          obRun(
+            run.vaultId,
+            ({ page }) => {
+              page.scratch.accountRowObserver?.disconnect();
+              delete page.scratch.accountRowObserver;
+              delete page.scratch.accountRowFlashed;
+            },
+            undefined,
+          ),
+        );
+        await focusVaultWindow();
+        await sendLink(settingsCallback.href);
+        await obRunUntil(
+          run.vaultId,
+          ({ page }) => page.scratch.accountRowFlashed === true,
+          undefined,
+          {
+            ready: (flashed) => flashed,
+            what: "the sign-in from the settings row to reveal the account row in the settings window",
+          },
+        );
+        expect(
+          await obRunUntil(
+            run.vaultId,
+            ({ app }, { notice }) => {
+              const win = app.setting.getPopoutWindow();
+              const notices = (doc: Document) =>
+                Array.from(
+                  doc.querySelectorAll(".notice"),
+                  (node) => node.textContent,
+                ).filter((text) => text === notice);
+              return {
+                settingsFocused: win?.document.hasFocus() ?? null,
+                vaultFocused: document.hasFocus(),
+                tab: app.setting.activeTab?.id ?? null,
+                pages: app.setting.pageStack.length,
+                dialog:
+                  win?.document.querySelector("[data-zotlit-sign-in]") != null,
+                settingsNotices: win ? notices(win.document) : null,
+                vaultNotices: notices(document),
+              };
+            },
+            { notice: m.notice_account_signed_in() },
+            {
+              ready: ({ settingsNotices, vaultNotices }) =>
+                (settingsNotices?.length ?? 0) + vaultNotices.length > 0,
+              what: "the notice of the sign-in from the settings row",
+            },
+          ),
+        ).toEqual({
+          settingsFocused: true,
+          vaultFocused: false,
+          tab: "zotlit",
+          pages: 0,
+          dialog: false,
+          settingsNotices: [m.notice_account_signed_in()],
+          vaultNotices: [],
+        });
+        await rowShows(
+          m.settings_account_name(),
+          signedInAs,
+          "the account row in the settings window to say who signed in",
+        );
+        await screenshotSettingsWindow("settings-window-revealed");
+        await pressAt(
+          {
+            row: m.settings_account_name(),
+            label: m.settings_account_sign_out_action(),
+          },
+          "Sign out in the settings window",
+        );
+        await rowShows(
+          m.settings_account_name(),
+          m.settings_account_sign_in_desc(),
+          "the account row in the settings window to offer the sign-in after the sign-out",
         );
       }
 
@@ -725,85 +921,58 @@ describe.skipIf(!reachable)("Account", () => {
         ),
       ).toEqual({ action: true, rowIcon: true, atBottom: true });
       await screenshot("library-view-signed-in");
-
-      await pressAt(libraryRow, "the account row of the Library Tree");
       expect(
-        await menuShows(
-          m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
-          "the account Menu to show the plan",
+        await obRun(run.vaultId, ({ app }) => app.setting.isOpen, undefined),
+      ).toBe(false);
+
+      expect(
+        await pressRevealing(
+          libraryRow.selector,
+          "the account row of the Library Tree",
         ),
-      ).toEqual([
-        RESEARCHER.email,
+      ).toEqual({ open: true, tab: "zotlit", pages: 0, dialog: false });
+      await screenshot("settings-revealed");
+      await rowShows(
+        m.settings_account_name(),
         m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
-        m.settings_account_refresh_action(),
-        m.account_menu_manage_action(),
-        m.settings_account_sign_out_action(),
-      ]);
+        "the revealed account row to show the plan",
+      );
       expect(
         await pressAt(
           {
-            menu: true,
-            selector: ".menu-item",
-            label: m.account_menu_manage_action(),
+            row: m.settings_account_name(),
+            label: m.settings_account_manage_action(),
           },
-          "Manage account",
+          "Manage",
           true,
         ),
       ).toBe(`${cloud.accountOrigin}/account`);
       cloud.setPlan(researcher.id, {});
-      await pressAt(libraryRow, "the account row of the Library Tree");
-      await menuShows(
-        m.settings_account_refresh_action(),
-        "the account Menu to offer Check again",
-      );
       await pressAt(
         {
-          menu: true,
-          selector: ".menu-item",
+          row: m.settings_account_name(),
+          selector: ".clickable-icon",
           label: m.settings_account_refresh_action(),
         },
         "Check again",
       );
-      await obRunUntil(
-        run.vaultId,
-        async ({ app, page }, { row, plan }) => {
-          if (document.querySelector(".menu") === null)
-            page.press(
-              app.workspace
-                .getLeavesOfType("zotlit-library")[0]
-                ?.view.containerEl.querySelector<HTMLElement>(row),
-              "the account row of the Library Tree",
-            );
-          await page.menuReady();
-          const items = Array.from(
-            document.querySelectorAll(".menu .menu-item"),
-            (item) => item.textContent,
-          );
-          if (!items.includes(plan))
-            document.dispatchEvent(
-              new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-            );
-          return items;
-        },
-        { row: libraryRow.selector, plan: m.settings_account_plan_none() },
-        {
-          ready: (items) => items.includes(m.settings_account_plan_none()),
-          what: "the account Menu to show that the account has no plan after Check again",
-        },
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_plan_none(),
+        "the account row to show that the account has no plan after Check again",
       );
-      await closeTopWithEscape();
       cloud.setPlan(researcher.id, { planUntil: LATER_PLAN_UNTIL });
       await closeNotices();
-      await pressAt(libraryAction, "the Account action of the Library View");
-      await menuShows(
-        m.settings_account_refresh_action(),
-        "the account Menu of the Account action to offer Check again",
-      );
-      await screenshot("menu");
+      expect(
+        await pressRevealing(
+          libraryAction.selector,
+          "the Account action of the Library View",
+        ),
+      ).toEqual({ open: true, tab: "zotlit", pages: 0, dialog: false });
       await pressAt(
         {
-          menu: true,
-          selector: ".menu-item",
+          row: m.settings_account_name(),
+          selector: ".clickable-icon",
           label: m.settings_account_refresh_action(),
         },
         "Check again",
@@ -817,15 +986,16 @@ describe.skipIf(!reachable)("Account", () => {
       await rowShows(
         m.settings_account_name(),
         m.settings_account_plan_until({ date: LATER_PLAN_UNTIL.getTime() }),
-        "the Account group to show the plan that changed on the website after Check again in the Menu",
+        "the Account group to show the plan that changed on the website after Check again in the row that the Account action revealed",
       );
-      expect(
-        await obRun(
-          run.vaultId,
-          ({ app }) => app.setting.activeTab?.settingItems[0]?.id ?? null,
-          undefined,
-        ),
-      ).toBe("settings_account");
+      expect(await accountCard()).toMatchObject({
+        top: [
+          "settings_resources",
+          "settings_account",
+          "settings_profile_folder",
+        ],
+        heading: false,
+      });
       await screenshot("settings-signed-in");
       expect(await signInKeys()).toEqual([]);
       expect(await sessionRecord()).toEqual({ held: true, ofCloud: true });
@@ -868,15 +1038,13 @@ describe.skipIf(!reachable)("Account", () => {
         },
         { revoke: `${cloud.accountOrigin}/api/auth/oauth2/revoke` },
       );
-      await pressAt(libraryRow, "the account row of the Library Tree");
-      await menuShows(
-        m.settings_account_sign_out_action(),
-        "the account Menu to offer the sign-out",
+      await pressRevealing(
+        libraryRow.selector,
+        "the account row of the Library Tree",
       );
       await pressAt(
         {
-          menu: true,
-          selector: ".menu-item",
+          row: m.settings_account_name(),
           label: m.settings_account_sign_out_action(),
         },
         "Sign out",
@@ -1040,6 +1208,9 @@ describe.skipIf(!reachable)("Account", () => {
         m.notice_account_signed_in(),
         "the notice of the code sign-in while the dialog is closed",
       );
+      expect(
+        await obRun(run.vaultId, ({ app }) => app.setting.isOpen, undefined),
+      ).toBe(false);
       await libraryRowShows(
         RESEARCHER.name,
         "the account row of the Library Tree to name the account after the code was allowed",

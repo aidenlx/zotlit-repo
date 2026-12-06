@@ -1,7 +1,9 @@
 import { Duration, Effect, Option } from "effect";
+import type { App } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -20,9 +22,11 @@ interface ElectronWindow {
 
 export const FOCUS_WAIT = Duration.millis(500);
 
-const focusSignInWindow = (win: Window) =>
+const focusSettingsWindow = (app: App, tabId: string) =>
   Effect.gen(function* () {
-    if (win.document.hasFocus()) return;
+    const { setting } = app;
+    const win = setting.getPopoutWindow();
+    if (!win || setting.activeTab?.id !== tabId) return;
     const { electronWindow } = win as Window & {
       electronWindow: ElectronWindow;
     };
@@ -35,9 +39,10 @@ const focusSignInWindow = (win: Window) =>
     }).pipe(Effect.timeoutOption(FOCUS_WAIT));
   }).pipe(
     Effect.catchDefect((error) =>
-      Effect.logWarning(
-        "Could not bring the window of the Sign-in dialog to the front",
-      ).pipe(Effect.annotateLogs({ error }), withLogCategory("account")),
+      Effect.logWarning("Could not bring the settings to the front").pipe(
+        Effect.annotateLogs({ error }),
+        withLogCategory("account"),
+      ),
     ),
   );
 
@@ -50,10 +55,11 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
     if (
       platform.isDesktopApp &&
       state._tag === "SigningIn" &&
-      state.attempt.id === data.state
+      state.attempt.id === data.state &&
+      (yield* SignInSurface.use((surface) => surface.startedInSettings))
     ) {
-      const win = yield* SignInSurface.use((surface) => surface.window);
-      if (Option.isSome(win)) yield* focusSignInWindow(win.value);
+      const { app, manifest } = yield* PluginHost;
+      yield* focusSettingsWindow(app, manifest.id);
     }
     const outcome = yield* account.receiveCallback({
       state: data.state,

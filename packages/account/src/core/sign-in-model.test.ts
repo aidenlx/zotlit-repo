@@ -4,8 +4,13 @@ import { describe, expect, it } from "vitest";
 import type { Me } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { planText } from "./page-model.ts";
-import { accountMenu, attemptEndNotice, signInView } from "./sign-in-model.ts";
+import {
+  attemptEndNotice,
+  entryAction,
+  revealsAccountRow,
+  signInView,
+  startEndNotice,
+} from "./sign-in-model.ts";
 import type { SignedOutNotice } from "./state.ts";
 import { AccountRead, AccountState } from "./state.ts";
 
@@ -36,22 +41,10 @@ const signedOut = (notice: SignedOutNotice) =>
 const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });
 
 describe("the view of the Sign-in dialog", () => {
-  it("offers the sign-in with no reason line while signed out", () => {
-    expect(signInView(signedOut("none"))).toEqual({ kind: "start" });
-  });
-
-  it.each([
-    ["cancelled", m.settings_account_sign_in_cancelled()],
-    ["failed", m.settings_account_sign_in_failed()],
-    ["ended", m.settings_account_sign_in_ended()],
-    ["code-expired", m.settings_account_code_expired()],
-  ] as const)(
-    "gives the reason line of a %s sign-in with the sign-in",
-    (notice, warning) => {
-      expect(signInView(signedOut(notice))).toEqual({
-        kind: "start",
-        warning,
-      });
+  it.each(["none", "cancelled", "failed", "ended", "code-expired"] as const)(
+    "offers the sign-in with no reason line, which the notice gives, after a %s end",
+    (notice) => {
+      expect(signInView(signedOut(notice))).toEqual({ kind: "start" });
     },
   );
 
@@ -75,114 +68,109 @@ describe("the view of the Sign-in dialog", () => {
   });
 });
 
-describe("the account Menu", () => {
-  it("is not given before the sign-in ends", () => {
-    expect(accountMenu(signedOut("none"))).toBeUndefined();
-    expect(accountMenu(browserAttempt)).toBeUndefined();
-  });
-
-  it("says that the account loads and offers only the sign-out", () => {
-    expect(accountMenu(signedIn(AccountRead.Loading()))).toEqual({
-      lines: [m.settings_account_loading_desc()],
-      items: [
-        {
-          kind: "sign-out",
-          label: m.settings_account_sign_out_action(),
-          icon: "log-out",
-        },
-      ],
-    });
-  });
-
-  it("names the e-mail address and the plan, then Check again, Manage account and Sign out", () => {
-    expect(
-      accountMenu(signedIn(AccountRead.Read({ me: ADA, failure: "none" }))),
-    ).toEqual({
-      lines: ["ada@example.edu", planText(ADA)],
-      items: [
-        {
-          kind: "refresh",
-          label: m.settings_account_refresh_action(),
-          icon: "refresh-cw",
-        },
-        {
-          kind: "manage-account",
-          label: m.account_menu_manage_action(),
-          icon: "external-link",
-        },
-        {
-          kind: "sign-out",
-          label: m.settings_account_sign_out_action(),
-          icon: "log-out",
-        },
-      ],
-    });
-  });
-
-  it("puts the failure line first and keeps Check again after a failed read", () => {
-    const read = accountMenu(
-      signedIn(AccountRead.Read({ me: ADA, failure: "connection" })),
-    );
-    const unread = accountMenu(
+describe("a press on an account entry", () => {
+  it.each([
+    ["signed out", signedOut("none"), "sign-in"],
+    ["a browser sign-in waits", browserAttempt, "sign-in"],
+    ["a code sign-in waits", codeAttempt, "sign-in"],
+    [
+      "the account loads",
+      signedIn(AccountRead.Loading()),
+      "reveal-account-row",
+    ],
+    [
+      "the account was read",
+      signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
+      "reveal-account-row",
+    ],
+    [
+      "the account was never read",
       signedIn(AccountRead.Unread({ failure: "other" })),
-    );
+      "reveal-account-row",
+    ],
+  ] as const)("while %s gives %s", (_case, state, action) => {
+    expect(entryAction(state)).toBe(action);
+  });
+});
 
-    expect(read?.lines).toEqual([
-      m.settings_account_load_failed_connection(),
-      "ada@example.edu",
-      planText(ADA),
-    ]);
-    expect(unread?.lines).toEqual([m.settings_account_load_failed()]);
-    expect(unread?.items.map(({ kind }) => kind)).toEqual([
-      "refresh",
-      "manage-account",
-      "sign-out",
-    ]);
+describe("the account row after a sign-in", () => {
+  it.each([browserAttempt, codeAttempt])(
+    "is revealed when the sign-in that the settings started ends signed in %#",
+    (attempt) => {
+      expect(
+        revealsAccountRow(attempt, signedIn(AccountRead.Loading()), true),
+      ).toBe(true);
+    },
+  );
+
+  it("is not revealed when the sign-in started in the Library View or the command", () => {
+    expect(
+      revealsAccountRow(browserAttempt, signedIn(AccountRead.Loading()), false),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["a failed sign-in", browserAttempt, signedOut("failed")],
+    ["a cancelled code", codeAttempt, signedOut("cancelled")],
+    [
+      "a read of the account",
+      signedIn(AccountRead.Loading()),
+      signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
+    ],
+  ] as const)("is not revealed after %s", (_case, before, after) => {
+    expect(revealsAccountRow(before, after, true)).toBe(false);
+  });
+});
+
+describe("the notice of a sign-in that ends while it starts", () => {
+  it("says the sign-in failed when the page or the code could not be had", () => {
+    expect(startEndNotice(browserAttempt, signedOut("failed"))).toBe(
+      m.notice_account_sign_in_failed(),
+    );
+    expect(startEndNotice(signedOut("none"), signedOut("failed"))).toBe(
+      m.notice_account_sign_in_failed(),
+    );
+  });
+
+  it("gives none when the start left the state as it was", () => {
+    const failed = signedOut("failed");
+    expect(startEndNotice(failed, failed)).toBeUndefined();
+  });
+
+  it.each([
+    ["waits for the browser", browserAttempt],
+    ["shows a code", codeAttempt],
+    ["was cancelled", signedOut("cancelled")],
+  ] as const)("gives none when the sign-in %s", (_case, after) => {
+    expect(startEndNotice(signedOut("none"), after)).toBeUndefined();
   });
 });
 
 describe("the notice at the end of a code sign-in", () => {
-  it.each([true, false])(
-    "says signed in after the code was allowed, with the dialog open: %s",
-    (dialogOpen) => {
-      expect(
-        attemptEndNotice(
-          codeAttempt,
-          signedIn(AccountRead.Loading()),
-          dialogOpen,
-        ),
-      ).toBe(m.notice_account_signed_in());
-    },
-  );
+  it("says signed in after the code was allowed", () => {
+    expect(attemptEndNotice(codeAttempt, signedIn(AccountRead.Loading()))).toBe(
+      m.notice_account_signed_in(),
+    );
+  });
 
   it.each([
     ["code-expired", m.settings_account_code_expired()],
     ["failed", m.notice_account_sign_in_failed()],
     ["cancelled", m.notice_account_sign_in_cancelled()],
-  ] as const)(
-    "gives the reason of a %s code only while the dialog is closed",
-    (notice, text) => {
-      expect(attemptEndNotice(codeAttempt, signedOut(notice), false)).toBe(
-        text,
-      );
-      expect(
-        attemptEndNotice(codeAttempt, signedOut(notice), true),
-      ).toBeUndefined();
-    },
-  );
+  ] as const)("gives the reason of a %s code", (notice, text) => {
+    expect(attemptEndNotice(codeAttempt, signedOut(notice))).toBe(text);
+  });
 
   it("gives none for a Cancel in the plugin", () => {
-    expect(
-      attemptEndNotice(codeAttempt, signedOut("none"), false),
-    ).toBeUndefined();
+    expect(attemptEndNotice(codeAttempt, signedOut("none"))).toBeUndefined();
   });
 
   it("gives none at the end of a browser sign-in, whose callback shows its own notice", () => {
     expect(
-      attemptEndNotice(browserAttempt, signedIn(AccountRead.Loading()), false),
+      attemptEndNotice(browserAttempt, signedIn(AccountRead.Loading())),
     ).toBeUndefined();
     expect(
-      attemptEndNotice(browserAttempt, signedOut("failed"), false),
+      attemptEndNotice(browserAttempt, signedOut("failed")),
     ).toBeUndefined();
   });
 });

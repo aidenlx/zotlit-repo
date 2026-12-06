@@ -1,7 +1,8 @@
-import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
+import { Context, Effect, Layer, Schema, Stream } from "effect";
 
 import { openModalIn } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -9,19 +10,26 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { SignInDialog } from "./sign-in-dialog.ts";
 
 import { Account } from "#core/account.ts";
-import { attemptEndNotice, signInView } from "#core/sign-in-model.ts";
+import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
+import {
+  attemptEndNotice,
+  revealsAccountRow,
+  signInView,
+  startEndNotice,
+} from "#core/sign-in-model.ts";
 
 class ClipboardWriteFailed extends Schema.TaggedError<
   ClipboardWriteFailed,
   { readonly brand: unique symbol }
 >()("ClipboardWriteFailed", {}) {}
 
+export type SignInOrigin = "settings" | "elsewhere";
+
 export class SignInSurface extends Context.Service<
   SignInSurface,
   {
-    start(win: Window): Effect.Effect<void>;
-    readonly window: Effect.Effect<Option.Option<Window>>;
-    run<A, E>(effect: Effect.Effect<A, E>): Effect.Effect<void>;
+    start(win: Window, origin: SignInOrigin): Effect.Effect<void>;
+    readonly startedInSettings: Effect.Effect<boolean>;
   }
 >()("zotlit/account/SignInSurface") {}
 
@@ -34,11 +42,12 @@ export const layerSignInSurface: Layer.Layer<
   Effect.gen(function* () {
     const account = yield* Account;
     const notifier = yield* Notifier;
-    const { app } = yield* PluginHost;
+    const { app, manifest } = yield* PluginHost;
     const bridge = yield* scopedBridge;
     let current = yield* account.state;
     let shown: { readonly dialog: SignInDialog; readonly win: Window } | null =
       null;
+    let origin: SignInOrigin = "elsewhere";
 
     const fire = <A, E>(effect: Effect.Effect<A, E>) =>
       bridge.runAndForget(
@@ -48,10 +57,18 @@ export const layerSignInSurface: Layer.Layer<
       );
     const run = <A, E>(effect: Effect.Effect<A, E>) =>
       Effect.sync(() => fire(effect));
+    const begin = <A, E>(effect: Effect.Effect<A, E>) =>
+      Effect.gen(function* () {
+        const before = yield* account.state;
+        yield* effect;
+        const after = yield* account.state;
+        const notice = startEndNotice(before, after);
+        if (notice !== undefined) yield* notifier.show(notice);
+      });
     const close = () => shown?.dialog.close();
     const actions = {
-      signIn: () => fire(account.signIn),
-      useCode: () => fire(account.signInWithCode),
+      signIn: () => fire(begin(account.signIn)),
+      useCode: () => fire(begin(account.signInWithCode)),
       cancel: () => {
         close();
         fire(account.cancelSignIn);
@@ -80,24 +97,31 @@ export const layerSignInSurface: Layer.Layer<
 
     yield* Stream.runForEach(account.changes, (state) =>
       Effect.gen(function* () {
-        const notice = attemptEndNotice(current, state, shown !== null);
+        const notice = attemptEndNotice(current, state);
+        const reveal =
+          revealsAccountRow(current, state, origin === "settings") &&
+          app.setting.isOpen;
         current = state;
         if (state._tag === "SignedIn") close();
         else shown?.dialog.draw(signInView(state));
+        if (reveal) revealSetting(app, manifest.id, ACCOUNT_ROW_ID);
         if (notice !== undefined) yield* notifier.show(notice);
       }),
     ).pipe(Effect.forkScoped);
     yield* Effect.addFinalizer(() => Effect.sync(close));
 
     return SignInSurface.of({
-      start: Effect.fn("SignInSurface.start")(function* (win: Window) {
+      start: Effect.fn("SignInSurface.start")(function* (
+        win: Window,
+        from: SignInOrigin,
+      ) {
         const state = yield* account.state;
         if (state._tag === "SignedIn") return;
+        origin = from;
         open(win);
-        if (state._tag === "SignedOut") yield* run(account.signIn);
+        if (state._tag === "SignedOut") yield* run(begin(account.signIn));
       }),
-      window: Effect.sync(() => Option.fromNullishOr(shown?.win)),
-      run,
+      startedInSettings: Effect.sync(() => origin === "settings"),
     });
   }),
 );

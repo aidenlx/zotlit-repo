@@ -802,7 +802,6 @@
   "settings_page_advanced": "Advanced",
   "settings_page_advanced_desc": "Template engine, logging, recovery tools, and update notices.",
   "settings_account_sign_in_desc": "Sign in to use ZotLit Cloud. The sign-in page opens in your browser.",
-  "settings_account_heading": "Account",
   "settings_account_name": "Your account",
   "settings_account_signed_in_as": "You are signed in as {name} ({email}).",
   "settings_account_signed_in_as_email": "You are signed in as {email}.",
@@ -833,7 +832,6 @@
   "settings_account_sign_out_action": "Sign out",
   "settings_account_session_desc": "Signed in to ZotLit Cloud. Changes that you make on the website can take a moment to show here.",
   "settings_account_manage_action": "Manage",
-  "account_menu_manage_action": "Manage account",
   "settings_account_plan_none": "You have no plan.",
   "settings_account_plan_until": [
     {

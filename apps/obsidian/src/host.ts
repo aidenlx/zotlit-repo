@@ -19,7 +19,7 @@ export const host = defineHost({
     repository: RELEASE_REPOSITORY,
   },
   settingTab: {
-    top: ["account", "resources", "literature-notes"],
+    top: ["resources", "account", "literature-notes"],
     pages: [
       "profiles",
       "note-import",

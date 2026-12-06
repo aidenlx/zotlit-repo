@@ -16,7 +16,7 @@ import { AccountRead, AccountState } from "#core/state.ts";
 
 const harness = Effect.fnUntraced(function* (initial: AccountState) {
   const commands: Command[] = [];
-  const started: Window[] = [];
+  const started: { win: Window; origin: string }[] = [];
   const state = yield* SubscriptionRef.make(initial);
   yield* Layer.build(
     layerSignInCommand.pipe(
@@ -36,9 +36,9 @@ const harness = Effect.fnUntraced(function* (initial: AccountState) {
           api: stubService<Account["Service"]["api"]>("Account.api", {}),
         }),
         Layer.mock(SignInSurface)({
-          start: (win) =>
+          start: (win, origin) =>
             Effect.sync(() => {
-              started.push(win);
+              started.push({ win, origin });
             }),
         }),
       ]),
@@ -69,7 +69,7 @@ describe("the Sign in command", () => {
         expect(command.checkCallback!(true)).toBe(true);
         expect(started).toEqual([]);
         expect(command.checkCallback!(false)).toBe(true);
-        expect(started).toEqual([activeWindow]);
+        expect(started).toEqual([{ win: activeWindow, origin: "elsewhere" }]);
       }),
   );
 

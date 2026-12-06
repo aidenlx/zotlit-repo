@@ -1,11 +1,13 @@
 import type { CallbackParams } from "#core/state.ts";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Option } from "effect";
+import { Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import type { App, PluginManifest, SettingsModal, SettingTab } from "obsidian";
 import { describe, expect } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -84,7 +86,7 @@ it.effect.each([
     }),
 );
 
-describe("the window of the Sign-in dialog after the callback", () => {
+describe("the settings window after the callback", () => {
   type ElectronHostWindow = Window & {
     readonly electronWindow: {
       isMinimized(): boolean;
@@ -92,17 +94,18 @@ describe("the window of the Sign-in dialog after the callback", () => {
       focus(): void;
     };
   };
+  type ShownSettings = Partial<
+    Pick<SettingsModal, "activeTab" | "getPopoutWindow">
+  >;
 
   const signingIn = (id: string) =>
     AccountState.SigningIn({ attempt: { id, config: cloudConfig("beta") } });
+  const tab = (id: string) => stubService<SettingTab>("SettingTab", { id });
 
-  const dialogWindow = (minimized: boolean, focused = false) => {
+  const settingsWindow = (minimized: boolean) => {
     const calls: string[] = [];
     const listeners = new Set<EventListener>();
     const win = stubService<ElectronHostWindow>("Window", {
-      document: stubService<Document>("Document", {
-        hasFocus: () => focused,
-      }),
       electronWindow: {
         isMinimized: () => minimized,
         restore: () => calls.push("restore"),
@@ -130,9 +133,17 @@ describe("the window of the Sign-in dialog after the callback", () => {
     return { win, calls, listeners, takeFocus };
   };
 
+  const shownSettings = (win: Window, shown: ShownSettings) =>
+    stubService<SettingsModal>("SettingsModal", {
+      activeTab: tab("zotlit"),
+      getPopoutWindow: () => win,
+      ...shown,
+    });
+
   const receive = (options: {
     readonly state: AccountState;
-    readonly win: Option.Option<Window>;
+    readonly setting: SettingsModal;
+    readonly startedInSettings?: boolean;
     readonly mobile?: boolean;
     readonly onReceive?: () => void;
   }) =>
@@ -147,7 +158,20 @@ describe("the window of the Sign-in dialog after the callback", () => {
         Effect.provide([
           testNotifier().layer,
           layerTestObsidianEnv({ mobile: options.mobile ?? false }),
-          Layer.mock(SignInSurface)({ window: Effect.succeed(options.win) }),
+          Layer.succeed(
+            PluginHost,
+            stubService<PluginHost["Service"]>("PluginHost", {
+              app: stubService<App>("App", { setting: options.setting }),
+              manifest: stubService<PluginManifest>("Manifest", {
+                id: "zotlit",
+              }),
+            }),
+          ),
+          Layer.mock(SignInSurface)({
+            startedInSettings: Effect.succeed(
+              options.startedInSettings ?? true,
+            ),
+          }),
           Layer.mock(Account)({
             state: Effect.succeed(options.state),
             receiveCallback: () =>
@@ -161,14 +185,14 @@ describe("the window of the Sign-in dialog after the callback", () => {
       );
 
   it.effect(
-    "brings the window of the Sign-in dialog to the front, restored, and handles the callback once that window takes the focus, so its notice shows there, when the dialog waits for this attempt",
+    "brings the settings window that shows ZotLit to the front, restored, and handles the callback once that window takes the focus, so its notice shows there, when the settings started this attempt",
     () =>
       Effect.gen(function* () {
-        const { win, calls, listeners, takeFocus } = dialogWindow(true);
+        const { win, calls, listeners, takeFocus } = settingsWindow(true);
 
         const handled = yield* receive({
           state: signingIn("state-1"),
-          win: Option.some(win),
+          setting: shownSettings(win, {}),
           onReceive: () => calls.push("receive"),
         }).pipe(Effect.forkChild);
         yield* Effect.yieldNow;
@@ -183,14 +207,14 @@ describe("the window of the Sign-in dialog after the callback", () => {
   );
 
   it.effect(
-    "handles the callback after the focus wait when the window of the Sign-in dialog takes no focus",
+    "handles the callback after the focus wait when the settings window takes no focus",
     () =>
       Effect.gen(function* () {
-        const { win, calls, listeners } = dialogWindow(false);
+        const { win, calls, listeners } = settingsWindow(false);
 
         const handled = yield* receive({
           state: signingIn("state-1"),
-          win: Option.some(win),
+          setting: shownSettings(win, {}),
           onReceive: () => calls.push("receive"),
         }).pipe(Effect.forkChild);
         yield* TestClock.adjust(
@@ -207,14 +231,17 @@ describe("the window of the Sign-in dialog after the callback", () => {
   );
 
   it.effect(
-    "handles the callback as before, with no focus, when the window of the dialog cannot be focused",
+    "handles the callback as before, with no focus, when a member of the settings cannot be read",
     () =>
       Effect.gen(function* () {
-        const calls: string[] = [];
+        const { win, calls } = settingsWindow(false);
+        const setting = stubService<SettingsModal>("SettingsModal", {
+          getPopoutWindow: () => win,
+        });
 
         yield* receive({
           state: signingIn("state-1"),
-          win: Option.some(stubService<Window>("Window", {})),
+          setting,
           onReceive: () => calls.push("receive"),
         });
 
@@ -225,52 +252,64 @@ describe("the window of the Sign-in dialog after the callback", () => {
   const unshown: {
     readonly when: string;
     readonly state: AccountState;
-    readonly open: boolean;
+    readonly shown: ShownSettings;
+    readonly startedInSettings: boolean;
     readonly mobile: boolean;
-    readonly focused?: boolean;
   }[] = [
     {
       when: "the vault is signed out",
       state: AccountState.SignedOut({ notice: "none" }),
-      open: true,
+      shown: {},
+      startedInSettings: true,
       mobile: false,
     },
     {
       when: "another attempt waits",
       state: signingIn("state-2"),
-      open: true,
+      shown: {},
+      startedInSettings: true,
       mobile: false,
     },
     {
-      when: "no Sign-in dialog is open",
+      when: "the Library View or the command started the attempt",
       state: signingIn("state-1"),
-      open: false,
+      shown: {},
+      startedInSettings: false,
       mobile: false,
     },
     {
-      when: "the window of the dialog has the focus already",
+      when: "the settings are closed or open in a modal of the main window",
       state: signingIn("state-1"),
-      open: true,
+      shown: { getPopoutWindow: () => null },
+      startedInSettings: true,
       mobile: false,
-      focused: true,
+    },
+    {
+      when: "the settings show another tab",
+      state: signingIn("state-1"),
+      shown: { activeTab: tab("editor") },
+      startedInSettings: true,
+      mobile: false,
     },
     {
       when: "the app runs on Obsidian Mobile",
       state: signingIn("state-1"),
-      open: true,
+      shown: {},
+      startedInSettings: true,
       mobile: true,
     },
   ];
 
   it.effect.each(unshown)(
     "leaves each window where it is when $when",
-    ({ state, open, mobile, focused }) =>
+    ({ state, shown, startedInSettings, mobile }) =>
       Effect.gen(function* () {
-        const { win, calls } = dialogWindow(false, focused);
+        const { win, calls } = settingsWindow(false);
 
         yield* receive({
           state,
-          win: open ? Option.some(win) : Option.none(),
+          setting: shownSettings(win, shown),
+          startedInSettings,
           mobile,
         });
 

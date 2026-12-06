@@ -41,8 +41,6 @@ export class SignInDialog extends Modal {
     const footer = dialogFooter(this);
     switch (view.kind) {
       case "start": {
-        if (view.warning !== undefined)
-          contentEl.createDiv({ cls: "mod-warning", text: view.warning });
         contentEl.createEl("p", { text: m.settings_account_sign_in_desc() });
         footerButton(footer, m.account_sign_in_use_code_action(), () =>
           this.#actions.useCode(),

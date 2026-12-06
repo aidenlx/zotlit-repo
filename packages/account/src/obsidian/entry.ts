@@ -1,16 +1,16 @@
-import type { AccountMenuAction } from "#core/sign-in-model.ts";
 import type { AccountState } from "#core/state.ts";
 import { Effect, Layer, Option, Stream } from "effect";
 
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { AccountEntryState } from "@zotlit/obsidian-kit/account-entry.ts";
-import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 
-import { showAccountMenu } from "./account-menu.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
-import { accountMenu } from "#core/sign-in-model.ts";
+import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
+import { entryAction } from "#core/sign-in-model.ts";
 
 export function entryState(state: AccountState): AccountEntryState {
   if (state._tag === "SignedOut") return { kind: "signed-out" };
@@ -24,34 +24,22 @@ export function entryState(state: AccountState): AccountEntryState {
 export const layerAccountEntry: Layer.Layer<
   AccountEntry,
   never,
-  Account | SignInSurface
+  Account | SignInSurface | PluginHost
 > = Layer.effect(
   AccountEntry,
   Effect.gen(function* () {
     const account = yield* Account;
     const surface = yield* SignInSurface;
-    const bridge = yield* scopedBridge;
-    const menuAction = (action: AccountMenuAction) => {
-      switch (action) {
-        case "refresh":
-          return account.reload;
-        case "manage-account":
-          return account.openCloudPage("account");
-        case "sign-out":
-          return account.signOut;
-      }
-    };
+    const { app, manifest } = yield* PluginHost;
     return AccountEntry.of(
       Option.some({
         changes: Stream.map(account.changes, (state) => entryState(state)),
         activate: (anchor) =>
           Effect.gen(function* () {
             const state = yield* account.state;
-            const menu = accountMenu(state);
-            if (menu === undefined) return yield* surface.start(anchor.win);
-            showAccountMenu(anchor, menu, (action) => {
-              bridge.runSync(surface.run(menuAction(action)));
-            });
+            if (entryAction(state) === "sign-in")
+              return yield* surface.start(anchor.win, "elsewhere");
+            revealSetting(app, manifest.id, ACCOUNT_ROW_ID);
           }),
       }),
     );

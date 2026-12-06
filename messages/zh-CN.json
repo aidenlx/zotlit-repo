@@ -1839,7 +1839,6 @@
   "settings_page_advanced": "高级",
   "settings_page_advanced_desc": "模板引擎、日志、恢复工具和更新通知。",
   "settings_account_sign_in_desc": "登录以使用 ZotLit Cloud。登录页面会在浏览器中打开。",
-  "settings_account_heading": "账户",
   "settings_account_name": "你的账户",
   "settings_account_signed_in_as": "当前登录的账户为 {name} ({email})。",
   "settings_account_signed_in_as_email": "当前登录的账户为 {email}。",
@@ -1870,7 +1869,6 @@
   "settings_account_sign_out_action": "退出登录",
   "settings_account_session_desc": "已登录 ZotLit Cloud。你在网站上所做的更改可能需要稍等才会显示在这里。",
   "settings_account_manage_action": "管理",
-  "account_menu_manage_action": "管理账户",
   "settings_account_plan_none": "你没有方案。",
   "settings_account_plan_until": [
     {
