@@ -60,10 +60,8 @@ pnpm exec turbo run build:dev --filter=@zotlit/reader
 They copy ZotLit and the reader into the vault, and both work on a fresh worktree: ZotLit's bundle
 needs no prerequisite build, and the reader's `build:dev` runs its generators first.
 
-Formatted citations read the Resource Pack. Build it with `pnpm --filter @zotlit/resources build:dev`,
-then make the open vault read its manifest with
-`obsidian-cli.ts --code '(async()=>{await app.plugins.loadManifests();return "loaded"})()' vault=<id>`.
-`obsidian-vault.ts open --install zotlit-resources` loads the manifests as part of the open.
+Formatted citations read the Resource Pack. The live `open` command installs it without enabling it,
+and builds it first when its development build is missing or older than its sources.
 
 An edit to the Fixture Spec or its committed vault-page assets changes the next Fixture build, not
 the open Development Vault. Run the live `open` command before you look for those changes.

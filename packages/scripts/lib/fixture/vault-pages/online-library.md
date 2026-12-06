@@ -5,7 +5,7 @@ title: Online library
 
 Each case uses the **Library source** group at the top of **Settings → ZotLit → Zotero**. The online library reads your library from zotero.org into a copy on this device.
 
-Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, with Obsidian open on it and ZotLit Resource Pack installed (`--install zotlit-resources` after `pnpm --filter @zotlit/resources build:dev`). You need a Zotero API key with read access. In a development build (`pnpm --filter @zotlit/obsidian build:dev`; a release build always uses zotero.org), to use a local fake Zotero API in place of zotero.org, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<its address>")` in the console before you select the online library; `app.saveLocalStorage("zotlit-zotero-web-api-url", null)` goes back to zotero.org.
+Run state: the default `configured` Fixture Vault, built with `pnpm fixture`, with Obsidian open on it and ZotLit Resource Pack installed (`obsidian-vault.ts open` builds and installs it). You need a Zotero API key with read access. In a development build (`pnpm --filter @zotlit/obsidian build:dev`; a release build always uses zotero.org), to use a local fake Zotero API in place of zotero.org, run `app.saveLocalStorage("zotlit-zotero-web-api-url", "<its address>")` in the console before you select the online library; `app.saveLocalStorage("zotlit-zotero-web-api-url", null)` goes back to zotero.org.
 
 ## Sync the Fixture with the Mobile engine on desktop
 
@@ -315,7 +315,7 @@ Expected: the download runs again, and the date reads 1 February 2020.
 
 Expected: on desktop, **Online library** still shows "Up to date", and literature notes, citations and Query Views read your items. The search lists no item. Where the results would be, it says "To search your library on this device, ZotLit needs the search component of ZotLit Resource Pack." with the button **Open in Community plugins**, which opens the pack's page. The notice of the Resource Pack shows once. In the editor, `[@` followed by a title word shows one row with the same sentence and button; select it, or press `Enter`: the pack's page opens and nothing is inserted. The search box of the Library View shows the same sentence and **Open in Community plugins** in place of the list.
 
-2. Install the pack again (from **Open in Community plugins**, or with `--install zotlit-resources`) with no reload, then type the title again in **ZotLit: Insert citation**, and type `[@` with a part of a Chinese title in a note.
+2. Install the pack again (from **Open in Community plugins**, or with `obsidian-vault.ts open`) with no reload, then type the title again in **ZotLit: Insert citation**, and type `[@` with a part of a Chinese title in a note.
 
 Expected: the search finds the item, with no reload of Obsidian. The ZotLit log says "The online library starts again with the Search Tokenizer". Select the item in the `[@` list: the note holds its citation key.
 

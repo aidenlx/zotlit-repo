@@ -4,9 +4,8 @@ title: Pandoc engine from the Resource Pack
 # Pandoc engine from the Resource Pack
 
 Use this page in the Fixture Vault (`docs/fixture.md` → **Use the Fixture
-Vault**), opened with `--install zotlit-resources` after
-`pnpm --filter @zotlit/resources build:dev`. That installs the ZotLit Resource
-Pack and leaves it turned off, the state the pack works in. The **Pandoc
+Vault**), opened with `obsidian-vault.ts open`. That builds and installs the
+ZotLit Resource Pack and leaves it turned off, the state the pack works in. The **Pandoc
 engine** row is in **Settings → ZotLit → Citations**, under **Formatting**.
 
 Choice models are estimated in [@Hensher2011].

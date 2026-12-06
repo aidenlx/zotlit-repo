@@ -4,8 +4,8 @@ title: Resource Pack installed, updated and uninstalled while Obsidian runs
 # Resource Pack installed, updated and uninstalled while Obsidian runs
 
 Use this page in the Fixture Vault (`docs/fixture.md` → **Use the Fixture
-Vault**), opened with `--install zotlit-resources` after
-`pnpm --filter @zotlit/resources build:dev`. Do every step in one session:
+Vault**), opened with `obsidian-vault.ts open`, which builds and installs the
+ZotLit Resource Pack. Do every step in one session:
 no step needs a restart of Obsidian.
 
 Choice models are estimated in [@Hensher2011].

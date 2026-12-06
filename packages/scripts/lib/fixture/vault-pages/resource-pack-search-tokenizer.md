@@ -4,9 +4,8 @@ title: Search component from the Resource Pack
 # Search component from the Resource Pack
 
 Use this page in the Fixture Vault (`docs/fixture.md` → **Use the Fixture
-Vault**) on desktop, opened with `--install zotlit-resources` after
-`pnpm --filter @zotlit/resources build:dev`. That installs the ZotLit Resource
-Pack and leaves it turned off. The **Search component** row is in
+Vault**) on desktop, opened with `obsidian-vault.ts open`. That builds and
+installs the ZotLit Resource Pack and leaves it turned off. The **Search component** row is in
 **Settings → ZotLit → Zotero**, under **Search**, below **Search index**.
 Mobile has no such row.
 

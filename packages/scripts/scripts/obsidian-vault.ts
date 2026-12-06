@@ -49,7 +49,9 @@ import {
 import { findVaultId, unregisterVaultFile } from "#obsidian-vault-registry";
 import { getWorkspaceRoot } from "#package-roots";
 import {
+  buildResourcePackWhenStale,
   installOption,
+  openInstallOption,
   pluginsOption,
   resolveVaultPlugins,
 } from "#vault-plugins";
@@ -758,7 +760,9 @@ const hostReadinessReference = `Host readiness:
 
 const reference = `The open, create, and sync commands rebuild the Fixture Vault first. Run the
 Obsidian dev build before them so its bundle is available to copy into the
-generated seed. Open and sync keep extra Development Vault files unless
+generated seed. Open also installs the Resource Pack without enabling it,
+and builds it first when its development build is missing or older than its
+sources. Open and sync keep extra Development Vault files unless
 --purge is set. Remove keeps the folder unless --purge is set.
 
 Environment:
@@ -834,8 +838,10 @@ const vaultCli = yargs(hideBin(process.argv))
         .option("grant-local-api-writes", grantLocalApiWritesOption)
         .option("upgrader-fields", upgraderFieldsOption)
         .option("plugins", pluginsOption)
-        .option("install", installOption),
+        .option("install", openInstallOption),
     async (argv) => {
+      const installed = await resolveVaultPlugins(workspaceRoot, argv.install);
+      await buildResourcePackWhenStale(workspaceRoot, installed);
       await open(
         argv["vault-path"] ?? getDevVaultDir(workspaceRoot, argv["vault-case"]),
         {
@@ -851,7 +857,7 @@ const vaultCli = yargs(hideBin(process.argv))
             argv["vault-case"],
           ),
           plugins: await resolveVaultPlugins(workspaceRoot, argv.plugins),
-          installed: await resolveVaultPlugins(workspaceRoot, argv.install),
+          installed,
         },
       );
     },
