@@ -28,7 +28,7 @@ import { makeAccountApi } from "./api.ts";
 import type { CloudConfig } from "./cloud.ts";
 import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
 import { oauthClient } from "./oauth.ts";
-import type { BrowserOpenFailed } from "./ports.ts";
+import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
 import { Browser, PendingStore, RevocationStore, TokenStore } from "./ports.ts";
 import type { Revocation, StoredSession } from "./session-record.ts";
 import {
@@ -193,7 +193,11 @@ export const layerAccount = (options: AccountOptions) =>
       const remember = (attempt: string, how: "used" | "expired") =>
         Ref.update(ended, (known) => new Map(known).set(attempt, how));
 
-      const closePage = (flow: PageOwner["flow"], state: string) =>
+      const closePage = (
+        flow: PageOwner["flow"],
+        state: string,
+        end: PageEnd,
+      ) =>
         Ref.modify(page, (owner) =>
           Option.exists(
             owner,
@@ -202,13 +206,13 @@ export const layerAccount = (options: AccountOptions) =>
             ? [true, Option.none<PageOwner>()]
             : [false, owner],
         ).pipe(
-          Effect.flatMap((owned) => (owned ? browser.close : Effect.void)),
+          Effect.flatMap((owned) => (owned ? browser.close(end) : Effect.void)),
         );
 
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
           const owner = yield* Ref.getAndSet(page, Option.none());
-          if (Option.isSome(owner)) yield* browser.close;
+          if (Option.isSome(owner)) yield* browser.close("ended-in-plugin");
           const current = yield* SubscriptionRef.get(state);
           if (current._tag === "SigningIn")
             yield* pending.end(current.attempt.id);
@@ -514,7 +518,7 @@ export const layerAccount = (options: AccountOptions) =>
       ).pipe(
         Effect.flatMap((cancelled) =>
           Option.isSome(cancelled)
-            ? closePage("sign-in", cancelled.value)
+            ? closePage("sign-in", cancelled.value, "ended-in-plugin")
             : Effect.void,
         ),
         Effect.andThen(FiberHandle.clear(codePoll)),
@@ -627,7 +631,7 @@ export const layerAccount = (options: AccountOptions) =>
             config,
             code,
             expiresAt: issuedAt + code.expiresInSeconds * 1000,
-          }).pipe(Effect.ensuring(closePage("code", id))),
+          }).pipe(Effect.ensuring(closePage("code", id, "ended-in-plugin"))),
         );
       }).pipe(
         Effect.withSpan("Account.signInWithCode"),
@@ -708,11 +712,15 @@ export const layerAccount = (options: AccountOptions) =>
         if (now >= route.value.expires) {
           yield* pending.end(id);
           yield* remember(id, "expired");
-          yield* closePage("sign-in", id);
+          yield* closePage("sign-in", id, "returned-by-link");
           return yield* fail(id, "expired");
         }
         const consume = Effect.all(
-          [pending.end(id), remember(id, "used"), closePage("sign-in", id)],
+          [
+            pending.end(id),
+            remember(id, "used"),
+            closePage("sign-in", id, "returned-by-link"),
+          ],
           { concurrency: 1 },
         );
         const transaction = yield* pending.transaction(id);
@@ -762,7 +770,7 @@ export const layerAccount = (options: AccountOptions) =>
 
       const receiveSignedOut = (signedOutState: string | undefined) =>
         (signedOutState
-          ? closePage("sign-out", signedOutState)
+          ? closePage("sign-out", signedOutState, "returned-by-link")
           : Effect.void
         ).pipe(Effect.withSpan("Account.receiveSignedOut"));
 

@@ -5,6 +5,7 @@ import { expect } from "vitest";
 import type { BrowserPage } from "./browser.ts";
 import {
   closeSignInPage,
+  closesInAppBrowser,
   openSessionEndPage,
   openSignInPage,
 } from "./browser.ts";
@@ -103,6 +104,16 @@ it.effect(
       expect(calls).toEqual([`window.open ${SIGN_IN}`]);
     }),
 );
+
+it("leaves the in-app browser of Android to the obsidian:// link that ended its page, and closes it on iOS and when the page ends in the plugin", () => {
+  const android = { isAndroidApp: true };
+  const other = { isAndroidApp: false };
+
+  expect(closesInAppBrowser(android, "returned-by-link")).toBe(false);
+  expect(closesInAppBrowser(android, "ended-in-plugin")).toBe(true);
+  expect(closesInAppBrowser(other, "returned-by-link")).toBe(true);
+  expect(closesInAppBrowser(other, "ended-in-plugin")).toBe(true);
+});
 
 const END_SESSION = "https://account.test/api/auth/oauth2/end-session";
 

@@ -87,6 +87,13 @@ const obsidianOnTopWithoutTab = (what: string, timeoutMs?: number) =>
 
 const pageOpenings = async () =>
   (await activityStarts()).flatMap((line) => {
+    if (
+      line.includes(`dat=${ACCOUNT_ORIGIN}/`) &&
+      line.includes(
+        "cmp=com.android.chrome/com.google.android.apps.chrome.IntentDispatcher",
+      )
+    )
+      return ["account page sent by Obsidian"];
     if (line.includes(`cmp=${CUSTOM_TAB}`)) return ["in-app browser"];
     if (
       line.includes("dat=obsidian://zotlit-auth/") &&
@@ -97,12 +104,10 @@ const pageOpenings = async () =>
   });
 
 const expectHandBack = (openings: string[]) => {
-  expect(openings.slice(0, 2)).toEqual([
+  expect(openings).toEqual([
+    "account page sent by Obsidian",
     "in-app browser",
     "obsidian link from the browser",
-  ]);
-  expect(openings.filter((opening) => opening === "in-app browser")).toEqual([
-    "in-app browser",
   ]);
 };
 
@@ -263,7 +268,6 @@ describe("Account on Android", () => {
     await obsidianOnTopWithoutTab(
       "the browser to return to Obsidian and close the in-app browser after the sign-in",
     );
-    expectHandBack(await pageOpenings());
     await rowShows(
       m.settings_account_email_name(),
       EMAIL,
@@ -296,9 +300,7 @@ describe("Account on Android", () => {
         ).refreshToken ?? "",
       { key: SESSION_SECRET_KEY },
     );
-    await obsidianOnTopWithoutTab(
-      "the in-app browser of the sign-in to leave the task before the sign-out",
-    );
+    expectHandBack(await pageOpenings());
     await adb(["logcat", "-c"]);
     await press(
       m.settings_account_sign_out_name(),
@@ -308,12 +310,6 @@ describe("Account on Android", () => {
       m.settings_account_sign_in_name(),
       m.settings_account_sign_in_desc(),
       "the Account page to offer the sign-in after the sign-out",
-    );
-    expectHandBack(
-      await waitForDevice(pageOpenings, {
-        ready: (openings) => openings.length >= 2,
-        what: "the sign-out page to open in the in-app browser and hand back to Obsidian",
-      }),
     );
     await obsidianOnTopWithoutTab(
       "the sign-out page to return to Obsidian and close the in-app browser",
@@ -340,6 +336,7 @@ describe("Account on Android", () => {
       },
     );
     expect(refreshed.error).toBe("invalid_grant");
+    expectHandBack(await pageOpenings());
     await capture("signed-out");
 
     await press(

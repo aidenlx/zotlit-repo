@@ -1,4 +1,7 @@
+import type { PageEnd } from "#core/ports.ts";
 import { Effect, Layer } from "effect";
+
+import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 
 import { Browser, BrowserOpenFailed } from "#core/ports.ts";
 
@@ -65,19 +68,30 @@ export function openSessionEndPage(
   );
 }
 
+export function closesInAppBrowser(
+  platform: { readonly isAndroidApp: boolean },
+  end: PageEnd,
+): boolean {
+  return !(platform.isAndroidApp && end === "returned-by-link");
+}
+
 export function closeSignInPage(page: BrowserPage): Effect.Effect<void> {
   return Effect.promise(() => closeInAppBrowser(page).catch(() => undefined));
 }
 
-export const layerBrowser = Layer.succeed(
+export const layerBrowser = Layer.effect(
   Browser,
-  Browser.of({
-    open: Effect.fn("Browser.open")((url) => openSignInPage(window, url)),
-    close: Effect.suspend(() => closeSignInPage(window)).pipe(
-      Effect.withSpan("Browser.close"),
-    ),
-    endSession: Effect.fn("Browser.endSession")((url) =>
-      openSessionEndPage(window, url),
-    ),
-  }),
+  Effect.map(ObsidianEnv, ({ platform }) =>
+    Browser.of({
+      open: Effect.fn("Browser.open")((url) => openSignInPage(window, url)),
+      close: Effect.fn("Browser.close")((end) =>
+        closesInAppBrowser(platform, end)
+          ? closeSignInPage(window)
+          : Effect.void,
+      ),
+      endSession: Effect.fn("Browser.endSession")((url) =>
+        openSessionEndPage(window, url),
+      ),
+    }),
+  ),
 );

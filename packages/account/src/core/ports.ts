@@ -40,11 +40,13 @@ export class BrowserOpenFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("BrowserOpenFailed", {}) {}
 
+export type PageEnd = "returned-by-link" | "ended-in-plugin";
+
 export class Browser extends Context.Service<
   Browser,
   {
     open(url: string): Effect.Effect<void, BrowserOpenFailed>;
-    readonly close: Effect.Effect<void>;
+    close(end: PageEnd): Effect.Effect<void>;
     endSession(url: string): Effect.Effect<void, BrowserOpenFailed>;
   }
 >()("zotlit/account/Browser") {}

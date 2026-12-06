@@ -1,7 +1,7 @@
 import { Effect, Layer, Option, Redacted } from "effect";
 
 import type { Transaction } from "#core/oauth.ts";
-import type { PendingRoute } from "#core/ports.ts";
+import type { PageEnd, PendingRoute } from "#core/ports.ts";
 import {
   Browser,
   BrowserOpenFailed,
@@ -43,6 +43,7 @@ export function recordingBrowser() {
   const opened: string[] = [];
   const ended: string[] = [];
   const calls: ("open" | "close")[] = [];
+  const closes: PageEnd[] = [];
   const page: {
     refusesOpen: boolean;
   } = { refusesOpen: false };
@@ -50,6 +51,7 @@ export function recordingBrowser() {
     opened,
     ended,
     calls,
+    closes,
     page,
     layer: Layer.succeed(
       Browser,
@@ -62,9 +64,11 @@ export function recordingBrowser() {
             calls.push("open");
             return Effect.void;
           }),
-        close: Effect.sync(() => {
-          calls.push("close");
-        }),
+        close: (end) =>
+          Effect.sync(() => {
+            calls.push("close");
+            closes.push(end);
+          }),
         endSession: (url) =>
           Effect.sync(() => {
             ended.push(url);

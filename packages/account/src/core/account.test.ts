@@ -512,6 +512,10 @@ describe("the account core against the cloud stand-in", () => {
         returnsToObsidian(again, sent.state);
         assert.deepStrictEqual(before, ["open", "close"]);
         assert.deepStrictEqual(browser.calls, ["open", "close", "close"]);
+        assert.deepStrictEqual(browser.closes, [
+          "returned-by-link",
+          "returned-by-link",
+        ]);
       }),
   );
 
@@ -773,6 +777,7 @@ describe("a sign-in on a phone, against the cloud stand-in", () => {
           }),
         );
         assert.deepStrictEqual(restarted.browser.calls, ["close"]);
+        assert.deepStrictEqual(restarted.browser.closes, ["returned-by-link"]);
         assert.strictEqual(pending.routes.size, 0);
         assert.strictEqual(pending.transactions.size, 0);
       }),

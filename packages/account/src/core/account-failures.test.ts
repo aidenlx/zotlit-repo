@@ -515,6 +515,7 @@ describe("the browser page of a sign-in attempt", () => {
           CallbackOutcome.Failed({ reason: "expired" }),
         );
         assert.deepStrictEqual(browser.calls, ["open", "close"]);
+        assert.deepStrictEqual(browser.closes, ["returned-by-link"]);
       }),
   );
 
@@ -561,6 +562,10 @@ describe("the browser page of a sign-in attempt", () => {
           "open",
           "close",
         ]);
+        assert.deepStrictEqual(browser.closes, [
+          "returned-by-link",
+          "returned-by-link",
+        ]);
       }),
   );
 
@@ -574,6 +579,7 @@ describe("the browser page of a sign-in attempt", () => {
         yield* service.signIn;
 
         assert.deepStrictEqual(browser.calls, ["open", "close", "open"]);
+        assert.deepStrictEqual(browser.closes, ["ended-in-plugin"]);
       }),
   );
 
@@ -627,6 +633,7 @@ describe("the browser page of a sign-in attempt", () => {
       );
 
       assert.deepStrictEqual(browser.calls, ["open", "close"]);
+      assert.deepStrictEqual(browser.closes, ["ended-in-plugin"]);
     }),
   );
 
@@ -1842,6 +1849,7 @@ describe("the poll of a sign-in with a code", () => {
           ]);
           assert.strictEqual((yield* service.state)._tag, "SignedIn");
           assert.deepStrictEqual(browser.calls, ["open", "close"]);
+          assert.deepStrictEqual(browser.closes, ["ended-in-plugin"]);
         }),
     );
 
@@ -1873,6 +1881,7 @@ describe("the poll of a sign-in with a code", () => {
         yield* end(started);
 
         assert.deepStrictEqual(started.browser.calls, ["open", "close"]);
+        assert.deepStrictEqual(started.browser.closes, ["ended-in-plugin"]);
       }),
     );
 

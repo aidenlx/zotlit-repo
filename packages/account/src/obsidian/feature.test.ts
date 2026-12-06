@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import type { App, PluginManifest, SecretStorage } from "obsidian";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
@@ -115,10 +116,10 @@ describe("the account feature of a build with a cloud line", () => {
         });
 
         yield* Layer.build(
-          Layer.provide(
-            feature.services[0]!.layer,
+          Layer.provide(feature.services[0]!.layer, [
             Layer.succeed(PluginHost, host),
-          ),
+            layerTestObsidianEnv(),
+          ]),
         );
 
         expect(values).toEqual({ "another-feature:old": route });
