@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 
 import { awaitModal, openModalIn } from "@zotlit/obsidian-kit/effect-modal.ts";
+import { renderSnippet } from "@zotlit/obsidian-kit/match-snippet.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -145,14 +146,14 @@ class EditorSuggester extends SuggestModal<GroupedSuggestion> {
     const content = el.createDiv({
       cls: cn("suggestion-content zt:min-w-0 zt:gap-0.5"),
     });
-    renderMatches(
+    renderSnippet(
       content.createDiv({
         cls: cn(
           "suggestion-title zt:truncate zt:text-sm zt:leading-tight zt:font-medium",
         ),
       }),
       option.label,
-      this.#search(option.label)?.matches ?? null,
+      { ranges: this.#search(option.label)?.matches ?? null },
     );
     if (option.hint || option.group) {
       const note = content.createDiv({

@@ -59,6 +59,7 @@ function searchHit(indexedKey: string): SearchHit {
   return {
     item: fullItem(indexedKey),
     matches: [],
+    fieldMatches: [],
     library: null,
     cited: false,
   };

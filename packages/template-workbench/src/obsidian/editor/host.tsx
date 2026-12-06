@@ -18,6 +18,7 @@ import {
 import { useEffect, useRef } from "react";
 
 import { communityUrl, docsUrl } from "@zotlit/obsidian-kit/docs-url.ts";
+import { renderSnippet } from "@zotlit/obsidian-kit/match-snippet.ts";
 
 import type { ExtractPartial } from "./extract-partial.ts";
 import { extractPartialMenu } from "./extract-partial.ts";
@@ -51,11 +52,9 @@ class MatchInputSuggest extends AbstractInputSuggest<WorkbenchSuggesterOption> {
   override renderSuggestion(option: WorkbenchSuggesterOption, el: HTMLElement) {
     if (!option.hint) {
       el.addClass("mod-nowrap");
-      renderMatches(
-        el,
-        option.label,
-        this.#search(option.label)?.matches ?? null,
-      );
+      renderSnippet(el, option.label, {
+        ranges: this.#search(option.label)?.matches ?? null,
+      });
       return;
     }
     el.addClass("mod-complex");

@@ -49,14 +49,14 @@ describe("renderSuggestion title", () => {
     style.textContent = titleBudgetRule("30");
     renderSuggestion(settings, bridge, result, el);
     expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123…",
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZ012…",
     );
 
     await Promise.resolve();
     style.textContent = titleBudgetRule("12");
     renderSuggestion(settings, bridge, result, el);
     expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-      "ABCDEFGHIJKL…",
+      "ABCDEFGHIJK…",
     );
   });
 
@@ -76,7 +76,7 @@ describe("renderSuggestion title", () => {
       rows.map(
         (row) => row.querySelector(".suggestion-title > span")?.textContent,
       ),
-    ).toEqual(["ABCDEFGHIJKL…", "ABCDEFGHIJKL…", "ABCDEFGHIJKL…"]);
+    ).toEqual(["ABCDEFGHIJK…", "ABCDEFGHIJK…", "ABCDEFGHIJK…"]);
     expect(styles).toHaveBeenCalledTimes(1);
     expect(settingsReads).toBe(1);
     styles.mockRestore();
@@ -89,7 +89,7 @@ describe("renderSuggestion title", () => {
     renderSuggestion(settings, bridge, result, detached);
     expect(
       detached.querySelector(".suggestion-title > span")?.textContent,
-    ).toBe("ABCDEFGHIJKL…");
+    ).toBe("ABCDEFGHIJK…");
   });
 
   it.each(["", "invalid", "0"])(
@@ -100,16 +100,16 @@ describe("renderSuggestion title", () => {
       const item = makeItem({ key: "AAAAAAAA", title: `${prefix}B` });
       renderSuggestion(settings, bridge, { ...result, item }, el);
       expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-        `${prefix}…`,
+        `${prefix.slice(1)}…`,
       );
     },
   );
 
-  it("keeps the window and highlight around the first match", () => {
+  it("keeps the start of the title and a window around the first match", () => {
     style.textContent = titleBudgetRule("12");
     renderSuggestion(settings, bridge, { ...result, matches: [[17, 20]] }, el);
     expect(el.querySelector(".suggestion-title > span")?.textContent).toBe(
-      "…OPQRSTUVWXYZ…",
+      "ABCD … QRST…",
     );
     expect(el.querySelector(".suggestion-highlight")?.textContent).toBe("RST");
   });
@@ -171,6 +171,7 @@ function hit(library: AvailableLibrary | null): SearchHit {
   return {
     item: makeItem({ key: "AAAAAAAA", title: "Alpha" }),
     matches: [],
+    fieldMatches: [],
     library,
     cited: false,
   };
@@ -269,7 +270,13 @@ function metaParts<TType extends ItemFields["itemType"]>(
   renderSuggestion(
     settings,
     bridge,
-    { item: makeItem(options), matches: [], library: null, cited: false },
+    {
+      item: makeItem(options),
+      matches: [],
+      fieldMatches: [],
+      library: null,
+      cited: false,
+    },
     el,
   );
   const metaEl = el.querySelector("[data-hit-meta]");

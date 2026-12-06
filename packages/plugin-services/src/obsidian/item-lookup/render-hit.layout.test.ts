@@ -42,6 +42,7 @@ const HITS: SearchHit[] = [
       title: "Ten Simple Rules for Better Figures in Scientific Publications",
     }),
     matches: [],
+    fieldMatches: [],
     library: {
       selector: { type: "group", groupID: 100 },
       libraryID: 100,
@@ -52,6 +53,7 @@ const HITS: SearchHit[] = [
   {
     item: makeItem({ key: "BBBBBBBB", title: "Reading the Archive" }),
     matches: [],
+    fieldMatches: [],
     library: null,
     cited: false,
   },

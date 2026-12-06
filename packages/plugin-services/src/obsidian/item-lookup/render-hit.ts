@@ -1,20 +1,24 @@
+import type { RowMatches } from "#core/item-lookup/row-matches.ts";
 import type {} from "#core/item-lookup/settings.ts";
 import type { PluginSettings } from "#obsidian/settings/service.ts";
 import { cx } from "class-variance-authority";
-import type { SearchMatches } from "obsidian";
-import { renderMatches } from "obsidian";
 
+import {
+  SNIPPET_BUDGET,
+  appendSegments,
+} from "@zotlit/obsidian-kit/match-snippet.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { itemSummary } from "@zotlit/plugin-kernel/item-summary.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { SearchHit } from "./service.ts";
 
+import { rowMatches } from "#core/item-lookup/row-matches.ts";
 import { libraryLabel } from "#core/library-scope/label.ts";
 
 const TITLE_MAX_CHARS_VAR = "--zt-citation-title-max-chars";
 
-const TITLE_MAX_CHARS_FALLBACK = 60;
+const TITLE_MAX_CHARS_FALLBACK = SNIPPET_BUDGET;
 
 const CITEKEY_CHIP_CLASS = cx(
   "zt:max-w-full zt:truncate zt:rounded-sm zt:bg-muted zt:px-1.5 zt:py-0.5 zt:font-mono zt:text-xs zt:leading-tight zt:font-normal zt:text-muted-foreground",
@@ -81,13 +85,26 @@ export function renderSuggestion(
       "zt:min-w-0 zt:truncate zt:max-w-[calc(var(--zt-citation-title-max-chars)*1ch)]",
     ),
   });
-  renderTruncatedHighlight(textEl, summary.title, hit.matches);
-  for (const match of textEl.querySelectorAll(".suggestion-highlight")) {
-    match.classList.add(cx("zt:text-accent-foreground"));
-  }
+  const chip =
+    showsCitekey(settings, bridge) && citationKey ? citationKey : null;
+  const budget = readTitleMaxChars(textEl);
+  const found = rowMatches(
+    {
+      title: summary.title,
+      authorYear: summary.subtitle,
+      publication: hit.item.venue ?? "",
+      citationKey: chip,
+    },
+    hit,
+    budget,
+  );
+  appendSegments(textEl, found.title);
 
-  if (showsCitekey(settings, bridge) && citationKey) {
-    titleEl.createSpan({ cls: CITEKEY_CHIP_CLASS, text: citationKey });
+  if (chip) {
+    appendSegments(
+      titleEl.createSpan({ cls: CITEKEY_CHIP_CLASS }),
+      found.citationKey,
+    );
   }
 
   const library =
@@ -102,8 +119,34 @@ export function renderSuggestion(
     subtitle: summary.subtitle,
     item: hit.item,
     flairs,
+    found,
   });
+  if (found.unshown) appendUnshownMatch(contentEl, found.unshown);
+  for (const match of el.querySelectorAll(".suggestion-highlight"))
+    match.classList.add(cx("zt:text-accent-foreground"));
   for (const flair of flairs) appendTrailingFlair(el, flair);
+}
+
+const FIELD_LABELS = {
+  shortTitle: m.citation_suggester_match_short_title,
+  creators: m.citation_suggester_match_creators,
+  venue: m.citation_suggester_match_publication,
+  year: m.citation_suggester_match_year,
+  citationKey: m.citation_suggester_match_citation_key,
+} satisfies Record<NonNullable<RowMatches["unshown"]>["field"], () => string>;
+
+function appendUnshownMatch(
+  contentEl: HTMLElement,
+  { field, snippet }: NonNullable<RowMatches["unshown"]>,
+): void {
+  const line = contentEl.createDiv({
+    cls: cx(
+      "zt:truncate zt:text-xs zt:leading-tight zt:text-muted-foreground zt:max-w-[calc(var(--zt-citation-title-max-chars)*1ch)]",
+    ),
+    attr: { "data-hit-part": "matched-field" },
+  });
+  line.append(`${FIELD_LABELS[field]()}: `);
+  appendSegments(line, snippet);
 }
 
 function appendMeta(
@@ -112,7 +155,13 @@ function appendMeta(
     subtitle,
     item,
     flairs,
-  }: { subtitle: string; item: SearchHit["item"]; flairs: readonly string[] },
+    found,
+  }: {
+    subtitle: string;
+    item: SearchHit["item"];
+    flairs: readonly string[];
+    found: RowMatches;
+  },
 ): void {
   const { venue } = item;
   const { volume, issue, pages } = item.baseFields;
@@ -131,18 +180,20 @@ function appendMeta(
   };
   if (subtitle) {
     separate();
-    metaEl.createSpan({
-      attr: { "data-hit-part": "author-year" },
-      text: subtitle,
-    });
+    appendSegments(
+      metaEl.createSpan({ attr: { "data-hit-part": "author-year" } }),
+      found.authorYear,
+    );
   }
   if (venue) {
     separate();
-    metaEl.createSpan({
-      cls: cx("zt:italic"),
-      attr: { "data-hit-part": "publication" },
-      text: venue,
-    });
+    appendSegments(
+      metaEl.createSpan({
+        cls: cx("zt:italic"),
+        attr: { "data-hit-part": "publication" },
+      }),
+      found.publication,
+    );
   }
   if (volume || issue) {
     separate();
@@ -163,37 +214,6 @@ function appendMeta(
     appendInlineFlair(metaEl, flair, parts > 0 ? cx("zt:ms-1.5") : "");
     parts += 1;
   }
-}
-
-function renderTruncatedHighlight(
-  el: HTMLElement,
-  text: string,
-  matches: SearchMatches,
-): void {
-  const maxChars = readTitleMaxChars(el);
-  if (text.length <= maxChars || matches.length === 0) {
-    renderMatches(el, text.substring(0, maxChars), matches);
-    if (matches.length === 0 && text.length > maxChars) el.appendText("…");
-    return;
-  }
-
-  const firstMatch = matches[0]!;
-  const matchLen = firstMatch[1] - firstMatch[0];
-  const contextBefore = Math.floor((maxChars - matchLen) / 3);
-  let windowStart = Math.max(0, firstMatch[0] - contextBefore);
-  const windowEnd = Math.min(text.length, windowStart + maxChars);
-  if (windowEnd === text.length) {
-    windowStart = Math.max(0, windowEnd - maxChars);
-  }
-
-  if (windowStart > 0) el.appendText("…");
-  renderMatches(
-    el,
-    text.substring(windowStart, windowEnd),
-    matches,
-    -windowStart,
-  );
-  if (windowEnd < text.length) el.appendText("…");
 }
 
 function oncePerAnswer<K extends object, A extends unknown[], V>(

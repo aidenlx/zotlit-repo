@@ -64,7 +64,30 @@ export function hitsWithItems(
   );
   return hits.flatMap((hit) => {
     const item = found.get(hit.itemID);
-    return item ? [{ item, matches: hit.matches }] : [];
+    if (!item) return [];
+    const citationKey = item.fields.citationKey;
+    return [
+      {
+        item,
+        matches: hit.matches,
+        fieldMatches:
+          hit.citationKeyPrefix > 0 && citationKey
+            ? [
+                ...hit.fieldMatches,
+                {
+                  field: "citationKey" as const,
+                  text: citationKey,
+                  ranges: [
+                    [
+                      0,
+                      Math.min(hit.citationKeyPrefix, citationKey.length),
+                    ] as [number, number],
+                  ],
+                },
+              ]
+            : hit.fieldMatches,
+      },
+    ];
   });
 }
 

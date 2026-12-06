@@ -15,10 +15,11 @@ import {
   searchRankedWindow,
   searchRecent,
   searchRecentByKey,
+  searchHighlights,
   searchTokens,
-  titleHighlights,
 } from "@zotlit/db/search";
 import type {
+  FieldMatch,
   RecentRow,
   SearchRow,
   SearchScope,
@@ -44,8 +45,15 @@ export interface NewestPaths {
   readonly budget: number;
 }
 
+interface KeyedRow {
+  readonly row: SearchRow;
+  readonly prefix: number;
+}
+
 export interface FullTextHit extends SearchRow {
   readonly matches: SearchMatches;
+  readonly fieldMatches: FieldMatch[];
+  readonly citationKeyPrefix: number;
 }
 
 const RANK_WINDOW = 300;
@@ -190,23 +198,34 @@ function newestWindow(
 
 function highlighted(
   db: ZoteroDatabase,
-  candidates: readonly SearchRow[],
+  {
+    keyed,
+    ranked,
+  }: { keyed: ReadonlyMap<number, KeyedRow>; ranked: readonly SearchRow[] },
   { words, limit }: { words: readonly string[]; limit: number },
 ): FullTextHit[] {
   const seen = new Set<number>();
   const rows: SearchRow[] = [];
-  for (const row of candidates) {
+  for (const row of [...[...keyed.values()].map(({ row }) => row), ...ranked]) {
     if (rows.length >= limit) break;
     if (seen.has(row.itemID)) continue;
     seen.add(row.itemID);
     rows.push(row);
   }
-  const marks = titleHighlights(
+  const marks = searchHighlights(
     db,
     rows.map((row) => row.itemID),
     words,
   );
-  return rows.map((row) => ({ ...row, matches: marks.get(row.itemID) ?? [] }));
+  return rows.map((row) => {
+    const mark = marks.get(row.itemID);
+    return {
+      ...row,
+      matches: mark?.title ?? [],
+      fieldMatches: mark?.fields ?? [],
+      citationKeyPrefix: keyed.get(row.itemID)?.prefix ?? 0,
+    };
+  });
 }
 
 const recentHits = Effect.fnUntraced(function* <E>(
@@ -242,6 +261,8 @@ const recentHits = Effect.fnUntraced(function* <E>(
       libraryID,
       key,
       matches: [] as SearchMatches,
+      fieldMatches: [],
+      citationKeyPrefix: 0,
     }),
   );
 });
@@ -267,16 +288,23 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
   if (key !== null) {
     const found = yield* readWith((db) => searchByZoteroKey(db, key, scope));
     if (found.length > 0)
-      return found.map((row): FullTextHit => ({ ...row, matches: [] }));
+      return found.map((row): FullTextHit => ({
+        ...row,
+        matches: [],
+        fieldMatches: [],
+        citationKeyPrefix: 0,
+      }));
   }
   const { words, broad, keyed } = yield* readWith((db) => {
     const parsed = tokenizedWords(db, cleaned);
     const broad = isBroad(parsed);
-    const keyed: SearchRow[] = [];
+    const keyed = new Map<number, KeyedRow>();
     if (!broad) {
       for (const prefix of new Set([pasted, cleaned]))
         if (prefix.length > 0 && !WHITESPACE.test(prefix))
-          keyed.push(...searchByCitationKeyPrefix(db, prefix, scope));
+          for (const row of searchByCitationKeyPrefix(db, prefix, scope))
+            if ((keyed.get(row.itemID)?.prefix ?? 0) < prefix.length)
+              keyed.set(row.itemID, { row, prefix: prefix.length });
     }
     return { words: parsed, broad, keyed };
   });
@@ -284,10 +312,10 @@ export const fullTextSearch = Effect.fnUntraced(function* <E>(
   const match = words
     .map((word) => (broad ? `${phrase(word.text)}*` : wordClause(word)))
     .join(" AND ");
-  const within = { libraryIDs, limit: limit + keyed.length };
+  const within = { libraryIDs, limit: limit + keyed.size };
   const read = (text: string, used: readonly string[]) => {
     const finish = (db: ZoteroDatabase, rows: SearchRow[]) =>
-      highlighted(db, [...keyed, ...rows], { words: used, limit });
+      highlighted(db, { keyed, ranked: rows }, { words: used, limit });
     return Effect.filterOrElse(
       readWith((db) => {
         const rows = broad

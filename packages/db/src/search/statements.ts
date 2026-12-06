@@ -303,21 +303,66 @@ export function nearTerms(
     .map((row) => row.term);
 }
 
-export function titleHighlights(
+export type MatchRanges = [number, number][];
+
+export type MatchedField =
+  | "shortTitle"
+  | "creators"
+  | "venue"
+  | "year"
+  | "citationKey";
+
+export interface FieldMatch {
+  readonly field: MatchedField;
+  readonly text: string;
+  readonly ranges: MatchRanges;
+}
+
+export interface SearchHighlights {
+  readonly title: MatchRanges;
+  readonly fields: FieldMatch[];
+}
+
+const INDEXED_MATCH_FIELDS = [
+  "shortTitle",
+  "creators",
+  "venue",
+  "year",
+] as const;
+
+export function searchHighlights(
   db: ZoteroDatabase,
   itemIDs: readonly number[],
   words: readonly string[],
-): Map<number, [number, number][]> {
+): Map<number, SearchHighlights> {
   if (itemIDs.length === 0 || words.length === 0) return new Map();
+  const query = words.join(" ");
   return new Map(
     db
-      .all<{ itemID: number; ranges: string }>(
-        sql`select j.value as itemID, zot_highlight(s.title, ${words.join(" ")}) as ranges
+      .all<
+        { itemID: number; title: string } & Record<
+          (typeof INDEXED_MATCH_FIELDS)[number],
+          string | null
+        > &
+          Record<`${(typeof INDEXED_MATCH_FIELDS)[number]}Ranges`, string>
+      >(
+        sql`select j.value as itemID, zot_highlight(s.title, ${query}) as title,
+          s.shortTitle, zot_highlight(s.shortTitle, ${query}) as shortTitleRanges,
+          s.creators, zot_highlight(s.creators, ${query}) as creatorsRanges,
+          s.venue, zot_highlight(s.venue, ${query}) as venueRanges,
+          s.year, zot_highlight(s.year, ${query}) as yearRanges
           from json_each(${JSON.stringify(itemIDs)}) as j join itemIndex as s on s.rowid = j.value`,
       )
       .map((row) => [
         Number(row.itemID),
-        JSON.parse(row.ranges) as [number, number][],
+        {
+          title: JSON.parse(row.title) as MatchRanges,
+          fields: INDEXED_MATCH_FIELDS.flatMap((field): FieldMatch[] => {
+            const text = row[field];
+            const ranges = JSON.parse(row[`${field}Ranges`]) as MatchRanges;
+            return text && ranges.length > 0 ? [{ field, text, ranges }] : [];
+          }),
+        },
       ]),
   );
 }

@@ -228,22 +228,36 @@ for (const engine of ENGINES) {
 }
 
 const HIGHLIGHT_SOURCES = [
-  ["web-api on desktop", LIBRARY === null],
-  ["web-api on the SQLite Engine", false],
+  [
+    "file on desktop",
+    LIBRARY === null,
+    () => layerLocalItemSearch(DESKTOP_FILE),
+  ],
+  [
+    "web-api on desktop",
+    LIBRARY === null,
+    () => layerFullTextItemSearch({ slipTerms: 8 }),
+  ],
+  [
+    "web-api on the SQLite Engine",
+    false,
+    () => layerFullTextItemSearch({ slipTerms: 8 }),
+  ],
 ] as const;
 
-for (const [source, skipped] of HIGHLIGHT_SOURCES)
+for (const [source, skipped, itemSearch] of HIGHLIGHT_SOURCES)
   describe.skipIf(skipped)(
     `the title highlights of the full-text index over the ${source} source${skipped ? " (skipped: no Search Tokenizer library for this host)" : ""}`,
     () => {
       layer(
         Layer.effect(MatchRuleReads)(
-          makeInProcessClient({
-            snapshotRevision,
-            itemSearch: layerFullTextItemSearch({
-              slipTerms: 8,
+          Effect.tap(
+            makeInProcessClient({
+              snapshotRevision,
+              itemSearch: itemSearch(),
             }),
-          }),
+            indexBuilt,
+          ),
         ).pipe(Layer.provide(SOURCES[source]())),
       )((it) => {
         it.effect.each([
@@ -270,6 +284,50 @@ for (const [source, skipped] of HIGHLIGHT_SOURCES)
               ranges,
             );
           }),
+        );
+
+        it.effect.each([
+          [
+            "info",
+            "GAZZZZY3",
+            {
+              field: "venue",
+              text: "Advances in Neural Information Processing Systems",
+              ranges: [[19, 30]],
+            },
+          ],
+          [
+            "vaswani",
+            "GAZZZZY3",
+            {
+              field: "creators",
+              text: "Ashish Vaswani; Noam Shazeer; Niki Parmar",
+              ranges: [[7, 14]],
+            },
+          ],
+          [
+            "vaswani2017",
+            "GAZZZZY3",
+            {
+              field: "citationKey",
+              text: "vaswani2017attention",
+              ranges: [[0, 11]],
+            },
+          ],
+        ] as const)(
+          "marks %s outside the title of %s in the field it matched",
+          ([query, key, match]) =>
+            Effect.gen(function* () {
+              const reads = yield* MatchRuleReads;
+              const hits = yield* reads.SearchItems({
+                libraryIDs: [1],
+                query,
+                limit: LIMIT,
+              });
+              const hit = hits.find((found) => found.item.key === key);
+              expect(hit?.matches).toEqual([]);
+              expect(hit?.fieldMatches).toContainEqual(match);
+            }),
         );
       });
     },

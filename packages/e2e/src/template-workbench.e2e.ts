@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { WorkspaceRoot } from "obsidian";
 import { describe, expect, it } from "vitest";
@@ -13,8 +13,9 @@ import {
 } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import * as suite from "./e2e-run-suite-helpers.ts";
-import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import { cli, obRun, obRunUntil } from "./obsidian-cli.ts";
 import type { CodeMirrorElement } from "./page-notes-types.ts";
+import { e2eResultsDir } from "./results-dir.ts";
 import { withWorkbenchSurfaces } from "./workbench-surfaces.ts";
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
@@ -602,6 +603,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       labelledContainers: [],
     });
 
+    let chosen = 0;
     const choose = async (title: string) => {
       await obRunUntil(
         run.vaultId,
@@ -620,7 +622,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       );
       await obRunUntil(
         run.vaultId,
-        ({ page }, { query, title }) => {
+        (_, { query, title }) => {
           const input =
             document.querySelector<HTMLInputElement>(".prompt input");
           if (!input) return false;
@@ -634,15 +636,33 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             (row) =>
               !row.closest("[aria-busy]") && row.textContent.includes(title),
           );
-          if (!row) return false;
-          row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
-          page.press(row, "search result");
-          return true;
+          return !!row;
         },
         { query: title, title },
         {
           what: `the "${title}" row in Choose item`,
         },
+      );
+      const folder = join(e2eResultsDir(), "screenshots");
+      await mkdir(folder, { recursive: true });
+      await cli([
+        `vault=${run.vaultId}`,
+        "dev:screenshot",
+        `path=${join(folder, `workbench-choose-item-${(chosen += 1)}.png`)}`,
+      ]);
+      await obRun(
+        run.vaultId,
+        ({ page }, { title }) => {
+          const row = Array.from(
+            document.querySelectorAll<HTMLElement>(".prompt .suggestion-item"),
+          ).find(
+            (row) =>
+              !row.closest("[aria-busy]") && row.textContent.includes(title),
+          )!;
+          row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+          page.press(row, "search result");
+        },
+        { title },
       );
     };
 

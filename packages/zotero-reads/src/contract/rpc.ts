@@ -343,11 +343,28 @@ export const ReaderTargetKeysSchema = Schema.Struct({
   selected: Schema.Array(Schema.String),
 });
 
+const MatchRangesSchema = Schema.mutable(
+  Schema.Array(Schema.mutable(Schema.Tuple([Schema.Int, Schema.Int]))),
+);
+
+export const FieldMatchSchema = Schema.Struct({
+  field: Schema.Literals([
+    "shortTitle",
+    "creators",
+    "venue",
+    "year",
+    "citationKey",
+  ]),
+  text: Schema.String,
+  ranges: MatchRangesSchema,
+});
+export type FieldMatch = typeof FieldMatchSchema.Type;
+export type MatchedField = FieldMatch["field"];
+
 export const SearchHitSchema = Schema.Struct({
   item: jsonObject<SearchHitItem>(),
-  matches: Schema.mutable(
-    Schema.Array(Schema.mutable(Schema.Tuple([Schema.Int, Schema.Int]))),
-  ),
+  matches: MatchRangesSchema,
+  fieldMatches: Schema.mutable(Schema.Array(FieldMatchSchema)),
 });
 export type SearchHit = typeof SearchHitSchema.Type;
 
