@@ -195,6 +195,32 @@ const signInInChrome = () =>
     { email: EMAIL, password: PASSWORD },
   );
 
+const CONSENT_HEADING = "Allow ZotLit for Obsidian?";
+
+const consentOrObsidian = () =>
+  waitForDevice(
+    async () => {
+      if ((await topActivity()) === OBSIDIAN) return "obsidian";
+      return inChrome(
+        ({ document }, { heading }) => {
+          const allow = Array.from(document.querySelectorAll("button")).find(
+            (button) => button.textContent.trim() === "Allow",
+          );
+          return document.querySelector("h1")?.textContent === heading &&
+            allow !== undefined &&
+            Object.keys(allow).some((key) => key.startsWith("__reactProps"))
+            ? "consent"
+            : "other";
+        },
+        { heading: CONSENT_HEADING },
+      );
+    },
+    {
+      ready: (state) => state !== "other",
+      what: "the browser to return to Obsidian or to ask for the consent after the sign-in",
+    },
+  );
+
 const pressInChrome = (label: string) =>
   inChrome(
     async ({ document }, { label }) => {
@@ -285,6 +311,10 @@ describe("Account on Android", () => {
     );
     await capture("sign-in-page");
     await signInInChrome();
+    if ((await consentOrObsidian()) === "consent") {
+      await capture("consent");
+      await pressInChrome("Allow");
+    }
     await obsidianOnTopWithoutTab(
       "the browser to return to Obsidian and close the in-app browser after the sign-in",
     );
