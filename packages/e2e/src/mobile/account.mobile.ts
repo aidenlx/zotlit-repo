@@ -94,6 +94,8 @@ const pageOpenings = async () =>
       )
     )
       return ["account page sent by Obsidian"];
+    if (line.includes(`cmp=${BROWSER_CONTROLLER} (has extras)`))
+      return ["close of the in-app browser"];
     if (line.includes(`cmp=${CUSTOM_TAB}`)) return ["in-app browser"];
     if (
       line.includes("dat=obsidian://zotlit-auth/") &&
@@ -355,6 +357,7 @@ describe("Account on Android", () => {
       ready: (top) => top === OBSIDIAN,
       what: "Obsidian to come back after the in-app browser is closed by hand",
     });
+    await adb(["logcat", "-c"]);
     await rowShows(
       m.settings_account_use_code_name(),
       m.settings_account_use_code_desc(),
@@ -393,15 +396,27 @@ describe("Account on Android", () => {
       m.settings_account_code_desc({ address: `${ACCOUNT_ORIGIN}/device` }),
     );
     await capture("code-shown");
+    await press(
+      m.settings_account_code_name(),
+      m.settings_account_code_open_action(),
+    );
+    await customTabOnTop("the code page to open in the in-app browser");
+    expect(await pageOpenings()).toEqual([
+      "account page sent by Obsidian",
+      "in-app browser",
+    ]);
+    await adb(["shell", "input", "keyevent", "KEYCODE_BACK"]);
     await obsidianOnTopWithoutTab(
-      "the in-app browser of the next sign-in to leave the task before the code page opens",
+      "the code page closed by hand to leave the task",
     );
     await adb(["logcat", "-c"]);
     await press(
       m.settings_account_code_name(),
       m.settings_account_code_open_action(),
     );
-    await customTabOnTop("the code page to open in the in-app browser");
+    await customTabOnTop(
+      "the code page to open again in the in-app browser after Back",
+    );
     const codePage = await chromePage();
     expect(codePage.address).toBe(
       `${ACCOUNT_ORIGIN}/device?user_code=${shownCode.replace("-", "")}`,
@@ -432,6 +447,11 @@ describe("Account on Android", () => {
       "the in-app browser to close by itself after the code is allowed",
       30_000,
     );
+    expect(await pageOpenings()).toEqual([
+      "account page sent by Obsidian",
+      "in-app browser",
+      "close of the in-app browser",
+    ]);
     await rowShows(
       m.settings_account_email_name(),
       EMAIL,

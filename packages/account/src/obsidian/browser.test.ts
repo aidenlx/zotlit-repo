@@ -1,11 +1,12 @@
 import { it } from "@effect/vitest";
-import { Effect, Logger } from "effect";
+import { Effect, Exit, Logger, Scope } from "effect";
 import { expect } from "vitest";
 
 import type { BrowserPage } from "./browser.ts";
 import {
   closeSignInPage,
   closesInAppBrowser,
+  makeBrowser,
   openSessionEndPage,
   openSignInPage,
 } from "./browser.ts";
@@ -105,15 +106,77 @@ it.effect(
     }),
 );
 
-it("leaves the in-app browser of Android to the obsidian:// link that ended its page, and closes it on iOS and when the page ends in the plugin", () => {
+it("leaves the in-app browser of Android to the obsidian:// link or the Back press that ended its page, and closes it on iOS and when a live page ends in the plugin", () => {
   const android = { isAndroidApp: true };
   const other = { isAndroidApp: false };
 
-  expect(closesInAppBrowser(android, "returned-by-link")).toBe(false);
-  expect(closesInAppBrowser(android, "ended-in-plugin")).toBe(true);
-  expect(closesInAppBrowser(other, "returned-by-link")).toBe(true);
-  expect(closesInAppBrowser(other, "ended-in-plugin")).toBe(true);
+  expect(closesInAppBrowser(android, "returned-by-link", false)).toBe(false);
+  expect(closesInAppBrowser(android, "ended-in-plugin", true)).toBe(false);
+  expect(closesInAppBrowser(android, "ended-in-plugin", false)).toBe(true);
+  expect(closesInAppBrowser(other, "returned-by-link", false)).toBe(true);
+  expect(closesInAppBrowser(other, "ended-in-plugin", true)).toBe(true);
 });
+
+function watchedPage() {
+  const calls: string[] = [];
+  const finished: (() => void)[] = [];
+  const value: BrowserPage = {
+    open: () => null,
+    Capacitor: {
+      Plugins: {
+        Browser: {
+          open: async ({ url }) => {
+            calls.push(`in-app open ${url}`);
+          },
+          close: async () => {
+            calls.push("in-app close");
+          },
+          addListener: async (event, listener) => {
+            calls.push(`listen ${event}`);
+            finished.push(listener);
+            return {
+              remove: async () => {
+                calls.push(`unlisten ${event}`);
+              },
+            };
+          },
+        },
+      },
+    },
+  };
+  return {
+    value,
+    calls,
+    closeByHand: () => {
+      for (const listener of finished) listener();
+    },
+  };
+}
+
+it.effect(
+  "sends no close on Android for a page that the user closed with Back, and closes the page of the next open",
+  () =>
+    Effect.gen(function* () {
+      const android = watchedPage();
+      const scope = yield* Scope.make();
+      const browser = yield* makeBrowser(android.value, {
+        isAndroidApp: true,
+      }).pipe(Scope.provide(scope));
+      yield* browser.open(SIGN_IN);
+      android.closeByHand();
+      yield* browser.close("ended-in-plugin");
+      yield* browser.open(SIGN_IN);
+      yield* browser.close("ended-in-plugin");
+      yield* Scope.close(scope, Exit.void);
+      expect(android.calls).toEqual([
+        "listen browserFinished",
+        `in-app open ${SIGN_IN}`,
+        `in-app open ${SIGN_IN}`,
+        "in-app close",
+        "unlisten browserFinished",
+      ]);
+    }),
+);
 
 const END_SESSION = "https://account.test/api/auth/oauth2/end-session";
 
