@@ -1,6 +1,7 @@
 import { Data, Option, Schema } from "effect";
 
 import type { Me } from "@zotlit/cloud-contract";
+import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
 import type { CloudConfig } from "./cloud.ts";
 
@@ -41,7 +42,7 @@ export const AccountState = Data.taggedEnum<AccountState>();
 
 export type AccountEvent = Data.TaggedEnum<{
   SignInStarted: { readonly attempt: SignInAttempt };
-  SignInCancelled: object;
+  SignInCancelled: { readonly attempt: string };
   CodeIssued: { readonly attempt: string; readonly code: SignInCode };
   AttemptEnded: {
     readonly attempt: string;
@@ -69,7 +70,7 @@ export function transition(
         ? Option.some(AccountState.SigningIn({ attempt: event.attempt }))
         : Option.none();
     case "SignInCancelled":
-      return state._tag === "SigningIn"
+      return waitsFor(state, event.attempt)
         ? Option.some(AccountState.SignedOut({ notice: "none" }))
         : Option.none();
     case "CodeIssued":
@@ -124,6 +125,12 @@ export function transition(
         : Option.none();
   }
 }
+
+export const AccountMachine: Machine<AccountState, AccountEvent> = {
+  name: "Account.row",
+  initial: AccountState.SignedOut({ notice: "none" }),
+  transition,
+};
 
 export type CallbackFailure =
   | "unknown-state"

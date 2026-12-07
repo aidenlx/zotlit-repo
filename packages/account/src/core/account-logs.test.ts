@@ -137,7 +137,14 @@ describe("what the account writes to the console of the plugin", () => {
       assert.include(browser.ended.at(-1), "id_token_hint=");
       for (const secret of [...Object.values(SECRETS), ...verifiers])
         assert.notInclude(text, secret);
-      assert.lengthOf(written, 9);
+      assert.lengthOf(
+        written.filter((line) => !textIn(line).includes("Refused an event")),
+        9,
+      );
+      assert.lengthOf(
+        written.filter((line) => textIn(line).includes("Refused an event")),
+        6,
+      );
       assert.lengthOf(
         written.filter((line) =>
           textIn(line).includes("Removed a stored account session"),

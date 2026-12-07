@@ -2,10 +2,19 @@ import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { Me } from "@zotlit/cloud-contract";
+import type {
+  TraceNames,
+  TraceStep,
+} from "@zotlit/plugin-kernel/worker/machine/replay.ts";
+import {
+  fromTrace,
+  replay,
+} from "@zotlit/plugin-kernel/worker/machine/replay.ts";
 
 import type { AccountEvent as Event } from "./state.ts";
 import {
   AccountEvent,
+  AccountMachine,
   AccountRead,
   AccountState,
   transition,
@@ -32,7 +41,8 @@ const read = AccountState.SignedIn({
 });
 
 const started = AccountEvent.SignInStarted({ attempt: second });
-const cancelled = AccountEvent.SignInCancelled();
+const cancelled = AccountEvent.SignInCancelled({ attempt: "first" });
+const otherCancelled = AccountEvent.SignInCancelled({ attempt: "other" });
 const firstFailed = AccountEvent.AttemptEnded({
   attempt: "first",
   notice: "failed",
@@ -105,6 +115,7 @@ describe("the transitions of the account state", () => {
     ["a sign-in that starts while signed in", read, started],
     ["a Cancel while signed out", signedOut, cancelled],
     ["a Cancel while signed in", read, cancelled],
+    ["a Cancel of an attempt that does not wait", waiting, otherCancelled],
     ["the success of an attempt that does not wait", waiting, otherSucceeded],
     ["the failure of an attempt that does not wait", waiting, otherFailed],
     ["the success of an attempt after a Cancel", signedOut, firstSucceeded],
@@ -121,5 +132,100 @@ describe("the transitions of the account state", () => {
     ["a sign-out while a sign-in waits", waiting, signOut],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
+  });
+});
+
+const shown = (state: AccountState) =>
+  state._tag === "SignedIn" ? `SignedIn.${state.account._tag}` : state._tag;
+
+const authorize: TraceNames<Event> = {
+  variable: "row",
+  events: {
+    YouSelectSignIn: () => AccountEvent.SignInStarted({ attempt: first }),
+    YouCancel: () => cancelled,
+    ACallback: (values) =>
+      values["row"] === "in" ? firstSucceeded : firstFailed,
+    YouSignOut: () => signOut,
+  },
+  states: {
+    out: "SignedOut",
+    signingIn: "SigningIn",
+    in: "SignedIn.Loading",
+  },
+};
+
+const tokens: TraceNames<Event> = {
+  variable: "row",
+  events: {
+    FirstRead: () => loaded,
+    TokenAnswered: () => ended,
+    YouSignOut: () => signOut,
+  },
+  states: {
+    out: "SignedOut",
+    loading: "SignedIn.Loading",
+    read: "SignedIn.Read",
+  },
+};
+
+const replayed = (
+  trace: readonly TraceStep[],
+  names: TraceNames<Event>,
+  from: AccountState,
+) => {
+  const steps = fromTrace(trace, names);
+  return {
+    expected: steps.map(({ state }) => state),
+    shown: replay(
+      AccountMachine,
+      steps.map(({ event }) => event),
+      from,
+    )
+      .slice(1)
+      .map(shown),
+  };
+};
+
+describe("the account machine replays the paths of its models", () => {
+  it("starts signed out with no line", () => {
+    expect(AccountMachine.initial).toEqual(signedOut);
+  });
+
+  it("chart-az: signs in after a Cancel, signs out, and ends a failed callback signed out", () => {
+    const { expected, shown } = replayed(
+      [
+        { action: "YouSelectSignIn", values: { row: "signingIn" } },
+        { action: "YouCancel", values: { row: "out" } },
+        { action: "YouSelectSignIn", values: { row: "signingIn" } },
+        { action: "ACallback", values: { row: "in" } },
+        { action: "YouSignOut", values: { row: "out" } },
+        { action: "YouSelectSignIn", values: { row: "signingIn" } },
+        { action: "ACallback", values: { row: "out" } },
+      ],
+      authorize,
+      AccountMachine.initial,
+    );
+    expect(shown).toEqual(expected);
+  });
+
+  it("chart-tk: shows the account that was read, then signs out", () => {
+    const { expected, shown } = replayed(
+      [
+        { action: "FirstRead", values: { row: "read" } },
+        { action: "YouSignOut", values: { row: "out" } },
+      ],
+      tokens,
+      loading,
+    );
+    expect(shown).toEqual(expected);
+  });
+
+  it("chart-tk: signs out when the refresh answers invalid_grant", () => {
+    const { expected, shown } = replayed(
+      [{ action: "TokenAnswered", values: { row: "out" } }],
+      tokens,
+      loading,
+    );
+    expect(shown).toEqual(expected);
   });
 });

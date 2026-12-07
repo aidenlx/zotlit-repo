@@ -11,7 +11,6 @@ import {
   Ref,
   Result,
   Semaphore,
-  SubscriptionRef,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
@@ -22,6 +21,7 @@ import {
   OAUTH_POST_LOGOUT_REDIRECT_URI,
 } from "@zotlit/cloud-contract";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
 import type { AccountApi, AccountApiError } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
@@ -39,6 +39,7 @@ import {
   storedSession,
 } from "./session-record.ts";
 import type {
+  AccountState,
   CallbackFailure,
   CallbackParams,
   ReadFailure,
@@ -46,11 +47,10 @@ import type {
 } from "./state.ts";
 import {
   AccountEvent,
+  AccountMachine,
   AccountRefreshUnsettled,
   AccountSignedOut,
-  AccountState,
   CallbackOutcome,
-  transition,
 } from "./state.ts";
 
 const SIGN_IN_LIFETIME_MS = 10 * 60 * 1000;
@@ -182,9 +182,7 @@ export const layerAccount = (options: AccountOptions) =>
       const clientFor = yield* oauthClient;
       const random = yield* SecureRandom.SecureRandom;
       const codePoll = yield* FiberHandle.make<void, never>();
-      const state = yield* SubscriptionRef.make<AccountState>(
-        AccountState.SignedOut({ notice: "none" }),
-      );
+      const machine = yield* run(AccountMachine);
       const session = yield* Ref.make(Option.none<Session>());
       const unsettled = yield* Ref.make(false);
       const tokenLock = yield* Semaphore.make(1);
@@ -215,7 +213,7 @@ export const layerAccount = (options: AccountOptions) =>
         Effect.gen(function* () {
           const owner = yield* Ref.getAndSet(page, Option.none());
           if (Option.isSome(owner)) yield* browser.close("ended-in-plugin");
-          const current = yield* SubscriptionRef.get(state);
+          const current = yield* machine.state;
           if (current._tag === "SigningIn")
             yield* pending.end(current.attempt.id);
         }),
@@ -235,11 +233,7 @@ export const layerAccount = (options: AccountOptions) =>
           );
         });
 
-      const apply = (event: AccountEvent) =>
-        SubscriptionRef.modifySome(state, (current) => {
-          const next = transition(current, event);
-          return [Option.as(next, current), next];
-        });
+      const apply = (event: AccountEvent) => Effect.option(machine.send(event));
 
       const held = Effect.map(tokenStore.read, (text) =>
         Option.map(text, (record) => storedSession(record)),
@@ -425,7 +419,7 @@ export const layerAccount = (options: AccountOptions) =>
       yield* endRoutes(endsAtStart);
 
       const reload = Effect.gen(function* () {
-        const current = yield* SubscriptionRef.get(state);
+        const current = yield* machine.state;
         if (current._tag === "SignedIn") yield* load;
       }).pipe(Effect.withSpan("Account.reload"));
 
@@ -510,10 +504,13 @@ export const layerAccount = (options: AccountOptions) =>
 
       const cancelSignIn = Semaphore.withPermit(tokenLock)(
         Effect.gen(function* () {
-          const before = yield* apply(AccountEvent.SignInCancelled());
-          if (Option.isNone(before) || before.value._tag !== "SigningIn")
-            return Option.none();
-          const { id } = before.value.attempt;
+          const current = yield* machine.state;
+          if (current._tag !== "SigningIn") return Option.none();
+          const { id } = current.attempt;
+          const cancelled = yield* apply(
+            AccountEvent.SignInCancelled({ attempt: id }),
+          );
+          if (Option.isNone(cancelled)) return Option.none();
           yield* pending.end(id);
           return Option.some(id);
         }),
@@ -530,7 +527,7 @@ export const layerAccount = (options: AccountOptions) =>
       const finishSignIn = (id: string, config: CloudConfig, tokens: Tokens) =>
         Semaphore.withPermit(tokenLock)(
           Effect.gen(function* () {
-            const waiting = yield* SubscriptionRef.get(state);
+            const waiting = yield* machine.state;
             if (waiting._tag !== "SigningIn" || waiting.attempt.id !== id)
               return "cancelled" as const;
             yield* keep(config, tokens);
@@ -641,7 +638,7 @@ export const layerAccount = (options: AccountOptions) =>
       );
 
       const openCodePage = Effect.gen(function* () {
-        const current = yield* SubscriptionRef.get(state);
+        const current = yield* machine.state;
         if (current._tag !== "SigningIn" || current.attempt.code === undefined)
           return;
         const { id, code } = current.attempt;
@@ -710,7 +707,7 @@ export const layerAccount = (options: AccountOptions) =>
             page,
             Option.some({ flow: "sign-in", state: route.value.state }),
           );
-        const current = yield* SubscriptionRef.get(state);
+        const current = yield* machine.state;
         if (
           current._tag !== "SigningIn" ||
           current.attempt.id !== route.value.state
@@ -785,8 +782,8 @@ export const layerAccount = (options: AccountOptions) =>
         ).pipe(Effect.withSpan("Account.receiveSignedOut"));
 
       return Account.of({
-        state: SubscriptionRef.get(state),
-        changes: SubscriptionRef.changes(state),
+        state: machine.state,
+        changes: machine.changes,
         signIn,
         signInWithCode,
         cancelSignIn,

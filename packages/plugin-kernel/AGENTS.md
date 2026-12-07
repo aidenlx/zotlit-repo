@@ -6,6 +6,10 @@ The host-free base of the Obsidian plugin: code that imports no `obsidian`, `ele
 
 The package is the host-free zone (`zotlit.layer` in `package.json`) and `src/worker/` is the Worker zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)). A new file goes in `src/worker/` when a Worker runs it, and at the top of `src/` otherwise. The package imports nothing of `@zotlit/obsidian-kit`, `@zotlit/obsidian-desktop` or the app. Code that needs the Obsidian API goes to `@zotlit/obsidian-kit`. Take a host capability as a value or a service tag.
 
+## Machines
+
+`src/worker/machine/` is the machine module: `Machine` (a name, an initial state and one pure `transition` that returns `Option`), the runner `run` with `send`, `changes` and the `Refused` answer, and the test helpers `replay` and `fromTrace`. Each modelled flow of the plugin is one machine on it: `Data.TaggedEnum` states and events with the model's names, run by the Effect service of the flow, which runs the effects and only feeds events. ZotLit Cloud keeps the same files, so the module imports only `effect` and its own files, and a change to it goes to both repositories.
+
 ## Effect entry
 
 `scripts/effect-entry.ts` (`@zotlit/plugin-kernel/vite`) is the `effectEntry` Vite plugin: for plugin code, it resolves `effect`, `effect/Effect` and `@effect/vitest` to the wrappers in `src/`. A consumer passes the source folders it scopes (`scopes`); code outside them gets the real package.
