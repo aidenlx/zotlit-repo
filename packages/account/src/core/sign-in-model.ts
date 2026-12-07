@@ -81,6 +81,7 @@ export function attemptEndNotice(
       return m.notice_account_sign_in_cancelled();
     case "none":
     case "endedByServer":
+    case "connectionLost":
       return undefined;
   }
 }

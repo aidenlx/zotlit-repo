@@ -76,6 +76,8 @@ export function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_sign_in_failed();
     case "endedByServer":
       return m.settings_account_signed_out_by_server();
+    case "connectionLost":
+      return m.settings_account_connection_lost();
     case "code-expired":
       return m.settings_account_code_expired();
   }

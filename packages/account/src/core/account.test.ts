@@ -6,8 +6,10 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Layer,
   Option,
+  Scope,
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
@@ -46,6 +48,9 @@ const PRO = {
 } as const;
 const LATER = DateTime.toDateUtc(DateTime.makeUnsafe("2099-02-01T00:00:00Z"));
 const VAULT = "vault-a";
+
+const refreshTokenOf = (record: string) =>
+  (JSON.parse(record) as { readonly refreshToken: string }).refreshToken;
 
 const cloudStandIn = Effect.acquireRelease(
   Effect.promise(() => startCloud()),
@@ -786,19 +791,25 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
-    "stays signed in when the answer of a refresh is lost and the refresh token is sent again within sixty seconds",
+  it.effect(
+    "Tokens-neg-noWindow: stays signed in when the answer of a refresh is lost and the same refresh token goes again within 5 s, inside the reuse window of the cloud, and another vault stays signed in",
     () =>
       Effect.gen(function* () {
-        const { cloud, account, store, signedIn } = yield* signedInVault;
-        yield* signedIn;
-        const first = store.held.record;
-        const restarted = yield* vaultOver(cloud, store, {
+        const here = yield* signedInVault;
+        const there = yield* vaultOver(here.cloud);
+        yield* here.signedIn;
+        yield* there.signedIn;
+        const first = here.store.held.record;
+        const restarted = yield* vaultOver(here.cloud, here.store, {
           losesTokenAnswers: 1,
         });
         const unread = yield* restarted.settled;
+        const marked = here.store.held.record;
 
+        yield* TestClock.adjust(Duration.seconds(4));
         yield* restarted.service.reload;
+        yield* TestClock.adjust(Duration.seconds(5));
+        yield* Effect.promise(() => here.cloud.endRefreshReuse());
 
         assert.deepStrictEqual(
           unread,
@@ -806,24 +817,114 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
             account: AccountRead.Unread({ warning: Warning.Connection() }),
           }),
         );
-        const state = yield* restarted.service.state;
         assert.deepStrictEqual(
-          state,
+          Option.map(marked, (record) => refreshTokenOf(record)),
+          Option.map(first, (record) => refreshTokenOf(record)),
+        );
+        assert.notDeepEqual(marked, first);
+        const read = yield* restarted.service.state;
+        assert.deepStrictEqual(
+          read,
           AccountState.SignedIn({
             account: AccountRead.Read({
-              me: { account, ...PRO },
+              me: { account: here.account, ...PRO },
               warning: Warning.None(),
             }),
           }),
         );
-        const second = store.held.record;
+        const second = here.store.held.record;
         assert.isTrue(Option.isSome(second));
         assert.notDeepEqual(second, first);
         assert.deepStrictEqual(restarted.requests, [
           { path: "/api/auth/oauth2/token", record: first },
-          { path: "/api/auth/oauth2/token", record: first },
+          { path: "/api/auth/oauth2/token", record: marked },
           { path: "/me", record: second },
         ]);
+        const other = yield* vaultOver(here.cloud, there.store);
+        const state = yield* other.settled;
+        assert.strictEqual(
+          state._tag === "SignedIn" && state.account._tag,
+          "Read",
+        );
+      }),
+  );
+
+  it.effect(
+    "Tokens-neg-nextRead (C8): a vault that lost a refresh answer drops its tokens 5 s later with the lost-connection text, sends its old refresh token never again, and another vault of the account stays signed in",
+    () =>
+      Effect.gen(function* () {
+        const here = yield* signedInVault;
+        const there = yield* vaultOver(here.cloud);
+        yield* here.signedIn;
+        yield* there.signedIn;
+        const lossy = yield* vaultOver(here.cloud, here.store, {
+          losesTokenAnswers: 1,
+        });
+        yield* lossy.settled;
+
+        yield* TestClock.adjust(Duration.seconds(5));
+        const dropped = yield* lossy.service.state;
+        yield* Effect.promise(() => here.cloud.endRefreshReuse());
+        yield* lossy.service.reload;
+        const error = yield* Effect.flip(lossy.service.api.me);
+
+        assert.deepStrictEqual(
+          dropped,
+          AccountState.SignedOut({ notice: "connectionLost" }),
+        );
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        assert.deepStrictEqual(here.store.held.record, Option.none());
+        assert.deepStrictEqual(
+          lossy.requests.map(({ path }) => path),
+          ["/api/auth/oauth2/token"],
+        );
+        const other = yield* vaultOver(here.cloud, there.store);
+        const state = yield* other.settled;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: { account: here.account, ...PRO },
+              warning: Warning.None(),
+            }),
+          }),
+        );
+      }),
+  );
+
+  it.effect(
+    "SignOut-neg-memoryMark (C8): a vault that lost a refresh answer keeps the mark across a restart, drops its tokens at the start after 5 s with no request, and another vault of the account stays signed in",
+    () =>
+      Effect.gen(function* () {
+        const here = yield* signedInVault;
+        const there = yield* vaultOver(here.cloud);
+        yield* here.signedIn;
+        yield* there.signedIn;
+        const closed = yield* Scope.make();
+        const lossy = yield* vaultOver(here.cloud, here.store, {
+          losesTokenAnswers: 1,
+        }).pipe(Scope.provide(closed));
+        yield* lossy.settled;
+        yield* Scope.close(closed, Exit.void);
+
+        yield* TestClock.adjust(Duration.seconds(5));
+        const restarted = yield* vaultOver(here.cloud, here.store);
+        const atStart = yield* restarted.service.state;
+        yield* restarted.service.signOut;
+        yield* Effect.promise(() => here.cloud.endRefreshReuse());
+
+        assert.deepStrictEqual(
+          atStart,
+          AccountState.SignedOut({ notice: "connectionLost" }),
+        );
+        assert.deepStrictEqual(here.store.held.record, Option.none());
+        assert.lengthOf(restarted.requests, 0);
+        const other = yield* vaultOver(here.cloud, there.store);
+        const state = yield* other.settled;
+        assert.strictEqual(
+          state._tag === "SignedIn" && state.account._tag,
+          "Read",
+        );
       }),
   );
 

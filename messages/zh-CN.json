@@ -1850,6 +1850,7 @@
   "settings_account_sign_in_cancelled": "登录已取消。",
   "settings_account_sign_in_failed": "登录失败，请重新登录。",
   "settings_account_signed_out_by_server": "ZotLit 已将你从此仓库退出登录，请重新登录。",
+  "settings_account_connection_lost": "ZotLit 与服务器的连接中断，无法保持你的登录状态。请重新登录。",
   "settings_account_sign_in_action": "登录",
   "settings_account_in_progress_desc": "登录正在进行中。",
   "settings_account_continue_action": "继续",

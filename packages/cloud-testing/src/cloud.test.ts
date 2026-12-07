@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Redacted } from "effect";
+import { Clock, DateTime, Duration, Effect, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 import { createHash, randomBytes } from "node:crypto";
@@ -771,8 +771,12 @@ describe("the sign-ins that the cloud stand-in ends", () => {
         const account = yield* Effect.promise(() => cloud.createAccount(ADA));
         const vaults = [yield* signIn(cloud), yield* signIn(cloud)];
 
-        yield* Effect.promise(() => cloud.endSignIns(account.id));
+        const endedAt = yield* Effect.promise(() =>
+          cloud.endSignIns(account.id),
+        );
+        const now = yield* Clock.currentTimeMillis;
 
+        assert.isAtMost(endedAt, Math.floor(now / 1000));
         for (const { accessToken, refreshToken } of vaults) {
           const read = yield* meAnswer(cloud, accessToken);
           assert.strictEqual(read.status, 401);
@@ -783,7 +787,8 @@ describe("the sign-ins that the cloud stand-in ends", () => {
           });
           assert.strictEqual(refresh.body.error, "invalid_grant");
         }
-        yield* Effect.sleep("1100 millis");
+        const left = (endedAt + 1) * 1000 - (yield* Clock.currentTimeMillis);
+        yield* Effect.sleep(Duration.millis(Math.max(0, left)));
         const later = yield* signIn(cloud);
         const read = yield* meAnswer(cloud, later.accessToken);
         assert.strictEqual(read.status, 200);

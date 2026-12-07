@@ -9,6 +9,7 @@ const SessionRecord = Schema.Struct({
   refreshToken: Schema.NonEmptyString,
   idToken: Schema.optionalKey(Schema.NonEmptyString),
   issuer: Schema.String,
+  unsettled: Schema.optionalKey(Schema.Struct({ firstSentAt: Schema.Finite })),
 });
 
 const RecordText = Schema.fromJsonString(SessionRecord);
@@ -33,8 +34,13 @@ export interface Revocation {
   readonly issuer: string;
 }
 
+export interface Unsettled {
+  readonly firstSentAt: number;
+}
+
 export interface StoredSession extends Revocation {
   readonly idToken: Option.Option<Redacted.Redacted>;
+  readonly unsettled: Option.Option<Unsettled>;
 }
 
 export const storedSession = (
@@ -42,12 +48,13 @@ export const storedSession = (
 ): Option.Option<StoredSession> =>
   Option.map(
     decodeRecord(Redacted.value(text)),
-    ({ refreshToken, idToken, issuer }) => ({
+    ({ refreshToken, idToken, issuer, unsettled }) => ({
       refreshToken: Redacted.make(refreshToken),
       idToken: Option.map(Option.fromUndefinedOr(idToken), (token) =>
         Redacted.make(token),
       ),
       issuer,
+      unsettled: Option.fromUndefinedOr(unsettled),
     }),
   );
 
@@ -55,6 +62,7 @@ export const sessionText = ({
   refreshToken,
   idToken,
   issuer,
+  unsettled,
 }: StoredSession): Effect.Effect<Redacted.Redacted> =>
   encodeRecord({
     version: SESSION_RECORD_VERSION,
@@ -64,6 +72,10 @@ export const sessionText = ({
       onSome: (token) => ({ idToken: Redacted.value(token) }),
     }),
     issuer,
+    ...Option.match(unsettled, {
+      onNone: () => ({}),
+      onSome: ({ firstSentAt }) => ({ unsettled: { firstSentAt } }),
+    }),
   }).pipe(
     Effect.map((text) => Redacted.make(text)),
     cannotFail("A session record is a struct of JSON values"),

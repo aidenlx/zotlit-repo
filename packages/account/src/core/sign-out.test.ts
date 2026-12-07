@@ -1,4 +1,4 @@
-import { Option } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -10,6 +10,7 @@ import {
   replay,
 } from "@zotlit/plugin-kernel/worker/machine/replay.ts";
 
+import { sessionText, storedSession } from "./session-record.ts";
 import type { SheetEvent as PageEvent } from "./sheet.ts";
 import {
   SheetEvent,
@@ -24,13 +25,16 @@ import {
   SignOutState,
   transition,
 } from "./sign-out.ts";
+import { Mark, markOf, TokensEvent, TokensMachine } from "./tokens.ts";
 
 const none = SignOutState.None();
 const queued = SignOutState.Queued();
 const done = SignOutState.Done();
 
-const settled = SignOutEvent.SignOutRequested({ mark: "none" });
-const unsettled = SignOutEvent.SignOutRequested({ mark: "unsettled" });
+const settled = SignOutEvent.SignOutRequested({ mark: Mark.Settled() });
+const unsettled = SignOutEvent.SignOutRequested({
+  mark: Mark.Unsettled({ firstSentAt: 1_000, window: "inside" }),
+});
 const restored = SignOutEvent.RevocationsRestored();
 const answered = SignOutEvent.RevocationSettled();
 
@@ -143,6 +147,96 @@ describe("the sign-out of the vault replays the paths of the SignOut model", () 
       },
     ]);
     expect(shown).toEqual(expected);
+  });
+});
+
+const CONFIG = {
+  accountOrigin: "https://account.test",
+  apiOrigin: "https://api.test",
+  apiAudience: "https://api.test/",
+  issuer: "https://account.test/api/auth",
+};
+
+const restartedMark = (firstSentAt: number) => {
+  const text = Effect.runSync(
+    sessionText({
+      refreshToken: Redacted.make("refresh"),
+      idToken: Option.none(),
+      issuer: CONFIG.issuer,
+      unsettled: Option.some({ firstSentAt }),
+    }),
+  );
+  const stored = Option.getOrThrow(storedSession(text));
+  const mark = Option.match(stored.unsettled, {
+    onNone: () => Mark.Settled(),
+    onSome: (unsettledAt) =>
+      Mark.Unsettled({
+        firstSentAt: unsettledAt.firstSentAt,
+        window: "inside",
+      }),
+  });
+  const restarted = replay(TokensMachine, [
+    TokensEvent.SessionRestored({ config: CONFIG, mark }),
+  ]).at(-1);
+  return markOf(restarted ?? TokensMachine.initial);
+};
+
+describe("a sign-out after a lost refresh answer replays the SignOut model (D5)", () => {
+  it.each(["SignOut-neg-memoryMark-desktop", "SignOut-neg-memoryMark-mobile"])(
+    "%s: the mark survives a restart in the session record, so the sign-out queues no revocation",
+    () => {
+      const control = [
+        {
+          action: "RefreshAnswerLost",
+          values: { rq: "none", unsettledA: "TRUE" },
+        },
+        {
+          action: "ObsidianRestarts",
+          values: { rq: "none", unsettledA: "FALSE" },
+        },
+        {
+          action: "YouSignOutInObsidian",
+          values: { rq: "queued", unsettledA: "FALSE" },
+        },
+      ];
+      const mark = restartedMark(1_000);
+      const states = replay(SignOutMachine, [
+        SignOutEvent.SignOutRequested({ mark }),
+      ]).slice(1);
+
+      expect(mark._tag).toBe("Unsettled");
+      expect(states.map(({ _tag }) => _tag)).toEqual(["None"]);
+      expect(states.map(({ _tag }) => _tag)).not.toEqual([
+        vault.states[control[2]?.values.rq ?? ""],
+      ]);
+      expect(
+        transition(states.at(-1) ?? none, SignOutEvent.RevocationSettled()),
+      ).toEqual(Option.none());
+    },
+  );
+
+  it("SignOut-neg-revokeUnsettled: the sign-out with the mark set queues no revocation", () => {
+    const { expected, shown } = replayedVault([
+      {
+        action: "YouSignOutInObsidian",
+        values: { rq: "none", unsettledA: "TRUE" },
+      },
+    ]);
+    expect(shown).toEqual(expected);
+    expect(shown).not.toEqual(["Queued"]);
+  });
+
+  it("SignOut-residual-unsettled: accepted: the sign-out with the mark set leaves the family that the lost answer rotated live on the cloud, with no revocation", () => {
+    const { expected, shown } = replayedVault([
+      {
+        action: "YouSignOutInObsidian",
+        values: { rq: "none", unsettledA: "TRUE" },
+      },
+    ]);
+    expect(shown).toEqual(expected);
+    expect(
+      transition(SignOutState.None(), SignOutEvent.RevocationSettled()),
+    ).toEqual(Option.none());
   });
 });
 

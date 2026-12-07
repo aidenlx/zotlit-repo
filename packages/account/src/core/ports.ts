@@ -1,5 +1,5 @@
-import type { Effect, Option, Redacted } from "effect";
-import { Context, Schema } from "effect";
+import type { Option, Redacted } from "effect";
+import { Context, Effect, Schema } from "effect";
 
 import type { Transaction } from "./oauth.ts";
 
@@ -50,3 +50,13 @@ export class Browser extends Context.Service<
     endSession(url: string): Effect.Effect<void, BrowserOpenFailed>;
   }
 >()("zotlit/account/Browser") {}
+
+export const Online = Context.Reference<Effect.Effect<boolean>>(
+  "zotlit/account/Online",
+  {
+    defaultValue: () =>
+      Effect.sync(
+        () => typeof navigator === "undefined" || navigator.onLine !== false,
+      ),
+  },
+);

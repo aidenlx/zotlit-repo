@@ -10,7 +10,16 @@ export interface Access {
   readonly expiresAt: number;
 }
 
-export type Mark = "none" | "unsettled";
+export const RESEND_WINDOW_MS = 5 * 1000;
+
+export type Mark = Data.TaggedEnum<{
+  Settled: object;
+  Unsettled: {
+    readonly firstSentAt: number;
+    readonly window: "inside" | "passed";
+  };
+}>;
+export const Mark = Data.taggedEnum<Mark>();
 
 export type Read = "me" | "me2";
 
@@ -31,13 +40,14 @@ export type TokensState = Data.TaggedEnum<{
 export const TokensState = Data.taggedEnum<TokensState>();
 
 export type TokensEvent = Data.TaggedEnum<{
-  SessionRestored: { readonly config: CloudConfig };
+  SessionRestored: { readonly config: CloudConfig; readonly mark: Mark };
   AttemptSucceeded: { readonly config: CloudConfig; readonly access: Access };
   AccessTokenAExpires: object;
   RefreshSent: object;
   TokenAnswered: { readonly access: Access };
   RefreshRefused: object;
-  NoAnswer: object;
+  NoAnswer: { readonly sentAt: number };
+  HalfWindowPasses: object;
   MeAnswered: object;
   MeUnauthorized: object;
   SessionEndedByServer: object;
@@ -54,6 +64,16 @@ const expired = (
   },
 ) => TokensState.Expired({ config, ...fields });
 
+const afterLoss = (
+  config: CloudConfig,
+  mark: Mark,
+): Option.Option<TokensState> =>
+  Option.some(
+    mark._tag === "Unsettled" && mark.window === "passed"
+      ? TokensState.None()
+      : expired(config, { pc: "idle", mark, read: "me" }),
+  );
+
 export function transition(
   state: TokensState,
   event: TokensEvent,
@@ -62,7 +82,11 @@ export function transition(
     case "SessionRestored":
       return state._tag === "None"
         ? Option.some(
-            expired(event.config, { pc: "idle", mark: "none", read: "me" }),
+            expired(event.config, {
+              pc: "idle",
+              mark: event.mark,
+              read: "me",
+            }),
           )
         : Option.none();
     case "AttemptSucceeded":
@@ -80,7 +104,7 @@ export function transition(
         ? Option.some(
             expired(state.config, {
               pc: "idle",
-              mark: "none",
+              mark: Mark.Settled(),
               read: state.read,
             }),
           )
@@ -107,20 +131,33 @@ export function transition(
         : Option.none();
     case "RefreshRefused":
       return state._tag === "Expired" && state.pc === "refresh"
-        ? Option.some(
-            expired(state.config, { pc: "idle", mark: state.mark, read: "me" }),
-          )
+        ? afterLoss(state.config, state.mark)
         : Option.none();
     case "NoAnswer":
-      return state._tag === "Expired" && state.pc === "refresh"
-        ? Option.some(
-            expired(state.config, {
-              pc: "idle",
-              mark: "unsettled",
-              read: "me",
+      if (state._tag !== "Expired" || state.pc !== "refresh")
+        return Option.none();
+      return afterLoss(
+        state.config,
+        state.mark._tag === "Settled"
+          ? Mark.Unsettled({ firstSentAt: event.sentAt, window: "inside" })
+          : state.mark,
+      );
+    case "HalfWindowPasses":
+      if (
+        state._tag !== "Expired" ||
+        state.mark._tag !== "Unsettled" ||
+        state.mark.window !== "inside"
+      )
+        return Option.none();
+      return Option.some(
+        state.pc === "idle"
+          ? TokensState.None()
+          : expired(state.config, {
+              pc: state.pc,
+              mark: Mark.Unsettled({ ...state.mark, window: "passed" }),
+              read: state.read,
             }),
-          )
-        : Option.none();
+      );
     case "MeAnswered":
       if (state._tag === "None") return Option.none();
       return Option.some(
@@ -132,7 +169,11 @@ export function transition(
       if (state._tag !== "Valid") return Option.none();
       return state.read === "me"
         ? Option.some(
-            expired(state.config, { pc: "refresh", mark: "none", read: "me2" }),
+            expired(state.config, {
+              pc: "refresh",
+              mark: Mark.Settled(),
+              read: "me2",
+            }),
           )
         : Option.some(TokensState.None());
     case "SessionEndedByServer":
@@ -145,6 +186,9 @@ export function transition(
         : Option.some(TokensState.None());
   }
 }
+
+export const markOf = (state: TokensState): Mark =>
+  state._tag === "Expired" ? state.mark : Mark.Settled();
 
 export const TokensMachine: Machine<TokensState, TokensEvent> = {
   name: "Tokens.session",

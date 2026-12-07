@@ -826,7 +826,7 @@ describe.skipIf(!reachable)("Account", () => {
           "the account row in the settings window to say who signed in",
         );
         await screenshotSettingsWindow("settings-window-revealed");
-        await cloud.endSignIns(researcher.id);
+        const endedAt = await cloud.endSignIns(researcher.id);
         await pressAt(
           {
             row: m.settings_account_name(),
@@ -842,6 +842,12 @@ describe.skipIf(!reachable)("Account", () => {
         );
         expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
         await screenshotSettingsWindow("settings-window-signed-out-by-server");
+        await expect
+          .poll(
+            () => Math.floor(Temporal.Now.instant().epochMilliseconds / 1000),
+            { timeout: 2_000 },
+          )
+          .toBeGreaterThan(endedAt);
       }
 
       await openSettingsHome();

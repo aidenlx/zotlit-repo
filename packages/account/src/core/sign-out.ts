@@ -25,7 +25,9 @@ export function transition(
   switch (event._tag) {
     case "SignOutRequested":
       return Option.some(
-        event.mark === "none" ? SignOutState.Queued() : SignOutState.None(),
+        event.mark._tag === "Settled"
+          ? SignOutState.Queued()
+          : SignOutState.None(),
       );
     case "RevocationsRestored":
       return state._tag === "None"
