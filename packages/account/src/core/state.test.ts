@@ -10,7 +10,9 @@ import {
   fromTrace,
   replay,
 } from "@zotlit/plugin-kernel/worker/machine/replay.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { accountRows, identityText } from "./page-model.ts";
 import type { AccountEvent as Event } from "./state.ts";
 import {
   AccountEvent,
@@ -154,6 +156,14 @@ const authorize: TraceNames<Event> = {
   },
 };
 
+const READ_ROW =
+  "Signed in as {name} ({email}) [Check again] [Manage account] [Sign out]";
+const OUT_ROW =
+  "'The sign-in page opens in your browser.' [Sign in] [Use a code]";
+const LOADING_ROW = "'Loading your account' [Sign out]";
+const ENDED_ROW =
+  "'ZotLit signed you out of this vault. Sign in again.' [Sign in]";
+
 const tokens: TraceNames<Event> = {
   variable: "row",
   events: {
@@ -166,7 +176,26 @@ const tokens: TraceNames<Event> = {
     loading: "SignedIn.Loading",
     read: "SignedIn.Read",
   },
+  messages: {
+    variable: "Vault A",
+    keys: {
+      [READ_ROW]: "settings_account_signed_in_as",
+      [OUT_ROW]: "settings_account_sign_in_desc",
+      [LOADING_ROW]: "settings_account_loading_desc",
+      [ENDED_ROW]: "settings_account_sign_in_ended",
+    },
+  },
 };
+
+const TEXTS: Readonly<Record<string, string>> = {
+  settings_account_signed_in_as: identityText(ADA),
+  settings_account_sign_in_desc: m.settings_account_sign_in_desc(),
+  settings_account_loading_desc: m.settings_account_loading_desc(),
+  settings_account_sign_in_ended: m.settings_account_sign_in_ended(),
+};
+
+const textOf = (state: AccountState) =>
+  accountRows(state).map(({ warning, desc }) => warning ?? desc)[0];
 
 const replayed = (
   trace: readonly TraceStep[],
@@ -174,15 +203,22 @@ const replayed = (
   from: AccountState,
 ) => {
   const steps = fromTrace(trace, names);
+  const states = replay(
+    AccountMachine,
+    steps.map(({ event }) => event),
+    from,
+  ).slice(1);
   return {
-    expected: steps.map(({ state }) => state),
-    shown: replay(
-      AccountMachine,
-      steps.map(({ event }) => event),
-      from,
-    )
-      .slice(1)
-      .map(shown),
+    expected: steps.map(({ state, message }) => ({
+      state,
+      text: Option.map(message, (key) => TEXTS[key]),
+    })),
+    shown: states.map((state, index) => ({
+      state: shown(state),
+      text: Option.map(steps[index]?.message ?? Option.none(), () =>
+        textOf(state),
+      ),
+    })),
   };
 };
 
@@ -211,8 +247,8 @@ describe("the account machine replays the paths of its models", () => {
   it("chart-tk: shows the account that was read, then signs out", () => {
     const { expected, shown } = replayed(
       [
-        { action: "FirstRead", values: { row: "read" } },
-        { action: "YouSignOut", values: { row: "out" } },
+        { action: "FirstRead", values: { row: "read", "Vault A": READ_ROW } },
+        { action: "YouSignOut", values: { row: "out", "Vault A": OUT_ROW } },
       ],
       tokens,
       loading,
@@ -222,7 +258,12 @@ describe("the account machine replays the paths of its models", () => {
 
   it("chart-tk: signs out when the refresh answers invalid_grant", () => {
     const { expected, shown } = replayed(
-      [{ action: "TokenAnswered", values: { row: "out" } }],
+      [
+        {
+          action: "TokenAnswered",
+          values: { row: "out", "Vault A": ENDED_ROW },
+        },
+      ],
       tokens,
       loading,
     );
