@@ -1,4 +1,4 @@
-import type { Option, Redacted } from "effect";
+import type { Option, Redacted, Stream } from "effect";
 import { Context, Effect, Schema } from "effect";
 
 import type { Transaction } from "./oauth.ts";
@@ -7,6 +7,7 @@ export const PendingRoute = Schema.Struct({
   state: Schema.String,
   vaultId: Schema.String,
   expires: Schema.Finite,
+  withdrawn: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PendingRoute = typeof PendingRoute.Type;
 
@@ -17,6 +18,7 @@ export class PendingStore extends Context.Service<
     route(state: string): Effect.Effect<Option.Option<PendingRoute>>;
     transaction(state: string): Effect.Effect<Option.Option<Transaction>>;
     begin(route: PendingRoute, transaction: Transaction): Effect.Effect<void>;
+    withdraw(state: string): Effect.Effect<void>;
     end(state: string): Effect.Effect<void>;
   }
 >()("zotlit/account/PendingStore") {}
@@ -48,6 +50,7 @@ export class Browser extends Context.Service<
     open(url: string): Effect.Effect<void, BrowserOpenFailed>;
     close(end: PageEnd): Effect.Effect<void>;
     endSession(url: string): Effect.Effect<void, BrowserOpenFailed>;
+    readonly closedByUser: Stream.Stream<void>;
   }
 >()("zotlit/account/Browser") {}
 

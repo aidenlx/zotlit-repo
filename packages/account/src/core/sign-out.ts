@@ -25,7 +25,7 @@ export function transition(
   switch (event._tag) {
     case "SignOutRequested":
       return Option.some(
-        event.mark._tag === "Settled"
+        event.mark._tag === "Settled" || state._tag === "Queued"
           ? SignOutState.Queued()
           : SignOutState.None(),
       );

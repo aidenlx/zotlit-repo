@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Effect, Layer, Option, Queue, Redacted, Stream } from "effect";
 
 import type { Transaction } from "#core/oauth.ts";
 import type { PageEnd, PendingRoute } from "#core/ports.ts";
@@ -29,6 +29,12 @@ export function memoryPendingStore() {
             routes.set(route.state, route);
             transactions.set(route.state, transaction);
           }),
+        withdraw: (state) =>
+          Effect.sync(() => {
+            const route = routes.get(state);
+            if (route) routes.set(state, { ...route, withdrawn: true });
+            transactions.delete(state);
+          }),
         end: (state) =>
           Effect.sync(() => {
             routes.delete(state);
@@ -47,12 +53,17 @@ export function recordingBrowser() {
   const page: {
     refusesOpen: boolean;
   } = { refusesOpen: false };
+  const watchers = new Set<() => void>();
+  const back = () => {
+    for (const watcher of watchers) watcher();
+  };
   return {
     opened,
     ended,
     calls,
     closes,
     page,
+    back,
     layer: Layer.succeed(
       Browser,
       Browser.of({
@@ -73,6 +84,21 @@ export function recordingBrowser() {
           Effect.sync(() => {
             ended.push(url);
           }),
+        closedByUser: Stream.callback<void>((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              const watcher = () => {
+                Queue.offerUnsafe(queue, undefined);
+              };
+              watchers.add(watcher);
+              return watcher;
+            }),
+            (watcher) =>
+              Effect.sync(() => {
+                watchers.delete(watcher);
+              }),
+          ),
+        ),
       }),
     ),
   };

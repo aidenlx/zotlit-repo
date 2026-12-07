@@ -1,18 +1,17 @@
-import { Duration, Effect, Option } from "effect";
+import { Duration, Effect } from "effect";
 import type { App } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import * as m from "@zotlit/plugin-messages/messages.ts";
 import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
 import { authCallbackAction, signedOutAction } from "#core/callback-action.ts";
-import { CallbackOutcome } from "#core/state.ts";
+import { callbackNotice } from "#core/sign-in-model.ts";
 
 interface ElectronWindow {
   isMinimized(): boolean;
@@ -67,26 +66,9 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
       error: data.error,
       iss: data.iss,
     });
-    const notice = CallbackOutcome.$match(outcome, {
-      SignedIn: () => Option.some(m.notice_account_signed_in()),
-      Cancelled: () => Option.some(m.notice_account_sign_in_cancelled()),
-      Withdrawn: () => Option.none(),
-      Failed: ({ reason }) => {
-        switch (reason) {
-          case "other-vault":
-            return Option.none();
-          case "expired":
-            return Option.some(m.notice_account_sign_in_link_expired());
-          case "used":
-            return Option.some(m.notice_account_sign_in_link_used());
-          case "unknown-state":
-            return Option.some(m.notice_account_sign_in_link_unknown());
-          default:
-            return Option.some(m.notice_account_sign_in_failed());
-        }
-      },
-    });
-    if (Option.isSome(notice)) yield* notifier.show(notice.value);
+    const current = yield* account.state;
+    const notice = callbackNotice(outcome, current);
+    if (notice !== undefined) yield* notifier.show(notice);
     return outcome;
   }),
 );

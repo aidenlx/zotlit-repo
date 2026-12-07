@@ -8,7 +8,9 @@ import { checksAgain } from "./state.ts";
 
 export type AccountAction =
   | "sign-in"
+  | "use-code"
   | "continue"
+  | "cancel"
   | "refresh"
   | "manage-account"
   | "sign-out";
@@ -60,6 +62,12 @@ const signOut = (): AccountRowAction => ({
   look: "destructive",
 });
 
+const useCode = (): AccountRowAction => ({
+  kind: "use-code",
+  label: m.account_sign_in_use_code_action(),
+  look: "plain",
+});
+
 const accountRow = (row: Omit<AccountRow, "id" | "name">): AccountRow => ({
   id: ACCOUNT_ROW_ID,
   name: m.settings_account_name(),
@@ -78,8 +86,10 @@ export function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_signed_out_by_server();
     case "connectionLost":
       return m.settings_account_connection_lost();
-    case "code-expired":
+    case "codeExpired":
       return m.settings_account_code_expired();
+    case "codeAnswerLost":
+      return m.settings_account_code_answer_lost();
   }
 }
 
@@ -116,9 +126,14 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
   switch (state._tag) {
     case "SignedOut": {
       const warning = noticeText(state.notice);
+      const ended =
+        state.notice === "endedByServer" || state.notice === "connectionLost";
       return [
         accountRow({
           desc: m.settings_account_sign_in_desc(),
+          ...(state.revocationPending
+            ? { status: m.settings_account_sign_out_pending() }
+            : {}),
           ...(warning === undefined ? {} : { warning }),
           actions: [
             {
@@ -126,23 +141,35 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
               label: m.settings_account_sign_in_action(),
               look: "cta",
             },
+            ...(ended ? [] : [useCode()]),
           ],
         }),
       ];
     }
-    case "SigningIn":
+    case "SigningIn": {
+      const { via } = state.attempt;
       return [
         accountRow({
           desc: m.settings_account_in_progress_desc(),
+          ...(via._tag === "Refused429"
+            ? { warning: m.account_sign_in_code_refused({ time: via.retryAt }) }
+            : {}),
           actions: [
             {
               kind: "continue",
               label: m.settings_account_continue_action(),
               look: "cta",
             },
+            {
+              kind: "cancel",
+              label: m.account_sign_in_cancel_action(),
+              look: "plain",
+            },
+            ...(via._tag === "Browser" ? [useCode()] : []),
           ],
         }),
       ];
+    }
     case "SignedIn": {
       switch (state.account._tag) {
         case "Loading":

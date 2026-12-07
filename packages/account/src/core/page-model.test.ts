@@ -10,7 +10,7 @@ import {
   identityText,
   planText,
 } from "./page-model.ts";
-import { AccountRead, AccountState, Warning } from "./state.ts";
+import { AccountRead, AccountState, Via, Warning } from "./state.ts";
 
 const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
@@ -40,7 +40,9 @@ const actionsOf = (state: AccountState) =>
 
 describe("the rows of the Account group", () => {
   it("offers the sign-in in the Your account row and says that the browser opens while signed out", () => {
-    const rows = accountRows(AccountState.SignedOut({ notice: "none" }));
+    const rows = accountRows(
+      AccountState.SignedOut({ notice: "none", revocationPending: false }),
+    );
 
     expect(rows).toEqual([
       {
@@ -53,51 +55,118 @@ describe("the rows of the Account group", () => {
             label: m.settings_account_sign_in_action(),
             look: "cta",
           },
+          {
+            kind: "use-code",
+            label: m.account_sign_in_use_code_action(),
+            look: "plain",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("says that ZotLit finishes the sign-out on the server while the revocation of a sign-out waits (S10)", () => {
+    const state = AccountState.SignedOut({
+      notice: "none",
+      revocationPending: true,
+    });
+
+    expect(accountRows(state)[0]?.status).toBe(
+      m.settings_account_sign_out_pending(),
+    );
+    expect(actionsOf(state)).toEqual(["sign-in", "use-code"]);
+  });
+
+  it("gives no pending line once the revocation settled", () => {
+    const state = AccountState.SignedOut({
+      notice: "none",
+      revocationPending: false,
+    });
+
+    expect(accountRows(state)[0]?.status).toBeUndefined();
+  });
+
+  it.each([
+    ["cancelled", m.settings_account_sign_in_cancelled()],
+    ["failed", m.settings_account_sign_in_failed()],
+    ["codeExpired", m.settings_account_code_expired()],
+    ["codeAnswerLost", m.settings_account_code_answer_lost()],
+  ] as const)(
+    "keeps the sign-in beside the line of a %s sign-in",
+    (notice, warning) => {
+      const state = AccountState.SignedOut({
+        notice,
+        revocationPending: false,
+      });
+
+      expect(accountRows(state).map((row) => row.warning)).toEqual([warning]);
+      expect(actionsOf(state)).toEqual(["sign-in", "use-code"]);
+    },
+  );
+
+  it("asks to finish the sign-in in the browser with Continue, Cancel and Use a code during a browser sign-in", () => {
+    const state = AccountState.SigningIn({
+      attempt: { id: "state-1", config: CONFIG, via: Via.Browser() },
+    });
+
+    expect(accountRows(state)).toEqual([
+      {
+        id: ACCOUNT_ROW_ID,
+        name: m.settings_account_name(),
+        desc: m.settings_account_in_progress_desc(),
+        actions: [
+          {
+            kind: "continue",
+            label: m.settings_account_continue_action(),
+            look: "cta",
+          },
+          {
+            kind: "cancel",
+            label: m.account_sign_in_cancel_action(),
+            look: "plain",
+          },
+          {
+            kind: "use-code",
+            label: m.account_sign_in_use_code_action(),
+            look: "plain",
+          },
         ],
       },
     ]);
   });
 
   it.each([
-    ["cancelled", m.settings_account_sign_in_cancelled()],
-    ["failed", m.settings_account_sign_in_failed()],
-    ["code-expired", m.settings_account_code_expired()],
+    ["it gets a code", Via.Getting()],
+    ["it shows a code", Via.Shown({ code: CODE })],
   ] as const)(
-    "keeps the sign-in beside the line of a %s sign-in",
-    (notice, warning) => {
-      const state = AccountState.SignedOut({ notice });
-
-      expect(accountRows(state).map((row) => row.warning)).toEqual([warning]);
-      expect(actionsOf(state)).toEqual(["sign-in"]);
-    },
-  );
-
-  it.each([
-    ["the browser", undefined],
-    ["a code", CODE],
-  ] as const)(
-    "says that the sign-in is in progress with Continue as its one action during a sign-in with %s",
-    (_case, code) => {
+    "offers Continue and Cancel during a code sign-in while %s",
+    (_case, via) => {
       const state = AccountState.SigningIn({
-        attempt: { id: "state-1", config: CONFIG, ...(code ? { code } : {}) },
+        attempt: { id: "state-1", config: CONFIG, via },
       });
 
-      expect(accountRows(state)).toEqual([
-        {
-          id: ACCOUNT_ROW_ID,
-          name: m.settings_account_name(),
-          desc: m.settings_account_in_progress_desc(),
-          actions: [
-            {
-              kind: "continue",
-              label: m.settings_account_continue_action(),
-              look: "cta",
-            },
-          ],
-        },
-      ]);
+      expect(accountRows(state)[0]?.warning).toBeUndefined();
+      expect(actionsOf(state)).toEqual(["continue", "cancel"]);
     },
   );
+
+  it("shows the time to try again after the cloud refused a code (U4)", () => {
+    const retryAt = DateTime.toEpochMillis(
+      DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
+    );
+    const state = AccountState.SigningIn({
+      attempt: {
+        id: "state-1",
+        config: CONFIG,
+        via: Via.Refused429({ retryAt, wait: "running" }),
+      },
+    });
+
+    expect(accountRows(state)[0]?.warning).toBe(
+      m.account_sign_in_code_refused({ time: retryAt }),
+    );
+    expect(actionsOf(state)).toEqual(["continue", "cancel"]);
+  });
 
   it("shows the signed-in account in one Your account row: who is signed in, the plan below, then Check again as an icon, Manage, and Sign out as a destructive button", () => {
     const rows = accountRows(
@@ -287,7 +356,10 @@ describe("the rows of the Account group", () => {
   });
 
   it("tells a researcher whose sign-in ended to sign in again", () => {
-    const state = AccountState.SignedOut({ notice: "endedByServer" });
+    const state = AccountState.SignedOut({
+      notice: "endedByServer",
+      revocationPending: false,
+    });
 
     expect(accountRows(state)[0]?.warning).toBe(
       m.settings_account_signed_out_by_server(),

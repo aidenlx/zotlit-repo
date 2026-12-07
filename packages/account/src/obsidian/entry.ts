@@ -39,7 +39,7 @@ export const layerAccountEntry: Layer.Layer<
           Effect.gen(function* () {
             const state = yield* account.state;
             if (entryAction(state) === "sign-in")
-              return yield* surface.start(anchor.win, "elsewhere");
+              return yield* surface.start(anchor.win, "elsewhere", "browser");
             revealSetting(app, manifest.id, ACCOUNT_ROW_ID);
           }),
       }),

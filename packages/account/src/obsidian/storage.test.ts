@@ -79,6 +79,27 @@ it.effect(
     }),
 );
 
+it.effect(
+  "keeps the route of a withdrawn sign-in with its mark for every vault and removes its transaction",
+  () =>
+    Effect.gen(function* () {
+      const allVaults = allVaultsStorage();
+      const vaultA = pendingStore({ allVaults, vault: vaultStorage() });
+      const vaultB = pendingStore({ allVaults, vault: vaultStorage() });
+      yield* vaultA.begin(ROUTE, TRANSACTION);
+
+      yield* vaultA.withdraw(ROUTE.state);
+      yield* vaultA.withdraw("state-2");
+
+      const routeInB = yield* vaultB.route(ROUTE.state);
+      const transaction = yield* vaultA.transaction(ROUTE.state);
+      const routes = yield* vaultB.routes;
+      expect(routeInB).toEqual(Option.some({ ...ROUTE, withdrawn: true }));
+      expect(transaction).toEqual(Option.none());
+      expect(routes).toEqual([{ ...ROUTE, withdrawn: true }]);
+    }),
+);
+
 it.effect("reads a record that is not a route as no route", () =>
   Effect.gen(function* () {
     const allVaults = allVaultsStorage();

@@ -12,7 +12,7 @@ import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
-import { AccountRead, AccountState } from "#core/state.ts";
+import { AccountRead, AccountState, Via } from "#core/state.ts";
 
 const harness = Effect.fnUntraced(function* (initial: AccountState) {
   const commands: Command[] = [];
@@ -49,11 +49,18 @@ const harness = Effect.fnUntraced(function* (initial: AccountState) {
 
 describe("the Sign in command", () => {
   it.effect.each([
-    ["signed out", AccountState.SignedOut({ notice: "none" })],
+    [
+      "signed out",
+      AccountState.SignedOut({ notice: "none", revocationPending: false }),
+    ],
     [
       "a sign-in waits",
       AccountState.SigningIn({
-        attempt: { id: "state-1", config: cloudConfig("beta") },
+        attempt: {
+          id: "state-1",
+          config: cloudConfig("beta"),
+          via: Via.Browser(),
+        },
       }),
     ],
   ] as const)(

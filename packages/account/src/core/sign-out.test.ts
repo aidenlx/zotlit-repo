@@ -61,10 +61,10 @@ describe("the transitions of a sign-out in the vault", () => {
       none,
     ],
     [
-      "queues no revocation for a sign-out with the mark set while an earlier one waits",
+      "keeps the wait of an earlier revocation for a sign-out with the mark set, which queues no revocation of its own",
       queued,
       unsettled,
-      none,
+      queued,
     ],
     ["holds the queue that the start finds", none, restored, queued],
     ["ends the wait when the revocation settles", queued, answered, done],
@@ -264,6 +264,12 @@ describe("the transitions of the browser page", () => {
       SheetEvent.PageClosed(SIGN_OUT),
       SheetState.Closed(),
     ],
+    [
+      "forgets the page that the user closed with Back",
+      SheetState.Open(SIGN_OUT),
+      SheetEvent.AndroidBack(),
+      SheetState.Closed(),
+    ],
   ])("%s", (...[, state, event, next]) => {
     expect(pageTransition(state, event)).toEqual(Option.some(next));
   });
@@ -273,6 +279,11 @@ describe("the transitions of the browser page", () => {
       "a close while no page is open",
       SheetState.Closed(),
       SheetEvent.PageClosed(SIGN_OUT),
+    ],
+    [
+      "a Back while no page is open",
+      SheetState.Closed(),
+      SheetEvent.AndroidBack(),
     ],
     [
       "a close by another flow with the same state",
@@ -294,6 +305,7 @@ const sheet: TraceNames<PageEvent> = {
   events: {
     YouSignOutInObsidian: () => SheetEvent.PageOpened(SIGN_OUT),
     TheSheetClosesItself: () => SheetEvent.PageClosed(SIGN_OUT),
+    AndroidBack: () => SheetEvent.AndroidBack(),
   },
   states: {
     closed: "Closed",
@@ -307,6 +319,29 @@ const sheet: TraceNames<PageEvent> = {
 describe("the browser page replays the paths of the SignOut model", () => {
   it("starts with no page open", () => {
     expect(SheetMachine.initial).toEqual(SheetState.Closed());
+  });
+
+  it("chart-so-mobile: Back closes the sign-out page, so the return after it finds no page to close", () => {
+    const steps = fromTrace(
+      [
+        { action: "YouSignOutInObsidian", values: { sheet: "ask" } },
+        { action: "AndroidBack", values: { sheet: "closed" } },
+      ],
+      sheet,
+    );
+    const states = replay(
+      SheetMachine,
+      steps.map(({ event }) => event),
+    ).slice(1);
+    expect(states.map(({ _tag }) => _tag)).toEqual(
+      steps.map(({ state }) => state),
+    );
+    expect(
+      pageTransition(
+        states.at(-1) ?? SheetMachine.initial,
+        SheetEvent.PageClosed(SIGN_OUT),
+      ),
+    ).toEqual(Option.none());
   });
 
   it("chart-so-mobile: holds the sign-out page until it closes after the return", () => {

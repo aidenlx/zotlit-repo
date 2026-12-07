@@ -71,7 +71,7 @@ export class CallbackRejected extends Schema.TaggedError<
 export class AuthorizationRefused extends Schema.TaggedError<
   AuthorizationRefused,
   { readonly brand: unique symbol }
->()("AuthorizationRefused", { accessDenied: Schema.Boolean }) {}
+>()("AuthorizationRefused", {}) {}
 
 export const Transaction = Schema.Struct({
   issuer: Schema.String,
@@ -385,9 +385,7 @@ export const oauthClient = Effect.gen(function* () {
         if (params.iss !== config.issuer)
           return yield* CallbackRejected.make({ reason: "issuerMismatch" });
         if (params.error !== undefined)
-          return yield* AuthorizationRefused.make({
-            accessDenied: params.error === "access_denied",
-          });
+          return yield* AuthorizationRefused.make({});
         if (!params.code)
           return yield* CallbackRejected.make({ reason: "missingCode" });
         return params.code;

@@ -20,12 +20,11 @@ import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
-import { AccountState, CallbackOutcome } from "#core/state.ts";
+import { AccountState, CallbackOutcome, Via } from "#core/state.ts";
 
 it.effect.each([
   [CallbackOutcome.SignedIn(), [[m.notice_account_signed_in()]]],
-  [CallbackOutcome.Cancelled(), [[m.notice_account_sign_in_cancelled()]]],
-  [CallbackOutcome.Withdrawn(), []],
+  [CallbackOutcome.Withdrawn(), [[m.notice_account_sign_in_withdrawn()]]],
   [
     CallbackOutcome.Failed({ reason: "unknown-state" }),
     [[m.notice_account_sign_in_link_unknown()]],
@@ -43,8 +42,12 @@ it.effect.each([
     CallbackOutcome.Failed({ reason: "exchange" }),
     [[m.notice_account_sign_in_failed()]],
   ],
+  [
+    CallbackOutcome.Failed({ reason: "issuer" }),
+    [[m.notice_account_sign_in_failed()]],
+  ],
 ] as const)(
-  "hands the callback of the link to the account and shows the notice of its outcome, and none for an attempt that no longer waits or that another vault started %#",
+  "hands the callback of the link to the account and shows the notice of its outcome, and none for an attempt that another vault started %#",
   ([outcome, notices]) =>
     Effect.gen(function* () {
       const received: CallbackParams[] = [];
@@ -62,7 +65,12 @@ it.effect.each([
             notifier.layer,
             layerTestObsidianEnv(),
             Layer.mock(Account)({
-              state: Effect.succeed(AccountState.SignedOut({ notice: "none" })),
+              state: Effect.succeed(
+                AccountState.SignedOut({
+                  notice: "none",
+                  revocationPending: false,
+                }),
+              ),
               receiveCallback: (params) =>
                 Effect.sync(() => {
                   received.push(params);
@@ -99,7 +107,9 @@ describe("the settings window after the callback", () => {
   >;
 
   const signingIn = (id: string) =>
-    AccountState.SigningIn({ attempt: { id, config: cloudConfig("beta") } });
+    AccountState.SigningIn({
+      attempt: { id, config: cloudConfig("beta"), via: Via.Browser() },
+    });
   const tab = (id: string) => stubService<SettingTab>("SettingTab", { id });
 
   const settingsWindow = (minimized: boolean) => {
@@ -258,7 +268,10 @@ describe("the settings window after the callback", () => {
   }[] = [
     {
       when: "the vault is signed out",
-      state: AccountState.SignedOut({ notice: "none" }),
+      state: AccountState.SignedOut({
+        notice: "none",
+        revocationPending: false,
+      }),
       shown: {},
       startedInSettings: true,
       mobile: false,

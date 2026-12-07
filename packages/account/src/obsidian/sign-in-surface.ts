@@ -14,6 +14,7 @@ import { Account } from "#core/account.ts";
 import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
 import {
   attemptEndNotice,
+  closesDialog,
   revealsAccountRow,
   signInView,
   startEndNotice,
@@ -29,7 +30,11 @@ export type SignInOrigin = "settings" | "elsewhere";
 export class SignInSurface extends Context.Service<
   SignInSurface,
   {
-    start(win: Window, origin: SignInOrigin): Effect.Effect<void>;
+    start(
+      win: Window,
+      origin: SignInOrigin,
+      via: "browser" | "code",
+    ): Effect.Effect<void>;
     readonly startedInSettings: Effect.Effect<boolean>;
   }
 >()("zotlit/account/SignInSurface") {}
@@ -105,8 +110,9 @@ export const layerSignInSurface: Layer.Layer<
             startedInSettings: origin === "settings",
             desktop: platform.isDesktopApp,
           }) && app.setting.isOpen;
+        const closes = closesDialog(current, state);
         current = state;
-        if (state._tag === "SignedIn") close();
+        if (closes) close();
         else shown?.dialog.draw(signInView(state));
         if (reveal) revealSetting(app, manifest.id, ACCOUNT_ROW_ID);
         if (notice !== undefined) yield* notifier.show(notice);
@@ -118,12 +124,14 @@ export const layerSignInSurface: Layer.Layer<
       start: Effect.fn("SignInSurface.start")(function* (
         win: Window,
         from: SignInOrigin,
+        via: "browser" | "code",
       ) {
         const state = yield* account.state;
         if (state._tag === "SignedIn") return;
         origin = from;
         open(win);
-        if (state._tag === "SignedOut") yield* run(begin(account.signIn));
+        if (via === "code") yield* run(begin(account.signInWithCode));
+        else if (state._tag === "SignedOut") yield* run(begin(account.signIn));
       }),
       startedInSettings: Effect.sync(() => origin === "settings"),
     });

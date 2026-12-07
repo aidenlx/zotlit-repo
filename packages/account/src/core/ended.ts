@@ -2,7 +2,7 @@ import { Data, Option } from "effect";
 
 import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
-export type AttemptEnd = "used" | "expired";
+export type AttemptEnd = "used" | "expired" | "cancelled";
 
 export type EndedState = Data.TaggedEnum<{
   Unknown: object;
@@ -11,7 +11,12 @@ export type EndedState = Data.TaggedEnum<{
 export const EndedState = Data.taggedEnum<EndedState>();
 
 export type EndedEvent = Data.TaggedEnum<{
-  ACallback: { readonly attempt: string; readonly end: AttemptEnd };
+  ACallback: {
+    readonly attempt: string;
+    readonly end: Exclude<AttemptEnd, "cancelled"> | "withdrawn";
+  };
+  YouCancel: { readonly attempt: string };
+  ObsidianRestarts: { readonly withdrawn: readonly string[] };
 }>;
 export const EndedEvent = Data.taggedEnum<EndedEvent>();
 
@@ -19,13 +24,21 @@ export function transition(
   state: EndedState,
   event: EndedEvent,
 ): Option.Option<EndedState> {
-  const known =
-    state._tag === "Known" ? state.ended : new Map<string, AttemptEnd>();
-  return Option.some(
-    EndedState.Known({
-      ended: new Map(known).set(event.attempt, event.end),
-    }),
+  if (event._tag === "ObsidianRestarts")
+    return Option.some(
+      EndedState.Known({
+        ended: new Map(
+          event.withdrawn.map((attempt) => [attempt, "cancelled" as const]),
+        ),
+      }),
+    );
+  const ended = new Map(
+    state._tag === "Known" ? state.ended : new Map<string, AttemptEnd>(),
   );
+  if (event._tag === "YouCancel") ended.set(event.attempt, "cancelled");
+  else if (event.end === "withdrawn") ended.delete(event.attempt);
+  else ended.set(event.attempt, event.end);
+  return Option.some(EndedState.Known({ ended }));
 }
 
 export const endOf = (

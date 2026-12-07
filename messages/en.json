@@ -811,11 +811,12 @@
   "settings_account_signed_in_as": "You are signed in as {name} ({email}).",
   "settings_account_signed_in_as_email": "You are signed in as {email}.",
   "settings_account_sign_in_cancelled": "Sign-in cancelled.",
-  "settings_account_sign_in_failed": "Sign-in failed. Sign in again.",
+  "settings_account_sign_in_failed": "Sign-in failed. Try again.",
   "settings_account_signed_out_by_server": "ZotLit signed you out of this vault. Sign in again.",
   "settings_account_connection_lost": "ZotLit lost the connection and could not keep you signed in. Sign in again.",
+  "settings_account_sign_out_pending": "ZotLit will finish the sign-out on the server when you are online.",
   "settings_account_sign_in_action": "Sign in",
-  "settings_account_in_progress_desc": "Sign-in is in progress.",
+  "settings_account_in_progress_desc": "Finish the sign-in in your browser.",
   "settings_account_continue_action": "Continue",
   "account_sign_in_title": "Sign in to ZotLit",
   "account_sign_in_waiting": "Waiting for you to sign in in your browser…",
@@ -825,7 +826,21 @@
   "account_sign_in_use_code_action": "Use a code",
   "account_sign_in_code_desc": "Open {address} in a browser, sign in to ZotLit, and enter this code.",
   "account_sign_in_code_wait": "Obsidian signs in a few seconds after you allow the code.",
-  "settings_account_code_expired": "The sign-in code expired. Sign in again.",
+  "account_sign_in_code_getting": "Getting a code…",
+  "account_sign_in_code_refused": [
+    {
+      "declarations": [
+        "input time",
+        "local formatted = time: datetime timeStyle=short"
+      ],
+      "match": {
+        "formatted=*": "Too many sign-in codes. Try again at {formatted}."
+      }
+    }
+  ],
+  "account_sign_in_try_again_action": "Try again",
+  "settings_account_code_expired": "The code has expired. Start again.",
+  "settings_account_code_answer_lost": "Could not get a code. Try again.",
   "account_sign_in_code_open_action": "Open sign-in page",
   "account_sign_in_code_copy_link_action": "Copy link",
   "account_sign_in_code_copy_action": "Copy code",
@@ -874,12 +889,13 @@
     }
   ],
   "settings_failed_account": "Could not complete the account action",
-  "notice_account_signed_in": "Signed in to your ZotLit account.",
+  "notice_account_signed_in": "Signed in to ZotLit.",
   "notice_account_sign_in_cancelled": "Sign-in cancelled.",
-  "notice_account_sign_in_failed": "Sign-in failed. Sign in again.",
+  "notice_account_sign_in_failed": "Sign-in failed. Try again.",
   "notice_account_sign_in_link_expired": "This sign-in link has expired. Sign in again.",
   "notice_account_sign_in_link_used": "This sign-in link was used before. If ZotLit is not signed in, sign in again.",
   "notice_account_sign_in_link_unknown": "ZotLit does not recognize this sign-in link. Start the sign-in in ZotLit.",
+  "notice_account_sign_in_withdrawn": "You cancelled this sign-in in Obsidian. Select Sign in to start again.",
   "command_account_sign_in_name": "Sign in to ZotLit",
   "settings_page_note_import": "Imported notes",
   "settings_page_note_import_desc": "Highlight syntax and annotation rendering for notes imported from Zotero.",

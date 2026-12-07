@@ -46,7 +46,7 @@ const LATER_PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached until the next start confirms the sign-out, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a cancelled sign-in brings that window to the front with its notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -557,17 +557,17 @@ describe.skipIf(!reachable)("Account", () => {
           "false",
         ]);
         await focusVaultWindow();
-        const cancel = new URL("obsidian://zotlit-auth/callback");
-        cancel.search = new URLSearchParams({
+        const denied = new URL("obsidian://zotlit-auth/callback");
+        denied.search = new URLSearchParams({
           state: windowAttempt ?? "",
           error: "access_denied",
           iss: `${cloud.accountOrigin}/api/auth`,
         }).toString();
-        await sendLink(cancel.href);
+        await sendLink(denied.href);
         expect(
           await signInDialog(
             (state) => state === "start",
-            "the Sign-in dialog in the settings window to show the cancelled sign-in",
+            "the Sign-in dialog in the settings window to show the denied sign-in",
           ),
         ).toMatchObject({ settingsWindow: true });
         expect(
@@ -587,20 +587,20 @@ describe.skipIf(!reachable)("Account", () => {
                 vaultNotices: notices(document),
               };
             },
-            { notice: m.notice_account_sign_in_cancelled() },
+            { notice: m.notice_account_sign_in_failed() },
           ),
         ).toEqual({
           settingsFocused: true,
           vaultFocused: false,
-          settingsNotices: [m.notice_account_sign_in_cancelled()],
+          settingsNotices: [m.notice_account_sign_in_failed()],
           vaultNotices: [],
         });
         await rowShows(
           m.settings_account_name(),
-          m.settings_account_sign_in_cancelled(),
-          "the Account group in the settings window to show the cancelled sign-in",
+          m.settings_account_sign_in_failed(),
+          "the Account group in the settings window to show the failed sign-in",
         );
-        await screenshotSettingsWindow("settings-window-cancelled");
+        await screenshotSettingsWindow("settings-window-failed");
         await pressAt(
           { dialog: true, label: m.account_sign_in_use_code_action() },
           "Use a code in the settings window",
@@ -682,7 +682,7 @@ describe.skipIf(!reachable)("Account", () => {
             undefined,
           ),
         ).toEqual({
-          notices: [m.notice_account_sign_in_cancelled()],
+          notices: [m.notice_account_sign_in_failed()],
         });
         await pressAt(
           { dialog: true, label: m.account_sign_in_use_code_action() },
@@ -857,6 +857,52 @@ describe.skipIf(!reachable)("Account", () => {
         "the Account group to offer the sign-in",
       );
       await screenshot("settings-signed-out");
+
+      const withdrawnUrl = await pressAt(
+        {
+          row: m.settings_account_name(),
+          label: m.settings_account_sign_in_action(),
+        },
+        "Sign in in the settings, for a sign-in that the account row cancels",
+        true,
+      );
+      await signInDialog(
+        (state) => state === "waiting",
+        "the Sign-in dialog to wait for the browser",
+      );
+      await closeTopWithEscape();
+      await signInDialog(
+        (state) => state === "closed",
+        "Escape to close the Sign-in dialog above the settings",
+      );
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_in_progress_desc(),
+        "the account row to say that the sign-in is in progress",
+      );
+      await pressAt(
+        {
+          row: m.settings_account_name(),
+          label: m.account_sign_in_cancel_action(),
+        },
+        "Cancel in the account row",
+      );
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_sign_in_cancelled(),
+        "the account row to show the sign-in cancelled from the row",
+      );
+      const withdrawnCallback = await completeSignIn(withdrawnUrl, RESEARCHER);
+      await sendLink(withdrawnCallback.href);
+      await noticeShows(
+        m.notice_account_sign_in_withdrawn(),
+        "the notice that names the sign-in cancelled in Obsidian when its callback comes",
+      );
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_sign_in_desc(),
+        "the account row to offer the sign-in after the callback of the cancelled sign-in",
+      );
 
       await suite.wideWindow(cleanup);
       await openLibraryView();
@@ -1059,6 +1105,11 @@ describe.skipIf(!reachable)("Account", () => {
         },
         "Sign out",
       );
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_sign_out_pending(),
+        "the account row to say that ZotLit finishes the sign-out on the server when the vault is online",
+      );
       await libraryRowShows(
         m.library_view_account_sign_in(),
         "the account row of the Library Tree to offer the sign-in after the sign-out",
@@ -1092,6 +1143,19 @@ describe.skipIf(!reachable)("Account", () => {
       );
       expect(revocations).toEqual([200]);
       expect(await sessionRecord()).toEqual({ held: false, ofCloud: false });
+      await obRunUntil(
+        run.vaultId,
+        ({ page }, { rowName }) =>
+          page.settingRow(rowName)?.querySelector(".setting-item-description")
+            ?.textContent ?? "",
+        { rowName: m.settings_account_name() },
+        {
+          ready: (text) =>
+            text.includes(m.settings_account_sign_in_desc()) &&
+            !text.includes(m.settings_account_sign_out_pending()),
+          what: "the account row to drop the pending line once the start-up confirms the sign-out",
+        },
+      );
 
       await openLibraryView();
       await pressAt(

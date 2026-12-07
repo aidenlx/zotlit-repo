@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { entryState } from "./entry.ts";
 
-import { AccountRead, AccountState, Warning } from "#core/state.ts";
+import { AccountRead, AccountState, Via, Warning } from "#core/state.ts";
 
 const ME = {
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
@@ -12,7 +12,11 @@ const ME = {
 
 describe("the account entry of the Library View", () => {
   it("is signed out while signed out", () => {
-    expect(entryState(AccountState.SignedOut({ notice: "none" }))).toEqual({
+    expect(
+      entryState(
+        AccountState.SignedOut({ notice: "none", revocationPending: false }),
+      ),
+    ).toEqual({
       kind: "signed-out",
     });
   });
@@ -29,6 +33,7 @@ describe("the account entry of the Library View", () => {
               apiAudience: "https://api.test/",
               issuer: "https://account.test/api/auth",
             },
+            via: Via.Browser(),
           },
         }),
       ),

@@ -88,6 +88,13 @@ export function pendingStore({
       allVaults.set(route.state, text);
       vault.saveLocalStorage(TRANSACTION_NAMESPACE + route.state, held);
     }, cannotFail("A route record and a transaction are structs of JSON values")),
+    withdraw: Effect.fn("PendingStore.withdraw")(function* (state) {
+      vault.saveLocalStorage(TRANSACTION_NAMESPACE + state, null);
+      const route = decodeRoute(allVaults.get(state));
+      if (Option.isNone(route)) return;
+      const text = yield* encodeRoute({ ...route.value, withdrawn: true });
+      allVaults.set(state, text);
+    }, cannotFail("A route record is a struct of JSON values")),
     end: Effect.fn("PendingStore.end")((state) =>
       Effect.sync(() => {
         vault.saveLocalStorage(TRANSACTION_NAMESPACE + state, null);

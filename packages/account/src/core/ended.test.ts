@@ -39,6 +39,37 @@ describe("the attempts that a callback ended", () => {
     expect(endOf(known, "third")).toEqual(Option.none());
   });
 
+  it("knows the attempt that the plugin cancelled until its callback came once (pend)", () => {
+    const cancelled = replay(EndedMachine, [
+      EndedEvent.YouCancel({ attempt: "first" }),
+    ]).at(-1);
+    const withdrawn = replay(EndedMachine, [
+      EndedEvent.YouCancel({ attempt: "first" }),
+      EndedEvent.ACallback({ attempt: "first", end: "withdrawn" }),
+    ]).at(-1);
+
+    expect(endOf(cancelled ?? EndedMachine.initial, "first")).toEqual(
+      Option.some("cancelled"),
+    );
+    expect(endOf(withdrawn ?? EndedMachine.initial, "first")).toEqual(
+      Option.none(),
+    );
+  });
+
+  it("knows the stored withdrawn attempts after a restart and forgets the attempts that only memory held", () => {
+    const restarted = replay(EndedMachine, [
+      used,
+      EndedEvent.ObsidianRestarts({ withdrawn: ["second"] }),
+    ]).at(-1);
+
+    expect(endOf(restarted ?? EndedMachine.initial, "second")).toEqual(
+      Option.some("cancelled"),
+    );
+    expect(endOf(restarted ?? EndedMachine.initial, "first")).toEqual(
+      Option.none(),
+    );
+  });
+
   it("Authorize-K1: knows the attempt after the exchange of its callback", () => {
     const names: TraceNames<Event> = {
       variable: "endedKnown",

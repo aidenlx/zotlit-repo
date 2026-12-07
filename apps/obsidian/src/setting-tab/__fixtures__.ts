@@ -77,7 +77,9 @@ export const unimplementedTabServices = Layer.mergeAll(
   ),
   Layer.mock(LocalServer)({}),
   Layer.mock(Account)({
-    state: Effect.succeed(AccountState.SignedOut({ notice: "none" })),
+    state: Effect.succeed(
+      AccountState.SignedOut({ notice: "none", revocationPending: false }),
+    ),
     changes: Stream.empty,
     api: stubService<Account["Service"]["api"]>("Account.api", {}),
   }),

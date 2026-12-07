@@ -16,6 +16,7 @@ export const SheetState = Data.taggedEnum<SheetState>();
 export type SheetEvent = Data.TaggedEnum<{
   PageOpened: PageOwner;
   PageClosed: PageOwner;
+  AndroidBack: object;
 }>;
 export const SheetEvent = Data.taggedEnum<SheetEvent>();
 
@@ -32,6 +33,10 @@ export function transition(
       return state._tag === "Open" &&
         state.flow === event.flow &&
         state.state === event.state
+        ? Option.some(SheetState.Closed())
+        : Option.none();
+    case "AndroidBack":
+      return state._tag === "Open"
         ? Option.some(SheetState.Closed())
         : Option.none();
   }

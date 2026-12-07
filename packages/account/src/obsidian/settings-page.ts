@@ -18,7 +18,15 @@ const run = (action: AccountAction, win: Window) =>
     switch (action) {
       case "sign-in":
       case "continue":
-        return SignInSurface.use((surface) => surface.start(win, "settings"));
+        return SignInSurface.use((surface) =>
+          surface.start(win, "settings", "browser"),
+        );
+      case "use-code":
+        return SignInSurface.use((surface) =>
+          surface.start(win, "settings", "code"),
+        );
+      case "cancel":
+        return account.cancelSignIn;
       case "refresh":
         return account.reload;
       case "manage-account":

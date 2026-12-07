@@ -23,7 +23,8 @@ export const layerSignInCommand: Layer.Layer<
       name: m.command_account_sign_in_name(),
       checkCallback: (checking) => {
         if (bridge.runSync(account.state)._tag === "SignedIn") return false;
-        if (!checking) bridge.runSync(surface.start(activeWindow, "elsewhere"));
+        if (!checking)
+          bridge.runSync(surface.start(activeWindow, "elsewhere", "browser"));
         return true;
       },
     });

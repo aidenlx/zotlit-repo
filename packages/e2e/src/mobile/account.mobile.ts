@@ -390,6 +390,12 @@ describe("Account on Android", () => {
       },
     );
     expect(refreshed.error).toBe("invalid_grant");
+    await waitForDevice(() => rowText(m.settings_account_name()), {
+      ready: (text) =>
+        text.includes(m.settings_account_sign_in_desc()) &&
+        !text.includes(m.settings_account_sign_out_pending()),
+      what: "the Account group to drop the pending line once the cloud confirms the sign-out",
+    });
     expectHandBack(await pageOpenings());
     await capture("signed-out");
 

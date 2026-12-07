@@ -1,4 +1,3 @@
-import type { Stream } from "effect";
 import {
   Clock,
   Context,
@@ -10,6 +9,7 @@ import {
   Redacted,
   Result,
   Semaphore,
+  Stream,
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
@@ -58,6 +58,7 @@ import type {
 import {
   AccountEvent,
   AccountMachine,
+  accountStateOf,
   AccountRefreshUnsettled,
   AccountRefused,
   AccountSignedOut,
@@ -130,6 +131,10 @@ function revocationOutcome({ status }: TokenRequestFailed): RevocationOutcome {
 
 const isFinal = (outcome: RevocationOutcome | undefined) =>
   outcome === "confirmed" || outcome === "refused";
+
+const sameEntry = (a: Revocation, b: Revocation) =>
+  a.issuer === b.issuer &&
+  Redacted.value(a.refreshToken) === Redacted.value(b.refreshToken);
 
 const endSessionUrl = (
   { issuer }: CloudConfig,
@@ -213,6 +218,7 @@ export const layerAccount = (options: AccountOptions) =>
       const random = yield* SecureRandom.SecureRandom;
       const codePoll = yield* FiberHandle.make<void, never>();
       const retryWait = yield* FiberHandle.make<void, never>();
+      const codeWait = yield* FiberHandle.make<void, never>();
       const renewalWait = yield* FiberHandle.make<void, never>();
       const machine = yield* run(AccountMachine);
       const session = yield* run(TokensMachine);
@@ -220,10 +226,30 @@ export const layerAccount = (options: AccountOptions) =>
       const sheet = yield* run(SheetMachine);
       const ended = yield* run(EndedMachine);
       const tokenLock = yield* Semaphore.make(1);
-      const revokeLock = yield* Semaphore.make(1);
+      const queueLock = yield* Semaphore.make(1);
+      const settleLock = yield* Semaphore.make(1);
 
-      const remember = (attempt: string, end: AttemptEnd) =>
-        Effect.option(ended.send(EndedEvent.ACallback({ attempt, end })));
+      const state = Effect.zipWith(
+        machine.state,
+        signingOut.state,
+        (row, vault) => accountStateOf(row, vault),
+      );
+      const changes = Stream.zipLatestWith(
+        machine.changes,
+        signingOut.changes,
+        (row, vault) => accountStateOf(row, vault),
+      ).pipe(Stream.changes);
+
+      yield* Effect.forkScoped(
+        Stream.runForEach(browser.closedByUser, () =>
+          Effect.option(sheet.send(SheetEvent.AndroidBack())),
+        ),
+      );
+
+      const remember = (
+        attempt: string,
+        end: Exclude<AttemptEnd, "cancelled"> | "withdrawn",
+      ) => Effect.option(ended.send(EndedEvent.ACallback({ attempt, end })));
 
       const openPage = (owner: PageOwner) =>
         Effect.option(sheet.send(SheetEvent.PageOpened(owner)));
@@ -287,13 +313,6 @@ export const layerAccount = (options: AccountOptions) =>
               revocations.write(text),
             );
 
-      const queueRevocation = (entry: Revocation) =>
-        Semaphore.withPermit(revokeLock)(
-          Effect.flatMap(waitingRevocations, (list) =>
-            keepRevocations([...list, entry]),
-          ),
-        );
-
       const revokeAt = Effect.fnUntraced(function* (
         config: CloudConfig,
         refreshToken: Redacted.Redacted,
@@ -309,26 +328,32 @@ export const layerAccount = (options: AccountOptions) =>
       });
 
       const settle = (config: CloudConfig) =>
-        Semaphore.withPermit(revokeLock)(
+        Semaphore.withPermit(settleLock)(
           Effect.gen(function* () {
-            const list = yield* waitingRevocations;
-            const ofLine = list.filter(
-              ({ issuer }) => issuer === config.issuer,
+            const sent = yield* Semaphore.withPermit(queueLock)(
+              Effect.map(waitingRevocations, (list) =>
+                list.filter(({ issuer }) => issuer === config.issuer),
+              ),
             );
             const outcomes = yield* Effect.forEach(
-              ofLine,
+              sent,
               (entry) => revokeAt(config, entry.refreshToken),
               { concurrency: 1 },
             );
-            const left = ofLine.filter((_, index) => !isFinal(outcomes[index]));
-            yield* keepRevocations([
-              ...list.filter(({ issuer }) => issuer !== config.issuer),
-              ...left,
-            ]);
-            if (left.length === 0)
-              yield* Effect.option(
-                signingOut.send(SignOutEvent.RevocationSettled()),
-              );
+            const settled = sent.filter((_, index) => isFinal(outcomes[index]));
+            yield* Semaphore.withPermit(queueLock)(
+              Effect.gen(function* () {
+                const list = yield* waitingRevocations;
+                const left = list.filter(
+                  (entry) => !settled.some((done) => sameEntry(done, entry)),
+                );
+                yield* keepRevocations(left);
+                if (!left.some(({ issuer }) => issuer === config.issuer))
+                  yield* Effect.option(
+                    signingOut.send(SignOutEvent.RevocationSettled()),
+                  );
+              }),
+            );
           }),
         );
 
@@ -353,6 +378,7 @@ export const layerAccount = (options: AccountOptions) =>
       const signedOutByServer = Effect.gen(function* () {
         yield* tokenStore.clear;
         yield* apply(AccountEvent.SessionEndedByServer());
+        yield* FiberHandle.clear(retryWait);
         return yield* AccountSignedOut.make({});
       });
 
@@ -364,6 +390,7 @@ export const layerAccount = (options: AccountOptions) =>
       const renewalLost = Effect.gen(function* () {
         yield* tokenStore.clear;
         yield* apply(AccountEvent.RenewalLost());
+        yield* FiberHandle.clear(retryWait);
         return yield* AccountSignedOut.make({});
       });
 
@@ -562,11 +589,11 @@ export const layerAccount = (options: AccountOptions) =>
 
       const api: AccountApi = { me };
 
-      const waitUntil = (retryAt: number) =>
+      const waitUntil = (retryAt: number, ended: AccountEvent) =>
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           yield* Effect.sleep(Duration.millis(Math.max(0, retryAt - now)));
-          yield* apply(AccountEvent.WaitEnded());
+          yield* apply(ended);
         });
 
       const load = api.me.pipe(
@@ -590,7 +617,13 @@ export const layerAccount = (options: AccountOptions) =>
                   onNone: () => Effect.void,
                   onSome: (retryAt) =>
                     Effect.asVoid(
-                      FiberHandle.run(retryWait, waitUntil(retryAt)),
+                      FiberHandle.run(
+                        retryWait,
+                        waitUntil(
+                          retryAt,
+                          AccountEvent.RetryTimePasses({ retryAt }),
+                        ),
+                      ),
                     ),
                 })
               : Effect.void,
@@ -632,6 +665,17 @@ export const layerAccount = (options: AccountOptions) =>
       const endsAtStart = ({ expires }: { readonly expires: number }) =>
         Option.isSome(restored) || startedAt >= expires;
       yield* endRoutes(endsAtStart);
+      const withdrawnRoutes = (yield* pending.routes).filter(
+        (route) => route.vaultId === options.vaultId && route.withdrawn,
+      );
+      if (withdrawnRoutes.length > 0)
+        yield* Effect.option(
+          ended.send(
+            EndedEvent.ObsidianRestarts({
+              withdrawn: withdrawnRoutes.map((route) => route.state),
+            }),
+          ),
+        );
 
       const reload = Effect.gen(function* () {
         const checking = yield* apply(AccountEvent.YouCheckAgain());
@@ -648,19 +692,30 @@ export const layerAccount = (options: AccountOptions) =>
             const record = yield* recordOf(config);
             yield* tokenStore.clear;
             yield* Effect.option(session.send(TokensEvent.SignOutRequested()));
-            const revoking = yield* Effect.option(
-              signingOut.send(SignOutEvent.SignOutRequested({ mark })),
+            const entry = Option.filter(record, () => mark._tag === "Settled");
+            const vault = yield* Semaphore.withPermit(queueLock)(
+              Effect.gen(function* () {
+                if (Option.isSome(entry)) {
+                  const list = yield* waitingRevocations;
+                  yield* keepRevocations([
+                    ...list,
+                    {
+                      refreshToken: entry.value.refreshToken,
+                      issuer: entry.value.issuer,
+                    },
+                  ]);
+                }
+                return yield* Effect.option(
+                  signingOut.send(SignOutEvent.SignOutRequested({ mark })),
+                );
+              }),
             );
             const queued = Option.exists(
-              revoking,
+              vault,
               ({ _tag }) => _tag === "Queued",
             );
-            if (queued && Option.isSome(record))
-              yield* queueRevocation({
-                refreshToken: record.value.refreshToken,
-                issuer: record.value.issuer,
-              });
-            yield* apply(AccountEvent.SignOutRequested({ notice: "none" }));
+            yield* apply(AccountEvent.SignOutRequested());
+            yield* FiberHandle.clear(retryWait);
             return Option.some({
               config,
               queued,
@@ -685,10 +740,22 @@ export const layerAccount = (options: AccountOptions) =>
         if (queued) yield* settle(config);
       }).pipe(Effect.withSpan("Account.signOut"), withLogCategory("account"));
 
+      const newAttemptId = Effect.map(random.randomBytes(16), (bytes) =>
+        Base64Url.encode(bytes),
+      );
+
       const signIn = Effect.gen(function* () {
         const config = yield* options.config;
         const authorized = yield* Effect.result(clientFor(config).authorize);
         if (Result.isFailure(authorized)) {
+          const id = yield* newAttemptId;
+          const started = yield* apply(
+            AccountEvent.SignInStarted({ attempt: id, config, via: "browser" }),
+          );
+          if (Option.isNone(started)) return;
+          yield* apply(
+            AccountEvent.AttemptEnded({ attempt: id, notice: "failed" }),
+          );
           yield* Effect.logWarning(
             "The sign-in issuer is not an HTTPS address",
           );
@@ -697,7 +764,7 @@ export const layerAccount = (options: AccountOptions) =>
         const { url, transaction } = authorized.success;
         const id = transaction.state;
         const started = yield* apply(
-          AccountEvent.SignInStarted({ attempt: { id, config } }),
+          AccountEvent.SignInStarted({ attempt: id, config, via: "browser" }),
         );
         if (Option.isNone(started)) return;
         yield* endRoutes(() => true);
@@ -724,25 +791,30 @@ export const layerAccount = (options: AccountOptions) =>
         yield* Effect.logWarning("Could not open the sign-in page");
       }).pipe(Effect.withSpan("Account.signIn"), withLogCategory("account"));
 
+      const withdraw = (id: string) =>
+        Effect.all(
+          [
+            pending.withdraw(id),
+            Effect.option(ended.send(EndedEvent.YouCancel({ attempt: id }))),
+            closePage("sign-in", id, "ended-in-plugin"),
+          ],
+          { concurrency: 1, discard: true },
+        );
+
       const cancelSignIn = Semaphore.withPermit(tokenLock)(
         Effect.gen(function* () {
           const current = yield* machine.state;
-          if (current._tag !== "SigningIn") return Option.none();
-          const { id } = current.attempt;
+          if (current._tag !== "SigningIn") return;
+          const { id, via } = current.attempt;
           const cancelled = yield* apply(
-            AccountEvent.SignInCancelled({ attempt: id }),
+            AccountEvent.AttemptEnded({ attempt: id, notice: "cancelled" }),
           );
-          if (Option.isNone(cancelled)) return Option.none();
-          yield* pending.end(id);
-          return Option.some(id);
+          if (Option.isSome(cancelled) && via._tag === "Browser")
+            yield* withdraw(id);
         }),
       ).pipe(
-        Effect.flatMap((cancelled) =>
-          Option.isSome(cancelled)
-            ? closePage("sign-in", cancelled.value, "ended-in-plugin")
-            : Effect.void,
-        ),
         Effect.andThen(FiberHandle.clear(codePoll)),
+        Effect.andThen(FiberHandle.clear(codeWait)),
         Effect.withSpan("Account.cancelSignIn"),
       );
 
@@ -775,7 +847,7 @@ export const layerAccount = (options: AccountOptions) =>
         readonly expiresAt: number;
       }) {
         const client = clientFor(config);
-        const end = (notice: "cancelled" | "failed" | "code-expired") =>
+        const end = (notice: "failed" | "codeExpired") =>
           apply(AccountEvent.AttemptEnded({ attempt: id, notice }));
         let waitMs = code.intervalSeconds * 1000;
         let nextMs = waitMs;
@@ -786,7 +858,7 @@ export const layerAccount = (options: AccountOptions) =>
             Duration.millis(Math.max(0, Math.min(nextMs, left))),
           );
           if ((yield* Clock.currentTimeMillis) >= expiresAt)
-            return yield* end("code-expired");
+            return yield* end("codeExpired");
           const answer = yield* Effect.result(
             client.deviceToken(code.deviceCode),
           );
@@ -809,30 +881,70 @@ export const layerAccount = (options: AccountOptions) =>
             continue;
           }
           if (failure.deviceAnswer === "expired")
-            return yield* end("code-expired");
-          if (failure.deviceAnswer === "denied") return yield* end("cancelled");
+            return yield* end("codeExpired");
+          if (failure.deviceAnswer === "denied") return yield* end("failed");
           yield* tokenFailureLog("code-token", failure);
           if (!keepsWaiting(failure)) return yield* end("failed");
         }
       }, withLogCategory("account"));
 
+      const startCode = Semaphore.withPermit(tokenLock)(
+        Effect.gen(function* () {
+          const config = yield* options.config;
+          const id = yield* newAttemptId;
+          const current = yield* machine.state;
+          if (
+            current._tag === "SigningIn" &&
+            current.attempt.via._tag === "Browser"
+          ) {
+            const switched = yield* apply(
+              AccountEvent.SwitchedToCode({ attempt: id, config }),
+            );
+            if (Option.isNone(switched)) return Option.none();
+            yield* withdraw(current.attempt.id);
+            return Option.some({ id, config });
+          }
+          const started = yield* apply(
+            AccountEvent.SignInStarted({ attempt: id, config, via: "code" }),
+          );
+          return Option.map(started, () => ({ id, config }));
+        }),
+      );
+
       const signInWithCode = Effect.gen(function* () {
-        yield* cancelSignIn;
-        const config = yield* options.config;
-        const idBytes = yield* random.randomBytes(16);
-        const id = Base64Url.encode(idBytes);
-        const started = yield* apply(
-          AccountEvent.SignInStarted({ attempt: { id, config } }),
-        );
-        if (Option.isNone(started)) return;
+        const start = yield* startCode;
+        if (Option.isNone(start)) return;
+        const { id, config } = start.value;
+        yield* FiberHandle.clear(codeWait);
         const requested = yield* Effect.result(
           clientFor(config).requestDeviceCode,
         );
         if (Result.isFailure(requested)) {
           yield* tokenFailureLog("code", requested.failure);
-          yield* apply(
-            AccountEvent.AttemptEnded({ attempt: id, notice: "failed" }),
+          const { reason, refusal } = requested.failure;
+          if (refusal === undefined) {
+            yield* apply(
+              AccountEvent.AttemptEnded({
+                attempt: id,
+                notice: reason === "transport" ? "codeAnswerLost" : "failed",
+              }),
+            );
+            return;
+          }
+          const refused = yield* apply(
+            AccountEvent.CodeRefused({ attempt: id, retryAt: refusal.retryAt }),
           );
+          if (Option.isSome(refused))
+            yield* FiberHandle.run(
+              codeWait,
+              waitUntil(
+                refusal.retryAt,
+                AccountEvent.StartTimePasses({
+                  attempt: id,
+                  retryAt: refusal.retryAt,
+                }),
+              ),
+            );
           return;
         }
         const code = requested.success;
@@ -864,9 +976,13 @@ export const layerAccount = (options: AccountOptions) =>
 
       const openCodePage = Effect.gen(function* () {
         const current = yield* machine.state;
-        if (current._tag !== "SigningIn" || current.attempt.code === undefined)
+        if (
+          current._tag !== "SigningIn" ||
+          current.attempt.via._tag !== "Shown"
+        )
           return;
-        const { id, code } = current.attempt;
+        const { id } = current.attempt;
+        const { code } = current.attempt.via;
         const owner = { flow: "code", state: id } as const;
         yield* openPage(owner).pipe(
           Effect.andThen(browser.open(code.verificationUriComplete)),
@@ -904,20 +1020,23 @@ export const layerAccount = (options: AccountOptions) =>
         const route = callbackState
           ? yield* pending.route(callbackState)
           : Option.none();
-        if (Option.isNone(route)) {
-          const endedAttempts = yield* ended.state;
-          const known = callbackState
-            ? endOf(endedAttempts, callbackState)
-            : Option.none();
-          return failed(
-            Option.getOrElse(known, () => "unknown-state" as const),
-          );
+        const endedAttempts = yield* ended.state;
+        const known = callbackState
+          ? Option.getOrUndefined(endOf(endedAttempts, callbackState))
+          : undefined;
+        if (known === "cancelled") {
+          if (Option.isSome(route)) yield* pending.end(route.value.state);
+          yield* remember(callbackState ?? "", "withdrawn");
+          return CallbackOutcome.Withdrawn();
         }
+        if (Option.isNone(route)) return failed(known ?? "unknown-state");
         if (route.value.vaultId !== options.vaultId)
           return failed("other-vault");
         const resumed = yield* apply(
           AccountEvent.SignInStarted({
-            attempt: { id: route.value.state, config: yield* options.config },
+            attempt: route.value.state,
+            config: yield* options.config,
+            via: "browser",
           }),
         );
         if (Option.isSome(resumed))
@@ -962,15 +1081,6 @@ export const layerAccount = (options: AccountOptions) =>
           return failed("issuer");
         yield* consume;
         if (Result.isFailure(checked)) {
-          if (
-            checked.failure._tag === "AuthorizationRefused" &&
-            checked.failure.accessDenied
-          ) {
-            yield* apply(
-              AccountEvent.AttemptEnded({ attempt: id, notice: "cancelled" }),
-            );
-            return CallbackOutcome.Cancelled();
-          }
           return yield* fail(id, "refused");
         }
         const tokens = yield* Effect.result(
@@ -997,8 +1107,8 @@ export const layerAccount = (options: AccountOptions) =>
         ).pipe(Effect.withSpan("Account.receiveSignedOut"));
 
       return Account.of({
-        state: machine.state,
-        changes: machine.changes,
+        state,
+        changes,
         signIn,
         signInWithCode,
         cancelSignIn,

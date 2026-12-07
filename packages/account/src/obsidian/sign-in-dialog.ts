@@ -65,6 +65,25 @@ export class SignInDialog extends Modal {
         );
         return;
       }
+      case "getting": {
+        contentEl.createEl("p", { text: m.account_sign_in_code_getting() });
+        footerButton(footer, m.account_sign_in_cancel_action(), () =>
+          this.#actions.cancel(),
+        );
+        return;
+      }
+      case "refused": {
+        contentEl.createEl("p", { cls: "mod-warning", text: view.text });
+        footerButton(footer, m.account_sign_in_cancel_action(), () =>
+          this.#actions.cancel(),
+        );
+        footerButton(footer, m.account_sign_in_try_again_action(), () =>
+          this.#actions.useCode(),
+        )
+          .setCta()
+          .setDisabled(view.tryAgain === "off");
+        return;
+      }
       case "code": {
         contentEl.createEl("p", {
           text: m.account_sign_in_code_desc({ address: view.address }),
