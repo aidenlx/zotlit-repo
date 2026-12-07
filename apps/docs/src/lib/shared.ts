@@ -48,6 +48,8 @@ export const sourceBlobUrl = `${sourceRepoUrl}/blob/${SOURCE_BRANCH}`;
 
 export const discordInviteCode = "CpVTHcReAe";
 
+export const forumUrl = "https://forum.zotlit.com/";
+
 export const zotlitLegacyUrl = "https://v1.zotlit.com";
 export const zotlitBetaUrl = "https://beta.zotlit.com";
 
