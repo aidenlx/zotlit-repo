@@ -45,6 +45,7 @@ import { defaults } from "#__fixtures__/settings.ts";
 import { childNoteLink } from "#obsidian/note-import/child-note-link.ts";
 
 vi.stubGlobal("TurndownService", TurndownService);
+afterAll(() => vi.unstubAllGlobals());
 
 const ATTACHMENT_URI = "http://zotero.org/users/local/XmplLib8/items/ATCH2345";
 

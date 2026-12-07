@@ -26,7 +26,7 @@
     "e2e:mobile": "turbo run build:dev --filter=@zotlit/obsidian --output-logs=errors-only && pnpm --filter @zotlit/e2e mobile",
     "ui-diff": "node packages/e2e/src/ui-diff/ui-diff.ts",
     "test": "node packages/scripts/scripts/verify.ts --tests",
-    "test:all": "node packages/scripts/scripts/memory-gate.ts -- turbo run test",
+    "test:all": "node packages/scripts/scripts/memory-gate.ts -- turbo run test --concurrency=2",
     "test:linux": "node packages/e2e/src/linux-test.ts",
     "test:eval-runtime": "node --test skills/zotlit-query/evals/*.test.mjs",
     "lint": "turbo run //#lint:repo //#lint:messages //#lint:unused //#lint:test-gates //#lint:format-versions //#lint:plugin-packages //#lint:runtime-zones //#lint:record-pr //#lint:nightly-e2e-notify //#lint:agent-guides //#lint:design //#lint:styles",

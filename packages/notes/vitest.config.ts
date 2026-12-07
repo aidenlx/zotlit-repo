@@ -35,6 +35,7 @@ export default defineConfig({
     ...testDefaults,
     include: ["src/**/*.test.ts"],
     environment: "node",
+    isolate: false,
     clearMocks: true,
     server: {
       deps: {
