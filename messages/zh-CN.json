@@ -3222,6 +3222,7 @@
   "docs_google_user_data_policy": "Google API 服务用户数据政策",
   "docs_license": "遵循 AGPL-3.0 开源协议",
   "docs_trademark_policy": "商标政策（英文）",
+  "docs_policy_contact_scope": "此邮箱仅处理与账户和个人数据、付款、安全以及商标使用许可相关的问题。如需 ZotLit 使用帮助、反馈问题或提出功能建议，请在{forum}发帖。",
   "docs_companion_release": "配套发布 Companion {version}。",
   "docs_release_channel_prerelease": "预发布版",
   "docs_release_channel_stable": "稳定版",

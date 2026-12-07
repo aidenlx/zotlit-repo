@@ -1,14 +1,15 @@
+import { Message } from "#components/message.tsx";
 import { SiteFooter } from "#components/site-footer.tsx";
 import { pageHead, HOME_OG_ALT } from "#lib/seo.ts";
 import policies from "#lib/service-policies.json";
-import { formatReleaseDate, sourceBlobUrl } from "#lib/shared.ts";
+import { formatReleaseDate, forumUrl, sourceBlobUrl } from "#lib/shared.ts";
 import { m } from "#paraglide/messages.js";
 import { getLocale } from "#paraglide/runtime.js";
 
 type PolicyKind = "privacy" | "terms";
 
 const effectiveDate = "2026-11-26";
-const contact = "aiden.lx@outlook.com";
+const contact = "support@zotlit.com";
 
 function getPolicy(kind: PolicyKind) {
   return policies[kind];
@@ -59,6 +60,18 @@ export function ServicePolicy({ kind }: { kind: PolicyKind }) {
             >
               {contact}
             </a>
+            <p className="mt-1 text-sm leading-relaxed text-fd-muted-foreground">
+              <Message
+                text={m.docs_policy_contact_scope({ forum: "{forum}" })}
+                slots={{
+                  forum: (
+                    <a href={forumUrl} className="underline underline-offset-4">
+                      {m.docs_community_forum()}
+                    </a>
+                  ),
+                }}
+              />
+            </p>
           </li>
           <li>
             {kind === "privacy" ? (

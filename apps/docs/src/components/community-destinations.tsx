@@ -1,7 +1,7 @@
 import { MessageSquare } from "lucide-react";
 
 import { DiscordMark } from "#components/discord-mark.tsx";
-import { discordInviteCode } from "#lib/shared.ts";
+import { discordInviteCode, forumUrl } from "#lib/shared.ts";
 import { m } from "#paraglide/messages.js";
 
 export const communityDestinations = () => [
@@ -11,7 +11,7 @@ export const communityDestinations = () => [
     title: m.docs_community_ideas_title(),
     description: m.docs_community_ideas_description(),
     cta: m.docs_community_open_forum(),
-    href: "https://forum.zotlit.com/",
+    href: forumUrl,
     Mark: MessageSquare,
   },
   {

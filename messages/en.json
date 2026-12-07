@@ -2603,6 +2603,7 @@
   "docs_google_user_data_policy": "Google API Services User Data Policy",
   "docs_license": "AGPL-3.0 Licensed",
   "docs_trademark_policy": "Trademark Policy",
+  "docs_policy_contact_scope": "This address is only for questions about your account and personal data, payments, security, and trademark permission. For help using ZotLit, bug reports, and feature requests, please post on the {forum}.",
   "docs_companion_release": "Companion {version} released alongside.",
   "docs_release_channel_prerelease": "Pre-release",
   "docs_release_channel_stable": "Stable",

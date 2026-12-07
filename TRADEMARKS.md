@@ -30,4 +30,4 @@ Ask before you use the marks in these ways:
 
 ## Ask for permission
 
-Send your request to aiden.lx@outlook.com. Include the name or logo you want to use and how you plan to use it.
+Send your request to support@zotlit.com. Include the name or logo you want to use and how you plan to use it.
