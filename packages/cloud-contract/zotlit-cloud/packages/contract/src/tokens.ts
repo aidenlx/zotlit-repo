@@ -1,0 +1,5 @@
+export const ACCESS_TOKEN_SECONDS = 60 * 60;
+
+export const REFRESH_REUSE_SECONDS = 10;
+
+export const CLOCK_TOLERANCE_SECONDS = 30;

@@ -1,22 +1,26 @@
 import type { MemoryDB } from "@better-auth/memory-adapter";
 import { memoryAdapter } from "@better-auth/memory-adapter";
 import {
+  getOAuthProviderApi,
   oauthDeviceAuthorization,
   oauthProvider,
   oauthProviderAuthServerMetadata,
 } from "@better-auth/oauth-provider";
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import type { VerifyAccessTokenRequestOptions } from "better-auth/oauth2";
 import { jwt } from "better-auth/plugins";
-import { DateTime } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { randomBytes } from "node:crypto";
 
 import {
+  ACCESS_TOKEN_SECONDS,
   OAUTH_CLIENT_ID,
   OAUTH_CLIENT_NAME,
   OAUTH_POST_LOGOUT_REDIRECT_URI,
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
+  REFRESH_REUSE_SECONDS,
 } from "@zotlit/cloud-contract";
 import type { Account } from "@zotlit/cloud-contract";
 
@@ -39,11 +43,32 @@ export const ACCOUNT_CORS: CorsRule = {
   allowedHeaders: ["content-type"],
   rejectCookies: true,
 };
-const ACCESS_TOKEN_SECONDS = 15 * 60;
-const REFRESH_REUSE_SECONDS = 60;
 const API_RESOURCE_ID = "zotlit-api";
 const DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 const DEVICE_CODE_LIMIT = { window: 600, max: 5 };
+
+const refreshGrant = Schema.decodeUnknownOption(
+  Schema.Struct({
+    grant_type: Schema.Literal("refresh_token"),
+    refresh_token: Schema.String,
+  }),
+);
+
+interface PresentedRefresh {
+  readonly userId: string;
+  readonly revoked?: DateTime.DateTime.Input | null;
+  readonly rotationReplayExpiresAt?: DateTime.DateTime.Input | null;
+}
+
+const isReuse = (row: PresentedRefresh, now: number) =>
+  Option.isSome(Option.fromNullishOr(row.revoked)) &&
+  !Option.exists(
+    Option.flatMap(
+      Option.fromNullishOr(row.rotationReplayExpiresAt),
+      DateTime.make,
+    ),
+    (end) => DateTime.toEpochMillis(end) >= now,
+  );
 
 export type KeySetFetch = NonNullable<
   VerifyAccessTokenRequestOptions["jwksFetch"]
@@ -96,6 +121,17 @@ export async function startAuth(
   code: { readonly intervalSeconds: number; readonly lifetimeSeconds: number },
 ) {
   const db: MemoryDB = {};
+  const ended = new Map<string, number>();
+  const provider = {
+    clientPrivileges: () => false,
+    advertisedMetadata: { token_endpoint_auth_methods_supported: ["none"] },
+    allowPublicClientPrelogin: true,
+    loginPage: SIGN_IN_PATH,
+    consentPage: CONSENT_PATH,
+    cachedTrustedClients: new Set([OAUTH_CLIENT_ID]),
+    refreshTokenReuseInterval: REFRESH_REUSE_SECONDS,
+    accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
+  } satisfies Parameters<typeof oauthProvider>[0];
   const auth = betterAuth({
     appName: "ZotLit",
     baseURL: accountOrigin,
@@ -114,18 +150,31 @@ export async function startAuth(
       },
       customStorage: { consume: fixedWindows() },
     },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/oauth2/token") return;
+        const grant = refreshGrant(ctx.body);
+        if (Option.isNone(grant)) return;
+        const row = await ctx.context.adapter.findOne<PresentedRefresh>({
+          model: "oauthRefreshToken",
+          where: [
+            {
+              field: "token",
+              value: await getOAuthProviderApi(ctx, provider).hashToken(
+                grant.value.refresh_token,
+                "refresh_token",
+              ),
+            },
+          ],
+        });
+        const now = Temporal.Now.instant().epochMilliseconds;
+        if (row !== null && isReuse(row, now))
+          ended.set(row.userId, Math.floor(now / 1000));
+      }),
+    },
     plugins: [
       jwt({ disableSettingJwtHeader: true }),
-      oauthProvider({
-        clientPrivileges: () => false,
-        advertisedMetadata: { token_endpoint_auth_methods_supported: ["none"] },
-        allowPublicClientPrelogin: true,
-        loginPage: SIGN_IN_PATH,
-        consentPage: CONSENT_PATH,
-        cachedTrustedClients: new Set([OAUTH_CLIENT_ID]),
-        refreshTokenReuseInterval: REFRESH_REUSE_SECONDS,
-        accessTokenExpiresIn: ACCESS_TOKEN_SECONDS,
-      }),
+      oauthProvider(provider),
       oauthDeviceAuthorization({
         verificationUri: DEVICE_PATH,
         expiresIn: `${code.lifetimeSeconds}s`,
@@ -189,6 +238,7 @@ export async function startAuth(
         ? metadata(request)
         : auth.handler(request).then(withRetryAfter),
     keySet: (() => auth.api.getJwks()) satisfies KeySetFetch,
+    endedAt: (userId: string): number | undefined => ended.get(userId),
     endSignIns: async (userId: string): Promise<number> => {
       const endedAt = Math.floor(
         Temporal.Now.instant().epochMilliseconds / 1000,
@@ -198,6 +248,14 @@ export async function startAuth(
           model,
           where: [{ field: "userId", value: userId }],
         });
+      await context.adapter.deleteMany({
+        model: "deviceCode",
+        where: [
+          { field: "userId", value: userId },
+          { field: "status", value: "approved" },
+        ],
+      });
+      ended.set(userId, endedAt);
       return endedAt;
     },
     endRefreshReuse: async (): Promise<void> => {

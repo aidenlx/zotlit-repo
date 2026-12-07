@@ -71,7 +71,6 @@ export async function startCloud({
     lifetimeSeconds: codeLifetimeSeconds,
   });
   const accounts = new Map<string, { account: Account; plan: PlanState }>();
-  const ended = new Map<string, number>();
   const refusals = new Map<RefusedRoute, Refusal[]>();
   const api = startApi({
     issuer: auth.issuer,
@@ -79,7 +78,7 @@ export async function startCloud({
     minimumClientVersion,
     keySet: auth.keySet,
     find: (accountId) => accounts.get(accountId),
-    endedAt: (accountId) => ended.get(accountId),
+    endedAt: auth.endedAt,
   });
   const refusing =
     (handler: (request: Request) => Promise<Response>) =>
@@ -126,11 +125,7 @@ export async function startCloud({
       accounts.set(accountId, { ...entry, plan });
     },
     endRefreshReuse: auth.endRefreshReuse,
-    endSignIns: async (accountId) => {
-      const endedAt = await auth.endSignIns(accountId);
-      ended.set(accountId, endedAt);
-      return endedAt;
-    },
+    endSignIns: auth.endSignIns,
     refuseNext: (route, refusal) => {
       refusals.set(route, [...(refusals.get(route) ?? []), refusal]);
     },

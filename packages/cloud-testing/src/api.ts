@@ -6,6 +6,7 @@ import { HttpApiBuilder } from "effect/http-api";
 
 import {
   CLIENT_VERSION_HEADER,
+  CLOCK_TOLERANCE_SECONDS,
   OAUTH_CLIENT_ID,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
@@ -29,7 +30,6 @@ export const API_CORS: CorsRule = {
 
 const BEARER = "Bearer ";
 const ACCESS_TOKEN_TYPE = "at+jwt";
-const CLOCK_TOLERANCE_SECONDS = 30;
 
 export type PlanState = Partial<Omit<Me, "account">>;
 

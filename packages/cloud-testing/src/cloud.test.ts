@@ -5,6 +5,7 @@ import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 import { createHash, randomBytes } from "node:crypto";
 
 import {
+  ACCESS_TOKEN_SECONDS,
   BearerAuth,
   CLIENT_VERSION_HEADER,
   layerClientVersionClient,
@@ -12,6 +13,7 @@ import {
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
   PRICING_URL,
+  REFRESH_REUSE_SECONDS,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 
@@ -183,10 +185,14 @@ describe("the cloud stand-in", () => {
       assert.strictEqual(status, 200);
       assert.isString(body.refresh_token);
       assert.isString(body.id_token);
-      assert.strictEqual(body.expires_in, 15 * 60);
+      assert.strictEqual(body.expires_in, ACCESS_TOKEN_SECONDS);
       const accessToken = String(body.access_token);
       assert.strictEqual(jwtPart(accessToken, 0).typ, "at+jwt");
       const claims = jwtPart(accessToken, 1);
+      assert.strictEqual(
+        Number(claims.exp) - Number(claims.iat),
+        ACCESS_TOKEN_SECONDS,
+      );
       assert.strictEqual(claims.iss, issuerOf(cloud));
       assert.strictEqual(claims.azp, OAUTH_CLIENT_ID);
       assert.include(claims.aud, audienceOf(cloud));
@@ -237,12 +243,13 @@ describe("the cloud stand-in", () => {
   );
 
   it.live(
-    "exchanges a refresh token for a new access token, answers a resend of it within sixty seconds with the same answer, and retires it after that",
+    "Tokens-neg-noWindow: exchanges a refresh token for a new access token, answers a resend of it within the reuse window with the same answer, and keeps the access tokens of the account",
     () =>
       Effect.gen(function* () {
         const cloud = yield* cloudStandIn;
         const account = yield* Effect.promise(() => cloud.createAccount(ADA));
         const { accessToken, refreshToken } = yield* signIn(cloud);
+        const there = yield* signIn(cloud);
         const refresh = {
           grant_type: "refresh_token",
           refresh_token: refreshToken,
@@ -250,21 +257,18 @@ describe("the cloud stand-in", () => {
         };
 
         const { status, body } = yield* tokenRequest(cloud, refresh);
+        const resent = yield* tokenRequest(cloud, refresh);
 
         assert.strictEqual(status, 200);
         assert.notStrictEqual(body.access_token, accessToken);
         assert.notStrictEqual(body.refresh_token, refreshToken);
-        const client = yield* apiClient(cloud, String(body.access_token));
-        const me = yield* client.account.me();
-        assert.deepStrictEqual(me.account, account);
-
-        const resent = yield* tokenRequest(cloud, refresh);
         assert.strictEqual(resent.status, 200);
         assert.strictEqual(resent.body.refresh_token, body.refresh_token);
-        yield* Effect.promise(() => cloud.endRefreshReuse());
-        const replay = yield* tokenRequest(cloud, refresh);
-        assert.strictEqual(replay.status, 400);
-        assert.strictEqual(replay.body.error, "invalid_grant");
+        for (const token of [String(body.access_token), there.accessToken]) {
+          const client = yield* apiClient(cloud, token);
+          const me = yield* client.account.me();
+          assert.deepStrictEqual(me.account, account);
+        }
       }),
   );
 
@@ -275,6 +279,7 @@ describe("the cloud stand-in", () => {
         const cloud = yield* cloudStandIn;
         yield* Effect.promise(() => cloud.createAccount(ADA));
         const { refreshToken } = yield* signIn(cloud);
+        const there = yield* signIn(cloud);
 
         const revoked = yield* Effect.promise(() =>
           revocation(cloud, "app://obsidian.md", refreshToken),
@@ -292,6 +297,8 @@ describe("the cloud stand-in", () => {
         });
         assert.strictEqual(refresh.status, 400);
         assert.strictEqual(refresh.body.error, "invalid_grant");
+        const read = yield* meAnswer(cloud, there.accessToken);
+        assert.strictEqual(read.status, 401);
       }),
   );
 
@@ -792,6 +799,126 @@ describe("the sign-ins that the cloud stand-in ends", () => {
         const later = yield* signIn(cloud);
         const read = yield* meAnswer(cloud, later.accessToken);
         assert.strictEqual(read.status, 200);
+      }),
+  );
+
+  it.live(
+    "CrossClient-removeAll-neg-keepsCodes: ends an approved device code, so a poll of it gets no tokens",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* Effect.acquireRelease(
+          Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
+          (cloud) => Effect.promise(() => cloud.stop()),
+        );
+        const account = yield* Effect.promise(() => cloud.createAccount(ADA));
+        const device = yield* Effect.promise(() =>
+          postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
+            scope: OAUTH_SCOPES.join(" "),
+            resource: audienceOf(cloud),
+          }),
+        );
+        yield* Effect.promise(() =>
+          answerCode(cloud.accountOrigin, String(device.body.user_code), ADA),
+        );
+
+        yield* Effect.promise(() => cloud.endSignIns(account.id));
+        yield* Effect.sleep("1100 millis");
+        const poll = yield* tokenRequest(cloud, {
+          grant_type: DEVICE_CODE_GRANT,
+          device_code: String(device.body.device_code),
+          resource: audienceOf(cloud),
+        });
+
+        assert.deepStrictEqual(poll, {
+          status: 400,
+          body: {
+            error: "invalid_grant",
+            error_description: "Invalid device code",
+          },
+        });
+      }),
+  );
+});
+
+describe("a refresh token that the cloud stand-in finds sent again after its reuse window", () => {
+  const vaultsWithSuccessor = Effect.gen(function* () {
+    const cloud = yield* cloudStandIn;
+    yield* Effect.promise(() => cloud.createAccount(ADA));
+    const here = yield* signIn(cloud);
+    const there = yield* signIn(cloud);
+    const refresh = {
+      grant_type: "refresh_token",
+      refresh_token: here.refreshToken,
+      resource: audienceOf(cloud),
+    };
+    const { body } = yield* tokenRequest(cloud, refresh);
+    const successor = String(body.access_token);
+    const before = [
+      yield* meAnswer(cloud, successor),
+      yield* meAnswer(cloud, there.accessToken),
+    ].map(({ status }) => status);
+    return { cloud, there, refresh, successor, before };
+  });
+
+  const afterReuse = Effect.fnUntraced(function* ({
+    cloud,
+    there,
+    refresh,
+    successor,
+  }: Effect.Success<typeof vaultsWithSuccessor>) {
+    const replay = yield* tokenRequest(cloud, refresh);
+    const reads = [
+      yield* meAnswer(cloud, successor),
+      yield* meAnswer(cloud, there.accessToken),
+    ].map(({ status }) => status);
+    const otherRefresh = yield* tokenRequest(cloud, {
+      grant_type: "refresh_token",
+      refresh_token: there.refreshToken,
+      resource: audienceOf(cloud),
+    });
+    return {
+      replay: replay.body.error,
+      reads,
+      otherRefresh: otherRefresh.body.error,
+    };
+  });
+
+  const ended = {
+    replay: "invalid_grant",
+    reads: [401, 401],
+    otherRefresh: "invalid_grant",
+  };
+
+  it.live(
+    "Tokens-design: answers invalid_grant after the reuse window of the cloud, and the api refuses the access tokens that each vault of the account had",
+    () =>
+      Effect.gen(function* () {
+        const vaults = yield* vaultsWithSuccessor;
+        const issuedAt = Number(jwtPart(vaults.successor, 1).iat);
+        const left =
+          (issuedAt + REFRESH_REUSE_SECONDS + 1) * 1000 -
+          (yield* Clock.currentTimeMillis);
+        yield* Effect.sleep(Duration.millis(Math.max(0, left)));
+
+        const after = yield* afterReuse(vaults);
+
+        assert.deepStrictEqual(vaults.before, [200, 200]);
+        assert.deepStrictEqual(after, ended);
+      }),
+    (REFRESH_REUSE_SECONDS + 10) * 1000,
+  );
+
+  it.live(
+    "ends the reuse window at once with endRefreshReuse, with the same outcome",
+    () =>
+      Effect.gen(function* () {
+        const vaults = yield* vaultsWithSuccessor;
+        yield* Effect.promise(() => vaults.cloud.endRefreshReuse());
+
+        const after = yield* afterReuse(vaults);
+
+        assert.deepStrictEqual(vaults.before, [200, 200]);
+        assert.deepStrictEqual(after, ended);
       }),
   );
 });

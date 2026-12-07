@@ -16,6 +16,7 @@ import { TestClock } from "effect/testing";
 import { request } from "node:http";
 
 import {
+  ACCESS_TOKEN_SECONDS,
   OAUTH_CLIENT_ID,
   OAUTH_POST_LOGOUT_REDIRECT_URI,
   OAUTH_REDIRECT_URI,
@@ -630,7 +631,7 @@ describe("the account core against the cloud stand-in", () => {
           service.receiveCallback(params),
         );
 
-        yield* TestClock.adjust(Duration.minutes(16));
+        yield* TestClock.adjust(Duration.seconds(ACCESS_TOKEN_SECONDS + 60));
         const me = yield* service.api.me;
 
         assert.deepStrictEqual(me, { account, ...PRO });
@@ -677,7 +678,7 @@ describe("the account core against the cloud stand-in", () => {
         yield* Effect.flatMap(answer(), (params) =>
           service.receiveCallback(params),
         );
-        yield* TestClock.adjust(Duration.minutes(16));
+        yield* TestClock.adjust(Duration.seconds(ACCESS_TOKEN_SECONDS + 60));
         yield* service.api.me;
 
         yield* service.signOut;
