@@ -19,6 +19,7 @@ import {
   OAUTH_CLIENT_ID,
   OAUTH_POST_LOGOUT_REDIRECT_URI,
 } from "@zotlit/cloud-contract";
+import type { Me } from "@zotlit/cloud-contract";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
@@ -46,15 +47,16 @@ import type {
   AccountState,
   CallbackFailure,
   CallbackParams,
-  ReadFailure,
   TokenFailure,
 } from "./state.ts";
 import {
   AccountEvent,
   AccountMachine,
   AccountRefreshUnsettled,
+  AccountRefused,
   AccountSignedOut,
   CallbackOutcome,
+  Warning,
 } from "./state.ts";
 import type { Access } from "./tokens.ts";
 import { TokensEvent, TokensMachine } from "./tokens.ts";
@@ -63,9 +65,6 @@ const SIGN_IN_LIFETIME_MS = 10 * 60 * 1000;
 const ACCESS_TOKEN_MARGIN_MS = 30 * 1000;
 const SLOW_DOWN_MS = 5 * 1000;
 const MAX_BACKOFF_MS = 60 * 1000;
-
-const keepsWaiting = ({ status }: TokenRequestFailed) =>
-  status === undefined || status === 429 || status >= 500;
 
 export class Account extends Context.Service<
   Account,
@@ -91,15 +90,19 @@ interface AccountOptions {
   readonly config: Effect.Effect<CloudConfig>;
 }
 
+const keepsWaiting = ({ status }: TokenRequestFailed) =>
+  status === undefined || status === 429 || status >= 500;
+
 const tokenFailureLog = (
   operation: "exchange" | "refresh" | "revoke" | "code" | "code-token",
-  { reason, status }: TokenRequestFailed,
+  { reason, status, refusal }: TokenRequestFailed,
 ) =>
   Effect.logWarning("An account token request failed").pipe(
     Effect.annotateLogs({
       operation,
       category: reason,
       ...(status === undefined ? {} : { status }),
+      ...(refusal === undefined ? {} : { code: refusal.code }),
     }),
   );
 
@@ -138,28 +141,51 @@ const ofIssuer = (
   Option.filter(Option.flatten(record), (stored) => stored.issuer === issuer);
 
 function failedRead(error: AccountApiError): {
-  readonly failure: ReadFailure;
+  readonly warning: Warning;
   readonly category: string;
   readonly status?: number;
+  readonly code?: string;
 } {
   switch (error._tag) {
     case "AccountApiFailed":
       return {
-        failure: error.category === "transport" ? "connection" : "other",
+        warning:
+          error.category === "transport"
+            ? Warning.Connection()
+            : Warning.Other(),
         category: error.category,
         ...(error.status === undefined ? {} : { status: error.status }),
       };
     case "AccountRefreshUnsettled":
       return {
-        failure: error.reason === "transport" ? "connection" : "other",
+        warning:
+          error.reason === "transport" ? Warning.Connection() : Warning.Other(),
         category: "refresh",
       };
+    case "AccountRefused": {
+      const { kind, code, retryAt } = error.refusal;
+      return {
+        warning:
+          kind === "limit"
+            ? Warning.TooMany({ retryAt, wait: "running" })
+            : Warning.Unavailable({ retryAt, wait: "running" }),
+        category: kind,
+        code,
+      };
+    }
+    case "UpgradeRequired":
+      return { warning: Warning.UpdateRequired(), category: "upgrade" };
     case "AccountSignedOut":
-      return { failure: "other", category: "signed-out" };
+      return { warning: Warning.Other(), category: "signed-out" };
     default:
-      return { failure: "other", category: "refused" };
+      return { warning: Warning.Other(), category: "refused" };
   }
 }
+
+const retryAtOf = (warning: Warning) =>
+  warning._tag === "TooMany" || warning._tag === "Unavailable"
+    ? Option.some(warning.retryAt)
+    : Option.none();
 
 export const layerAccount = (options: AccountOptions) =>
   Layer.effect(
@@ -173,6 +199,7 @@ export const layerAccount = (options: AccountOptions) =>
       const clientFor = yield* oauthClient;
       const random = yield* SecureRandom.SecureRandom;
       const codePoll = yield* FiberHandle.make<void, never>();
+      const retryWait = yield* FiberHandle.make<void, never>();
       const machine = yield* run(AccountMachine);
       const session = yield* run(TokensMachine);
       const signingOut = yield* run(SignOutMachine);
@@ -308,12 +335,16 @@ export const layerAccount = (options: AccountOptions) =>
         } satisfies Access;
       });
 
-      const end = Effect.gen(function* () {
+      const signedOutByServer = Effect.gen(function* () {
         yield* tokenStore.clear;
-        yield* Effect.option(session.send(TokensEvent.SessionEnded()));
-        yield* apply(AccountEvent.SessionEnded());
+        yield* apply(AccountEvent.SessionEndedByServer());
         return yield* AccountSignedOut.make({});
       });
+
+      const end = Effect.andThen(
+        Effect.option(session.send(TokensEvent.SessionEndedByServer())),
+        signedOutByServer,
+      );
 
       const unsettle = Effect.fnUntraced(function* (reason: TokenFailure) {
         yield* Effect.option(session.send(TokensEvent.NoAnswer()));
@@ -324,7 +355,6 @@ export const layerAccount = (options: AccountOptions) =>
         config: CloudConfig,
         { refreshToken, idToken }: StoredSession,
       ) {
-        yield* Effect.option(session.send(TokensEvent.RefreshSent()));
         const answer = yield* Effect.result(
           clientFor(config).refresh(refreshToken),
         );
@@ -332,6 +362,10 @@ export const layerAccount = (options: AccountOptions) =>
           const failure = answer.failure;
           yield* tokenFailureLog("refresh", failure);
           if (failure.invalidGrant) return yield* end;
+          if (failure.refusal !== undefined) {
+            yield* Effect.option(session.send(TokensEvent.RefreshRefused()));
+            return yield* AccountRefused.make({ refusal: failure.refusal });
+          }
           return yield* unsettle(failure.reason);
         }
         const kept = yield* keep(config, {
@@ -343,6 +377,25 @@ export const layerAccount = (options: AccountOptions) =>
         );
         return { token: kept.token, apiOrigin: config.apiOrigin };
       });
+
+      const refreshHeld = Effect.fnUntraced(function* (config: CloudConfig) {
+        const record = yield* Effect.map(held, (text) => Option.flatten(text));
+        if (Option.isNone(record)) return yield* end;
+        return yield* refresh(config, record.value);
+      });
+
+      const forcedRefresh = Semaphore.withPermit(tokenLock)(
+        Effect.gen(function* () {
+          const next = yield* Effect.option(
+            session.send(TokensEvent.MeUnauthorized()),
+          );
+          if (Option.isNone(next)) return false;
+          if (next.value._tag === "None") return yield* signedOutByServer;
+          if (next.value._tag !== "Expired") return false;
+          yield* refreshHeld(next.value.config);
+          return true;
+        }),
+      ).pipe(withLogCategory("account"));
 
       const access = Semaphore.withPermit(tokenLock)(
         Effect.gen(function* () {
@@ -360,34 +413,76 @@ export const layerAccount = (options: AccountOptions) =>
               session.send(TokensEvent.AccessTokenAExpires()),
             );
           }
-          const record = yield* Effect.map(held, (text) =>
-            Option.flatten(text),
-          );
-          if (Option.isNone(record)) return yield* end;
-          return yield* refresh(config, record.value);
+          yield* Effect.option(session.send(TokensEvent.RefreshSent()));
+          return yield* refreshHeld(config);
         }),
       ).pipe(withLogCategory("account"));
 
-      const api = yield* makeAccountApi({
+      const requests = yield* makeAccountApi({
         http,
         clientVersion: options.clientVersion,
         access,
       });
 
+      const readAnswered = Effect.option(
+        session.send(TokensEvent.MeAnswered()),
+      );
+
+      const me: Effect.Effect<Me, AccountApiError> = Effect.suspend(() =>
+        requests.me.pipe(
+          Effect.tap(() => readAnswered),
+          Effect.catch((error) => {
+            if (error._tag !== "Unauthorized")
+              return Effect.andThen(
+                error._tag === "AccountSignedOut" ||
+                  error._tag === "AccountRefreshUnsettled"
+                  ? Effect.void
+                  : readAnswered,
+                Effect.fail(error),
+              );
+            return Effect.flatMap(forcedRefresh, (refreshed) =>
+              refreshed ? me : Effect.fail(error),
+            );
+          }),
+        ),
+      );
+
+      const api: AccountApi = { me };
+
+      const waitUntil = (retryAt: number) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          yield* Effect.sleep(Duration.millis(Math.max(0, retryAt - now)));
+          yield* apply(AccountEvent.WaitEnded());
+        });
+
       const load = api.me.pipe(
-        Effect.map((me) => AccountEvent.AccountLoaded({ me })),
+        Effect.map((read) => AccountEvent.AccountLoaded({ me: read })),
         Effect.catch((error) => {
-          const { failure, category, status } = failedRead(error);
+          const { warning, category, status, code } = failedRead(error);
           return Effect.logWarning("Could not read the account").pipe(
             Effect.annotateLogs({
               operation: "read-account",
               category,
               ...(status === undefined ? {} : { status }),
+              ...(code === undefined ? {} : { code }),
             }),
-            Effect.as(AccountEvent.AccountLoadFailed({ failure })),
+            Effect.as(AccountEvent.AccountLoadFailed({ warning })),
           );
         }),
-        Effect.flatMap((event) => apply(event)),
+        Effect.flatMap((event) =>
+          Effect.flatMap(apply(event), (applied) =>
+            event._tag === "AccountLoadFailed" && Option.isSome(applied)
+              ? Option.match(retryAtOf(event.warning), {
+                  onNone: () => Effect.void,
+                  onSome: (retryAt) =>
+                    Effect.asVoid(
+                      FiberHandle.run(retryWait, waitUntil(retryAt)),
+                    ),
+                })
+              : Effect.void,
+          ),
+        ),
         withLogCategory("account"),
       );
 
@@ -421,8 +516,8 @@ export const layerAccount = (options: AccountOptions) =>
       yield* endRoutes(endsAtStart);
 
       const reload = Effect.gen(function* () {
-        const current = yield* machine.state;
-        if (current._tag === "SignedIn") yield* load;
+        const checking = yield* apply(AccountEvent.YouCheckAgain());
+        if (Option.isSome(checking)) yield* load;
       }).pipe(Effect.withSpan("Account.reload"));
 
       const signOut = Effect.gen(function* () {
@@ -583,14 +678,12 @@ export const layerAccount = (options: AccountOptions) =>
             return;
           }
           const failure = answer.failure;
-          const backsOff =
-            failure.status === undefined ||
-            (failure.status === 429 && failure.retryAfterMs === undefined);
-          misses = backsOff ? misses + 1 : 0;
+          const answeredAt = yield* Clock.currentTimeMillis;
+          misses = failure.status === undefined ? misses + 1 : 0;
           nextMs =
-            failure.retryAfterMs === undefined
+            failure.refusal === undefined
               ? Math.min(waitMs * 2 ** misses, Math.max(waitMs, MAX_BACKOFF_MS))
-              : Math.max(waitMs, failure.retryAfterMs);
+              : Math.max(waitMs, failure.refusal.retryAt - answeredAt);
           if (failure.deviceAnswer === "pending") continue;
           if (failure.deviceAnswer === "slow-down") {
             waitMs += SLOW_DOWN_MS;

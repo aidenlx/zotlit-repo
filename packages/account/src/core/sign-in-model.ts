@@ -80,7 +80,7 @@ export function attemptEndNotice(
     case "cancelled":
       return m.notice_account_sign_in_cancelled();
     case "none":
-    case "ended":
+    case "endedByServer":
       return undefined;
   }
 }

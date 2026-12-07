@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer, SubscriptionRef } from "effect";
+import { Effect, Layer, Option, SubscriptionRef } from "effect";
 import type { Command } from "obsidian";
 import { describe } from "vitest";
 
@@ -76,7 +76,9 @@ describe("the Sign in command", () => {
   it.effect("is not offered while signed in", () =>
     Effect.gen(function* () {
       const { command, started } = yield* harness(
-        AccountState.SignedIn({ account: AccountRead.Loading() }),
+        AccountState.SignedIn({
+          account: AccountRead.Loading({ last: Option.none() }),
+        }),
       );
 
       expect(command.checkCallback!(true)).toBe(false);

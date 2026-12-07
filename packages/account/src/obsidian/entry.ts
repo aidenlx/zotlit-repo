@@ -11,13 +11,14 @@ import { SignInSurface } from "./sign-in-surface.ts";
 import { Account } from "#core/account.ts";
 import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
 import { entryAction } from "#core/sign-in-model.ts";
+import { lastReadOf } from "#core/state.ts";
 
 export function entryState(state: AccountState): AccountEntryState {
   if (state._tag === "SignedOut") return { kind: "signed-out" };
   if (state._tag === "SigningIn") return { kind: "signing-in" };
-  if (state.account._tag !== "Read")
-    return { kind: "signed-in", identity: null };
-  const { name, email } = state.account.me.account;
+  const last = lastReadOf(state.account);
+  if (Option.isNone(last)) return { kind: "signed-in", identity: null };
+  const { name, email } = last.value.account;
   return { kind: "signed-in", identity: { name, email } };
 }
 

@@ -24,7 +24,12 @@ import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction, signedOutAction } from "./callback-action.ts";
 import { cloudConfig } from "./cloud.ts";
-import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
+import {
+  AccountRead,
+  AccountState,
+  CallbackOutcome,
+  Warning,
+} from "./state.ts";
 
 import { transportOver } from "#__fixtures__/fetch-cloud.ts";
 import {
@@ -256,7 +261,7 @@ describe("the account core against the cloud stand-in", () => {
         AccountState.SignedIn({
           account: AccountRead.Read({
             me: { account, ...PRO },
-            failure: "none",
+            warning: Warning.None(),
           }),
         }),
       );
@@ -307,11 +312,96 @@ describe("the account core against the cloud stand-in", () => {
         AccountState.SignedIn({
           account: AccountRead.Read({
             me: { account, planUntil: LATER },
-            failure: "none",
+            warning: Warning.None(),
           }),
         }),
       );
     }),
+  );
+
+  it.live(
+    "signs both vaults out by the server with the neutral text when the cloud ends the sign-ins of the account",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const account = yield* Effect.promise(() =>
+          cloud.createAccount({ ...ADA, ...PRO }),
+        );
+        const first = yield* vaultOver(cloud);
+        const second = yield* vaultOver(cloud);
+        yield* first.signedIn;
+        yield* second.signedIn;
+
+        yield* Effect.promise(() => cloud.endSignIns(account.id));
+        yield* first.service.reload;
+        yield* second.service.reload;
+
+        for (const vault of [first, second]) {
+          const state = yield* vault.service.state;
+          assert.deepStrictEqual(
+            state,
+            AccountState.SignedOut({ notice: "endedByServer" }),
+          );
+          assert.deepStrictEqual(vault.store.held.record, Option.none());
+          assert.deepStrictEqual(
+            vault.requests.slice(-2).map(({ path }) => path),
+            ["/me", "/api/auth/oauth2/token"],
+          );
+        }
+      }),
+  );
+
+  it.live(
+    "keeps the session when the cloud answers 503 and shows the time of its Retry-After",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* signedInVault;
+        yield* signedIn;
+        const kept = store.held.record;
+        cloud.refuseNext("me", { status: 503, retryAfterSeconds: 120 });
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* service.reload;
+
+        const state = yield* service.state;
+        assert.strictEqual(
+          state._tag === "SignedIn" &&
+            state.account._tag !== "Loading" &&
+            state.account.warning._tag,
+          "Unavailable",
+        );
+        const retryAt =
+          state._tag === "SignedIn" &&
+          state.account._tag !== "Loading" &&
+          state.account.warning._tag === "Unavailable"
+            ? state.account.warning.retryAt
+            : 0;
+        assert.isAtLeast(retryAt, now + 120_000);
+        assert.isAtMost(retryAt, now + 125_000);
+        assert.deepStrictEqual(store.held.record, kept);
+      }),
+  );
+
+  it.live(
+    "keeps the session after one stray 401 with one forced refresh and one more read",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn, tokenRequests } =
+          yield* signedInVault;
+        yield* signedIn;
+        const kept = store.held.record;
+        cloud.refuseNext("me", { status: 401 });
+
+        yield* service.reload;
+
+        const state = yield* service.state;
+        assert.strictEqual(
+          state._tag === "SignedIn" && state.account._tag,
+          "Read",
+        );
+        assert.strictEqual(tokenRequests(), 2);
+        assert.notDeepEqual(store.held.record, kept);
+      }),
   );
 
   it.live("gives the cancelled state when the researcher refuses consent", () =>
@@ -581,14 +671,16 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
 
         assert.deepStrictEqual(
           atStart,
-          AccountState.SignedIn({ account: AccountRead.Loading() }),
+          AccountState.SignedIn({
+            account: AccountRead.Loading({ last: Option.none() }),
+          }),
         );
         assert.deepStrictEqual(
           state,
           AccountState.SignedIn({
             account: AccountRead.Read({
               me: { account, ...PRO },
-              failure: "none",
+              warning: Warning.None(),
             }),
           }),
         );
@@ -622,7 +714,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
 
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "ended" }),
+          AccountState.SignedOut({ notice: "endedByServer" }),
         );
         assert.deepStrictEqual(stale.held.record, Option.none());
         assert.deepStrictEqual(
@@ -687,7 +779,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           AccountState.SignedIn({
             account: AccountRead.Read({
               me: { account: here.account, ...PRO },
-              failure: "none",
+              warning: Warning.None(),
             }),
           }),
         );
@@ -711,7 +803,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(
           unread,
           AccountState.SignedIn({
-            account: AccountRead.Unread({ failure: "connection" }),
+            account: AccountRead.Unread({ warning: Warning.Connection() }),
           }),
         );
         const state = yield* restarted.service.state;
@@ -720,7 +812,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           AccountState.SignedIn({
             account: AccountRead.Read({
               me: { account, ...PRO },
-              failure: "none",
+              warning: Warning.None(),
             }),
           }),
         );
@@ -753,7 +845,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(
           unread,
           AccountState.SignedIn({
-            account: AccountRead.Unread({ failure: "connection" }),
+            account: AccountRead.Unread({ warning: Warning.Connection() }),
           }),
         );
         assert.deepStrictEqual(
@@ -796,7 +888,7 @@ describe("a sign-in on a phone, against the cloud stand-in", () => {
           AccountState.SignedIn({
             account: AccountRead.Read({
               me: { account, ...PRO },
-              failure: "none",
+              warning: Warning.None(),
             }),
           }),
         );
@@ -971,7 +1063,7 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
           AccountState.SignedIn({
             account: AccountRead.Read({
               me: { account, ...PRO },
-              failure: "none",
+              warning: Warning.None(),
             }),
           }),
         );

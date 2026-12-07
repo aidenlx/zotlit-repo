@@ -4,15 +4,26 @@ import type { Me } from "@zotlit/cloud-contract";
 import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
 import type { CloudConfig } from "./cloud.ts";
+import { Refusal } from "./refusal.ts";
 
 export type SignedOutNotice =
   | "none"
   | "cancelled"
   | "failed"
-  | "ended"
+  | "endedByServer"
   | "code-expired";
 
-export type ReadFailure = "connection" | "other";
+export type Wait = "running" | "ended";
+
+export type Warning = Data.TaggedEnum<{
+  None: object;
+  Connection: object;
+  Other: object;
+  UpdateRequired: object;
+  TooMany: { readonly retryAt: number; readonly wait: Wait };
+  Unavailable: { readonly retryAt: number; readonly wait: Wait };
+}>;
+export const Warning = Data.taggedEnum<Warning>();
 
 export interface SignInCode {
   readonly userCode: string;
@@ -27,9 +38,9 @@ export interface SignInAttempt {
 }
 
 export type AccountRead = Data.TaggedEnum<{
-  Loading: object;
-  Unread: { readonly failure: ReadFailure };
-  Read: { readonly me: Me; readonly failure: ReadFailure | "none" };
+  Loading: { readonly last: Option.Option<Me> };
+  Unread: { readonly warning: Warning };
+  Read: { readonly me: Me; readonly warning: Warning };
 }>;
 export const AccountRead = Data.taggedEnum<AccountRead>();
 
@@ -50,15 +61,69 @@ export type AccountEvent = Data.TaggedEnum<{
   };
   AttemptSucceeded: { readonly attempt: string };
   AccountLoaded: { readonly me: Me };
-  AccountLoadFailed: { readonly failure: ReadFailure };
+  AccountLoadFailed: { readonly warning: Warning };
+  YouCheckAgain: object;
+  WaitEnded: object;
   SessionRestored: object;
-  SessionEnded: object;
+  SessionEndedByServer: object;
   SignOutRequested: { readonly notice: SignedOutNotice };
 }>;
 export const AccountEvent = Data.taggedEnum<AccountEvent>();
 
 const waitsFor = (state: AccountState, attempt: string) =>
   state._tag === "SigningIn" && state.attempt.id === attempt;
+
+const warningOf = (read: AccountRead): Option.Option<Warning> =>
+  read._tag === "Loading" ? Option.none() : Option.some(read.warning);
+
+export const lastReadOf = (read: AccountRead): Option.Option<Me> => {
+  switch (read._tag) {
+    case "Loading":
+      return read.last;
+    case "Read":
+      return Option.some(read.me);
+    case "Unread":
+      return Option.none();
+  }
+};
+
+const withWarning = (read: AccountRead, warning: Warning): AccountRead =>
+  Option.match(lastReadOf(read), {
+    onNone: () => AccountRead.Unread({ warning }),
+    onSome: (me) => AccountRead.Read({ me, warning }),
+  });
+
+const firstLoading = () => AccountRead.Loading({ last: Option.none() });
+
+export const checksAgain = (warning: Warning) => {
+  switch (warning._tag) {
+    case "TooMany":
+    case "Unavailable":
+      return warning.wait === "ended";
+    case "UpdateRequired":
+      return false;
+    default:
+      return true;
+  }
+};
+
+const waitEnded = (warning: Warning): Option.Option<Warning> => {
+  switch (warning._tag) {
+    case "TooMany":
+      return warning.wait === "running"
+        ? Option.some(Warning.TooMany({ ...warning, wait: "ended" }))
+        : Option.none();
+    case "Unavailable":
+      return warning.wait === "running"
+        ? Option.some(Warning.Unavailable({ ...warning, wait: "ended" }))
+        : Option.none();
+    default:
+      return Option.none();
+  }
+};
+
+const signedInWith = (read: AccountRead) =>
+  AccountState.SignedIn({ account: read });
 
 export function transition(
   state: AccountState,
@@ -87,37 +152,50 @@ export function transition(
         : Option.none();
     case "AttemptSucceeded":
       return waitsFor(state, event.attempt)
-        ? Option.some(AccountState.SignedIn({ account: AccountRead.Loading() }))
+        ? Option.some(AccountState.SignedIn({ account: firstLoading() }))
         : Option.none();
     case "AccountLoaded":
       return state._tag === "SignedIn"
         ? Option.some(
             AccountState.SignedIn({
-              account: AccountRead.Read({ me: event.me, failure: "none" }),
+              account: AccountRead.Read({
+                me: event.me,
+                warning: Warning.None(),
+              }),
             }),
           )
         : Option.none();
     case "AccountLoadFailed":
       return state._tag === "SignedIn"
+        ? Option.some(signedInWith(withWarning(state.account, event.warning)))
+        : Option.none();
+    case "YouCheckAgain":
+      return state._tag === "SignedIn" &&
+        Option.exists(warningOf(state.account), (warning) =>
+          checksAgain(warning),
+        )
         ? Option.some(
-            AccountState.SignedIn({
-              account:
-                state.account._tag === "Read"
-                  ? AccountRead.Read({
-                      me: state.account.me,
-                      failure: event.failure,
-                    })
-                  : AccountRead.Unread({ failure: event.failure }),
-            }),
+            signedInWith(
+              AccountRead.Loading({ last: lastReadOf(state.account) }),
+            ),
+          )
+        : Option.none();
+    case "WaitEnded":
+      return state._tag === "SignedIn"
+        ? Option.map(
+            Option.flatMap(warningOf(state.account), (warning) =>
+              waitEnded(warning),
+            ),
+            (warning) => signedInWith(withWarning(state.account, warning)),
           )
         : Option.none();
     case "SessionRestored":
       return state._tag === "SignedOut"
-        ? Option.some(AccountState.SignedIn({ account: AccountRead.Loading() }))
+        ? Option.some(AccountState.SignedIn({ account: firstLoading() }))
         : Option.none();
-    case "SessionEnded":
+    case "SessionEndedByServer":
       return state._tag === "SignedIn"
-        ? Option.some(AccountState.SignedOut({ notice: "ended" }))
+        ? Option.some(AccountState.SignedOut({ notice: "endedByServer" }))
         : Option.none();
     case "SignOutRequested":
       return state._tag === "SignedIn"
@@ -169,6 +247,11 @@ export class AccountSignedOut extends Schema.TaggedError<
   AccountSignedOut,
   { readonly brand: unique symbol }
 >()("AccountSignedOut", {}) {}
+
+export class AccountRefused extends Schema.TaggedError<
+  AccountRefused,
+  { readonly brand: unique symbol }
+>()("AccountRefused", { refusal: Refusal }) {}
 
 export class AccountRefreshUnsettled extends Schema.TaggedError<
   AccountRefreshUnsettled,

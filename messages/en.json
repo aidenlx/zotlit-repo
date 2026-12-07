@@ -812,7 +812,7 @@
   "settings_account_signed_in_as_email": "You are signed in as {email}.",
   "settings_account_sign_in_cancelled": "Sign-in cancelled.",
   "settings_account_sign_in_failed": "Sign-in failed. Sign in again.",
-  "settings_account_sign_in_ended": "Your sign-in ended. Sign in again.",
+  "settings_account_signed_out_by_server": "ZotLit signed you out of this vault. Sign in again.",
   "settings_account_sign_in_action": "Sign in",
   "settings_account_in_progress_desc": "Sign-in is in progress.",
   "settings_account_continue_action": "Continue",
@@ -833,6 +833,29 @@
   "settings_account_loading_desc": "Loading your account…",
   "settings_account_load_failed": "ZotLit could not load your account. Try again.",
   "settings_account_load_failed_connection": "ZotLit could not load your account. Check your connection, then select Check again.",
+  "settings_account_too_many_requests": [
+    {
+      "declarations": [
+        "input time",
+        "local formatted = time: datetime timeStyle=short"
+      ],
+      "match": {
+        "formatted=*": "Too many requests. Try again at {formatted}."
+      }
+    }
+  ],
+  "settings_account_unavailable": [
+    {
+      "declarations": [
+        "input time",
+        "local formatted = time: datetime timeStyle=short"
+      ],
+      "match": {
+        "formatted=*": "ZotLit Cloud is not available now. Try again at {formatted}."
+      }
+    }
+  ],
+  "settings_account_update_required": "Update ZotLit to use your account.",
   "settings_account_refresh_action": "Check again",
   "settings_account_sign_out_action": "Sign out",
   "settings_account_session_desc": "Signed in to ZotLit Cloud. Changes that you make on the website can take a moment to show here.",

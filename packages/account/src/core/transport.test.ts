@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Tracer } from "effect";
+import { Duration, Effect, Fiber, Tracer } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
@@ -64,6 +64,27 @@ describe("the transport of the account", () => {
           signals.map((signal) => signal.aborted),
           [true],
         );
+      }),
+  );
+
+  it.effect(
+    "Tokens-u5 and Tokens-neg-u5-noTimeout: ends a request with no answer after fifteen seconds",
+    () =>
+      Effect.gen(function* () {
+        const request = yield* Effect.forkChild(
+          Effect.flip(HttpClient.get(URL_OF_ME)).pipe(
+            Effect.provide(
+              transportOver(() => new Promise<Response>(() => undefined)),
+            ),
+          ),
+        );
+        yield* TestClock.adjust(Duration.millis(14_999));
+        const waiting = request.pollUnsafe();
+        yield* TestClock.adjust(Duration.millis(1));
+        const error = yield* Fiber.join(request);
+
+        assert.isUndefined(waiting);
+        assert.strictEqual(error.reason._tag, "TransportError");
       }),
   );
 

@@ -189,6 +189,17 @@ export async function startAuth(
         ? metadata(request)
         : auth.handler(request).then(withRetryAfter),
     keySet: (() => auth.api.getJwks()) satisfies KeySetFetch,
+    endSignIns: async (userId: string): Promise<number> => {
+      const endedAt = Math.floor(
+        Temporal.Now.instant().epochMilliseconds / 1000,
+      );
+      for (const model of ["oauthAccessToken", "oauthRefreshToken"])
+        await context.adapter.deleteMany({
+          model,
+          where: [{ field: "userId", value: userId }],
+        });
+      return endedAt;
+    },
     endRefreshReuse: async (): Promise<void> => {
       await context.adapter.updateMany({
         model: "oauthRefreshToken",

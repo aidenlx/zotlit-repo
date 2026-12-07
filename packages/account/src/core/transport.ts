@@ -1,7 +1,7 @@
 import { Duration, Effect, Layer } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
-export const REQUEST_DEADLINE = Duration.seconds(30);
+export const REQUEST_DEADLINE = Duration.seconds(15);
 
 export const layerCloudHttpClient = Layer.effect(
   HttpClient.HttpClient,

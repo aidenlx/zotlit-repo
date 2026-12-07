@@ -1,4 +1,4 @@
-import { DateTime } from "effect";
+import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { Me } from "@zotlit/cloud-contract";
@@ -10,7 +10,7 @@ import {
   identityText,
   planText,
 } from "./page-model.ts";
-import { AccountRead, AccountState } from "./state.ts";
+import { AccountRead, AccountState, Warning } from "./state.ts";
 
 const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
@@ -101,7 +101,7 @@ describe("the rows of the Account group", () => {
 
   it("shows the signed-in account in one Your account row: who is signed in, the plan below, then Check again as an icon, Manage, and Sign out as a destructive button", () => {
     const rows = accountRows(
-      signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
+      signedIn(AccountRead.Read({ me: ADA, warning: Warning.None() })),
     );
 
     expect(rows).toEqual([
@@ -136,7 +136,10 @@ describe("the rows of the Account group", () => {
     const actions = (planUntil: Me["planUntil"]) =>
       actionsOf(
         signedIn(
-          AccountRead.Read({ me: { ...ADA, planUntil }, failure: "none" }),
+          AccountRead.Read({
+            me: { ...ADA, planUntil },
+            warning: Warning.None(),
+          }),
         ),
       );
 
@@ -144,7 +147,7 @@ describe("the rows of the Account group", () => {
   });
 
   it("says that the account loads, with the sign-out as its one action, until the first read ends", () => {
-    const state = signedIn(AccountRead.Loading());
+    const state = signedIn(AccountRead.Loading({ last: Option.none() }));
 
     expect(accountRows(state)).toEqual([
       expect.objectContaining({
@@ -155,8 +158,29 @@ describe("the rows of the Account group", () => {
     expect(actionsOf(state)).toEqual(["sign-out"]);
   });
 
+  it("keeps who is signed in and the plan beside the loading line, with the sign-out as its one action, while Check again reads the account", () => {
+    const state = signedIn(AccountRead.Loading({ last: Option.some(ADA) }));
+
+    expect(
+      accountRows(state).map(({ desc, plan, status, warning }) => ({
+        desc,
+        plan,
+        status,
+        warning,
+      })),
+    ).toEqual([
+      {
+        desc: identityText(ADA),
+        plan: planText(ADA),
+        status: m.settings_account_loading_desc(),
+        warning: undefined,
+      },
+    ]);
+    expect(actionsOf(state)).toEqual(["sign-out"]);
+  });
+
   it("shows the failure line with Check again when the account was never read", () => {
-    const state = signedIn(AccountRead.Unread({ failure: "other" }));
+    const state = signedIn(AccountRead.Unread({ warning: Warning.Other() }));
 
     expect(
       accountRows(state).map(({ desc, plan, warning }) => ({
@@ -175,7 +199,9 @@ describe("the rows of the Account group", () => {
   });
 
   it("keeps the last account beside the failure line when a read failed", () => {
-    const state = signedIn(AccountRead.Read({ me: ADA, failure: "other" }));
+    const state = signedIn(
+      AccountRead.Read({ me: ADA, warning: Warning.Other() }),
+    );
 
     expect(accountRows(state)).toEqual([
       expect.objectContaining({
@@ -188,7 +214,7 @@ describe("the rows of the Account group", () => {
 
   it("names the connection only for a read that did not reach the cloud", () => {
     const state = signedIn(
-      AccountRead.Read({ me: ADA, failure: "connection" }),
+      AccountRead.Read({ me: ADA, warning: Warning.Connection() }),
     );
 
     expect(accountRows(state)[0]?.warning).toBe(
@@ -199,11 +225,72 @@ describe("the rows of the Account group", () => {
     );
   });
 
-  it("tells a researcher whose sign-in ended to sign in again", () => {
-    const state = AccountState.SignedOut({ notice: "ended" });
+  const RETRY_AT = DateTime.toEpochMillis(
+    DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
+  );
+  const refreshOf = (state: AccountState) =>
+    accountRows(state)
+      .flatMap(({ actions }) => actions ?? [])
+      .find(({ kind }) => kind === "refresh");
+
+  it.each([
+    [
+      "too many requests",
+      Warning.TooMany({ retryAt: RETRY_AT, wait: "running" }),
+      m.settings_account_too_many_requests({ time: RETRY_AT }),
+    ],
+    [
+      "an unavailable cloud",
+      Warning.Unavailable({ retryAt: RETRY_AT, wait: "running" }),
+      m.settings_account_unavailable({ time: RETRY_AT }),
+    ],
+  ])(
+    "shows the time to try again after %s, with Check again off until then",
+    (_, warning, text) => {
+      const state = signedIn(AccountRead.Read({ me: ADA, warning }));
+
+      expect(accountRows(state)[0]?.warning).toBe(text);
+      expect(text).toContain(
+        new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(RETRY_AT),
+      );
+      expect(refreshOf(state)).toMatchObject({ disabled: true });
+      expect(actionsOf(state)).toEqual([
+        "refresh",
+        "manage-account",
+        "sign-out",
+      ]);
+    },
+  );
+
+  it("turns Check again on when the wait ends, and keeps the time", () => {
+    const state = signedIn(
+      AccountRead.Unread({
+        warning: Warning.TooMany({ retryAt: RETRY_AT, wait: "ended" }),
+      }),
+    );
 
     expect(accountRows(state)[0]?.warning).toBe(
-      m.settings_account_sign_in_ended(),
+      m.settings_account_too_many_requests({ time: RETRY_AT }),
+    );
+    expect(refreshOf(state)).not.toHaveProperty("disabled");
+  });
+
+  it("asks for an update with Check again off when the cloud needs a later version", () => {
+    const state = signedIn(
+      AccountRead.Unread({ warning: Warning.UpdateRequired() }),
+    );
+
+    expect(accountRows(state)[0]?.warning).toBe(
+      m.settings_account_update_required(),
+    );
+    expect(refreshOf(state)).toMatchObject({ disabled: true });
+  });
+
+  it("tells a researcher whose sign-in ended to sign in again", () => {
+    const state = AccountState.SignedOut({ notice: "endedByServer" });
+
+    expect(accountRows(state)[0]?.warning).toBe(
+      m.settings_account_signed_out_by_server(),
     );
     expect(actionsOf(state)).toEqual(["sign-in"]);
   });

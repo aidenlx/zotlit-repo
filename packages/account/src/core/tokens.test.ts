@@ -28,26 +28,42 @@ const FIRST = { token: Redacted.make("first"), expiresAt: 900_000 };
 const NEXT = { token: Redacted.make("next"), expiresAt: 1_800_000 };
 
 const none = TokensState.None();
-const valid = TokensState.Valid({ config: CONFIG, access: FIRST });
+const valid = TokensState.Valid({ config: CONFIG, access: FIRST, read: "me" });
 const expired = TokensState.Expired({
   config: CONFIG,
   pc: "idle",
   mark: "none",
+  read: "me",
 });
 const refreshing = TokensState.Expired({
   config: CONFIG,
   pc: "refresh",
   mark: "none",
+  read: "me",
 });
 const unsettled = TokensState.Expired({
   config: CONFIG,
   pc: "idle",
   mark: "unsettled",
+  read: "me",
 });
 const resending = TokensState.Expired({
   config: CONFIG,
   pc: "refresh",
   mark: "unsettled",
+  read: "me",
+});
+const forced = TokensState.Expired({
+  config: CONFIG,
+  pc: "refresh",
+  mark: "none",
+  read: "me2",
+});
+const renewed = TokensState.Valid({ config: CONFIG, access: NEXT, read: "me" });
+const secondRead = TokensState.Valid({
+  config: CONFIG,
+  access: NEXT,
+  read: "me2",
 });
 
 const restored = TokensEvent.SessionRestored({ config: CONFIG });
@@ -59,7 +75,10 @@ const expires = TokensEvent.AccessTokenAExpires();
 const sent = TokensEvent.RefreshSent();
 const answered = TokensEvent.TokenAnswered({ access: NEXT });
 const noAnswer = TokensEvent.NoAnswer();
-const ended = TokensEvent.SessionEnded();
+const refused = TokensEvent.RefreshRefused();
+const meAnswered = TokensEvent.MeAnswered();
+const unauthorized = TokensEvent.MeUnauthorized();
+const ended = TokensEvent.SessionEndedByServer();
 const signOut = TokensEvent.SignOutRequested();
 
 describe("the transitions of the token session", () => {
@@ -83,19 +102,67 @@ describe("the transitions of the token session", () => {
       "holds the new access token when the refresh answers",
       refreshing,
       answered,
-      TokensState.Valid({ config: CONFIG, access: NEXT }),
+      renewed,
     ],
     [
       "clears the mark when a resent refresh answers",
       resending,
       answered,
-      TokensState.Valid({ config: CONFIG, access: NEXT }),
+      renewed,
     ],
     [
       "sets the unsettled mark when a refresh gets no answer",
       refreshing,
       noAnswer,
       unsettled,
+    ],
+    [
+      "keeps the session with no mark when the cloud refuses the refresh for a time",
+      refreshing,
+      refused,
+      expired,
+    ],
+    [
+      "keeps the mark when the cloud refuses a resent refresh for a time",
+      resending,
+      refused,
+      unsettled,
+    ],
+    [
+      "sends one forced refresh when the cloud refuses the access token",
+      valid,
+      unauthorized,
+      forced,
+    ],
+    [
+      "holds the token of the forced refresh for the second read",
+      forced,
+      answered,
+      secondRead,
+    ],
+    [
+      "drops the session when the cloud refuses the token of the forced refresh",
+      secondRead,
+      unauthorized,
+      none,
+    ],
+    [
+      "takes a later refusal of the access token as a first one after the second read answers",
+      secondRead,
+      meAnswered,
+      renewed,
+    ],
+    [
+      "ends the forced refresh when it gets no answer",
+      forced,
+      noAnswer,
+      unsettled,
+    ],
+    [
+      "ends the forced refresh when the cloud refuses it for a time",
+      forced,
+      refused,
+      expired,
     ],
     ["drops the session when the cloud ends it", refreshing, ended, none],
     ["drops a session that has no stored record", expired, ended, none],
@@ -128,6 +195,11 @@ describe("the transitions of the token session", () => {
     ["a refresh answer with no refresh sent", expired, answered],
     ["a refresh answer while signed out", none, answered],
     ["a lost answer with no refresh sent", unsettled, noAnswer],
+    ["a refused refresh with no refresh sent", expired, refused],
+    ["a refused access token with no access token", expired, unauthorized],
+    ["a refused access token during a refresh", forced, unauthorized],
+    ["a refused access token while signed out", none, unauthorized],
+    ["a read answer while signed out", none, meAnswered],
     ["the end of a session while signed out", none, ended],
     ["a sign-out while signed out", none, signOut],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
@@ -263,5 +335,149 @@ describe("the token session replays the paths of the Tokens model", () => {
       );
       expect(shown).toEqual(expected);
     }
+  });
+});
+
+const SESSIONS: Readonly<Record<string, string>> = {
+  none: "None",
+  valid: "Valid",
+  expired: "Expired",
+};
+
+const forcedNames: TraceNames<Event> = {
+  variable: "session",
+  events: {
+    MeAnswered: (values) =>
+      values["pc"] === "refresh" || values["accA"] === "none"
+        ? unauthorized
+        : meAnswered,
+    TokenAnswered: (values) => (values["accA"] === "none" ? ended : answered),
+  },
+  states: { None: "None", Valid: "Valid", Expired: "Expired" },
+};
+
+const sessionOf = (values: Readonly<Record<string, string>>) =>
+  values["pc"] === "refresh"
+    ? "Expired"
+    : (SESSIONS[values["accA"] ?? ""] ?? "");
+
+const readOf = (state: TokensState) =>
+  state._tag === "None" ? "none" : state.read;
+
+const replayedForced = (trace: readonly TraceStep[]) => {
+  const steps = fromTrace(
+    trace.map(({ action, values }) => ({
+      action,
+      values: { ...values, session: sessionOf(values) },
+    })),
+    forcedNames,
+  );
+  const states = replay(
+    TokensMachine,
+    steps.map(({ event }) => event),
+    valid,
+  ).slice(1);
+  return {
+    expected: steps.map(({ state }, index) => ({
+      session: state,
+      read:
+        state === "None"
+          ? "none"
+          : trace[index]?.values["forced"] === "TRUE"
+            ? "me2"
+            : "me",
+    })),
+    shown: states.map((state) => ({
+      session: state._tag,
+      read: readOf(state),
+    })),
+  };
+};
+
+describe("the token session replays the 401 paths of the Tokens model", () => {
+  it("Tokens-neg-single401: a stray 401 sends one forced refresh and the second read keeps the session", () => {
+    const { expected, shown } = replayedForced([
+      {
+        action: "MeAnswered",
+        values: {
+          accA: "valid",
+          pc: "refresh",
+          forced: "TRUE",
+          row: "loading",
+        },
+      },
+      {
+        action: "TokenAnswered",
+        values: { accA: "valid", pc: "me2", forced: "TRUE", row: "loading" },
+      },
+      {
+        action: "MeAnswered",
+        values: { accA: "valid", pc: "idle", forced: "FALSE", row: "read" },
+      },
+    ]);
+    expect(shown).toEqual(expected);
+    expect(shown[0]?.session).not.toBe("None");
+  });
+
+  it("Tokens-neg-asis401: a 401 after the cloud ended the vault starts one forced refresh, which ends the session", () => {
+    const { expected, shown } = replayedForced([
+      {
+        action: "MeAnswered",
+        values: {
+          accA: "valid",
+          pc: "refresh",
+          forced: "TRUE",
+          row: "loading",
+        },
+      },
+      {
+        action: "TokenAnswered",
+        values: { accA: "none", pc: "idle", forced: "FALSE", row: "out" },
+      },
+    ]);
+    expect(shown).toEqual(expected);
+    expect(shown[0]).not.toEqual({ session: "Valid", read: "me" });
+  });
+
+  it("Tokens-neg-causesText: the forced refresh after Sign out all vaults ends the session", () => {
+    const { expected, shown } = replayedForced([
+      {
+        action: "MeAnswered",
+        values: {
+          accA: "valid",
+          pc: "refresh",
+          forced: "TRUE",
+          row: "loading",
+        },
+      },
+      {
+        action: "TokenAnswered",
+        values: { accA: "none", pc: "idle", forced: "FALSE", row: "out" },
+      },
+    ]);
+    expect(shown).toEqual(expected);
+  });
+
+  it("Tokens-design: a second 401 after the forced refresh drops the session", () => {
+    const { expected, shown } = replayedForced([
+      {
+        action: "MeAnswered",
+        values: {
+          accA: "valid",
+          pc: "refresh",
+          forced: "TRUE",
+          row: "loading",
+        },
+      },
+      {
+        action: "TokenAnswered",
+        values: { accA: "valid", pc: "me2", forced: "TRUE", row: "loading" },
+      },
+      {
+        action: "MeAnswered",
+        values: { accA: "none", pc: "idle", forced: "FALSE", row: "out" },
+      },
+    ]);
+    expect(shown).toEqual(expected);
   });
 });

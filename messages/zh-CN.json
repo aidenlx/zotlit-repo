@@ -1849,7 +1849,7 @@
   "settings_account_signed_in_as_email": "当前登录的账户为 {email}。",
   "settings_account_sign_in_cancelled": "登录已取消。",
   "settings_account_sign_in_failed": "登录失败，请重新登录。",
-  "settings_account_sign_in_ended": "登录已失效，请重新登录。",
+  "settings_account_signed_out_by_server": "ZotLit 已将你从此仓库退出登录，请重新登录。",
   "settings_account_sign_in_action": "登录",
   "settings_account_in_progress_desc": "登录正在进行中。",
   "settings_account_continue_action": "继续",
@@ -1870,6 +1870,29 @@
   "settings_account_loading_desc": "正在加载账户信息…",
   "settings_account_load_failed": "ZotLit 无法加载账户信息，请重试。",
   "settings_account_load_failed_connection": "ZotLit 无法加载账户信息。请检查网络连接，然后选择“重新检查”。",
+  "settings_account_too_many_requests": [
+    {
+      "declarations": [
+        "input time",
+        "local formatted = time: datetime timeStyle=short"
+      ],
+      "match": {
+        "formatted=*": "请求过多。请在 {formatted} 后重试。"
+      }
+    }
+  ],
+  "settings_account_unavailable": [
+    {
+      "declarations": [
+        "input time",
+        "local formatted = time: datetime timeStyle=short"
+      ],
+      "match": {
+        "formatted=*": "ZotLit Cloud 当前不可用。请在 {formatted} 后重试。"
+      }
+    }
+  ],
+  "settings_account_update_required": "请更新 ZotLit 以使用你的账户。",
   "settings_account_refresh_action": "重新检查",
   "settings_account_sign_out_action": "退出登录",
   "settings_account_session_desc": "已登录 ZotLit Cloud。你在网站上所做的更改可能需要稍等才会显示在这里。",

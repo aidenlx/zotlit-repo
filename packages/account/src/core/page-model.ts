@@ -1,7 +1,10 @@
+import { Option } from "effect";
+
 import type { Me } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import type { AccountState, ReadFailure, SignedOutNotice } from "./state.ts";
+import type { AccountState, SignedOutNotice, Warning } from "./state.ts";
+import { checksAgain } from "./state.ts";
 
 export type AccountAction =
   | "sign-in"
@@ -15,6 +18,7 @@ export interface AccountRow {
   readonly name: string;
   readonly desc: string;
   readonly plan?: string;
+  readonly status?: string;
   readonly warning?: string;
   readonly actions?: readonly AccountRowAction[];
 }
@@ -30,16 +34,18 @@ export type AccountRowAction =
       readonly label: string;
       readonly look: "icon";
       readonly icon: string;
+      readonly disabled?: true;
     };
 
 export const ACCOUNT_GROUP_ID = "settings_account";
 export const ACCOUNT_ROW_ID = "settings_account_user";
 
-const refresh = (): AccountRowAction => ({
+const refresh = (warning: Warning): AccountRowAction => ({
   kind: "refresh",
   label: m.settings_account_refresh_action(),
   look: "icon",
   icon: "refresh-cw",
+  ...(checksAgain(warning) ? {} : { disabled: true as const }),
 });
 
 const manageAccount = (): AccountRowAction => ({
@@ -68,17 +74,29 @@ export function noticeText(notice: SignedOutNotice): string | undefined {
       return m.settings_account_sign_in_cancelled();
     case "failed":
       return m.settings_account_sign_in_failed();
-    case "ended":
-      return m.settings_account_sign_in_ended();
+    case "endedByServer":
+      return m.settings_account_signed_out_by_server();
     case "code-expired":
       return m.settings_account_code_expired();
   }
 }
 
-export const failureText = (failure: ReadFailure) =>
-  failure === "connection"
-    ? m.settings_account_load_failed_connection()
-    : m.settings_account_load_failed();
+export function warningText(warning: Warning): string | undefined {
+  switch (warning._tag) {
+    case "None":
+      return undefined;
+    case "Connection":
+      return m.settings_account_load_failed_connection();
+    case "Other":
+      return m.settings_account_load_failed();
+    case "UpdateRequired":
+      return m.settings_account_update_required();
+    case "TooMany":
+      return m.settings_account_too_many_requests({ time: warning.retryAt });
+    case "Unavailable":
+      return m.settings_account_unavailable({ time: warning.retryAt });
+  }
+}
 
 export function identityText({ account: { name, email } }: Me): string {
   return name.trim() === ""
@@ -127,27 +145,41 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
       switch (state.account._tag) {
         case "Loading":
           return [
-            accountRow({
-              desc: m.settings_account_loading_desc(),
-              actions: [signOut()],
-            }),
+            accountRow(
+              Option.match(state.account.last, {
+                onNone: () => ({
+                  desc: m.settings_account_loading_desc(),
+                  actions: [signOut()],
+                }),
+                onSome: (me) => ({
+                  desc: identityText(me),
+                  plan: planText(me),
+                  status: m.settings_account_loading_desc(),
+                  actions: [signOut()],
+                }),
+              }),
+            ),
           ];
-        case "Unread":
+        case "Unread": {
+          const { warning } = state.account;
+          const text = warningText(warning);
           return [
             accountRow({
               desc: m.settings_account_session_desc(),
-              warning: failureText(state.account.failure),
-              actions: [refresh(), manageAccount(), signOut()],
+              ...(text === undefined ? {} : { warning: text }),
+              actions: [refresh(warning), manageAccount(), signOut()],
             }),
           ];
+        }
         case "Read": {
-          const { me, failure } = state.account;
+          const { me, warning } = state.account;
+          const text = warningText(warning);
           return [
             accountRow({
               desc: identityText(me),
               plan: planText(me),
-              ...(failure === "none" ? {} : { warning: failureText(failure) }),
-              actions: [refresh(), manageAccount(), signOut()],
+              ...(text === undefined ? {} : { warning: text }),
+              actions: [refresh(warning), manageAccount(), signOut()],
             }),
           ];
         }

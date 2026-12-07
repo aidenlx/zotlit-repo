@@ -30,7 +30,7 @@ const run = (action: AccountAction, win: Window) =>
 
 function rowItem(
   ctx: SettingTabContext,
-  { id, name, desc, plan, warning, actions }: AccountRow,
+  { id, name, desc, plan, status, warning, actions }: AccountRow,
 ): SettingGroupItem<SettingsKey> {
   return {
     id,
@@ -38,6 +38,7 @@ function rowItem(
     desc,
     render: (setting) => {
       if (plan !== undefined) setting.descEl.createDiv({ text: plan });
+      if (status !== undefined) setting.descEl.createDiv({ text: status });
       if (warning !== undefined)
         setting.descEl.createDiv({ cls: "mod-warning", text: warning });
       const press = (el: HTMLElement, kind: AccountAction) => {
@@ -50,6 +51,7 @@ function rowItem(
             button
               .setIcon(action.icon)
               .setTooltip(action.label)
+              .setDisabled(action.disabled === true)
               .onClick(() => press(button.extraSettingsEl, action.kind));
           });
           continue;

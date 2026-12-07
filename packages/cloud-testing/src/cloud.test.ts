@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import {
   BearerAuth,
+  CLIENT_VERSION_HEADER,
   layerClientVersionClient,
   OAUTH_CLIENT_ID,
   OAUTH_REDIRECT_URI,
@@ -382,6 +383,7 @@ describe("the cloud stand-in", () => {
                   minimumClientVersion: "0.0.0",
                   keySet: () => keySetOf(cloud),
                   find: () => ({ account, plan: {} }),
+                  endedAt: () => undefined,
                 }),
               ),
               ({ dispose }) => Effect.promise(dispose),
@@ -728,6 +730,105 @@ describe("the cross-origin answers of the cloud stand-in", () => {
         });
 
         assert.deepStrictEqual([route.headers, method.headers], [{}, {}]);
+      }),
+  );
+});
+
+async function meRead(cloud: Cloud, token: string) {
+  const response = await fetch(`${cloud.apiOrigin}/me`, {
+    headers: {
+      authorization: `Bearer ${token}`,
+      [CLIENT_VERSION_HEADER]: "1.0.0",
+    },
+  });
+  return {
+    status: response.status,
+    retryAfter: response.headers.get("retry-after"),
+    body: (await response.json()) as Record<string, unknown>,
+  };
+}
+
+const meAnswer = (cloud: Cloud, token: string) =>
+  Effect.promise(() => meRead(cloud, token));
+
+async function tokenRefusal(cloud: Cloud, params: Record<string, string>) {
+  const response = await fetch(`${cloud.accountOrigin}/api/auth/oauth2/token`, {
+    method: "POST",
+    body: new URLSearchParams({ client_id: OAUTH_CLIENT_ID, ...params }),
+  });
+  return {
+    status: response.status,
+    retryAfter: response.headers.get("retry-after"),
+  };
+}
+
+describe("the sign-ins that the cloud stand-in ends", () => {
+  it.live(
+    "refuses each access token issued up to the end, answers each refresh with invalid_grant, and accepts a sign-in of a later second",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const account = yield* Effect.promise(() => cloud.createAccount(ADA));
+        const vaults = [yield* signIn(cloud), yield* signIn(cloud)];
+
+        yield* Effect.promise(() => cloud.endSignIns(account.id));
+
+        for (const { accessToken, refreshToken } of vaults) {
+          const read = yield* meAnswer(cloud, accessToken);
+          assert.strictEqual(read.status, 401);
+          const refresh = yield* tokenRequest(cloud, {
+            grant_type: "refresh_token",
+            refresh_token: refreshToken,
+            resource: audienceOf(cloud),
+          });
+          assert.strictEqual(refresh.body.error, "invalid_grant");
+        }
+        yield* Effect.sleep("1100 millis");
+        const later = yield* signIn(cloud);
+        const read = yield* meAnswer(cloud, later.accessToken);
+        assert.strictEqual(read.status, 200);
+      }),
+  );
+});
+
+describe("the refusals that the cloud stand-in is given", () => {
+  it.live(
+    "answers the next request of the route with the refusal and its Retry-After, then answers as before",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount(ADA));
+        const { accessToken, refreshToken } = yield* signIn(cloud);
+        const refresh = {
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          resource: audienceOf(cloud),
+        };
+
+        cloud.refuseNext("me", { status: 503, retryAfterSeconds: 30 });
+        cloud.refuseNext("me", { status: 429, retryAfterSeconds: 10 });
+        cloud.refuseNext("token", { status: 429, retryAfterSeconds: 20 });
+        const unavailable = yield* meAnswer(cloud, accessToken);
+        const limited = yield* meAnswer(cloud, accessToken);
+        const read = yield* meAnswer(cloud, accessToken);
+        const refused = yield* Effect.promise(() =>
+          tokenRefusal(cloud, refresh),
+        );
+        const renewed = yield* tokenRequest(cloud, refresh);
+
+        assert.deepStrictEqual(unavailable, {
+          status: 503,
+          retryAfter: "30",
+          body: { _tag: "ServiceUnavailable" },
+        });
+        assert.deepStrictEqual(limited, {
+          status: 429,
+          retryAfter: "10",
+          body: { code: "TOO_MANY_REQUESTS" },
+        });
+        assert.strictEqual(read.status, 200);
+        assert.deepStrictEqual(refused, { status: 429, retryAfter: "20" });
+        assert.strictEqual(renewed.status, 200);
       }),
   );
 });

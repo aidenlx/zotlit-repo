@@ -20,6 +20,7 @@ import {
 } from "@zotlit/cloud-contract";
 
 import type { CloudConfig } from "./cloud.ts";
+import { Refusal, refusalOf } from "./refusal.ts";
 import type { CallbackParams } from "./state.ts";
 import { TokenFailure } from "./state.ts";
 
@@ -46,7 +47,7 @@ export class TokenRequestFailed extends Schema.TaggedError<
   status: Schema.optionalKey(Schema.Finite),
   invalidGrant: Schema.optionalKey(Schema.Literal(true)),
   deviceAnswer: Schema.optionalKey(DeviceAnswer),
-  retryAfterMs: Schema.optionalKey(Schema.Finite),
+  refusal: Schema.optionalKey(Refusal),
 }) {}
 
 export class InsecureIssuer extends Schema.TaggedError<
@@ -204,13 +205,6 @@ const completeUriOf = (answer: DeviceCodeAnswer) =>
     ? answer.verification_uri_complete
     : `${answer.verification_uri}${answer.verification_uri.includes("?") ? "&" : "?"}${new URLSearchParams({ user_code: answer.user_code })}`;
 
-function retryAfterOf(value: string | undefined): number | undefined {
-  const text = value?.trim();
-  return text !== undefined && /^\d+$/u.test(text)
-    ? Number(text) * 1000
-    : undefined;
-}
-
 export function isSecureIssuer(issuer: string): boolean {
   if (!URL.canParse(issuer)) return false;
   const url = new URL(issuer);
@@ -259,30 +253,30 @@ export const oauthClient = Effect.gen(function* () {
         const { status } = response;
         const decoded = yield* Effect.result(decode(response));
         if (status < 200 || status >= 300) {
-          const refusal =
+          const oauthError =
             Result.isFailure(decoded) && isOAuthError(decoded.failure)
               ? decoded.failure
               : undefined;
-          const retryAfterMs =
-            status === 429
-              ? retryAfterOf(response.headers["retry-after"])
-              : undefined;
+          const refusal = yield* refusalOf(response);
           const deviceAnswer =
-            refusal === undefined
+            oauthError === undefined
               ? undefined
-              : deviceAnswers.get(refusal.error);
+              : deviceAnswers.get(oauthError.error);
           return yield* TokenRequestFailed.make({
-            ...(refusal === undefined
+            ...(oauthError === undefined
               ? { reason: "status" as const, status }
               : {
                   reason: "refused" as const,
                   status,
-                  ...(refusal.error === "invalid_grant"
+                  ...(oauthError.error === "invalid_grant"
                     ? { invalidGrant: true as const }
                     : {}),
                   ...(deviceAnswer === undefined ? {} : { deviceAnswer }),
                 }),
-            ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+            ...Option.match(refusal, {
+              onNone: () => ({}),
+              onSome: (value) => ({ refusal: value }),
+            }),
           });
         }
         if (Result.isFailure(decoded))

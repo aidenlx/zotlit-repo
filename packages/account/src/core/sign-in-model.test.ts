@@ -1,4 +1,4 @@
-import { DateTime } from "effect";
+import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { Me } from "@zotlit/cloud-contract";
@@ -12,7 +12,7 @@ import {
   startEndNotice,
 } from "./sign-in-model.ts";
 import type { SignedOutNotice } from "./state.ts";
-import { AccountRead, AccountState } from "./state.ts";
+import { AccountRead, AccountState, Warning } from "./state.ts";
 
 const ADA: Me = {
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
@@ -41,7 +41,13 @@ const signedOut = (notice: SignedOutNotice) =>
 const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });
 
 describe("the view of the Sign-in dialog", () => {
-  it.each(["none", "cancelled", "failed", "ended", "code-expired"] as const)(
+  it.each([
+    "none",
+    "cancelled",
+    "failed",
+    "endedByServer",
+    "code-expired",
+  ] as const)(
     "offers the sign-in with no reason line, which the notice gives, after a %s end",
     (notice) => {
       expect(signInView(signedOut(notice))).toEqual({ kind: "start" });
@@ -62,7 +68,9 @@ describe("the view of the Sign-in dialog", () => {
   });
 
   it("is done when signed in", () => {
-    expect(signInView(signedIn(AccountRead.Loading()))).toEqual({
+    expect(
+      signInView(signedIn(AccountRead.Loading({ last: Option.none() }))),
+    ).toEqual({
       kind: "done",
     });
   });
@@ -75,17 +83,17 @@ describe("a press on an account entry", () => {
     ["a code sign-in waits", codeAttempt, "sign-in"],
     [
       "the account loads",
-      signedIn(AccountRead.Loading()),
+      signedIn(AccountRead.Loading({ last: Option.none() })),
       "reveal-account-row",
     ],
     [
       "the account was read",
-      signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
+      signedIn(AccountRead.Read({ me: ADA, warning: Warning.None() })),
       "reveal-account-row",
     ],
     [
       "the account was never read",
-      signedIn(AccountRead.Unread({ failure: "other" })),
+      signedIn(AccountRead.Unread({ warning: Warning.Other() })),
       "reveal-account-row",
     ],
   ] as const)("while %s gives %s", (_case, state, action) => {
@@ -98,10 +106,14 @@ describe("the account row after a sign-in", () => {
     "is revealed when the sign-in that the settings started ends signed in %#",
     (attempt) => {
       expect(
-        revealsAccountRow(attempt, signedIn(AccountRead.Loading()), {
-          startedInSettings: true,
-          desktop: true,
-        }),
+        revealsAccountRow(
+          attempt,
+          signedIn(AccountRead.Loading({ last: Option.none() })),
+          {
+            startedInSettings: true,
+            desktop: true,
+          },
+        ),
       ).toBe(true);
     },
   );
@@ -110,20 +122,28 @@ describe("the account row after a sign-in", () => {
     "is not revealed on Mobile when the sign-in that the settings started ends signed in %#",
     (attempt) => {
       expect(
-        revealsAccountRow(attempt, signedIn(AccountRead.Loading()), {
-          startedInSettings: true,
-          desktop: false,
-        }),
+        revealsAccountRow(
+          attempt,
+          signedIn(AccountRead.Loading({ last: Option.none() })),
+          {
+            startedInSettings: true,
+            desktop: false,
+          },
+        ),
       ).toBe(false);
     },
   );
 
   it("is not revealed when the sign-in started in the Library View or the command", () => {
     expect(
-      revealsAccountRow(browserAttempt, signedIn(AccountRead.Loading()), {
-        startedInSettings: false,
-        desktop: true,
-      }),
+      revealsAccountRow(
+        browserAttempt,
+        signedIn(AccountRead.Loading({ last: Option.none() })),
+        {
+          startedInSettings: false,
+          desktop: true,
+        },
+      ),
     ).toBe(false);
   });
 
@@ -132,8 +152,8 @@ describe("the account row after a sign-in", () => {
     ["a cancelled code", codeAttempt, signedOut("cancelled")],
     [
       "a read of the account",
-      signedIn(AccountRead.Loading()),
-      signedIn(AccountRead.Read({ me: ADA, failure: "none" })),
+      signedIn(AccountRead.Loading({ last: Option.none() })),
+      signedIn(AccountRead.Read({ me: ADA, warning: Warning.None() })),
     ],
   ] as const)("is not revealed after %s", (_case, before, after) => {
     expect(
@@ -171,9 +191,12 @@ describe("the notice of a sign-in that ends while it starts", () => {
 
 describe("the notice at the end of a code sign-in", () => {
   it("says signed in after the code was allowed", () => {
-    expect(attemptEndNotice(codeAttempt, signedIn(AccountRead.Loading()))).toBe(
-      m.notice_account_signed_in(),
-    );
+    expect(
+      attemptEndNotice(
+        codeAttempt,
+        signedIn(AccountRead.Loading({ last: Option.none() })),
+      ),
+    ).toBe(m.notice_account_signed_in());
   });
 
   it.each([
@@ -190,7 +213,10 @@ describe("the notice at the end of a code sign-in", () => {
 
   it("gives none at the end of a browser sign-in, whose callback shows its own notice", () => {
     expect(
-      attemptEndNotice(browserAttempt, signedIn(AccountRead.Loading())),
+      attemptEndNotice(
+        browserAttempt,
+        signedIn(AccountRead.Loading({ last: Option.none() })),
+      ),
     ).toBeUndefined();
     expect(
       attemptEndNotice(browserAttempt, signedOut("failed")),

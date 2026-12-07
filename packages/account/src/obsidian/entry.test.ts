@@ -1,9 +1,9 @@
-import { DateTime } from "effect";
+import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { entryState } from "./entry.ts";
 
-import { AccountRead, AccountState } from "#core/state.ts";
+import { AccountRead, AccountState, Warning } from "#core/state.ts";
 
 const ME = {
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
@@ -36,8 +36,11 @@ describe("the account entry of the Library View", () => {
   });
 
   it.each([
-    ["the account loads", AccountRead.Loading()],
-    ["the account was never read", AccountRead.Unread({ failure: "other" })],
+    ["the account loads", AccountRead.Loading({ last: Option.none() })],
+    [
+      "the account was never read",
+      AccountRead.Unread({ warning: Warning.Other() }),
+    ],
   ])("is signed in with no name while %s", (_case, account) => {
     expect(entryState(AccountState.SignedIn({ account }))).toEqual({
       kind: "signed-in",
@@ -45,11 +48,24 @@ describe("the account entry of the Library View", () => {
     });
   });
 
+  it("keeps the name and the e-mail address of the last read while the account loads again", () => {
+    expect(
+      entryState(
+        AccountState.SignedIn({
+          account: AccountRead.Loading({ last: Option.some(ME) }),
+        }),
+      ),
+    ).toEqual({
+      kind: "signed-in",
+      identity: { name: "Ada", email: "ada@example.edu" },
+    });
+  });
+
   it("gives the name and the e-mail address of a read account", () => {
     expect(
       entryState(
         AccountState.SignedIn({
-          account: AccountRead.Read({ me: ME, failure: "connection" }),
+          account: AccountRead.Read({ me: ME, warning: Warning.Connection() }),
         }),
       ),
     ).toEqual({

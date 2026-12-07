@@ -21,12 +21,18 @@ import {
   OAUTH_POST_LOGOUT_REDIRECT_URI,
 } from "@zotlit/cloud-contract";
 import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Account, layerAccount } from "./account.ts";
 import type { CloudConfig } from "./cloud.ts";
+import { accountRows, identityText, planText } from "./page-model.ts";
 import type { PendingRoute } from "./ports.ts";
-import type { ReadFailure } from "./state.ts";
-import { AccountRead, AccountState, CallbackOutcome } from "./state.ts";
+import {
+  AccountRead,
+  AccountState,
+  CallbackOutcome,
+  Warning,
+} from "./state.ts";
 
 import {
   memoryPendingStore,
@@ -190,7 +196,7 @@ describe("an api call with no usable token", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "ended" }),
+          AccountState.SignedOut({ notice: "endedByServer" }),
         );
         const kept = store.held.record;
         assert.deepStrictEqual(kept, Option.none());
@@ -261,6 +267,357 @@ describe("an api call with no usable token", () => {
         );
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
+      }),
+  );
+});
+
+const inTurn = (...scripted: readonly Scripted[]): Scripted => {
+  const left = [...scripted];
+  return Effect.suspend(() => left.shift() ?? left.at(-1) ?? answers.transport);
+};
+const refusedWith = (status: number, body: unknown, retryAfter?: string) =>
+  Effect.succeed({
+    status,
+    body: JSON.stringify(body),
+    ...(retryAfter === undefined
+      ? {}
+      : { headers: { "retry-after": retryAfter } }),
+  }) satisfies Scripted;
+const unauthorized = answers.json(401, { _tag: "Unauthorized" });
+const meOf = (url: string) => new URL(url).pathname === "/me";
+
+describe("a read that the cloud refuses (F23)", () => {
+  it.effect(
+    "Tokens-design: answers a 401 with one forced refresh and one more read, which shows the account",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        const sent = cloud.requests.length;
+        cloud.script.me = inTurn(unauthorized, answers.json(200, ME));
+        cloud.script.token = answers.json(200, {
+          ...TOKENS,
+          refresh_token: "RotatedMarker",
+        });
+
+        yield* service.reload;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({
+            account: AccountRead.Read({ me: ME, warning: Warning.None() }),
+          }),
+        );
+        assert.deepStrictEqual(
+          cloud.requests.slice(sent).map(({ url }) => new URL(url).pathname),
+          ["/me", "/api/auth/oauth2/token", "/me"],
+        );
+        assert.deepStrictEqual(
+          store.held.record,
+          Option.some(recordOf("RotatedMarker")),
+        );
+      }),
+  );
+
+  it.effect(
+    "Tokens-neg-single401: keeps the session after one stray 401, and a later 401 starts a new forced refresh",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.me = inTurn(
+          unauthorized,
+          answers.json(200, ME),
+          unauthorized,
+          answers.json(200, ME),
+        );
+
+        yield* service.reload;
+        yield* service.reload;
+
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
+        assert.lengthOf(cloud.tokenRequests(), 3);
+      }),
+  );
+
+  it.effect(
+    "Tokens-design: signs the vault out by the server with the neutral text and removes the record when the read after the forced refresh gets a 401 again",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        const sent = cloud.requests.length;
+        cloud.script.me = unauthorized;
+
+        yield* service.reload;
+
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({ notice: "endedByServer" }),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.deepStrictEqual(
+          cloud.requests.slice(sent).map(({ url }) => new URL(url).pathname),
+          ["/me", "/api/auth/oauth2/token", "/me"],
+        );
+        const error = yield* Effect.flip(service.api.me);
+        assert.strictEqual(error._tag, "AccountSignedOut");
+        assert.lengthOf(cloud.requests, sent + 3);
+      }),
+  );
+
+  it.effect(
+    "Tokens-neg-asis401: signs the vault out by the server when the forced refresh gets invalid_grant, with no could-not-load warning",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.me = unauthorized;
+        cloud.script.token = rejected;
+        const states: AccountState[] = [];
+        const seen = yield* Effect.forkChild(
+          Stream.runForEach(service.changes, (state) =>
+            Effect.sync(() => states.push(state)),
+          ),
+        );
+        yield* Effect.yieldNow;
+
+        yield* service.reload;
+        yield* Fiber.interrupt(seen);
+
+        assert.deepStrictEqual(
+          states.at(-1),
+          AccountState.SignedOut({ notice: "endedByServer" }),
+        );
+        assert.isFalse(
+          states.some(
+            (state) =>
+              state._tag === "SignedIn" &&
+              state.account._tag !== "Loading" &&
+              state.account.warning._tag === "Other",
+          ),
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        assert.lengthOf(
+          cloud.requests.filter(({ url }) => meOf(url)),
+          2,
+        );
+      }),
+  );
+
+  it.effect.each([
+    [
+      "429",
+      refusedWith(429, { code: "TOO_MANY_REQUESTS" }, "30"),
+      (retryAt: number) => Warning.TooMany({ retryAt, wait: "running" }),
+    ],
+    [
+      "503",
+      refusedWith(503, { _tag: "ServiceUnavailable" }, "30"),
+      (retryAt: number) => Warning.Unavailable({ retryAt, wait: "running" }),
+    ],
+  ] as const)(
+    "keeps the session and the last account after a %s, shows the time of its Retry-After, and keeps Check again off until then",
+    ([, answer, warningAt]) =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        const kept = store.held.record;
+        cloud.script.me = answer;
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* service.reload;
+
+        const refused = yield* service.state;
+        const warning = warningAt(now + 30_000);
+        assert.deepStrictEqual(
+          refused,
+          AccountState.SignedIn({
+            account: AccountRead.Read({ me: ME, warning }),
+          }),
+        );
+        assert.deepStrictEqual(store.held.record, kept);
+        const sent = cloud.requests.length;
+        yield* service.reload;
+        yield* TestClock.adjust(Duration.seconds(29));
+        yield* service.reload;
+        assert.lengthOf(cloud.requests, sent);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        cloud.script.me = answers.json(200, ME);
+        yield* service.reload;
+
+        assert.lengthOf(cloud.requests, sent + 1);
+        const read = yield* service.state;
+        assert.strictEqual(
+          read._tag === "SignedIn" && read.account._tag,
+          "Read",
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps the name and the plan of the last read while Check again loads, and beside the time of a 429 after it",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        const { reached, release, held } = yield* gate();
+        cloud.script.me = Effect.andThen(
+          held,
+          refusedWith(429, { code: "TOO_MANY_REQUESTS" }, "30"),
+        );
+        const now = yield* Clock.currentTimeMillis;
+
+        const checking = yield* Effect.forkChild(service.reload);
+        yield* reached;
+        const loading = yield* service.state;
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(checking);
+        const refused = yield* service.state;
+
+        assert.deepStrictEqual(
+          loading,
+          AccountState.SignedIn({
+            account: AccountRead.Loading({ last: Option.some(ME) }),
+          }),
+        );
+        assert.deepStrictEqual(
+          accountRows(loading).map(({ desc, plan, status, warning }) => ({
+            desc,
+            plan,
+            status,
+            warning,
+          })),
+          [
+            {
+              desc: identityText(ME),
+              plan: planText(ME),
+              status: m.settings_account_loading_desc(),
+              warning: undefined,
+            },
+          ],
+        );
+        const retryAt = now + 30_000;
+        assert.deepStrictEqual(
+          refused,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: ME,
+              warning: Warning.TooMany({ retryAt, wait: "running" }),
+            }),
+          }),
+        );
+        const [row] = accountRows(refused);
+        assert.strictEqual(row?.desc, identityText(ME));
+        assert.strictEqual(row?.plan, planText(ME));
+        assert.include(
+          row?.warning,
+          new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(retryAt),
+        );
+      }),
+  );
+
+  it.effect(
+    "waits one minute after a refusal that names no time to try again",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.me = refusedWith(503, {});
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* service.reload;
+
+        const shown = yield* service.state;
+
+        assert.deepStrictEqual(
+          shown,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: ME,
+              warning: Warning.Unavailable({
+                retryAt: now + 60_000,
+                wait: "running",
+              }),
+            }),
+          }),
+        );
+      }),
+  );
+
+  it.effect(
+    "asks for an update with Check again off when the cloud needs a later version",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.me = answers.json(426, {
+          _tag: "UpgradeRequired",
+          minimumVersion: "9.0.0",
+        });
+
+        yield* service.reload;
+        const sent = cloud.requests.length;
+        yield* service.reload;
+
+        const shown = yield* service.state;
+
+        assert.deepStrictEqual(
+          shown,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: ME,
+              warning: Warning.UpdateRequired(),
+            }),
+          }),
+        );
+        assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+
+  it.effect.each([
+    ["429", refusedWith(429, { code: "TOO_MANY_REQUESTS" }, "20")],
+    ["503", refusedWith(503, { code: "TEMPORARILY_UNAVAILABLE" }, "20")],
+  ] as const)(
+    "keeps the session with no unsettled mark when the refresh gets a %s, so a sign-out revokes the refresh token",
+    ([status, answer]) =>
+      Effect.gen(function* () {
+        const { cloud, service, store, signedIn } = yield* vault;
+        yield* signedIn;
+        const kept = store.held.record;
+        yield* accessExpires;
+        cloud.script.token = answer;
+        const now = yield* Clock.currentTimeMillis;
+
+        yield* service.reload;
+
+        const retryAt = now + 20_000;
+        const shown = yield* service.state;
+        assert.deepStrictEqual(
+          shown,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: ME,
+              warning:
+                status === "429"
+                  ? Warning.TooMany({ retryAt, wait: "running" })
+                  : Warning.Unavailable({ retryAt, wait: "running" }),
+            }),
+          }),
+        );
+        assert.deepStrictEqual(store.held.record, kept);
+        cloud.script.revoke = answers.text(200, "");
+        yield* service.signOut;
+        assert.deepStrictEqual(
+          cloud
+            .revokeRequests()
+            .map(({ body }) => new URLSearchParams(body).get("token")),
+          [SECRETS.refresh],
+        );
       }),
   );
 });
@@ -936,7 +1293,9 @@ describe("the state of the account", () => {
 
         assert.deepStrictEqual(
           before,
-          AccountState.SignedIn({ account: AccountRead.Loading() }),
+          AccountState.SignedIn({
+            account: AccountRead.Loading({ last: Option.none() }),
+          }),
         );
         assert.strictEqual(
           after._tag === "SignedIn" && after.account._tag,
@@ -1073,7 +1432,9 @@ describe("a vault that starts with a stored session", () => {
 
         assert.deepStrictEqual(
           atStart,
-          AccountState.SignedIn({ account: AccountRead.Loading() }),
+          AccountState.SignedIn({
+            account: AccountRead.Loading({ last: Option.none() }),
+          }),
         );
         assert.strictEqual(
           state._tag === "SignedIn" && state.account._tag,
@@ -1112,7 +1473,7 @@ describe("a vault that starts with a stored session", () => {
         assert.deepStrictEqual(
           offline,
           AccountState.SignedIn({
-            account: AccountRead.Unread({ failure: "connection" }),
+            account: AccountRead.Unread({ warning: Warning.Connection() }),
           }),
         );
         assert.deepStrictEqual(store.held.record, Option.some(STORED));
@@ -1136,37 +1497,32 @@ describe("a vault that starts with a stored session", () => {
 
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "ended" }),
+          AccountState.SignedOut({ notice: "endedByServer" }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.lengthOf(cloud.requests, 1);
       }),
   );
 
-  it.effect.each<[string, VaultStart, ReadFailure]>([
+  it.effect.each<[string, VaultStart, Warning]>([
     [
       "the read does not reach the cloud",
       { me: answers.transport },
-      "connection",
+      Warning.Connection(),
     ],
     [
       "the read fails at the cloud",
       { me: answers.text(500, SECRETS.body) },
-      "other",
-    ],
-    [
-      "the cloud refuses the access token",
-      { me: answers.json(401, { _tag: "Unauthorized" }) },
-      "other",
+      Warning.Other(),
     ],
     [
       "the refresh fails at the cloud",
       { token: answers.text(500, SECRETS.body) },
-      "other",
+      Warning.Other(),
     ],
   ])(
     "keeps the record and shows the account as unread when %s",
-    ([, start, failure]) =>
+    ([, start, warning]) =>
       Effect.gen(function* () {
         const { store, settled } = yield* restartedVault(start);
 
@@ -1174,7 +1530,7 @@ describe("a vault that starts with a stored session", () => {
 
         assert.deepStrictEqual(
           state,
-          AccountState.SignedIn({ account: AccountRead.Unread({ failure }) }),
+          AccountState.SignedIn({ account: AccountRead.Unread({ warning }) }),
         );
         assert.deepStrictEqual(store.held.record, Option.some(STORED));
       }),
@@ -1218,7 +1574,7 @@ describe("a vault that starts with a stored session", () => {
         const state = yield* service.state;
         assert.deepStrictEqual(
           state,
-          AccountState.SignedOut({ notice: "ended" }),
+          AccountState.SignedOut({ notice: "endedByServer" }),
         );
         assert.lengthOf(cloud.requests, sent);
       }),
@@ -1708,6 +2064,32 @@ describe("the poll of a sign-in with a code", () => {
         yield* TestClock.adjust(Duration.seconds(5));
 
         assert.deepStrictEqual(polls, [1000, 5000]);
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
+      }),
+  );
+
+  it.effect(
+    "waits one minute before the next poll after a 503 that names no time to try again",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        const polls: number[] = [];
+        cloud.script.device = codeIssued(600);
+        cloud.script.token = polled(polls, () =>
+          polls.length === 1
+            ? Effect.succeed({ status: 503, body: "" })
+            : granted,
+        );
+        cloud.script.me = answers.json(200, ME);
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(60));
+        const waited = [...polls];
+        yield* TestClock.adjust(Duration.seconds(1));
+
+        assert.deepStrictEqual(waited, [1000]);
+        assert.deepStrictEqual(polls, [1000, 61_000]);
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
       }),

@@ -1,5 +1,5 @@
 import type { Redacted } from "effect";
-import { Effect, Redacted as RedactedValue, Schema } from "effect";
+import { Effect, Option, Redacted as RedactedValue, Schema } from "effect";
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 
@@ -16,7 +16,9 @@ import type {
   UpgradeRequired,
 } from "@zotlit/cloud-contract";
 
+import { refusalOf } from "./refusal.ts";
 import type { AccountRefreshUnsettled, AccountSignedOut } from "./state.ts";
+import { AccountRefused } from "./state.ts";
 
 export class AccountApiFailed extends Schema.TaggedError<
   AccountApiFailed,
@@ -29,6 +31,7 @@ export class AccountApiFailed extends Schema.TaggedError<
 export type AccountApiError =
   | AccountSignedOut
   | AccountRefreshUnsettled
+  | AccountRefused
   | AccountApiFailed
   | Unauthorized
   | InsufficientScope
@@ -76,7 +79,7 @@ interface AccountApiOptions {
   readonly clientVersion: string;
   readonly access: Effect.Effect<
     { readonly token: Redacted.Redacted; readonly apiOrigin: string },
-    AccountSignedOut | AccountRefreshUnsettled
+    AccountSignedOut | AccountRefreshUnsettled | AccountRefused
   >;
 }
 
@@ -92,6 +95,18 @@ export const makeAccountApi = Effect.fnUntraced(function* ({
           request.pipe(
             HttpClientRequest.prependUrl(apiOrigin),
             HttpClientRequest.bearerToken(RedactedValue.value(token)),
+          ),
+        ),
+      ),
+      HttpClient.transformResponse(
+        Effect.flatMap((response) =>
+          Effect.flatMap(
+            refusalOf(response),
+            Option.match({
+              onNone: () => Effect.succeed(response),
+              onSome: (refusal) =>
+                Effect.fail(AccountRefused.make({ refusal })),
+            }),
           ),
         ),
       ),

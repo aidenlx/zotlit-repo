@@ -41,6 +41,7 @@ export interface ApiSettings {
   readonly find: (
     accountId: string,
   ) => { readonly account: Account; readonly plan: PlanState } | undefined;
+  readonly endedAt: (accountId: string) => number | undefined;
 }
 
 export function startApi(settings: ApiSettings) {
@@ -72,6 +73,12 @@ export function startApi(settings: ApiSettings) {
       throw cause;
     });
     if (payload?.azp !== OAUTH_CLIENT_ID || typeof payload.sub !== "string")
+      return [];
+    const endedAt = settings.endedAt(payload.sub);
+    if (
+      endedAt !== undefined &&
+      (typeof payload.iat !== "number" || payload.iat <= endedAt)
+    )
       return [];
     const entry = settings.find(payload.sub);
     if (!entry) return [];
