@@ -12,7 +12,11 @@ import {
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 
 import { layerBrowser } from "./browser.ts";
-import { authCallbackLink, signedOutLink } from "./callback-link.ts";
+import {
+  accountLink,
+  authCallbackLink,
+  signedOutLink,
+} from "./callback-link.ts";
 import { layerAccountEntry, layerNoAccountEntry } from "./entry.ts";
 import { accountGroup } from "./settings-page.ts";
 import { layerSignInCommand } from "./sign-in-command.ts";
@@ -94,7 +98,7 @@ export function accountOn(
       ),
     ],
     registrations: [registration("SignInCommand", layerSignInCommand)],
-    protocol: [authCallbackLink, signedOutLink],
+    protocol: [accountLink, authCallbackLink, signedOutLink],
     settingTab: {
       entries: { account: (ctx) => [accountGroup(ctx)] },
       rebuild: [

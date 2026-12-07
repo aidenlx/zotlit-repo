@@ -16,7 +16,11 @@ import { SignInSurface } from "./sign-in-surface.ts";
 import { SESSION_SECRET_KEY } from "./storage.ts";
 
 import { Account } from "#core/account.ts";
-import { authCallbackAction, signedOutAction } from "#core/callback-action.ts";
+import {
+  accountAction,
+  authCallbackAction,
+  signedOutAction,
+} from "#core/callback-action.ts";
 
 describe("the account feature of a build with no cloud line", () => {
   it("adds no link action and no reason to rebuild the setting tab", () => {
@@ -55,8 +59,9 @@ describe("the account feature of a build with no cloud line", () => {
 describe("the account feature of a build with a cloud line", () => {
   const feature = accountOn("beta");
 
-  it("registers the callback action of the sign-in and the return action of the sign-out", () => {
+  it("registers the account action of the cloud pages, the callback action of the sign-in and the return action of the sign-out", () => {
     expect(feature.protocol.map(({ action }) => action)).toEqual([
+      accountAction,
       authCallbackAction,
       signedOutAction,
     ]);

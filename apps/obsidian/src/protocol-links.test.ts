@@ -647,13 +647,14 @@ describe("layerProtocolHandlers", () => {
   );
 
   vitestIt(
-    "registers every action the Zotero side, the notes, the sign-in and the sign-out link to, once",
+    "registers every action the Zotero side, the notes, the cloud pages, the sign-in and the sign-out link to, once",
     () => {
       const actions = features.flatMap((feature) =>
         feature.protocol.map(({ action }) => action),
       );
       expect(actions.toSorted()).toEqual(
         [
+          "zotlit-auth",
           "zotlit-auth/callback",
           "zotlit-auth/signed-out",
           "zotlit/explore",

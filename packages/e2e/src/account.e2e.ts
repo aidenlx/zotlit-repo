@@ -46,7 +46,7 @@ const LATER_PLAN_UNTIL = DateTime.toDateUtc(
 describe.skipIf(!reachable)("Account", () => {
   registerEndToEndRunHooks();
 
-  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
+  it("signs in from the account row of the Library View through the Sign-in dialog and the browser callback with the settings left closed, reveals the account row in the settings from the Continue in Obsidian link of the cloud, the account row and the Account action once signed in, opens the account page of the cloud and shows a plan changed on the website after Check again in that row, shows the account again after a plugin reload, signs out from the revealed row while the cloud cannot be reached, with the pending line until the next start confirms the sign-out, cancels a sign-in from the settings row and shows the Withdrawn notice for its late callback, then signs in with a code in the dialog of the Account action, which keeps the sign-in after the dialog closes, hands it back through Continue in the settings and ends with its notice and the settings left closed; with the settings in their own window, the account card follows the help card with no heading, the dialog opens there and a sign-in denied in the browser brings that window to the front with the failed notice, a later press in the vault window moves the dialog there with the same code, a denied code shows its notice, and a sign-in from the settings row brings that window to the front with the account row revealed, until the cloud ends the sign-ins of the account and Check again shows that ZotLit signed the vault out", async () => {
     const m = run.m;
     await using cloud = await startCloud();
     const researcher = await cloud.createAccount({
@@ -980,6 +980,62 @@ describe.skipIf(!reachable)("Account", () => {
       expect(
         await obRun(run.vaultId, ({ app }) => app.setting.isOpen, undefined),
       ).toBe(false);
+
+      await obRun(
+        run.vaultId,
+        ({ app, page }, { rowName }) => {
+          app.vault.setConfig("settingsPopoutWindow", false);
+          page.scratch.accountRowFlashed = false;
+          const observer = new MutationObserver((records) => {
+            for (const { target } of records)
+              if (
+                target instanceof HTMLElement &&
+                target.classList.contains("is-flashing") &&
+                target.querySelector(".setting-item-name")?.textContent ===
+                  rowName
+              )
+                page.scratch.accountRowFlashed = true;
+          });
+          observer.observe(document.body, {
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["class"],
+          });
+          page.scratch.accountRowObserver = observer;
+        },
+        { rowName: m.settings_account_name() },
+      );
+      await sendLink("obsidian://zotlit-auth");
+      await obRunUntil(
+        run.vaultId,
+        ({ page }) => page.scratch.accountRowFlashed === true,
+        undefined,
+        {
+          ready: (flashed) => flashed,
+          what: "the Continue in Obsidian link of the cloud to reveal the account row in the settings",
+        },
+      );
+      expect(
+        await obRun(
+          run.vaultId,
+          ({ app, page }) => {
+            page.scratch.accountRowObserver?.disconnect();
+            delete page.scratch.accountRowObserver;
+            delete page.scratch.accountRowFlashed;
+            return {
+              open: app.setting.isOpen,
+              tab: app.setting.activeTab?.id ?? null,
+              pages: app.setting.pageStack.length,
+            };
+          },
+          undefined,
+        ),
+      ).toEqual({ open: true, tab: "zotlit", pages: 0 });
+      await rowShows(
+        m.settings_account_name(),
+        m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
+        "the account row that the Continue in Obsidian link revealed to show the account",
+      );
 
       expect(
         await pressRevealing(

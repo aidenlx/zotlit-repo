@@ -3,6 +3,7 @@ import type { App } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -10,7 +11,12 @@ import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
-import { authCallbackAction, signedOutAction } from "#core/callback-action.ts";
+import {
+  accountAction,
+  authCallbackAction,
+  signedOutAction,
+} from "#core/callback-action.ts";
+import { ACCOUNT_ROW_ID } from "#core/page-model.ts";
 import { callbackNotice } from "#core/sign-in-model.ts";
 
 interface ElectronWindow {
@@ -21,11 +27,12 @@ interface ElectronWindow {
 
 export const FOCUS_WAIT = Duration.millis(500);
 
-const focusSettingsWindow = (app: App, tabId: string) =>
+const focusSettingsWindow = (app: App, tabId?: string) =>
   Effect.gen(function* () {
     const { setting } = app;
     const win = setting.getPopoutWindow();
-    if (!win || setting.activeTab?.id !== tabId) return;
+    if (!win || (tabId !== undefined && setting.activeTab?.id !== tabId))
+      return;
     const { electronWindow } = win as Window & {
       electronWindow: ElectronWindow;
     };
@@ -75,4 +82,13 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
 
 export const signedOutLink = protocolHandler(signedOutAction, (data) =>
   Effect.flatMap(Account, (account) => account.receiveSignedOut(data.state)),
+);
+
+export const accountLink = protocolHandler(accountAction, () =>
+  Effect.gen(function* () {
+    const { app, manifest } = yield* PluginHost;
+    const { platform } = yield* ObsidianEnv;
+    if (platform.isDesktopApp) yield* focusSettingsWindow(app);
+    revealSetting(app, manifest.id, ACCOUNT_ROW_ID);
+  }),
 );

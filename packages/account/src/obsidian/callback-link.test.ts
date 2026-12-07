@@ -12,6 +12,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
+  accountLink,
   authCallbackLink,
   FOCUS_WAIT,
   signedOutLink,
@@ -20,6 +21,7 @@ import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
+import { ACCOUNT_GROUP_ID, ACCOUNT_ROW_ID } from "#core/page-model.ts";
 import { AccountState, CallbackOutcome, Via } from "#core/state.ts";
 
 it.effect.each([
@@ -94,14 +96,45 @@ it.effect.each([
     }),
 );
 
-describe("the settings window after the callback", () => {
-  type ElectronHostWindow = Window & {
-    readonly electronWindow: {
-      isMinimized(): boolean;
-      restore(): void;
-      focus(): void;
-    };
+type ElectronHostWindow = Window & {
+  readonly electronWindow: {
+    isMinimized(): boolean;
+    restore(): void;
+    focus(): void;
   };
+};
+const settingsWindow = (minimized: boolean) => {
+  const calls: string[] = [];
+  const listeners = new Set<EventListener>();
+  const win = stubService<ElectronHostWindow>("Window", {
+    electronWindow: {
+      isMinimized: () => minimized,
+      restore: () => calls.push("restore"),
+      focus: () => calls.push("focus"),
+    },
+    addEventListener: (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+    ) => {
+      if (type === "focus" && typeof listener === "function")
+        listeners.add(listener);
+    },
+    removeEventListener: (
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+    ) => {
+      if (typeof listener === "function") listeners.delete(listener);
+    },
+  });
+  const takeFocus = () => {
+    const once = [...listeners];
+    listeners.clear();
+    for (const listener of once) listener(new Event("focus"));
+  };
+  return { win, calls, listeners, takeFocus };
+};
+
+describe("the settings window after the callback", () => {
   type ShownSettings = Partial<
     Pick<SettingsModal, "activeTab" | "getPopoutWindow">
   >;
@@ -111,37 +144,6 @@ describe("the settings window after the callback", () => {
       attempt: { id, config: cloudConfig("beta"), via: Via.Browser() },
     });
   const tab = (id: string) => stubService<SettingTab>("SettingTab", { id });
-
-  const settingsWindow = (minimized: boolean) => {
-    const calls: string[] = [];
-    const listeners = new Set<EventListener>();
-    const win = stubService<ElectronHostWindow>("Window", {
-      electronWindow: {
-        isMinimized: () => minimized,
-        restore: () => calls.push("restore"),
-        focus: () => calls.push("focus"),
-      },
-      addEventListener: (
-        type: string,
-        listener: EventListenerOrEventListenerObject,
-      ) => {
-        if (type === "focus" && typeof listener === "function")
-          listeners.add(listener);
-      },
-      removeEventListener: (
-        type: string,
-        listener: EventListenerOrEventListenerObject,
-      ) => {
-        if (typeof listener === "function") listeners.delete(listener);
-      },
-    });
-    const takeFocus = () => {
-      const once = [...listeners];
-      listeners.clear();
-      for (const listener of once) listener(new Event("focus"));
-    };
-    return { win, calls, listeners, takeFocus };
-  };
 
   const shownSettings = (win: Window, shown: ShownSettings) =>
     stubService<SettingsModal>("SettingsModal", {
@@ -357,3 +359,114 @@ it.effect(
       expect(notifier.notices).toEqual([]);
     }),
 );
+
+describe("the account link", () => {
+  const accountTab = stubService<SettingTab>("SettingTab", {
+    id: "zotlit",
+    settingItems: [
+      {
+        type: "group",
+        id: ACCOUNT_GROUP_ID,
+        items: [{ id: ACCOUNT_ROW_ID, name: m.settings_account_name() }],
+      },
+    ],
+  });
+
+  const openAccount = (options: {
+    readonly popout: Window | null;
+    readonly calls: string[];
+    readonly mobile?: boolean;
+  }) => {
+    const { calls } = options;
+    const setting = stubService<SettingsModal>("SettingsModal", {
+      getPopoutWindow: () => options.popout,
+      open: () => {
+        calls.push("open");
+      },
+      openTabById: (id) => {
+        calls.push(`tab ${id}`);
+        return accountTab;
+      },
+      navigateToSearchResult: ({ pagePath }) => {
+        calls.push(`page ${pagePath.join("/")}`);
+      },
+      scrollToDefinition: (_tab, definition) => {
+        calls.push(`row ${definition.id}`);
+      },
+    });
+    return accountLink.handle({ action: "zotlit-auth" }).pipe(
+      Effect.provide([
+        layerTestObsidianEnv({ mobile: options.mobile ?? false }),
+        Layer.succeed(
+          PluginHost,
+          stubService<PluginHost["Service"]>("PluginHost", {
+            app: stubService<App>("App", { setting }),
+            manifest: stubService<PluginManifest>("Manifest", {
+              id: "zotlit",
+            }),
+          }),
+        ),
+      ]),
+    );
+  };
+
+  const revealed = ["open", "tab zotlit", "page ", `row ${ACCOUNT_ROW_ID}`];
+
+  it.effect(
+    "opens the ZotLit settings at the account row, which offers the sign-in or shows the account",
+    () =>
+      Effect.gen(function* () {
+        const calls: string[] = [];
+
+        yield* openAccount({ popout: null, calls });
+
+        expect(calls).toEqual(revealed);
+      }),
+  );
+
+  it.effect(
+    "brings a separate settings window to the front, restored, before it reveals the account row there",
+    () =>
+      Effect.gen(function* () {
+        const { win, calls, listeners, takeFocus } = settingsWindow(true);
+
+        const opened = yield* openAccount({ popout: win, calls }).pipe(
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        expect(calls).toEqual(["restore", "focus"]);
+
+        takeFocus();
+        yield* Fiber.join(opened);
+
+        expect(calls).toEqual(["restore", "focus", ...revealed]);
+        expect(listeners.size).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "reveals the account row after the focus wait when the settings window takes no focus",
+    () =>
+      Effect.gen(function* () {
+        const { win, calls } = settingsWindow(false);
+
+        const opened = yield* openAccount({ popout: win, calls }).pipe(
+          Effect.forkChild,
+        );
+        yield* TestClock.adjust(FOCUS_WAIT);
+        yield* Fiber.join(opened);
+
+        expect(calls).toEqual(["focus", ...revealed]);
+      }),
+  );
+
+  it.effect("reveals the account row with no focus on Obsidian Mobile", () =>
+    Effect.gen(function* () {
+      const { win, calls } = settingsWindow(false);
+
+      yield* openAccount({ popout: win, calls, mobile: true });
+
+      expect(calls).toEqual(revealed);
+    }),
+  );
+});
