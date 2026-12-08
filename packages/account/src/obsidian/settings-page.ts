@@ -11,16 +11,21 @@ import type {
 import { SignInSurface } from "./sign-in-surface.ts";
 
 import { Account } from "#core/account.ts";
-import { ACCOUNT_GROUP_ID, accountRows } from "#core/page-model.ts";
+import {
+  ACCOUNT_GROUP_ID,
+  ACCOUNT_ROW_ID,
+  accountRows,
+} from "#core/page-model.ts";
 
 const run = (action: AccountAction, win: Window) =>
   Effect.flatMap(Account, (account) => {
     switch (action) {
       case "sign-in":
-      case "continue":
         return SignInSurface.use((surface) =>
           surface.start(win, "settings", "browser"),
         );
+      case "continue":
+        return SignInSurface.use((surface) => surface.resume(win, "settings"));
       case "use-code":
         return SignInSurface.use((surface) =>
           surface.start(win, "settings", "code"),
@@ -36,6 +41,11 @@ const run = (action: AccountAction, win: Window) =>
     }
   });
 
+export const readAccountAtShow = Effect.flatMap(
+  Account,
+  (account) => account.reload,
+);
+
 function rowItem(
   ctx: SettingTabContext,
   { id, name, desc, plan, status, warning, actions }: AccountRow,
@@ -45,6 +55,7 @@ function rowItem(
     name,
     desc,
     render: (setting) => {
+      ctx.whenShown(ACCOUNT_ROW_ID, readAccountAtShow);
       if (plan !== undefined) setting.descEl.createDiv({ text: plan });
       if (status !== undefined) setting.descEl.createDiv({ text: status });
       if (warning !== undefined)

@@ -24,6 +24,10 @@ export function openSettingsTab(
   app.setting.navigateToSearchResult({ tab, pagePath: [...pagePath] });
 }
 
+export function showsSettingsTab(app: App, tabId: string): boolean {
+  return app.setting.isOpen && app.setting.activeTab?.id === tabId;
+}
+
 export function revealSetting(
   app: App,
   tabId: string,

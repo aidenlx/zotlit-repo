@@ -127,7 +127,6 @@ const AUTHORIZE_BROWSER_STEPS = [
   "TheLinkOpensInAnotherBrowser",
   "RetryTimePasses",
   "YouTryAgainOnConsent",
-  "YouSelectContinue",
   "OrphanAgesOut",
 ];
 
@@ -234,6 +233,13 @@ const authorizeShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
       case "YouSignOut":
         yield* a.service.signOut;
         break;
+      case "YouSelectContinue": {
+        const opened = a.browser.opened.length;
+        yield* a.service.continueSignIn;
+        assert.lengthOf(a.browser.opened, opened + 1);
+        assert.strictEqual(attemptOf(a), attempt);
+        break;
+      }
       default:
         assert.include(AUTHORIZE_BROWSER_STEPS, action);
     }
@@ -533,7 +539,7 @@ const dialogOf = (state: AccountState) => {
       return "signedIn";
     case "SigningIn": {
       const { via } = state.attempt;
-      return via._tag === "Refused429"
+      return via._tag === "Refused"
         ? `refused429.${via.wait}`
         : via._tag === "Shown"
           ? "shown"
@@ -765,8 +771,7 @@ const signOutShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
         break;
       case "AndroidBack":
       case "YouCancelOnThePage":
-        a.browser.back();
-        yield* Effect.yieldNow;
+        yield* a.browser.back;
         break;
       case "TheSheetClosesItself":
         yield* returnToObsidian;

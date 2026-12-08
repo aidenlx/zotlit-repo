@@ -48,7 +48,7 @@ const browserAttempt = attemptVia(Via.Browser());
 const gettingCode = attemptVia(Via.Getting());
 const codeAttempt = attemptVia(Via.Shown({ code: CODE }));
 const refusedCode = (wait: "running" | "ended") =>
-  attemptVia(Via.Refused429({ retryAt: RETRY_AT, wait }));
+  attemptVia(Via.Refused({ kind: "limit", retryAt: RETRY_AT, wait }));
 const signedOut = (notice: SignedOutNotice) =>
   AccountState.SignedOut({ notice, revocationPending: false });
 const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });
@@ -95,6 +95,24 @@ describe("the view of the Sign-in dialog", () => {
       kind: "refused",
       text: m.account_sign_in_code_refused({ time: RETRY_AT }),
       tryAgain: "on",
+    });
+  });
+
+  it("shows that the cloud is not available, not too many codes, after a 503 to the code request (F22)", () => {
+    expect(
+      signInView(
+        attemptVia(
+          Via.Refused({
+            kind: "unavailable",
+            retryAt: RETRY_AT,
+            wait: "running",
+          }),
+        ),
+      ),
+    ).toEqual({
+      kind: "refused",
+      text: m.settings_account_unavailable({ time: RETRY_AT }),
+      tryAgain: "off",
     });
   });
 
@@ -311,6 +329,16 @@ describe("the notice of a callback", () => {
   });
 
   it.each([
+    ["the server ended the session", signedOut("endedByServer")],
+    ["the person signed out", signedOut("none")],
+  ] as const)(
+    "gives none after the exchange when the vault is signed out again because %s",
+    (_case, state) => {
+      expect(callbackNotice(CallbackOutcome.SignedIn(), state)).toBeUndefined();
+    },
+  );
+
+  it.each([
     ["refused", m.notice_account_sign_in_failed()],
     ["exchange", m.notice_account_sign_in_failed()],
     ["issuer", m.notice_account_sign_in_failed()],
@@ -337,13 +365,16 @@ describe("the notice of a callback", () => {
     expect(callbackNotice(failedWith("other-vault"), loading)).toBeUndefined();
   });
 
-  it("gives none for an unknown link or a withdrawn sign-in while the vault is signed in (D7)", () => {
+  it("gives none for an unknown link while the vault is signed in (D7)", () => {
     expect(
       callbackNotice(failedWith("unknown-state"), loading),
     ).toBeUndefined();
-    expect(
-      callbackNotice(CallbackOutcome.Withdrawn(), loading),
-    ).toBeUndefined();
+  });
+
+  it("says the person cancelled the sign-in in Obsidian also while the vault is signed in", () => {
+    expect(callbackNotice(CallbackOutcome.Withdrawn(), loading)).toBe(
+      m.notice_account_sign_in_withdrawn(),
+    );
   });
 
   it("keeps the used-link notice while signed in, which says to sign in only if ZotLit is not signed in", () => {

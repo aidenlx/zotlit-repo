@@ -21,20 +21,20 @@ export type Mark = Data.TaggedEnum<{
 }>;
 export const Mark = Data.taggedEnum<Mark>();
 
-export type Read = "me" | "me2";
+export type MeRead = "me" | "me2";
 
 export type TokensState = Data.TaggedEnum<{
   None: object;
   Valid: {
     readonly config: CloudConfig;
     readonly access: Access;
-    readonly read: Read;
+    readonly meRead: MeRead;
   };
   Expired: {
     readonly config: CloudConfig;
-    readonly pc: "idle" | "refresh";
+    readonly renewal: "idle" | "refresh";
     readonly mark: Mark;
-    readonly read: Read;
+    readonly meRead: MeRead;
   };
 }>;
 export const TokensState = Data.taggedEnum<TokensState>();
@@ -58,9 +58,9 @@ export const TokensEvent = Data.taggedEnum<TokensEvent>();
 const expired = (
   config: CloudConfig,
   fields: {
-    readonly pc: "idle" | "refresh";
+    readonly renewal: "idle" | "refresh";
     readonly mark: Mark;
-    readonly read: Read;
+    readonly meRead: MeRead;
   },
 ) => TokensState.Expired({ config, ...fields });
 
@@ -71,7 +71,7 @@ const afterLoss = (
   Option.some(
     mark._tag === "Unsettled" && mark.window === "passed"
       ? TokensState.None()
-      : expired(config, { pc: "idle", mark, read: "me" }),
+      : expired(config, { renewal: "idle", mark, meRead: "me" }),
   );
 
 export function transition(
@@ -83,9 +83,9 @@ export function transition(
       return state._tag === "None"
         ? Option.some(
             expired(event.config, {
-              pc: "idle",
+              renewal: "idle",
               mark: event.mark,
-              read: "me",
+              meRead: "me",
             }),
           )
         : Option.none();
@@ -95,7 +95,7 @@ export function transition(
             TokensState.Valid({
               config: event.config,
               access: event.access,
-              read: "me",
+              meRead: "me",
             }),
           )
         : Option.none();
@@ -103,38 +103,38 @@ export function transition(
       return state._tag === "Valid"
         ? Option.some(
             expired(state.config, {
-              pc: "idle",
+              renewal: "idle",
               mark: Mark.Settled(),
-              read: state.read,
+              meRead: state.meRead,
             }),
           )
         : Option.none();
     case "RefreshSent":
-      return state._tag === "Expired" && state.pc === "idle"
+      return state._tag === "Expired" && state.renewal === "idle"
         ? Option.some(
             expired(state.config, {
-              pc: "refresh",
+              renewal: "refresh",
               mark: state.mark,
-              read: state.read,
+              meRead: state.meRead,
             }),
           )
         : Option.none();
     case "TokenAnswered":
-      return state._tag === "Expired" && state.pc === "refresh"
+      return state._tag === "Expired" && state.renewal === "refresh"
         ? Option.some(
             TokensState.Valid({
               config: state.config,
               access: event.access,
-              read: state.read,
+              meRead: state.meRead,
             }),
           )
         : Option.none();
     case "RefreshRefused":
-      return state._tag === "Expired" && state.pc === "refresh"
+      return state._tag === "Expired" && state.renewal === "refresh"
         ? afterLoss(state.config, state.mark)
         : Option.none();
     case "NoAnswer":
-      if (state._tag !== "Expired" || state.pc !== "refresh")
+      if (state._tag !== "Expired" || state.renewal !== "refresh")
         return Option.none();
       return afterLoss(
         state.config,
@@ -150,29 +150,29 @@ export function transition(
       )
         return Option.none();
       return Option.some(
-        state.pc === "idle"
+        state.renewal === "idle"
           ? TokensState.None()
           : expired(state.config, {
-              pc: state.pc,
+              renewal: state.renewal,
               mark: Mark.Unsettled({ ...state.mark, window: "passed" }),
-              read: state.read,
+              meRead: state.meRead,
             }),
       );
     case "MeAnswered":
       if (state._tag === "None") return Option.none();
       return Option.some(
         state._tag === "Valid"
-          ? TokensState.Valid({ ...state, read: "me" })
-          : TokensState.Expired({ ...state, read: "me" }),
+          ? TokensState.Valid({ ...state, meRead: "me" })
+          : TokensState.Expired({ ...state, meRead: "me" }),
       );
     case "MeUnauthorized":
       if (state._tag !== "Valid") return Option.none();
-      return state.read === "me"
+      return state.meRead === "me"
         ? Option.some(
             expired(state.config, {
-              pc: "refresh",
+              renewal: "refresh",
               mark: Mark.Settled(),
-              read: "me2",
+              meRead: "me2",
             }),
           )
         : Option.some(TokensState.None());

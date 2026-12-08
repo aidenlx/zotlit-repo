@@ -18,6 +18,7 @@ import type { AccountEvent as Event } from "./state.ts";
 import {
   AccountEvent,
   AccountMachine,
+  AccountState,
   AccountRead,
   accountStateOf,
   lastReadOf,
@@ -47,12 +48,15 @@ const second = { id: "second", config: CONFIG, via: Via.Browser() };
 const signedOut = RowState.SignedOut({ notice: "none" });
 const waiting = RowState.SigningIn({ attempt: first });
 const loading = RowState.SignedIn({
+  session: "first",
   account: AccountRead.Loading({ last: Option.none() }),
 });
 const read = RowState.SignedIn({
+  session: "first",
   account: AccountRead.Read({ me: ADA, warning: Warning.None() }),
 });
 const reloading = RowState.SignedIn({
+  session: "first",
   account: AccountRead.Loading({ last: Option.some(ADA) }),
 });
 
@@ -79,12 +83,13 @@ const otherFailed = AccountEvent.AttemptEnded({
   attempt: "other",
   notice: "failed",
 });
-const loaded = AccountEvent.AccountLoaded({ me: ADA });
+const loaded = AccountEvent.AccountLoaded({ session: "first", me: ADA });
 const loadFailed = AccountEvent.AccountLoadFailed({
+  session: "first",
   warning: Warning.Connection(),
 });
 const ended = AccountEvent.SessionEndedByServer();
-const restored = AccountEvent.SessionRestored();
+const restored = AccountEvent.SessionRestored({ session: "first" });
 const signOut = AccountEvent.SignOutRequested();
 const renewalLost = AccountEvent.RenewalLost();
 const connectionLost = RowState.SignedOut({ notice: "connectionLost" });
@@ -97,7 +102,10 @@ const tooMany = (wait: "running" | "ended") =>
 const unavailable = (wait: "running" | "ended") =>
   Warning.Unavailable({ retryAt: RETRY_AT, wait });
 const readWith = (warning: Warning) =>
-  RowState.SignedIn({ account: AccountRead.Read({ me: ADA, warning }) });
+  RowState.SignedIn({
+    session: "first",
+    account: AccountRead.Read({ me: ADA, warning }),
+  });
 const checkAgain = AccountEvent.YouCheckAgain();
 const retryTimePasses = AccountEvent.RetryTimePasses({ retryAt: RETRY_AT });
 const startTimePasses = AccountEvent.StartTimePasses({
@@ -121,7 +129,7 @@ const refusedCode = (wait: "running" | "ended") =>
     attempt: {
       id: "second",
       config: CONFIG,
-      via: Via.Refused429({ retryAt: RETRY_AT, wait }),
+      via: Via.Refused({ kind: "limit", retryAt: RETRY_AT, wait }),
     },
   });
 
@@ -148,6 +156,7 @@ describe("the transitions of the account state", () => {
     [
       "reads the account again at Check again with no last read when the first read failed",
       RowState.SignedIn({
+        session: "first",
         account: AccountRead.Unread({ warning: Warning.Other() }),
       }),
       checkAgain,
@@ -156,21 +165,28 @@ describe("the transitions of the account state", () => {
     [
       "keeps the last account beside the refusal of the read after Check again",
       reloading,
-      AccountEvent.AccountLoadFailed({ warning: tooMany("running") }),
+      AccountEvent.AccountLoadFailed({
+        session: "first",
+        warning: tooMany("running"),
+      }),
       readWith(tooMany("running")),
     ],
     [
       "shows the account that the read after Check again gives",
       reloading,
-      AccountEvent.AccountLoaded({ me: GRACE }),
+      AccountEvent.AccountLoaded({ session: "first", me: GRACE }),
       RowState.SignedIn({
+        session: "first",
         account: AccountRead.Read({ me: GRACE, warning: Warning.None() }),
       }),
     ],
     [
       "keeps the last account beside a refusal with its time",
       read,
-      AccountEvent.AccountLoadFailed({ warning: tooMany("running") }),
+      AccountEvent.AccountLoadFailed({
+        session: "first",
+        warning: tooMany("running"),
+      }),
       readWith(tooMany("running")),
     ],
     [
@@ -182,10 +198,12 @@ describe("the transitions of the account state", () => {
     [
       "ends the wait of an unavailable cloud",
       RowState.SignedIn({
+        session: "first",
         account: AccountRead.Unread({ warning: unavailable("running") }),
       }),
       retryTimePasses,
       RowState.SignedIn({
+        session: "first",
         account: AccountRead.Unread({ warning: unavailable("ended") }),
       }),
     ],
@@ -214,6 +232,7 @@ describe("the transitions of the account state", () => {
       loading,
       loadFailed,
       RowState.SignedIn({
+        session: "first",
         account: AccountRead.Unread({ warning: Warning.Connection() }),
       }),
     ],
@@ -222,6 +241,7 @@ describe("the transitions of the account state", () => {
       read,
       loadFailed,
       RowState.SignedIn({
+        session: "first",
         account: AccountRead.Read({ me: ADA, warning: Warning.Connection() }),
       }),
     ],
@@ -259,7 +279,11 @@ describe("the transitions of the account state", () => {
     [
       "shows the time to try again when the cloud refuses the code",
       gettingCode,
-      AccountEvent.CodeRefused({ attempt: "second", retryAt: RETRY_AT }),
+      AccountEvent.CodeRefused({
+        attempt: "second",
+        kind: "limit",
+        retryAt: RETRY_AT,
+      }),
       refusedCode("running"),
     ],
     [
@@ -335,6 +359,19 @@ describe("the transitions of the account state", () => {
     ["an account read while signed out", signedOut, loaded],
     ["an account read while a sign-in waits", waiting, loaded],
     ["a failed read while signed out", signedOut, loadFailed],
+    [
+      "an account read for a session that ended",
+      loading,
+      AccountEvent.AccountLoaded({ session: "other", me: GRACE }),
+    ],
+    [
+      "a failed read for a session that ended",
+      read,
+      AccountEvent.AccountLoadFailed({
+        session: "other",
+        warning: Warning.Connection(),
+      }),
+    ],
     ["the end of a session while a sign-in waits", waiting, ended],
     ["the end of a session while signed out", signedOut, ended],
     ["a restored session while a sign-in waits", waiting, restored],
@@ -421,7 +458,11 @@ describe("the transitions of the account state", () => {
     [
       "a refused code while a code is shown",
       shownCode,
-      AccountEvent.CodeRefused({ attempt: "second", retryAt: RETRY_AT }),
+      AccountEvent.CodeRefused({
+        attempt: "second",
+        kind: "limit",
+        retryAt: RETRY_AT,
+      }),
     ],
   ])("leaves the state as it is for %s", (...[, state, event]) => {
     expect(transition(state, event)).toEqual(Option.none());
@@ -550,7 +591,9 @@ describe("the account state that the vault shows", () => {
 
   it("keeps a sign-in or a signed-in vault as the row gives it", () => {
     expect(accountStateOf(waiting, SignOutState.Queued())).toEqual(waiting);
-    expect(accountStateOf(read, SignOutState.Queued())).toEqual(read);
+    expect(accountStateOf(read, SignOutState.Queued())).toEqual(
+      AccountState.SignedIn({ account: read.account }),
+    );
   });
 });
 
@@ -616,7 +659,11 @@ const deviceCode: TraceNames<Event> = {
       }),
     CodeAnswer: (values) =>
       values["dlg"] === "refused429"
-        ? AccountEvent.CodeRefused({ attempt: CODE_ATTEMPT, retryAt: RETRY_AT })
+        ? AccountEvent.CodeRefused({
+            attempt: CODE_ATTEMPT,
+            kind: "limit",
+            retryAt: RETRY_AT,
+          })
         : AccountEvent.CodeIssued({ attempt: CODE_ATTEMPT, code: CODE }),
     StartTimePasses: () =>
       AccountEvent.StartTimePasses({
@@ -641,8 +688,8 @@ const deviceCode: TraceNames<Event> = {
   states: {
     getting: "SigningIn.Getting",
     shown: "SigningIn.Shown",
-    "refused429.shown": "SigningIn.Refused429.running",
-    "refused429.passed": "SigningIn.Refused429.ended",
+    "refused429.shown": "SigningIn.Refused.running",
+    "refused429.passed": "SigningIn.Refused.ended",
     cancelled: "SignedOut.cancelled",
     "cancelled.answerLost": "SignedOut.codeAnswerLost",
     expired: "SignedOut.codeExpired",
@@ -655,8 +702,8 @@ const dialogStateOf = (state: RowState) => {
   switch (state._tag) {
     case "SigningIn": {
       const { via } = state.attempt;
-      return via._tag === "Refused429"
-        ? `SigningIn.Refused429.${via.wait}`
+      return via._tag === "Refused"
+        ? `SigningIn.Refused.${via.wait}`
         : `SigningIn.${via._tag}`;
     }
     case "SignedOut":
@@ -770,6 +817,7 @@ const modelViewOf = (values: Readonly<Record<string, string>>) =>
 
 const failedWith = (values: Readonly<Record<string, string>>) =>
   AccountEvent.AccountLoadFailed({
+    session: "first",
     warning: (WARNINGS[values["warning"] ?? ""] ?? WARNINGS["other"]!)(
       "running",
     ),

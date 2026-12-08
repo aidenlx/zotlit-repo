@@ -106,6 +106,7 @@ export interface OAuthClient {
     { readonly url: URL; readonly transaction: Transaction },
     InsecureIssuer
   >;
+  authorizeUrl(transaction: Transaction): Effect.Effect<URL>;
   checkCallback(
     transaction: Transaction,
     params: CallbackParams,
@@ -333,43 +334,47 @@ export const oauthClient = Effect.gen(function* () {
         } satisfies Tokens;
       });
 
+    const authorizeUrl = Effect.fnUntraced(function* ({
+      state,
+      codeVerifier,
+    }: Transaction) {
+      const challenge = yield* digest.digest(
+        Digest.sha256,
+        new TextEncoder().encode(codeVerifier),
+      );
+      return new URL(
+        HttpApiClient.urlBuilder(OAuthApi, {
+          baseUrl: config.issuer,
+        }).oauth.authorize({
+          query: {
+            response_type: "code",
+            client_id: OAUTH_CLIENT_ID,
+            redirect_uri: OAUTH_REDIRECT_URI,
+            scope: OAUTH_SCOPES.join(" "),
+            state,
+            code_challenge: Base64Url.encode(challenge),
+            code_challenge_method: "S256",
+            resource: config.apiAudience,
+          },
+        }),
+      );
+    });
+
     return {
       authorize: Effect.gen(function* () {
         if (!secure) return yield* InsecureIssuer.make({});
-        const state = yield* randomText;
-        const codeVerifier = yield* randomText;
-        const challenge = yield* digest.digest(
-          Digest.sha256,
-          new TextEncoder().encode(codeVerifier),
-        );
-        const url = new URL(
-          HttpApiClient.urlBuilder(OAuthApi, {
-            baseUrl: config.issuer,
-          }).oauth.authorize({
-            query: {
-              response_type: "code",
-              client_id: OAUTH_CLIENT_ID,
-              redirect_uri: OAUTH_REDIRECT_URI,
-              scope: OAUTH_SCOPES.join(" "),
-              state,
-              code_challenge: Base64Url.encode(challenge),
-              code_challenge_method: "S256",
-              resource: config.apiAudience,
-            },
-          }),
-        );
-        return {
-          url,
-          transaction: {
-            issuer: config.issuer,
-            clientId: OAUTH_CLIENT_ID,
-            state,
-            codeVerifier,
-            redirectUri: OAUTH_REDIRECT_URI,
-            requestedAt: yield* Clock.currentTimeMillis,
-          },
+        const transaction = {
+          issuer: config.issuer,
+          clientId: OAUTH_CLIENT_ID,
+          state: yield* randomText,
+          codeVerifier: yield* randomText,
+          redirectUri: OAUTH_REDIRECT_URI,
+          requestedAt: yield* Clock.currentTimeMillis,
         };
+        const url = yield* authorizeUrl(transaction);
+        return { url, transaction };
       }),
+      authorizeUrl,
       checkCallback: Effect.fnUntraced(function* (transaction, params) {
         if (params.state !== transaction.state)
           return yield* CallbackRejected.make({ reason: "stateMismatch" });

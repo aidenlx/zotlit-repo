@@ -1,7 +1,8 @@
 import type { Settings } from "#core/settings/schema.ts";
+import type { Effect } from "effect";
 import type { App, PluginManifest, SettingDefinitionItem } from "obsidian";
 
-import type { SettingTabShape } from "./effect-tab.ts";
+import type { SettingTabEnv, SettingTabShape } from "./effect-tab.ts";
 
 export type SettingsKey = keyof Settings;
 
@@ -13,4 +14,8 @@ export interface SettingTabContext {
   app: App;
   manifest: PluginManifest;
   slot(id: keyof SettingTabSlots): SettingDefinitionItem<SettingsKey>[];
+  whenShown(
+    key: string,
+    effect: Effect.Effect<void, never, SettingTabEnv>,
+  ): void;
 }

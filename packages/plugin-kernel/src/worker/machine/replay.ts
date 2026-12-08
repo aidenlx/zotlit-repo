@@ -1,4 +1,4 @@
-import { Option } from "effect";
+import { Array as Arr, Option } from "effect";
 
 import type { Machine, Tagged } from "./machine.ts";
 import { Refused } from "./machine.ts";
@@ -8,15 +8,11 @@ export const replay = <S extends Tagged, E extends Tagged>(
   events: Iterable<E>,
   from: S = machine.initial,
 ): ReadonlyArray<S> =>
-  Array.from(events).reduce<ReadonlyArray<S>>(
-    (states, event) => {
-      const state = states.at(-1) ?? from;
-      const next = machine.transition(state, event);
-      if (Option.isNone(next)) throw Refused.make({ state, event });
-      return [...states, next.value];
-    },
-    [from],
-  );
+  Arr.scan(Array.from(events), from, (state, event) => {
+    const next = machine.transition(state, event);
+    if (Option.isNone(next)) throw Refused.make({ state, event });
+    return next.value;
+  });
 
 export interface TraceStep {
   readonly action: string;
@@ -43,13 +39,16 @@ export interface ReplayStep<E> {
 }
 
 const nameOf = (
-  map: Readonly<Record<string, string>>,
-  value: string | undefined,
-  what: string,
+  values: Readonly<Record<string, string>>,
+  variable: string,
+  { map, what }: { map: Readonly<Record<string, string>>; what: string },
 ) => {
-  const name = value === undefined ? undefined : map[value];
+  const value = values[variable];
+  if (value === undefined)
+    throw new Error(`The trace step has no value of ${variable}`);
+  const name = map[value];
   if (name === undefined)
-    throw new Error(`The name map has no ${what} for ${value}`);
+    throw new Error(`The name map has no ${what} for ${variable} = ${value}`);
   return name;
 };
 
@@ -64,10 +63,13 @@ export const fromTrace = <E>(
     return {
       action,
       event: eventOf(values),
-      state: nameOf(names.states, values[names.variable], "state"),
+      state: nameOf(values, names.variable, {
+        map: names.states,
+        what: "state",
+      }),
       message: Option.fromUndefinedOr(names.messages).pipe(
         Option.map(({ variable, keys }) =>
-          nameOf(keys, values[variable], "message key"),
+          nameOf(values, variable, { map: keys, what: "message key" }),
         ),
       ),
     };

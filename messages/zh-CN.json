@@ -1883,9 +1883,10 @@
   "account_sign_in_code_copy_action": "复制代码",
   "account_sign_in_code_link_copied": "链接已复制。",
   "account_sign_in_code_copied": "代码已复制。",
+  "account_sign_in_code_copy_refused": "请选中代码并复制。",
   "settings_account_loading_desc": "正在加载账户信息…",
-  "settings_account_load_failed": "ZotLit 无法加载账户信息，请重试。",
-  "settings_account_load_failed_connection": "ZotLit 无法加载账户信息。请检查网络连接，然后选择“重新检查”。",
+  "settings_account_load_failed": "ZotLit 无法加载账户信息。",
+  "settings_account_load_failed_connection": "无网络连接。",
   "settings_account_too_many_requests": [
     {
       "declarations": [

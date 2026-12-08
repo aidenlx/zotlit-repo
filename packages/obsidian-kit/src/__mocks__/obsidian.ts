@@ -1896,4 +1896,5 @@ export class ConfirmationModal {
 export class PluginSettingTab {
   constructor(_app: App, _plugin: unknown) {}
   update(): void {}
+  hide(): void {}
 }

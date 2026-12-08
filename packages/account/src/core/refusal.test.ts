@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { refusalOf } from "./refusal.ts";
@@ -46,7 +46,18 @@ describe("the refusal of a cloud answer", () => {
       answer(429, "slow down", {
         "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT",
       }),
-      { kind: "limit", code: "TOO_MANY_REQUESTS", retryAt: 60_000 },
+      {
+        kind: "limit",
+        code: "TOO_MANY_REQUESTS",
+        retryAt: DateTime.toEpochMillis(
+          DateTime.makeUnsafe("2026-10-21T07:28:00Z"),
+        ),
+      },
+    ],
+    [
+      "a 503 whose Retry-After is not a number of seconds",
+      answer(503, "", { "retry-after": "1.5" }),
+      { kind: "unavailable", code: "TEMPORARILY_UNAVAILABLE", retryAt: 60_000 },
     ],
   ] as const)("reads %s", ([, response, refusal]) =>
     Effect.gen(function* () {

@@ -41,6 +41,7 @@ export const ACCOUNT_CORS: CorsRule = {
     { method: "POST", path: `${AUTH_PATH}/device/code` },
   ],
   allowedHeaders: ["content-type"],
+  exposedHeaders: ["Retry-After"],
   rejectCookies: true,
 };
 const API_RESOURCE_ID = "zotlit-api";
@@ -54,9 +55,19 @@ const refreshGrant = Schema.decodeUnknownOption(
   }),
 );
 
+const revokeRequest = Schema.decodeUnknownOption(
+  Schema.Struct({
+    client_id: Schema.String,
+    token: Schema.String,
+  }),
+);
+
 interface PresentedRefresh {
+  readonly id: string;
   readonly userId: string;
+  readonly clientId?: string | null;
   readonly revoked?: DateTime.DateTime.Input | null;
+  readonly rotatedAt?: DateTime.DateTime.Input | null;
   readonly rotationReplayExpiresAt?: DateTime.DateTime.Input | null;
 }
 
@@ -122,6 +133,24 @@ export async function startAuth(
 ) {
   const db: MemoryDB = {};
   const ended = new Map<string, number>();
+  const endSignIns = async (userId: string): Promise<number> => {
+    const { adapter } = await auth.$context;
+    const endedAt = Math.floor(Temporal.Now.instant().epochMilliseconds / 1000);
+    for (const model of ["oauthAccessToken", "oauthRefreshToken"])
+      await adapter.deleteMany({
+        model,
+        where: [{ field: "userId", value: userId }],
+      });
+    await adapter.deleteMany({
+      model: "deviceCode",
+      where: [
+        { field: "userId", value: userId },
+        { field: "status", value: "approved" },
+      ],
+    });
+    ended.set(userId, endedAt);
+    return endedAt;
+  };
   const provider = {
     clientPrivileges: () => false,
     advertisedMetadata: { token_endpoint_auth_methods_supported: ["none"] },
@@ -152,24 +181,41 @@ export async function startAuth(
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/oauth2/token") return;
-        const grant = refreshGrant(ctx.body);
-        if (Option.isNone(grant)) return;
-        const row = await ctx.context.adapter.findOne<PresentedRefresh>({
-          model: "oauthRefreshToken",
-          where: [
-            {
-              field: "token",
-              value: await getOAuthProviderApi(ctx, provider).hashToken(
-                grant.value.refresh_token,
-                "refresh_token",
-              ),
-            },
-          ],
-        });
-        const now = Temporal.Now.instant().epochMilliseconds;
-        if (row !== null && isReuse(row, now))
-          ended.set(row.userId, Math.floor(now / 1000));
+        const storedRefresh = async (token: string) =>
+          ctx.context.adapter.findOne<PresentedRefresh>({
+            model: "oauthRefreshToken",
+            where: [
+              {
+                field: "token",
+                value: await getOAuthProviderApi(ctx, provider).hashToken(
+                  token,
+                  "refresh_token",
+                ),
+              },
+            ],
+          });
+        if (ctx.path === "/oauth2/token") {
+          const grant = refreshGrant(ctx.body);
+          if (Option.isNone(grant)) return;
+          const row = await storedRefresh(grant.value.refresh_token);
+          if (
+            row !== null &&
+            isReuse(row, Temporal.Now.instant().epochMilliseconds)
+          )
+            await endSignIns(row.userId);
+          return;
+        }
+        if (ctx.path !== "/oauth2/revoke") return;
+        const presented = revokeRequest(ctx.body);
+        if (Option.isNone(presented)) return;
+        const row = await storedRefresh(presented.value.token);
+        if (
+          row !== null &&
+          Option.isSome(Option.fromNullishOr(row.revoked)) &&
+          Option.isSome(Option.fromNullishOr(row.rotatedAt)) &&
+          row.clientId === presented.value.client_id
+        )
+          await endSignIns(row.userId);
       }),
     },
     plugins: [
@@ -239,24 +285,20 @@ export async function startAuth(
         : auth.handler(request).then(withRetryAfter),
     keySet: (() => auth.api.getJwks()) satisfies KeySetFetch,
     endedAt: (userId: string): number | undefined => ended.get(userId),
-    endSignIns: async (userId: string): Promise<number> => {
-      const endedAt = Math.floor(
-        Temporal.Now.instant().epochMilliseconds / 1000,
+    endSignIns,
+    expireRotatedRefresh: async (): Promise<void> => {
+      const past = DateTime.toDateUtc(
+        DateTime.subtract(DateTime.nowUnsafe(), { seconds: 1 }),
       );
-      for (const model of ["oauthAccessToken", "oauthRefreshToken"])
-        await context.adapter.deleteMany({
-          model,
-          where: [{ field: "userId", value: userId }],
-        });
-      await context.adapter.deleteMany({
-        model: "deviceCode",
-        where: [
-          { field: "userId", value: userId },
-          { field: "status", value: "approved" },
-        ],
-      });
-      ended.set(userId, endedAt);
-      return endedAt;
+      for (const row of await context.adapter.findMany<PresentedRefresh>({
+        model: "oauthRefreshToken",
+      }))
+        if (Option.isSome(Option.fromNullishOr(row.rotatedAt)))
+          await context.adapter.update({
+            model: "oauthRefreshToken",
+            where: [{ field: "id", value: row.id }],
+            update: { expiresAt: past, rotationReplayExpiresAt: past },
+          });
     },
     endRefreshReuse: async (): Promise<void> => {
       await context.adapter.updateMany({

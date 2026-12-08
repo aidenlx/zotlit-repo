@@ -1,5 +1,6 @@
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { RefusalKind } from "./refusal.ts";
 import type { AccountState, CallbackOutcome, Via } from "./state.ts";
 
 export type SignInView =
@@ -26,6 +27,11 @@ const shownCode = (userCode: string) =>
     ? `${userCode.slice(0, 4)}-${userCode.slice(4)}`
     : userCode;
 
+export const codeRefusedText = (kind: RefusalKind, time: number): string =>
+  kind === "limit"
+    ? m.account_sign_in_code_refused({ time })
+    : m.settings_account_unavailable({ time });
+
 function attemptView(via: Via): SignInView {
   switch (via._tag) {
     case "Browser":
@@ -39,10 +45,10 @@ function attemptView(via: Via): SignInView {
         address: via.code.verificationUri,
         link: via.code.verificationUriComplete,
       };
-    case "Refused429":
+    case "Refused":
       return {
         kind: "refused",
-        text: m.account_sign_in_code_refused({ time: via.retryAt }),
+        text: codeRefusedText(via.kind, via.retryAt),
         tryAgain: via.wait === "ended" ? "on" : "off",
       };
   }
@@ -127,7 +133,7 @@ export function attemptEndNotice(
     case "Shown":
       return codeEndNotice(after);
     case "Getting":
-    case "Refused429":
+    case "Refused":
       return undefined;
   }
 }
@@ -139,9 +145,9 @@ export function callbackNotice(
   const signedIn = state._tag === "SignedIn";
   switch (outcome._tag) {
     case "SignedIn":
-      return m.notice_account_signed_in();
+      return signedIn ? m.notice_account_signed_in() : undefined;
     case "Withdrawn":
-      return signedIn ? undefined : m.notice_account_sign_in_withdrawn();
+      return m.notice_account_sign_in_withdrawn();
     case "Failed":
       switch (outcome.reason) {
         case "other-vault":

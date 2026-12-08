@@ -846,9 +846,10 @@
   "account_sign_in_code_copy_action": "Copy code",
   "account_sign_in_code_link_copied": "Link copied.",
   "account_sign_in_code_copied": "Code copied.",
+  "account_sign_in_code_copy_refused": "Select the code and copy it.",
   "settings_account_loading_desc": "Loading your account…",
-  "settings_account_load_failed": "ZotLit could not load your account. Try again.",
-  "settings_account_load_failed_connection": "ZotLit could not load your account. Check your connection, then select Check again.",
+  "settings_account_load_failed": "ZotLit could not load your account.",
+  "settings_account_load_failed_connection": "No connection.",
   "settings_account_too_many_requests": [
     {
       "declarations": [

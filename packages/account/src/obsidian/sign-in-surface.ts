@@ -3,7 +3,10 @@ import { Context, Effect, Layer, Schema, Stream } from "effect";
 import { openModalIn } from "@zotlit/obsidian-kit/effect-modal.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
+import {
+  revealSetting,
+  showsSettingsTab,
+} from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -35,6 +38,7 @@ export class SignInSurface extends Context.Service<
       origin: SignInOrigin,
       via: "browser" | "code",
     ): Effect.Effect<void>;
+    resume(win: Window, origin: SignInOrigin): Effect.Effect<void>;
     readonly startedInSettings: Effect.Effect<boolean>;
   }
 >()("zotlit/account/SignInSurface") {}
@@ -86,7 +90,12 @@ export const layerSignInSurface: Layer.Layer<
           Effect.tryPromise({
             try: () => win.navigator.clipboard.writeText(text),
             catch: () => ClipboardWriteFailed.make({}),
-          }).pipe(Effect.andThen(notifier.show(copied))),
+          }).pipe(
+            Effect.andThen(notifier.show(copied)),
+            Effect.catchTag("ClipboardWriteFailed", () =>
+              notifier.show(m.account_sign_in_code_copy_refused()),
+            ),
+          ),
         ),
     };
 
@@ -109,7 +118,7 @@ export const layerSignInSurface: Layer.Layer<
           revealsAccountRow(current, state, {
             startedInSettings: origin === "settings",
             desktop: platform.isDesktopApp,
-          }) && app.setting.isOpen;
+          }) && showsSettingsTab(app, manifest.id);
         const closes = closesDialog(current, state);
         current = state;
         if (closes) close();
@@ -132,6 +141,16 @@ export const layerSignInSurface: Layer.Layer<
         open(win);
         if (via === "code") yield* run(begin(account.signInWithCode));
         else if (state._tag === "SignedOut") yield* run(begin(account.signIn));
+      }),
+      resume: Effect.fn("SignInSurface.resume")(function* (
+        win: Window,
+        from: SignInOrigin,
+      ) {
+        const state = yield* account.state;
+        if (state._tag !== "SigningIn") return;
+        origin = from;
+        open(win);
+        yield* run(begin(account.continueSignIn));
       }),
       startedInSettings: Effect.sync(() => origin === "settings"),
     });

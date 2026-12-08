@@ -1,6 +1,6 @@
 import type { CallbackParams } from "#core/state.ts";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import type { App, PluginManifest, SettingsModal, SettingTab } from "obsidian";
 import { describe, expect } from "vitest";
@@ -22,7 +22,12 @@ import { SignInSurface } from "./sign-in-surface.ts";
 import { Account } from "#core/account.ts";
 import { cloudConfig } from "#core/cloud.ts";
 import { ACCOUNT_GROUP_ID, ACCOUNT_ROW_ID } from "#core/page-model.ts";
-import { AccountState, CallbackOutcome, Via } from "#core/state.ts";
+import {
+  AccountRead,
+  AccountState,
+  CallbackOutcome,
+  Via,
+} from "#core/state.ts";
 
 it.effect.each([
   [CallbackOutcome.SignedIn(), [[m.notice_account_signed_in()]]],
@@ -68,10 +73,14 @@ it.effect.each([
             layerTestObsidianEnv(),
             Layer.mock(Account)({
               state: Effect.succeed(
-                AccountState.SignedOut({
-                  notice: "none",
-                  revocationPending: false,
-                }),
+                outcome._tag === "SignedIn"
+                  ? AccountState.SignedIn({
+                      account: AccountRead.Loading({ last: Option.none() }),
+                    })
+                  : AccountState.SignedOut({
+                      notice: "none",
+                      revocationPending: false,
+                    }),
               ),
               receiveCallback: (params) =>
                 Effect.sync(() => {
@@ -106,11 +115,15 @@ type ElectronHostWindow = Window & {
 const settingsWindow = (minimized: boolean) => {
   const calls: string[] = [];
   const listeners = new Set<EventListener>();
+  const focused = Deferred.makeUnsafe<void>();
   const win = stubService<ElectronHostWindow>("Window", {
     electronWindow: {
       isMinimized: () => minimized,
       restore: () => calls.push("restore"),
-      focus: () => calls.push("focus"),
+      focus: () => {
+        calls.push("focus");
+        Deferred.doneUnsafe(focused, Exit.void);
+      },
     },
     addEventListener: (
       type: string,
@@ -131,12 +144,18 @@ const settingsWindow = (minimized: boolean) => {
     listeners.clear();
     for (const listener of once) listener(new Event("focus"));
   };
-  return { win, calls, listeners, takeFocus };
+  return {
+    win,
+    calls,
+    listeners,
+    takeFocus,
+    waitsForFocus: Deferred.await(focused),
+  };
 };
 
 describe("the settings window after the callback", () => {
   type ShownSettings = Partial<
-    Pick<SettingsModal, "activeTab" | "getPopoutWindow">
+    Pick<SettingsModal, "activeTab" | "getPopoutWindow" | "isOpen">
   >;
 
   const signingIn = (id: string) =>
@@ -149,6 +168,7 @@ describe("the settings window after the callback", () => {
     stubService<SettingsModal>("SettingsModal", {
       activeTab: tab("zotlit"),
       getPopoutWindow: () => win,
+      isOpen: true,
       ...shown,
     });
 
@@ -200,14 +220,15 @@ describe("the settings window after the callback", () => {
     "brings the settings window that shows ZotLit to the front, restored, and handles the callback once that window takes the focus, so its notice shows there, when the settings started this attempt",
     () =>
       Effect.gen(function* () {
-        const { win, calls, listeners, takeFocus } = settingsWindow(true);
+        const { win, calls, listeners, takeFocus, waitsForFocus } =
+          settingsWindow(true);
 
         const handled = yield* receive({
           state: signingIn("state-1"),
           setting: shownSettings(win, {}),
           onReceive: () => calls.push("receive"),
         }).pipe(Effect.forkChild);
-        yield* Effect.yieldNow;
+        yield* waitsForFocus;
         expect(calls).toEqual(["restore", "focus"]);
 
         takeFocus();
@@ -428,12 +449,13 @@ describe("the account link", () => {
     "brings a separate settings window to the front, restored, before it reveals the account row there",
     () =>
       Effect.gen(function* () {
-        const { win, calls, listeners, takeFocus } = settingsWindow(true);
+        const { win, calls, listeners, takeFocus, waitsForFocus } =
+          settingsWindow(true);
 
         const opened = yield* openAccount({ popout: win, calls }).pipe(
           Effect.forkChild,
         );
-        yield* Effect.yieldNow;
+        yield* waitsForFocus;
         expect(calls).toEqual(["restore", "focus"]);
 
         takeFocus();

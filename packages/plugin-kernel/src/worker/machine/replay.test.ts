@@ -151,6 +151,12 @@ describe("a trace turned into replay steps", () => {
   it("fails at a model value that the name map does not name", () => {
     expect(() =>
       fromTrace([{ action: "YouOpen", values: { door: "ajar" } }], names),
-    ).toThrow("The name map has no state for ajar");
+    ).toThrow("The name map has no state for door = ajar");
+  });
+
+  it("fails at a step that lacks the value of the state variable", () => {
+    expect(() =>
+      fromTrace([{ action: "YouOpen", values: { lock: "open" } }], names),
+    ).toThrow("The trace step has no value of door");
   });
 });

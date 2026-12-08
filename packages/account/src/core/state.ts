@@ -4,6 +4,7 @@ import type { Me } from "@zotlit/cloud-contract";
 import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
 import type { CloudConfig } from "./cloud.ts";
+import type { RefusalKind } from "./refusal.ts";
 import { Refusal } from "./refusal.ts";
 import type { SignOutState } from "./sign-out.ts";
 
@@ -38,7 +39,11 @@ export type Via = Data.TaggedEnum<{
   Browser: object;
   Getting: object;
   Shown: { readonly code: SignInCode };
-  Refused429: { readonly retryAt: number; readonly wait: Wait };
+  Refused: {
+    readonly kind: RefusalKind;
+    readonly retryAt: number;
+    readonly wait: Wait;
+  };
 }>;
 export const Via = Data.taggedEnum<Via>();
 
@@ -58,7 +63,7 @@ export const AccountRead = Data.taggedEnum<AccountRead>();
 export type RowState = Data.TaggedEnum<{
   SignedOut: { readonly notice: SignedOutNotice };
   SigningIn: { readonly attempt: SignInAttempt };
-  SignedIn: { readonly account: AccountRead };
+  SignedIn: { readonly session: string; readonly account: AccountRead };
 }>;
 export const RowState = Data.taggedEnum<RowState>();
 
@@ -72,16 +77,22 @@ export type AccountState = Data.TaggedEnum<{
 }>;
 export const AccountState = Data.taggedEnum<AccountState>();
 
-export const accountStateOf = (
+export function accountStateOf(
   row: RowState,
   signOut: SignOutState,
-): AccountState =>
-  row._tag === "SignedOut"
-    ? AccountState.SignedOut({
+): AccountState {
+  switch (row._tag) {
+    case "SignedOut":
+      return AccountState.SignedOut({
         notice: row.notice,
         revocationPending: signOut._tag === "Queued",
-      })
-    : row;
+      });
+    case "SigningIn":
+      return row;
+    case "SignedIn":
+      return AccountState.SignedIn({ account: row.account });
+  }
+}
 
 export type AttemptEnd =
   | "cancelled"
@@ -97,15 +108,19 @@ export type AccountEvent = Data.TaggedEnum<{
   };
   SwitchedToCode: { readonly attempt: string; readonly config: CloudConfig };
   CodeIssued: { readonly attempt: string; readonly code: SignInCode };
-  CodeRefused: { readonly attempt: string; readonly retryAt: number };
+  CodeRefused: {
+    readonly attempt: string;
+    readonly kind: RefusalKind;
+    readonly retryAt: number;
+  };
   AttemptEnded: { readonly attempt: string; readonly notice: AttemptEnd };
   AttemptSucceeded: { readonly attempt: string };
-  AccountLoaded: { readonly me: Me };
-  AccountLoadFailed: { readonly warning: Warning };
+  AccountLoaded: { readonly session: string; readonly me: Me };
+  AccountLoadFailed: { readonly session: string; readonly warning: Warning };
   YouCheckAgain: object;
   RetryTimePasses: { readonly retryAt: number };
   StartTimePasses: { readonly attempt: string; readonly retryAt: number };
-  SessionRestored: object;
+  SessionRestored: { readonly session: string };
   SessionEndedByServer: object;
   RenewalLost: object;
   SignOutRequested: object;
@@ -115,10 +130,15 @@ export const AccountEvent = Data.taggedEnum<AccountEvent>();
 const waitsFor = (state: RowState, attempt: string) =>
   state._tag === "SigningIn" && state.attempt.id === attempt;
 
+const readFor = (state: RowState, session: string) =>
+  state._tag === "SignedIn" && state.session === session
+    ? Option.some(state)
+    : Option.none();
+
 const startsAnew = (state: RowState) =>
   state._tag === "SignedOut" ||
   (state._tag === "SigningIn" &&
-    state.attempt.via._tag === "Refused429" &&
+    state.attempt.via._tag === "Refused" &&
     state.attempt.via.wait === "ended");
 
 const signingIn = (attempt: SignInAttempt) =>
@@ -182,17 +202,17 @@ const codeWaitEnded = (
 ): Option.Option<RowState> =>
   state._tag === "SigningIn" &&
   state.attempt.id === attempt &&
-  state.attempt.via._tag === "Refused429" &&
+  state.attempt.via._tag === "Refused" &&
   state.attempt.via.wait === "running" &&
   state.attempt.via.retryAt === retryAt
     ? signingIn({
         ...state.attempt,
-        via: Via.Refused429({ ...state.attempt.via, wait: "ended" }),
+        via: Via.Refused({ ...state.attempt.via, wait: "ended" }),
       })
     : Option.none();
 
-const signedInWith = (read: AccountRead) =>
-  RowState.SignedIn({ account: read });
+const signedIn = (session: string, account: AccountRead) =>
+  RowState.SignedIn({ session, account });
 
 const readWaitEnded = (
   state: RowState,
@@ -203,7 +223,8 @@ const readWaitEnded = (
         Option.flatMap(warningOf(state.account), (warning) =>
           waitEnded(warning, retryAt),
         ),
-        (warning) => signedInWith(withWarning(state.account, warning)),
+        (warning) =>
+          signedIn(state.session, withWarning(state.account, warning)),
       )
     : Option.none();
 
@@ -240,7 +261,11 @@ export function transition(
         state.attempt.via._tag === "Getting"
         ? signingIn({
             ...state.attempt,
-            via: Via.Refused429({ retryAt: event.retryAt, wait: "running" }),
+            via: Via.Refused({
+              kind: event.kind,
+              retryAt: event.retryAt,
+              wait: "running",
+            }),
           })
         : Option.none();
     case "AttemptEnded":
@@ -249,30 +274,27 @@ export function transition(
         : Option.none();
     case "AttemptSucceeded":
       return waitsFor(state, event.attempt)
-        ? Option.some(RowState.SignedIn({ account: firstLoading() }))
+        ? Option.some(signedIn(event.attempt, firstLoading()))
         : Option.none();
     case "AccountLoaded":
-      return state._tag === "SignedIn"
-        ? Option.some(
-            RowState.SignedIn({
-              account: AccountRead.Read({
-                me: event.me,
-                warning: Warning.None(),
-              }),
-            }),
-          )
-        : Option.none();
+      return Option.map(readFor(state, event.session), ({ session }) =>
+        signedIn(
+          session,
+          AccountRead.Read({ me: event.me, warning: Warning.None() }),
+        ),
+      );
     case "AccountLoadFailed":
-      return state._tag === "SignedIn"
-        ? Option.some(signedInWith(withWarning(state.account, event.warning)))
-        : Option.none();
+      return Option.map(readFor(state, event.session), ({ session, account }) =>
+        signedIn(session, withWarning(account, event.warning)),
+      );
     case "YouCheckAgain":
       return state._tag === "SignedIn" &&
         Option.exists(warningOf(state.account), (warning) =>
           checksAgain(warning),
         )
         ? Option.some(
-            signedInWith(
+            signedIn(
+              state.session,
               AccountRead.Loading({ last: lastReadOf(state.account) }),
             ),
           )
@@ -283,7 +305,7 @@ export function transition(
       return codeWaitEnded(state, event.attempt, event.retryAt);
     case "SessionRestored":
       return state._tag === "SignedOut"
-        ? Option.some(RowState.SignedIn({ account: firstLoading() }))
+        ? Option.some(signedIn(event.session, firstLoading()))
         : Option.none();
     case "SessionEndedByServer":
       return state._tag === "SignedIn"

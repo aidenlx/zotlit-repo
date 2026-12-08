@@ -3,11 +3,13 @@ import {
   Context,
   Duration,
   Effect,
+  Equivalence,
   FiberHandle,
   Layer,
   Option,
   Redacted,
   Result,
+  Schedule,
   Semaphore,
   Stream,
 } from "effect";
@@ -31,9 +33,10 @@ import type { AttemptEnd } from "./ended.ts";
 import { EndedEvent, EndedMachine, endOf } from "./ended.ts";
 import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
 import { isSecureIssuer, oauthClient } from "./oauth.ts";
-import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
+import type { PageEnd } from "./ports.ts";
 import {
   Browser,
+  BrowserOpenFailed,
   Online,
   PendingStore,
   RevocationStore,
@@ -85,6 +88,7 @@ export class Account extends Context.Service<
     readonly state: Effect.Effect<AccountState>;
     readonly changes: Stream.Stream<AccountState>;
     readonly signIn: Effect.Effect<void>;
+    readonly continueSignIn: Effect.Effect<void>;
     readonly signInWithCode: Effect.Effect<void>;
     readonly cancelSignIn: Effect.Effect<void>;
     readonly openCodePage: Effect.Effect<void, BrowserOpenFailed>;
@@ -103,8 +107,29 @@ interface AccountOptions {
   readonly config: Effect.Effect<CloudConfig>;
 }
 
-const keepsWaiting = ({ status }: TokenRequestFailed) =>
-  status === undefined || status === 429 || status >= 500;
+const lostAnswerBackoff = (waitMs: number) =>
+  Schedule.exponential(Duration.millis(waitMs * 2)).pipe(
+    Schedule.modifyDelay(({ duration }) =>
+      Effect.succeed(
+        Duration.min(
+          duration,
+          Duration.millis(Math.max(waitMs, MAX_BACKOFF_MS)),
+        ),
+      ),
+    ),
+  );
+
+const isLostPoll = ({
+  reason,
+  status,
+  refusal,
+  deviceAnswer,
+}: TokenRequestFailed) =>
+  reason === "transport" ||
+  (status !== undefined &&
+    status >= 500 &&
+    refusal === undefined &&
+    deviceAnswer === undefined);
 
 const tokenFailureLog = (
   operation: "exchange" | "refresh" | "revoke" | "code" | "code-token",
@@ -132,9 +157,10 @@ function revocationOutcome({ status }: TokenRequestFailed): RevocationOutcome {
 const isFinal = (outcome: RevocationOutcome | undefined) =>
   outcome === "confirmed" || outcome === "refused";
 
+const sameToken = Redacted.makeEquivalence(Equivalence.strictEqual<string>());
+
 const sameEntry = (a: Revocation, b: Revocation) =>
-  a.issuer === b.issuer &&
-  Redacted.value(a.refreshToken) === Redacted.value(b.refreshToken);
+  a.issuer === b.issuer && sameToken(a.refreshToken, b.refreshToken);
 
 const endSessionUrl = (
   { issuer }: CloudConfig,
@@ -257,12 +283,8 @@ export const layerAccount = (options: AccountOptions) =>
       const forgetPage = (owner: PageOwner) =>
         Effect.option(sheet.send(SheetEvent.PageClosed(owner)));
 
-      const closePage = (
-        flow: PageOwner["flow"],
-        state: string,
-        end: PageEnd,
-      ) =>
-        forgetPage({ flow, state }).pipe(
+      const closePage = (owner: PageOwner, end: PageEnd) =>
+        forgetPage(owner).pipe(
           Effect.flatMap((closed) =>
             Option.isSome(closed) ? browser.close(end) : Effect.void,
           ),
@@ -271,8 +293,7 @@ export const layerAccount = (options: AccountOptions) =>
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
           const owner = yield* sheet.state;
-          if (owner._tag === "Open")
-            yield* closePage(owner.flow, owner.state, "ended-in-plugin");
+          if (owner._tag === "Open") yield* closePage(owner, "ended-in-plugin");
           const current = yield* machine.state;
           if (current._tag === "SigningIn")
             yield* pending.end(current.attempt.id);
@@ -294,6 +315,10 @@ export const layerAccount = (options: AccountOptions) =>
         });
 
       const apply = (event: AccountEvent) => Effect.option(machine.send(event));
+
+      const newAttemptId = Effect.map(random.randomBytes(16), (bytes) =>
+        Base64Url.encode(bytes),
+      );
 
       const held = Effect.map(tokenStore.read, (text) =>
         Option.map(text, (record) => storedSession(record)),
@@ -375,24 +400,22 @@ export const layerAccount = (options: AccountOptions) =>
         } satisfies Access;
       });
 
-      const signedOutByServer = Effect.gen(function* () {
-        yield* tokenStore.clear;
-        yield* apply(AccountEvent.SessionEndedByServer());
-        yield* FiberHandle.clear(retryWait);
-        return yield* AccountSignedOut.make({});
-      });
+      const dropTokens = (event: AccountEvent) =>
+        Effect.gen(function* () {
+          yield* tokenStore.clear;
+          yield* apply(event);
+          yield* FiberHandle.clear(retryWait);
+          return yield* AccountSignedOut.make({});
+        });
+
+      const signedOutByServer = dropTokens(AccountEvent.SessionEndedByServer());
 
       const end = Effect.andThen(
         Effect.option(session.send(TokensEvent.SessionEndedByServer())),
         signedOutByServer,
       );
 
-      const renewalLost = Effect.gen(function* () {
-        yield* tokenStore.clear;
-        yield* apply(AccountEvent.RenewalLost());
-        yield* FiberHandle.clear(retryWait);
-        return yield* AccountSignedOut.make({});
-      });
+      const renewalLost = dropTokens(AccountEvent.RenewalLost());
 
       const passHalfWindow = Effect.gen(function* () {
         const next = yield* Effect.option(
@@ -403,33 +426,29 @@ export const layerAccount = (options: AccountOptions) =>
         return next;
       }).pipe(withLogCategory("account"));
 
-      const holdMark = Effect.fnUntraced(function* (mark: Mark) {
+      const windowOpen = Effect.fnUntraced(function* (
+        mark: Mark,
+        whileOpen: (left: Duration.Duration) => Effect.Effect<unknown> = () =>
+          Effect.void,
+      ) {
         if (mark._tag === "Settled" || mark.window === "passed") return true;
         const now = yield* Clock.currentTimeMillis;
         const left = mark.firstSentAt + RESEND_WINDOW_MS - now;
         if (left > 0) {
-          yield* FiberHandle.run(
-            renewalWait,
-            Effect.asVoid(
-              Effect.andThen(
-                Effect.sleep(Duration.millis(left)),
-                passHalfWindow,
-              ),
-            ),
-          );
+          yield* whileOpen(Duration.millis(left));
           return true;
         }
         const next = yield* passHalfWindow;
         return !Option.exists(next, ({ _tag }) => _tag === "None");
       });
 
-      const windowOpen = Effect.fnUntraced(function* (mark: Mark) {
-        if (mark._tag === "Settled" || mark.window === "passed") return true;
-        const now = yield* Clock.currentTimeMillis;
-        if (now < mark.firstSentAt + RESEND_WINDOW_MS) return true;
-        const next = yield* passHalfWindow;
-        return !Option.exists(next, ({ _tag }) => _tag === "None");
-      });
+      const holdMark = (mark: Mark) =>
+        windowOpen(mark, (left) =>
+          FiberHandle.run(
+            renewalWait,
+            Effect.asVoid(Effect.andThen(Effect.sleep(left), passHalfWindow)),
+          ),
+        );
 
       const lost = (next: Option.Option<TokensState>) =>
         Option.exists(next, ({ _tag }) => _tag === "None")
@@ -596,41 +615,47 @@ export const layerAccount = (options: AccountOptions) =>
           yield* apply(ended);
         });
 
-      const load = api.me.pipe(
-        Effect.map((read) => AccountEvent.AccountLoaded({ me: read })),
-        Effect.catch((error) => {
-          const { warning, category, status, code } = failedRead(error);
-          return Effect.logWarning("Could not read the account").pipe(
-            Effect.annotateLogs({
-              operation: "read-account",
-              category,
-              ...(status === undefined ? {} : { status }),
-              ...(code === undefined ? {} : { code }),
-            }),
-            Effect.as(AccountEvent.AccountLoadFailed({ warning })),
-          );
-        }),
-        Effect.flatMap((event) =>
-          Effect.flatMap(apply(event), (applied) =>
-            event._tag === "AccountLoadFailed" && Option.isSome(applied)
-              ? Option.match(retryAtOf(event.warning), {
-                  onNone: () => Effect.void,
-                  onSome: (retryAt) =>
-                    Effect.asVoid(
-                      FiberHandle.run(
-                        retryWait,
-                        waitUntil(
-                          retryAt,
-                          AccountEvent.RetryTimePasses({ retryAt }),
+      const readFor = (session: string) =>
+        api.me.pipe(
+          Effect.map((read) =>
+            AccountEvent.AccountLoaded({ session, me: read }),
+          ),
+          Effect.catch((error) => {
+            const { warning, category, status, code } = failedRead(error);
+            return Effect.logWarning("Could not read the account").pipe(
+              Effect.annotateLogs({
+                operation: "read-account",
+                category,
+                ...(status === undefined ? {} : { status }),
+                ...(code === undefined ? {} : { code }),
+              }),
+              Effect.as(AccountEvent.AccountLoadFailed({ session, warning })),
+            );
+          }),
+          Effect.flatMap((event) =>
+            Effect.flatMap(apply(event), (applied) =>
+              event._tag === "AccountLoadFailed" && Option.isSome(applied)
+                ? Option.match(retryAtOf(event.warning), {
+                    onNone: () => Effect.void,
+                    onSome: (retryAt) =>
+                      Effect.asVoid(
+                        FiberHandle.run(
+                          retryWait,
+                          waitUntil(
+                            retryAt,
+                            AccountEvent.RetryTimePasses({ retryAt }),
+                          ),
                         ),
                       ),
-                    ),
-                })
-              : Effect.void,
+                  })
+                : Effect.void,
+            ),
           ),
-        ),
-        withLogCategory("account"),
-      );
+        );
+
+      const load = Effect.flatMap(machine.state, (current) =>
+        current._tag === "SignedIn" ? readFor(current.session) : Effect.void,
+      ).pipe(withLogCategory("account"));
 
       const config = yield* options.config;
       const record = yield* held;
@@ -644,7 +669,8 @@ export const layerAccount = (options: AccountOptions) =>
         yield* Effect.option(
           session.send(TokensEvent.SessionRestored({ config, mark })),
         );
-        yield* apply(AccountEvent.SessionRestored());
+        const sessionId = yield* newAttemptId;
+        yield* apply(AccountEvent.SessionRestored({ session: sessionId }));
         if (yield* holdMark(mark)) yield* Effect.forkScoped(load);
       } else if (Option.isSome(record)) {
         yield* tokenStore.clear;
@@ -725,10 +751,9 @@ export const layerAccount = (options: AccountOptions) =>
         );
         if (Option.isNone(left)) return;
         const { config, queued, hint } = left.value;
-        const stateBytes = yield* random.randomBytes(16);
         const owner = {
           flow: "sign-out",
-          state: Base64Url.encode(stateBytes),
+          state: yield* newAttemptId,
         } as const;
         yield* openPage(owner).pipe(
           Effect.andThen(
@@ -740,9 +765,26 @@ export const layerAccount = (options: AccountOptions) =>
         if (queued) yield* settle(config);
       }).pipe(Effect.withSpan("Account.signOut"), withLogCategory("account"));
 
-      const newAttemptId = Effect.map(random.randomBytes(16), (bytes) =>
-        Base64Url.encode(bytes),
-      );
+      const openSignInPage = Effect.fnUntraced(function* (
+        id: string,
+        url: Option.Option<URL>,
+      ) {
+        const owner = { flow: "sign-in", state: id } as const;
+        const opened = yield* Option.match(url, {
+          onNone: () => Effect.fail(BrowserOpenFailed.make({})),
+          onSome: (page) =>
+            openPage(owner).pipe(
+              Effect.andThen(browser.open(page.href)),
+              Effect.tapError(() => forgetPage(owner)),
+            ),
+        }).pipe(Effect.result);
+        if (Result.isSuccess(opened)) return;
+        yield* pending.end(id);
+        yield* apply(
+          AccountEvent.AttemptEnded({ attempt: id, notice: "failed" }),
+        );
+        yield* Effect.logWarning("Could not open the sign-in page");
+      });
 
       const signIn = Effect.gen(function* () {
         const config = yield* options.config;
@@ -777,26 +819,35 @@ export const layerAccount = (options: AccountOptions) =>
           },
           transaction,
         );
-        const owner = { flow: "sign-in", state: id } as const;
-        const opened = yield* openPage(owner).pipe(
-          Effect.andThen(browser.open(url.href)),
-          Effect.tapError(() => forgetPage(owner)),
-          Effect.result,
-        );
-        if (Result.isSuccess(opened)) return;
-        yield* pending.end(id);
-        yield* apply(
-          AccountEvent.AttemptEnded({ attempt: id, notice: "failed" }),
-        );
-        yield* Effect.logWarning("Could not open the sign-in page");
+        yield* openSignInPage(id, Option.some(url));
       }).pipe(Effect.withSpan("Account.signIn"), withLogCategory("account"));
+
+      const continueSignIn = Effect.gen(function* () {
+        const current = yield* machine.state;
+        if (
+          current._tag !== "SigningIn" ||
+          current.attempt.via._tag !== "Browser"
+        )
+          return;
+        const { id, config } = current.attempt;
+        const transaction = yield* pending.transaction(id);
+        const url = yield* Effect.transposeOption(
+          Option.map(transaction, (held) =>
+            clientFor(config).authorizeUrl(held),
+          ),
+        );
+        yield* openSignInPage(id, url);
+      }).pipe(
+        Effect.withSpan("Account.continueSignIn"),
+        withLogCategory("account"),
+      );
 
       const withdraw = (id: string) =>
         Effect.all(
           [
             pending.withdraw(id),
             Effect.option(ended.send(EndedEvent.YouCancel({ attempt: id }))),
-            closePage("sign-in", id, "ended-in-plugin"),
+            closePage({ flow: "sign-in", state: id }, "ended-in-plugin"),
           ],
           { concurrency: 1, discard: true },
         );
@@ -851,17 +902,28 @@ export const layerAccount = (options: AccountOptions) =>
           apply(AccountEvent.AttemptEnded({ attempt: id, notice }));
         let waitMs = code.intervalSeconds * 1000;
         let nextMs = waitMs;
-        let misses = 0;
         for (;;) {
           const left = expiresAt - (yield* Clock.currentTimeMillis);
           yield* Effect.sleep(
             Duration.millis(Math.max(0, Math.min(nextMs, left))),
           );
-          if ((yield* Clock.currentTimeMillis) >= expiresAt)
-            return yield* end("codeExpired");
-          const answer = yield* Effect.result(
-            client.deviceToken(code.deviceCode),
+          const now = yield* Clock.currentTimeMillis;
+          if (now >= expiresAt) return yield* end("codeExpired");
+          const answered = yield* client.deviceToken(code.deviceCode).pipe(
+            Effect.tapError((failure) =>
+              isLostPoll(failure)
+                ? tokenFailureLog("code-token", failure)
+                : Effect.void,
+            ),
+            Effect.retry({
+              while: isLostPoll,
+              schedule: lostAnswerBackoff(waitMs),
+            }),
+            Effect.result,
+            Effect.timeoutOption(Duration.millis(expiresAt - now)),
           );
+          if (Option.isNone(answered)) return yield* end("codeExpired");
+          const answer = answered.value;
           if (Result.isSuccess(answer)) {
             const kept = yield* finishSignIn(id, config, answer.success);
             if (kept === "signed-in") yield* load;
@@ -869,10 +931,9 @@ export const layerAccount = (options: AccountOptions) =>
           }
           const failure = answer.failure;
           const answeredAt = yield* Clock.currentTimeMillis;
-          misses = failure.status === undefined ? misses + 1 : 0;
           nextMs =
             failure.refusal === undefined
-              ? Math.min(waitMs * 2 ** misses, Math.max(waitMs, MAX_BACKOFF_MS))
+              ? waitMs
               : Math.max(waitMs, failure.refusal.retryAt - answeredAt);
           if (failure.deviceAnswer === "pending") continue;
           if (failure.deviceAnswer === "slow-down") {
@@ -884,7 +945,7 @@ export const layerAccount = (options: AccountOptions) =>
             return yield* end("codeExpired");
           if (failure.deviceAnswer === "denied") return yield* end("failed");
           yield* tokenFailureLog("code-token", failure);
-          if (!keepsWaiting(failure)) return yield* end("failed");
+          if (failure.refusal === undefined) return yield* end("failed");
         }
       }, withLogCategory("account"));
 
@@ -932,7 +993,11 @@ export const layerAccount = (options: AccountOptions) =>
             return;
           }
           const refused = yield* apply(
-            AccountEvent.CodeRefused({ attempt: id, retryAt: refusal.retryAt }),
+            AccountEvent.CodeRefused({
+              attempt: id,
+              kind: refusal.kind,
+              retryAt: refusal.retryAt,
+            }),
           );
           if (Option.isSome(refused))
             yield* FiberHandle.run(
@@ -967,7 +1032,11 @@ export const layerAccount = (options: AccountOptions) =>
             config,
             code,
             expiresAt: issuedAt + code.expiresInSeconds * 1000,
-          }).pipe(Effect.ensuring(closePage("code", id, "ended-in-plugin"))),
+          }).pipe(
+            Effect.ensuring(
+              closePage({ flow: "code", state: id }, "ended-in-plugin"),
+            ),
+          ),
         );
       }).pipe(
         Effect.withSpan("Account.signInWithCode"),
@@ -1053,14 +1122,14 @@ export const layerAccount = (options: AccountOptions) =>
         if (now >= route.value.expires) {
           yield* pending.end(id);
           yield* remember(id, "expired");
-          yield* closePage("sign-in", id, "returned-by-link");
+          yield* closePage({ flow: "sign-in", state: id }, "returned-by-link");
           return yield* fail(id, "expired");
         }
         const consume = Effect.all(
           [
             pending.end(id),
             remember(id, "used"),
-            closePage("sign-in", id, "returned-by-link"),
+            closePage({ flow: "sign-in", state: id }, "returned-by-link"),
           ],
           { concurrency: 1 },
         );
@@ -1102,7 +1171,10 @@ export const layerAccount = (options: AccountOptions) =>
 
       const receiveSignedOut = (signedOutState: string | undefined) =>
         (signedOutState
-          ? closePage("sign-out", signedOutState, "returned-by-link")
+          ? closePage(
+              { flow: "sign-out", state: signedOutState },
+              "returned-by-link",
+            )
           : Effect.void
         ).pipe(Effect.withSpan("Account.receiveSignedOut"));
 
@@ -1110,6 +1182,7 @@ export const layerAccount = (options: AccountOptions) =>
         state,
         changes,
         signIn,
+        continueSignIn,
         signInWithCode,
         cancelSignIn,
         openCodePage,

@@ -13,7 +13,6 @@ import {
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
   PRICING_URL,
-  REFRESH_REUSE_SECONDS,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 
@@ -591,6 +590,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
           "access-control-allow-headers": "content-type",
           "access-control-allow-methods": "POST",
           "access-control-allow-origin": OBSIDIAN,
+          "access-control-expose-headers": "Retry-After",
           "access-control-max-age": "7200",
           vary: "Origin",
         },
@@ -716,7 +716,11 @@ describe("the cross-origin answers of the cloud stand-in", () => {
 
       assert.deepStrictEqual(answer, {
         status: 403,
-        headers: { "access-control-allow-origin": OBSIDIAN, vary: "Origin" },
+        headers: {
+          "access-control-allow-origin": OBSIDIAN,
+          "access-control-expose-headers": "Retry-After",
+          vary: "Origin",
+        },
       });
     }),
   );
@@ -822,7 +826,6 @@ describe("the sign-ins that the cloud stand-in ends", () => {
         );
 
         yield* Effect.promise(() => cloud.endSignIns(account.id));
-        yield* Effect.sleep("1100 millis");
         const poll = yield* tokenRequest(cloud, {
           grant_type: DEVICE_CODE_GRANT,
           device_code: String(device.body.device_code),
@@ -894,31 +897,73 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
     () =>
       Effect.gen(function* () {
         const vaults = yield* vaultsWithSuccessor;
-        const issuedAt = Number(jwtPart(vaults.successor, 1).iat);
-        const left =
-          (issuedAt + REFRESH_REUSE_SECONDS + 1) * 1000 -
-          (yield* Clock.currentTimeMillis);
-        yield* Effect.sleep(Duration.millis(Math.max(0, left)));
-
-        const after = yield* afterReuse(vaults);
-
-        assert.deepStrictEqual(vaults.before, [200, 200]);
-        assert.deepStrictEqual(after, ended);
-      }),
-    (REFRESH_REUSE_SECONDS + 10) * 1000,
-  );
-
-  it.live(
-    "ends the reuse window at once with endRefreshReuse, with the same outcome",
-    () =>
-      Effect.gen(function* () {
-        const vaults = yield* vaultsWithSuccessor;
         yield* Effect.promise(() => vaults.cloud.endRefreshReuse());
 
         const after = yield* afterReuse(vaults);
 
         assert.deepStrictEqual(vaults.before, [200, 200]);
         assert.deepStrictEqual(after, ended);
+      }),
+  );
+
+  it.live(
+    "ends each sign-in of the account at the reuse of a retired token that has expired",
+    () =>
+      Effect.gen(function* () {
+        const vaults = yield* vaultsWithSuccessor;
+        yield* Effect.promise(() => vaults.cloud.expireRotatedRefresh());
+
+        const after = yield* afterReuse(vaults);
+
+        assert.deepStrictEqual(vaults.before, [200, 200]);
+        assert.deepStrictEqual(after, ended);
+      }),
+  );
+
+  it.live(
+    "ends each sign-in of the account, approved device codes included, at the revocation of a retired token",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, there, refresh, successor } = yield* vaultsWithSuccessor;
+        const device = yield* Effect.promise(() =>
+          postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
+            scope: OAUTH_SCOPES.join(" "),
+            resource: audienceOf(cloud),
+          }),
+        );
+        yield* Effect.promise(() =>
+          answerCode(cloud.accountOrigin, String(device.body.user_code), ADA),
+        );
+        yield* Effect.promise(() =>
+          postForm(`${cloud.accountOrigin}/api/auth/oauth2/revoke`, {
+            token: refresh.refresh_token,
+            token_type_hint: "refresh_token",
+            client_id: OAUTH_CLIENT_ID,
+          }),
+        );
+
+        const reads = [
+          yield* meAnswer(cloud, successor),
+          yield* meAnswer(cloud, there.accessToken),
+        ].map(({ status }) => status);
+        const otherRefresh = yield* tokenRequest(cloud, {
+          grant_type: "refresh_token",
+          refresh_token: there.refreshToken,
+          resource: audienceOf(cloud),
+        });
+
+        const poll = yield* tokenRequest(cloud, {
+          grant_type: DEVICE_CODE_GRANT,
+          device_code: String(device.body.device_code),
+          resource: audienceOf(cloud),
+        });
+
+        assert.deepStrictEqual(reads, [401, 401]);
+        assert.strictEqual(otherRefresh.body.error, "invalid_grant");
+        assert.deepStrictEqual(poll.body, {
+          error: "invalid_grant",
+          error_description: "Invalid device code",
+        });
       }),
   );
 });

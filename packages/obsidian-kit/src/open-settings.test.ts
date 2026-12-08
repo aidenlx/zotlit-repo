@@ -10,7 +10,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 
-import { openSettingsTab, revealSetting } from "./open-settings.ts";
+import {
+  openSettingsTab,
+  revealSetting,
+  showsSettingsTab,
+} from "./open-settings.ts";
 
 const TAB_ID = "zotlit";
 
@@ -218,5 +222,25 @@ describe("revealSetting", () => {
     expect(setting.open).toHaveBeenCalledOnce();
     expect(setting.navigateToSearchResult).not.toHaveBeenCalled();
     expect(setting.scrollToDefinition).not.toHaveBeenCalled();
+  });
+});
+
+describe("showsSettingsTab", () => {
+  it.each([
+    ["the settings show the tab", true, TAB_ID, true],
+    ["the settings show another tab", true, "editor", false],
+    ["the settings show no tab", true, null, false],
+    ["the settings are closed on the tab", false, TAB_ID, false],
+  ] as const)("is %s: %s", (...[, isOpen, activeId, expected]) => {
+    const app = stubService<App>("App", {
+      setting: stubService<SettingsModal>("SettingsModal", {
+        isOpen,
+        activeTab:
+          activeId === null
+            ? null
+            : stubService<SettingTab>("SettingTab", { id: activeId }),
+      }),
+    });
+    expect(showsSettingsTab(app, TAB_ID)).toBe(expected);
   });
 });

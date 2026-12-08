@@ -22,6 +22,7 @@ export class ShellSettingTab extends PluginSettingTab {
   readonly #ctx: SettingTabContext;
   readonly #features: readonly Feature[];
   readonly #order: SettingTabOrder;
+  readonly #shown = new Set<string>();
 
   constructor(
     plugin: Plugin,
@@ -37,7 +38,23 @@ export class ShellSettingTab extends PluginSettingTab {
     super(plugin.app, plugin);
     this.#features = features;
     this.#order = order;
-    this.#ctx = settingTabContext(plugin, context, features);
+    this.#ctx = settingTabContext(
+      plugin,
+      {
+        tab: context.tab,
+        whenShown: (key, effect) => {
+          if (this.#shown.has(key)) return;
+          this.#shown.add(key);
+          void context.tab.run(effect);
+        },
+      },
+      features,
+    );
+  }
+
+  override hide(): void {
+    this.#shown.clear();
+    super.hide();
   }
 
   override getControlValue(key: string): unknown {
@@ -58,7 +75,7 @@ export class ShellSettingTab extends PluginSettingTab {
 
 export function settingTabContext(
   plugin: Pick<Plugin, "app" | "manifest">,
-  context: Pick<SettingTabContext, "tab">,
+  context: Pick<SettingTabContext, "tab" | "whenShown">,
   features: readonly Feature[],
 ): SettingTabContext {
   const ctx: SettingTabContext = {

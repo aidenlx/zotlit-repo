@@ -161,9 +161,8 @@ it.effect(
       const closes = yield* browser.closedByUser.pipe(
         Stream.take(2),
         Stream.runCollect,
-        Effect.forkChild,
+        Effect.forkChild({ startImmediately: true }),
       );
-      yield* Effect.yieldNow;
       yield* browser.open(SIGN_IN);
       android.closeByHand();
       yield* browser.open(SIGN_IN);

@@ -3,7 +3,10 @@ import type { App } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { revealSetting } from "@zotlit/obsidian-kit/open-settings.ts";
+import {
+  revealSetting,
+  showsSettingsTab,
+} from "@zotlit/obsidian-kit/open-settings.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -31,8 +34,7 @@ const focusSettingsWindow = (app: App, tabId?: string) =>
   Effect.gen(function* () {
     const { setting } = app;
     const win = setting.getPopoutWindow();
-    if (!win || (tabId !== undefined && setting.activeTab?.id !== tabId))
-      return;
+    if (!win || (tabId !== undefined && !showsSettingsTab(app, tabId))) return;
     const { electronWindow } = win as Window & {
       electronWindow: ElectronWindow;
     };

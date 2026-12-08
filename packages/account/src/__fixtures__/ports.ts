@@ -54,9 +54,21 @@ export function recordingBrowser() {
     refusesOpen: boolean;
   } = { refusesOpen: false };
   const watchers = new Set<() => void>();
-  const back = () => {
+  const pulls = { started: 0, checks: new Set<() => void>() };
+  const back = Effect.suspend(() => {
+    const handled = pulls.started + watchers.size;
     for (const watcher of watchers) watcher();
-  };
+    return Effect.callback<void>((resume) => {
+      const check = () => {
+        if (pulls.started < handled) return;
+        pulls.checks.delete(check);
+        resume(Effect.void);
+      };
+      pulls.checks.add(check);
+      check();
+      return Effect.sync(() => pulls.checks.delete(check));
+    });
+  });
   return {
     opened,
     ended,
@@ -84,20 +96,32 @@ export function recordingBrowser() {
           Effect.sync(() => {
             ended.push(url);
           }),
-        closedByUser: Stream.callback<void>((queue) =>
-          Effect.acquireRelease(
-            Effect.sync(() => {
-              const watcher = () => {
-                Queue.offerUnsafe(queue, undefined);
-              };
-              watchers.add(watcher);
-              return watcher;
-            }),
-            (watcher) =>
+        closedByUser: Stream.unwrap(
+          Effect.gen(function* () {
+            const queue = yield* Queue.unbounded<void>();
+            yield* Effect.acquireRelease(
               Effect.sync(() => {
-                watchers.delete(watcher);
+                const watcher = () => {
+                  Queue.offerUnsafe(queue, undefined);
+                };
+                watchers.add(watcher);
+                return watcher;
               }),
-          ),
+              (watcher) =>
+                Effect.sync(() => {
+                  watchers.delete(watcher);
+                }),
+            );
+            return Stream.fromEffectRepeat(
+              Effect.andThen(
+                Effect.sync(() => {
+                  pulls.started += 1;
+                  for (const check of pulls.checks) check();
+                }),
+                Queue.take(queue),
+              ),
+            );
+          }),
         ),
       }),
     ),

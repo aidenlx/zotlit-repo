@@ -3,6 +3,7 @@ import { Option } from "effect";
 import type { Me } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { codeRefusedText } from "./sign-in-model.ts";
 import type { AccountState, SignedOutNotice, Warning } from "./state.ts";
 import { checksAgain } from "./state.ts";
 
@@ -151,8 +152,8 @@ export function accountRows(state: AccountState): readonly AccountRow[] {
       return [
         accountRow({
           desc: m.settings_account_in_progress_desc(),
-          ...(via._tag === "Refused429"
-            ? { warning: m.account_sign_in_code_refused({ time: via.retryAt }) }
+          ...(via._tag === "Refused"
+            ? { warning: codeRefusedText(via.kind, via.retryAt) }
             : {}),
           actions: [
             {

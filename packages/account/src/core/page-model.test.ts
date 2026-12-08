@@ -158,7 +158,7 @@ describe("the rows of the Account group", () => {
       attempt: {
         id: "state-1",
         config: CONFIG,
-        via: Via.Refused429({ retryAt, wait: "running" }),
+        via: Via.Refused({ kind: "limit", retryAt, wait: "running" }),
       },
     });
 
@@ -166,6 +166,23 @@ describe("the rows of the Account group", () => {
       m.account_sign_in_code_refused({ time: retryAt }),
     );
     expect(actionsOf(state)).toEqual(["continue", "cancel"]);
+  });
+
+  it("shows that the cloud is not available, with its time, after a 503 to the code request (F22)", () => {
+    const retryAt = DateTime.toEpochMillis(
+      DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
+    );
+    const state = AccountState.SigningIn({
+      attempt: {
+        id: "state-1",
+        config: CONFIG,
+        via: Via.Refused({ kind: "unavailable", retryAt, wait: "running" }),
+      },
+    });
+
+    expect(accountRows(state)[0]?.warning).toBe(
+      m.settings_account_unavailable({ time: retryAt }),
+    );
   });
 
   it("shows the signed-in account in one Your account row: who is signed in, the plan below, then Check again as an icon, Manage, and Sign out as a destructive button", () => {

@@ -1,5 +1,6 @@
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Result, Schema } from "effect";
 import type { HttpClientResponse } from "effect/http";
+import { Headers } from "effect/http";
 
 export const DEFAULT_WAIT_SECONDS = 60;
 
@@ -30,12 +31,14 @@ const Body = Schema.Struct({
 });
 const decodeBody = Schema.decodeUnknownOption(Body);
 
-const waitSecondsOf = (value: string | undefined) => {
-  const text = value?.trim();
-  return text !== undefined && /^\d+$/u.test(text)
-    ? Number(text)
-    : DEFAULT_WAIT_SECONDS;
-};
+const waitOf = (value: string | undefined, now: number) =>
+  Option.fromUndefinedOr(value).pipe(
+    Option.flatMap((text) => Result.getSuccess(Headers.parseRetryAfter(text))),
+    Option.match({
+      onNone: () => Duration.seconds(DEFAULT_WAIT_SECONDS),
+      onSome: (retryAfter) => Headers.retryAfterDelay(retryAfter, now),
+    }),
+  );
 
 export const refusalOf = (
   response: HttpClientResponse.HttpClientResponse,
@@ -54,6 +57,7 @@ export const refusalOf = (
     return Option.some({
       kind,
       code,
-      retryAt: now + waitSecondsOf(response.headers["retry-after"]) * 1000,
+      retryAt:
+        now + Duration.toMillis(waitOf(response.headers["retry-after"], now)),
     });
   });

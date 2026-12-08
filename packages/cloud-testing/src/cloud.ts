@@ -53,6 +53,7 @@ export interface Cloud extends AsyncDisposable {
   readonly createAccount: (account: NewAccount & PlanState) => Promise<Account>;
   readonly setPlan: (accountId: string, plan: PlanState) => void;
   readonly endRefreshReuse: () => Promise<void>;
+  readonly expireRotatedRefresh: () => Promise<void>;
   readonly endSignIns: (accountId: string) => Promise<number>;
   readonly refuseNext: (route: RefusedRoute, refusal: Refusal) => void;
   readonly stop: () => Promise<void>;
@@ -125,6 +126,7 @@ export async function startCloud({
       accounts.set(accountId, { ...entry, plan });
     },
     endRefreshReuse: auth.endRefreshReuse,
+    expireRotatedRefresh: auth.expireRotatedRefresh,
     endSignIns: auth.endSignIns,
     refuseNext: (route, refusal) => {
       refusals.set(route, [...(refusals.get(route) ?? []), refusal]);

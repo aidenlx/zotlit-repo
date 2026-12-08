@@ -34,48 +34,56 @@ const inside = Mark.Unsettled({ firstSentAt: SENT_AT, window: "inside" });
 const passed = Mark.Unsettled({ firstSentAt: SENT_AT, window: "passed" });
 
 const none = TokensState.None();
-const valid = TokensState.Valid({ config: CONFIG, access: FIRST, read: "me" });
+const valid = TokensState.Valid({
+  config: CONFIG,
+  access: FIRST,
+  meRead: "me",
+});
 const expired = TokensState.Expired({
   config: CONFIG,
-  pc: "idle",
+  renewal: "idle",
   mark: settled,
-  read: "me",
+  meRead: "me",
 });
 const refreshing = TokensState.Expired({
   config: CONFIG,
-  pc: "refresh",
+  renewal: "refresh",
   mark: settled,
-  read: "me",
+  meRead: "me",
 });
 const unsettled = TokensState.Expired({
   config: CONFIG,
-  pc: "idle",
+  renewal: "idle",
   mark: inside,
-  read: "me",
+  meRead: "me",
 });
 const resending = TokensState.Expired({
   config: CONFIG,
-  pc: "refresh",
+  renewal: "refresh",
   mark: inside,
-  read: "me",
+  meRead: "me",
 });
 const resendingLate = TokensState.Expired({
   config: CONFIG,
-  pc: "refresh",
+  renewal: "refresh",
   mark: passed,
-  read: "me",
+  meRead: "me",
 });
 const forced = TokensState.Expired({
   config: CONFIG,
-  pc: "refresh",
+  renewal: "refresh",
   mark: settled,
-  read: "me2",
+  meRead: "me2",
 });
-const renewed = TokensState.Valid({ config: CONFIG, access: NEXT, read: "me" });
+const renewed = TokensState.Valid({
+  config: CONFIG,
+  access: NEXT,
+  meRead: "me",
+});
 const secondRead = TokensState.Valid({
   config: CONFIG,
   access: NEXT,
-  read: "me2",
+  meRead: "me2",
 });
 
 const restored = TokensEvent.SessionRestored({ config: CONFIG, mark: settled });
@@ -298,7 +306,7 @@ const names: TraceNames<Event> = {
 
 const shownOf = (state: TokensState) => ({
   accA: state._tag,
-  pc: state._tag === "Expired" ? state.pc : "idle",
+  pc: state._tag === "Expired" ? state.renewal : "idle",
   unsettled: state._tag === "Expired" && state.mark._tag === "Unsettled",
   passed:
     state._tag === "Expired" &&
@@ -441,7 +449,7 @@ const sessionOf = (values: Readonly<Record<string, string>>) =>
     : (SESSIONS[values["accA"] ?? ""] ?? "");
 
 const readOf = (state: TokensState) =>
-  state._tag === "None" ? "none" : state.read;
+  state._tag === "None" ? "none" : state.meRead;
 
 const replayedForced = (trace: readonly TraceStep[]) => {
   const steps = fromTrace(
