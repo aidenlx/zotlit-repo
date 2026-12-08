@@ -18,6 +18,8 @@ export type SignOutEvent = Data.TaggedEnum<{
 }>;
 export const SignOutEvent = Data.taggedEnum<SignOutEvent>();
 
+export const queuesToken = (mark: Mark) => mark._tag === "Settled";
+
 export function transition(
   state: SignOutState,
   event: SignOutEvent,
@@ -25,7 +27,7 @@ export function transition(
   switch (event._tag) {
     case "SignOutRequested":
       return Option.some(
-        event.mark._tag === "Settled" || state._tag === "Queued"
+        queuesToken(event.mark) || state._tag === "Queued"
           ? SignOutState.Queued()
           : SignOutState.None(),
       );

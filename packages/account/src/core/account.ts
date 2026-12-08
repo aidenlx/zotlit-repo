@@ -3,7 +3,6 @@ import {
   Context,
   Duration,
   Effect,
-  Equivalence,
   FiberHandle,
   Layer,
   Option,
@@ -21,7 +20,6 @@ import {
   OAUTH_CLIENT_ID,
   OAUTH_POST_LOGOUT_REDIRECT_URI,
 } from "@zotlit/cloud-contract";
-import type { Me } from "@zotlit/cloud-contract";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
@@ -32,53 +30,23 @@ import { cloudPageUrl } from "./cloud.ts";
 import type { AttemptEnd } from "./ended.ts";
 import { EndedEvent, EndedMachine, endOf } from "./ended.ts";
 import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
-import { isSecureIssuer, oauthClient } from "./oauth.ts";
+import { oauthClient, tokenFailureLog } from "./oauth.ts";
 import type { PageEnd } from "./ports.ts";
-import {
-  Browser,
-  BrowserOpenFailed,
-  Online,
-  PendingStore,
-  RevocationStore,
-  TokenStore,
-} from "./ports.ts";
-import type { Revocation, StoredSession } from "./session-record.ts";
-import {
-  revocationsOf,
-  revocationsText,
-  sessionText,
-  storedSession,
-} from "./session-record.ts";
+import { Browser, BrowserOpenFailed, PendingStore } from "./ports.ts";
+import { makeRevocationQueue } from "./revocation-queue.ts";
+import { makeSession } from "./session.ts";
 import type { PageOwner } from "./sheet.ts";
 import { SheetEvent, SheetMachine } from "./sheet.ts";
-import { SignOutEvent, SignOutMachine } from "./sign-out.ts";
-import type {
-  AccountState,
-  CallbackFailure,
-  CallbackParams,
-  TokenFailure,
-} from "./state.ts";
+import type { AccountState, CallbackFailure, CallbackParams } from "./state.ts";
 import {
   AccountEvent,
   AccountMachine,
   accountStateOf,
-  AccountRefreshUnsettled,
-  AccountRefused,
-  AccountSignedOut,
   CallbackOutcome,
   Warning,
 } from "./state.ts";
-import type { Access, TokensState } from "./tokens.ts";
-import {
-  Mark,
-  markOf,
-  RESEND_WINDOW_MS,
-  TokensEvent,
-  TokensMachine,
-} from "./tokens.ts";
 
 const SIGN_IN_LIFETIME_MS = 10 * 60 * 1000;
-const ACCESS_TOKEN_MARGIN_MS = 30 * 1000;
 const SLOW_DOWN_MS = 5 * 1000;
 const MAX_BACKOFF_MS = 60 * 1000;
 
@@ -131,37 +99,6 @@ const isLostPoll = ({
     refusal === undefined &&
     deviceAnswer === undefined);
 
-const tokenFailureLog = (
-  operation: "exchange" | "refresh" | "revoke" | "code" | "code-token",
-  { reason, status, refusal }: TokenRequestFailed,
-) =>
-  Effect.logWarning("An account token request failed").pipe(
-    Effect.annotateLogs({
-      operation,
-      category: reason,
-      ...(status === undefined ? {} : { status }),
-      ...(refusal === undefined ? {} : { code: refusal.code }),
-    }),
-  );
-
-type RevocationOutcome = "confirmed" | "refused" | "answered" | "unanswered";
-
-function revocationOutcome({ status }: TokenRequestFailed): RevocationOutcome {
-  if (status === undefined) return "unanswered";
-  if (status === 400) return "confirmed";
-  return status >= 400 && status < 500 && status !== 408 && status !== 429
-    ? "refused"
-    : "answered";
-}
-
-const isFinal = (outcome: RevocationOutcome | undefined) =>
-  outcome === "confirmed" || outcome === "refused";
-
-const sameToken = Redacted.makeEquivalence(Equivalence.strictEqual<string>());
-
-const sameEntry = (a: Revocation, b: Revocation) =>
-  a.issuer === b.issuer && sameToken(a.refreshToken, b.refreshToken);
-
 const endSessionUrl = (
   { issuer }: CloudConfig,
   idToken: Option.Option<Redacted.Redacted>,
@@ -176,12 +113,6 @@ const endSessionUrl = (
     post_logout_redirect_uri: OAUTH_POST_LOGOUT_REDIRECT_URI,
     state,
   })}`;
-
-const ofIssuer = (
-  record: Option.Option<Option.Option<StoredSession>>,
-  { issuer }: CloudConfig,
-) =>
-  Option.filter(Option.flatten(record), (stored) => stored.issuer === issuer);
 
 function failedRead(error: AccountApiError): {
   readonly warning: Warning;
@@ -235,34 +166,39 @@ export const layerAccount = (options: AccountOptions) =>
     Account,
     Effect.gen(function* () {
       const pending = yield* PendingStore;
-      const tokenStore = yield* TokenStore;
-      const revocations = yield* RevocationStore;
       const browser = yield* Browser;
-      const online = yield* Online;
       const http = yield* HttpClient.HttpClient;
       const clientFor = yield* oauthClient;
       const random = yield* SecureRandom.SecureRandom;
       const codePoll = yield* FiberHandle.make<void, never>();
       const retryWait = yield* FiberHandle.make<void, never>();
       const codeWait = yield* FiberHandle.make<void, never>();
-      const renewalWait = yield* FiberHandle.make<void, never>();
       const machine = yield* run(AccountMachine);
-      const session = yield* run(TokensMachine);
-      const signingOut = yield* run(SignOutMachine);
+      const revocationQueue = yield* makeRevocationQueue({ clientFor });
       const sheet = yield* run(SheetMachine);
       const ended = yield* run(EndedMachine);
       const tokenLock = yield* Semaphore.make(1);
-      const queueLock = yield* Semaphore.make(1);
-      const settleLock = yield* Semaphore.make(1);
+      const session = yield* makeSession({
+        clientFor,
+        lock: tokenLock,
+        ended: (end) =>
+          Effect.option(
+            machine.send(
+              end === "renewal-lost"
+                ? AccountEvent.RenewalLost()
+                : AccountEvent.SessionEndedByServer(),
+            ),
+          ).pipe(Effect.andThen(FiberHandle.clear(retryWait))),
+      });
 
       const state = Effect.zipWith(
         machine.state,
-        signingOut.state,
+        revocationQueue.state,
         (row, vault) => accountStateOf(row, vault),
       );
       const changes = Stream.zipLatestWith(
         machine.changes,
-        signingOut.changes,
+        revocationQueue.changes,
         (row, vault) => accountStateOf(row, vault),
       ).pipe(Stream.changes);
 
@@ -282,6 +218,12 @@ export const layerAccount = (options: AccountOptions) =>
 
       const forgetPage = (owner: PageOwner) =>
         Effect.option(sheet.send(SheetEvent.PageClosed(owner)));
+
+      const showPage = <E>(owner: PageOwner, open: Effect.Effect<void, E>) =>
+        openPage(owner).pipe(
+          Effect.andThen(open),
+          Effect.tapError(() => forgetPage(owner)),
+        );
 
       const closePage = (owner: PageOwner, end: PageEnd) =>
         forgetPage(owner).pipe(
@@ -320,293 +262,13 @@ export const layerAccount = (options: AccountOptions) =>
         Base64Url.encode(bytes),
       );
 
-      const held = Effect.map(tokenStore.read, (text) =>
-        Option.map(text, (record) => storedSession(record)),
-      );
-
-      const recordOf = (config: CloudConfig) =>
-        Effect.map(held, (record) => ofIssuer(record, config));
-
-      const waitingRevocations = Effect.map(revocations.read, (text) =>
-        Option.match(text, { onNone: () => [], onSome: revocationsOf }),
-      );
-
-      const keepRevocations = (list: readonly Revocation[]) =>
-        list.length === 0
-          ? revocations.clear
-          : Effect.flatMap(revocationsText(list), (text) =>
-              revocations.write(text),
-            );
-
-      const revokeAt = Effect.fnUntraced(function* (
-        config: CloudConfig,
-        refreshToken: Redacted.Redacted,
-      ) {
-        const answer = yield* Effect.result(
-          clientFor(config).revoke(refreshToken, {
-            tokenTypeHint: "refresh_token",
-          }),
-        );
-        if (Result.isSuccess(answer)) return "confirmed" as const;
-        yield* tokenFailureLog("revoke", answer.failure);
-        return revocationOutcome(answer.failure);
-      });
-
-      const settle = (config: CloudConfig) =>
-        Semaphore.withPermit(settleLock)(
-          Effect.gen(function* () {
-            const sent = yield* Semaphore.withPermit(queueLock)(
-              Effect.map(waitingRevocations, (list) =>
-                list.filter(({ issuer }) => issuer === config.issuer),
-              ),
-            );
-            const outcomes = yield* Effect.forEach(
-              sent,
-              (entry) => revokeAt(config, entry.refreshToken),
-              { concurrency: 1 },
-            );
-            const settled = sent.filter((_, index) => isFinal(outcomes[index]));
-            yield* Semaphore.withPermit(queueLock)(
-              Effect.gen(function* () {
-                const list = yield* waitingRevocations;
-                const left = list.filter(
-                  (entry) => !settled.some((done) => sameEntry(done, entry)),
-                );
-                yield* keepRevocations(left);
-                if (!left.some(({ issuer }) => issuer === config.issuer))
-                  yield* Effect.option(
-                    signingOut.send(SignOutEvent.RevocationSettled()),
-                  );
-              }),
-            );
-          }),
-        );
-
-      const keep = Effect.fnUntraced(function* (
-        config: CloudConfig,
-        tokens: Tokens,
-      ) {
-        const record = yield* sessionText({
-          refreshToken: tokens.refreshToken,
-          idToken: tokens.idToken,
-          issuer: config.issuer,
-          unsettled: Option.none(),
-        });
-        yield* tokenStore.write(record);
-        const now = yield* Clock.currentTimeMillis;
-        return {
-          token: tokens.accessToken,
-          expiresAt: now + tokens.expiresInSeconds * 1000,
-        } satisfies Access;
-      });
-
-      const dropTokens = (event: AccountEvent) =>
-        Effect.gen(function* () {
-          yield* tokenStore.clear;
-          yield* apply(event);
-          yield* FiberHandle.clear(retryWait);
-          return yield* AccountSignedOut.make({});
-        });
-
-      const signedOutByServer = dropTokens(AccountEvent.SessionEndedByServer());
-
-      const end = Effect.andThen(
-        Effect.option(session.send(TokensEvent.SessionEndedByServer())),
-        signedOutByServer,
-      );
-
-      const renewalLost = dropTokens(AccountEvent.RenewalLost());
-
-      const passHalfWindow = Effect.gen(function* () {
-        const next = yield* Effect.option(
-          session.send(TokensEvent.HalfWindowPasses()),
-        );
-        if (Option.exists(next, ({ _tag }) => _tag === "None"))
-          yield* Effect.ignore(renewalLost);
-        return next;
-      }).pipe(withLogCategory("account"));
-
-      const windowOpen = Effect.fnUntraced(function* (
-        mark: Mark,
-        whileOpen: (left: Duration.Duration) => Effect.Effect<unknown> = () =>
-          Effect.void,
-      ) {
-        if (mark._tag === "Settled" || mark.window === "passed") return true;
-        const now = yield* Clock.currentTimeMillis;
-        const left = mark.firstSentAt + RESEND_WINDOW_MS - now;
-        if (left > 0) {
-          yield* whileOpen(Duration.millis(left));
-          return true;
-        }
-        const next = yield* passHalfWindow;
-        return !Option.exists(next, ({ _tag }) => _tag === "None");
-      });
-
-      const holdMark = (mark: Mark) =>
-        windowOpen(mark, (left) =>
-          FiberHandle.run(
-            renewalWait,
-            Effect.asVoid(Effect.andThen(Effect.sleep(left), passHalfWindow)),
-          ),
-        );
-
-      const lost = (next: Option.Option<TokensState>) =>
-        Option.exists(next, ({ _tag }) => _tag === "None")
-          ? renewalLost
-          : Effect.void;
-
-      const unsettle = Effect.fnUntraced(function* (
-        config: CloudConfig,
-        stored: StoredSession,
-        lostSend: { readonly sentAt: number; readonly reason: TokenFailure },
-      ) {
-        const { sentAt, reason } = lostSend;
-        const next = yield* Effect.option(
-          session.send(TokensEvent.NoAnswer({ sentAt })),
-        );
-        yield* lost(next);
-        const mark = Option.map(next, (state) => markOf(state));
-        if (Option.isSome(mark) && mark.value._tag === "Unsettled") {
-          const { firstSentAt } = mark.value;
-          const record = yield* sessionText({
-            ...stored,
-            issuer: config.issuer,
-            unsettled: Option.some({ firstSentAt }),
-          });
-          yield* tokenStore.write(record);
-          if (!(yield* holdMark(mark.value)))
-            return yield* AccountSignedOut.make({});
-        }
-        return yield* AccountRefreshUnsettled.make({ reason });
-      });
-
-      const refresh = Effect.fnUntraced(function* (
-        config: CloudConfig,
-        stored: StoredSession,
-      ) {
-        const { refreshToken, idToken } = stored;
-        const sentAt = yield* Clock.currentTimeMillis;
-        const answer = yield* Effect.result(
-          clientFor(config).refresh(refreshToken),
-        );
-        if (Result.isFailure(answer)) {
-          const failure = answer.failure;
-          yield* tokenFailureLog("refresh", failure);
-          if (failure.invalidGrant) return yield* end;
-          if (failure.refusal !== undefined) {
-            const next = yield* Effect.option(
-              session.send(TokensEvent.RefreshRefused()),
-            );
-            yield* lost(next);
-            return yield* AccountRefused.make({ refusal: failure.refusal });
-          }
-          return yield* unsettle(config, stored, {
-            sentAt,
-            reason: failure.reason,
-          });
-        }
-        const kept = yield* keep(config, {
-          ...answer.success,
-          idToken: Option.orElse(answer.success.idToken, () => idToken),
-        });
-        yield* Effect.option(
-          session.send(TokensEvent.TokenAnswered({ access: kept })),
-        );
-        yield* FiberHandle.clear(renewalWait);
-        return { token: kept.token, apiOrigin: config.apiOrigin };
-      });
-
-      const refreshHeld = Effect.fnUntraced(function* (config: CloudConfig) {
-        const record = yield* Effect.map(held, (text) => Option.flatten(text));
-        if (Option.isNone(record)) return yield* end;
-        return yield* refresh(config, record.value);
-      });
-
-      const unsent = (reason: TokenFailure) =>
-        Effect.logWarning("An account refresh was not sent").pipe(
-          Effect.annotateLogs({ operation: "refresh", category: reason }),
-          Effect.andThen(AccountRefreshUnsettled.make({ reason })),
-        );
-
-      const notSent = Effect.fnUntraced(function* (config: CloudConfig) {
-        if (!isSecureIssuer(config.issuer)) return yield* unsent("insecure");
-        if (!(yield* online)) return yield* unsent("transport");
-      });
-
-      const forcedRefresh = Semaphore.withPermit(tokenLock)(
-        Effect.gen(function* () {
-          const current = yield* session.state;
-          if (current._tag === "Valid") yield* notSent(current.config);
-          const next = yield* Effect.option(
-            session.send(TokensEvent.MeUnauthorized()),
-          );
-          if (Option.isNone(next)) return false;
-          if (next.value._tag === "None") return yield* signedOutByServer;
-          if (next.value._tag !== "Expired") return false;
-          yield* refreshHeld(next.value.config);
-          return true;
-        }).pipe(Effect.uninterruptible),
-      ).pipe(withLogCategory("account"));
-
-      const access = Semaphore.withPermit(tokenLock)(
-        Effect.gen(function* () {
-          const current = yield* session.state;
-          if (current._tag === "None") return yield* AccountSignedOut.make({});
-          const { config } = current;
-          if (current._tag === "Valid") {
-            const now = yield* Clock.currentTimeMillis;
-            if (now < current.access.expiresAt - ACCESS_TOKEN_MARGIN_MS)
-              return {
-                token: current.access.token,
-                apiOrigin: config.apiOrigin,
-              };
-            yield* Effect.option(
-              session.send(TokensEvent.AccessTokenAExpires()),
-            );
-          }
-          yield* notSent(config);
-          const before = yield* session.state;
-          if (!(yield* windowOpen(markOf(before))))
-            return yield* AccountSignedOut.make({});
-          const sent = yield* Effect.option(
-            session.send(TokensEvent.RefreshSent()),
-          );
-          if (Option.isNone(sent) && (yield* session.state)._tag === "None")
-            return yield* AccountSignedOut.make({});
-          return yield* refreshHeld(config);
-        }).pipe(Effect.uninterruptible),
-      ).pipe(withLogCategory("account"));
-
       const requests = yield* makeAccountApi({
         http,
         clientVersion: options.clientVersion,
-        access,
+        access: session.access,
       });
 
-      const readAnswered = Effect.option(
-        session.send(TokensEvent.MeAnswered()),
-      );
-
-      const me: Effect.Effect<Me, AccountApiError> = Effect.suspend(() =>
-        requests.me.pipe(
-          Effect.tap(() => readAnswered),
-          Effect.catch((error) => {
-            if (error._tag !== "Unauthorized")
-              return Effect.andThen(
-                error._tag === "AccountSignedOut" ||
-                  error._tag === "AccountRefreshUnsettled"
-                  ? Effect.void
-                  : readAnswered,
-                Effect.fail(error),
-              );
-            return Effect.flatMap(forcedRefresh, (refreshed) =>
-              refreshed ? me : Effect.fail(error),
-            );
-          }),
-        ),
-      );
-
-      const api: AccountApi = { me };
+      const api: AccountApi = { me: session.readMe(requests.me) };
 
       const waitUntil = (retryAt: number, ended: AccountEvent) =>
         Effect.gen(function* () {
@@ -658,38 +320,17 @@ export const layerAccount = (options: AccountOptions) =>
       ).pipe(withLogCategory("account"));
 
       const config = yield* options.config;
-      const record = yield* held;
-      const restored = ofIssuer(record, config);
-      if (Option.isSome(restored)) {
-        const mark = Option.match(restored.value.unsettled, {
-          onNone: () => Mark.Settled(),
-          onSome: ({ firstSentAt }) =>
-            Mark.Unsettled({ firstSentAt, window: "inside" }),
-        });
-        yield* Effect.option(
-          session.send(TokensEvent.SessionRestored({ config, mark })),
-        );
-        const sessionId = yield* newAttemptId;
-        yield* apply(AccountEvent.SessionRestored({ session: sessionId }));
-        if (yield* holdMark(mark)) yield* Effect.forkScoped(load);
-      } else if (Option.isSome(record)) {
-        yield* tokenStore.clear;
-        yield* Effect.logWarning(
-          "Removed a stored account session that this build cannot use",
-        ).pipe(withLogCategory("account"));
-      }
-      const queue = yield* waitingRevocations;
-      if (queue.some(({ issuer }) => issuer === config.issuer)) {
-        yield* Effect.option(
-          signingOut.send(SignOutEvent.RevocationsRestored()),
-        );
-        yield* Effect.forkScoped(
-          settle(config).pipe(withLogCategory("account")),
-        );
-      }
+      const restored = yield* session.restore(
+        config,
+        Effect.flatMap(newAttemptId, (sessionId) =>
+          apply(AccountEvent.SessionRestored({ session: sessionId })),
+        ),
+      );
+      if (restored === "usable") yield* Effect.forkScoped(load);
+      yield* revocationQueue.restore(config);
       const startedAt = yield* Clock.currentTimeMillis;
       const endsAtStart = ({ expires }: { readonly expires: number }) =>
-        Option.isSome(restored) || startedAt >= expires;
+        restored !== "absent" || startedAt >= expires;
       yield* endRoutes(endsAtStart);
       const withdrawnRoutes = (yield* pending.routes).filter(
         (route) => route.vaultId === options.vaultId && route.withdrawn,
@@ -711,35 +352,10 @@ export const layerAccount = (options: AccountOptions) =>
       const signOut = Effect.gen(function* () {
         const left = yield* Semaphore.withPermit(tokenLock)(
           Effect.gen(function* () {
-            const current = yield* session.state;
-            if (current._tag === "None") return Option.none();
-            const { config } = current;
-            const mark = markOf(current);
-            const record = yield* recordOf(config);
-            yield* tokenStore.clear;
-            yield* Effect.option(session.send(TokensEvent.SignOutRequested()));
-            const entry = Option.filter(record, () => mark._tag === "Settled");
-            const vault = yield* Semaphore.withPermit(queueLock)(
-              Effect.gen(function* () {
-                if (Option.isSome(entry)) {
-                  const list = yield* waitingRevocations;
-                  yield* keepRevocations([
-                    ...list,
-                    {
-                      refreshToken: entry.value.refreshToken,
-                      issuer: entry.value.issuer,
-                    },
-                  ]);
-                }
-                return yield* Effect.option(
-                  signingOut.send(SignOutEvent.SignOutRequested({ mark })),
-                );
-              }),
-            );
-            const queued = Option.exists(
-              vault,
-              ({ _tag }) => _tag === "Queued",
-            );
+            const ended = yield* session.endInLock;
+            if (Option.isNone(ended)) return Option.none();
+            const { config, mark, record } = ended.value;
+            const queued = yield* revocationQueue.queue(mark, record);
             yield* apply(AccountEvent.SignOutRequested());
             yield* FiberHandle.clear(retryWait);
             return Option.some({
@@ -755,14 +371,11 @@ export const layerAccount = (options: AccountOptions) =>
           flow: "sign-out",
           state: yield* newAttemptId,
         } as const;
-        yield* openPage(owner).pipe(
-          Effect.andThen(
-            browser.endSession(endSessionUrl(config, hint, owner.state)),
-          ),
-          Effect.tapError(() => forgetPage(owner)),
-          Effect.ignore,
-        );
-        if (queued) yield* settle(config);
+        yield* showPage(
+          owner,
+          browser.endSession(endSessionUrl(config, hint, owner.state)),
+        ).pipe(Effect.ignore);
+        if (queued) yield* revocationQueue.settle(config);
       }).pipe(Effect.withSpan("Account.signOut"), withLogCategory("account"));
 
       const openSignInPage = Effect.fnUntraced(function* (
@@ -772,11 +385,7 @@ export const layerAccount = (options: AccountOptions) =>
         const owner = { flow: "sign-in", state: id } as const;
         const opened = yield* Option.match(url, {
           onNone: () => Effect.fail(BrowserOpenFailed.make({})),
-          onSome: (page) =>
-            openPage(owner).pipe(
-              Effect.andThen(browser.open(page.href)),
-              Effect.tapError(() => forgetPage(owner)),
-            ),
+          onSome: (page) => showPage(owner, browser.open(page.href)),
         }).pipe(Effect.result);
         if (Result.isSuccess(opened)) return;
         yield* pending.end(id);
@@ -875,12 +484,7 @@ export const layerAccount = (options: AccountOptions) =>
             const waiting = yield* machine.state;
             if (waiting._tag !== "SigningIn" || waiting.attempt.id !== id)
               return "cancelled" as const;
-            const kept = yield* keep(config, tokens);
-            yield* Effect.option(
-              session.send(
-                TokensEvent.AttemptSucceeded({ config, access: kept }),
-              ),
-            );
+            yield* session.beginInLock(config, tokens);
             yield* apply(AccountEvent.AttemptSucceeded({ attempt: id }));
             return "signed-in" as const;
           }),
@@ -1053,18 +657,15 @@ export const layerAccount = (options: AccountOptions) =>
         const { id } = current.attempt;
         const { code } = current.attempt.via;
         const owner = { flow: "code", state: id } as const;
-        yield* openPage(owner).pipe(
-          Effect.andThen(browser.open(code.verificationUriComplete)),
-          Effect.tapError(() => forgetPage(owner)),
-        );
+        yield* showPage(owner, browser.open(code.verificationUriComplete));
       }).pipe(Effect.withSpan("Account.openCodePage"));
 
       const openCloudPage = Effect.fn("Account.openCloudPage")(function* (
         cloudPage: CloudPage,
       ) {
-        const current = yield* session.state;
-        if (current._tag === "None") return;
-        yield* browser.open(cloudPageUrl(current.config, cloudPage));
+        const cloud = yield* session.config;
+        if (Option.isNone(cloud)) return;
+        yield* browser.open(cloudPageUrl(cloud.value, cloudPage));
       });
 
       const failed = (reason: CallbackFailure) =>

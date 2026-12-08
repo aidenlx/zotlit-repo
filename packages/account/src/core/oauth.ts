@@ -50,6 +50,19 @@ export class TokenRequestFailed extends Schema.TaggedError<
   refusal: Schema.optionalKey(Refusal),
 }) {}
 
+export const tokenFailureLog = (
+  operation: "exchange" | "refresh" | "revoke" | "code" | "code-token",
+  { reason, status, refusal }: TokenRequestFailed,
+) =>
+  Effect.logWarning("An account token request failed").pipe(
+    Effect.annotateLogs({
+      operation,
+      category: reason,
+      ...(status === undefined ? {} : { status }),
+      ...(refusal === undefined ? {} : { code: refusal.code }),
+    }),
+  );
+
 export class InsecureIssuer extends Schema.TaggedError<
   InsecureIssuer,
   { readonly brand: unique symbol }
