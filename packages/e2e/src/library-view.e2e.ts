@@ -2498,8 +2498,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
   async function reloadWindow(): Promise<void> {
     await obRun(
       run.vaultId,
-      async ({ app, page }) => {
+      async ({ app, zotlit, page }) => {
         page.scratch.libraryBeforeReload = true;
+        await zotlit.services.bridge.runPromise(zotlit.services.settings.flush);
         void app.workspace.requestSaveLayout.run();
       },
       undefined,
