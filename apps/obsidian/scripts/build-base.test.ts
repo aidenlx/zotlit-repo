@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { build, parseSync, Visitor } from "vite";
+import { build, normalizePath, parseSync, Visitor } from "vite";
 import { describe, expect, it } from "vitest";
 
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
@@ -127,7 +127,7 @@ describe("pluginBuildBase", () => {
             : [],
       );
       expect(moduleIds.filter((id) => id.endsWith(".json"))).toEqual([
-        fullContractIRPath,
+        normalizePath(fullContractIRPath),
       ]);
     },
   );
