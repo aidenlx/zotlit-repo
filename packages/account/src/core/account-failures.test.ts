@@ -1020,6 +1020,34 @@ describe("a Cancel while the sign-in completes", () => {
   );
 });
 
+describe("two callbacks of one sign-in attempt", () => {
+  it.effect(
+    "answers the second callback as used while the first exchanges the code, and sends the code once",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, callback } = yield* vault;
+        const exchange = yield* gate();
+        cloud.script.token = Effect.andThen(exchange.held, granted);
+        cloud.script.me = answers.json(200, ME);
+        yield* service.signIn;
+        const params = callback();
+
+        const first = yield* Effect.forkChild(service.receiveCallback(params));
+        yield* exchange.reached;
+        const second = yield* service.receiveCallback(params);
+        yield* Deferred.succeed(exchange.release, undefined);
+        const outcome = yield* Fiber.join(first);
+
+        assert.deepStrictEqual(
+          second,
+          CallbackOutcome.Failed({ reason: "used" }),
+        );
+        assert.deepStrictEqual(outcome, CallbackOutcome.SignedIn());
+        assert.lengthOf(cloud.tokenRequests(), 1);
+      }),
+  );
+});
+
 describe("the browser page of a sign-in attempt", () => {
   it.effect(
     "closes the page at a callback that arrives after the sign-in expired",
@@ -2436,6 +2464,155 @@ describe("the poll of a sign-in with a code", () => {
         assert.deepStrictEqual(polls, [1000, 5000]);
         const state = yield* service.state;
         assert.strictEqual(state._tag, "SignedIn");
+      }),
+  );
+
+  it.effect("adds five seconds to the wait after a slow_down answer", () =>
+    Effect.gen(function* () {
+      const { cloud, service } = yield* vault;
+      const polls: number[] = [];
+      cloud.script.device = codeIssued(60);
+      cloud.script.token = polled(polls, () =>
+        polls.length === 1
+          ? answers.json(400, { error: "slow_down" })
+          : granted,
+      );
+      cloud.script.me = answers.json(200, ME);
+
+      yield* service.signInWithCode;
+      yield* TestClock.adjust(Duration.seconds(10));
+
+      assert.deepStrictEqual(polls, [1000, 7000]);
+      const state = yield* service.state;
+      assert.strictEqual(state._tag, "SignedIn");
+    }),
+  );
+
+  it.effect("doubles the wait that slow_down set after a lost poll", () =>
+    Effect.gen(function* () {
+      const { cloud, service } = yield* vault;
+      const polls: number[] = [];
+      cloud.script.device = codeIssued(60);
+      cloud.script.token = polled(polls, () => {
+        switch (polls.length) {
+          case 1:
+            return answers.json(400, { error: "slow_down" });
+          case 2:
+            return answers.transport;
+          default:
+            return granted;
+        }
+      });
+      cloud.script.me = answers.json(200, ME);
+
+      yield* service.signInWithCode;
+      yield* TestClock.adjust(Duration.seconds(30));
+
+      assert.deepStrictEqual(polls, [1000, 7000, 19_000]);
+      const state = yield* service.state;
+      assert.strictEqual(state._tag, "SignedIn");
+    }),
+  );
+
+  it.effect(
+    "goes back to the interval of the code after the wait of a refused poll",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service } = yield* vault;
+        const polls: number[] = [];
+        cloud.script.device = codeIssued(60);
+        cloud.script.token = polled(polls, () => {
+          switch (polls.length) {
+            case 1:
+              return Effect.succeed({
+                status: 429,
+                body: "",
+                headers: { "retry-after": "4" },
+              });
+            case 2:
+              return pending;
+            default:
+              return granted;
+          }
+        });
+        cloud.script.me = answers.json(200, ME);
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(10));
+
+        assert.deepStrictEqual(polls, [1000, 5000, 6000]);
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SignedIn");
+      }),
+  );
+
+  it.effect(
+    "ends the browser attempt when you switch to a code during its exchange, so the token answer signs no vault in",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, store, callback } = yield* vault;
+        const exchange = yield* gate();
+        const sent: number[] = [];
+        cloud.script.device = codeIssued(60);
+        cloud.script.token = polled(sent, () =>
+          sent.length === 1 ? Effect.andThen(exchange.held, granted) : pending,
+        );
+        yield* service.signIn;
+
+        const completion = yield* Effect.forkChild(
+          service.receiveCallback(callback()),
+        );
+        yield* exchange.reached;
+        yield* service.signInWithCode;
+        yield* Deferred.succeed(exchange.release, undefined);
+        const outcome = yield* Fiber.join(completion);
+
+        assert.deepStrictEqual(outcome, CallbackOutcome.Withdrawn());
+        const state = yield* service.state;
+        assert.strictEqual(
+          state._tag === "SigningIn" && state.attempt.via._tag,
+          "Shown",
+        );
+        assert.deepStrictEqual(store.held.record, Option.none());
+        yield* service.cancelSignIn;
+      }),
+  );
+
+  it.effect(
+    "ends the browser sign-in that a killed app left, so its callback after a cancelled code sign-in signs no vault in",
+    () =>
+      Effect.gen(function* () {
+        const killed = yield* vault;
+        yield* killed.service.signIn;
+        const stale = killed.callback();
+        const {
+          cloud,
+          pending: store,
+          service,
+        } = yield* vaultWith([...killed.pending.routes.values()]);
+        for (const [state, transaction] of killed.pending.transactions)
+          store.transactions.set(state, transaction);
+        cloud.script.device = codeIssued(60);
+        cloud.script.token = granted;
+        cloud.script.me = answers.json(200, ME);
+
+        yield* service.signInWithCode;
+        yield* service.cancelSignIn;
+        const outcome = yield* service.receiveCallback(stale);
+
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "unknown-state" }),
+        );
+        assert.lengthOf(cloud.tokenRequests(), 0);
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({
+            notice: "cancelled",
+            revocationPending: false,
+          }),
+        );
       }),
   );
 
