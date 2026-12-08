@@ -1,6 +1,7 @@
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { RefusalKind } from "./refusal.ts";
+import { shownRetryTime } from "./refusal.ts";
 import type { AccountState, CallbackOutcome, Via } from "./state.ts";
 
 export type SignInView =
@@ -27,10 +28,10 @@ const shownCode = (userCode: string) =>
     ? `${userCode.slice(0, 4)}-${userCode.slice(4)}`
     : userCode;
 
-export const codeRefusedText = (kind: RefusalKind, time: number): string =>
+export const codeRefusedText = (kind: RefusalKind, retryAt: number): string =>
   kind === "limit"
-    ? m.account_sign_in_code_refused({ time })
-    : m.settings_account_unavailable({ time });
+    ? m.account_sign_in_code_refused({ time: shownRetryTime(retryAt) })
+    : m.settings_account_unavailable({ time: shownRetryTime(retryAt) });
 
 function attemptView(via: Via): SignInView {
   switch (via._tag) {

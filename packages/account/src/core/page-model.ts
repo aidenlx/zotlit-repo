@@ -3,6 +3,7 @@ import { Option } from "effect";
 import type { Me } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { shownRetryTime } from "./refusal.ts";
 import { codeRefusedText } from "./sign-in-model.ts";
 import type { AccountState, SignedOutNotice, Warning } from "./state.ts";
 import { checksAgain } from "./state.ts";
@@ -105,9 +106,13 @@ export function warningText(warning: Warning): string | undefined {
     case "UpdateRequired":
       return m.settings_account_update_required();
     case "TooMany":
-      return m.settings_account_too_many_requests({ time: warning.retryAt });
+      return m.settings_account_too_many_requests({
+        time: shownRetryTime(warning.retryAt),
+      });
     case "Unavailable":
-      return m.settings_account_unavailable({ time: warning.retryAt });
+      return m.settings_account_unavailable({
+        time: shownRetryTime(warning.retryAt),
+      });
   }
 }
 

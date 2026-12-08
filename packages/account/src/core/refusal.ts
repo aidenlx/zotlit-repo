@@ -4,6 +4,11 @@ import { Headers } from "effect/http";
 
 export const DEFAULT_WAIT_SECONDS = 60;
 
+const MINUTE_MS = Duration.toMillis(Duration.minutes(1));
+
+export const shownRetryTime = (retryAt: number): number =>
+  Math.ceil(retryAt / MINUTE_MS) * MINUTE_MS;
+
 export const RefusalKind = Schema.Literals(["limit", "unavailable"]);
 export type RefusalKind = typeof RefusalKind.Type;
 

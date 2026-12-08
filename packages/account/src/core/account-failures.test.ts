@@ -28,6 +28,7 @@ import type { CloudConfig } from "./cloud.ts";
 import { accountRows, identityText, planText } from "./page-model.ts";
 import type { PendingRoute } from "./ports.ts";
 import { Online } from "./ports.ts";
+import { shownRetryTime } from "./refusal.ts";
 import {
   attemptEndNotice,
   callbackNotice,
@@ -585,7 +586,9 @@ describe("a read that the cloud refuses (F23)", () => {
         assert.strictEqual(row?.plan, planText(ME));
         assert.include(
           row?.warning,
-          new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(retryAt),
+          new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(
+            shownRetryTime(retryAt),
+          ),
         );
       }),
   );

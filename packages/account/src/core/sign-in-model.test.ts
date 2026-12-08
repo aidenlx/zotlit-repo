@@ -116,6 +116,36 @@ describe("the view of the Sign-in dialog", () => {
     });
   });
 
+  it.each([
+    ["too many codes", "limit", m.account_sign_in_code_refused],
+    ["an unavailable cloud", "unavailable", m.settings_account_unavailable],
+  ] as const)(
+    "rounds the time to try again after %s up to the next minute",
+    (_, kind, message) => {
+      expect(
+        signInView(
+          attemptVia(
+            Via.Refused({
+              kind,
+              retryAt: DateTime.toEpochMillis(
+                DateTime.makeUnsafe("2026-12-07T09:01:30Z"),
+              ),
+              wait: "running",
+            }),
+          ),
+        ),
+      ).toEqual({
+        kind: "refused",
+        text: message({
+          time: DateTime.toEpochMillis(
+            DateTime.makeUnsafe("2026-12-07T09:02:00Z"),
+          ),
+        }),
+        tryAgain: "off",
+      });
+    },
+  );
+
   it("is done when signed in", () => {
     expect(
       signInView(signedIn(AccountRead.Loading({ last: Option.none() }))),

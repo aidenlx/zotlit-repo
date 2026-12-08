@@ -348,6 +348,69 @@ describe("the rows of the Account group", () => {
     },
   );
 
+  const HALF_PAST = DateTime.toEpochMillis(
+    DateTime.makeUnsafe("2026-12-07T09:01:30Z"),
+  );
+  const NEXT_MINUTE = DateTime.toEpochMillis(
+    DateTime.makeUnsafe("2026-12-07T09:02:00Z"),
+  );
+  const ON_THE_MINUTE = DateTime.toEpochMillis(
+    DateTime.makeUnsafe("2026-12-07T09:01:00Z"),
+  );
+  const refusedAt = (kind: "limit" | "unavailable", retryAt: number) =>
+    AccountState.SigningIn({
+      attempt: {
+        id: "state-1",
+        config: CONFIG,
+        via: Via.Refused({ kind, retryAt, wait: "running" }),
+      },
+    });
+
+  it.each([
+    [
+      "too many requests",
+      (retryAt: number) =>
+        signedIn(
+          AccountRead.Read({
+            me: ADA,
+            warning: Warning.TooMany({ retryAt, wait: "running" }),
+          }),
+        ),
+      m.settings_account_too_many_requests,
+    ],
+    [
+      "an unavailable cloud",
+      (retryAt: number) =>
+        signedIn(
+          AccountRead.Read({
+            me: ADA,
+            warning: Warning.Unavailable({ retryAt, wait: "running" }),
+          }),
+        ),
+      m.settings_account_unavailable,
+    ],
+    [
+      "a refused code",
+      (retryAt: number) => refusedAt("limit", retryAt),
+      m.account_sign_in_code_refused,
+    ],
+    [
+      "a code request that the cloud could not answer",
+      (retryAt: number) => refusedAt("unavailable", retryAt),
+      m.settings_account_unavailable,
+    ],
+  ])(
+    "rounds the time to try again after %s up to the next minute, and keeps a time on the minute",
+    (_, stateAt, message) => {
+      expect(accountRows(stateAt(HALF_PAST))[0]?.warning).toBe(
+        message({ time: NEXT_MINUTE }),
+      );
+      expect(accountRows(stateAt(ON_THE_MINUTE))[0]?.warning).toBe(
+        message({ time: ON_THE_MINUTE }),
+      );
+    },
+  );
+
   it("turns Check again on when the wait ends, and keeps the time", () => {
     const state = signedIn(
       AccountRead.Unread({
