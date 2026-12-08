@@ -7,8 +7,7 @@ Only Zotero's reader computes those two values; the backend stores whatever the
 Local API receives. The Sort Index's middle field is an **index** into the
 page's Structured Characters, so it depends on Zotero's own glyph extraction,
 dedupe and line grouping — which is why this package carries a copy of the
-upstream modules rather than an equivalent of its own. See
-[ADR 0040](../../apps/obsidian/docs/adr/0040-the-sort-index-and-page-label-are-computed-in-obsidian-from-a-port-of-zoteros-text-structure.md).
+upstream modules rather than an equivalent of its own.
 
 ## What is inside
 
@@ -53,5 +52,4 @@ writes through the characters. `structureChars` is the same step for one page.
 `src/parity.test.ts` runs Zotero's pinned modules in Node over the Fixture PDFs
 and compares the Page Labels and the text ranges, then reproduces the Sort
 Index strings Zotero itself wrote into the Fixture. It needs
-a Zotero checkout; it skips with an explanation when there is none. See
-[`AGENTS.md`](./AGENTS.md).
+a Zotero checkout; it skips with an explanation when there is none.

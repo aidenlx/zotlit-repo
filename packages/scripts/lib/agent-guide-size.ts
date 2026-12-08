@@ -10,23 +10,11 @@ export const GUIDE_LIMITS = {
   package: { lines: 100, words: 1200 },
 } as const satisfies Record<string, GuideCount>;
 
-export const GUIDE_BASELINE: Readonly<Record<string, GuideCount>> = {
-  "apps/docs/AGENTS.md": { lines: 93, words: 2816 },
-  "apps/obsidian/AGENTS.md": { lines: 51, words: 1317 },
-  "packages/account/AGENTS.md": { lines: 30, words: 1207 },
-  "packages/db/AGENTS.md": { lines: 81, words: 2272 },
-  "packages/item-query/AGENTS.md": { lines: 57, words: 2331 },
-  "packages/zotero-compat/AGENTS.md": { lines: 65, words: 1586 },
-};
+export const GUIDE_BASELINE: Readonly<Record<string, GuideCount>> = {};
 
 export const SKILL_LIMIT = 1200;
 
-export const SKILL_CEILINGS: Readonly<Record<string, number>> = {
-  "ask-matt": 2000,
-  "be-ambitious": 2000,
-  "code-review": 1900,
-  "diagnosing-bugs": 1600,
-};
+export const SKILL_CEILINGS: Readonly<Record<string, number>> = {};
 
 export const UPSTREAM_SKILLS: ReadonlySet<string> = new Set([
   "codebase-design",

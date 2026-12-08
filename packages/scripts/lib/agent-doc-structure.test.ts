@@ -119,8 +119,8 @@ describe("checkNoSubmodules", () => {
         { mode: "160000", path: "packages/pdfjs-dist" },
       ]),
     ).toEqual([
-      ".gitmodules: the repository has no submodules (ADR 0082). Vendor upstream files with packages/scripts/scripts/vendor-upstream.ts.",
-      "packages/pdfjs-dist is a submodule (ADR 0082): vendor its files with packages/scripts/scripts/vendor-upstream.ts instead.",
+      ".gitmodules: the repository has no submodules. Vendor upstream files with packages/scripts/scripts/vendor-upstream.ts.",
+      "packages/pdfjs-dist is a submodule: vendor its files with packages/scripts/scripts/vendor-upstream.ts instead.",
     ]);
   });
 });

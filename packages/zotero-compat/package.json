@@ -14,7 +14,6 @@
   },
   "scripts": {
     "generate:client-data": "node scripts/generate-client-data.ts && oxfmt src/isbn-ranges.ts src/date-formats.ts",
-    "generate:known-differences": "node scripts/generate-known-differences.ts && oxfmt AGENTS.md",
     "lint": "oxlint",
     "test": "vitest run"
   },

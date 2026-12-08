@@ -336,7 +336,7 @@ Every build copies packages/scripts/lib/fixture/pristine-zotero.sqlite.gz — a
 Zotero ${PINNED_ZOTERO_VERSION} database, created by Zotero itself — and inserts the Fixture Spec's
 rows into the copy, so the Paired Zotero opens a database of its own making.
 The template declares userdata ${PRISTINE_SCHEMA_VERSIONS.userdata} / compatibility ${PRISTINE_SCHEMA_VERSIONS.compatibility}, and a build fails when it
-declares anything else. See ADR 0022.
+declares anything else.
 
 The same harvest captures the CSL styles that first run unpacked, as
 packages/scripts/lib/fixture/pristine-styles.json.gz. Every build lays them down

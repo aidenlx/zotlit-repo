@@ -43,9 +43,6 @@ Expected: the setup file remains in place. The release build does not set the Fi
 ## Sync the Fixture on phones and the Android emulator
 
 Use the development builds of ZotLit and ZotLit Resource Pack. For each case, copy the complete phone vault, including its hidden `.obsidian` folder, to a fresh destination. Open it in Obsidian, enable community plugins, and open **Settings → ZotLit → Zotero**. Keep the Fixture command running.
-
-For device setup, file transfer, and inspection of Obsidian, follow `.agents/skills/obsidian-debug/android.md` or `.agents/skills/obsidian-debug/ios.md` in the repository.
-
 ### Real iPhone and Android phone on Wi-Fi
 
 Connect the computer and both phones to the same Wi-Fi network. Run `pnpm fixture mobile`. By default, the command binds `0.0.0.0` and prints the first non-loopback IPv4 address. To select a different address or a fixed port, replace `192.168.1.20` with the computer's Wi-Fi IPv4 address:

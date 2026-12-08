@@ -20,9 +20,7 @@ A CodeMirror 6 editor's keys are its own: bind them in its `keymap`, with `preve
 
 Reviewer checks:
 
-- A surface's key handler that inspects the DOM to decide whether some other layer is open (`aria-haspopup`, a marker attribute, `closest(...)`, a class) is a Scope missing in that other layer.
 - Each pushed Scope is popped on every exit path and follows the editor's window in a pop-out.
 - A Scope pushed over an Obsidian `Menu` at once, rather than as a child of the menu, ends up beneath the menu's own.
 - An element handler around a CodeMirror editor that acts on a key without checking `defaultPrevented` handles the key a second time.
 - A change to which layer hears a key that adds unit tests alone, while an E2E path already reaches the surface, leaves the Scope order unproved.
-- Workbench UI code uses Obsidian's own primitives ([ADR 0044](../docs/adr/0044-menus-and-popovers-are-obsidians-own-primitives.md)): it exposes open/close and the commands; the Obsidian host pushes the Scope.

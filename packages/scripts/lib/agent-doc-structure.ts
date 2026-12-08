@@ -104,11 +104,11 @@ export function checkNoSubmodules(entries: readonly IndexEntry[]): string[] {
   return entries.flatMap(({ mode, path }) => {
     if (path === ".gitmodules")
       return [
-        ".gitmodules: the repository has no submodules (ADR 0082). Vendor upstream files with packages/scripts/scripts/vendor-upstream.ts.",
+        ".gitmodules: the repository has no submodules. Vendor upstream files with packages/scripts/scripts/vendor-upstream.ts.",
       ];
     if (mode === "160000")
       return [
-        `${path} is a submodule (ADR 0082): vendor its files with packages/scripts/scripts/vendor-upstream.ts instead.`,
+        `${path} is a submodule: vendor its files with packages/scripts/scripts/vendor-upstream.ts instead.`,
       ];
     return [];
   });

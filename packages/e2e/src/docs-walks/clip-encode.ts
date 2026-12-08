@@ -412,7 +412,7 @@ if (import.meta.main) {
         "DOCS_WALK_CLIP: a JSON object of settings that overrides both, such as '{\"zoom\":1.2}'.",
         "DOCS_WALK_CLIP_FILE: a JSON file of the same, applied under DOCS_WALK_CLIP.",
         "",
-        "The track used is written to <dir>/track.json. See packages/e2e/AGENTS.md, Docs walks.",
+        "The track used is written to <dir>/track.json.",
       ].join("\n"),
     )
     .strict()

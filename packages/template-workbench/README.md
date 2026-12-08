@@ -23,13 +23,12 @@ owner, and the Workbench core imports it from there:
   the Signature Hint class in the plugin's theme hooks.
 
 The core carries no logger: it names every decision a host acts on in the value it
-returns — a `WorkbenchProblem`, a `RenderDiagnostic` — so the host logs. That is a scoped exception to
-[the logging policy](../../policies/logging.md).
+returns — a `WorkbenchProblem`, a `RenderDiagnostic` — so the host logs.
 
 ## Document
 
 `document/` owns one Profile document and its editing rules.
-The complete source is the authority ([ADR 0032](../../docs/adr/0032-the-template-workbench-edits-one-source-document.md)):
+The complete source is the authority:
 
 - `WorkbenchDocumentController` — a headless master `EditorState` holding the
   only undo history. It re-derives the slice ranges and the Problems list from
@@ -362,7 +361,5 @@ Recorded from the prototype review; these affect editing, not rendering.
 - Loop-variable inference, JavaScript local-variable scope, bracket-path
   completion (`zt["title"]`), and screen reader and IME audits are outside the
   port.
-- [ADR 0035](../../docs/adr/0035-profile-annotation-section.md) replaced the
-  earlier rule that gave both `annotation` and `managed` a paired-tag
-  completion. The Annotation Section now starts at the `ANNOTATION_HEADER`
-  line, so only `managed` completes as a paired block.
+- The Annotation Section starts at the `ANNOTATION_HEADER` line, so only
+  `managed` completes as a paired block.

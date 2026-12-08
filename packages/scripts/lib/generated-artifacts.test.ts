@@ -63,7 +63,6 @@ function runner(changes: Record<string, string>) {
 }
 
 describe("checkGenerated", () => {
-  const GUIDE = "packages/zotero-compat/AGENTS.md";
   const TABLE = "packages/zotero-reads/src/worker/web-api-machine.table.md";
 
   it("regenerates and compares every registered output on a code change, stage by stage", async () => {
@@ -85,17 +84,17 @@ describe("checkGenerated", () => {
     await expect(checkGenerated("all", run)).rejects.toThrow(TABLE);
   });
 
-  it("fails a guide-only change whose generated block differs from its source", async () => {
-    const run = runner({ [GUIDE]: "regenerated" });
-    await expect(checkGenerated([GUIDE], run)).rejects.toThrow(GUIDE);
+  it("regenerates only the output that a change touches, and fails when it differs", async () => {
+    const run = runner({ [TABLE]: "regenerated" });
+    await expect(checkGenerated([TABLE], run)).rejects.toThrow(TABLE);
     expect(run.tasks).toEqual([
-      ["@zotlit/zotero-compat#generate:known-differences"],
+      ["@zotlit/zotero-reads#generate:machine-table"],
     ]);
   });
 
-  it("passes a guide-only change outside the generated block", async () => {
+  it("passes a change to a generated output that matches its source", async () => {
     const run = runner({});
-    await expect(checkGenerated([GUIDE], run)).resolves.toBeUndefined();
+    await expect(checkGenerated([TABLE], run)).resolves.toBeUndefined();
     expect(run.tasks).toHaveLength(1);
   });
 

@@ -153,12 +153,7 @@ components:
 # ZotLit docs site: the Journal design
 
 This file is the design source of the docs site. The front matter holds the
-tokens, and `src/design-tokens.css` is generated from it. The prose holds the
-intent and the rules. `@registry.json` lists the components, and the lint
-(`@oxlint.config.ts`) holds a change to the tokens and the kit. For the logo
-and the wordmark, use [the brand specification](../../docs/brand.md). The UI
-that the plugin draws inside Obsidian has its own source,
-`packages/obsidian-kit/DESIGN.md`.
+tokens. The prose holds the intent and the rules.
 
 ## Overview
 
@@ -181,10 +176,7 @@ the reader is doing.
 
 ## Colors
 
-Colours are roles. `src/styles.css` gives each role to the Fumadocs token of
-the same name (`--color-fd-<name>`), so Fumadocs' own components take the
-theme. A `dark-<name>` token is the value of `<name>` in the dark scheme;
-classes name the role alone.
+Colours are roles; classes name the role alone.
 
 - **Ground** (`background`), **surface** (`card`), **ink** (`foreground`),
   **muted ink** (`muted-foreground`), **line** (`border`), **quiet fill**
@@ -204,8 +196,7 @@ classes name the role alone.
 - **The brand inks** belong to the mark and the wordmark; the theme leaves
   them alone.
 
-Each text and surface pair that the site uses is a `components` entry in the
-front matter, so the contrast check covers it. Add the pair when you add a
+Add a `components` entry for each text and surface pair when you add a
 colour.
 
 ## Typography
@@ -250,9 +241,7 @@ their faces.
 
 The page scrolls as one document in a centred column. Sections sit apart by
 generous vertical space and a hairline, and each screen has one focal point.
-Spacing uses Tailwind's scale. Widths, grids and positions belong to each
-surface, so layout values are free; type, colour, radius and shadow come from
-the tokens. The landing page changes its layout with the window width in CSS,
+The landing page changes its layout with the window width in CSS,
 with breakpoint variants, so the first client render matches the prerendered
 page.
 
@@ -303,8 +292,6 @@ Values follow the `better-ui` skill.
 
 ## Components
 
-`@registry.json` lists every shared component with its file and its purpose.
-
 - **The kit** owns the look of each control. A call site names a variant and
   adds layout classes only; a new look is a new variant in the kit.
 - **Buttons.** One leading action per view, filled (`primary`). The other
@@ -317,9 +304,6 @@ Values follow the `better-ui` skill.
 
 ## Do's and Don'ts
 
-- Do name a token or a kit variant for every type size, colour, radius and
-  shadow. When the design needs a new one, add it to the front matter or the
-  kit first.
 - Do measure contrast for every new pair, in light and dark.
 - Do show progress and state with a mark and text beside the colour.
 
@@ -330,7 +314,7 @@ before/after pair or a small table to prose.
 
 - **Recordings** show the real app doing one thing and end on the result.
   Every recording plays in the one recording player, loaded on demand over a
-  prerendered still (ADR 0005).
+  prerendered still.
 - **Replicas** are small app windows built in HTML from ZotLit's own labels
   and Lucide icons, in a plain window frame of our own. Obsidian's stylesheet
   and window chrome stay out.

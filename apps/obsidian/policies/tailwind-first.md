@@ -1,7 +1,6 @@
 # Tailwind-first
 
-Styling is a `zt:` utility on the element that needs it. `/obsidian-css` carries the
-tokens, the native wrappers, and the `.zt-root` preflight.
+Styling is a `zt:` utility on the element that needs it.
 
 - A feature draws a control with the kit (`packages/obsidian-kit/registry.json`). The
   reviewer checks each new element that draws its own border, background, or focus ring:
@@ -20,11 +19,7 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   names the ancestor in an arbitrary variant,
   `zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100`, which
   compiles to `:has()` on the ancestor compound, outside `:is()`. Prefer it over
-  `group-has-*` and `in-[…:has()]`: the lint rule `zotlit-css/no-ancestor-has-variant`
-  reports those, and `pnpm check:bundle` reads the selectors of the shipped stylesheets
-  and measures one style recalculation with each sheet on and off. The
-  [host-cost pass](../../../.agents/skills/code-review/host-cost.md) of `/code-review`
-  gives the reason.
+  `group-has-*` and `in-[…:has()]`.
 - In a recursive tree — a Match group, an explorer node — an item styles its own state
   with a child selector, `zt:[&:hover>[data-part=handle]]:opacity-100`. A named
   `group-*/name` variant matches every ancestor of that name, so one hover lights every
@@ -36,6 +31,6 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   `style.css` in `views/<view>/` or `services/<service>/`, and a shared component's own
   stylesheet in `components/` named after it — `packages/obsidian-kit/src/components/chooser.css` for
   `packages/obsidian-kit/src/components/chooser.tsx`. `packages/obsidian-kit/src/theme.css` holds the Tailwind theme and the styles that
-  belong to no single owner; the host's `src/zt-main.css` imports it and lists the `@source` folders. The theme stylesheet turns off automatic source detection (`source(none)`) and leaves tests, fixtures and Markdown out with `@source not`, so only shipped code adds rules to the sheet; `pnpm check:bundle` fails a sheet whose sources reach those files.
+  belong to no single owner; the host's `src/zt-main.css` imports it and lists the `@source` folders. The theme stylesheet turns off automatic source detection (`source(none)`) and leaves tests, fixtures and Markdown out with `@source not`, so only shipped code adds rules to the sheet.
 
-Mark each plugin UI root (`ItemView.contentEl`, modal `contentEl`, settings pane) with `zt-root` so the scoped Tailwind preflight applies. See `/obsidian-css` → Scoped preflight.
+Mark each plugin UI root (`ItemView.contentEl`, modal `contentEl`, settings pane) with `zt-root` so the scoped Tailwind preflight applies.

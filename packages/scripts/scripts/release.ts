@@ -166,7 +166,7 @@ async function completeRelease(): Promise<void> {
   await returnTo(releaseRef);
   const stable = bumps.some((bump) => prerelease(bump.next) === null);
   p.outro(
-    `Landed ${summary}. release.yml publishes it from ${releaseBranch}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.${stable ? " Deploy the production docs site with `pnpm site:release --to` (the site-release skill)." : ""}`,
+    `Landed ${summary}. release.yml publishes it from ${releaseBranch}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.${stable ? " Deploy the production docs site with `pnpm site:release --to`." : ""}`,
   );
 }
 

@@ -41,7 +41,7 @@ export const noObsidianClass: Rule = {
     },
     messages: {
       obsidianClass:
-        'Draw "{{name}}" with zt: utilities over Obsidian\'s variables, or use the wrapper in packages/obsidian-kit/src/components/obsidian/ (see the obsidian-css skill).',
+        'Draw "{{name}}" with zt: utilities over Obsidian\'s variables, or use the wrapper in packages/obsidian-kit/src/components/obsidian/.',
     },
     schema: [],
   },
@@ -101,7 +101,7 @@ export const classInCn: Rule = {
     },
     messages: {
       classOutsideCn:
-        "The class lint reads class strings only inside cn(…) and cva(…); wrap the class string in cn(…) or declare it with cva(…) (see the obsidian-css skill).",
+        "The class lint reads class strings only inside cn(…) and cva(…); wrap the class string in cn(…) or declare it with cva(…).",
     },
     schema: [],
   },
@@ -159,7 +159,7 @@ export const noSettingInReact: Rule = {
     docs: { description: "Build form rows in React from JSX." },
     messages: {
       setting:
-        "Build the row in JSX: a label, the control from packages/obsidian-kit/src/components/obsidian/, and zt: utilities (see the obsidian-css skill).",
+        "Build the row in JSX: a label, the control from packages/obsidian-kit/src/components/obsidian/, and zt: utilities.",
     },
     schema: [],
   },
