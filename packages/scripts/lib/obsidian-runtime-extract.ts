@@ -8,14 +8,15 @@ export const runAsarExtractScript = async (
   script: "probe-version.mjs" | "extract.mjs",
   archive: string,
 ) => {
-  const skill = join(
+  const scripts = join(
     await getWorkspaceRoot(import.meta.dirname),
-    ".agents",
-    "skills",
-    "obsidian-asar-extract",
+    "packages",
+    "scripts",
+    "scripts",
+    "obsidian-asar",
   );
   return await promisify(execFile)(process.execPath, [
-    join(skill, script),
+    join(scripts, script),
     "--asar",
     archive,
   ]);

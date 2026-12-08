@@ -13,15 +13,16 @@ vi.mock("@pnpm/find-workspace-dir", () => ({
 it("hands a Windows archive path to the extract script unchanged", async () => {
   using workspace = mkdtempDisposableSync(join(tmpdir(), "zt-asar-extract-"));
   fakeWorkspace.root = workspace.path;
-  const skill = join(
+  const scripts = join(
     workspace.path,
-    ".agents",
-    "skills",
-    "obsidian-asar-extract",
+    "packages",
+    "scripts",
+    "scripts",
+    "obsidian-asar",
   );
-  mkdirSync(skill, { recursive: true });
+  mkdirSync(scripts, { recursive: true });
   writeFileSync(
-    join(skill, "probe-version.mjs"),
+    join(scripts, "probe-version.mjs"),
     "console.log(JSON.stringify(process.argv.slice(2)));\n",
   );
   const archive = String.raw`C:\Users\runneradmin\AppData\Roaming\obsidian\obsidian-1.15.1.asar`;

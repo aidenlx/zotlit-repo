@@ -9,6 +9,7 @@
         "lib/**",
         "scripts/design-warnings.ts",
         "scripts/memory-gate.ts",
+        "scripts/obsidian-asar/**",
         "scripts/obsidian-cli.ts",
         "scripts/obsidian-vault.ts",
         "!**/*.test.ts",

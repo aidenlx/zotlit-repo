@@ -324,7 +324,14 @@ export async function openDocsWalk(
       await execFileAsync(
         process.execPath,
         [
-          join(root, ".agents", "skills", "docs-screenshot", "compose.mjs"),
+          join(
+            root,
+            "packages",
+            "scripts",
+            "scripts",
+            "docs-screenshot",
+            "compose.mjs",
+          ),
           join(images, `${name}.webp`),
           resolved,
         ],

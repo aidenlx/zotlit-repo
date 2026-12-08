@@ -118,7 +118,7 @@ pnpm install --frozen-lockfile --prefer-offline --store-dir=/pnpm-store >/tmp/in
 export ZOTLIT_TOOLCHAIN="node-$(node --version)" TURBO_TELEMETRY_DISABLED=1
 runtime="node_modules/.ob-rev-$ZOTLIT_OBSIDIAN_RUNTIME"
 asar=/opt/obsidian/resources/obsidian.asar
-skill=.agents/skills/obsidian-asar-extract
+skill=packages/scripts/scripts/obsidian-asar
 if [[ ! -f "$runtime/app.js" && -f "$asar" && "$(node "$skill/probe-version.mjs" --asar "$asar")" == "$ZOTLIT_OBSIDIAN_RUNTIME" ]]; then
   node "$skill/extract.mjs" --asar "$asar" >/tmp/extract.log 2>&1 || { cat /tmp/extract.log >&2; exit 1; }
 fi
