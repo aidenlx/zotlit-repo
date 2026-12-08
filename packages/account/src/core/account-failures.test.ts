@@ -2601,6 +2601,32 @@ describe("the poll of a sign-in with a code", () => {
   );
 
   it.effect(
+    "U5: reads the account to its end when a Cancel comes after the code is allowed and before the first read answers",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, settled } = yield* vault;
+        const read = yield* gate();
+        cloud.script.device = codeIssued(60);
+        cloud.script.token = granted;
+        cloud.script.me = Effect.andThen(read.held, answers.json(200, ME));
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* read.reached;
+        yield* service.cancelSignIn;
+        yield* Deferred.succeed(read.release, undefined);
+
+        const state = yield* settled;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedIn({
+            account: AccountRead.Read({ me: ME, warning: Warning.None() }),
+          }),
+        );
+      }),
+  );
+
+  it.effect(
     "signs out with the reason that the code expired when nobody answers it in time",
     () =>
       Effect.gen(function* () {

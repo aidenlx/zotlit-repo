@@ -430,14 +430,12 @@ export const layerAccount = (options: AccountOptions) =>
           const cancelled = yield* apply(
             AccountEvent.AttemptEnded({ attempt: id, notice: "cancelled" }),
           );
-          if (Option.isSome(cancelled) && via._tag === "Browser")
-            yield* withdraw(id);
+          if (Option.isNone(cancelled)) return;
+          if (via._tag === "Browser") yield* withdraw(id);
+          yield* FiberHandle.clear(codePoll);
+          yield* FiberHandle.clear(codeWait);
         }),
-      ).pipe(
-        Effect.andThen(FiberHandle.clear(codePoll)),
-        Effect.andThen(FiberHandle.clear(codeWait)),
-        Effect.withSpan("Account.cancelSignIn"),
-      );
+      ).pipe(Effect.withSpan("Account.cancelSignIn"));
 
       const finishSignIn = (id: string, config: CloudConfig, tokens: Tokens) =>
         Semaphore.withPermit(tokenLock)(
