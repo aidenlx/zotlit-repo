@@ -1,3 +1,4 @@
+import type { Data } from "effect";
 import {
   Clock,
   Context,
@@ -356,14 +357,23 @@ export const layerAccount = (options: AccountOptions) =>
         yield* Effect.logWarning("Could not open the sign-in page");
       });
 
+      const startAttempt = (
+        started: Data.TaggedEnum.Args<AccountEvent, "SignInStarted">,
+      ) =>
+        Effect.tap(apply(AccountEvent.SignInStarted(started)), (applied) =>
+          Option.isSome(applied) ? endRoutes(() => true) : Effect.void,
+        );
+
       const signIn = Effect.gen(function* () {
         const config = yield* options.config;
         const authorized = yield* Effect.result(clientFor(config).authorize);
         if (Result.isFailure(authorized)) {
           const id = yield* newAttemptId;
-          const started = yield* apply(
-            AccountEvent.SignInStarted({ attempt: id, config, via: "browser" }),
-          );
+          const started = yield* startAttempt({
+            attempt: id,
+            config,
+            via: "browser",
+          });
           if (Option.isNone(started)) return;
           yield* apply(
             AccountEvent.AttemptEnded({ attempt: id, notice: "failed" }),
@@ -375,11 +385,12 @@ export const layerAccount = (options: AccountOptions) =>
         }
         const { url, transaction } = authorized.success;
         const id = transaction.state;
-        const started = yield* apply(
-          AccountEvent.SignInStarted({ attempt: id, config, via: "browser" }),
-        );
+        const started = yield* startAttempt({
+          attempt: id,
+          config,
+          via: "browser",
+        });
         if (Option.isNone(started)) return;
-        yield* endRoutes(() => true);
         const now = yield* Clock.currentTimeMillis;
         yield* pending.begin(
           {
@@ -528,9 +539,11 @@ export const layerAccount = (options: AccountOptions) =>
             yield* withdraw(current.attempt.id);
             return Option.some({ id, config });
           }
-          const started = yield* apply(
-            AccountEvent.SignInStarted({ attempt: id, config, via: "code" }),
-          );
+          const started = yield* startAttempt({
+            attempt: id,
+            config,
+            via: "code",
+          });
           return Option.map(started, () => ({ id, config }));
         }),
       );

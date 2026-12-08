@@ -2698,6 +2698,41 @@ describe("the poll of a sign-in with a code", () => {
   );
 
   it.effect(
+    "ends the browser sign-in that a killed app left when it starts, so its late callback signs no vault in after the time to try again of a refused code",
+    () =>
+      Effect.gen(function* () {
+        const killed = yield* vault;
+        yield* killed.service.signIn;
+        const stale = killed.callback();
+        const { cloud, pending, service } = yield* vaultWith([
+          ...killed.pending.routes.values(),
+        ]);
+        for (const [state, transaction] of killed.pending.transactions)
+          pending.transactions.set(state, transaction);
+        cloud.script.device = Effect.succeed({
+          status: 429,
+          body: "",
+          headers: { "retry-after": "60" },
+        });
+        cloud.script.token = granted;
+        cloud.script.me = answers.json(200, ME);
+
+        yield* service.signInWithCode;
+        yield* TestClock.adjust(Duration.seconds(60));
+        const outcome = yield* service.receiveCallback(stale);
+
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "unknown-state" }),
+        );
+        assert.strictEqual(pending.routes.size, 0);
+        assert.lengthOf(cloud.tokenRequests(), 0);
+        const state = yield* service.state;
+        assert.strictEqual(state._tag, "SigningIn");
+      }),
+  );
+
+  it.effect(
     "keeps the sign-in with the unavailable cloud and its time when the cloud answers the code request with a 503",
     () =>
       Effect.gen(function* () {
