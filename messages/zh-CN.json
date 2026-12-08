@@ -1914,7 +1914,7 @@
   "settings_account_sign_out_action": "退出登录",
   "settings_account_session_desc": "已登录 ZotLit Cloud。你在网站上所做的更改可能需要稍等才会显示在这里。",
   "settings_account_manage_action": "管理",
-  "settings_account_plan_none": "你没有方案。",
+  "settings_account_plan_none": "没有方案",
   "settings_account_plan_until": [
     {
       "declarations": [
@@ -1922,7 +1922,7 @@
         "local formatted = date: datetime dateStyle=long"
       ],
       "match": {
-        "formatted=*": "你的方案有效期至 {formatted}。"
+        "formatted=*": "方案有效期至 {formatted}。"
       }
     }
   ],

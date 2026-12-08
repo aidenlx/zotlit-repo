@@ -881,7 +881,7 @@
   "settings_account_sign_out_action": "Sign out",
   "settings_account_session_desc": "Signed in to ZotLit Cloud. Changes that you make on the website can take a moment to show here.",
   "settings_account_manage_action": "Manage",
-  "settings_account_plan_none": "You have no plan.",
+  "settings_account_plan_none": "No plan",
   "settings_account_plan_until": [
     {
       "declarations": [
@@ -889,7 +889,7 @@
         "local formatted = date: datetime dateStyle=long"
       ],
       "match": {
-        "formatted=*": "Your plan is active until {formatted}."
+        "formatted=*": "Plan active until {formatted}."
       }
     }
   ],

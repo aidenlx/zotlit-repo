@@ -488,6 +488,6 @@ describe("the plan line", () => {
   });
 
   it("writes the last day of the plan in English", () => {
-    expect(planText(ADA)).toMatch(/^Your plan is active until .*2099\.$/);
+    expect(planText(ADA)).toMatch(/^Plan active until .*2099\.$/);
   });
 });
