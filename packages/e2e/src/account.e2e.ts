@@ -538,24 +538,26 @@ describe.skipIf(!reachable)("Account", () => {
           "the Account group in the settings window to say that the sign-in is in progress",
         );
         await screenshotSettingsWindow("settings-window-waiting");
-        const stealing = (
-          await execFileAsync("herbstclient", [
-            "get",
-            "focus_stealing_prevention",
-          ])
-        ).stdout.trim();
-        step.defer(async () => {
+        if (process.env.ZOTLIT_RUN_CONTAINER) {
+          const stealing = (
+            await execFileAsync("herbstclient", [
+              "get",
+              "focus_stealing_prevention",
+            ])
+          ).stdout.trim();
+          step.defer(async () => {
+            await execFileAsync("herbstclient", [
+              "set",
+              "focus_stealing_prevention",
+              stealing,
+            ]);
+          });
           await execFileAsync("herbstclient", [
             "set",
             "focus_stealing_prevention",
-            stealing,
+            "false",
           ]);
-        });
-        await execFileAsync("herbstclient", [
-          "set",
-          "focus_stealing_prevention",
-          "false",
-        ]);
+        }
         await focusVaultWindow();
         const denied = new URL("obsidian://zotlit-auth/callback");
         denied.search = new URLSearchParams({
