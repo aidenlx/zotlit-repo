@@ -1,13 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Layer, Redacted } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
-import {
-  HttpApiBuilder,
-  HttpApiClient,
-  HttpApiMiddleware,
-} from "effect/http-api";
+import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 
 import {
+  AccountId,
   BearerAuth,
   layerClientVersionClient,
   lineOrigins,
@@ -15,53 +12,62 @@ import {
 } from "@zotlit/cloud-contract";
 import { layerFake } from "@zotlit/cloud-contract/fake";
 
+const PLAN_ENDS_AT = DateTime.toDateUtc(
+  DateTime.makeUnsafe("2099-01-01T00:00:00Z"),
+);
+
 const ada = {
   token: "token-ada",
   account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
+  planUntil: PLAN_ENDS_AT,
 } as const;
 
 const fakeApi = Effect.acquireRelease(
   Effect.sync(() =>
     HttpRouter.toWebHandler(
-      HttpApiBuilder.layer(ZotlitApi).pipe(
-        Layer.provide(
-          layerFake({ accounts: [ada], minimumClientVersion: "1.10.0" }),
-        ),
-        Layer.provide(HttpServer.layerServices),
-      ),
+      layerFake({
+        accounts: [ada],
+        minimumClientVersion: "1.10.0",
+        retryAfterSeconds: 30,
+      }).pipe(Layer.provide(HttpServer.layerServices)),
     ),
   ),
   ({ dispose }) => Effect.promise(dispose),
 );
 
 describe("the api client over the fetch HttpClient", () => {
-  it.effect("decodes the account and its plan from /me of the fake", () =>
-    Effect.gen(function* () {
-      const { handler } = yield* fakeApi;
-      const client = yield* HttpApiClient.make(ZotlitApi, {
-        baseUrl: lineOrigins("development").apiOrigin,
-      }).pipe(
-        Effect.provide([
-          Layer.provide(
-            FetchHttpClient.layer,
-            Layer.succeed(FetchHttpClient.Fetch, (input, init) =>
-              handler(new Request(input, init)),
+  it.effect(
+    "decodes the account and its plan from /v1/account of the fake",
+    () =>
+      Effect.gen(function* () {
+        const { handler } = yield* fakeApi;
+        const client = yield* HttpApiClient.make(ZotlitApi, {
+          baseUrl: lineOrigins("development").apiOrigin,
+        }).pipe(
+          Effect.provide([
+            Layer.provide(
+              FetchHttpClient.layer,
+              Layer.succeed(FetchHttpClient.Fetch, (input, init) =>
+                handler(new Request(input, init)),
+              ),
             ),
-          ),
-          HttpApiMiddleware.layerClientSecurity(
-            BearerAuth,
-            "bearer",
-            Effect.succeed(Redacted.make(ada.token)),
-          ),
-          layerClientVersionClient("1.10.0"),
-        ]),
-      );
+            HttpApiMiddleware.layerClientSecurity(
+              BearerAuth,
+              "bearer",
+              Effect.succeed(Redacted.make(ada.token)),
+            ),
+            layerClientVersionClient("1.10.0"),
+          ]),
+        );
 
-      const me = yield* client.account.me();
+        const account = yield* client.account.retrieve();
 
-      const { token: _token, ...expected } = ada;
-      assert.deepStrictEqual(me, expected);
-    }),
+        assert.deepStrictEqual(account, {
+          object: "account",
+          ...ada.account,
+          id: AccountId.make(ada.account.id),
+          plan_ends_at: PLAN_ENDS_AT,
+        });
+      }),
   );
 });

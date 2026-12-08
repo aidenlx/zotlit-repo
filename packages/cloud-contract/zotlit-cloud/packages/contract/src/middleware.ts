@@ -3,10 +3,10 @@ import { HttpClientRequest } from "effect/http";
 import { HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
 
 import {
+  ClientUpdateRequired,
   InsufficientScope,
   ServiceUnavailable,
   Unauthorized,
-  UpgradeRequired,
 } from "./errors.ts";
 import type { OAUTH_SCOPES } from "./oauth.ts";
 
@@ -34,7 +34,7 @@ export class ClientVersion extends HttpApiMiddleware.Service<ClientVersion>()(
   "zotlit/contract/ClientVersion",
   {
     requiredForClient: true,
-    error: UpgradeRequired,
+    error: ClientUpdateRequired,
   },
 ) {}
 

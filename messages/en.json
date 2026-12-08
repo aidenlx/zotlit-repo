@@ -873,6 +873,10 @@
     }
   ],
   "settings_account_update_required": "Update ZotLit to use your account.",
+  "settings_account_server_failed": "ZotLit Cloud had a problem and could not load your account. Try again later.",
+  "settings_account_server_failed_reference": "ZotLit Cloud had a problem and could not load your account. Try again later. If the problem continues, contact support and give this reference: {requestId}.",
+  "settings_account_plan_required": "This needs a ZotLit plan. See the plans at {pricingUrl}.",
+  "settings_account_refused": "ZotLit Cloud refused this request. Sign out, then sign in again.",
   "settings_account_refresh_action": "Check again",
   "settings_account_sign_out_action": "Sign out",
   "settings_account_session_desc": "Signed in to ZotLit Cloud. Changes that you make on the website can take a moment to show here.",

@@ -1,5 +1,7 @@
 export * from "./api.ts";
+export * from "./conventions.ts";
 export * from "./errors.ts";
+export * from "./problems.ts";
 export {
   BearerAuth,
   ClientVersion,

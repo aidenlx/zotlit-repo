@@ -13,6 +13,8 @@ import {
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 
+import { AccountId } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Account, layerAccount } from "./account.ts";
@@ -37,9 +39,12 @@ import {
   scriptedCloud,
 } from "#__fixtures__/scripted-cloud.ts";
 
-const ME = {
-  account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  planUntil: null,
+const ME: CloudAccount = {
+  object: "account",
+  id: AccountId.make("account-1"),
+  email: "ada@example.edu",
+  name: "Ada",
+  plan_ends_at: null,
 };
 const granted = answers.json(200, {
   access_token: "AccessMarker",

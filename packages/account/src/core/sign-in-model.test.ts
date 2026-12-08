@@ -1,7 +1,8 @@
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { Me } from "@zotlit/cloud-contract";
+import { AccountId } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -22,9 +23,12 @@ import {
   Warning,
 } from "./state.ts";
 
-const ADA: Me = {
-  account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-06-15T12:00:00Z")),
+const ADA: CloudAccount = {
+  object: "account",
+  id: AccountId.make("account-1"),
+  email: "ada@example.edu",
+  name: "Ada",
+  plan_ends_at: DateTime.toDateUtc(DateTime.makeUnsafe("2099-06-15T12:00:00Z")),
 };
 const CONFIG = {
   accountOrigin: "https://account.test",

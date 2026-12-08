@@ -1,7 +1,8 @@
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { Me } from "@zotlit/cloud-contract";
+import { AccountId } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type {
   TraceNames,
   TraceStep,
@@ -34,13 +35,19 @@ const CONFIG = {
   apiAudience: "https://api.test/",
   issuer: "https://account.test/api/auth",
 };
-const ADA: Me = {
-  account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  planUntil: null,
+const ADA: CloudAccount = {
+  object: "account",
+  id: AccountId.make("account-1"),
+  email: "ada@example.edu",
+  name: "Ada",
+  plan_ends_at: null,
 };
-const GRACE: Me = {
-  account: { id: "account-1", email: "grace@example.edu", name: "Grace" },
-  planUntil: null,
+const GRACE: CloudAccount = {
+  object: "account",
+  id: AccountId.make("account-1"),
+  email: "grace@example.edu",
+  name: "Grace",
+  plan_ends_at: null,
 };
 const first = { id: "first", config: CONFIG, via: Via.Browser() };
 const second = { id: "second", config: CONFIG, via: Via.Browser() };

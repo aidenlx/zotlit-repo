@@ -7,7 +7,7 @@ import { REQUEST_DEADLINE } from "./transport.ts";
 
 import { fetchCloud, transportOver } from "#__fixtures__/fetch-cloud.ts";
 
-const URL_OF_ME = "https://api.test/me";
+const URL_OF_ME = "https://api.test/v1/account";
 
 describe("the transport of the account", () => {
   it.effect(

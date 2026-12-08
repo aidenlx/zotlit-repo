@@ -1,7 +1,8 @@
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { Me } from "@zotlit/cloud-contract";
+import { AccountId } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -15,9 +16,12 @@ import { AccountRead, AccountState, Via, Warning } from "./state.ts";
 const PLAN_UNTIL = DateTime.toDateUtc(
   DateTime.makeUnsafe("2099-06-15T12:00:00Z"),
 );
-const ADA: Me = {
-  account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  planUntil: PLAN_UNTIL,
+const ADA: CloudAccount = {
+  object: "account",
+  id: AccountId.make("account-1"),
+  email: "ada@example.edu",
+  name: "Ada",
+  plan_ends_at: PLAN_UNTIL,
 };
 const CONFIG = {
   accountOrigin: "https://account.test",
@@ -219,11 +223,11 @@ describe("the rows of the Account group", () => {
   });
 
   it("offers the same buttons with and without a plan", () => {
-    const actions = (planUntil: Me["planUntil"]) =>
+    const actions = (planUntil: CloudAccount["plan_ends_at"]) =>
       actionsOf(
         signedIn(
           AccountRead.Read({
-            me: { ...ADA, planUntil },
+            me: { ...ADA, plan_ends_at: planUntil },
             warning: Warning.None(),
           }),
         ),
@@ -464,7 +468,7 @@ describe("the line of who is signed in", () => {
   it.each(["", "  "])(
     "names only the e-mail address when the name is %j",
     (name) => {
-      expect(identityText({ ...ADA, account: { ...ADA.account, name } })).toBe(
+      expect(identityText({ ...ADA, name })).toBe(
         "You are signed in as ada@example.edu.",
       );
     },
@@ -480,7 +484,7 @@ describe("the plan line", () => {
       m.settings_account_plan_until({ date: PLAN_UNTIL.getTime() }),
     ],
   ] as const)("names %s", (_case, planUntil, text) => {
-    expect(planText({ ...ADA, planUntil })).toBe(text);
+    expect(planText({ ...ADA, plan_ends_at: planUntil })).toBe(text);
   });
 
   it("writes the last day of the plan in English", () => {

@@ -2,15 +2,14 @@ import { isAPIError } from "better-auth/api";
 import { verifyAccessTokenRequest } from "better-auth/oauth2";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
-import { HttpApiBuilder } from "effect/http-api";
 
 import {
   CLIENT_VERSION_HEADER,
   CLOCK_TOLERANCE_SECONDS,
   OAUTH_CLIENT_ID,
+  ServiceUnavailable,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
-import type { Account, Me } from "@zotlit/cloud-contract";
 import { layerFake } from "@zotlit/cloud-contract/fake";
 import type { FakeAccount } from "@zotlit/cloud-contract/fake";
 
@@ -25,13 +24,21 @@ export const API_CORS: CorsRule = {
     })),
   ),
   allowedHeaders: ["authorization", "content-type", CLIENT_VERSION_HEADER],
-  exposedHeaders: ["Retry-After", "WWW-Authenticate"],
+  exposedHeaders: ["Request-Id", "Retry-After", "WWW-Authenticate"],
 };
 
 const BEARER = "Bearer ";
 const ACCESS_TOKEN_TYPE = "at+jwt";
 
-export type PlanState = Partial<Omit<Me, "account">>;
+const RETRY_AFTER_SECONDS = 30;
+
+export type StandInAccount = FakeAccount["account"];
+
+export type PlanState = Pick<FakeAccount, "planUntil">;
+
+export interface AccountRefusal {
+  readonly status: 401 | 503;
+}
 
 export interface ApiSettings {
   readonly issuer: string;
@@ -40,9 +47,16 @@ export interface ApiSettings {
   readonly keySet: KeySetFetch;
   readonly find: (
     accountId: string,
-  ) => { readonly account: Account; readonly plan: PlanState } | undefined;
+  ) =>
+    | { readonly account: StandInAccount; readonly plan: PlanState }
+    | undefined;
   readonly endedAt: (accountId: string) => number | undefined;
+  readonly takeRefusal?: () => AccountRefusal | undefined;
 }
+
+const isAccountRead = (request: HttpServerRequest.HttpServerRequest) =>
+  request.method === "GET" &&
+  new URL(request.url, "http://stand-in").pathname === "/v1/account";
 
 export function startApi(settings: ApiSettings) {
   const jwksCacheKey = {};
@@ -97,20 +111,26 @@ export function startApi(settings: ApiSettings) {
     Effect.serviceOption(HttpServerRequest.HttpServerRequest),
     Option.match({
       onNone: () => Effect.succeed<readonly FakeAccount[]>([]),
-      onSome: (request) => Effect.promise(() => verify(request)),
+      onSome: (
+        request,
+      ): Effect.Effect<readonly FakeAccount[], ServiceUnavailable> => {
+        const refusal = isAccountRead(request)
+          ? settings.takeRefusal?.()
+          : undefined;
+        if (refusal?.status === 503)
+          return Effect.fail(ServiceUnavailable.make({}));
+        if (refusal?.status === 401) return Effect.succeed([]);
+        return Effect.promise(() => verify(request));
+      },
     }),
   );
 
   return HttpRouter.toWebHandler(
-    HttpApiBuilder.layer(ZotlitApi).pipe(
-      Layer.provide(
-        layerFake({
-          accounts,
-          minimumClientVersion: settings.minimumClientVersion,
-        }),
-      ),
-      Layer.provide(HttpServer.layerServices),
-    ),
+    layerFake({
+      accounts,
+      minimumClientVersion: settings.minimumClientVersion,
+      retryAfterSeconds: RETRY_AFTER_SECONDS,
+    }).pipe(Layer.provide(HttpServer.layerServices)),
     { disableLogger: true },
   );
 }

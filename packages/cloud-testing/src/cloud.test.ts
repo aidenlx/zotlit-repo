@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import {
   ACCESS_TOKEN_SECONDS,
+  AccountId,
   BearerAuth,
   CLIENT_VERSION_HEADER,
   layerClientVersionClient,
@@ -13,6 +14,7 @@ import {
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
   PRICING_URL,
+  REQUEST_ID_HEADER,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 
@@ -214,7 +216,7 @@ describe("the cloud stand-in", () => {
   );
 
   it.live(
-    "answers /me and the probe with the account and its current plan",
+    "answers /v1/account and /v1/plan with the account and its current plan",
     () =>
       Effect.gen(function* () {
         const cloud = yield* cloudStandIn;
@@ -224,19 +226,28 @@ describe("the cloud stand-in", () => {
         const { accessToken } = yield* signIn(cloud);
         const client = yield* apiClient(cloud, accessToken);
 
-        const me = yield* client.account.me();
-        const probe = yield* client.account.probe();
-        assert.deepStrictEqual(me, { account, ...PRO });
-        assert.isUndefined(probe);
+        const read = yield* client.account.retrieve();
+        const plan = yield* client.account.plan();
+        assert.deepStrictEqual(read, {
+          object: "account",
+          ...account,
+          id: AccountId.make(account.id),
+          plan_ends_at: PRO.planUntil,
+        });
+        assert.deepStrictEqual(plan, {
+          object: "plan",
+          ends_at: PRO.planUntil,
+        });
 
         cloud.setPlan(account.id, {});
 
-        const changed = yield* client.account.me();
-        assert.deepStrictEqual(changed, { account, planUntil: null });
-        const refused = yield* Effect.flip(client.account.probe());
+        const changed = yield* client.account.retrieve();
+        assert.strictEqual(changed.plan_ends_at, null);
+        const refused = yield* Effect.flip(client.account.plan());
         assert.deepInclude(refused, {
-          _tag: "SubscriptionRequired",
-          pricingUrl: PRICING_URL,
+          _tag: "PlanRequired",
+          code: "plan_required",
+          pricing_url: PRICING_URL,
         });
       }),
   );
@@ -265,8 +276,8 @@ describe("the cloud stand-in", () => {
         assert.strictEqual(resent.body.refresh_token, body.refresh_token);
         for (const token of [String(body.access_token), there.accessToken]) {
           const client = yield* apiClient(cloud, token);
-          const me = yield* client.account.me();
-          assert.deepStrictEqual(me.account, account);
+          const read = yield* client.account.retrieve();
+          assert.strictEqual(read.id, account.id);
         }
       }),
   );
@@ -350,7 +361,7 @@ describe("the cloud stand-in", () => {
       const opaque = String(body.access_token);
       const client = yield* apiClient(cloud, opaque);
 
-      const refused = yield* Effect.flip(client.account.me());
+      const refused = yield* Effect.flip(client.account.retrieve());
 
       assert.strictEqual(status, 200);
       assert.lengthOf(opaque.split("."), 1);
@@ -367,7 +378,7 @@ describe("the cloud stand-in", () => {
       const { accessToken } = yield* signIn(other);
       const client = yield* apiClient(cloud, accessToken);
 
-      const refused = yield* Effect.flip(client.account.me());
+      const refused = yield* Effect.flip(client.account.retrieve());
 
       assert.deepInclude(refused, { _tag: "Unauthorized" });
     }),
@@ -396,7 +407,7 @@ describe("the cloud stand-in", () => {
             );
             const response = yield* Effect.promise(() =>
               api.handler(
-                new Request(`${cloud.apiOrigin}/me`, {
+                new Request(`${cloud.apiOrigin}/v1/account`, {
                   headers: {
                     authorization: `Bearer ${accessToken}`,
                     "x-zotlit-client-version": "1.0.0",
@@ -428,7 +439,7 @@ describe("the cloud stand-in", () => {
   );
 
   it.live(
-    "answers UpgradeRequired to a client below its minimum client version",
+    "answers client_update_required to a client below its minimum client version",
     () =>
       Effect.gen(function* () {
         const cloud = yield* Effect.acquireRelease(
@@ -440,14 +451,16 @@ describe("the cloud stand-in", () => {
         const below = yield* apiClient(cloud, accessToken, "1.9.9");
         const atMinimum = yield* apiClient(cloud, accessToken, "2.0.0");
 
-        const refused = yield* Effect.flip(below.account.me());
-        const me = yield* atMinimum.account.me();
+        const refused = yield* Effect.flip(below.account.retrieve());
+        const read = yield* atMinimum.account.retrieve();
 
         assert.deepInclude(refused, {
-          _tag: "UpgradeRequired",
-          minimumVersion: "2.0.0",
+          _tag: "ClientUpdateRequired",
+          status: 426,
+          code: "client_update_required",
+          minimum_version: "2.0.0",
         });
-        assert.deepStrictEqual(me.account, account);
+        assert.strictEqual(read.id, account.id);
       }),
   );
 
@@ -603,7 +616,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
     () =>
       Effect.gen(function* () {
         const cloud = yield* cloudStandIn;
-        const me = `${cloud.apiOrigin}/me`;
+        const me = `${cloud.apiOrigin}/v1/account`;
 
         const allowed = yield* preflight(me, OBSIDIAN, "GET");
         const unauthorized = yield* ask(me, {
@@ -617,7 +630,8 @@ describe("the cross-origin answers of the cloud stand-in", () => {
               "authorization,content-type,x-zotlit-client-version",
             "access-control-allow-methods": "GET",
             "access-control-allow-origin": OBSIDIAN,
-            "access-control-expose-headers": "Retry-After,WWW-Authenticate",
+            "access-control-expose-headers":
+              "Request-Id,Retry-After,WWW-Authenticate",
             "access-control-max-age": "7200",
             vary: "Origin",
           },
@@ -626,7 +640,8 @@ describe("the cross-origin answers of the cloud stand-in", () => {
           status: 401,
           headers: {
             "access-control-allow-origin": OBSIDIAN,
-            "access-control-expose-headers": "Retry-After,WWW-Authenticate",
+            "access-control-expose-headers":
+              "Request-Id,Retry-After,WWW-Authenticate",
             vary: "Origin",
           },
         });
@@ -651,7 +666,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
           "https://evil.example",
           "POST",
         );
-        const answered = yield* ask(`${cloud.apiOrigin}/me`, {
+        const answered = yield* ask(`${cloud.apiOrigin}/v1/account`, {
           headers: { origin: "https://evil.example" },
         });
         const obsidian = yield* preflight(tokenUrl(narrowed), OBSIDIAN, "POST");
@@ -745,22 +760,24 @@ describe("the cross-origin answers of the cloud stand-in", () => {
   );
 });
 
-async function meRead(cloud: Cloud, token: string) {
-  const response = await fetch(`${cloud.apiOrigin}/me`, {
+async function apiRead(cloud: Cloud, path: string, token?: string) {
+  const response = await fetch(`${cloud.apiOrigin}${path}`, {
     headers: {
-      authorization: `Bearer ${token}`,
+      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
       [CLIENT_VERSION_HEADER]: "1.0.0",
     },
   });
   return {
     status: response.status,
     retryAfter: response.headers.get("retry-after"),
+    requestId: response.headers.get(REQUEST_ID_HEADER),
+    contentType: response.headers.get("content-type"),
     body: (await response.json()) as Record<string, unknown>,
   };
 }
 
 const meAnswer = (cloud: Cloud, token: string) =>
-  Effect.promise(() => meRead(cloud, token));
+  Effect.promise(() => apiRead(cloud, "/v1/account", token));
 
 async function tokenRefusal(cloud: Cloud, params: Record<string, string>) {
   const response = await fetch(`${cloud.accountOrigin}/api/auth/oauth2/token`, {
@@ -968,9 +985,30 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
   );
 });
 
+describe("the answers of the api stand-in", () => {
+  it.live(
+    "answers an unknown api path with a route_missing problem and a Request-Id",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+
+        const answer = yield* Effect.promise(() =>
+          apiRead(cloud, "/v1/nothing"),
+        );
+
+        assert.deepInclude(answer, {
+          status: 404,
+          contentType: "application/problem+json",
+        });
+        assert.deepInclude(answer.body, { code: "route_missing" });
+        assert.match(answer.requestId ?? "", /^req_/);
+      }),
+  );
+});
+
 describe("the refusals that the cloud stand-in is given", () => {
   it.live(
-    "answers the next request of the route with the refusal and its Retry-After, then answers as before",
+    "answers the next request of the route with the refusal and the Retry-After of the served api, then answers as before",
     () =>
       Effect.gen(function* () {
         const cloud = yield* cloudStandIn;
@@ -982,27 +1020,37 @@ describe("the refusals that the cloud stand-in is given", () => {
           resource: audienceOf(cloud),
         };
 
-        cloud.refuseNext("me", { status: 503, retryAfterSeconds: 30 });
-        cloud.refuseNext("me", { status: 429, retryAfterSeconds: 10 });
+        cloud.refuseNext("account", { status: 503 });
+        cloud.refuseNext("account", { status: 401 });
         cloud.refuseNext("token", { status: 429, retryAfterSeconds: 20 });
         const unavailable = yield* meAnswer(cloud, accessToken);
-        const limited = yield* meAnswer(cloud, accessToken);
+        const unauthorized = yield* meAnswer(cloud, accessToken);
         const read = yield* meAnswer(cloud, accessToken);
         const refused = yield* Effect.promise(() =>
           tokenRefusal(cloud, refresh),
         );
         const renewed = yield* tokenRequest(cloud, refresh);
 
-        assert.deepStrictEqual(unavailable, {
+        assert.deepInclude(unavailable, {
           status: 503,
           retryAfter: "30",
-          body: { _tag: "ServiceUnavailable" },
+          contentType: "application/problem+json",
         });
-        assert.deepStrictEqual(limited, {
-          status: 429,
-          retryAfter: "10",
-          body: { code: "TOO_MANY_REQUESTS" },
+        assert.deepInclude(unavailable.body, {
+          code: "service_unavailable",
+          status: 503,
         });
+        assert.deepInclude(unauthorized, {
+          status: 401,
+          contentType: "application/problem+json",
+        });
+        assert.deepInclude(unauthorized.body, {
+          code: "unauthorized",
+          status: 401,
+        });
+        assert.match(unavailable.requestId ?? "", /^req_[0-9a-f]{32}$/);
+        assert.match(unauthorized.requestId ?? "", /^req_[0-9a-f]{32}$/);
+        assert.match(read.requestId ?? "", /^req_/);
         assert.strictEqual(read.status, 200);
         assert.deepStrictEqual(refused, { status: 429, retryAfter: "20" });
         assert.strictEqual(renewed.status, 200);

@@ -33,6 +33,7 @@ const SECRETS = {
   ].join("."),
   body: "BodyMarker",
 };
+const REQUEST_ID = "req_LogMarker";
 const granted = () =>
   Response.json({
     access_token: SECRETS.access,
@@ -105,7 +106,11 @@ describe("what the account writes to the console of the plugin", () => {
       cloud.script.token = () => Promise.reject(new TypeError(SECRETS.body));
       yield* signInWith;
       cloud.script.token = granted;
-      cloud.script.me = () => new Response(SECRETS.body, { status: 500 });
+      cloud.script.me = () =>
+        new Response(SECRETS.body, {
+          status: 500,
+          headers: { "request-id": REQUEST_ID },
+        });
       yield* signInWith;
       yield* TestClock.adjust(Duration.minutes(16));
       cloud.script.token = rejected;
@@ -158,6 +163,7 @@ describe("what the account writes to the console of the plugin", () => {
         "revoke",
         "refused",
         "Removed a stored account session that this build cannot use",
+        REQUEST_ID,
       ])
         assert.include(text, part);
     }).pipe(Effect.provide(logServices));

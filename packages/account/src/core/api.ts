@@ -1,24 +1,28 @@
 import type { Redacted } from "effect";
 import { Effect, Option, Redacted as RedactedValue, Schema } from "effect";
+import type { HttpClientResponse } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
 
 import {
   BearerAuth,
+  ERROR_CODES,
   layerClientVersionClient,
+  REQUEST_ID_HEADER,
+  Unauthorized,
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 import type {
-  InsufficientScope,
-  Me,
-  ServiceUnavailable,
-  Unauthorized,
-  UpgradeRequired,
+  Account as CloudAccount,
+  ErrorCode,
 } from "@zotlit/cloud-contract";
 
 import { refusalOf } from "./refusal.ts";
-import type { AccountRefreshUnsettled, AccountSignedOut } from "./state.ts";
-import { AccountRefused } from "./state.ts";
+import {
+  AccountRefreshUnsettled,
+  AccountRefused,
+  AccountSignedOut,
+} from "./state.ts";
 
 export class AccountApiFailed extends Schema.TaggedError<
   AccountApiFailed,
@@ -26,6 +30,10 @@ export class AccountApiFailed extends Schema.TaggedError<
 >()("AccountApiFailed", {
   category: Schema.Literals(["transport", "status", "malformed"]),
   status: Schema.optionalKey(Schema.Finite),
+  code: Schema.optionalKey(Schema.String),
+  requestId: Schema.optionalKey(Schema.String),
+  minimumVersion: Schema.optionalKey(Schema.String),
+  pricingUrl: Schema.optionalKey(Schema.String),
 }) {}
 
 export type AccountApiError =
@@ -33,46 +41,132 @@ export type AccountApiError =
   | AccountRefreshUnsettled
   | AccountRefused
   | AccountApiFailed
-  | Unauthorized
-  | InsufficientScope
-  | ServiceUnavailable
-  | UpgradeRequired;
+  | Unauthorized;
 
 export interface AccountApi {
-  readonly me: Effect.Effect<Me, AccountApiError>;
+  readonly me: Effect.Effect<CloudAccount, AccountApiError>;
 }
+
+const ProblemBody = Schema.Struct({
+  code: Schema.optionalKey(Schema.String),
+  minimum_version: Schema.optionalKey(Schema.String),
+  pricing_url: Schema.optionalKey(Schema.String),
+});
+const decodeProblem = Schema.decodeUnknownOption(ProblemBody);
+
+const isErrorCode = (code: string): code is ErrorCode =>
+  Object.hasOwn(ERROR_CODES, code);
+
+const requestIdOf = (response: HttpClientResponse.HttpClientResponse) => {
+  const requestId = response.headers[REQUEST_ID_HEADER];
+  return requestId === undefined ? {} : { requestId };
+};
+
+const problemOf = (response: HttpClientResponse.HttpClientResponse) =>
+  Effect.map(Effect.option(response.json), (body) => {
+    const problem = Option.getOrUndefined(
+      Option.flatMap(body, (value) => decodeProblem(value)),
+    );
+    const code = problem?.code;
+    return {
+      status: response.status,
+      ...requestIdOf(response),
+      ...(code !== undefined && isErrorCode(code) ? { code } : {}),
+      ...(problem?.minimum_version === undefined
+        ? {}
+        : { minimumVersion: problem.minimum_version }),
+      ...(problem?.pricing_url === undefined
+        ? {}
+        : { pricingUrl: problem.pricing_url }),
+    };
+  });
+
+const failedResponse = (
+  response: HttpClientResponse.HttpClientResponse,
+): Effect.Effect<never, AccountApiFailed | Unauthorized> =>
+  response.status >= 200 && response.status < 300
+    ? Effect.fail(
+        AccountApiFailed.make({
+          category: "malformed",
+          status: response.status,
+          ...requestIdOf(response),
+        }),
+      )
+    : Effect.flatMap(problemOf(response), (problem) =>
+        Effect.fail(
+          problem.status === 401
+            ? Unauthorized.make({})
+            : AccountApiFailed.make({ category: "status", ...problem }),
+        ),
+      );
 
 function failedRequest({
   reason,
-}: HttpClientError.HttpClientError): AccountApiFailed {
-  if (!("response" in reason))
-    return AccountApiFailed.make({
-      category: reason._tag === "TransportError" ? "transport" : "malformed",
-    });
-  const { status } = reason.response;
-  return AccountApiFailed.make({
-    category: status >= 200 && status < 300 ? "malformed" : "status",
-    status,
-  });
+}: HttpClientError.HttpClientError): Effect.Effect<
+  never,
+  AccountApiFailed | Unauthorized
+> {
+  if (!("response" in reason) || reason.response === undefined)
+    return Effect.fail(
+      AccountApiFailed.make({
+        category: reason._tag === "TransportError" ? "transport" : "malformed",
+      }),
+    );
+  return failedResponse(reason.response);
 }
 
-const sealed = <A, E, R>(
+const isAccountApiError = Schema.is(
+  Schema.Union([
+    AccountSignedOut,
+    AccountRefreshUnsettled,
+    AccountRefused,
+    AccountApiFailed,
+    Unauthorized,
+  ]),
+);
+
+const sealed = <A, E extends object, R>(
   request: Effect.Effect<A, E, R>,
+): Effect.Effect<A, AccountApiError, R> =>
+  request.pipe(
+    Effect.catch((error): Effect.Effect<never, AccountApiError> => {
+      if (HttpClientError.isHttpClientError(error)) return failedRequest(error);
+      if (Schema.isSchemaError(error))
+        return Effect.fail(AccountApiFailed.make({ category: "malformed" }));
+      if (isAccountApiError(error)) return Effect.fail(error);
+      return Effect.fail(AccountApiFailed.make({ category: "malformed" }));
+    }),
+  );
+
+const answered = (
+  response: HttpClientResponse.HttpClientResponse,
 ): Effect.Effect<
-  A,
-  | Exclude<E, HttpClientError.HttpClientError | Schema.SchemaError>
-  | AccountApiFailed,
-  R
+  HttpClientResponse.HttpClientResponse,
+  AccountRefused | AccountApiFailed | Unauthorized
 > =>
-  Effect.mapError(request, (error) => {
-    if (HttpClientError.isHttpClientError(error)) return failedRequest(error);
-    if (Schema.isSchemaError(error))
-      return AccountApiFailed.make({ category: "malformed" });
-    return error as Exclude<
-      E,
-      HttpClientError.HttpClientError | Schema.SchemaError
-    >;
-  });
+  Effect.flatMap(
+    refusalOf(response),
+    (
+      refusal,
+    ): Effect.Effect<
+      HttpClientResponse.HttpClientResponse,
+      AccountRefused | AccountApiFailed | Unauthorized
+    > => {
+      if (Option.isSome(refusal))
+        return Effect.fail(AccountRefused.make({ refusal: refusal.value }));
+      return response.status >= 200 && response.status < 300
+        ? Effect.succeed(response)
+        : failedResponse(response);
+    },
+  );
+
+const decodeAccount = HttpApiClient.decodeResponse(ZotlitApi, {
+  group: "account",
+  endpoint: "retrieve",
+});
+
+const accountOf = (response: HttpClientResponse.HttpClientResponse) =>
+  decodeAccount(response).pipe(Effect.catch(() => failedResponse(response)));
 
 interface AccountApiOptions {
   readonly http: HttpClient.HttpClient;
@@ -99,16 +193,7 @@ export const makeAccountApi = Effect.fnUntraced(function* ({
         ),
       ),
       HttpClient.transformResponse(
-        Effect.flatMap((response) =>
-          Effect.flatMap(
-            refusalOf(response),
-            Option.match({
-              onNone: () => Effect.succeed(response),
-              onSome: (refusal) =>
-                Effect.fail(AccountRefused.make({ refusal })),
-            }),
-          ),
-        ),
+        Effect.flatMap((response) => answered(response)),
       ),
     ),
   }).pipe(
@@ -119,5 +204,12 @@ export const makeAccountApi = Effect.fnUntraced(function* ({
       layerClientVersionClient(clientVersion),
     ]),
   );
-  return { me: sealed(client.account.me()) } satisfies AccountApi;
+  return {
+    me: sealed(
+      Effect.flatMap(
+        client.account.retrieve({ responseMode: "response-only" }),
+        (response) => accountOf(response),
+      ),
+    ),
+  } satisfies AccountApi;
 });

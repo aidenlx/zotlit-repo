@@ -16,6 +16,7 @@ export const Refusal = Schema.Struct({
   kind: RefusalKind,
   code: Schema.String,
   retryAt: Schema.Finite,
+  requestId: Schema.optionalKey(Schema.String),
 });
 export type Refusal = typeof Refusal.Type;
 
@@ -59,10 +60,12 @@ export const refusalOf = (
       Option.getOrElse(() => DEFAULT_CODES[kind]),
     );
     const now = yield* Clock.currentTimeMillis;
+    const requestId = response.headers["request-id"];
     return Option.some({
       kind,
       code,
       retryAt:
         now + Duration.toMillis(waitOf(response.headers["retry-after"], now)),
+      ...(requestId === undefined ? {} : { requestId }),
     });
   });

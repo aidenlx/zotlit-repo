@@ -1,27 +1,27 @@
 import { Equal, Clock, Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 
-import type { Account, Me } from "./api.ts";
+import type { ServiceUnavailable } from "./errors.ts";
 import { Unauthorized } from "./errors.ts";
-import {
-  AccountDirectory,
-  accountHandlers,
-  TokenVerifier,
-  layerBearerAuth,
-  layerClientVersion,
-} from "./server.ts";
+import { AccountDirectory, TokenVerifier, layerZotlitApi } from "./server.ts";
 
-export interface FakeAccount extends Partial<Omit<Me, "account">> {
+export interface FakeAccount {
   readonly token: string;
-  readonly account: Account;
+  readonly account: {
+    readonly id: string;
+    readonly email: string;
+    readonly name: string;
+  };
+  readonly planUntil?: Date | null;
   readonly scopes?: readonly string[];
 }
 
 export interface FakeOptions {
   readonly accounts:
     | readonly FakeAccount[]
-    | Effect.Effect<readonly FakeAccount[]>;
+    | Effect.Effect<readonly FakeAccount[], ServiceUnavailable>;
   readonly minimumClientVersion: string;
+  readonly retryAfterSeconds: number;
 }
 
 export const layerFake = (options: FakeOptions) => {
@@ -68,14 +68,8 @@ export const layerFake = (options: FakeOptions) => {
       };
     }),
   });
-  return accountHandlers.pipe(
-    HttpRouter.provideRequest(directory),
-    Layer.provideMerge(directory),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        layerBearerAuth.pipe(Layer.provide(auth)),
-        layerClientVersion(Effect.succeed(options.minimumClientVersion)),
-      ),
-    ),
-  );
+  return layerZotlitApi({
+    minimumClientVersion: Effect.succeed(options.minimumClientVersion),
+    retryAfterSeconds: options.retryAfterSeconds,
+  }).pipe(HttpRouter.provideRequest(directory), Layer.provide(auth));
 };

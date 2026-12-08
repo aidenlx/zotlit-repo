@@ -185,7 +185,7 @@ describe("the error of a request to the cloud", () => {
       answers.text(500, SECRETS.body),
       { category: "status", status: 500 },
     ],
-    ["a malformed answer", malformed, { category: "malformed" }],
+    ["a malformed answer", malformed, { category: "malformed", status: 200 }],
     ["no answer", answers.transport, { category: "transport" }],
   ] as const)(
     "of an api request with %s holds the category and the status, and no credential",

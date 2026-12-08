@@ -22,8 +22,8 @@ import {
   OAUTH_SCOPES,
   REFRESH_REUSE_SECONDS,
 } from "@zotlit/cloud-contract";
-import type { Account } from "@zotlit/cloud-contract";
 
+import type { StandInAccount as Account } from "./api.ts";
 import type { CorsRule } from "./cors.ts";
 
 export const AUTH_PATH = "/api/auth";

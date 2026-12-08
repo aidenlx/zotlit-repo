@@ -20,7 +20,13 @@ import {
   OAUTH_CLIENT_ID,
   OAUTH_POST_LOGOUT_REDIRECT_URI,
 } from "@zotlit/cloud-contract";
-import { CLIENT_VERSION_HEADER } from "@zotlit/cloud-contract";
+import {
+  ClientUpdateRequired,
+  CLIENT_VERSION_HEADER,
+  Unauthorized,
+} from "@zotlit/cloud-contract";
+import { AccountId } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Account, layerAccount } from "./account.ts";
@@ -66,9 +72,12 @@ const SECRETS = {
   refresh: "RefreshMarker",
   body: "BodyMarker",
 };
-const ME = {
-  account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  planUntil: null,
+const ME: CloudAccount = {
+  object: "account",
+  id: AccountId.make("account-1"),
+  email: "ada@example.edu",
+  name: "Ada",
+  plan_ends_at: null,
 };
 const TOKENS = {
   access_token: SECRETS.access,
@@ -292,7 +301,7 @@ describe("an api call with no usable token", () => {
         const me = yield* Fiber.join(second);
 
         assert.strictEqual(error._tag, "AccountRefreshUnsettled");
-        assert.strictEqual(me.account.email, ME.account.email);
+        assert.strictEqual(me.email, ME.email);
         assert.deepStrictEqual(
           cloud
             .tokenRequests()
@@ -322,18 +331,36 @@ const refusedWith = (status: number, body: unknown, retryAfter?: string) =>
       ? {}
       : { headers: { "retry-after": retryAfter } }),
   }) satisfies Scripted;
-const unauthorized = answers.json(401, { _tag: "Unauthorized" });
-const meOf = (url: string) => new URL(url).pathname === "/me";
+const unauthorized = answers.problem(Unauthorized, Unauthorized.make({}));
+const meOf = (url: string) => new URL(url).pathname === "/v1/account";
+
+const unknownProblem = (
+  status: number,
+  headers: Readonly<Record<string, string>> = {},
+) =>
+  Effect.succeed({
+    status,
+    body: JSON.stringify({
+      type: "https://zotlit.com/problems/later_code",
+      status,
+      title: SECRETS.body,
+      code: "later_code",
+    }),
+    headers: { "content-type": "application/problem+json", ...headers },
+  }) satisfies Scripted;
 
 describe("a read that the cloud refuses (F23)", () => {
-  it.effect(
-    "Tokens-design: answers a 401 with one forced refresh and one more read, which shows the account",
-    () =>
+  it.effect.each([
+    ["a 401", unauthorized],
+    ["a 401 with a code that this version does not know", unknownProblem(401)],
+  ] as const)(
+    "Tokens-design: answers %s with one forced refresh and one more read, which shows the account",
+    ([, refusal]) =>
       Effect.gen(function* () {
         const { cloud, service, store, signedIn } = yield* vault;
         yield* signedIn;
         const sent = cloud.requests.length;
-        cloud.script.me = inTurn(unauthorized, answers.json(200, ME));
+        cloud.script.me = inTurn(refusal, answers.json(200, ME));
         cloud.script.token = answers.json(200, {
           ...TOKENS,
           refresh_token: "RotatedMarker",
@@ -350,7 +377,7 @@ describe("a read that the cloud refuses (F23)", () => {
         );
         assert.deepStrictEqual(
           cloud.requests.slice(sent).map(({ url }) => new URL(url).pathname),
-          ["/me", "/api/auth/oauth2/token", "/me"],
+          ["/v1/account", "/api/auth/oauth2/token", "/v1/account"],
         );
         assert.deepStrictEqual(
           store.held.record,
@@ -403,7 +430,7 @@ describe("a read that the cloud refuses (F23)", () => {
         assert.deepStrictEqual(store.held.record, Option.none());
         assert.deepStrictEqual(
           cloud.requests.slice(sent).map(({ url }) => new URL(url).pathname),
-          ["/me", "/api/auth/oauth2/token", "/me"],
+          ["/v1/account", "/api/auth/oauth2/token", "/v1/account"],
         );
         const error = yield* Effect.flip(service.api.me);
         assert.strictEqual(error._tag, "AccountSignedOut");
@@ -627,10 +654,10 @@ describe("a read that the cloud refuses (F23)", () => {
       Effect.gen(function* () {
         const { cloud, service, signedIn } = yield* vault;
         yield* signedIn;
-        cloud.script.me = answers.json(426, {
-          _tag: "UpgradeRequired",
-          minimumVersion: "9.0.0",
-        });
+        cloud.script.me = answers.problem(
+          ClientUpdateRequired,
+          ClientUpdateRequired.make({ minimum_version: "9.0.0" }),
+        );
 
         yield* service.reload;
         const sent = cloud.requests.length;
@@ -648,6 +675,57 @@ describe("a read that the cloud refuses (F23)", () => {
           }),
         );
         assert.lengthOf(cloud.requests, sent);
+      }),
+  );
+
+  it.effect(
+    "asks for an update with Check again off when a 426 has a code that this version does not know",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.me = unknownProblem(426);
+
+        yield* service.reload;
+
+        const shown = yield* service.state;
+        assert.deepStrictEqual(
+          shown,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: ME,
+              warning: Warning.UpdateRequired(),
+            }),
+          }),
+        );
+        assert.strictEqual(
+          accountRows(shown)[0]?.warning,
+          m.settings_account_update_required(),
+        );
+      }),
+  );
+
+  it.effect(
+    "shows the Request-Id of a server failure in the warning of the account",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, service, signedIn } = yield* vault;
+        yield* signedIn;
+        cloud.script.me = unknownProblem(500, { "request-id": "req_abc123" });
+
+        yield* service.reload;
+
+        const shown = yield* service.state;
+        assert.deepStrictEqual(
+          shown,
+          AccountState.SignedIn({
+            account: AccountRead.Read({
+              me: ME,
+              warning: Warning.ServerFailed({ requestId: "req_abc123" }),
+            }),
+          }),
+        );
+        assert.include(accountRows(shown)[0]?.warning, "req_abc123");
       }),
   );
 
@@ -905,7 +983,7 @@ describe("a Cancel while the sign-in completes", () => {
         const kept = store.held.record;
         assert.deepStrictEqual(kept, Option.some(recordOf("SecondRefresh")));
         const me = yield* service.api.me;
-        assert.strictEqual(me.account.email, ME.account.email);
+        assert.strictEqual(me.email, ME.email);
       }),
   );
 
@@ -1207,7 +1285,7 @@ describe("the requests of the account", () => {
           })),
           [
             {
-              url: `${SCRIPTED_CLOUD.apiOrigin}/me`,
+              url: `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
               version: "2.3.0",
               authorization: `Bearer ${SECRETS.access}`,
             },
@@ -1444,7 +1522,8 @@ describe("the state of the account", () => {
         yield* service.signOut;
         const grace = {
           ...ME,
-          account: { ...ME.account, email: "grace@example.edu", name: "Grace" },
+          email: "grace@example.edu",
+          name: "Grace",
         };
         cloud.script.me = answers.json(200, grace);
         yield* service.signIn;
@@ -1477,7 +1556,7 @@ describe("the state of the account", () => {
       assert.lengthOf(browser.opened, 1);
       assert.strictEqual(pending.routes.size, 0);
       const me = yield* service.api.me;
-      assert.strictEqual(me.account.email, ME.account.email);
+      assert.strictEqual(me.email, ME.email);
     }),
   );
 
@@ -1507,9 +1586,9 @@ describe("the state of the account", () => {
         assert.deepStrictEqual(
           cloud.requests.slice(sent).map(({ url }) => url),
           [
-            `${SCRIPTED_CLOUD.apiOrigin}/me`,
+            `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
             `${SCRIPTED_CLOUD.issuer}/oauth2/token`,
-            `${SCRIPTED_CLOUD.apiOrigin}/me`,
+            `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
             `${SCRIPTED_CLOUD.issuer}/oauth2/token`,
           ],
         );
@@ -1550,8 +1629,11 @@ describe("the state of the account", () => {
         assert.deepStrictEqual(
           cloud.requests
             .map(({ url }) => url)
-            .filter((url) => url.endsWith("/me")),
-          [`${SCRIPTED_CLOUD.apiOrigin}/me`, `${SCRIPTED_CLOUD.apiOrigin}/me`],
+            .filter((url) => url.endsWith("/v1/account")),
+          [
+            `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
+            `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
+          ],
         );
         assert.deepStrictEqual(
           cloud
@@ -1603,7 +1685,7 @@ describe("a vault that starts with a stored session", () => {
           cloud.requests.map(({ url }) => url),
           [
             `${SCRIPTED_CLOUD.issuer}/oauth2/token`,
-            `${SCRIPTED_CLOUD.apiOrigin}/me`,
+            `${SCRIPTED_CLOUD.apiOrigin}/v1/account`,
           ],
         );
         assert.strictEqual(
@@ -1675,7 +1757,7 @@ describe("a vault that starts with a stored session", () => {
     [
       "the read fails at the cloud",
       { me: answers.text(500, SECRETS.body) },
-      Warning.Other(),
+      Warning.ServerFailed({ requestId: undefined }),
     ],
     [
       "the refresh fails at the cloud",

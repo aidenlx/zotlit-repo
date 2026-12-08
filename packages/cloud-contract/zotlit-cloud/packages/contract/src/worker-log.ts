@@ -49,7 +49,7 @@ export function makeEventLogger<
 }
 
 export const apiEvents = ["api.authorized", "api.refused"] as const;
-const apiFields = ["outcome", "reason", "accountId"] as const;
+const apiFields = ["outcome", "reason", "accountId", "requestId"] as const;
 type ApiFields = Partial<Record<(typeof apiFields)[number], string>>;
 export const { logEvent, withStep } = makeEventLogger<
   (typeof apiEvents)[number],

@@ -4,7 +4,7 @@ import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { refusalOf } from "./refusal.ts";
 
-const REQUEST = HttpClientRequest.get("https://api.test/me");
+const REQUEST = HttpClientRequest.get("https://api.test/v1/account");
 
 const answer = (
   status: number,

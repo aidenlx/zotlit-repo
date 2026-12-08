@@ -1,9 +1,14 @@
 import type { Redacted } from "effect";
 import { Context, Effect, Layer, SemVer } from "effect";
 import { HttpServerRequest } from "effect/http";
+import type { HttpApi, HttpApiGroup } from "effect/http-api";
+import { HttpApiBuilder } from "effect/http-api";
 
+import { ZotlitApi } from "./api.ts";
 import type { ServiceUnavailable, Unauthorized } from "./errors.ts";
-import { InsufficientScope, UpgradeRequired } from "./errors.ts";
+import { ClientUpdateRequired, InsufficientScope } from "./errors.ts";
+import { accountHandlers } from "./handlers.ts";
+import { httpConventions, layerRequestProblems } from "./http-conventions.ts";
 import {
   BearerAuth,
   CurrentAccount,
@@ -13,7 +18,8 @@ import {
 } from "./middleware.ts";
 import { meetsMinimumVersion } from "./version.ts";
 import { logEvent, withStep } from "./worker-log.ts";
-export { AccountDirectory, accountHandlers } from "./handlers.ts";
+export { AccountDirectory } from "./handlers.ts";
+export { requestIdOf } from "./http-conventions.ts";
 
 export class TokenVerifier extends Context.Service<
   TokenVerifier,
@@ -62,9 +68,7 @@ export const layerBearerAuth = Layer.effect(
   ),
 );
 
-export const layerClientVersion = <E, R>(
-  minimum: Effect.Effect<string, E, R>,
-) =>
+const layerClientVersion = <E, R>(minimum: Effect.Effect<string, E, R>) =>
   Layer.effect(
     ClientVersion,
     Effect.map(minimum, (minimumVersion) => {
@@ -75,9 +79,55 @@ export const layerClientVersion = <E, R>(
           if (
             !meetsMinimumVersion(request.headers[CLIENT_VERSION_HEADER], floor)
           )
-            return yield* UpgradeRequired.make({ minimumVersion });
+            return yield* ClientUpdateRequired.make({
+              minimum_version: minimumVersion,
+            });
           return yield* httpEffect;
         }),
       );
     }),
+  );
+
+export interface ServeOptions<E, R> {
+  readonly minimumClientVersion: Effect.Effect<string, E, R>;
+  readonly retryAfterSeconds: number;
+}
+
+export const layerServedApi = <
+  Id extends string,
+  Groups extends HttpApiGroup.Constraint,
+  HandlersError,
+  HandlersRequirements,
+  E,
+  R,
+>(
+  api: HttpApi.HttpApi<Id, Groups>,
+  handlers: Layer.Layer<
+    HttpApiGroup.ToService<Id, Groups>,
+    HandlersError,
+    HandlersRequirements
+  >,
+  options: ServeOptions<E, R>,
+) =>
+  Layer.mergeAll(
+    HttpApiBuilder.layer(api).pipe(
+      Layer.provide(
+        handlers.pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              layerClientVersion(options.minimumClientVersion),
+              layerRequestProblems,
+            ),
+          ),
+        ),
+      ),
+    ),
+    httpConventions(options),
+  );
+
+export const layerZotlitApi = <E, R>(options: ServeOptions<E, R>) =>
+  layerServedApi(
+    ZotlitApi,
+    accountHandlers.pipe(Layer.provideMerge(layerBearerAuth)),
+    options,
   );

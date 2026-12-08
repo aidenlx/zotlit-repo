@@ -1,13 +1,19 @@
 import { DateTime, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { AccountId } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+
 import { entryState } from "./entry.ts";
 
 import { AccountRead, AccountState, Via, Warning } from "#core/state.ts";
 
-const ME = {
-  account: { id: "account-1", email: "ada@example.edu", name: "Ada" },
-  planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-06-15T12:00:00Z")),
+const ME: CloudAccount = {
+  object: "account",
+  id: AccountId.make("account-1"),
+  email: "ada@example.edu",
+  name: "Ada",
+  plan_ends_at: DateTime.toDateUtc(DateTime.makeUnsafe("2099-06-15T12:00:00Z")),
 };
 
 describe("the account entry of the Library View", () => {

@@ -1,6 +1,8 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+
+import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { CloudConfig } from "#core/cloud.ts";
 
@@ -32,6 +34,18 @@ export const answers = {
   text: (status: number, body: string): Scripted =>
     Effect.succeed({ status, body }),
   transport: Effect.fail("transport" as const) satisfies Scripted,
+  problem: <A extends { readonly status: number }>(
+    schema: Schema.Codec<A, unknown>,
+    value: A,
+    headers: Readonly<Record<string, string>> = {},
+  ): Scripted =>
+    Effect.map(Schema.encodeEffect(schema)(value).pipe(
+        cannotFail("A problem of the contract encodes to JSON"),
+      ), (body) => ({
+      status: value.status,
+      body: JSON.stringify(body),
+      headers: { "content-type": "application/problem+json", ...headers },
+    })),
 };
 
 function bodyText(request: HttpClientRequest.HttpClientRequest): string {

@@ -8,7 +8,7 @@ import {
   Semaphore,
 } from "effect";
 
-import type { Me } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
@@ -261,24 +261,25 @@ export const makeSession = Effect.fnUntraced(function* ({
 
   const readAnswered = Effect.option(session.send(TokensEvent.MeAnswered()));
 
-  const readMe = (request: Effect.Effect<Me, AccountApiError>) => {
-    const me: Effect.Effect<Me, AccountApiError> = Effect.suspend(() =>
-      request.pipe(
-        Effect.tap(() => readAnswered),
-        Effect.catch((error) => {
-          if (error._tag !== "Unauthorized")
-            return Effect.andThen(
-              error._tag === "AccountSignedOut" ||
-                error._tag === "AccountRefreshUnsettled"
-                ? Effect.void
-                : readAnswered,
-              Effect.fail(error),
+  const readMe = (request: Effect.Effect<CloudAccount, AccountApiError>) => {
+    const me: Effect.Effect<CloudAccount, AccountApiError> = Effect.suspend(
+      () =>
+        request.pipe(
+          Effect.tap(() => readAnswered),
+          Effect.catch((error) => {
+            if (error._tag !== "Unauthorized")
+              return Effect.andThen(
+                error._tag === "AccountSignedOut" ||
+                  error._tag === "AccountRefreshUnsettled"
+                  ? Effect.void
+                  : readAnswered,
+                Effect.fail(error),
+              );
+            return Effect.flatMap(forcedRefresh, (refreshed) =>
+              refreshed ? me : Effect.fail(error),
             );
-          return Effect.flatMap(forcedRefresh, (refreshed) =>
-            refreshed ? me : Effect.fail(error),
-          );
-        }),
-      ),
+          }),
+        ),
     );
     return me;
   };

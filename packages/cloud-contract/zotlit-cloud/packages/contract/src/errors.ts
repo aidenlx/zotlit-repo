@@ -1,34 +1,49 @@
 import { Schema } from "effect";
 
-export class Unauthorized extends Schema.TaggedError<
-  Unauthorized,
-  { readonly brand: unique symbol }
->()("Unauthorized", {}, { httpApiStatus: 401 }) {}
+import { problem } from "./problems.ts";
 
-export class SubscriptionRequired extends Schema.TaggedError<
-  SubscriptionRequired,
-  { readonly brand: unique symbol }
->()(
-  "SubscriptionRequired",
-  { pricingUrl: Schema.String },
-  { httpApiStatus: 402 },
+export class Unauthorized extends problem<Unauthorized>()("Unauthorized", {
+  code: "unauthorized",
+  title: "The access token is not valid.",
+}) {}
+
+export class PlanRequired extends problem<PlanRequired>()(
+  "PlanRequired",
+  { code: "plan_required", title: "This feature needs the ZotLit plan." },
+  { pricing_url: Schema.String },
 ) {}
 
-export class UpgradeRequired extends Schema.TaggedError<
-  UpgradeRequired,
-  { readonly brand: unique symbol }
->()(
-  "UpgradeRequired",
-  { minimumVersion: Schema.String },
-  { httpApiStatus: 426 },
+export class ClientUpdateRequired extends problem<ClientUpdateRequired>()(
+  "ClientUpdateRequired",
+  {
+    code: "client_update_required",
+    title: "This version of ZotLit is too old for ZotLit Cloud.",
+  },
+  { minimum_version: Schema.String },
 ) {}
 
-export class ServiceUnavailable extends Schema.TaggedError<
-  ServiceUnavailable,
-  { readonly brand: unique symbol }
->()("ServiceUnavailable", {}, { httpApiStatus: 503 }) {}
+export class ServiceUnavailable extends problem<ServiceUnavailable>()(
+  "ServiceUnavailable",
+  {
+    code: "service_unavailable",
+    title: "A service that ZotLit Cloud needs is not available.",
+  },
+) {}
 
-export class InsufficientScope extends Schema.TaggedError<
-  InsufficientScope,
-  { readonly brand: unique symbol }
->()("InsufficientScope", {}, { httpApiStatus: 403 }) {}
+export class InsufficientScope extends problem<InsufficientScope>()(
+  "InsufficientScope",
+  {
+    code: "insufficient_scope",
+    title: "The access token does not allow this request.",
+  },
+) {}
+
+export class RateLimited extends problem<RateLimited>()("RateLimited", {
+  code: "rate_limited",
+  title: "Too many requests.",
+}) {}
+
+export class ResourceMissing extends problem<ResourceMissing>()(
+  "ResourceMissing",
+  { code: "resource_missing", title: "The object does not exist." },
+) {}

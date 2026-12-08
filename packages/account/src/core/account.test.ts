@@ -21,7 +21,9 @@ import {
   OAUTH_POST_LOGOUT_REDIRECT_URI,
   OAUTH_REDIRECT_URI,
 } from "@zotlit/cloud-contract";
-import type { Cloud } from "@zotlit/cloud-testing";
+import { AccountId } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
 
 import { Account, layerAccount } from "./account.ts";
@@ -47,6 +49,15 @@ const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };
 const PRO = {
   planUntil: DateTime.toDateUtc(DateTime.makeUnsafe("2099-01-01T00:00:00Z")),
 } as const;
+const readOf = (
+  account: StandInAccount,
+  planEndsAt: CloudAccount["plan_ends_at"],
+): CloudAccount => ({
+  object: "account",
+  ...account,
+  id: AccountId.make(account.id),
+  plan_ends_at: planEndsAt,
+});
 const LATER = DateTime.toDateUtc(DateTime.makeUnsafe("2099-02-01T00:00:00Z"));
 const VAULT = "vault-a";
 
@@ -266,7 +277,7 @@ describe("the account core against the cloud stand-in", () => {
         state,
         AccountState.SignedIn({
           account: AccountRead.Read({
-            me: { account, ...PRO },
+            me: readOf(account, PRO.planUntil),
             warning: Warning.None(),
           }),
         }),
@@ -317,7 +328,7 @@ describe("the account core against the cloud stand-in", () => {
         state,
         AccountState.SignedIn({
           account: AccountRead.Read({
-            me: { account, planUntil: LATER },
+            me: readOf(account, LATER),
             warning: Warning.None(),
           }),
         }),
@@ -354,7 +365,7 @@ describe("the account core against the cloud stand-in", () => {
           assert.deepStrictEqual(vault.store.held.record, Option.none());
           assert.deepStrictEqual(
             vault.requests.slice(-2).map(({ path }) => path),
-            ["/me", "/api/auth/oauth2/token"],
+            ["/v1/account", "/api/auth/oauth2/token"],
           );
         }
       }),
@@ -367,7 +378,7 @@ describe("the account core against the cloud stand-in", () => {
         const { cloud, service, store, signedIn } = yield* signedInVault;
         yield* signedIn;
         const kept = store.held.record;
-        cloud.refuseNext("me", { status: 503, retryAfterSeconds: 120 });
+        cloud.refuseNext("account", { status: 503 });
         const now = yield* Clock.currentTimeMillis;
 
         yield* service.reload;
@@ -385,8 +396,8 @@ describe("the account core against the cloud stand-in", () => {
           state.account.warning._tag === "Unavailable"
             ? state.account.warning.retryAt
             : 0;
-        assert.isAtLeast(retryAt, now + 120_000);
-        assert.isAtMost(retryAt, now + 125_000);
+        assert.isAtLeast(retryAt, now + 30_000);
+        assert.isAtMost(retryAt, now + 35_000);
         assert.deepStrictEqual(store.held.record, kept);
       }),
   );
@@ -399,7 +410,7 @@ describe("the account core against the cloud stand-in", () => {
           yield* signedInVault;
         yield* signedIn;
         const kept = store.held.record;
-        cloud.refuseNext("me", { status: 401 });
+        cloud.refuseNext("account", { status: 401 });
 
         yield* service.reload;
 
@@ -634,7 +645,7 @@ describe("the account core against the cloud stand-in", () => {
         yield* TestClock.adjust(Duration.seconds(ACCESS_TOKEN_SECONDS + 60));
         const me = yield* service.api.me;
 
-        assert.deepStrictEqual(me, { account, ...PRO });
+        assert.deepStrictEqual(me, readOf(account, PRO.planUntil));
         assert.strictEqual(tokenRequests(), 2);
       }),
   );
@@ -714,7 +725,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           state,
           AccountState.SignedIn({
             account: AccountRead.Read({
-              me: { account, ...PRO },
+              me: readOf(account, PRO.planUntil),
               warning: Warning.None(),
             }),
           }),
@@ -724,7 +735,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.notDeepEqual(second, first);
         assert.deepStrictEqual(restarted.requests, [
           { path: "/api/auth/oauth2/token", record: first },
-          { path: "/me", record: second },
+          { path: "/v1/account", record: second },
         ]);
         const again = yield* vaultOver(cloud, store);
         const later = yield* again.settled;
@@ -816,7 +827,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           state,
           AccountState.SignedIn({
             account: AccountRead.Read({
-              me: { account: here.account, ...PRO },
+              me: readOf(here.account, PRO.planUntil),
               warning: Warning.None(),
             }),
           }),
@@ -860,7 +871,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           read,
           AccountState.SignedIn({
             account: AccountRead.Read({
-              me: { account: here.account, ...PRO },
+              me: readOf(here.account, PRO.planUntil),
               warning: Warning.None(),
             }),
           }),
@@ -871,7 +882,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
         assert.deepStrictEqual(restarted.requests, [
           { path: "/api/auth/oauth2/token", record: first },
           { path: "/api/auth/oauth2/token", record: marked },
-          { path: "/me", record: second },
+          { path: "/v1/account", record: second },
         ]);
         const other = yield* vaultOver(here.cloud, there.store);
         const state = yield* other.settled;
@@ -920,7 +931,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
           state,
           AccountState.SignedIn({
             account: AccountRead.Read({
-              me: { account: here.account, ...PRO },
+              me: readOf(here.account, PRO.planUntil),
               warning: Warning.None(),
             }),
           }),
@@ -1027,7 +1038,7 @@ describe("a sign-in on a phone, against the cloud stand-in", () => {
           state,
           AccountState.SignedIn({
             account: AccountRead.Read({
-              me: { account, ...PRO },
+              me: readOf(account, PRO.planUntil),
               warning: Warning.None(),
             }),
           }),
@@ -1205,7 +1216,7 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
           state,
           AccountState.SignedIn({
             account: AccountRead.Read({
-              me: { account, ...PRO },
+              me: readOf(account, PRO.planUntil),
               warning: Warning.None(),
             }),
           }),

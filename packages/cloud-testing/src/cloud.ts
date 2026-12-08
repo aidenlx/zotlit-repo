@@ -1,6 +1,8 @@
-import type { Account } from "@zotlit/cloud-contract";
-
-import type { PlanState } from "./api.ts";
+import type {
+  AccountRefusal,
+  PlanState,
+  StandInAccount as Account,
+} from "./api.ts";
 import { API_CORS, startApi } from "./api.ts";
 import type { NewAccount } from "./auth.ts";
 import { ACCOUNT_CORS, AUTH_PATH, startAuth } from "./auth.ts";
@@ -9,36 +11,30 @@ import { listen } from "./loopback.ts";
 
 const EACH_CLIENT_VERSION = "0.0.0";
 
-export type RefusedRoute = "me" | "token";
-
-export interface Refusal {
+export interface TokenRefusal {
   readonly status: 401 | 429 | 503;
   readonly retryAfterSeconds?: number;
 }
 
-const REFUSAL_BODIES: Record<
-  RefusedRoute,
-  Record<Refusal["status"], object>
-> = {
-  me: {
-    401: { _tag: "Unauthorized" },
-    429: { code: "TOO_MANY_REQUESTS" },
-    503: { _tag: "ServiceUnavailable" },
-  },
-  token: {
-    401: { error: "invalid_client" },
-    429: { code: "TOO_MANY_REQUESTS" },
-    503: { code: "TEMPORARILY_UNAVAILABLE" },
-  },
+export interface Refusals {
+  readonly account: AccountRefusal;
+  readonly token: TokenRefusal;
+}
+
+export type RefusedRoute = keyof Refusals;
+
+export type Refusal<Route extends RefusedRoute = RefusedRoute> =
+  Refusals[Route];
+
+const TOKEN_REFUSAL_BODIES: Record<TokenRefusal["status"], unknown> = {
+  401: { error: "invalid_client" },
+  429: { code: "TOO_MANY_REQUESTS" },
+  503: { code: "TEMPORARILY_UNAVAILABLE" },
 };
 
-const routeOf = (request: Request): RefusedRoute | undefined => {
-  const { pathname } = new URL(request.url);
-  if (request.method === "GET" && pathname === "/me") return "me";
-  if (request.method === "POST" && pathname === `${AUTH_PATH}/oauth2/token`)
-    return "token";
-  return undefined;
-};
+const isTokenRequest = (request: Request) =>
+  request.method === "POST" &&
+  new URL(request.url).pathname === `${AUTH_PATH}/oauth2/token`;
 
 export interface CloudOptions {
   readonly minimumClientVersion?: string;
@@ -55,7 +51,10 @@ export interface Cloud extends AsyncDisposable {
   readonly endRefreshReuse: () => Promise<void>;
   readonly expireRotatedRefresh: () => Promise<void>;
   readonly endSignIns: (accountId: string) => Promise<number>;
-  readonly refuseNext: (route: RefusedRoute, refusal: Refusal) => void;
+  readonly refuseNext: <Route extends RefusedRoute>(
+    route: Route,
+    refusal: Refusals[Route],
+  ) => void;
   readonly stop: () => Promise<void>;
 }
 
@@ -72,7 +71,10 @@ export async function startCloud({
     lifetimeSeconds: codeLifetimeSeconds,
   });
   const accounts = new Map<string, { account: Account; plan: PlanState }>();
-  const refusals = new Map<RefusedRoute, Refusal[]>();
+  const refusals: { [Route in RefusedRoute]: Refusals[Route][] } = {
+    account: [],
+    token: [],
+  };
   const api = startApi({
     issuer: auth.issuer,
     apiAudience: `${apiServer.origin}/`,
@@ -80,29 +82,26 @@ export async function startCloud({
     keySet: auth.keySet,
     find: (accountId) => accounts.get(accountId),
     endedAt: auth.endedAt,
+    takeRefusal: () => refusals.account.shift(),
   });
-  const refusing =
-    (handler: (request: Request) => Promise<Response>) =>
-    (request: Request): Promise<Response> => {
-      const route = routeOf(request);
-      const refusal =
-        route === undefined ? undefined : refusals.get(route)?.shift();
-      if (route === undefined || refusal === undefined) return handler(request);
-      const { status, retryAfterSeconds } = refusal;
-      return Promise.resolve(
-        Response.json(REFUSAL_BODIES[route][status], {
-          status,
-          headers:
-            retryAfterSeconds === undefined
-              ? {}
-              : { "retry-after": String(retryAfterSeconds) },
-        }),
-      );
-    };
-  accountServer.handle(
-    withCors(allowedOrigins, ACCOUNT_CORS, refusing(auth.handler)),
-  );
-  apiServer.handle(withCors(allowedOrigins, API_CORS, refusing(api.handler)));
+  const refusingTokens = (request: Request): Promise<Response> => {
+    const refusal = isTokenRequest(request)
+      ? refusals.token.shift()
+      : undefined;
+    if (refusal === undefined) return auth.handler(request);
+    const { status, retryAfterSeconds } = refusal;
+    return Promise.resolve(
+      Response.json(TOKEN_REFUSAL_BODIES[status], {
+        status,
+        headers:
+          retryAfterSeconds === undefined
+            ? {}
+            : { "retry-after": String(retryAfterSeconds) },
+      }),
+    );
+  };
+  accountServer.handle(withCors(allowedOrigins, ACCOUNT_CORS, refusingTokens));
+  apiServer.handle(withCors(allowedOrigins, API_CORS, api.handler));
 
   const stop = async () => {
     await Promise.all([accountServer.close(), apiServer.close()]);
@@ -129,7 +128,7 @@ export async function startCloud({
     expireRotatedRefresh: auth.expireRotatedRefresh,
     endSignIns: auth.endSignIns,
     refuseNext: (route, refusal) => {
-      refusals.set(route, [...(refusals.get(route) ?? []), refusal]);
+      refusals[route].push(refusal);
     },
     stop,
     [Symbol.asyncDispose]: stop,

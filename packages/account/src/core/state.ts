@@ -1,6 +1,6 @@
 import { Data, Option, Schema } from "effect";
 
-import type { Me } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { Machine } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
 import type { CloudConfig } from "./cloud.ts";
@@ -24,6 +24,9 @@ export type Warning = Data.TaggedEnum<{
   Connection: object;
   Other: object;
   UpdateRequired: object;
+  ServerFailed: { readonly requestId: string | undefined };
+  PlanRequired: { readonly pricingUrl: string };
+  Refused: object;
   TooMany: { readonly retryAt: number; readonly wait: Wait };
   Unavailable: { readonly retryAt: number; readonly wait: Wait };
 }>;
@@ -54,9 +57,9 @@ export interface SignInAttempt {
 }
 
 export type AccountRead = Data.TaggedEnum<{
-  Loading: { readonly last: Option.Option<Me> };
+  Loading: { readonly last: Option.Option<CloudAccount> };
   Unread: { readonly warning: Warning };
-  Read: { readonly me: Me; readonly warning: Warning };
+  Read: { readonly me: CloudAccount; readonly warning: Warning };
 }>;
 export const AccountRead = Data.taggedEnum<AccountRead>();
 
@@ -115,7 +118,7 @@ export type AccountEvent = Data.TaggedEnum<{
   };
   AttemptEnded: { readonly attempt: string; readonly notice: AttemptEnd };
   AttemptSucceeded: { readonly attempt: string };
-  AccountLoaded: { readonly session: string; readonly me: Me };
+  AccountLoaded: { readonly session: string; readonly me: CloudAccount };
   AccountLoadFailed: { readonly session: string; readonly warning: Warning };
   YouCheckAgain: object;
   RetryTimePasses: { readonly retryAt: number };
@@ -146,7 +149,7 @@ const signingIn = (attempt: SignInAttempt) =>
 const warningOf = (read: AccountRead): Option.Option<Warning> =>
   read._tag === "Loading" ? Option.none() : Option.some(read.warning);
 
-export const lastReadOf = (read: AccountRead): Option.Option<Me> => {
+export const lastReadOf = (read: AccountRead): Option.Option<CloudAccount> => {
   switch (read._tag) {
     case "Loading":
       return read.last;

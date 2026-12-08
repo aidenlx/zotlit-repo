@@ -23,7 +23,7 @@ import {
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
-import type { AccountApi, AccountApiError } from "./api.ts";
+import type { AccountApi } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
 import type { CloudConfig, CloudPage } from "./cloud.ts";
 import { cloudPageUrl } from "./cloud.ts";
@@ -33,17 +33,18 @@ import type { DeviceCode, TokenRequestFailed, Tokens } from "./oauth.ts";
 import { oauthClient, tokenFailureLog } from "./oauth.ts";
 import type { PageEnd } from "./ports.ts";
 import { Browser, BrowserOpenFailed, PendingStore } from "./ports.ts";
+import { failedRead } from "./read-failure.ts";
 import { makeRevocationQueue } from "./revocation-queue.ts";
 import { makeSession } from "./session.ts";
 import type { PageOwner } from "./sheet.ts";
 import { SheetEvent, SheetMachine } from "./sheet.ts";
 import type { AccountState, CallbackFailure, CallbackParams } from "./state.ts";
+import type { Warning } from "./state.ts";
 import {
   AccountEvent,
   AccountMachine,
   accountStateOf,
   CallbackOutcome,
-  Warning,
 } from "./state.ts";
 
 const SIGN_IN_LIFETIME_MS = 10 * 60 * 1000;
@@ -113,48 +114,6 @@ const endSessionUrl = (
     post_logout_redirect_uri: OAUTH_POST_LOGOUT_REDIRECT_URI,
     state,
   })}`;
-
-function failedRead(error: AccountApiError): {
-  readonly warning: Warning;
-  readonly category: string;
-  readonly status?: number;
-  readonly code?: string;
-} {
-  switch (error._tag) {
-    case "AccountApiFailed":
-      return {
-        warning:
-          error.category === "transport"
-            ? Warning.Connection()
-            : Warning.Other(),
-        category: error.category,
-        ...(error.status === undefined ? {} : { status: error.status }),
-      };
-    case "AccountRefreshUnsettled":
-      return {
-        warning:
-          error.reason === "transport" ? Warning.Connection() : Warning.Other(),
-        category: "refresh",
-      };
-    case "AccountRefused": {
-      const { kind, code, retryAt } = error.refusal;
-      return {
-        warning:
-          kind === "limit"
-            ? Warning.TooMany({ retryAt, wait: "running" })
-            : Warning.Unavailable({ retryAt, wait: "running" }),
-        category: kind,
-        code,
-      };
-    }
-    case "UpgradeRequired":
-      return { warning: Warning.UpdateRequired(), category: "upgrade" };
-    case "AccountSignedOut":
-      return { warning: Warning.Other(), category: "signed-out" };
-    default:
-      return { warning: Warning.Other(), category: "refused" };
-  }
-}
 
 const retryAtOf = (warning: Warning) =>
   warning._tag === "TooMany" || warning._tag === "Unavailable"
@@ -283,13 +242,15 @@ export const layerAccount = (options: AccountOptions) =>
             AccountEvent.AccountLoaded({ session, me: read }),
           ),
           Effect.catch((error) => {
-            const { warning, category, status, code } = failedRead(error);
+            const { warning, category, status, code, requestId } =
+              failedRead(error);
             return Effect.logWarning("Could not read the account").pipe(
               Effect.annotateLogs({
                 operation: "read-account",
                 category,
                 ...(status === undefined ? {} : { status }),
                 ...(code === undefined ? {} : { code }),
+                ...(requestId === undefined ? {} : { requestId }),
               }),
               Effect.as(AccountEvent.AccountLoadFailed({ session, warning })),
             );

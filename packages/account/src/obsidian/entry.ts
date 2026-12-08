@@ -18,7 +18,7 @@ export function entryState(state: AccountState): AccountEntryState {
   if (state._tag === "SigningIn") return { kind: "signing-in" };
   const last = lastReadOf(state.account);
   if (Option.isNone(last)) return { kind: "signed-in", identity: null };
-  const { name, email } = last.value.account;
+  const { name, email } = last.value;
   return { kind: "signed-in", identity: { name, email } };
 }
 

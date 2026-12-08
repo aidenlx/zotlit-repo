@@ -1,6 +1,6 @@
 import { Option } from "effect";
 
-import type { Me } from "@zotlit/cloud-contract";
+import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { shownRetryTime } from "./refusal.ts";
@@ -105,6 +105,18 @@ export function warningText(warning: Warning): string | undefined {
       return m.settings_account_load_failed();
     case "UpdateRequired":
       return m.settings_account_update_required();
+    case "ServerFailed":
+      return warning.requestId === undefined
+        ? m.settings_account_server_failed()
+        : m.settings_account_server_failed_reference({
+            requestId: warning.requestId,
+          });
+    case "PlanRequired":
+      return m.settings_account_plan_required({
+        pricingUrl: warning.pricingUrl,
+      });
+    case "Refused":
+      return m.settings_account_refused();
     case "TooMany":
       return m.settings_account_too_many_requests({
         time: shownRetryTime(warning.retryAt),
@@ -116,16 +128,16 @@ export function warningText(warning: Warning): string | undefined {
   }
 }
 
-export function identityText({ account: { name, email } }: Me): string {
+export function identityText({ name, email }: CloudAccount): string {
   return name.trim() === ""
     ? m.settings_account_signed_in_as_email({ email })
     : m.settings_account_signed_in_as({ name, email });
 }
 
-export function planText({ planUntil }: Me): string {
-  return planUntil === null
+export function planText({ plan_ends_at }: CloudAccount): string {
+  return plan_ends_at === null
     ? m.settings_account_plan_none()
-    : m.settings_account_plan_until({ date: planUntil.getTime() });
+    : m.settings_account_plan_until({ date: plan_ends_at.getTime() });
 }
 
 export function accountRows(state: AccountState): readonly AccountRow[] {
