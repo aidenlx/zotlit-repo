@@ -5,6 +5,7 @@ import baseConfig, {
   jsPlugin,
   nodeAllowed,
   datePattern,
+  zustandPattern,
   itemQuerySchemaPaths,
   parentImportPattern,
   uniqueIdPaths,
@@ -17,6 +18,7 @@ const coreImports = (allowed: string[]) => ({
   patterns: [
     parentImportPattern,
     datePattern,
+    zustandPattern,
     {
       group: [
         "@zotlit/**",
@@ -30,7 +32,10 @@ const coreImports = (allowed: string[]) => ({
 
 export default defineConfig({
   extends: [baseConfig],
-  jsPlugins: [jsPlugin("oxlint-plugin-obsidian-css.ts")],
+  jsPlugins: [
+    jsPlugin("oxlint-plugin-obsidian-css.ts"),
+    jsPlugin("oxlint-plugin-popout-windows.ts"),
+  ],
   overrides: [
     // The disposal signal races the Promises of pdf.js tasks.
     promiseBridge(["src/core/engine/engine.ts"]),
@@ -42,9 +47,15 @@ export default defineConfig({
       rules: { "zotlit-runtime/no-app-kind-branch": "off" },
     },
     {
-      files: ["src/core/**/*.tsx"],
+      files: ["src/**/*.{ts,tsx}"],
       rules: {
         "zotlit-css/no-ancestor-has-variant": "error",
+        "zotlit-obsidian/no-html-popover": "error",
+      },
+    },
+    {
+      files: ["src/core/**/*.tsx"],
+      rules: {
         "zotlit-css/no-obsidian-class": "error",
         "zotlit-css/no-setting-in-react": "error",
       },

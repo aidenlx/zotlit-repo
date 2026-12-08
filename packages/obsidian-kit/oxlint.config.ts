@@ -3,6 +3,7 @@ import { defineConfig } from "oxlint";
 import baseConfig, {
   promiseBridge,
   datePattern,
+  zustandPattern,
   itemQuerySchemaPaths,
 } from "@zotlit/config/oxlint";
 import {
@@ -53,7 +54,7 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [datePattern],
+            patterns: [datePattern, zustandPattern],
             paths: itemQuerySchemaPaths,
           },
         ],

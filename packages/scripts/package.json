@@ -16,6 +16,8 @@
     "#runtime-table": "./lib/runtime-table.ts",
     "#scope-walk": "./lib/scope-walk.ts",
     "#agent-docs": "./lib/agent-docs.ts",
+    "#agent-doc-refs": "./lib/agent-doc-refs.ts",
+    "#agent-doc-structure": "./lib/agent-doc-structure.ts",
     "#generated-artifacts": "./lib/generated-artifacts.ts",
     "#agent-guide-size": "./lib/agent-guide-size.ts",
     "#ai-attribution": "./lib/ai-attribution.ts",

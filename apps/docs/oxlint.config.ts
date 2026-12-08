@@ -3,6 +3,7 @@ import { defineConfig } from "oxlint";
 import baseConfig, {
   dateGlobals,
   datePattern,
+  zustandPattern,
   itemQuerySchemaPaths,
   nodeAllowed,
   nonEffectConfig,
@@ -68,7 +69,7 @@ export default defineConfig({
     "no-restricted-imports": [
       "error",
       {
-        patterns: [parentImportPattern, datePattern],
+        patterns: [parentImportPattern, datePattern, zustandPattern],
         paths: itemQuerySchemaPaths,
       },
     ],

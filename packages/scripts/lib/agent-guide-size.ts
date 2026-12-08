@@ -12,7 +12,8 @@ export const GUIDE_LIMITS = {
 
 export const GUIDE_BASELINE: Readonly<Record<string, GuideCount>> = {
   "apps/docs/AGENTS.md": { lines: 93, words: 2816 },
-  "apps/obsidian/AGENTS.md": { lines: 51, words: 1318 },
+  "apps/obsidian/AGENTS.md": { lines: 51, words: 1317 },
+  "packages/account/AGENTS.md": { lines: 30, words: 1207 },
   "packages/db/AGENTS.md": { lines: 81, words: 2272 },
   "packages/item-query/AGENTS.md": { lines: 57, words: 2331 },
   "packages/zotero-compat/AGENTS.md": { lines: 65, words: 1586 },
@@ -51,11 +52,11 @@ export function coversSkill(
   return !entry || !entry.computedHash;
 }
 
-const BLOCK_START = regex(
+export const BLOCK_START = regex(
   "^<!--\\s*(?:BEGIN:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):start)\\s*-->$",
 );
 const WHITESPACE = regex("\\s+");
-const BLOCK_END = regex(
+export const BLOCK_END = regex(
   "^<!--\\s*(?:END:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):end)\\s*-->$",
 );
 
