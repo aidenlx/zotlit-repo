@@ -121,5 +121,13 @@ jobs:
           exit "$(cat "$RUNNER_TEMP/webkit-deps.exit")"
 
       - env:
+          TURBO_RUN_SUMMARY: "true"
           ZOTLIT_TEST_WEBKIT: ${{ matrix.shard == strategy.job-total && 'required' || 'optional' }}
         run: mise run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Time of each task, to balance the shards
+        if: ${{ !cancelled() }}
+        run: |
+          summary=$(ls -t .turbo/runs/*.json 2>/dev/null | head -1)
+          if [ -n "$summary" ]; then
+            jq -r '.tasks[] | "\((.execution.endTime - .execution.startTime) / 1000)s \(.taskId) \(.cache.status)"' "$summary" | sort -rn
+          fi
