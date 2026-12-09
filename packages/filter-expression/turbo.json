@@ -11,7 +11,7 @@
       "outputLogs": "errors-only"
     },
     "test": {
-      "tags": ["ci-shard-4"]
+      "tags": ["ci-shard-1"]
     }
   }
 }

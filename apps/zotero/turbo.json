@@ -17,7 +17,7 @@
       ]
     },
     "test": {
-      "tags": ["ci-shard-2"]
+      "tags": ["ci-shard-3"]
     }
   }
 }

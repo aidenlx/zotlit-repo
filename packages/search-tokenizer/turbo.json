@@ -23,7 +23,7 @@
       ]
     },
     "test": {
-      "tags": ["ci-shard-1"],
+      "tags": ["ci-shard-4"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.github/workflows/tokenizer-store.yml"
