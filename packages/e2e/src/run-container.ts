@@ -236,6 +236,9 @@ child.on("error", (error) => {
 });
 child.on("exit", (code, signal) => {
   process.exitCode = code ?? 128 + (signal ? constants.signals[signal] : 0);
-  if (repeat > 1 && signal === null)
+  if (
+    (repeat > 1 || launcherArgs.some((arg) => arg.startsWith("--repeat"))) &&
+    signal === null
+  )
     console.log(formatRepeatReport(writeRepeatReport(results, repeat)));
 });

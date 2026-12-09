@@ -73,4 +73,19 @@ describe("writeRepeatReport", () => {
       await rm(results, { recursive: true, force: true });
     }
   });
+
+  it("reads the results.json of the evidence folder for a single run", async () => {
+    const results = await mkdtemp(join(tmpdir(), "zotlit-repeat-"));
+    try {
+      await writeFile(
+        join(results, "results.json"),
+        vitestJson({ "banner folds": "passed" }),
+      );
+      expect(formatRepeatReport(writeRepeatReport(results, 1))).toBe(
+        "Pass rate: 1 of 1 runs (100%).",
+      );
+    } finally {
+      await rm(results, { recursive: true, force: true });
+    }
+  });
 });
