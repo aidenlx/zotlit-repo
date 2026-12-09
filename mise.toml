@@ -29,6 +29,10 @@ run = [
 description = "Format, generated artifacts, lint and snapshot size: pnpm verify --local"
 run = "node packages/scripts/scripts/verify.ts --local"
 
+[tasks.try]
+description = "Open the plugins that CI built for a pull request (mise run try <number>) or for next (mise run try next) in a Fixture Vault of their own"
+run = "node packages/scripts/scripts/try.ts"
+
 [tasks.test]
 description = "The tests of the changed packages and of the packages that depend on them; --shard=<index>/<total> runs one shard"
 run = "node packages/scripts/scripts/verify.ts --tests"

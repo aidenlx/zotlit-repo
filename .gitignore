@@ -26,6 +26,7 @@ yarn-error.log*
 
 .primary-worktree
 tests/fixture-vault-*/
+tests/try/
 
 project.inlang/*
 !project.inlang/settings.json
