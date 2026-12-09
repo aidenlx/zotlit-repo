@@ -45,3 +45,7 @@ run = "pnpm --filter @zotlit/e2e measure:startup --check"
 [tasks.promote]
 description = "Open the promotion PR from next to stable, after a check that each stable commit is on next; --dry-run pushes nothing"
 run = "pnpm promote"
+
+[tasks."e2e:repeat"]
+description = "Run one journey N times, each in a new Obsidian, Zotero and vault, and print its pass rate: mise run e2e:repeat <N> <journey file> [-t <case>]"
+run = "node packages/e2e/src/run-container.ts --repeat"

@@ -33,6 +33,7 @@ import {
 } from "./disk-gc.ts";
 import { HOLD_ENV, HOLD_FILE } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
+import { formatRepeatReport, writeRepeatReport } from "./repeat-report.ts";
 import {
   E2E_RESULTS_ENV,
   e2eResultsDir,
@@ -52,7 +53,7 @@ const help = yargs([])
   .option("repeat", {
     type: "number",
     description:
-      "Run the selected cases N times in one container start. Each run starts a new Obsidian, Zotero and vault, and writes its evidence to run-<n>/ in the evidence folder. The exit status is 1 when a run failed.",
+      "Run the selected cases N times in one container start. Each run starts a new Obsidian, Zotero and vault, and writes its evidence to run-<n>/ in the evidence folder. The launcher prints the pass rate and the failing cases and writes them to repeat.json. The exit status is 1 when a run failed.",
   })
   .help()
   .epilogue(
@@ -232,4 +233,6 @@ child.on("error", (error) => {
 });
 child.on("exit", (code, signal) => {
   process.exitCode = code ?? 128 + (signal ? constants.signals[signal] : 0);
+  if (repeat > 1 && signal === null)
+    console.log(formatRepeatReport(writeRepeatReport(results, repeat)));
 });
