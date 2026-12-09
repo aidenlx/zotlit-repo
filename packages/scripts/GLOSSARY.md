@@ -1,6 +1,6 @@
 # Fixture
 
-The generated, disposable test environment for ZotLit — Zotero data, a Zotero
+The generated, single-use test environment for ZotLit (trial fix on stable) — Zotero data, a Zotero
 profile, and an Obsidian vault built from one committed spec — and the
 vocabulary around building and consuming it.
 
