@@ -22,9 +22,11 @@ Sync commit: `2f22a7480` on `next`. At this commit the models describe the code 
 | Tokens | `core/page-model.ts` | the row text and its buttons |
 | Tokens | `core/read-failure.ts` | `failedRead`: the warning of each refused read |
 | Tokens | `core/transport.ts` | `REQUEST_DEADLINE` (the 15 s time-out) |
+| Tokens | `core/oauth.ts` | the token request: `invalidGrant`, `refusal` and the transport failure that choose the branch of a refresh |
 | Tokens, PluginAttempt | `core/account.ts` | `reload`, `readFor` and `load` with the retry wait, the `ended` hook of `makeSession`, `signOut`, the shared token lock |
 | PluginAttempt | `core/sign-in-attempt.ts` | `signIn`, `startCode`, `signInWithCode`, `cancel`, `finishSignIn`, `pollCode`, `receiveCallback` (`callbackDecision`, `arrivalDecision`, the consume), `restore` |
 | PluginAttempt | `core/ended.ts` | machine `Authorize.endedKnown`: the ended and withdrawn attempts |
+| PluginAttempt | `obsidian/storage.ts` | the `PendingStore`: the routes, their transactions, `withdraw` and `end` |
 
 The models leave out `core/sheet.ts`, `core/sign-out.ts`, `core/revocation-queue.ts` and `obsidian/callback-link.ts`: the browser pages, the revocation queue and the notices.
 
@@ -40,7 +42,7 @@ mise run models -- Tokens --keep .scratch/models   # keep each run folder
 
 The command runs each config of `packages/account/models/` with pstack's statechart tool at a fixed commit and compares the verdict with the Expected column of `MANIFEST.md`. It also fails when a rule has no neg control config that breaks it. The first run downloads the tool, Java and TLC. CI runs the same command when a model file or the runner changes; the check is not required.
 
-Read each run with the pstack `/statechart` skill: `report.md` gives each broken rule as its shortest path, and `chart.mmd` draws the chart of `chart-tk`.
+Read each run folder with the pstack `/statechart` skill: it gives each broken rule as its shortest path, and it draws the chart of `chart-tk`.
 
 ## After a change to covered code
 
@@ -52,7 +54,7 @@ Read each run with the pstack `/statechart` skill: `report.md` gives each broken
 
 ## A failed check: a defect or a wrong model
 
-Replay the shortest path of `report.md` against the code, one action at a time. The tests replay model paths too: their titles name the config (`core/tokens.test.ts`, `core/state.test.ts`, `core/account-failures.test.ts`).
+Replay the shortest path of the run against the code, one action at a time. The tests replay model paths too: their titles name the config (`core/tokens.test.ts`, `core/state.test.ts`, `core/account-failures.test.ts`).
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
 - When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.
