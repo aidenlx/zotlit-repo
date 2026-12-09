@@ -52,6 +52,7 @@
     "#vault-plugins": "./lib/vault-plugins.ts",
     "#vault-purge": "./lib/vault-purge.ts",
     "#message-usage": "./lib/message-usage.ts",
+    "#models": "./lib/models.ts",
     "#mutate": "./lib/mutate.ts",
     "#nightly-e2e-notify": "./lib/nightly-e2e-notify.ts",
     "#plugin-packages": "./lib/plugin-packages.ts",
