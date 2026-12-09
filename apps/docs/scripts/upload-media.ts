@@ -4,11 +4,14 @@ import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
 import {
+  manifestFile,
   mediaBucket,
   mediaCacheControl,
-  mediaContentType,
-  scanVideos,
+  readManifest,
+  scanMedia,
   uploadMissing,
+  withMedia,
+  writeManifest,
 } from "../src/lib/media-store.ts";
 
 const credentials = [
@@ -20,17 +23,17 @@ const credentials = [
 const { dryRun } = await yargs(hideBin(process.argv))
   .scriptName("upload-media.ts")
   .usage(
-    "$0 [--dry-run]\n\nUpload the lesson and landing MP4s under public/img that the media store lacks.",
+    `$0 [--dry-run]\n\nRecord each screenshot (.webp) and lesson or landing clip (.mp4) under public/img in ${manifestFile}, and upload the ones the media store lacks.`,
   )
   .option("dry-run", {
     describe:
-      "Upload nothing: print each key and whether a real run uploads it; without credentials, list every key as not checked",
+      "Upload nothing: record the files, then print each key and whether a real run uploads it; without credentials, list every key as not checked",
     type: "boolean",
     default: false,
   })
   .epilogue(
     [
-      `Bucket: ${mediaBucket}, through R2's S3 API. Each object is uploaded with Content-Type: ${mediaContentType} and Cache-Control: ${mediaCacheControl}.`,
+      `Bucket: ${mediaBucket}, through R2's S3 API. Each object is uploaded with its Content-Type and Cache-Control: ${mediaCacheControl}. The run uploads only keys that the bucket lacks; it never replaces or deletes an object.`,
       `Credentials, from the environment: ${credentials.join(", ")} (the S3 key pair of a token with Workers R2 Storage Bucket Item Read and Write on ${mediaBucket}).`,
       "A HEAD that answers other than 200 or 404, or a failed PUT, ends the run with an error.",
     ].join("\n"),
@@ -40,11 +43,12 @@ const { dryRun } = await yargs(hideBin(process.argv))
   .parse();
 
 const packageRoot = resolve(import.meta.dirname, "..");
-const videos = scanVideos(packageRoot);
-if (videos.length === 0) {
-  throw new Error(
-    "No videos under public/img/learn or public/img/landing. Is Git LFS checked out?",
-  );
+const media = scanMedia(packageRoot);
+writeManifest(packageRoot, withMedia(readManifest(packageRoot), media));
+console.log(`Recorded ${media.length} files in ${manifestFile}.`);
+if (media.length === 0) {
+  console.log("No media files under public/img: nothing to upload.");
+  process.exit(0);
 }
 
 const [accessKeyId, secretAccessKey, accountId] = credentials.map(
@@ -54,9 +58,9 @@ if (!accessKeyId || !secretAccessKey || !accountId) {
   if (!dryRun) {
     throw new Error(`Set ${credentials.join(", ")}, or pass --dry-run.`);
   }
-  for (const video of videos) console.log(`not checked  ${video.key}`);
+  for (const item of media) console.log(`not checked  ${item.key}`);
   console.log(
-    `${videos.length} keys; the bucket was not checked (no credentials).`,
+    `${media.length} keys; the bucket was not checked (no credentials).`,
   );
   process.exit(0);
 }
@@ -67,7 +71,7 @@ const r2 = new AwsClient({
   service: "s3",
   region: "auto",
 });
-const results = await uploadMissing(videos, {
+const results = await uploadMissing(media, {
   fetch: (url, init) => r2.fetch(url, init),
   accountId,
   dryRun,
@@ -75,5 +79,5 @@ const results = await uploadMissing(videos, {
 for (const { key, state } of results) console.log(`${state.padEnd(12)} ${key}`);
 const sent = results.filter((r) => r.state !== "present").length;
 console.log(
-  `${videos.length} keys, ${sent} ${dryRun ? "missing" : "uploaded"}.`,
+  `${media.length} keys, ${sent} ${dryRun ? "missing" : "uploaded"}.`,
 );

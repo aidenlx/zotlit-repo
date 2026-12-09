@@ -17,8 +17,8 @@ import { chinesePagesPlugin } from "./src/lib/chinese-pages-plugin.ts";
 import { firstCommitsPlugin } from "./src/lib/first-commits.ts";
 import { buildHeaderRules, renderHeadersFile } from "./src/lib/headers.ts";
 import { learnMediaPlugin } from "./src/lib/learn-media.ts";
-import type { StoredVideo } from "./src/lib/media-store.ts";
-import { mediaStorePlugin, scanVideos } from "./src/lib/media-store.ts";
+import type { MediaManifest } from "./src/lib/media-store.ts";
+import { mediaStorePlugin, siteMedia } from "./src/lib/media-store.ts";
 import { createOgCardRenderer } from "./src/lib/og-card.tsx";
 import { ogCards } from "./src/lib/og-cards.ts";
 import { prerenderPages } from "./src/lib/prerender-pages.ts";
@@ -27,8 +27,8 @@ import type { DocsLine } from "./src/lib/shared.ts";
 import { OG_IMAGE_ROOT } from "./src/lib/shared.ts";
 
 const packageRoot = import.meta.dirname;
-let recordings: StoredVideo[] | undefined;
-const videos = () => (recordings ??= scanVideos(packageRoot));
+let recorded: MediaManifest | undefined;
+const media = () => (recorded ??= siteMedia(packageRoot));
 process.env.CLOUDFLARE_DEV_REGISTRY_PATH ??= resolve(
   packageRoot,
   ".cloudflare/registry",
@@ -165,8 +165,8 @@ export default defineConfig(({ command }) => ({
   plugins: [
     chinesePagesPlugin(packageRoot),
     firstCommitsPlugin(packageRoot),
-    learnMediaPlugin(packageRoot, videos),
-    mediaStorePlugin(packageRoot, videos),
+    learnMediaPlugin(packageRoot, media),
+    mediaStorePlugin(packageRoot, media),
     fumadocsServerOnWorker(),
     paraglideVitePlugin({
       ...paraglideOptions,

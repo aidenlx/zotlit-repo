@@ -12,3 +12,4 @@ __unconfig*
 todos.json
 
 src/paraglide/
+public/img/**/*.webp

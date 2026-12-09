@@ -1,10 +1,8 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import type { Plugin } from "vite";
 import { normalizePath } from "vite";
 
-import type { MediaSize, StoredVideo } from "./media-store.ts";
-import { scanVideos } from "./media-store.ts";
+import type { MediaManifest, MediaSize } from "./media-store.ts";
+import { manifestFile, siteMedia } from "./media-store.ts";
 
 export interface StepMedia extends MediaSize {
   poster?: MediaSize;
@@ -16,65 +14,32 @@ export interface StepMedia extends MediaSize {
 export type LearnMedia = Record<string, StepMedia>;
 
 const learnDir = "public/img/learn";
+const learnPrefix = "/img/learn/";
+const stillPath = /^\/img\/learn\/([^/]+\/step-\d+)\.webp$/;
 
-export function webpSize(bytes: Uint8Array): MediaSize | undefined {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const text = (at: number, length: number) =>
-    String.fromCharCode(...bytes.subarray(at, at + length));
-  if (bytes.length < 30 || text(0, 4) !== "RIFF" || text(8, 4) !== "WEBP") {
-    return undefined;
-  }
-  switch (text(12, 4)) {
-    case "VP8 ":
-      return {
-        width: view.getUint16(26, true) & 0x3fff,
-        height: view.getUint16(28, true) & 0x3fff,
-      };
-    case "VP8L": {
-      const bits = view.getUint32(21, true);
-      return {
-        width: (bits & 0x3fff) + 1,
-        height: ((bits >> 14) & 0x3fff) + 1,
-      };
-    }
-    case "VP8X": {
-      const read24 = (at: number) =>
-        bytes[at]! | (bytes[at + 1]! << 8) | (bytes[at + 2]! << 16);
-      return { width: read24(24) + 1, height: read24(27) + 1 };
-    }
-    default:
-      return undefined;
-  }
+function sizeOf(
+  entry: MediaManifest[string] | undefined,
+): MediaSize | undefined {
+  return entry?.width !== undefined && entry.height !== undefined
+    ? { width: entry.width, height: entry.height }
+    : undefined;
 }
 
-export function scanLearnMedia(
-  packageRoot: string,
-  videos: readonly StoredVideo[] = scanVideos(packageRoot),
-): LearnMedia {
-  const clips = new Map(videos.map((video) => [video.path, video]));
-  const root = resolve(packageRoot, learnDir);
-  if (!existsSync(root)) return {};
-
+export function scanLearnMedia(manifest: MediaManifest): LearnMedia {
   const media: LearnMedia = {};
-  const stills = globSync("*/step-*.webp", { cwd: root })
-    .map(normalizePath)
-    .filter((file) => /\/step-\d+\.webp$/.test(file))
-    .toSorted();
-  for (const file of stills) {
-    const key = file.replace(/\.webp$/, "");
-    const size = webpSize(readFileSync(join(root, file)));
+  for (const path of Object.keys(manifest).toSorted()) {
+    const key = stillPath.exec(path)?.[1];
+    if (!key) continue;
+    const size = sizeOf(manifest[path]);
     if (!size) continue;
 
-    const clip = clips.get(`/img/learn/${key}.mp4`);
-    const posterPath = join(root, `${key}.poster.webp`);
-    const poster = existsSync(posterPath)
-      ? webpSize(readFileSync(posterPath))
-      : undefined;
+    const clip = manifest[`${learnPrefix}${key}.mp4`];
+    const poster = sizeOf(manifest[`${learnPrefix}${key}.poster.webp`]);
 
     media[key] = {
       ...size,
       ...(poster && { poster }),
-      ...(clip && { clip: { size: clip.size ?? size } }),
+      ...(clip && { clip: { size: sizeOf(clip) ?? size } }),
     };
   }
   return media;
@@ -82,24 +47,27 @@ export function scanLearnMedia(
 
 export function learnMediaPlugin(
   packageRoot: string,
-  videos: () => readonly StoredVideo[] = () => scanVideos(packageRoot),
+  manifest: () => MediaManifest = () => siteMedia(packageRoot),
 ): Plugin {
-  const inventory = (scan: readonly StoredVideo[]) =>
-    JSON.stringify(scanLearnMedia(packageRoot, scan));
-  const mediaRoot = `${normalizePath(resolve(packageRoot, learnDir))}/`;
+  const inventory = (media: MediaManifest) =>
+    JSON.stringify(scanLearnMedia(media));
+  const manifestPath = normalizePath(`${packageRoot}/${manifestFile}`);
+  const mediaRoot = `${normalizePath(`${packageRoot}/${learnDir}`)}/`;
   return {
     name: "zotlit:learn-media",
     config() {
-      return { define: { __LEARN_MEDIA__: inventory(videos()) } };
+      return { define: { __LEARN_MEDIA__: inventory(manifest()) } };
     },
     configureServer(server) {
       async function refresh(path: string) {
-        if (!normalizePath(path).startsWith(mediaRoot)) return;
-        const fresh = inventory(scanVideos(packageRoot));
+        const file = normalizePath(path);
+        if (file !== manifestPath && !file.startsWith(mediaRoot)) return;
+        const fresh = inventory(siteMedia(packageRoot));
         if (server.config.define?.__LEARN_MEDIA__ !== fresh) {
           await server.restart();
         }
       }
+      server.watcher.add(manifestPath);
       server.watcher
         .on("add", (path) => void refresh(path))
         .on("change", (path) => void refresh(path))

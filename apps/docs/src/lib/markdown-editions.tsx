@@ -6,6 +6,7 @@ import type { SiteLocale } from "./i18n.ts";
 import { lessonOpeningMarkdown, lessonOpeningView } from "./lesson-opening.ts";
 import { localizeMarkdownLinks } from "./markdown-locale-links.ts";
 import type { MarkdownPage } from "./markdown-routes.ts";
+import { mediaMarkdownLinks } from "./media-src.ts";
 import { docsPageTitle } from "./shared.ts";
 import {
   blog,
@@ -69,9 +70,11 @@ async function renderBody(
   }
 
   return localizeMarkdownLinks(
-    (await renderToMarkdown(<Body components={components} />)).replaceAll(
-      anchorSpan,
-      "",
+    mediaMarkdownLinks(
+      (await renderToMarkdown(<Body components={components} />)).replaceAll(
+        anchorSpan,
+        "",
+      ),
     ),
     locale,
   );
@@ -111,7 +114,7 @@ async function renderLessonPage(
     .join("\n");
 
   return localizeMarkdownLinks(
-    `# ${data.title} (${page.url})
+    mediaMarkdownLinks(`# ${data.title} (${page.url})
 
 ${[data.lede, data.note].filter(Boolean).join("\n\n")}
 
@@ -133,7 +136,7 @@ ${nextLine}: ${data.end.next}
 ## ${m.docs_learn_go_further({}, { locale })}
 
 ${further}
-`,
+`),
     locale,
   );
 }
