@@ -4,6 +4,7 @@ import type { SessionEvidence } from "./report.ts";
 import {
   IMAGE_PROXY_LIMIT,
   evidenceKey,
+  judgeBuild,
   judgeSource,
   reportBody,
 } from "./report.ts";
@@ -53,7 +54,7 @@ describe("reportBody", () => {
       "![The walk with each step named](https://example.test/walk.gif)",
     );
     expect(body).toContain(
-      "[Recording of the whole display (MP4, 3.0 MB)](https://example.test/walk.mp4)",
+      "[Recording of the whole display (MP4, 3.0 MiB)](https://example.test/walk.mp4)",
     );
     expect(body).toContain(
       '| 2 | 1:05 | `await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });` | <a href="https://example.test/steps/02-click.png"><img src="https://example.test/steps/02-click.png" width="240"></a> |',
@@ -84,6 +85,12 @@ describe("judgeSource", () => {
   it("accepts a copy whose files are those of the head", () => {
     expect(
       judgeSource({ commit: "c2914715c0000", copy: "copy-of-head" }, check),
+    ).toEqual({ ran: "c2914715c", problem: null });
+  });
+
+  it("names the head when the copy is the head, also when the worktree was at another commit when the walk was ready", () => {
+    expect(
+      judgeSource({ commit: "05b5fcdd10000", copy: "copy-of-head" }, check),
     ).toEqual({ ran: "c2914715c", problem: null });
   });
 
@@ -124,7 +131,7 @@ describe("the evidence in the bucket", () => {
     });
     expect(body).not.toContain("![The walk with each step named]");
     expect(body).toContain(
-      "[Preview of the walk (GIF, 5.0 MB; above the 5 MB that GitHub shows inline)](walk.gif)",
+      "[Preview of the walk (GIF, 5.0 MiB; GitHub shows a GIF inline only up to 5 MiB)](walk.gif)",
     );
     expect(body).toContain(
       "The files of this report are deleted 180 days after the upload.",
@@ -142,6 +149,66 @@ describe("the evidence in the bucket", () => {
       }),
     ).toBe(
       "aidenlx/zotlit-repo/pr-957/0123456789abcdef0123456789abcdef/ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad.png",
+    );
+  });
+});
+
+describe("judgeBuild", () => {
+  const stored = {
+    digest: "abcdef0123456789",
+    sha256: { "a.so": "1111", "b.wasm": "2222" },
+  };
+
+  it("accepts the binaries of the stored build of the head", () => {
+    expect(
+      judgeBuild({ "a.so": "1111", "b.wasm": "2222", SHA256SUMS: "x" }, stored),
+    ).toBeNull();
+  });
+
+  it("refuses a changed binary, also when the SHA256SUMS of the copy states its hash", () => {
+    expect(judgeBuild({ "a.so": "9999", "b.wasm": "2222" }, stored)).toBe(
+      "the Tokenizer Build that the walk ran is not the stored build of the head: a.so differs.",
+    );
+  });
+
+  it("refuses when the store has no build of the head, or the session recorded none", () => {
+    expect(judgeBuild({}, { ...stored, sha256: null })).toMatch(
+      /the store has no Tokenizer Build of the source digest abcdef012345/,
+    );
+    expect(judgeBuild(undefined, stored)).toMatch(
+      /no hash of the Tokenizer Build/,
+    );
+  });
+});
+
+describe("the flags of the run", () => {
+  it("names each flag that changes what runs", () => {
+    const body = reportBody(
+      {
+        ...evidence,
+        source: {
+          commit: "da6146d19abcdef",
+          copy: "copy-of-head",
+          flags: { ANNOTATION_SUGGESTER_ENABLED: "true" },
+        },
+      },
+      (file) => file,
+      { verdict: { ran: "da6146d19", problem: null }, bytes: () => 1000 },
+    );
+    expect(body).toContain("Run with `ANNOTATION_SUGGESTER_ENABLED=true`.");
+  });
+});
+
+describe("the sizes and the files of the session", () => {
+  it("gives a small recording in KiB and links steps.ts, steps.json and steps.srt", () => {
+    const body = reportBody(
+      { ...evidence, files: ["steps.ts", "steps.json", "steps.srt"] },
+      (file) => `u/${file}`,
+      { verdict: { ran: "da6146d19", problem: null }, bytes: () => 49_801 },
+    );
+    expect(body).toContain("(MP4, 49 KiB)");
+    expect(body).toContain(
+      "Files of the session: [steps.ts](u/steps.ts), [steps.json](u/steps.json), [steps.srt](u/steps.srt).",
     );
   });
 });

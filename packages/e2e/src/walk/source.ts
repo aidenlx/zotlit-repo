@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 
 import { TOKENIZER_BUILD } from "#container-launch.ts";
 
@@ -80,6 +82,21 @@ export function copyDigest(cwd: string): string {
       cwd,
       entries.map(({ path }) => path),
     ),
+  );
+}
+
+export function buildFiles(cwd: string): Record<string, string> {
+  const folder = join(cwd, TOKENIZER_BUILD);
+  return Object.fromEntries(
+    readdirSync(folder, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map(({ name }): [string, string] => [
+        name,
+        createHash("sha256")
+          .update(readFileSync(join(folder, name)))
+          .digest("hex"),
+      ])
+      .toSorted(([a], [b]) => (a < b ? -1 : 1)),
   );
 }
 

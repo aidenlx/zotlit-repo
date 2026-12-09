@@ -20,6 +20,8 @@ export type Request =
 export interface WalkSource {
   commit: string;
   copy: string;
+  build?: Record<string, string>;
+  flags?: Record<string, string>;
 }
 
 export type Reply =

@@ -1717,6 +1717,9 @@ importers:
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
+      '@zotlit/search-tokenizer':
+        specifier: workspace:*
+        version: link:../search-tokenizer
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared

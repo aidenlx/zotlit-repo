@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { commitDigest, copyDigest } from "./source.ts";
+import { buildFiles, commitDigest, copyDigest } from "./source.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -85,5 +85,17 @@ describe("the digest of the copied files", () => {
     expect(await copyOf({ "a.md": "a\n", "probe.txt": "x" })).not.toBe(
       commitDigest(repo, "HEAD"),
     );
+  });
+});
+
+describe("the files of the Tokenizer Build", () => {
+  it("hashes the bytes of each file, so a binary changed with its SHA256SUMS line has another hash", async () => {
+    const folder = join(copy, "packages/search-tokenizer/libraries");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "lib.so"), "built");
+    const before = buildFiles(copy);
+    await writeFile(join(folder, "lib.so"), "changed");
+    await writeFile(join(folder, "SHA256SUMS"), "whatever  lib.so\n");
+    expect(before["lib.so"]).not.toBe(buildFiles(copy)["lib.so"]);
   });
 });

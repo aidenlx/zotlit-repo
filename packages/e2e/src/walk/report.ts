@@ -2,12 +2,22 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, extname, join, relative } from "node:path";
+
+import { checkBuild } from "@zotlit/search-tokenizer/libraries.ts";
+import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
+import {
+  githubStore,
+  unpack,
+} from "@zotlit/search-tokenizer/tokenizer-build.ts";
 
 import type { StepRecord, WalkSource } from "./session.ts";
 import { commitDigest } from "./source.ts";
@@ -73,18 +83,61 @@ export function judgeSource(
       problem:
         "the session recorded no hash of the copied files, so the report cannot say what the walk ran on.",
     };
+  if (source.copy === headCopy) return { ran: head.slice(0, 9), problem: null };
   const commit = source.commit.slice(0, 9);
   const clean = source.copy === commitCopy;
   const ran = clean
     ? commit
     : `files that differ from ${commit} (uncommitted edits, or a change to the worktree while the walk started)`;
-  if (source.copy === headCopy) return { ran, problem: null };
   return {
     ran,
     problem: clean
       ? `the walk ran on ${commit}, not on the head ${head.slice(0, 9)} of the pull request.`
       : `the copied files are not those of the head ${head.slice(0, 9)} of the pull request: uncommitted edits, or a change to the worktree while the walk started (the worktree was at ${commit} when the walk was ready).`,
   };
+}
+
+export interface StoredBuild {
+  digest: string;
+  sha256: Readonly<Record<string, string>> | null;
+}
+
+export function judgeBuild(
+  build: Readonly<Record<string, string>> | undefined,
+  stored: StoredBuild,
+): string | null {
+  if (build === undefined)
+    return "the session recorded no hash of the Tokenizer Build, so the report cannot say which native library the walk ran.";
+  if (stored.sha256 === null)
+    return `the store has no Tokenizer Build of the source digest ${stored.digest.slice(0, 12)} of the head, so the report cannot check the Tokenizer Build that the walk ran.`;
+  const differ = Object.entries(stored.sha256)
+    .filter(([file, sha256]) => build[file] !== sha256)
+    .map(([file]) => file);
+  return differ.length === 0
+    ? null
+    : `the Tokenizer Build that the walk ran is not the stored build of the head: ${differ.join(", ")} ${differ.length === 1 ? "differs" : "differ"}.`;
+}
+
+async function storedBuild(root: string, head: string): Promise<StoredBuild> {
+  const digest = sourceDigest(root, head);
+  const answer = await githubStore().get(digest);
+  if (answer.kind === "absent") return { digest, sha256: null };
+  if (answer.kind === "unreachable")
+    throw new Error(
+      `The store of Tokenizer Builds is unreachable (${answer.detail}). The report checks the Tokenizer Build of the walk against it; connect to the network and report again.`,
+    );
+  const folder = mkdtempSync(join(tmpdir(), "walk-build-"));
+  try {
+    unpack(answer.archive, folder);
+    const checked = checkBuild(folder, digest);
+    if (!checked.ok)
+      throw new Error(
+        `The stored Tokenizer Build of the source digest ${digest} failed its check: ${checked.detail}.`,
+      );
+    return { digest, sha256: checked.build.sha256 };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 export function readSession(walkDir: string): SessionEvidence {
@@ -119,8 +172,10 @@ export function readSession(walkDir: string): SessionEvidence {
   };
 }
 
-function megabytes(size: number): string {
-  return `${(size / 1_048_576).toFixed(1)} MB`;
+function mebibytes(size: number): string {
+  return size < 1_048_576
+    ? `${Math.max(1, Math.round(size / 1024))} KiB`
+    : `${(size / 1_048_576).toFixed(1)} MiB`;
 }
 
 function clock(ms: number): string {
@@ -138,6 +193,9 @@ export function reportBody(
 ): string {
   const last = evidence.steps.at(-1);
   const { ran, problem } = verdict;
+  const sessionFiles = ["steps.ts", "steps.json", "steps.srt"].filter((file) =>
+    evidence.files.includes(file),
+  );
   const rows = evidence.steps.map(
     ({ n, line, startMs, shot }) =>
       `| ${n} | ${clock(startMs)} | \`${line.replaceAll("|", "\\|")}\` | <a href="${url(shot)}"><img src="${url(shot)}" width="240"></a> |`,
@@ -147,6 +205,14 @@ export function reportBody(
     "",
     `Walk session ${evidence.stamp} on ${ran}: ${evidence.steps.length} ${evidence.steps.length === 1 ? "step" : "steps"} in ${last ? clock(last.endMs) : "0:00"}.`,
     "",
+    ...(Object.keys(evidence.source?.flags ?? {}).length === 0
+      ? []
+      : [
+          `Run with ${Object.entries(evidence.source?.flags ?? {})
+            .map(([name, value]) => `\`${name}=${value}\``)
+            .join(", ")}.`,
+          "",
+        ]),
     ...(problem === null
       ? [`This is the head of the pull request.`, ""]
       : [
@@ -158,12 +224,12 @@ export function reportBody(
       : bytes(evidence.preview) <= IMAGE_PROXY_LIMIT
         ? [`![The walk with each step named](${url(evidence.preview)})`, ""]
         : [
-            `[Preview of the walk (GIF, ${megabytes(bytes(evidence.preview))}; above the 5 MB that GitHub shows inline)](${url(evidence.preview)})`,
+            `[Preview of the walk (GIF, ${mebibytes(bytes(evidence.preview))}; GitHub shows a GIF inline only up to 5 MiB)](${url(evidence.preview)})`,
             "",
           ]),
     ...(evidence.video
       ? [
-          `[Recording of the whole display (MP4, ${megabytes(bytes(evidence.video))})](${url(evidence.video)})`,
+          `[Recording of the whole display (MP4, ${mebibytes(bytes(evidence.video))})](${url(evidence.video)})`,
           "",
         ]
       : []),
@@ -180,6 +246,12 @@ export function reportBody(
             (shot) =>
               `| ${basename(shot, ".png")} | <a href="${url(shot)}"><img src="${url(shot)}" width="240"></a> |`,
           ),
+          "",
+        ]),
+    ...(sessionFiles.length === 0
+      ? []
+      : [
+          `Files of the session: ${sessionFiles.map((file) => `[${file}](${url(file)})`).join(", ")}.`,
           "",
         ]),
     "<details><summary>Step lines for the journey</summary>",
@@ -329,11 +401,16 @@ export async function postReport({
     } catch {
       commitCopy = null;
     }
-  const verdict = judgeSource(evidence.source, {
+  const copied = judgeSource(evidence.source, {
     head,
     headCopy: commitDigest(root, head),
     commitCopy,
   });
+  const built =
+    copied.problem === null
+      ? judgeBuild(evidence.source?.build, await storedBuild(root, head))
+      : null;
+  const verdict = built === null ? copied : { ...copied, problem: built };
   if (verdict.problem !== null && !otherSource)
     throw new Error(
       `Not posted: ${verdict.problem} Walk the head of the pull request with a clean worktree, or add --other-source to post this walk with a warning.`,
