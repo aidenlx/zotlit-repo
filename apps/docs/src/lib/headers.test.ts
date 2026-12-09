@@ -1,6 +1,5 @@
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-
-import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
 import { buildHeaderRules, renderHeadersFile } from "./headers.ts";
 import { chinesePrefix, unlocalizedPath } from "./i18n.ts";
@@ -23,7 +22,7 @@ function matchesPath(
 }
 
 describe("prerendered Chinese assets", () => {
-  const packageRoot = getPackageRoot(import.meta.filename);
+  const packageRoot = resolve(import.meta.dirname, "../..");
   const pages = prerenderPages(packageRoot).map(({ path }) => path);
 
   it.each(["production", "beta"] as const)(

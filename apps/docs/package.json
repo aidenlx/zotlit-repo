@@ -86,7 +86,6 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/paraglide-vite": "workspace:*",
-    "@zotlit/scripts": "workspace:*",
     "aws4fetch": "1.0.20",
     "cf": "1.0.0-rc.7",
     "fflate": "catalog:",

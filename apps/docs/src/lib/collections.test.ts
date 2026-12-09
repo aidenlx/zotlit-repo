@@ -8,16 +8,11 @@ import {
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer, isRunnableDevEnvironment } from "vite";
 import { expect, test } from "vitest";
-
-import {
-  getPackageRoot,
-  getWorkspaceRoot,
-} from "@zotlit/scripts/package-roots";
 
 import { changelogSchema } from "#content-config";
 
@@ -36,8 +31,8 @@ test("a changelog collection names each invalid frontmatter field", async () => 
 });
 
 test("native collections load and watch content without generated entry files", async () => {
-  const packageRoot = getPackageRoot(import.meta.filename);
-  const workspaceRoot = await getWorkspaceRoot(packageRoot);
+  const packageRoot = resolve(import.meta.dirname, "../..");
+  const workspaceRoot = resolve(packageRoot, "../..");
   await mkdir(join(workspaceRoot, ".scratch"), { recursive: true });
   await using resources = new AsyncDisposableStack();
   const root = resources.adopt(

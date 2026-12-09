@@ -6,8 +6,6 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
-
 import { agentSkillAssets } from "./agent-skills.ts";
 import { zotlitBetaUrl } from "./shared.ts";
 
@@ -38,7 +36,7 @@ describe("agentSkillAssets", () => {
     const metadata = frontmatter(
       new TextDecoder().decode(archive["SKILL.md"]),
     ).data;
-    const workspaceRoot = await getWorkspaceRoot(packageRoot);
+    const workspaceRoot = resolve(packageRoot, "../..");
     const version = JSON.parse(
       await readFile(
         resolve(

@@ -600,9 +600,6 @@ importers:
       '@zotlit/paraglide-vite':
         specifier: workspace:*
         version: link:../../packages/paraglide-vite
-      '@zotlit/scripts':
-        specifier: workspace:*
-        version: link:../../packages/scripts
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20

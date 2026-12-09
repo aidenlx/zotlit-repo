@@ -1,11 +1,9 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
-import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { SignedFetch } from "./media-store.ts";
 import { mediaStorePlugin, scanVideos, uploadMissing } from "./media-store.ts";
@@ -21,7 +19,7 @@ const objectUrl = (key: string) =>
 let packageRoot: string;
 
 beforeEach(async () => {
-  const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
+  const workspaceRoot = resolve(import.meta.dirname, "../../../..");
   await mkdir(join(workspaceRoot, ".scratch"), { recursive: true });
   packageRoot = await mkdtemp(join(workspaceRoot, ".scratch/media-store-"));
   const img = join(packageRoot, "public/img");

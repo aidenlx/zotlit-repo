@@ -2,10 +2,8 @@ import { createFromSource } from "fumadocs-core/search/server";
 import { loader } from "fumadocs-core/source";
 import { uiTranslations } from "fumadocs-ui/i18n";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-
-import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
 import { blogs, changelogs, docs } from "./collections.ts";
 import { fumadocsTranslations } from "./fumadocs-translations.ts";
@@ -79,7 +77,7 @@ describe("native locale infrastructure", () => {
 describe("localized search breadcrumb roots", () => {
   it.each(["en", "zh-CN"])("uses available root metadata in %s", (locale) => {
     const contentRoot = join(
-      getPackageRoot(import.meta.filename),
+      resolve(import.meta.dirname, "../.."),
       "content/docs",
     );
     const nativeMeta = join(contentRoot, `meta.${locale}.json`);
@@ -175,7 +173,7 @@ it("dates a sitemap's Chinese entry only from a native Chinese file", () => {
 
 describe("prerendered locale editions", () => {
   it("prerenders native editions and leaves missing-file fallback to the Worker", () => {
-    const packageRoot = getPackageRoot(import.meta.filename);
+    const packageRoot = resolve(import.meta.dirname, "../..");
     const paths = new Set(prerenderPages(packageRoot).map((page) => page.path));
     for (const locale of i18n.languages) {
       const prefix = locale === "en" ? "" : "/zh-CN";
