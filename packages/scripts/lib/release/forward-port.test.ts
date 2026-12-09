@@ -1,14 +1,14 @@
 import type { GitRepos } from "#git-repos";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   forwardPortCheck,
-  carryReleaseVersions,
   isVersionOnly,
   onlyVersionLines,
   portedShas,
+  versionGaps,
 } from "./forward-port.ts";
 
 import { git, makeGitRepos } from "#git-repos";
@@ -164,15 +164,45 @@ describe("forwardPortCheck", () => {
     expect(commits.map(({ sha }) => sha)).toEqual([after]);
   });
 
-  it("takes a stable commit picked from next, and refuses one that names a commit next lacks", async () => {
-    const fromNext = await repos.commit(work, "x.txt", {
-      text: "x on next\n",
-      message: "fix: made on next",
+  it("takes a commit picked from next only with the same change", async () => {
+    const lines = (around: string, middle: string) =>
+      ["a", around, "c", "d", middle, "f", ""].join("\n");
+    await onStable("f.txt", lines("b", "e"), "feat: add f");
+    await git(work, "merge", "-q", "--no-edit", "stable");
+    await repos.commit(work, "f.txt", {
+      text: lines("B", "e"),
+      message: "feat: b on next",
+    });
+    const fromNext = await repos.commit(work, "f.txt", {
+      text: lines("B", "E"),
+      message: "fix: e on next",
+    });
+    const unrelated = await repos.commit(work, "u.txt", {
+      text: "u\n",
+      message: "feat: u on next",
     });
     const picked = await onStable(
-      "x.txt",
-      "x, resolved on stable\n",
-      `fix: made on next\n\n(cherry picked from commit ${fromNext})`,
+      "f.txt",
+      lines("b", "E"),
+      `fix: e on next\n\n(cherry picked from commit ${fromNext})`,
+    );
+    await git(work, "switch", "-q", "stable");
+    await writeFile(join(work, "f.txt"), lines("b", "E!"));
+    await writeFile(join(work, "g.txt"), "g\n");
+    await git(work, "add", "f.txt", "g.txt");
+    await git(
+      work,
+      "commit",
+      "-q",
+      "-m",
+      `fix: e on next, and g\n\n(cherry picked from commit ${fromNext})`,
+    );
+    const amended = await git(work, "rev-parse", "HEAD");
+    await git(work, "switch", "-q", "next");
+    const named = await onStable(
+      "h.txt",
+      "h\n",
+      `fix: h\n\n(cherry picked from commit ${unrelated})`,
     );
     const stray = await onStable(
       "y.txt",
@@ -188,6 +218,8 @@ describe("forwardPortCheck", () => {
 
     expect(commits.map(({ sha, status }) => [sha, status])).toEqual([
       [picked, "on-next"],
+      [amended, "missing"],
+      [named, "missing"],
       [stray, "missing"],
     ]);
   });
@@ -310,6 +342,15 @@ describe("onlyVersionLines", () => {
     ).toBe(false);
   });
 
+  it("refuses a dependency whose name starts with a digit in an app package.json", () => {
+    expect(
+      onlyVersionLines(
+        "apps/obsidian/package.json",
+        '@@ -12 +12 @@\n-    "7zip-bin": "^5.1.0",\n+    "7zip-bin": "^5.2.0",\n',
+      ),
+    ).toBe(false);
+  });
+
   it("takes the version, minAppVersion and release entries of a generated file", () => {
     expect(
       onlyVersionLines(
@@ -332,23 +373,20 @@ describe("onlyVersionLines", () => {
   });
 });
 
-describe("carryReleaseVersions", () => {
-  it("keeps the released versions that only stable lists, in version order", () => {
-    const { text, carried } = carryReleaseVersions(
-      '{\n  "2.2.4": "1.14.5",\n  "2.3.0": "1.15.1"\n}\n',
-      '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5"\n}\n',
-    );
-    expect(carried).toEqual(["2.2.5"]);
-    expect(text).toBe(
-      '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5",\n  "2.3.0": "1.15.1"\n}\n',
-    );
+describe("versionGaps", () => {
+  it("names each entry of stable that next lacks or lists with another value", () => {
+    expect(
+      versionGaps(
+        '{\n  "2.2.4": "1.14.5",\n  "2.3.0": "1.15.1"\n}\n',
+        '{\n  "2.2.4": "1.14.6",\n  "2.2.5": "1.14.5",\n  "2.3.0": "1.15.1"\n}\n',
+      ),
+    ).toEqual([
+      '"2.2.4": "1.14.6" (next: "1.14.5")',
+      '"2.2.5": "1.14.5" (next: none)',
+    ]);
   });
 
-  it("leaves the file of next as it is when stable lists nothing more", () => {
-    const next = '{\n  "2.3.0": "1.15.1"\n}\n';
-    expect(carryReleaseVersions(next, '{\n  "2.3.0": "1.15.1"\n}\n')).toEqual({
-      text: next,
-      carried: [],
-    });
+  it("passes an entry that only next has", () => {
+    expect(versionGaps('{\n  "2.3.0": "1.15.1"\n}\n', "{}\n")).toEqual([]);
   });
 });

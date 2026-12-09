@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { compare } from "semver";
 
 const run = promisify(execFile);
 
@@ -42,23 +41,15 @@ export function portedShas(messages: string): Set<string> {
   return shas;
 }
 
-export function carryReleaseVersions(
-  nextText: string,
-  stableText: string,
-): { text: string; carried: string[] } {
+export function versionGaps(nextText: string, stableText: string): string[] {
   const onNext = JSON.parse(nextText) as Record<string, string>;
   const onStable = JSON.parse(stableText) as Record<string, string>;
-  const carried = Object.keys(onStable).filter(
-    (version) => !(version in onNext),
-  );
-  if (carried.length === 0) return { text: nextText, carried };
-  const merged = { ...onStable, ...onNext };
-  const ordered = Object.fromEntries(
-    Object.keys(merged)
-      .toSorted(compare)
-      .map((version) => [version, merged[version]]),
-  );
-  return { text: `${JSON.stringify(ordered, null, 2)}\n`, carried };
+  return Object.entries(onStable)
+    .filter(([version, minimum]) => onNext[version] !== minimum)
+    .map(
+      ([version, minimum]) =>
+        `"${version}": "${minimum}" (next: ${version in onNext ? `"${onNext[version]}"` : "none"})`,
+    );
 }
 
 export const PROMOTES_NEXT = "Promotes-next";
@@ -114,9 +105,18 @@ export async function forwardPortCheck(options: {
       return false;
     }
   };
+  const changeLines = async (sha: string) =>
+    (await git("diff-tree", "-p", "-U0", "--no-commit-id", sha))
+      .split("\n")
+      .filter((line) => !line.startsWith("@@") && !line.startsWith("index "))
+      .join("\n");
   const pickedFromNext = async (sha: string) => {
     for (const source of portedShas(await git("log", "-1", "--format=%B", sha)))
-      if (await onNext(source)) return true;
+      if (
+        (await onNext(source)) &&
+        (await changeLines(source)) === (await changeLines(sha))
+      )
+        return true;
     return false;
   };
   const versionPaths = async (sha: string) => {

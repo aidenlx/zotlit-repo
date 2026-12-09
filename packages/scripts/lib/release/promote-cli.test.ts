@@ -97,24 +97,63 @@ describe("pnpm promote", () => {
     expect(out).toContain("already holds next");
   });
 
-  it("keeps in the versions files each released version that only stable lists", async () => {
+  it("lists a commit only on stable also when stable holds next", async () => {
     await git(work, "switch", "-q", "stable");
+    await git(work, "merge", "-q", "--ff-only", "next");
+    await repos.commit(work, "s.txt", {
+      text: "s\n",
+      message: "fix: only on stable",
+    });
+    await git(work, "push", "-q", "origin", "stable");
+
+    const { code, out } = await promote(work);
+
+    expect(code).toBe(1);
+    expect(out).toContain("fix: only on stable");
+    expect(out).not.toContain("already holds");
+  });
+
+  it("stops at a released version entry that only stable lists, and keeps the tree of next", async () => {
+    await repos.commit(work, "versions.json", {
+      text: '{\n  "2.2.4": "1.14.5"\n}\n',
+      message: "chore: add versions",
+    });
+    await git(work, "push", "-q", "origin", "next");
+    await git(work, "switch", "-q", "stable");
+    await git(work, "merge", "-q", "--ff-only", "next");
     await repos.commit(work, "versions.json", {
       text: '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5"\n}\n',
       message: "chore: release obsidian@2.2.5",
     });
     await git(work, "push", "-q", "origin", "stable");
+    await git(work, "switch", "-q", "next");
+
+    const stopped = await promote(work, "--dry-run");
+
+    expect(stopped.code).toBe(1);
+    expect(stopped.out).toContain(
+      'versions.json: "2.2.5": "1.14.5" (next: none)',
+    );
+    expect(stopped.out).toContain(
+      "Bring these entries to next in a pull request",
+    );
+
+    await repos.commit(work, "versions.json", {
+      text: '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5"\n}\n',
+      message: "chore: list obsidian@2.2.5",
+    });
+    await repos.commit(work, "n2.txt", {
+      text: "n2\n",
+      message: "feat: more next work",
+    });
+    await git(work, "push", "-q", "origin", "next");
 
     const { code, out } = await promote(work, "--dry-run");
 
     const promotion = /Promotion commit ([0-9a-f]{40})/.exec(out)?.[1] ?? "";
     expect(code).toBe(0);
-    expect(out).toContain("versions.json: 2.2.4, 2.2.5");
-    expect(
-      await git(work, "diff", "--name-only", "origin/next", promotion),
-    ).toBe("versions.json");
-    expect(await git(work, "show", `${promotion}:versions.json`)).toContain(
-      '"2.2.5": "1.14.5"',
+    expect(await git(work, "rev-parse", `${promotion}^{tree}`)).toBe(
+      await git(work, "rev-parse", "origin/next^{tree}"),
     );
   });
 });

@@ -7,10 +7,10 @@ import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
 import {
-  carryReleaseVersions,
   forwardPortCheck,
   forwardPortReport,
   PROMOTES_NEXT,
+  versionGaps,
 } from "#release/forward-port";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -42,9 +42,9 @@ const argv = await yargs(hideBin(process.argv))
   .option("next", { type: "string", default: "next" })
   .option("stable", { type: "string", default: "stable" })
   .epilogue(
-    `Opens the promotion pull request from next to stable. The promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Only its versions.json files differ from next: they also keep each released version that only stable lists, so the shell of the next release still lists it. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next.
+    `Opens the promotion pull request from next to stable. The promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next.
 
-Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version, minAppVersion and release entries of the generated apps/*/versions.json, manifest.json and versions.json. A missing commit stops the promotion: forward-port it first, or start the check after it with --since when next replaces it on purpose.`,
+Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version, minAppVersion and release entries of the generated apps/*/versions.json, manifest.json and versions.json. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request. A missing commit stops the promotion: forward-port it first, or start the check after it with --since when next replaces it on purpose.`,
   )
   .strict()
   .wrap(null)
@@ -73,10 +73,28 @@ if (commits.length > 0) {
   );
 }
 const missing = commits.filter(({ status }) => status === "missing");
-if (missing.length > 0) {
+const versionFiles = [
+  ...new Set(Object.values(PUBLISHED_PLUGINS).map(({ versions }) => versions)),
+];
+const gaps: string[] = [];
+for (const path of versionFiles) {
+  const show = async (rev: string) =>
+    (await git({ nothrow: true })`git show ${`${rev}:${path}`}`).stdout;
+  const onStable = await show(stable);
+  if (onStable === "") continue;
+  for (const entry of versionGaps((await show(next)) || "{}\n", onStable))
+    gaps.push(`${path}: ${entry}`);
+}
+if (missing.length > 0)
   console.error(
-    `\npromote: ${missing.length} commit(s) on ${argv.stable} are not found on ${argv.next}. For each one, either forward-port it to ${argv.next} (a pull request whose commit carries Forward-ported-from: <sha>), or, when ${argv.next} replaces it on purpose, start the check after it with --since <commit>. Then promote again.`,
+    `\npromote: ${missing.length} commit(s) on ${argv.stable} are not found on ${argv.next}. For each one, either forward-port it to ${argv.next} (a pull request whose commit carries Forward-ported-from: <the full 40-character sha>), or, when ${argv.next} replaces it on purpose, start the check after it with --since <commit>.`,
   );
+if (gaps.length > 0)
+  console.error(
+    `\npromote: ${gaps.length} released version entr${gaps.length === 1 ? "y" : "ies"} of ${argv.stable} differ from ${argv.next}:\n${gaps.map((gap) => `  ${gap}`).join("\n")}\nThe promotion takes the versions files of ${argv.next}. Bring these entries to ${argv.next} in a pull request.`,
+  );
+if (missing.length > 0 || gaps.length > 0) {
+  console.error("Then promote again.");
   process.exit(1);
 }
 
@@ -92,55 +110,17 @@ if (
 
 const short = next.slice(0, 12);
 const title = `chore: promote next@${short} to stable`;
-const versionFiles: string[] = [
-  ...new Set<string>(
-    Object.values(PUBLISHED_PLUGINS).map(({ versions }) => versions),
-  ),
-];
-const index = (
-  await git`git rev-parse --path-format=absolute --git-path promote-index`
-).stdout.trim();
-const indexed = $({
-  cwd,
-  quiet: true,
-  env: { ...process.env, GIT_INDEX_FILE: index },
-});
-await indexed`git read-tree ${next}`;
-const carried: string[] = [];
-for (const path of versionFiles) {
-  const show = async (rev: string) =>
-    (await git({ nothrow: true })`git show ${`${rev}:${path}`}`).stdout;
-  const onStable = await show(stable);
-  if (onStable === "") continue;
-  const { text, carried: versions } = carryReleaseVersions(
-    (await show(next)) || "{}\n",
-    onStable,
-  );
-  if (versions.length === 0) continue;
-  const blob = (
-    await git({ input: text })`git hash-object -w --stdin`
-  ).stdout.trim();
-  await indexed`git update-index --add --cacheinfo ${`100644,${blob},${path}`}`;
-  carried.push(`${path}: ${versions.join(", ")}`);
-}
-const tree = (await indexed`git write-tree`).stdout.trim();
-await indexed`rm -f ${index}`;
 const promotion = (
-  await git`git commit-tree ${tree} -p ${next} -p ${stable} -m ${title} -m ${`${PROMOTES_NEXT}: ${next}`}`
+  await git`git commit-tree ${`${next}^{tree}`} -p ${next} -p ${stable} -m ${title} -m ${`${PROMOTES_NEXT}: ${next}`}`
 ).stdout.trim();
-const changed = (await git`git diff --name-only ${next} ${promotion}`).stdout
-  .split("\n")
-  .filter(Boolean);
-if (changed.some((path) => !versionFiles.includes(path))) {
+const treeOf = async (rev: string) =>
+  (await git`git rev-parse ${`${rev}^{tree}`}`).stdout.trim();
+if ((await treeOf(promotion)) !== (await treeOf(next))) {
   console.error(
-    `promote: the promotion commit differs from ${argv.next} outside the versions files: ${changed.join(", ")}.`,
+    "promote: the promotion commit does not have the tree of next.",
   );
   process.exit(1);
 }
-if (carried.length > 0)
-  console.log(
-    `\nCarried the released versions that only ${argv.stable} lists:\n${carried.map((line) => `  ${line}`).join("\n")}`,
-  );
 const statLines = (await git`git diff --stat=120 ${stable} ${promotion}`).stdout
   .trimEnd()
   .split("\n");
@@ -150,18 +130,10 @@ const stat =
     : statLines.join("\n");
 const branch = `promote/${short}`;
 const body = [
-  `Promotes \`${argv.next}\` at ${next} to \`${argv.stable}\`. The tree of this pull request is the tree of that commit${carried.length > 0 ? ", with the released versions that only stable lists kept in its versions files" : ""}.`,
+  `Promotes \`${argv.next}\` at ${next} to \`${argv.stable}\`. The tree of this pull request is the tree of that commit.`,
   "",
   "Merge it with **Create a merge commit**, not squash: then the merge base of next and stable is the promoted commit, and the next promotion compares from it.",
   "",
-  ...(carried.length > 0
-    ? [
-        "Released versions that only stable lists, kept in the versions files:",
-        "",
-        ...carried.map((line) => `- ${line}`),
-        "",
-      ]
-    : []),
   "Commits on stable since the last promotion:",
   "",
   "```",
@@ -179,7 +151,7 @@ const body = [
 ].join("\n");
 
 console.log(
-  `\nPromotion commit ${promotion}: tree of ${argv.next} ${short}${carried.length > 0 ? " with the carried versions" : ""}, parents ${short} and ${stable.slice(0, 12)}.`,
+  `\nPromotion commit ${promotion}: tree of ${argv.next} ${short}, parents ${short} and ${stable.slice(0, 12)}.`,
 );
 if (argv.dryRun) {
   console.log(
@@ -197,6 +169,13 @@ if (open.exitCode === 0 && open.stdout.trim() !== "") {
   );
   process.exit(0);
 }
+const others = await git({
+  nothrow: true,
+})`gh pr list --repo ${repo} --base ${argv.stable} --state open --json url,headRefName --jq ${'.[] | select(.headRefName | startswith("promote/")) | .url'}`;
+if (others.exitCode === 0 && others.stdout.trim() !== "")
+  console.log(
+    `An earlier promotion pull request is still open: ${others.stdout.trim().split("\n").join(", ")}. This run opens a second one for ${argv.next}@${short}; close the earlier one, so that only one promotion merges.`,
+  );
 const pushed = await git({
   nothrow: true,
 })`git push -q ${remote} ${`${promotion}:refs/heads/${branch}`}`;
