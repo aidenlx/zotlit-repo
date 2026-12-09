@@ -27,6 +27,10 @@ The build defines `__CLOUD_LINE__` from `ZOTLIT_CLOUD_LINE` (`apps/obsidian/scri
 
 `core/account.test.ts` drives the service through its interface against the `@zotlit/cloud-testing` stand-in; a restart is a second service over the store of `__fixtures__/ports.ts`. `core/account-failures.test.ts` drives it on the `TestClock` against the scripted cloud of `__fixtures__/scripted-cloud.ts` for what the stand-in does not give: a lost, malformed or held answer, and the waits of the code poll. `core/account-logs.test.ts` and `core/transport.test.ts` run the real transport over a `fetch` function of `__fixtures__/fetch-cloud.ts`; the first reads the plugin logger's console output.
 
+## Models
+
+`models/` holds the TLA+ models of the session (`Tokens`) and the sign-in attempt (`PluginAttempt`) with their configs. `models/MANIFEST.md` gives the role and the expected verdict of each config, and each rule of a model has a neg control config that breaks it. `mise run models [Model ...]` runs the configs with the statechart tool of pstack at a fixed commit of the public cursor/plugins repository and compares each verdict with the manifest. The skill `verify-account-models` lists the code that each model describes and the commit at which they last matched; use it when a change touches that code or a model.
+
 ## Logs
 
 `core/oauth.ts` and `core/api.ts` each turn an HTTP client failure into its own error with a fixed category and the HTTP status, so the request and response, which hold the code, the verifier and the tokens, stay inside them. `TokenRequestFailed` also holds decisions and no text of the answer: `invalidGrant`, the device answer and the refusal. An account log line names the operation, category and status.

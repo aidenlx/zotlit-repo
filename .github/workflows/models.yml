@@ -1,0 +1,29 @@
+name: Models
+
+on:
+  pull_request:
+    branches: [next, stable]
+    paths:
+      - "packages/account/models/**"
+      - "packages/scripts/lib/models.ts"
+      - "packages/scripts/scripts/models.ts"
+      - ".github/workflows/models.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: models-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Model checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - run: mise run models
