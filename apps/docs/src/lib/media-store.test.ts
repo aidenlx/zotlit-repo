@@ -8,12 +8,26 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { SignedFetch } from "./media-store.ts";
-import { mediaStorePlugin, scanVideos, uploadMissing } from "./media-store.ts";
+import {
+  defaultMediaOrigin,
+  mediaStorePlugin,
+  readManifest,
+  scanMedia,
+  uploadMissing,
+  withMedia,
+  writeManifest,
+} from "./media-store.ts";
 
 const lessonBytes = Buffer.alloc(2048, "a");
 const landingBytes = Buffer.alloc(3000, "b");
+const stillBytes = Buffer.alloc(1100);
+stillBytes.write("RIFF", 0);
+stillBytes.write("WEBPVP8 ", 8);
+stillBytes.writeUInt16LE(1440, 26);
+stillBytes.writeUInt16LE(860, 28);
 const lessonKey = "learn/demo/step-1.b2a3a502.mp4";
 const landingKey = "landing/find.eb8b4d8d.mp4";
+const stillKey = "learn/demo/step-1.a8139ae2.webp";
 const origin = "https://media.example";
 const objectUrl = (key: string) =>
   `https://acct.r2.cloudflarestorage.com/zotlit-docs-media/${key}`;
@@ -28,7 +42,7 @@ beforeEach(async () => {
   await mkdir(join(img, "learn/demo"), { recursive: true });
   await mkdir(join(img, "landing"), { recursive: true });
   await writeFile(join(img, "learn/demo/step-1.mp4"), lessonBytes);
-  await writeFile(join(img, "learn/demo/step-1.webp"), "still");
+  await writeFile(join(img, "learn/demo/step-1.webp"), stillBytes);
   await writeFile(
     join(img, "learn/demo/step-2.mp4"),
     "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n",
@@ -37,9 +51,9 @@ beforeEach(async () => {
 });
 afterEach(() => rm(packageRoot, { recursive: true, force: true }));
 
-describe("scanVideos", () => {
-  it("keys each video by its path and content hash, and leaves out a Git LFS pointer", () => {
-    expect(scanVideos(packageRoot)).toEqual([
+describe("scanMedia", () => {
+  it("keys each file by its path and content hash, reads a still's size, and leaves out a Git LFS pointer", () => {
+    expect(scanMedia(packageRoot)).toEqual([
       {
         path: "/img/landing/find.mp4",
         file: join(packageRoot, "public/img/landing/find.mp4"),
@@ -50,7 +64,43 @@ describe("scanVideos", () => {
         file: join(packageRoot, "public/img/learn/demo/step-1.mp4"),
         key: lessonKey,
       },
+      {
+        path: "/img/learn/demo/step-1.webp",
+        file: join(packageRoot, "public/img/learn/demo/step-1.webp"),
+        key: stillKey,
+        size: { width: 1440, height: 860 },
+      },
     ]);
+  });
+});
+
+describe("the media record", () => {
+  it("adds the scanned files and keeps the entries whose files are gone", () => {
+    writeManifest(packageRoot, {
+      "/img/blog/old.webp": {
+        key: "blog/old.00000000.webp",
+        width: 1,
+        height: 1,
+      },
+    });
+    writeManifest(
+      packageRoot,
+      withMedia(readManifest(packageRoot), scanMedia(packageRoot)),
+    );
+    expect(readManifest(packageRoot)).toEqual({
+      "/img/blog/old.webp": {
+        key: "blog/old.00000000.webp",
+        width: 1,
+        height: 1,
+      },
+      "/img/landing/find.mp4": { key: landingKey },
+      "/img/learn/demo/step-1.mp4": { key: lessonKey },
+      "/img/learn/demo/step-1.webp": {
+        key: stillKey,
+        width: 1440,
+        height: 860,
+      },
+    });
   });
 });
 
@@ -79,7 +129,7 @@ function fakeBucket(held: string[] = [], headStatus?: number) {
 
 describe("uploadMissing", () => {
   const send = (bucket: ReturnType<typeof fakeBucket>, dryRun = false) =>
-    uploadMissing(scanVideos(packageRoot), {
+    uploadMissing(scanMedia(packageRoot), {
       fetch: bucket.fetch,
       accountId: "acct",
       dryRun,
@@ -90,16 +140,25 @@ describe("uploadMissing", () => {
     expect(await send(bucket)).toEqual([
       { key: landingKey, state: "present" },
       { key: lessonKey, state: "uploaded" },
+      { key: stillKey, state: "uploaded" },
     ]);
     expect(bucket.requests).toEqual([
       `HEAD ${objectUrl(landingKey)}`,
       `HEAD ${objectUrl(lessonKey)}`,
       `PUT ${objectUrl(lessonKey)}`,
+      `HEAD ${objectUrl(stillKey)}`,
+      `PUT ${objectUrl(stillKey)}`,
     ]);
-    const put = bucket.objects.get(objectUrl(lessonKey))!;
-    expect(put.body.equals(lessonBytes)).toBe(true);
-    expect(put.headers.get("content-type")).toBe("video/mp4");
-    expect(put.headers.get("cache-control")).toBe(
+    const clip = bucket.objects.get(objectUrl(lessonKey))!;
+    expect(clip.body.equals(lessonBytes)).toBe(true);
+    expect(clip.headers.get("content-type")).toBe("video/mp4");
+    expect(clip.headers.get("cache-control")).toBe(
+      "public, max-age=31536000, immutable",
+    );
+    const still = bucket.objects.get(objectUrl(stillKey))!;
+    expect(still.body.equals(stillBytes)).toBe(true);
+    expect(still.headers.get("content-type")).toBe("image/webp");
+    expect(still.headers.get("cache-control")).toBe(
       "public, max-age=31536000, immutable",
     );
   });
@@ -111,10 +170,12 @@ describe("uploadMissing", () => {
     expect(await send(bucket)).toEqual([
       { key: landingKey, state: "present" },
       { key: lessonKey, state: "present" },
+      { key: stillKey, state: "present" },
     ]);
     expect(bucket.requests).toEqual([
       `HEAD ${objectUrl(landingKey)}`,
       `HEAD ${objectUrl(lessonKey)}`,
+      `HEAD ${objectUrl(stillKey)}`,
     ]);
   });
 
@@ -123,6 +184,7 @@ describe("uploadMissing", () => {
     expect(await send(bucket, true)).toEqual([
       { key: landingKey, state: "missing" },
       { key: lessonKey, state: "missing" },
+      { key: stillKey, state: "missing" },
     ]);
     expect(bucket.objects.size).toBe(0);
   });
@@ -136,6 +198,7 @@ describe("uploadMissing", () => {
 
 describe("mediaStorePlugin", () => {
   async function buildSite() {
+    writeManifest(packageRoot, withMedia({}, scanMedia(packageRoot)));
     await writeFile(
       join(packageRoot, "entry.js"),
       "export default __MEDIA_URLS__;\n",
@@ -160,15 +223,16 @@ describe("mediaStorePlugin", () => {
     return { urls, outDir };
   }
 
-  it("points each video at its media-store key and drops it from the output when the origin is set", async () => {
+  it("points each recorded file at its media-store key and drops it from the output", async () => {
     await writeFile(join(packageRoot, ".env"), `VITE_MEDIA_ORIGIN=${origin}\n`);
     const { urls, outDir } = await buildSite();
     expect(urls).toEqual({
       "/img/landing/find.mp4": `${origin}/${landingKey}`,
       "/img/learn/demo/step-1.mp4": `${origin}/${lessonKey}`,
+      "/img/learn/demo/step-1.webp": `${origin}/${stillKey}`,
     });
     const bucket = fakeBucket();
-    await uploadMissing(scanVideos(packageRoot), {
+    await uploadMissing(scanMedia(packageRoot), {
       fetch: bucket.fetch,
       accountId: "acct",
       dryRun: false,
@@ -177,16 +241,17 @@ describe("mediaStorePlugin", () => {
       Object.values(urls).map((url) => objectUrl(url.slice(origin.length + 1))),
     ).toEqual([...bucket.objects.keys()]);
     expect(existsSync(join(outDir, "img/learn/demo/step-1.mp4"))).toBe(false);
+    expect(existsSync(join(outDir, "img/learn/demo/step-1.webp"))).toBe(false);
     expect(existsSync(join(outDir, "img/landing/find.mp4"))).toBe(false);
     expect(
-      await readFile(join(outDir, "img/learn/demo/step-1.webp"), "utf8"),
-    ).toBe("still");
+      await readFile(join(outDir, "img/learn/demo/step-2.mp4"), "utf8"),
+    ).toContain("git-lfs");
   });
 
-  it("keeps the site paths and the videos without the origin", async () => {
-    const { urls, outDir } = await buildSite();
-    expect(urls).toEqual({});
-    expect(existsSync(join(outDir, "img/learn/demo/step-1.mp4"))).toBe(true);
-    expect(existsSync(join(outDir, "img/landing/find.mp4"))).toBe(true);
+  it("uses the public media store without an origin", async () => {
+    const { urls } = await buildSite();
+    expect(urls["/img/learn/demo/step-1.webp"]).toBe(
+      `${defaultMediaOrigin}/${stillKey}`,
+    );
   });
 });

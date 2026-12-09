@@ -1,21 +1,14 @@
 import { regex } from "arkregex";
 import { Schema } from "effect";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
-import {
-  globSync,
-  mkdirSync,
-  mkdtempDisposableSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { globSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { chineseFile } from "./content-scan.ts";
-import { scanLearnMedia, webpSize } from "./learn-media.ts";
+import { scanLearnMedia } from "./learn-media.ts";
 import { getMarkdownEdition } from "./markdown-editions.tsx";
-import { mp4Size } from "./media-store.ts";
+import { mp4Size, webpSize } from "./media-store.ts";
 import { source } from "./source.ts";
 
 import { learnSchema } from "#content-config";
@@ -178,46 +171,32 @@ describe("the media scan", () => {
     expect(mp4Size(box)).toEqual({ width: 1440, height: 860 });
   });
 
-  describe("of a folder", () => {
-    const webp = (width: number, height: number) => {
-      const header = new Uint8Array(30);
-      header.set(ascii("RIFF"), 0);
-      header.set(ascii("WEBPVP8 "), 8);
-      const view = new DataView(header.buffer);
-      view.setUint16(26, width, true);
-      view.setUint16(28, height, true);
-      return header;
-    };
-    const packageWithStill = () => {
-      using stack = new DisposableStack();
-      const root = stack.use(
-        mkdtempDisposableSync(join(tmpdir(), "learn-media-")),
-      );
-      const folder = join(root.path, "public/img/learn/lesson");
-      mkdirSync(folder, { recursive: true });
-      writeFileSync(join(folder, "step-1.webp"), webp(3456, 2296));
-      const lifetime = stack.move();
-      return {
-        path: root.path,
-        folder,
-        [Symbol.dispose]: () => lifetime.dispose(),
-      };
+  describe("of the media record", () => {
+    const still = {
+      key: "learn/lesson/step-1.0.webp",
+      width: 3456,
+      height: 2296,
     };
 
     it("reads a step with no poster as its still alone", () => {
-      using packageRoot = packageWithStill();
-      expect(scanLearnMedia(packageRoot.path)).toEqual({
+      expect(
+        scanLearnMedia({ "/img/learn/lesson/step-1.webp": still }),
+      ).toEqual({
         "lesson/step-1": { width: 3456, height: 2296 },
       });
     });
 
     it("gives a step its poster's size, and no step to the poster itself", () => {
-      using packageRoot = packageWithStill();
-      writeFileSync(
-        join(packageRoot.folder, "step-1.poster.webp"),
-        webp(1440, 860),
-      );
-      expect(scanLearnMedia(packageRoot.path)).toEqual({
+      expect(
+        scanLearnMedia({
+          "/img/learn/lesson/step-1.webp": still,
+          "/img/learn/lesson/step-1.poster.webp": {
+            key: "learn/lesson/step-1.poster.0.webp",
+            width: 1440,
+            height: 860,
+          },
+        }),
+      ).toEqual({
         "lesson/step-1": {
           width: 3456,
           height: 2296,
@@ -226,15 +205,21 @@ describe("the media scan", () => {
       });
     });
 
-    it("leaves out a poster that is still a Git LFS pointer", () => {
-      using packageRoot = packageWithStill();
-      writeFileSync(
-        join(packageRoot.folder, "step-1.poster.webp"),
-        "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n",
-      );
+    it("gives a step its clip's size", () => {
       expect(
-        scanLearnMedia(packageRoot.path)["lesson/step-1"],
-      ).not.toHaveProperty("poster");
+        scanLearnMedia({
+          "/img/learn/lesson/step-1.webp": still,
+          "/img/learn/lesson/step-1.mp4": {
+            key: "learn/lesson/step-1.0.mp4",
+            width: 1440,
+            height: 860,
+          },
+        })["lesson/step-1"],
+      ).toEqual({
+        width: 3456,
+        height: 2296,
+        clip: { size: { width: 1440, height: 860 } },
+      });
     });
   });
 });

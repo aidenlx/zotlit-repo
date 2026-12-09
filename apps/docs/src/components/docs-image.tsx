@@ -2,19 +2,22 @@ import { Image } from "@unpic/react/base";
 import type { ImageProps } from "fumadocs-core/framework";
 import { transform as cloudflareTransform } from "unpic/providers/cloudflare";
 
+import { mediaSrc } from "#lib/media-src.ts";
+
 const imageBreakpoints = [480, 768, 960, 1280, 1600, 1920];
 const passthroughTransform = (src: string | URL) => src.toString();
 
 export function DocsImage({
-  src,
+  src: path,
   width,
   height,
   priority,
   ...props
 }: ImageProps) {
-  if (typeof src !== "string") {
+  if (typeof path !== "string") {
     throw new TypeError("Docs images must use a root-relative public URL.");
   }
+  const src = mediaSrc(path);
 
   const pixelWidth = Number(width);
   const pixelHeight = Number(height);
