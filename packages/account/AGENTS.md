@@ -29,10 +29,7 @@ The build defines `__CLOUD_LINE__` from `ZOTLIT_CLOUD_LINE` (`apps/obsidian/scri
 
 ## Models
 
-`models/` holds the TLA+ models of the session (`Tokens`) and the sign-in attempt (`PluginAttempt`) with their configs. `models/MANIFEST.md` gives the role and the expected verdict of each config, and each rule of a model has a neg control config that breaks it. `models/coverage.json` lists the files each model covers, with the machine `name` a file defines, and the `next` commit on which the model was last confirmed against them.
-
-- `mise run models [Model ...]` runs the configs with the statechart tool of zotlit-home (`ZOTLIT_HOME`, else the sibling folder) and compares each verdict with the manifest.
-- When a change touches a covered file, `mise run models:coverage` and the Model coverage check of the pull request fail. Compare the model with the code, update the model and the manifest when they differ, then run `mise run models:confirm <Model>` and commit `coverage.json`.
+`models/` holds the TLA+ models of the session (`Tokens`) and the sign-in attempt (`PluginAttempt`) with their configs. `models/MANIFEST.md` gives the role and the expected verdict of each config, and each rule of a model has a neg control config that breaks it. `mise run models [Model ...]` runs the configs with the statechart tool of pstack at a fixed commit of the public cursor/plugins repository and compares each verdict with the manifest. The skill `verify-account-models` lists the code that each model describes and the commit at which they last matched; use it when a change touches that code or a model.
 
 ## Logs
 
