@@ -215,10 +215,7 @@ async function localSteps(): Promise<void> {
     checkGenerated("all", generatedRun),
   );
 
-  await gateStep(
-    "Lint",
-    () => sh`pnpm lint ${ci ? ["--", "-f", "github"] : []}`,
-  );
+  await gateStep("Lint", () => sh`pnpm lint`);
 
   await gateStep(
     "Snapshot size",
