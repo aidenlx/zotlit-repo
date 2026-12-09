@@ -138,7 +138,7 @@ describe("the release check of the origin of the Tokenizer Build", () => {
       await checkTokenizerOrigin(DIGEST, folder, origin(undefined)),
     ).toEqual({
       ok: true,
-      line: `The Tokenizer Build in ${folder} is ${URL}, attested by aidenlx/zotlit-repo/.github/workflows/tokenizer-store.yml on refs/heads/main.`,
+      line: `The Tokenizer Build in ${folder} is ${URL}, attested by aidenlx/zotlit-repo/.github/workflows/tokenizer-store.yml on refs/heads/next or refs/heads/main.`,
     });
     expect(verified).toHaveLength(1);
   });
@@ -159,7 +159,7 @@ describe("the release check of the origin of the Tokenizer Build", () => {
       "gh attestation verify refused it: expected SourceRepositoryRef to be refs/heads/main",
     );
     expect(result.ok || result.message).toContain(
-      "Start the Release workflow on main",
+      "Start the Release workflow on next",
     );
   });
 

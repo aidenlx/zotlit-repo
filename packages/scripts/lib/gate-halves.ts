@@ -5,8 +5,6 @@ const GATE_STEPS = {
   "Generated artifacts": "local",
   Lint: "local",
   "Snapshot size": "local",
-  "Record risk": "local",
-  "Record file": "local",
   "Agent guides": "local",
   Test: "pr",
   Bundle: "pr",

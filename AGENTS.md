@@ -24,14 +24,14 @@ To refresh a vendored Zotero schema or pdf.js type definition, use `node package
 Run commands from the repository root.
 
 - **Iterate.** Run a package’s single test file with its own Vitest config. Check types and lint with `pnpm lint:files <paths>`: Turbo runs the generators the files read, then type-aware oxlint checks the paths. Use `pnpm exec turbo run <task> --filter=<package>` for package builds and tests so prerequisite generators run. `pnpm lint` covers the whole repository.
-- **Verify.** `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. `pnpm quality:fix` applies lint and formatting fixes.
-- **Release.** `pnpm verify --release` adds the release checks, full local End-to-end Run, and host start-up measurement. For publishing or a stable hotfix, follow [CONTRIBUTING.md](CONTRIBUTING.md). The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
+- **Verify.** `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. PR CI runs `mise run types`, `mise run lint` and `mise run test`. `pnpm quality:fix` applies lint and formatting fixes.
+- **Release.** `pnpm verify --release` adds the release checks, full local End-to-end Run, and host start-up measurement. `pnpm release` commits the versions, runs that gate and opens the release pull request to `next`; `release.yml` publishes after the merge. The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
 
 ### Testing
 
-Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). The record PR's CI runs its suite and its consumers. Run a test that touches the file system, a child process, Electron or a display on Linux with `pnpm test:linux` before the land. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
+Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). The CI of a pull request runs its suite and its consumers. Run a test that touches the file system, a child process, Electron or a display on Linux with `pnpm test:linux` before you open the pull request. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
 
-The nightly workflows run the full End-to-end Run and the Nightly Test Run on `main`: the tests of every package on Linux and of the shipped code on macOS and Windows, the Obsidian guideline review and the Publish shell check. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
+The nightly workflows run the full End-to-end Run and the Nightly Test Run on `next`: the tests of every package on Linux and of the shipped code on macOS and Windows, the Obsidian guideline review and the Publish shell check. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
 
 ## Truth-first
 
@@ -73,17 +73,21 @@ Keep probes, logs, drafts, and intermediate output in the relevant workspace’s
 
 ## Worktrees
 
-Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or land, leaving the primary checkout clean: `wt switch --create <branch> --base origin/main`. Use `--no-cd` for an agent worktree and give the agent the printed path. A lead session that coordinates subagents (for example chief-of-staff or implement-spec) stays in the primary checkout and creates each agent worktree with `wt switch --create <branch> --base origin/main --no-cd`. Claude Code isolates a session inside a worktree from the git commands and the ignored files of the primary checkout. Name branches by change type. Remove your own finished worktree with `wt remove <branch>`.
+Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or open a pull request, leaving the primary checkout clean: `wt switch --create <branch> --base origin/next` (`origin/stable` for a change to the live line). Use `--no-cd` for an agent worktree and give the agent the printed path. A lead session that coordinates subagents (for example chief-of-staff or implement-spec) stays in the primary checkout and creates each agent worktree with `wt switch --create <branch> --base origin/next --no-cd`. Claude Code isolates a session inside a worktree from the git commands and the ignored files of the primary checkout. Name branches by change type. Remove your own finished worktree with `wt remove <branch>`.
 
-## Landing a change
+## Branches and pull requests
 
-Commit the task changes, then use `pnpm land` to land one verified squash commit. Follow the [land procedure](.agents/skills/land/SKILL.md) to write its record, preserve separate commits when required, or recover a failed land. Before a batch of changes starts, name its [land unit](.agents/skills/land/SKILL.md#the-land-unit): small changes for one purpose share one land.
+`next` is the default branch: it builds beta.zotlit.com and the beta plugins. `stable` is the live line: it builds zotlit.com and the stable plugin hotfixes. The plan or kickoff names the base of each pull request. One change that you can verify alone is one pull request with one owner. Follow the pstack flow: the owner proves the change in the real app, and a verifier that did not write it posts PASS or FAIL. Write the "why" in the PR body. Squash-merge; only a promotion of `next` into `stable` uses a merge commit. With base `next`, use Autopilot-full: the owner merges after a PASS and green CI. With base `stable`, use Autopilot-stack: the maintainer approves and merges.
+
+A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
+
+A deploy is an action that reaches users: a merge into `stable`, a plugin release, or a cloud production deploy. Each waits for the maintainer. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy. Agents run no deploy command.
 
 ## Agent skills
 
 Keep instructions in `AGENTS.md` and preserve the matching `CLAUDE.md` import for Claude sessions.
 
-`pnpm lint:agent-guides` limits the words of each `AGENTS.md` and of each `SKILL.md` that this repository edits, so move a skill's long, rarely needed reference to a sibling file that its `SKILL.md` links.
+`pnpm lint:agent-guides` limits the words of each `SKILL.md` that this repository edits, so move a skill's long, rarely needed reference to a sibling file that its `SKILL.md` links. The maintainer reviews the length of each `AGENTS.md`.
 
 For issue triage, use the [repository labels](docs/agents/triage-labels.md). For changes to domain terminology or glossary ownership, use the [domain guide](docs/agents/domain.md).
 

@@ -329,7 +329,7 @@ describe("the hook lines of .config/wt.toml", { timeout: 20_000 }, () => {
 
   it("names the cause in one line when the primary checkout lacks the guard", async () => {
     const primary = join(repos.root, "old-primary");
-    const cause = `the worktree guard is not in the primary checkout at ${primary}; update that checkout to main`;
+    const cause = `the worktree guard is not in the primary checkout at ${primary}; update that checkout to next`;
     const start = await sh(render("pre-start", primary), {
       cwd: tree,
       env: agent(JOB, SESSION),

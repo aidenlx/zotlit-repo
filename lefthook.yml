@@ -22,9 +22,3 @@ commit-msg:
   commands:
     ai-attribution:
       run: mise exec -- node packages/scripts/scripts/ai-attribution.ts message {1}
-
-pre-push:
-  commands:
-    push-rules:
-      use_stdin: true
-      run: mise exec -- node packages/scripts/scripts/pre-push.ts {1}

@@ -8,8 +8,6 @@ import { $ } from "zx";
 
 import { SOURCE_BRANCH, SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
-import { formatLandFailure, land, LAND_GATES } from "#land";
-import { ghLandGitHub } from "#land-github";
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
 import {
@@ -122,7 +120,7 @@ async function completeRelease(): Promise<void> {
   const summary = bumps.map((b) => `${b.app.name}@${b.next}`).join(", ");
   if (
     !(await confirm(
-      `Release ${summary}: commit the versions and land them onto ${releaseBranch} with the release gate?`,
+      `Release ${summary}: commit the versions, run the release gate, and open a pull request to ${releaseBranch}?`,
     ))
   )
     cancel();
@@ -158,42 +156,26 @@ async function completeRelease(): Promise<void> {
     throw error;
   }
 
-  p.log.step(
-    `Land onto ${releaseBranch} with the release gate (pnpm verify --release)`,
-  );
-  await landOrFail(releaseRef, summary);
+  p.log.step("Release gate (pnpm verify --release)");
+  const gate = await $({
+    cwd: workspaceRoot,
+    stdio: "inherit",
+    nothrow: true,
+  })`pnpm verify --release`;
+  if (gate.exitCode !== 0) {
+    await abandon(releaseRef);
+    fail("The release gate failed.", gate.exitCode ?? 1);
+  }
 
-  await returnTo(releaseRef);
+  await git`git push -q -u origin ${releaseRef}`;
+  const url = (
+    await git`gh pr create --repo ${SOURCE_REPOSITORY} --base ${releaseBranch} --head ${releaseRef} --title ${`chore: release ${summary}`} --body ${`Publish ${summary}. The release gate (pnpm verify --release) passed on this machine.`}`
+  ).stdout.trim();
+
   const stable = bumps.some((bump) => prerelease(bump.next) === null);
   p.outro(
-    `Landed ${summary}. release.yml publishes it from ${releaseBranch}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.${stable ? " Deploy the production docs site with `pnpm site:release --to` (the site-release skill)." : ""}`,
+    `Opened ${url}. When it merges into ${releaseBranch}, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.${stable ? " Deploy the production docs site with `pnpm site:release --to` (the site-release skill)." : ""}`,
   );
-}
-
-async function landOrFail(releaseRef: string, summary: string): Promise<void> {
-  const result = await land({
-    cwd: workspaceRoot,
-    gate: LAND_GATES.release,
-    squash: false,
-    github: ghLandGitHub(SOURCE_REPOSITORY),
-    record: {
-      title: `Release ${summary}`,
-      body: `Publish ${summary} after the local release gate and record PR CI pass.`,
-    },
-    say: (line) => p.log.message(line),
-  });
-  if (result.ok) return;
-  await abandon(releaseRef);
-  fail(
-    `The land onto ${releaseBranch} did not finish.\n${formatLandFailure(result)}`,
-    result.exitCode,
-  );
-}
-
-async function returnTo(releaseRef: string): Promise<void> {
-  await git`git switch -q ${releaseBranch}`;
-  await git`git merge -q --ff-only ${`origin/${releaseBranch}`}`;
-  await git`git branch -q -D ${releaseRef}`;
 }
 
 async function abandon(releaseRef: string): Promise<void> {
@@ -364,7 +346,7 @@ async function assertInSyncWithOrigin(branch: string): Promise<void> {
   }
   if (ahead > 0) {
     fail(
-      `${branch} has ${ahead} commit(s) that origin/${branch} lacks. Land them first: a release carries its version commit alone.`,
+      `${branch} has ${ahead} commit(s) that origin/${branch} lacks. Merge them into origin/${branch} first: a release carries its version commit alone.`,
     );
   }
 }

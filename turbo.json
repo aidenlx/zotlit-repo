@@ -114,16 +114,6 @@
       "dependsOn": ["//#lint:repo:deps"],
       "outputLogs": "errors-only"
     },
-    "//#lint:record-pr": {
-      "dependsOn": ["@zotlit/scripts#transit"],
-      "inputs": [
-        ".github/workflows/record-pr.yml",
-        ".github/workflows/land.yml",
-        "packages/scripts/lib/**",
-        "packages/scripts/scripts/check-record-pr.ts"
-      ],
-      "outputLogs": "errors-only"
-    },
     "//#lint:nightly-e2e-notify": {
       "dependsOn": ["@zotlit/scripts#transit"],
       "inputs": [

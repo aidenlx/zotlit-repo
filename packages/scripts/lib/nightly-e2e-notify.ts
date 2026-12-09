@@ -116,8 +116,8 @@ export function nightlyE2eNotifyProblems(text: string): string[] {
       if (!sameList(fields.types, ["completed"])) {
         problems.push("workflow_run must listen only to the completed type");
       }
-      if (!sameList(fields.branches, ["main"])) {
-        problems.push("workflow_run must listen only to main");
+      if (!sameList(fields.branches, ["next"])) {
+        problems.push("workflow_run must listen only to next");
       }
     }
   }
