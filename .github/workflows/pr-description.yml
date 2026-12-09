@@ -34,7 +34,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[].filename' > "$RUNNER_TEMP/files.txt"
+      - name: Messages files of the merge base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)
+          grep '^messages/.*\.json$' "$RUNNER_TEMP/files.txt" | while IFS= read -r path; do
+            mkdir -p "$RUNNER_TEMP/base/$(dirname "$path")"
+            gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$path?ref=$base" > "$RUNNER_TEMP/base/$path" || rm -f "$RUNNER_TEMP/base/$path"
+          done
       - name: Check the 试用 section
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: node packages/scripts/scripts/check-try-section.ts --files "$RUNNER_TEMP/files.txt"
+        run: node packages/scripts/scripts/check-try-section.ts --files "$RUNNER_TEMP/files.txt" --base-dir "$RUNNER_TEMP/base"
