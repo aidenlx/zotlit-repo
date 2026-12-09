@@ -19,10 +19,12 @@ Preconditions:
 
 - **Open the suggester.** Run `mise run walk command zotlit:insert-citation`. `look .prompt` lists the papers with author and year.
 - **Filter.** Run `mise run walk type Ioannidis`. `look .prompt` lists two rows, "Why Most Published Research Findings Are False … Ioannidis (2005)".
-- **Insert.** Run `mise run walk press Enter`. The note shows `[@ioannidis2005]`.
+- **Insert.** Run `mise run walk press Enter`. Enter takes the first row, which is selected. The note shows `[@ioannidis2005]`.
 - **Proof.** `eval 'app.workspace.activeEditor?.editor?.getValue()'` prints `[@ioannidis2005]`.
 
 ## Gotchas
 
 - Right after Enter, `app.vault.read` of the note returned an empty string: Obsidian saves the file a moment after the edit. Read the editor value for the proof.
 - The suggester rows have no role; locate them with `sel` and `textIncludes`, or use the keyboard.
+- The Fixture library has this paper twice, so the filter shows two rows. This recipe proves the first one only.
+- This map has no recipe yet for `start-citation` or for the alternate citation that the suggester footer offers with ⇧↵.
