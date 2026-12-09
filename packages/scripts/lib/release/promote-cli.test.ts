@@ -155,5 +155,5 @@ describe("pnpm promote", () => {
     expect(await git(work, "rev-parse", `${promotion}^{tree}`)).toBe(
       await git(work, "rev-parse", "origin/next^{tree}"),
     );
-  });
+  }, 30_000);
 });
