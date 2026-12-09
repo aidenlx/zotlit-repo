@@ -136,6 +136,8 @@ const config: KnipConfig = {
       entry: [
         "src/*.e2e.ts",
         "src/query-measure.ts",
+        "src/walk/cli.ts",
+        "src/walk/host.ts",
         "src/docs-walks/*.walk.ts",
         "src/docs-walks/docs-walk-setup.ts",
         "src/docs-walks/clip-encode.ts",
