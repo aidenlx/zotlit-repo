@@ -1,0 +1,52 @@
+name: Release Check
+
+on:
+  pull_request:
+    branches: [next, stable]
+    paths:
+      - apps/obsidian/package.json
+      - apps/zotero/package.json
+      - apps/reader/package.json
+      - apps/resources/package.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  release-check:
+    name: Release-only checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          lfs: true
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-workspace
+
+      - name: Versions that the merge publishes
+        id: plan
+        run: node packages/scripts/scripts/release-plan.ts >> "$GITHUB_OUTPUT"
+
+      - name: Obsidian guideline review
+        if: steps.plan.outputs.obsidian == 'true' || steps.plan.outputs.zotero == 'true' || steps.plan.outputs.reader == 'true' || steps.plan.outputs.resources == 'true'
+        run: pnpm review
+
+      - name: Publish shell
+        if: steps.plan.outputs.obsidian == 'true' || steps.plan.outputs.zotero == 'true' || steps.plan.outputs.reader == 'true' || steps.plan.outputs.resources == 'true'
+        run: pnpm release:check-shell
+
+      - name: Search Tokenizer in the Resource Pack
+        if: steps.plan.outputs.obsidian == 'true' || steps.plan.outputs.zotero == 'true' || steps.plan.outputs.reader == 'true' || steps.plan.outputs.resources == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node apps/resources/scripts/tokenizer-release.ts

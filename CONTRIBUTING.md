@@ -137,11 +137,11 @@ Resource Pack does the same with `aidenlx/zotlit-resources`,
 
 ### Version policy
 
-Each version is greater than the version before it on `main`. A stable
+Each version is greater than the version before it on its branch. A stable
 release (`2.3.0`) follows the betas of its version (`2.3.0-beta.N`); the next
 beta cycle starts from it (`2.4.0-beta.0`). A stable hotfix (`2.3.1`) is a
 patch of the latest stable release; `release:publish` refuses any other
-version from a commit that `main` lacks.
+version from a commit that neither `next` nor `stable` has.
 
 The Resource Pack has its own version line, apart from ZotLit's, and its
 version picks its release line as for each product. Its line follows the
@@ -159,9 +159,9 @@ binary with the same interface keeps it.
 ### How to release
 
 ```text
-person          pnpm release ─▶ version commit ─▶ Land Queue ─▶ main
-                                (release gate in the Land Turn)
-aidenlx/zotlit-repo  release.yml on the push to main:
+person          pnpm release ─▶ version commit ─▶ Release PR ─▶ merge into next or stable
+                                (CI and Release Check run the release checks)
+aidenlx/zotlit-repo  release.yml on the push to next or stable:
                 plan ─▶ verify ─▶ obsidian: npm ─▶ shell commit + tag ─▶ tag here
                                ├▶ zotero:   zt-<v> release ─▶ update channel ─▶ tag here
                                ├▶ reader:   npm ─▶ shell commit + tag ─▶ reader-<v> here
@@ -172,9 +172,10 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
                 official Obsidian action ─▶ publish the release
 ```
 
-1. Check out `main` at the tip of `origin/main`, with a clean tree. The
+1. Check out `next` at the tip of `origin/next` (`stable` for a stable
+   hotfix), with a clean tree. The
    release takes the Search Tokenizer libraries and the SQLite engine from the
-   Tokenizer Build that a run on main stored for the source digest of the tree
+   Tokenizer Build that a run on `next` stored for the source digest of the tree
    (`packages/search-tokenizer/AGENTS.md`); the release workflow builds and
    stores it first for a new digest, and the release check verifies its
    attestation and refuses a local build.
@@ -184,7 +185,7 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    It relaunches Obsidian for each library size, compares the phone's
    answers with the Mac's, and fails on a difference or on a SQLite heap
    above the search budget that the phone's Worker budget gives. Paste the `report.md` that it names into the
-   record PR of the release. `PHONE_MODE=webkit` runs the same pass in WebKit on
+   Release PR. `PHONE_MODE=webkit` runs the same pass in WebKit on
    the Mac, with no phone; `PHONE_MODE=clean` removes the OPFS pools of
    earlier passes from the phone. Set `PHONE_VAULT` to the name of the test
    vault: a relaunch stops when the phone opens another vault.
@@ -204,14 +205,22 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    `adb reverse` on `PHONE_PORT` (8766), and starts Obsidian again with `am`.
    Its memory column is the PSS plus swap PSS of the WebView renderer, from
    `dumpsys meminfo`.
-2. Run `pnpm release`. The interactive script bumps the versions, syncs the
-   root `manifest.json` and `versions.json` for a stable plugin release,
-   refreshes the lockfile, commits on a local release branch, and lands that
-   version commit through the Land Queue and record PR. The landing App
-   advances `main` to that commit after CI passes. The release gate
-   (`pnpm verify --release`) runs once in the Land Turn on the tree that is
-   pushed. The End-to-end Run needs Docker. The start-up measurement uses
-   the host Obsidian and an awake, unlocked display.
+2. Run `pnpm release` (`mise run release`). The script bumps the versions,
+   syncs the root `manifest.json` and `versions.json` for a stable plugin
+   release, refreshes the lockfile, commits on a local release branch, pushes
+   it and opens the Release PR to the base: `next`, or `stable` with
+   `--base stable`. The PR body names each version and its line, carries the
+   changelog entry of the docs and the commits since the last release. For a
+   release from `next` it links the last nightly runs on `next`; for a
+   release from `stable` it says that the nightly runs cover `next` only. When the Search Tokenizer changed
+   since the last release of the Resource Pack, the script adds a pack version
+   on ZotLit's line, because a release check refuses a changed tokenizer in a
+   released pack version. CI and the Release Check workflow
+   (`release-check.yml`: the Obsidian guideline review, the Publish shell check
+   and the Search Tokenizer in the Resource Pack) run on the PR. The maintainer
+   merges it. `--dry-run` stops after the local commit and writes the PR body
+   to `.scratch/release-pr.md`. The release gate leaves out the start-up
+   measurement; `mise run startup` runs it on a desktop host.
 
    To release without prompts, name each app and its version: a bump that the
    current version offers, or an explicit version.
@@ -225,9 +234,16 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    pnpm release --obsidian prerelease --resources prerelease  # a ZotLit beta with a new pack
    ```
 
-   On a failure the script deletes its release branch and returns to `main`.
+   When the version bump, the lockfile refresh or the commit fails, the script
+   deletes its release branch and returns to the base. When the push or
+   `gh pr create` fails, the version commit stays on the local release branch
+   (`release/<product>-<version>`, joined with `+`), and you stay on it. Fix
+   the cause, then push that branch and open the pull request with `gh pr
+   create --base <base>`. Or start again: delete the branch with
+   `git switch <base> && git branch -D <branch>`, and also with
+   `git push origin --delete <branch>` when the push had passed.
 
-3. `release.yml` in `aidenlx/zotlit-repo` runs on the push. Its `plan` job
+3. `release.yml` in `aidenlx/zotlit-repo` runs on the push to `next` or `stable`. Its `plan` job
    publishes each product whose `publish` switch in
    `packages/scripts/lib/release/lines.ts` is on and whose version has no
    release tag in
@@ -255,8 +271,11 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
      `apps/resources/versions.json` in step 2.
    - **Companion:** the XPI on the release `zt-<version>`, the update
      manifests on `zotero-release`, and the tag in `aidenlx/zotlit-repo`.
-   - **Docs:** no job deploys the production docs site. After the release
-     lands, run `pnpm site:release --to` (the `site-release` skill).
+   - **Docs:** `release.yml` deploys no docs site. `docs-deploy.yml` deploys
+     beta.zotlit.com on a push to `next` that changes the docs, and
+     zotlit.com on a push to `stable` that changes them. A stable version
+     reaches zotlit.com when `next` is promoted to `stable`; a hotfix's
+     changelog entry reaches it with its pull request to `stable`.
 4. The tag starts the shell's own `plugin-release.yml` in the publish
    repository (`aidenlx/zotlit`, `aidenlx/zotlit-reader` or
    `aidenlx/zotlit-resources`). It runs
@@ -271,22 +290,24 @@ publish with local stand-ins and prints the commands a real run executes.
 
 ### Release cycle
 
-1. **Start the beta.** On `main`, run `pnpm release`, pick
+1. **Start the beta.** On `next`, run `pnpm release`, pick
    `preminor` → `2.4.0-beta.0`.
-2. **Iterate.** Land changes onto `main` with `pnpm land`. Run `pnpm release`
+2. **Iterate.** Merge changes into `next`. Run `pnpm release`
    with `prerelease` → `2.4.0-beta.1`, `.2`, …
-3. **Ship stable.** On `main`, run `pnpm release` and pick `minor` → `2.4.0`.
+3. **Ship stable.** On `next`, run `pnpm release` and pick `minor` → `2.4.0`.
    `release.yml` publishes it on the stable line.
-4. **Start the next beta.** Run `pnpm release` on `main` with `preminor` →
+4. **Start the next beta.** Run `pnpm release` on `next` with `preminor` →
    `2.5.0-beta.0`.
 
 ### Stable hotfix
 
-A stable patch (a security fix, a regression) normally ships as a stable
-release from `main`. When `main` holds unfinished work that must not ship, cut
-the fix from the latest stable release instead. The hotfix commits reach
-`aidenlx/zotlit-repo` through the release tag alone; no branch other than
-`main` is pushed there.
+After `stable` holds a promoted release, a stable patch takes a pull request
+of the fix to `stable`, then `pnpm release --base stable` on `stable`;
+`release.yml` publishes it from `stable`. Until `stable` holds its first
+promoted release (2.3.0), cut the fix from the latest stable release tag
+instead, as the steps below say. On that path the hotfix commits reach
+`aidenlx/zotlit-repo` through the release tag alone; no branch is pushed for
+them.
 
 1. Cut a local branch from the latest stable release tag, and make the fix:
 
@@ -311,19 +332,21 @@ the fix from the latest stable release instead. The hotfix commits reach
    pnpm release:publish zotero               # when the Companion ships too
    ```
 
-   `release:publish` takes a commit that `origin/main` lacks only for a
+   `release:publish` takes a commit that `origin/next` and `origin/stable` lack only for a
    stable version that is a patch of the latest stable release, greater than
    it, on a commit that descends from that release's tag. The release tag it
    pushes to `aidenlx/zotlit-repo` carries the hotfix commits.
 
-5. Land the fix onto `main` separately: on a task branch off `origin/main`,
-   cherry-pick the fix commits (not the version commit), add the hotfix
-   version to the root `versions.json`, so the next stable shell lists it, and
-   run `pnpm land`. Then remove the hotfix worktree with
-   `wt remove hotfix/2.3.1`.
-6. Land the changelog entry of the hotfix as a record PR of its own, and put
-   it on the production docs site with `pnpm site:release --pick <record PR>`
-   (the `site-release` skill). The site never builds from the hotfix tag.
+5. Bring the fix to `next` in a pull request of its own: on a branch off
+   `origin/next`, cherry-pick the fix commits (not the version commit), add
+   the hotfix version to the root `versions.json`, so the next stable shell
+   lists it, and merge it after its CI passes. Then remove the hotfix
+   worktree with `wt remove hotfix/2.3.1`.
+6. Open the changelog entry of the hotfix as a pull request to `stable`.
+   After the first promotion of `next` into `stable`, `stable` holds
+   `docs-deploy.yml`, and the merge deploys zotlit.com. Before it, `stable`
+   holds the `docs-deploy.yml` of `site-22`, which runs on a push to `main`
+   only, so the merge deploys nothing. Bring the same entry to `next` too. The site never builds from the hotfix tag.
 
 ### ZotLit and ZotLit Reader
 
@@ -337,7 +360,7 @@ directory listing of ZotLit Reader, then that ZotLit release.
 
 ZotLit Reader `1.0.0-beta.0` proved the Reader's release pipeline. The Reader
 is still in development: the next Reader release comes when the maintainer
-says so, and fixes land on `main` as normal changes.
+says so, and fixes reach `next` as normal pull requests.
 
 ### Distribution channels
 
@@ -354,11 +377,10 @@ the lead's machine, logged in to npm as the owner of the scope, while the
 `Release` workflow is disabled. The desktop plugin's first release in this
 flow was `2.3.0-beta.0`. ZotLit Reader's was `1.0.0-beta.0`: product `reader`,
 source tag `reader-1.0.0-beta.0`, publish repository `aidenlx/zotlit-reader`,
-npm bundle package `@zotlit/reader-plugin`, on BRAT. The Resource Pack's
-first release is open: product `resources`, source tag
-`resources-1.0.0-beta.0`, publish repository `aidenlx/zotlit-resources`, npm
-bundle package `@zotlit/resources-plugin`. Its publish repository exists and
-its `publish` switch is on; the first npm publish (step 3) is open.
+npm bundle package `@zotlit/reader-plugin`, on BRAT. The Resource Pack's was
+`1.0.0-beta.0`: product `resources`, source tag `resources-1.0.0-beta.0`,
+publish repository `aidenlx/zotlit-resources`, npm bundle package
+`@zotlit/resources-plugin`.
 
 1. Add the plugin to `PUBLISHED_PLUGINS`
    (`packages/scripts/lib/shell/plugins.ts`) with the profile of its kind
@@ -370,11 +392,12 @@ its `publish` switch is on; the first npm publish (step 3) is open.
    come before a first publish.
 2. Disable the `Release` workflow in `aidenlx/zotlit-repo`
    (`gh workflow disable Release -R aidenlx/zotlit-repo`), so that the push
-   to `main` starts no publish from CI. Then land the commit that turns the
-   product's `publish` switch on, with the app at its first version: with
-   `pnpm land` when the app already holds that version (`apps/reader` started
-   at `1.0.0-beta.0`), else in the version commit of `pnpm release`.
-3. On that commit of `origin/main`, with a clean tree, run
+   to `next` starts no publish from CI. Then merge the commit that turns the
+   product's `publish` switch on into `next`, with the app at its first
+   version: in a pull request of its own when the app already holds that
+   version (`apps/reader` started at `1.0.0-beta.0`), else in the Release PR
+   of `pnpm release`.
+3. On that commit of `origin/next`, with a clean tree, run
    `pnpm release:publish <product> --dry-run`, read its output, then
    `pnpm release:publish <product>` with an npm one-time password (OTP): pass
    the code as `npm_config_otp=<code>` in front of the command, or run it in
@@ -408,12 +431,13 @@ its `publish` switch is on; the first npm publish (step 3) is open.
 
 Every step of `pnpm release:publish` finds what an earlier run did, so the
 first action is to run the same publish again: re-run the failed job, or run
-`release.yml` with `workflow_dispatch` on `main`. A stable hotfix runs
+`release.yml` with `workflow_dispatch` on the branch that holds the version
+(`next` or `stable`). A stable hotfix cut from a tag runs
 `pnpm release:publish` again on its commit.
 
 | Step that failed                      | State                                                    | Action                                                                                                                |
 | ------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `verify`, `build`, `pack`             | nothing published                                        | Land the fix, then run the workflow again.                                                                            |
+| `verify`, `build`, `pack`             | nothing published                                        | Merge the fix, then run the workflow again.                                                                           |
 | `npm`: other files on npm             | that version is on npm with other content                | npm versions are immutable. Release a new version (`pnpm release`, `prerelease`).                                     |
 | `registry`                            | the package is on npm; the registry did not serve it yet | Run again; the publish step skips the version on npm.                                                                 |
 | `shell`, `check`                      | the package is on npm; nothing pushed                    | Run again. When the fix changes the bundle, release a new version: the version on npm stays as it is.                 |

@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    branches: [next]
+    branches: [next, stable]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   tokenizer:
     name: Tokenizer Build
-    if: github.ref == 'refs/heads/next'
+    if: github.ref == 'refs/heads/next' || github.ref == 'refs/heads/stable'
     uses: ./.github/workflows/tokenizer-build.yml
     with:
       ref: ${{ github.sha }}
@@ -36,7 +36,7 @@ jobs:
       artifact-metadata: write
 
   plan:
-    if: github.ref == 'refs/heads/next'
+    if: github.ref == 'refs/heads/next' || github.ref == 'refs/heads/stable'
     runs-on: ubuntu-latest
     outputs:
       obsidian: ${{ steps.plan.outputs.obsidian }}

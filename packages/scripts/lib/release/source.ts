@@ -35,7 +35,7 @@ export function offTrunkRelease(options: {
   const { product, version } = options;
   const refuse = (reason: string): OffTrunkRelease => ({
     ok: false,
-    reason: `HEAD is not a commit of origin/main, and ${reason} A release builds a commit of main; a stable hotfix alone builds a branch cut from the latest stable release tag.`,
+    reason: `HEAD is not a commit of origin/next or origin/stable, and ${reason} A release builds a commit of next or stable; a stable hotfix cut outside them builds a branch from the latest stable release tag.`,
   });
   if (releaseLine(version) === "beta") {
     return refuse(`${version} is a pre-release.`);

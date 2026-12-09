@@ -17,6 +17,7 @@ import { startLocalRegistry } from "#release/local-registry";
 import { publishObsidian } from "#release/obsidian";
 import { makeOutward } from "#release/outward";
 import { parseRemoteTags } from "#release/plan";
+import { RELEASE_BASES } from "#release/prepare";
 import {
   githubTokenConfig,
   gitConfigEnv,
@@ -37,7 +38,7 @@ const standInOf = (plugin: PublishedPluginName) =>
 
 const epilogue = `Steps of obsidian, reader and resources: build, pack, npm, registry, shell, check, commit, push, source tag. Steps of zotero: build, release zt-<version>, update manifests, update channel, source tag. Each step skips what an earlier run finished, so a run that failed half way is run again as it is.
 
-A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH}: a beta or a stable version. A stable hotfix publishes from a commit that origin/${SOURCE_BRANCH} lacks: its version is a patch of the latest stable release, greater than it, and HEAD descends from that release's tag. Credentials:
+A real run publishes the version that apps/<app>/package.json names, from a clean checkout of a commit of origin/${SOURCE_BRANCH} or origin/stable: a beta or a stable version. A stable hotfix cut from a release tag publishes from a commit that neither branch has: its version is a patch of the latest stable release, greater than it, and HEAD descends from that release's tag. Credentials:
   npm             trusted publishing in GitHub Actions (provenance); elsewhere the npm login
   publish repos   RELEASE_REPO_TOKEN when set; elsewhere the Git and gh login
   source tags     the remote origin of this checkout
@@ -136,26 +137,28 @@ say(
 for (const command of outward.commands) say(`  ${command}`);
 if (source.ok && source.hotfix) {
   say(
-    "\nA stable hotfix publishes from this machine. Land its changelog entry on main as a commit of its own, then put it on the production docs site with pnpm site:release --pick <record PR>.",
+    "\nA stable hotfix cut from a tag publishes from this machine. Open its changelog entry as a pull request to stable: after the first promotion of next into stable, its merge deploys zotlit.com; before it, the merge deploys nothing. Bring the fix and the entry to next in pull requests of their own.",
   );
 }
 
 async function checkSource(): Promise<
   { ok: true; hotfix: boolean } | { ok: false; reason: string }
 > {
-  const ref = `refs/remotes/origin/${SOURCE_BRANCH}`;
-  await git`git fetch -q origin ${`+refs/heads/${SOURCE_BRANCH}:${ref}`}`;
   const isAncestor = async (ancestor: string) =>
     (
       await git({
         nothrow: true,
       })`git merge-base --is-ancestor ${ancestor} HEAD`
     ).exitCode === 0;
-  if (
-    (await git({ nothrow: true })`git merge-base --is-ancestor HEAD ${ref}`)
-      .exitCode === 0
-  ) {
-    return { ok: true, hotfix: false };
+  for (const base of RELEASE_BASES) {
+    const ref = `refs/remotes/origin/${base}`;
+    await git`git fetch -q origin ${`+refs/heads/${base}:${ref}`}`;
+    if (
+      (await git({ nothrow: true })`git merge-base --is-ancestor HEAD ${ref}`)
+        .exitCode === 0
+    ) {
+      return { ok: true, hotfix: false };
+    }
   }
   const tags = parseRemoteTags((await git`git ls-remote --tags origin`).stdout);
   const offTrunk = offTrunkRelease({ product, version, tags });
@@ -165,7 +168,7 @@ async function checkSource(): Promise<
   if (!(await isAncestor(`refs/tags/${baseTag}`))) {
     return {
       ok: false,
-      reason: `HEAD is not a commit of origin/${SOURCE_BRANCH}, and it does not descend from ${baseTag}, the latest stable release. Cut the hotfix branch from that tag.`,
+      reason: `HEAD is not a commit of origin/${RELEASE_BASES.join(" or origin/")}, and it does not descend from ${baseTag}, the latest stable release. Cut the hotfix branch from that tag.`,
     };
   }
   return { ok: true, hotfix: true };

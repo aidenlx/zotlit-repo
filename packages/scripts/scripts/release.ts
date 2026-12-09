@@ -1,12 +1,21 @@
 import type { ReleaseLine } from "#release/lines";
+import type {
+  ChangelogEntry,
+  Messages,
+  PlannedBump,
+  ProductCommits,
+  ReleaseBase,
+} from "#release/prepare";
 import * as p from "@clack/prompts";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { prerelease, valid } from "semver";
 import { $ } from "zx";
 
-import { SOURCE_BRANCH, SOURCE_REPOSITORY } from "@zotlit/config/repositories";
+import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
+import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
@@ -16,7 +25,16 @@ import {
   preidOf,
   resolveVersionSpec,
 } from "#release/bump";
-import { releaseLine } from "#release/lines";
+import { releaseLine, releaseTag } from "#release/lines";
+import {
+  changelogText,
+  changeSubjects,
+  isReleaseBase,
+  nightlyLine,
+  packBump,
+  RELEASE_BASES,
+  releasePrBody,
+} from "#release/prepare";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
@@ -56,6 +74,7 @@ interface Bump {
   app: AppMeta;
   current: string;
   next: string;
+  reason?: string;
 }
 
 const { values: flags } = parseArgs({
@@ -64,8 +83,19 @@ const { values: flags } = parseArgs({
     zotero: { type: "string" },
     reader: { type: "string" },
     resources: { type: "string" },
+    base: { type: "string", default: "next" },
+    "dry-run": { type: "boolean", default: false },
   },
 });
+const base = flags.base;
+if (!isReleaseBase(base)) {
+  console.error(
+    `release: --base is one of ${RELEASE_BASES.join(", ")}, not ${base}.`,
+  );
+  process.exit(2);
+}
+const releaseBranch: ReleaseBase = base;
+const dryRun = flags["dry-run"];
 
 const requested: Partial<Record<AppName, string>> = {
   ...(flags.obsidian !== undefined && { obsidian: flags.obsidian }),
@@ -80,13 +110,13 @@ p.intro(interactive ? "ZotLit release" : "ZotLit release (non-interactive)");
 
 await assertCleanWorkingTree();
 const branch = (await git`git branch --show-current`).stdout.trim();
-if (branch !== SOURCE_BRANCH) {
+if (branch !== releaseBranch) {
   fail(
-    `Release from ${SOURCE_BRANCH}, not ${branch || "a detached HEAD"}. A stable hotfix of a commit that ${SOURCE_BRANCH} lacks takes its own path: CONTRIBUTING.md "Stable hotfix".`,
+    `A release to ${releaseBranch} starts on ${releaseBranch}, not ${branch || "a detached HEAD"}. Check out ${releaseBranch}, or name the base with --base.`,
   );
 }
-const releaseBranch = SOURCE_BRANCH;
 await assertInSyncWithOrigin(releaseBranch);
+await git`git fetch -q --tags origin`;
 
 const targets: AppMeta[] = interactive
   ? await pickApps()
@@ -108,6 +138,7 @@ for (const app of targets) {
   if (next === null) cancel();
   bumps.push({ app, current, next });
 }
+await addPackForTokenizer();
 const conflict = lineConflict({
   obsidian: bumps.find((b) => b.app.name === "obsidian")?.next,
   resources: bumps.find((b) => b.app.name === "resources")?.next,
@@ -120,7 +151,7 @@ async function completeRelease(): Promise<void> {
   const summary = bumps.map((b) => `${b.app.name}@${b.next}`).join(", ");
   if (
     !(await confirm(
-      `Release ${summary}: commit the versions, run the release gate, and open a pull request to ${releaseBranch}?`,
+      `Release ${summary}: commit the versions${dryRun ? "" : `, and open a pull request to ${releaseBranch}`}?`,
     ))
   )
     cancel();
@@ -156,26 +187,147 @@ async function completeRelease(): Promise<void> {
     throw error;
   }
 
-  p.log.step("Release gate (pnpm verify --release)");
-  const gate = await $({
-    cwd: workspaceRoot,
-    stdio: "inherit",
-    nothrow: true,
-  })`pnpm verify --release`;
-  if (gate.exitCode !== 0) {
-    await abandon(releaseRef);
-    fail("The release gate failed.", gate.exitCode ?? 1);
+  const body = await releaseBody();
+  const title = `chore: release ${summary}`;
+  if (dryRun) {
+    const bodyPath = join(workspaceRoot, ".scratch/release-pr.md");
+    await mkdir(dirname(bodyPath), { recursive: true });
+    await writeFile(bodyPath, body);
+    p.outro(
+      `Dry run: the version commit is on the local branch ${releaseRef}, and the body of the pull request "${title}" is in ${bodyPath}. Nothing was pushed. Return with \`git switch ${releaseBranch} && git branch -D ${releaseRef}\`.`,
+    );
+    return;
   }
 
   await git`git push -q -u origin ${releaseRef}`;
   const url = (
-    await git`gh pr create --repo ${SOURCE_REPOSITORY} --base ${releaseBranch} --head ${releaseRef} --title ${`chore: release ${summary}`} --body ${`Publish ${summary}. The release gate (pnpm verify --release) passed on this machine.`}`
+    await git`gh pr create --repo ${SOURCE_REPOSITORY} --base ${releaseBranch} --head ${releaseRef} --title ${title} --body ${body}`
   ).stdout.trim();
 
-  const stable = bumps.some((bump) => prerelease(bump.next) === null);
   p.outro(
-    `Opened ${url}. When it merges into ${releaseBranch}, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.${stable ? " Deploy the production docs site with `pnpm site:release --to` (the site-release skill)." : ""}`,
+    `Opened ${url}. Its CI and the Release Check run the release gate. When it merges into ${releaseBranch}, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.`,
   );
+}
+
+async function addPackForTokenizer(): Promise<void> {
+  if (bumps.some((b) => b.app.name === "resources")) return;
+  const current = (await readPackageJson(APPS.resources.pkgPath)).version;
+  const tag = releaseTag("resources", current);
+  if (!(await hasTag(tag))) return;
+  if (sourceDigest(workspaceRoot, tag) === sourceDigest(workspaceRoot)) return;
+  const zotlit = bumps.find((b) => b.app.name === "obsidian")?.next;
+  const next = packBump(current, releaseLine(zotlit ?? current));
+  p.log.info(
+    `${APPS.resources.display}: ${current} → ${next}, because the Search Tokenizer changed since ${tag}.`,
+  );
+  bumps.push({
+    app: APPS.resources,
+    current,
+    next,
+    reason: `the Search Tokenizer changed since ${tag}`,
+  });
+}
+
+async function hasTag(tag: string): Promise<boolean> {
+  return (
+    (
+      await git({
+        nothrow: true,
+      })`git rev-parse --verify --quiet ${`refs/tags/${tag}^{commit}`}`
+    ).exitCode === 0
+  );
+}
+
+async function releaseBody(): Promise<string> {
+  const planned: PlannedBump[] = bumps.map(
+    ({ app, current, next, reason }) => ({
+      product: app.name,
+      display: app.display,
+      current,
+      next,
+      ...(reason === undefined ? {} : { reason }),
+    }),
+  );
+  const commits: ProductCommits[] = [];
+  for (const { app, current } of bumps) {
+    const since = releaseTag(app.name, current);
+    commits.push({
+      display: app.display,
+      since: (await hasTag(since)) ? since : undefined,
+      subjects: (await hasTag(since))
+        ? changeSubjects(
+            (
+              await git`git log --no-merges --format=%s ${`${since}..${releaseBranch}`}`
+            ).stdout,
+          )
+        : [],
+    });
+  }
+  return releasePrBody({
+    base: releaseBranch,
+    bumps: planned,
+    changelog: await changelogEntry(),
+    commits,
+    evidence: await nightlyEvidence(),
+  });
+}
+
+async function changelogEntry(): Promise<ChangelogEntry> {
+  const zotlit = bumps.find((b) => b.app.name === "obsidian");
+  if (zotlit === undefined) return { kind: "no-zotlit" };
+  const path = join(
+    workspaceRoot,
+    "apps/docs/content/changelog",
+    `${zotlit.next}.mdx`,
+  );
+  if (!existsSync(path)) return { kind: "missing", version: zotlit.next };
+  const messages = JSON.parse(
+    await readFile(join(workspaceRoot, "messages/en.json"), "utf-8"),
+  ) as Messages;
+  return {
+    kind: "entry",
+    version: zotlit.next,
+    text: changelogText(await readFile(path, "utf-8"), messages),
+  };
+}
+
+async function nightlyEvidence(): Promise<string[]> {
+  if (releaseBranch === "stable")
+    return [
+      "- The nightly runs (End-to-end Run, Test Run) run on `next` only, so this release from `stable` has no nightly result. CI on the pull requests that brought this code to `stable` ran the lint and the tests of the changed packages and their dependents; no End-to-end Run ran on it.",
+    ];
+  const lines: string[] = [];
+  for (const [name, workflow] of [
+    ["Nightly End-to-end Run", "nightly-e2e.yml"],
+    ["Nightly Test Run", "nightly-tests.yml"],
+  ] as const) {
+    const listed = await git({
+      nothrow: true,
+    })`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${workflow} --branch ${releaseBranch} --limit 1 --json conclusion,url,headSha`;
+    if (listed.exitCode !== 0) {
+      lines.push(
+        nightlyLine(name, releaseBranch, {
+          kind: "error",
+          detail:
+            listed.stdout.trim().split("\n")[0] ?? `exit ${listed.exitCode}`,
+        }),
+      );
+      continue;
+    }
+    const [run] = JSON.parse(listed.stdout) as {
+      conclusion: string;
+      url: string;
+      headSha: string;
+    }[];
+    lines.push(
+      nightlyLine(
+        name,
+        releaseBranch,
+        run ? { kind: "run", ...run } : { kind: "none" },
+      ),
+    );
+  }
+  return lines;
 }
 
 async function abandon(releaseRef: string): Promise<void> {

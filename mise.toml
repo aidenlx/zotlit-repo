@@ -25,3 +25,11 @@ run = "node packages/scripts/scripts/verify.ts --local"
 [tasks.test]
 description = "The tests of the changed packages and of the packages that depend on them; --shard=<index>/<total> runs one shard"
 run = "node packages/scripts/scripts/verify.ts --tests"
+
+[tasks.release]
+description = "Prepare a release: commit the versions on a release branch and open its Release PR. Options: --obsidian, --zotero, --reader, --resources <bump or version>, --base next|stable, --dry-run"
+run = "pnpm release"
+
+[tasks.startup]
+description = "Measure the start-up of the production bundles on the host Obsidian; the release gate leaves it out"
+run = "pnpm --filter @zotlit/e2e measure:startup --check"
