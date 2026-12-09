@@ -9,6 +9,8 @@ import {
   checkDocReferences,
   DOC_REFERENCE_BASELINE,
   headingAnchors,
+  missingFromWorkTree,
+  readsReferences,
   trackedTree,
 } from "#agent-doc-refs";
 import {
@@ -17,7 +19,6 @@ import {
   checkGlossaryMap,
   checkNoSubmodules,
 } from "#agent-doc-structure";
-import { isAgentDoc } from "#agent-docs";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
 import { getWorkspaceRoot } from "#package-roots";
 
@@ -64,11 +65,20 @@ const index = (await $({ cwd: root, quiet: true })`git ls-files -s`).stdout
     const [meta = "", path = ""] = line.split("\t");
     return { mode: meta.split(" ")[0] ?? "", path };
   });
-const tracked = index.map(({ path }) => path);
+const deleted = new Set(
+  (await $({ cwd: root, quiet: true })`git ls-files --deleted`).stdout
+    .split("\n")
+    .filter(Boolean),
+);
+const { present: tracked, notices } = missingFromWorkTree(
+  index.map(({ path }) => path),
+  deleted,
+);
+for (const notice of notices) console.error(notice);
 const readText = (path: string) => readFileSync(join(root, path), "utf8");
 const links = new Map(
   index
-    .filter(({ mode }) => mode === "120000")
+    .filter(({ mode, path }) => mode === "120000" && !deleted.has(path))
     .map(({ path }) => [
       path,
       posix.normalize(
@@ -86,7 +96,7 @@ const source = {
   },
 };
 const docs = tracked.filter((path) => {
-  if (!isAgentDoc(path) || links.has(path)) return false;
+  if (!readsReferences(path) || links.has(path)) return false;
   const skill = path.startsWith(".agents/skills/")
     ? path.split("/")[2]
     : undefined;

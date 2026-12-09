@@ -5,6 +5,8 @@ import {
   docReferences,
   githubSlug,
   headingAnchors,
+  missingFromWorkTree,
+  readsReferences,
   trackedTree,
 } from "./agent-doc-refs.ts";
 
@@ -101,6 +103,45 @@ describe("checkDocReferences", () => {
       "docs/guide.md:1: the link guide.md#missing names no heading of docs/guide.md.",
       "docs/guide.md:1: the link ../../x.md points outside the repository.",
       "docs/guide.md:2: the backticked path packages/db/scripts/removed.ts names no tracked file or directory.",
+    ]);
+  });
+});
+
+describe("readsReferences", () => {
+  it.each([
+    "AGENTS.md",
+    "docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md",
+    "apps/docs/docs/adr/0004-docs-chrome-adapts-owned-fumadocs-slots.md",
+    "apps/obsidian/docs/obsidian-errors.md",
+    "skills/zotlit-query/SKILL.md",
+    "apps/docs/DESIGN.md",
+    "packages/account/models/MANIFEST.md",
+    "packages/db/drizzle/ZOTERO_MIGRATION.md",
+    ".github/pull_request_template.md",
+  ])("reads %s", (path) => {
+    expect(readsReferences(path)).toBe(true);
+  });
+
+  it.each([
+    "TRADEMARKS.md",
+    "licences/sqlite-wasm-LICENSE.md",
+    "packages/scripts/lib/fixture/vault-pages/Scan target.md",
+    "packages/zotero-reads/src/worker/web-api-machine.table.md",
+    "apps/docs/content/docs/index.md",
+  ])("skips %s", (path) => {
+    expect(readsReferences(path)).toBe(false);
+  });
+});
+
+describe("missingFromWorkTree", () => {
+  it("drops a deleted path and says how to stage or restore it", () => {
+    const { present, notices } = missingFromWorkTree(
+      ["AGENTS.md", "policies/gone.md"],
+      new Set(["policies/gone.md"]),
+    );
+    expect(present).toEqual(["AGENTS.md"]);
+    expect(notices).toEqual([
+      "policies/gone.md is tracked but missing from the working tree, so references to it count as broken. Run git rm policies/gone.md to stage the removal, or git restore policies/gone.md to bring it back.",
     ]);
   });
 });

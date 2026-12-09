@@ -1,6 +1,7 @@
 import { regex } from "arkregex";
 import { posix } from "node:path";
 
+import { isAgentDoc } from "./agent-docs.ts";
 import { BLOCK_END, BLOCK_START } from "./agent-guide-size.ts";
 
 export const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
@@ -23,6 +24,35 @@ export const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
   "docs/research/obsidian-graph-view-enhancement.md -> apps/obsidian/src/services/citation-popover/popover.ts:34",
   "policies/tautological-tests.md -> packages/query-views/src/__fixtures__/query-view/query-run.ts",
 ]);
+
+const REFERENCE_DOC_GLOBS = [
+  "apps/*/docs/**/*.md",
+  "skills/*/SKILL.md",
+  "**/DESIGN.md",
+  "**/models/MANIFEST.md",
+  "packages/db/drizzle/ZOTERO_MIGRATION.md",
+  ".github/*.md",
+];
+
+export function readsReferences(path: string): boolean {
+  return (
+    isAgentDoc(path) ||
+    REFERENCE_DOC_GLOBS.some((glob) => posix.matchesGlob(path, glob))
+  );
+}
+
+export function missingFromWorkTree(
+  tracked: readonly string[],
+  deleted: ReadonlySet<string>,
+): { readonly present: string[]; readonly notices: string[] } {
+  return {
+    present: tracked.filter((path) => !deleted.has(path)),
+    notices: [...deleted].map(
+      (path) =>
+        `${path} is tracked but missing from the working tree, so references to it count as broken. Run git rm ${path} to stage the removal, or git restore ${path} to bring it back.`,
+    ),
+  };
+}
 
 export interface TrackedTree {
   readonly files: ReadonlySet<string>;
