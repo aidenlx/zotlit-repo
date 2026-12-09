@@ -43,6 +43,7 @@
     "#memory-admission": "./lib/memory-admission.ts",
     "#test-gates": "./lib/test-gates.ts",
     "#test-policy": "./lib/test-policy.ts",
+    "#try-section": "./lib/try-section.ts",
     "#snapshot-size": "./lib/snapshot-size.ts",
     "#stylesheet-importers": "./lib/stylesheet-importers.ts",
     "#zotero-rdp": "./lib/zotero-rdp.ts",
@@ -62,7 +63,6 @@
     "#git-repos": "./lib/__fixtures__/git-repos.ts",
     "#pack-gate": "./lib/pack-gate.ts",
     "#prepare": "./lib/prepare.ts",
-    "#try-section": "./lib/try-section.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts"
   },
   "exports": {
