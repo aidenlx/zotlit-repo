@@ -29,6 +29,18 @@ run = [
 description = "Format, generated artifacts, lint and snapshot size: pnpm verify --local"
 run = "node packages/scripts/scripts/verify.ts --local"
 
+[tasks.models]
+description = "Run the TLA+ models of the repository with the statechart tool of zotlit-home and compare each verdict with the MANIFEST.md of its folder; name models to run only those"
+run = "node packages/scripts/scripts/models.ts check"
+
+[tasks."models:coverage"]
+description = "Report each model whose covered code changed since the model was last confirmed against it"
+run = "node packages/scripts/scripts/models.ts coverage"
+
+[tasks."models:confirm"]
+description = "Record that the named models match their covered code now: mise run models:confirm <Model>"
+run = "node packages/scripts/scripts/models.ts confirm"
+
 [tasks.test]
 description = "The tests of the changed packages and of the packages that depend on them; --shard=<index>/<total> runs one shard"
 run = "node packages/scripts/scripts/verify.ts --tests"

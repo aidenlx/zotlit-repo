@@ -23,6 +23,7 @@
         "!lib/gate-*.ts",
         "!lib/generated-artifacts.ts",
         "!lib/message-usage.ts",
+        "!lib/models.ts",
         "!lib/mutate.ts",
         "!lib/nightly-e2e-notify.ts",
         "!lib/site-release.ts",
