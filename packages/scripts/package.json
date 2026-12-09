@@ -63,6 +63,7 @@
     "#git-repos": "./lib/__fixtures__/git-repos.ts",
     "#pack-gate": "./lib/pack-gate.ts",
     "#prepare": "./lib/prepare.ts",
+    "#try-build": "./lib/try-build.ts",
     "#vendor-upstream": "./lib/vendor-upstream.ts"
   },
   "exports": {

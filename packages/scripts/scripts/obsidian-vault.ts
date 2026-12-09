@@ -838,10 +838,20 @@ const vaultCli = yargs(hideBin(process.argv))
         .option("grant-local-api-writes", grantLocalApiWritesOption)
         .option("upgrader-fields", upgraderFieldsOption)
         .option("plugins", pluginsOption)
-        .option("install", openInstallOption),
+        .option("install", openInstallOption)
+        .option("bundles", {
+          describe:
+            "folder with a built bundle folder per plugin id, which the vault gets in place of each app's development build; nothing is built",
+          type: "string",
+        }),
     async (argv) => {
-      const installed = await resolveVaultPlugins(workspaceRoot, argv.install);
-      await buildResourcePackWhenStale(workspaceRoot, installed);
+      const bundles = argv.bundles && resolve(argv.bundles);
+      const installed = await resolveVaultPlugins(
+        workspaceRoot,
+        argv.install,
+        bundles,
+      );
+      if (!bundles) await buildResourcePackWhenStale(workspaceRoot, installed);
       await open(
         argv["vault-path"] ?? getDevVaultDir(workspaceRoot, argv["vault-case"]),
         {
@@ -856,7 +866,11 @@ const vaultCli = yargs(hideBin(process.argv))
             argv["upgrader-fields"],
             argv["vault-case"],
           ),
-          plugins: await resolveVaultPlugins(workspaceRoot, argv.plugins),
+          plugins: await resolveVaultPlugins(
+            workspaceRoot,
+            argv.plugins,
+            bundles,
+          ),
           installed,
         },
       );
