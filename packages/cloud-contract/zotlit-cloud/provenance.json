@@ -1,8 +1,0 @@
-{
-  "repository": "https://github.com/aidenlx/zotlit-cloud",
-  "commit": "0b3bfbaa6a331d51b4f6d1f1779702ca8d5a1999",
-  "paths": [
-    "packages/contract/LICENSE",
-    "packages/contract/src"
-  ]
-}

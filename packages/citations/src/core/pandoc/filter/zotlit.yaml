@@ -1,4 +1,0 @@
-from: markdown+wikilinks_title_after_pipe-blank_before_blockquote-pandoc_title_block-yaml_metadata_block-simple_tables-multiline_tables
-filters:
-  - ${.}/zotlit-cite.lua
-  - citeproc
