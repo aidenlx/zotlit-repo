@@ -74,6 +74,14 @@ describe("scanMedia", () => {
   });
 });
 
+describe("media.json", () => {
+  it("records every media file of the checkout under its current key", () => {
+    const docsRoot = join(import.meta.dirname, "../..");
+    const record = readManifest(docsRoot);
+    expect(withMedia(record, scanMedia(docsRoot))).toEqual(record);
+  });
+});
+
 describe("the media record", () => {
   it("adds the scanned files and keeps the entries whose files are gone", () => {
     writeManifest(packageRoot, {

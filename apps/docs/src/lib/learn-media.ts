@@ -2,7 +2,7 @@ import type { Plugin } from "vite";
 import { normalizePath } from "vite";
 
 import type { MediaManifest, MediaSize } from "./media-store.ts";
-import { manifestFile, readManifest } from "./media-store.ts";
+import { manifestFile, siteMedia } from "./media-store.ts";
 
 export interface StepMedia extends MediaSize {
   poster?: MediaSize;
@@ -13,6 +13,7 @@ export interface StepMedia extends MediaSize {
 
 export type LearnMedia = Record<string, StepMedia>;
 
+const learnDir = "public/img/learn";
 const learnPrefix = "/img/learn/";
 const stillPath = /^\/img\/learn\/([^/]+\/step-\d+)\.webp$/;
 
@@ -46,23 +47,31 @@ export function scanLearnMedia(manifest: MediaManifest): LearnMedia {
 
 export function learnMediaPlugin(
   packageRoot: string,
-  manifest: () => MediaManifest = () => readManifest(packageRoot),
+  manifest: () => MediaManifest = () => siteMedia(packageRoot),
 ): Plugin {
-  const inventory = () => JSON.stringify(scanLearnMedia(manifest()));
+  const inventory = (media: MediaManifest) =>
+    JSON.stringify(scanLearnMedia(media));
   const manifestPath = normalizePath(`${packageRoot}/${manifestFile}`);
+  const mediaRoot = `${normalizePath(`${packageRoot}/${learnDir}`)}/`;
   return {
     name: "zotlit:learn-media",
     config() {
-      return { define: { __LEARN_MEDIA__: inventory() } };
+      return { define: { __LEARN_MEDIA__: inventory(manifest()) } };
     },
     configureServer(server) {
-      server.watcher.add(manifestPath);
-      server.watcher.on("change", (path) => {
-        if (normalizePath(path) !== manifestPath) return;
-        if (server.config.define?.__LEARN_MEDIA__ !== inventory()) {
-          void server.restart();
+      async function refresh(path: string) {
+        const file = normalizePath(path);
+        if (file !== manifestPath && !file.startsWith(mediaRoot)) return;
+        const fresh = inventory(siteMedia(packageRoot));
+        if (server.config.define?.__LEARN_MEDIA__ !== fresh) {
+          await server.restart();
         }
-      });
+      }
+      server.watcher.add(manifestPath);
+      server.watcher
+        .on("add", (path) => void refresh(path))
+        .on("change", (path) => void refresh(path))
+        .on("unlink", (path) => void refresh(path));
     },
   };
 }

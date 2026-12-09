@@ -148,6 +148,10 @@ export function withMedia(
   );
 }
 
+export function siteMedia(packageRoot: string): MediaManifest {
+  return withMedia(readManifest(packageRoot), scanMedia(packageRoot));
+}
+
 export function writeManifest(packageRoot: string, manifest: MediaManifest) {
   writeFileSync(
     join(packageRoot, manifestFile),
@@ -222,7 +226,7 @@ export async function uploadMissing(
 
 export function mediaStorePlugin(
   packageRoot: string,
-  manifest: () => MediaManifest = () => readManifest(packageRoot),
+  manifest: () => MediaManifest = () => siteMedia(packageRoot),
 ): Plugin {
   let stored: MediaManifest = {};
   return {

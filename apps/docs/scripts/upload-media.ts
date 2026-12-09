@@ -23,11 +23,11 @@ const credentials = [
 const { dryRun } = await yargs(hideBin(process.argv))
   .scriptName("upload-media.ts")
   .usage(
-    `$0 [--dry-run]\n\nUpload the screenshots (.webp) and the lesson and landing clips (.mp4) under public/img that the media store lacks, and record each one in ${manifestFile}.`,
+    `$0 [--dry-run]\n\nRecord each screenshot (.webp) and lesson or landing clip (.mp4) under public/img in ${manifestFile}, and upload the ones the media store lacks.`,
   )
   .option("dry-run", {
     describe:
-      "Upload nothing and leave the record as it is: print each key and whether a real run uploads it; without credentials, list every key as not checked",
+      "Upload nothing: record the files, then print each key and whether a real run uploads it; without credentials, list every key as not checked",
     type: "boolean",
     default: false,
   })
@@ -44,6 +44,8 @@ const { dryRun } = await yargs(hideBin(process.argv))
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const media = scanMedia(packageRoot);
+writeManifest(packageRoot, withMedia(readManifest(packageRoot), media));
+console.log(`Recorded ${media.length} files in ${manifestFile}.`);
 if (media.length === 0) {
   console.log("No media files under public/img: nothing to upload.");
   process.exit(0);
@@ -79,7 +81,3 @@ const sent = results.filter((r) => r.state !== "present").length;
 console.log(
   `${media.length} keys, ${sent} ${dryRun ? "missing" : "uploaded"}.`,
 );
-if (!dryRun) {
-  writeManifest(packageRoot, withMedia(readManifest(packageRoot), media));
-  console.log(`Recorded ${media.length} files in ${manifestFile}.`);
-}
