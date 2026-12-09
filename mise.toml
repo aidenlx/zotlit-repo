@@ -33,3 +33,7 @@ run = "pnpm release"
 [tasks.startup]
 description = "Measure the start-up of the production bundles on the host Obsidian; the release gate leaves it out"
 run = "pnpm --filter @zotlit/e2e measure:startup --check"
+
+[tasks.promote]
+description = "Open the promotion PR from next to stable, after a check that each stable commit is on next; --dry-run pushes nothing"
+run = "pnpm promote"

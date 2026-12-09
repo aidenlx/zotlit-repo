@@ -299,6 +299,20 @@ publish with local stand-ins and prints the commands a real run executes.
 4. **Start the next beta.** Run `pnpm release` on `next` with `preminor` →
    `2.5.0-beta.0`.
 
+### Promote next to stable
+
+`pnpm promote` (`mise run promote`) opens the promotion pull request from
+`next` to `stable`. Its commit has the tree of `next` and two parents, `next`
+and `stable`, and the trailer `Promotes-next: <sha>`. Merge it with **Create a
+merge commit**: then the merge base of `next` and `stable` is the promoted
+commit of `next`. Before it builds the commit, the command checks that each
+commit on `stable` since the last promotion is on `next` (a
+`Forward-ported-from: <sha>` or `(cherry picked from commit <sha>)` line, or
+the same patch); it skips a commit that changes only version files, and it
+stops and lists each missing commit. `--dry-run` pushes nothing. `stable` has
+no promotion before the first one, so the first promotion names where the
+check starts: `pnpm promote --since site-22`.
+
 ### Stable hotfix
 
 After `stable` holds a promoted release, a stable patch takes a pull request
