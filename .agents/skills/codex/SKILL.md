@@ -70,4 +70,4 @@ codex exec -C <worktree> review -m <model> -c model_reasoning_effort='"medium"' 
 
 ## 4. Accept the result
 
-Follow [BRIEFS.md → Accept the result](BRIEFS.md#accept-the-result). Give each review finding its outcome and severity as `code-review` step 5 says, a `[P1]`–`[P3]` comment by its proof.
+Follow [BRIEFS.md → Accept the result](BRIEFS.md#accept-the-result). Give each review finding its outcome and severity, a `[P1]`–`[P3]` comment by its proof.

@@ -45,14 +45,14 @@ wt remove fix/<topic>                            when the checkout is ready to r
 The root [`AGENTS.md`](AGENTS.md) is the reference for each step, for people
 and agents alike:
 
-| Step                        | Read                                                                                                                                |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Toolchain and first setup   | `AGENTS.md` "Bootstrap & toolchain"                                                                                                 |
-| Where code goes             | `AGENTS.md` "Repo shape", then the `AGENTS.md` of the app or package: lint enforces their layers                                    |
-| Worktrees and scratch files | `AGENTS.md` "Worktrees" and "Working files", then [Retire the task worktree](.agents/skills/land/SKILL.md#retire-the-task-worktree) |
-| Checks and tests            | `AGENTS.md` "Commands" and "Testing"; `packages/e2e/AGENTS.md` for the End-to-end Run                                               |
-| Pull requests and merges    | `AGENTS.md` "Branches and pull requests"                                                                                            |
-| Decisions and their reasons | `docs/adr/`                                                                                                                         |
+| Step                        | Read                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------ |
+| Toolchain and first setup   | `AGENTS.md` "Bootstrap & toolchain"                                                              |
+| Where code goes             | `AGENTS.md` "Repo shape", then the `AGENTS.md` of the app or package: lint enforces their layers |
+| Worktrees and scratch files | `AGENTS.md` "Worktrees" and "Working files"                                                      |
+| Checks and tests            | `AGENTS.md` "Commands" and "Testing"; `packages/e2e/AGENTS.md` for the End-to-end Run            |
+| Pull requests and merges    | `AGENTS.md` "Branches and pull requests"                                                         |
+| Decisions and their reasons | `docs/adr/`                                                                                      |
 
 The local gate is `pnpm verify`. The CI of a pull request runs `mise run lint`
 and `mise run test` before the merge.
@@ -78,22 +78,7 @@ verifier that did not write it posts PASS or FAIL. With base `next`, the owner
 squash-merges after a PASS and green CI. With base `stable`, the maintainer
 approves and merges. Every commit that reaches `next` has a
 [Conventional Commits](https://www.conventionalcommits.org/) subject.
-
-### Landing App
-
-1. Install a dedicated GitHub App on the source repository only. Grant write
-   access to Contents and Workflows so the App can land workflow changes.
-2. Create the GitHub Actions environment `land`. Under deployment branches
-   and tags, select only the branch `main`. Set the environment variable
-   `LAND_APP_ID` and environment secret `LAND_APP_PRIVATE_KEY` there.
-3. Bootstrap the workflow onto `main` through the previous land command.
-   Land one reviewed change with the new command. Confirm that the landing run
-   succeeded and that the record PR head is the commit on `main`.
-4. Activate a separate branch ruleset targeting `main` with **Restrict updates**.
-   Give only the landing App an **Always allow** bypass on this ruleset.
-   Keep force-push and deletion protection in their existing ruleset.
-   Verify that GitHub lists the update restriction for `main` and that the App
-   is its only bypass actor.
+`AGENTS.md` "Branches and pull requests" is the reference.
 
 ## Releasing
 

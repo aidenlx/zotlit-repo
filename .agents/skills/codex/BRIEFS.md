@@ -45,7 +45,7 @@ Paste into the brief, with the subject named exactly: a list of commits, a `git 
 
 For a plan, design or document, replace the axes with these angles: first principles (does the conclusion follow from the problem?), hidden assumptions, a simpler alternative, failure modes, and the claims you can check in the repository.
 
-Before you pass a finding on, read its code yourself, and weigh it by reach, impact and cost. Give each finding its outcome as `code-review` step 5 says, `waived: speculative` included.
+Before you pass a finding on, read its code yourself, and weigh it by reach, impact and cost. Give each finding that stays unfixed its outcome; a finding that asks for a guard against a speculative or very unlikely failure takes `waived: speculative`.
 
 ## Implementation
 

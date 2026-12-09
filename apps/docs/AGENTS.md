@@ -55,7 +55,7 @@ Use the root build/test/lint commands. Package-specific:
 
 - **Toasts:** Use `toast.add()` from [`src/components/ui/toast.tsx`](src/components/ui/toast.tsx) for transient action feedback (save, download, copy, disconnect, and completed edits). The root shell mounts `Toaster` once. Keep persistent state, errors with recovery controls, and required confirmations inline.
 
-[`DESIGN.md`](DESIGN.md) is the one source of the "Journal" design: tokens in the front matter, rules in the prose. [`registry.json`](registry.json) lists the shared components. `/shadcn` covers the kit.
+[`DESIGN.md`](DESIGN.md) is the one source of the "Journal" design: tokens in the front matter, rules in the prose. [`registry.json`](registry.json) lists the shared components.
 
 - **Check:** `pnpm lint:files <paths>` runs `@shadcn/lint` ([`oxlint.config.ts`](oxlint.config.ts)). Arbitrary values pass in layout and transition utilities; style a state a parent holds with a data variant, such as `in-data-[zone=top]:`. `pnpm lint:design` checks `DESIGN.md` and the registry.
 - **Add a token:** edit the `DESIGN.md` front matter and run `pnpm --filter @zotlit/docs generate:design-tokens`. Line heights go in [`src/styles.css`](src/styles.css). `pnpm lint:styles` fails until [`src/lib/cn.ts`](src/lib/cn.ts) merges the token.

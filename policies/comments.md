@@ -18,6 +18,6 @@ A tool, a generator, or an obligation reads these comments. Keep each one with i
 
 ## Run the pass
 
-Run [`/no-comments`](../.agents/skills/no-comments/SKILL.md) to remove the comments in a diff or a set of files. Its scope defaults to the diff against `main`. The pass spawns the [`comment-sicko`](../.claude/agents/comment-sicko.md) agent, which deletes comments and flags the code to reshape, and the lead fixes the accepted findings.
+Run `/pstack:no-comments` to remove the comments in a diff or a set of files. Its scope defaults to the diff against `main`. The pass spawns the `pstack:comment-sicko` agent, which deletes comments and flags the code to reshape, and the lead fixes the accepted findings.
 
 To locate comments, run `pnpm comments inventory`. It prints one JSON line per comment, with its file, line range, and text, for JavaScript, TypeScript, CSS, YAML, JSON, JSONC, and JSONL. The parser tells comments apart from strings and YAML block scalars. `pnpm comments count` prints the totals of comments, comment-only lines, and mixed code and comment lines. The [locator source](../packages/config/no-comments.ts) lists the generated and upstream paths it skips. Read embedded scripts and other formats with the syntax rules of their language.

@@ -56,7 +56,7 @@ End the report with a **Top recommendation** section: which candidate you'd tack
 
 See [HTML-REPORT.md](HTML-REPORT.md) for the full HTML scaffold, diagram patterns, and styling guidance.
 
-Do NOT propose interfaces yet. After the file is written, ask the user: "Which of these would you like to explore?" A caller that picks the candidates itself, such as `implement-spec`, skips this question and step 3.
+Do NOT propose interfaces yet. After the file is written, ask the user: "Which of these would you like to explore?" A caller that picks the candidates itself skips this question and step 3.
 
 ### 3. Grilling loop
 

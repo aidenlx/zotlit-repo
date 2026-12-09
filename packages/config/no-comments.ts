@@ -25,7 +25,6 @@ const scriptExtensions = new Set([
 const yamlExtensions = new Set([".yaml", ".yml"]);
 const jsonExtensions = new Set([".json", ".jsonc", ".jsonl"]);
 const upstreamOrGenerated = [
-  ".agents/skills/shadcn/",
   "packages/cloud-contract/zotlit-cloud/",
   "packages/filter-expression/src/generated/",
   "packages/pdf-structure/src/vendor/native-text-selection-map.js",
