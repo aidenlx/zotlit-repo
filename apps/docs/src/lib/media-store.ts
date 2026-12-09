@@ -231,9 +231,17 @@ export function mediaStorePlugin(
   let stored: MediaManifest = {};
   return {
     name: "zotlit:media-store",
-    config(_config, { mode }) {
+    config(_config, { command, mode }) {
       stored = manifest();
-      const urls = mediaUrls(stored, mediaOrigin(packageRoot, mode));
+      const local = new Set(
+        command === "serve"
+          ? scanMedia(packageRoot).map(({ path }) => path)
+          : [],
+      );
+      const remote = Object.fromEntries(
+        Object.entries(stored).filter(([path]) => !local.has(path)),
+      );
+      const urls = mediaUrls(remote, mediaOrigin(packageRoot, mode));
       return { define: { __MEDIA_URLS__: JSON.stringify(urls) } };
     },
     writeBundle(options) {

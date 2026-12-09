@@ -256,6 +256,34 @@ describe("mediaStorePlugin", () => {
     ).toContain("git-lfs");
   });
 
+  it("serves the files of the checkout from /img in the dev server, and the rest from the media store", () => {
+    writeManifest(packageRoot, {
+      "/img/blog/old.webp": {
+        key: "blog/old.00000000.webp",
+        width: 1,
+        height: 1,
+      },
+    });
+    const plugin = mediaStorePlugin(packageRoot);
+    const config = plugin.config as (
+      config: object,
+      env: { command: "serve" | "build"; mode: string },
+    ) => { define: { __MEDIA_URLS__: string } };
+    const urls = (command: "serve" | "build") =>
+      Object.keys(
+        JSON.parse(
+          config({}, { command, mode: "development" }).define.__MEDIA_URLS__,
+        ) as Record<string, string>,
+      );
+    expect(urls("serve")).toEqual(["/img/blog/old.webp"]);
+    expect(urls("build")).toEqual([
+      "/img/blog/old.webp",
+      "/img/landing/find.mp4",
+      "/img/learn/demo/step-1.mp4",
+      "/img/learn/demo/step-1.webp",
+    ]);
+  });
+
   it("uses the public media store without an origin", async () => {
     const { urls } = await buildSite();
     expect(urls["/img/learn/demo/step-1.webp"]).toBe(
