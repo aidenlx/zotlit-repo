@@ -1,27 +1,35 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { compare } from "semver";
 
 const run = promisify(execFile);
 
-const VERSION_FILES = [
-  /^apps\/[^/]+\/package\.json$/,
+const GENERATED_FILES = [
   /^apps\/[^/]+\/versions\.json$/,
   /^manifest\.json$/,
   /^versions\.json$/,
 ];
+const APP_PACKAGE = /^apps\/[^/]+\/package\.json$/;
+const GENERATED_LINE =
+  /^[+-]\s*(?:"(?:version|minAppVersion|\d[^"]*)"\s*:\s*"[^"]*",?|[{}],?)$/;
+const PACKAGE_LINE = /^[+-]\s*(?:"version"\s*:\s*"[^"]*",?|[{}],?)$/;
 
-export function isVersionOnly(paths: readonly string[]): boolean {
+export function isVersionFile(path: string): boolean {
   return (
-    paths.length > 0 &&
-    paths.every((path) => VERSION_FILES.some((file) => file.test(path)))
+    APP_PACKAGE.test(path) || GENERATED_FILES.some((file) => file.test(path))
   );
 }
 
-export function onlyVersionLines(patch: string): boolean {
+export function isVersionOnly(paths: readonly string[]): boolean {
+  return paths.length > 0 && paths.every((path) => isVersionFile(path));
+}
+
+export function onlyVersionLines(path: string, patch: string): boolean {
+  const allowed = APP_PACKAGE.test(path) ? PACKAGE_LINE : GENERATED_LINE;
   return patch
     .split("\n")
     .filter((line) => /^[+-]/.test(line) && !/^(?:\+\+\+|---) /.test(line))
-    .every((line) => /^[+-]\s*"version": "[^"]*",?$/.test(line));
+    .every((line) => allowed.test(line));
 }
 
 const PORTED =
@@ -32,6 +40,25 @@ export function portedShas(messages: string): Set<string> {
   for (const match of messages.matchAll(PORTED))
     shas.add((match[1] ?? match[2])!);
   return shas;
+}
+
+export function carryReleaseVersions(
+  nextText: string,
+  stableText: string,
+): { text: string; carried: string[] } {
+  const onNext = JSON.parse(nextText) as Record<string, string>;
+  const onStable = JSON.parse(stableText) as Record<string, string>;
+  const carried = Object.keys(onStable).filter(
+    (version) => !(version in onNext),
+  );
+  if (carried.length === 0) return { text: nextText, carried };
+  const merged = { ...onStable, ...onNext };
+  const ordered = Object.fromEntries(
+    Object.keys(merged)
+      .toSorted(compare)
+      .map((version) => [version, merged[version]]),
+  );
+  return { text: `${JSON.stringify(ordered, null, 2)}\n`, carried };
 }
 
 export const PROMOTES_NEXT = "Promotes-next";
@@ -92,36 +119,73 @@ export async function forwardPortCheck(options: {
       if (await onNext(source)) return true;
     return false;
   };
-  const versionOnly = async (sha: string) => {
+  const versionPaths = async (sha: string) => {
     const paths = (
       await git("diff-tree", "--no-commit-id", "--name-only", "-r", sha)
     )
       .split("\n")
       .filter(Boolean);
-    if (!isVersionOnly(paths)) return false;
-    const manifests = paths.filter((path) => path.endsWith("package.json"));
-    if (manifests.length === 0) return true;
-    return onlyVersionLines(
+    const bumps: string[] = [];
+    for (const path of paths.filter((path) => isVersionFile(path)))
+      if (
+        onlyVersionLines(
+          path,
+          await git(
+            "diff-tree",
+            "-p",
+            "-U0",
+            "--no-commit-id",
+            sha,
+            "--",
+            path,
+          ),
+        )
+      )
+        bumps.push(path);
+    return { paths, bumps };
+  };
+  const appliedOnNext = async (sha: string, bumps: readonly string[]) => {
+    let tree: string;
+    try {
+      tree = (
+        await git(
+          "merge-tree",
+          "--write-tree",
+          `--merge-base=${sha}^`,
+          next,
+          sha,
+        )
+      ).trim();
+    } catch {
+      return false;
+    }
+    try {
       await git(
-        "diff-tree",
-        "-p",
-        "-U0",
-        "--no-commit-id",
-        sha,
+        "diff",
+        "--quiet",
+        next,
+        tree,
         "--",
-        ...manifests,
-      ),
-    );
+        ".",
+        ...bumps.map((path) => `:(exclude,literal)${path}`),
+      );
+      return true;
+    } catch {
+      return false;
+    }
   };
   const commits: StableCommit[] = [];
   for (const sha of shas) {
     const subject = (await git("log", "-1", "--format=%s", sha)).trim();
+    const { paths, bumps } = await versionPaths(sha);
     const status: ForwardPortStatus =
       ported.has(sha) || equivalent.has(sha) || (await pickedFromNext(sha))
         ? "on-next"
-        : (await versionOnly(sha))
+        : paths.length > 0 && bumps.length === paths.length
           ? "version"
-          : "missing";
+          : (await appliedOnNext(sha, bumps))
+            ? "on-next"
+            : "missing";
     commits.push({ sha, subject, status });
   }
   return commits;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   forwardPortCheck,
+  carryReleaseVersions,
   isVersionOnly,
   onlyVersionLines,
   portedShas,
@@ -76,7 +77,7 @@ describe("forwardPortCheck", () => {
     const picked = await onStable("b.txt", "b\n", "fix: same patch");
     const version = await onStable(
       "manifest.json",
-      "{}\n",
+      '{\n  "version": "2.3.1"\n}\n',
       "chore: release obsidian@2.3.1",
     );
     const missing = await onStable("c.txt", "c\n", "fix: not ported");
@@ -191,6 +192,69 @@ describe("forwardPortCheck", () => {
     ]);
   });
 
+  it("stops at a minAppVersion change in an app package.json and a description change in manifest.json", async () => {
+    await mkdir(join(work, "apps/obsidian"), { recursive: true });
+    await onStable(
+      "apps/obsidian/package.json",
+      '{\n  "version": "2.2.4",\n  "obsidian": {\n    "minAppVersion": "1.14.5"\n  }\n}\n',
+      "feat: add the app",
+    );
+    await onStable(
+      "manifest.json",
+      '{\n  "version": "2.2.4",\n  "description": "Zotero in Obsidian"\n}\n',
+      "feat: add the manifest",
+    );
+    const minimum = await onStable(
+      "apps/obsidian/package.json",
+      '{\n  "version": "2.2.4",\n  "obsidian": {\n    "minAppVersion": "1.15.1"\n  }\n}\n',
+      "fix: raise the Obsidian minimum",
+    );
+    const description = await onStable(
+      "manifest.json",
+      '{\n  "version": "2.2.4",\n  "description": "Zotero for Obsidian"\n}\n',
+      "fix: describe the plugin",
+    );
+
+    const commits = await forwardPortCheck({
+      cwd: work,
+      next: "next",
+      stable: "stable",
+    });
+
+    expect(commits.slice(2).map(({ sha, status }) => [sha, status])).toEqual([
+      [minimum, "missing"],
+      [description, "missing"],
+    ]);
+  });
+
+  it("takes a change that next already holds with other lines around it", async () => {
+    const lines = (middle: string, around: string) =>
+      ["a", around, "c", "d", middle, "f", "g", around, "i", ""].join("\n");
+    await onStable("f.txt", lines("e", "b"), "feat: add f");
+    await git(work, "switch", "-q", "next");
+    await git(work, "merge", "-q", "--no-edit", "stable");
+    const nextFix = await repos.commit(work, "f.txt", {
+      text: lines("E", "B"),
+      message: "fix: e and b on next",
+    });
+    const stableFix = await onStable(
+      "f.txt",
+      lines("E", "b"),
+      "fix: e on stable",
+    );
+
+    const commits = await forwardPortCheck({
+      cwd: work,
+      next: "next",
+      stable: "stable",
+    });
+
+    expect(nextFix).not.toBe(stableFix);
+    expect(commits.map(({ sha, status }) => [sha, status])).toEqual([
+      [stableFix, "on-next"],
+    ]);
+  });
+
   it("skips a package.json change of the version only", async () => {
     const manifest = (version: string, dependency: string) =>
       `{\n  "name": "app",\n  "version": "${version}",\n  "dependencies": { "a": "${dependency}" }\n}\n`;
@@ -225,14 +289,66 @@ describe("forwardPortCheck", () => {
 });
 
 describe("onlyVersionLines", () => {
-  it("takes a patch that changes only the version field", () => {
+  it("takes only the version field in an app package.json", () => {
     expect(
       onlyVersionLines(
-        '--- a/apps/a/package.json\n+++ b/apps/a/package.json\n@@ -3 +3 @@\n-  "version": "1.0.0",\n+  "version": "1.0.1",\n',
+        "apps/obsidian/package.json",
+        '--- a/apps/obsidian/package.json\n+++ b/apps/obsidian/package.json\n@@ -3 +3 @@\n-  "version": "1.0.0",\n+  "version": "1.0.1",\n',
       ),
     ).toBe(true);
     expect(
-      onlyVersionLines('@@ -4 +4 @@\n-    "a": "1"\n+    "a": "2"\n'),
+      onlyVersionLines(
+        "apps/obsidian/package.json",
+        '@@ -4 +4 @@\n-    "a": "1"\n+    "a": "2"\n',
+      ),
     ).toBe(false);
+    expect(
+      onlyVersionLines(
+        "apps/obsidian/package.json",
+        '@@ -9 +9 @@\n-    "minAppVersion": "1.14.5",\n+    "minAppVersion": "1.15.1",\n',
+      ),
+    ).toBe(false);
+  });
+
+  it("takes the version, minAppVersion and release entries of a generated file", () => {
+    expect(
+      onlyVersionLines(
+        "manifest.json",
+        '@@ -3,2 +3,2 @@\n-  "version": "2.2.4",\n-  "minAppVersion": "1.14.5",\n+  "version": "2.2.5",\n+  "minAppVersion": "1.15.1",\n',
+      ),
+    ).toBe(true);
+    expect(
+      onlyVersionLines(
+        "versions.json",
+        '@@ -40 +40,2 @@\n-  "2.2.4": "1.14.5"\n+  "2.2.4": "1.14.5",\n+  "2.2.5": "1.15.1"\n',
+      ),
+    ).toBe(true);
+    expect(
+      onlyVersionLines(
+        "manifest.json",
+        '@@ -6 +6 @@\n-  "description": "Zotero in Obsidian",\n+  "description": "Zotero for Obsidian",\n',
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("carryReleaseVersions", () => {
+  it("keeps the released versions that only stable lists, in version order", () => {
+    const { text, carried } = carryReleaseVersions(
+      '{\n  "2.2.4": "1.14.5",\n  "2.3.0": "1.15.1"\n}\n',
+      '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5"\n}\n',
+    );
+    expect(carried).toEqual(["2.2.5"]);
+    expect(text).toBe(
+      '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5",\n  "2.3.0": "1.15.1"\n}\n',
+    );
+  });
+
+  it("leaves the file of next as it is when stable lists nothing more", () => {
+    const next = '{\n  "2.3.0": "1.15.1"\n}\n';
+    expect(carryReleaseVersions(next, '{\n  "2.3.0": "1.15.1"\n}\n')).toEqual({
+      text: next,
+      carried: [],
+    });
   });
 });

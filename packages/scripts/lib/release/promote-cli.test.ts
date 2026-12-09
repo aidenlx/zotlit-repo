@@ -96,4 +96,25 @@ describe("pnpm promote", () => {
     expect(code).toBe(0);
     expect(out).toContain("already holds next");
   });
+
+  it("keeps in the versions files each released version that only stable lists", async () => {
+    await git(work, "switch", "-q", "stable");
+    await repos.commit(work, "versions.json", {
+      text: '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5"\n}\n',
+      message: "chore: release obsidian@2.2.5",
+    });
+    await git(work, "push", "-q", "origin", "stable");
+
+    const { code, out } = await promote(work, "--dry-run");
+
+    const promotion = /Promotion commit ([0-9a-f]{40})/.exec(out)?.[1] ?? "";
+    expect(code).toBe(0);
+    expect(out).toContain("versions.json: 2.2.4, 2.2.5");
+    expect(
+      await git(work, "diff", "--name-only", "origin/next", promotion),
+    ).toBe("versions.json");
+    expect(await git(work, "show", `${promotion}:versions.json`)).toContain(
+      '"2.2.5": "1.14.5"',
+    );
+  });
 });
