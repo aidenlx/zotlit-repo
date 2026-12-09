@@ -1,0 +1,233 @@
+name: Docs Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
+  PREVIEW_WORKER: zotlit-docs
+
+jobs:
+  gate:
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.check.outputs.deploy }}
+      line: ${{ steps.line.outputs.line }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          bootstrap: "false"
+
+      - name: Pick the line
+        id: line
+        env:
+          LINE: ${{ github.base_ref == 'stable' && 'production' || 'beta' }}
+        run: |
+          echo "line=$LINE" >> "$GITHUB_OUTPUT"
+          echo "line: $LINE (base $GITHUB_BASE_REF)"
+
+      - name: Check whether the docs closure changed
+        id: check
+        run: |
+          deploy() { echo "deploy=true" >> "$GITHUB_OUTPUT"; echo "gate: deploy — $1"; exit 0; }
+          skip()   { echo "deploy=false" >> "$GITHUB_OUTPUT"; echo "gate: skip — $1"; exit 0; }
+
+          base=$(git rev-parse HEAD^1)
+          if [ -n "$(git diff --name-only "$base" HEAD -- \
+            .github/workflows/docs-preview.yml \
+            .github/actions/setup-workspace/action.yml)" ]; then
+            deploy "preview machinery changed"
+          fi
+          if [ -n "$(git diff --name-only "$base" HEAD -- \
+            messages project.inlang)" ]; then
+            deploy "messages changed"
+          fi
+
+          turbo_version=$(jq -r '.devDependencies.turbo' package.json | tr -d '^~')
+          affected=$(pnpm dlx "turbo@${turbo_version}" run build \
+            --filter="@zotlit/docs...[$base]" --dry=json 2>/dev/null \
+            | jq '.packages | length') || affected=""
+          if [ -z "$affected" ]; then
+            deploy "Turbo dry run failed"
+          fi
+          if [ "$affected" -gt 0 ]; then
+            deploy "$affected affected package(s)"
+          fi
+          skip "docs closure untouched"
+
+  preview:
+    needs: gate
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      LINE: ${{ needs.gate.outputs.line }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Key of the Git LFS objects
+        id: lfs
+        run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v5
+        with:
+          path: .git/lfs
+          key: ${{ steps.lfs.outputs.key }}
+          restore-keys: lfs-
+      - name: Git LFS objects
+        run: git lfs pull
+
+      - uses: ./.github/actions/setup-workspace
+        with:
+          bootstrap: "false"
+
+      - name: Install docs dependencies
+        run: pnpm install --frozen-lockfile --filter @zotlit/docs...
+
+      - name: Build for a Preview
+        run: pnpm turbo run build --filter=@zotlit/docs -- --mode "$LINE"
+        env:
+          CLOUDFLARE_PREVIEW_BUILD: "true"
+          VITE_MEDIA_ORIGIN: https://media.zotlit.com
+
+      - name: Upload media
+        run: pnpm --filter @zotlit/docs upload:media
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy the Preview
+        id: deploy
+        working-directory: apps/docs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/preview-output.ndjson
+        run: |
+          set -o pipefail
+          pnpm exec cf previews deploy --prebuilt --mode "$LINE" --preview-name "$PREVIEW_NAME" | tee "$RUNNER_TEMP/preview.log"
+          url=""
+          if [ -f "$WRANGLER_OUTPUT_FILE_PATH" ]; then
+            url=$(jq -r 'select(.type == "preview") | .preview_urls[0] // empty' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)
+          fi
+          if [ -z "$url" ]; then
+            url=$(grep -oE "https://${PREVIEW_NAME}[.-][A-Za-z0-9.-]+" "$RUNNER_TEMP/preview.log" | head -n 1) || true
+          fi
+          if [ -z "$url" ]; then
+            echo "The Preview has no URL." >&2
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Preview: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait for the Preview to answer
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/") || code=000
+            if [ "$code" = 200 ]; then
+              echo "The Preview answers 200 after $attempt attempt(s)."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The Preview at $URL did not answer 200 (last: $code)." >&2
+          exit 1
+
+      - name: Pages the change touches
+        id: plan
+        run: |
+          plan=$(node apps/docs/scripts/preview-pages.ts plan --base HEAD^1)
+          echo "$plan"
+          echo "screenshots=$(jq -r '.screenshots' <<<"$plan")" >> "$GITHUB_OUTPUT"
+          jq -r '.pages[] | select(.removed | not) | .path' <<<"$plan" | head -n 10 > "$RUNNER_TEMP/screenshot-pages.txt"
+
+      - name: Screenshots of the live and preview pages
+        if: steps.plan.outputs.screenshots == 'true'
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          LIVE: ${{ env.LINE == 'production' && 'https://zotlit.com' || 'https://beta.zotlit.com' }}
+        run: |
+          version=$(sed -n 's/^  playwright-core: //p' pnpm-workspace.yaml)
+          pnpm dlx "playwright@$version" install --with-deps chromium
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          while read -r page; do
+            name=$(tr '/' '_' <<<"$page")
+            pnpm dlx "playwright@$version" screenshot --full-page --wait-for-timeout=2000 "$LIVE$page" "$RUNNER_TEMP/screenshots/live$name.png"
+            pnpm dlx "playwright@$version" screenshot --full-page --wait-for-timeout=2000 "$URL$page" "$RUNNER_TEMP/screenshots/preview$name.png"
+          done < "$RUNNER_TEMP/screenshot-pages.txt"
+
+      - name: Upload the screenshots
+        id: screenshots
+        if: steps.plan.outputs.screenshots == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: docs-preview-screenshots
+          path: ${{ runner.temp }}/screenshots
+
+      - name: Comment the pages on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          URL: ${{ steps.deploy.outputs.url }}
+          SCREENSHOTS: ${{ steps.screenshots.outputs.artifact-url }}
+          PR: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          node apps/docs/scripts/preview-pages.ts comment --base HEAD^1 --line "$LINE" \
+            --preview-url "$URL" --commit "$COMMIT" \
+            ${SCREENSHOTS:+--screenshots-url "$SCREENSHOTS"} > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- docs-preview -->")))][0].id // empty')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+          fi
+
+  cleanup:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: mise.toml
+          sparse-checkout-cone-mode: false
+
+      - uses: jdx/mise-action@v4
+        with:
+          install_args: node npm:cf
+
+      - name: Delete the Preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if output=$(cf previews delete "$PREVIEW_NAME" --worker "$PREVIEW_WORKER" --force 2>&1); then
+            echo "$output"
+            echo "Deleted the Preview $PREVIEW_NAME."
+          elif grep -qiE 'not found|does not exist|10007' <<<"$output"; then
+            echo "$output"
+            echo "No Preview $PREVIEW_NAME to delete."
+          else
+            echo "$output" >&2
+            exit 1
+          fi

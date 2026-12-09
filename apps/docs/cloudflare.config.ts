@@ -3,22 +3,22 @@ import { bindings, defineConfig } from "cf/config";
 const docsLines = {
   production: {
     name: "zotlit-docs",
-    domain: "zotlit.com",
+    domains: ["zotlit.com", "zotlit.aidenlx.site"],
     previewUrls: true,
   },
   beta: {
     name: "zotlit-docs-beta",
-    domain: "beta.zotlit.com",
+    domains: ["beta.zotlit.com"],
     previewUrls: false,
   },
 } as const;
 
 export default defineConfig((ctx) => {
   const docsLine = ctx.mode === "beta" ? "beta" : "production";
-  const { name, domain, previewUrls } = docsLines[docsLine];
+  const { name, domains, previewUrls } = docsLines[docsLine];
   return {
     worker: {
-      name,
+      name: ctx.isPreview ? docsLines.production.name : name,
       compatibilityDate: "2026-08-25",
       compatibilityFlags: ["nodejs_compat"],
       entrypoint: "./src/server.ts",
@@ -49,10 +49,10 @@ export default defineConfig((ctx) => {
           "!/changelog/rss.xml",
         ],
       },
-      domains: [domain],
+      domains: ctx.isPreview ? [] : [...domains],
       env: {
         DOCS_LINE: bindings.text(docsLine),
-        GITHUB_TOKEN: bindings.secret(),
+        ...(ctx.isPreview ? {} : { GITHUB_TOKEN: bindings.secret() }),
         CF_VERSION_METADATA: bindings.versionMetadata(),
         ASSETS: bindings.assets(),
       },
