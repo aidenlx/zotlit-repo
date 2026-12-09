@@ -12,6 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
+import { latestSession, postReport } from "./report.ts";
 import { WALK_ENV } from "./walk-mode.ts";
 
 import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
@@ -33,6 +34,7 @@ const HELP = String.raw`Walk the plugin in the Run Container the way a user does
   mise run walk drop                  remove the last recorded step, such as an exploring click
   mise run walk steps                 print the step lines so far
   mise run walk stop                  end the session, let the run finish, and print the evidence folder
+  mise run walk report <pr> [<dir>]  post the steps, screenshots and recording of the last session (or <dir>/walk) on a pull request
 
 <loc> is a JSON object or a CSS selector. Fields of the object: role (button, link, textbox, checkbox,
 tab, menuitem, ...; native elements count), name (accessible name: aria-label, label or text), text,
@@ -176,7 +178,16 @@ if (argv.length === 0 || ["help", "--help", "-h"].includes(argv[0]!))
   console.log(HELP);
 else if (argv[0] === "start") await start();
 else if (argv[0] === "stop") await stop();
-else {
+else if (argv[0] === "report") {
+  const pr = Number(argv[1]);
+  if (!Number.isInteger(pr) || pr < 1)
+    throw new Error(
+      "Give the pull request number: mise run walk report <number> [<session folder>]",
+    );
+  console.log(
+    postReport(root, pr, argv[2] ? resolve(argv[2]) : latestSession(root)),
+  );
+} else {
   const result = guest(readCurrent().container, argv);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
