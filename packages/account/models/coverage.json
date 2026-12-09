@@ -1,0 +1,43 @@
+{
+  "Tokens": {
+    "baseline": "979c2ddfe70a5a9d58b611e03d9b81437e215d0d",
+    "files": [
+      {
+        "path": "packages/account/src/core/tokens.ts",
+        "machine": "Tokens.session",
+        "blob": "92f25b0284f2698f56cdb2f0c15d212110873966"
+      },
+      {
+        "path": "packages/account/src/core/session.ts",
+        "blob": "5dd01a2617da430423879bf8362f48358b2dd5fe"
+      },
+      {
+        "path": "packages/account/src/core/state.ts",
+        "machine": "Account.row",
+        "blob": "4362507ef6dfc0d331a7358742b06fa9ea2123f4"
+      },
+      {
+        "path": "packages/account/src/core/page-model.ts",
+        "blob": "87ced853b2fde9c5ff6803debcc5d9cb75e07c77"
+      },
+      {
+        "path": "packages/account/src/core/read-failure.ts",
+        "blob": "d15d111386c57e95292c7b834ced2c90e0788d33"
+      }
+    ]
+  },
+  "PluginAttempt": {
+    "baseline": "979c2ddfe70a5a9d58b611e03d9b81437e215d0d",
+    "files": [
+      {
+        "path": "packages/account/src/core/sign-in-attempt.ts",
+        "blob": "fbb96ba54bcbf5ddb6b7ccc569da26159c3de6dd"
+      },
+      {
+        "path": "packages/account/src/core/state.ts",
+        "machine": "Account.row",
+        "blob": "4362507ef6dfc0d331a7358742b06fa9ea2123f4"
+      }
+    ]
+  }
+}

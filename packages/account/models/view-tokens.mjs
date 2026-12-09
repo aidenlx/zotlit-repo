@@ -54,6 +54,7 @@ export const step = (a, f, t) => {
               }[t.warning] ?? "/me answers")
             : "/me answers 401: one forced refresh",
     NoAnswer: "no answer (15 s)",
+    RefreshNotSent: "the plugin is offline: no refresh is sent",
     TokenAnswered:
       t.row === "out"
         ? "the refresh answers invalid_grant"

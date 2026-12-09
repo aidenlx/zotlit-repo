@@ -1,9 +1,10 @@
 ---------------------------- MODULE PluginAttempt ----------------------------
 (* The sign-in attempt of the plugin (vault A), composed: the browser sign-in
    and the code sign-in share one Account row (option a of #921 candidate 3).
-   Code: packages/account/src/core/account.ts at origin/main (2026-12-09):
-   signIn, startCode, signInWithCode, cancelSignIn, finishSignIn, pollCode,
-   receiveCallback, the start-up (endRoutes, ObsidianRestarts).
+   Code: packages/account/src/core/sign-in-attempt.ts at next 979c2ddfe:
+   signIn, startCode, signInWithCode, cancel (Account.cancelSignIn),
+   finishSignIn, pollCode, receiveCallback, the start-up (endRoutes,
+   ObsidianRestarts); the row is Account.row (state.ts).
    Leaves out: the poll waits (slow_down, refusals, lost polls; table tests of
    pollStep), the server pages, other vaults (Authorize.tla), the notices.  *)
 EXTENDS Integers, FiniteSets, TLC
