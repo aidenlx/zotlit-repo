@@ -47,8 +47,7 @@ the rebased result, and `.github/workflows/record-pr.yml` runs
 ([ADR 0102](adr/0102-each-land-opens-a-record-pull-request.md)). The land
 pushes to `main`, the one long-lived branch, only when that check passes, and
 the Lefthook pre-push hook lets only `pnpm land` push `main`
-([ADR 0126](adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md),
-[ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)). `pnpm release` opens the
+([ADR 0126](adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md)). `pnpm release` opens the
 Release PR of a version commit; `.github/workflows/release-check.yml` runs the
 release-only checks on each pull request that changes an app version.
 
@@ -74,7 +73,7 @@ line. That tag is the
 last step of each publish, so a run that failed half way publishes again, and
 each earlier step skips what is done. Workflow permissions are read-only; each
 publish job grants itself the write permissions it needs. A release deploys
-no docs site: the production site takes site releases (see Docs deployment).
+no docs site: a push to `stable` deploys the production site (see Docs deployment).
 
 The `obsidian` job pushes the shell commit and the version tag to
 `aidenlx/zotlit` with `RELEASE_REPO_TOKEN`, and the `reader` job pushes them
@@ -119,25 +118,19 @@ the commands a real run executes.
 
 ## Docs deployment
 
-Two workflows deploy the two sites
-([ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)):
+`docs-deploy.yml` deploys both sites, each from its own branch:
 
-| Site        | `cf` mode    | Workflow           | Deploys                                                                        |
-| ----------- | ------------ | ------------------ | ------------------------------------------------------------------------------ |
-| pre-release | `beta`       | `docs-deploy.yml`  | each push to `main` that changes the docs; a dispatch, with an optional `ref`  |
-| production  | `production` | `site-release.yml` | a `site-*` tag from `pnpm site:release`, after the maintainer approves the job |
+| Site        | `cf` mode    | Branch   | Deploys                                                                       |
+| ----------- | ------------ | -------- | ----------------------------------------------------------------------------- |
+| pre-release | `beta`       | `next`   | each push to `next` that changes the docs; a dispatch, with an optional `ref` |
+| production  | `production` | `stable` | each push to `stable` that changes the docs; a dispatch builds its head       |
 
-`site-release.yml` builds the tag, uploads it with `cf workers versions create`
-(tag, message, and version URL `site-<N>-zotlit-docs.<subdomain>.workers.dev`),
-and writes a summary with the live release and the compare link. Its
-`approve` job runs in the `production` environment, so it waits for the
-maintainer. The `deploy` job after it runs one at a time, reads the live
-version from the Cloudflare API, and deploys only a tag that descends from the
-live release (`packages/scripts/scripts/site-deploy.ts`). The
-`site-release` skill gives the procedure.
+A merge into `stable` is a deploy to users, so it waits for the maintainer.
+`docs-preview.yml` deploys each pull request that changes the docs as a
+Cloudflare Preview, in the mode of its base branch.
 
 ```sh
-gh workflow run docs-deploy.yml                    # Pre-release Docs from main
+gh workflow run docs-deploy.yml                    # Pre-release Docs from next
 gh workflow run docs-deploy.yml -f ref=<commit>
 ```
 
@@ -152,7 +145,7 @@ starts from its own checkout of the ref the gate picked.
 
 The deploy job installs
 `@zotlit/docs` and its dependency closure with a pnpm filter, then runs
-`turbo run build --filter=@zotlit/docs -- --mode beta`. The workspace packages export their
+`turbo run build --filter=@zotlit/docs -- --mode <mode>`, with the mode of its branch. The workspace packages export their
 source, so only the generate tasks the docs build reads run before it.
 
 The docs build reads `GITHUB_SHA`, which GitHub Actions sets for every step and
@@ -164,8 +157,8 @@ generated URLs correct when an earlier `.turbo` directory is restored.
 The docs deployment needs these values in `aidenlx/zotlit-repo`, the repository
 that runs it:
 
-- Secret `CLOUDFLARE_API_TOKEN` — `cf deploy`, `cf workers versions
-  create`, and the deployment reads and writes of `site-deploy.ts`
+- Secret `CLOUDFLARE_API_TOKEN` — `cf deploy` and the Previews of
+  `docs-preview.yml`
 - Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the media upload
 - Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the S3 key pair of
   the media upload (`pnpm --filter @zotlit/docs upload:media`)
@@ -185,21 +178,6 @@ updates a release channel, and a missing host fails the release before it
 changes a channel.
 
 ## Settings outside the repository
-
-The production docs site needs two settings before its first site release:
-
-- [ ] **`production` environment.** In the repository settings, create the
-      environment `production`, add the maintainer as a required reviewer,
-      leave "Prevent self-review" off, and limit its deployment tags to
-      `site-*`. A job that names a missing environment creates it without
-      protection, so create it before the first `site-*` tag.
-- [ ] **Version URLs.** In the Cloudflare dashboard, open the `zotlit-docs`
-      Worker, Settings > Domains & Routes, and enable Version URLs. Only
-      `cf deploy` applies `previewUrls` from `cloudflare.config.ts`, and
-      production takes `cf workers versions create` alone.
-
-Then release once with `pnpm site:release --bootstrap --to`, and approve its
-deploy.
 
 Before the first release of a plugin. For the desktop plugin (`aidenlx/zotlit`,
 `@zotlit/obsidian-plugin`) they are done. Each item names its state for ZotLit

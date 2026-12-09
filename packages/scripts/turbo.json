@@ -26,7 +26,6 @@
         "!lib/models.ts",
         "!lib/mutate.ts",
         "!lib/nightly-e2e-notify.ts",
-        "!lib/site-release.ts",
         "!lib/snapshot-size.ts",
         "!lib/test-*.ts",
         "!lib/vendor-upstream.ts"

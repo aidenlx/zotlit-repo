@@ -72,7 +72,6 @@ on the beta line, any other version (`2.3.0`) on the stable line. The code of
 a release is its tag. A land pushes its task branch to `aidenlx/zotlit-repo` as
 the head of its record pull request, and deletes it once the PR shows as
 merged. See
-[ADR 0131](docs/adr/0131-main-is-the-one-long-lived-branch.md) and
 [ADR 0102](docs/adr/0102-each-land-opens-a-record-pull-request.md).
 
 ### Landing a change
@@ -407,10 +406,8 @@ them.
    lists it, and merge it after its CI passes. Then remove the hotfix
    worktree with `wt remove hotfix/2.3.1`.
 6. Open the changelog entry of the hotfix as a pull request to `stable`.
-   After the first promotion of `next` into `stable`, `stable` holds
-   `docs-deploy.yml`, and the merge deploys zotlit.com. Before it, `stable`
-   holds the `docs-deploy.yml` of `site-22`, which runs on a push to `main`
-   only, so the merge deploys nothing. Bring the same entry to `next` too. The site never builds from the hotfix tag.
+   `stable` holds `docs-deploy.yml`, so the merge deploys zotlit.com. Bring
+   the same entry to `next` too. The site never builds from the hotfix tag.
 
 ### ZotLit and ZotLit Reader
 
