@@ -123,16 +123,20 @@ export async function buildResourcePackWhenStale(
 export async function resolveVaultPlugins(
   workspaceRoot: string,
   list: string,
+  bundleRoot?: string,
 ): Promise<VaultPlugin[]> {
   const registry = await Promise.all(
     Object.values(PUBLISHED_PLUGINS).map(async ({ app }) => {
       const packageJson: unknown = JSON.parse(
         await readFile(join(workspaceRoot, app, "package.json"), "utf-8"),
       );
+      const { id } = parseManifest(packageJson);
       return {
-        id: parseManifest(packageJson).id,
+        id,
         app,
-        devBundleDir: join(workspaceRoot, app, "dist-dev"),
+        devBundleDir: bundleRoot
+          ? join(bundleRoot, id)
+          : join(workspaceRoot, app, "dist-dev"),
       };
     }),
   );

@@ -1,0 +1,63 @@
+name: Try Build
+
+on:
+  pull_request:
+    branches: [next, stable]
+  push:
+    branches: [next]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-build-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tokenizer:
+    name: Tokenizer Build
+    uses: ./.github/workflows/tokenizer-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+    permissions:
+      contents: read
+
+  build:
+    name: Build the plugins to try
+    needs: tokenizer
+    if: ${{ !cancelled() && needs.tokenizer.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Tokenizer Build of this run
+        if: needs.tokenizer.outputs.stored == 'false'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: search-tokenizer-libraries
+          path: ${{ runner.temp }}/search-tokenizer-libraries
+      - uses: ./.github/actions/setup-workspace
+        env:
+          ZOTLIT_TOKENIZER_ARTIFACT: ${{ needs.tokenizer.outputs.stored == 'false' && format('{0}/search-tokenizer-libraries', runner.temp) || '' }}
+
+      - name: Development builds of ZotLit, the Reader and the Resource Pack
+        run: pnpm exec turbo run build:dev --filter=@zotlit/obsidian --filter=@zotlit/reader --filter=@zotlit/resources
+
+      - name: One folder per plugin id
+        run: |
+          for app in obsidian reader resources; do
+            id=$(node -p "require('./apps/$app/dist-dev/manifest.json').id")
+            mkdir -p "$RUNNER_TEMP/try/$id"
+            cp apps/$app/dist-dev/main.js apps/$app/dist-dev/manifest.json "$RUNNER_TEMP/try/$id/"
+            if [ -f apps/$app/dist-dev/styles.css ]; then cp apps/$app/dist-dev/styles.css "$RUNNER_TEMP/try/$id/"; fi
+          done
+          ls -lR "$RUNNER_TEMP/try"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zotlit-try
+          path: ${{ runner.temp }}/try
+          if-no-files-found: error
