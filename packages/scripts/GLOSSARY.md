@@ -27,7 +27,7 @@ Web API.
 _Avoid_: phone fixture, mobile test vault
 
 **Fixture Web API**:
-The one fake Zotero Web API that serves the Fixture's library and the data sets
+fixture trial B
 of tests, benchmarks, and End-to-end Runs.
 _Avoid_: mock Zotero API
 
