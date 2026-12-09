@@ -14,7 +14,7 @@ taskpolicy -c utility lockf -k /tmp/zotlit-query-gate.lock caffeinate -i node sk
 taskpolicy -c utility lockf -k /tmp/zotlit-query-gate.lock caffeinate -i node skills/zotlit-query/evals/run.mjs include --agent claude --model claude-sonnet-5-5 --effort high
 ```
 
-Run every case once per model on the final integration branch:
+Run every case once per model on the last commit of the pull request:
 
 ```sh
 taskpolicy -c utility lockf -k /tmp/zotlit-query-gate.lock caffeinate -i node skills/zotlit-query/evals/run.mjs all --agent codex --model gpt-6.1-sol --effort high

@@ -29,12 +29,10 @@
     "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
     "arkregex": "catalog:",
-    "jsonc-parser": "catalog:",
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "postcss": "^8.5.23",
-    "typescript": "catalog:",
-    "yaml": "catalog:"
+    "typescript": "catalog:"
   }
 }

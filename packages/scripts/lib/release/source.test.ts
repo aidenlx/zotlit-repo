@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { latestStableVersion, offTrunkRelease } from "./source.ts";
+import { latestStableVersion, offBranchRelease } from "./source.ts";
 
 const tags = [
   "2.2.3",
@@ -24,32 +24,32 @@ describe("latestStableVersion", () => {
   });
 });
 
-describe("offTrunkRelease", () => {
+describe("offBranchRelease", () => {
   it("takes a patch of the latest stable release as a hotfix on its tag", () => {
     expect(
-      offTrunkRelease({ product: "zotero", version: "2.2.5", tags }),
+      offBranchRelease({ product: "zotero", version: "2.2.5", tags }),
     ).toEqual({ ok: true, baseTag: "zt-2.2.4" });
   });
 
-  it("refuses a pre-release, which publishes from main alone", () => {
+  it("refuses a pre-release, which publishes from next alone", () => {
     expect(
-      offTrunkRelease({ product: "obsidian", version: "2.3.0-beta.1", tags }),
+      offBranchRelease({ product: "obsidian", version: "2.3.0-beta.1", tags }),
     ).toMatchObject({ ok: false });
   });
 
   it.each([
     ["the latest stable version again", "2.2.4"],
     ["an older version", "2.2.3"],
-    ["a new minor version, which ships from main", "2.3.0"],
+    ["a new minor version, which ships from next or stable", "2.3.0"],
   ])("refuses %s", (_, version) => {
     expect(
-      offTrunkRelease({ product: "obsidian", version, tags }),
+      offBranchRelease({ product: "obsidian", version, tags }),
     ).toMatchObject({ ok: false });
   });
 
   it("refuses a product with no stable release to patch", () => {
     expect(
-      offTrunkRelease({ product: "obsidian", version: "0.0.1", tags: [] }),
+      offBranchRelease({ product: "obsidian", version: "0.0.1", tags: [] }),
     ).toMatchObject({ ok: false });
   });
 });

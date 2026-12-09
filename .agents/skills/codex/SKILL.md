@@ -66,7 +66,7 @@ codex exec -C <worktree> review -m <model> -c model_reasoning_effort='"medium"' 
 
 - **Options:** `-C` goes before `review`; after it, the run exits `2` with a usage message and no report. A prompt argument replaces the built-in instructions and cannot go with a scope flag.
 - **Approvals:** `review` has no `--approve-for-me`; it reads the approval and sandbox settings of `~/.codex/config.toml` (`auto_review`, `on-request`, `workspace-write`). Pass `-c` overrides where they differ.
-- **Lands among other commits:** run one `--commit` review for each land, four at a time. Each takes about a minute with Astra at `medium`. A commit review does not see the later commits, so check each finding against the tip.
+- **Several changes in one range:** run one `--commit` review for each change, four at a time. Each takes about a minute with Astra at `medium`. A commit review does not see the later commits, so check each finding against the tip.
 
 ## 4. Accept the result
 

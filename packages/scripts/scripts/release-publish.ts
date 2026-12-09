@@ -25,7 +25,7 @@ import {
   releaseRefspecs,
 } from "#release/publish-repo";
 import { NPM_REGISTRY, Registry } from "#release/registry";
-import { offTrunkRelease } from "#release/source";
+import { offBranchRelease } from "#release/source";
 import { publishZotero } from "#release/zotero";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -161,9 +161,9 @@ async function checkSource(): Promise<
     }
   }
   const tags = parseRemoteTags((await git`git ls-remote --tags origin`).stdout);
-  const offTrunk = offTrunkRelease({ product, version, tags });
-  if (!offTrunk.ok) return offTrunk;
-  const { baseTag } = offTrunk;
+  const offBranch = offBranchRelease({ product, version, tags });
+  if (!offBranch.ok) return offBranch;
+  const { baseTag } = offBranch;
   await git`git fetch -q --no-tags origin ${`+refs/tags/${baseTag}:refs/tags/${baseTag}`}`;
   if (!(await isAncestor(`refs/tags/${baseTag}`))) {
     return {

@@ -70,7 +70,6 @@ export const SILENCE_LIMIT_MS = {
   e2e: 12 * MINUTE,
   docsWalk: 22 * MINUTE,
   measureQuery: 12 * MINUTE,
-  childOutput: 15 * MINUTE,
 } as const;
 export const DESKTOP_ADMISSION: Admission = {
   dir: desktopStateDir,

@@ -1,6 +1,6 @@
 # Releases publish across two repositories, gated by source tags
 
-Every release is a version commit on `main` landed through a record pull request like every other change ([ADR 0102](0102-each-land-opens-a-record-pull-request.md)), where the SemVer version selects the beta or stable line. The source repository `aidenlx/zotlit-repo` owns the code, verification, and release tags; publish repositories (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`) hold thin generated shells ([ADR 0095](0095-the-publish-repository-is-a-thin-generated-shell.md)) and user-facing GitHub releases.
+Every release is a version commit on `main` landed through a record pull request like every other change (ADR 0102), where the SemVer version selects the beta or stable line. The source repository `aidenlx/zotlit-repo` owns the code, verification, and release tags; publish repositories (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`) hold thin generated shells ([ADR 0095](0095-the-publish-repository-is-a-thin-generated-shell.md)) and user-facing GitHub releases.
 
 ```text
 person               pnpm release ─▶ version commit on main ─▶ Land Turn (pnpm verify --release, record PR CI)
@@ -31,7 +31,7 @@ aidenlx/zotlit       plugin-release.yml on tag (own GITHUB_TOKEN) ─▶ officia
 ## Considered Options
 
 - **Dual-branch `next`/`main` releases with graduation and `--hotfix` lands**: dropped in ADR 0131 because `aidenlx/zotlit` already holds the stable/beta branch state and the SemVer version alone selects the line.
-- **Release pull requests**: added merge overhead after local gating; version commits land through the Land Turn, and the land opens and merges their record pull request like a feature land ([ADR 0102](0102-each-land-opens-a-record-pull-request.md)).
+- **Release pull requests**: added merge overhead after local gating; version commits land through the Land Turn, and the land opens and merges their record pull request like a feature land (ADR 0102).
 - **Publish triggered by pushing a source tag**: a failed publish would leave a tag claiming a completed release, breaking tag-based retry gating.
 - **Force-pushing `beta` after each stable release**: avoided via a second parent commit.
 - **Locking Companion channel publishes with a Git ref or routing every hotfix through the hosted `release` concurrency group**: higher complexity and crash-cleanup risk than the per-channel changed-only upload plus pre-upload version guard (accepting the narrow race between check and upload).

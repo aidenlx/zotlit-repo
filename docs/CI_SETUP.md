@@ -24,15 +24,15 @@ invalidates cached tasks even when package source files are unchanged. A shell
 that mise did not activate in the repository has no `ZOTLIT_TOOLCHAIN`, so its
 turbo runs hash apart from the others; run them under `mise exec --`.
 
-## Turborepo cache for Record PR
+## Turborepo cache for CI
 
-The Record PR shards restore and save their local `.turbo` cache through
+The test shards of CI restore and save their local `.turbo` cache through
 GitHub Actions. `remoteCache.enabled` is `false` in `turbo.json`, so every
 machine and job uses only its local cache. Only CI jobs write the caches that CI
 restores; a task result from a developer machine never reaches a CI job.
 
-The shards of `Record PR` run the Electron renderer tests (`it.skipIf(!testElectron)`):
-`pnpm verify --pr` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
+The test shards of `CI` run the Electron renderer tests (`it.skipIf(!testElectron)`):
+`mise run test` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
 `apps/obsidian` and runs the tests under `xvfb-run` for a display, and the
 workflow lets the Electron sandbox start and downloads the Obsidian app archive
 that `mise run init` extracts for the tests that read Obsidian's PDF.js. The
@@ -258,4 +258,4 @@ fail threshold.
 
 The setup action exports the effective runtime in `ZOTLIT_TOOLCHAIN` with the same value format as Mise. Turbo includes that value in its global hash, so changing Node invalidates cache entries even if package source is unchanged. The root package uses path-based task inputs for scripts shared across workspaces. A root workspace dependency would instead hash that package's source for every task and widen the affected set.
 
-The record workflow checks out the PR head that the land can put on `main`. It uses the full commit history for the merge base and a blob filter to fetch the files needed by the checkout. The docs deployment seeds the Git LFS cache from its complete download. The object list supplies the shared cache key. PRs can restore the cache from `main`, and `git lfs pull` fetches the remaining objects. The job restores the pnpm and local Turborepo caches before initialization.
+The test shards of CI check out the head of the pull request. It uses the full commit history for the merge base and a blob filter to fetch the files needed by the checkout. The docs deployment seeds the Git LFS cache from its complete download. The object list supplies the shared cache key. PRs can restore the cache from `next`, and `git lfs pull` fetches the remaining objects. The job restores the pnpm and local Turborepo caches before initialization.

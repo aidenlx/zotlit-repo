@@ -10,7 +10,7 @@ const { assetsFetch, ssrFetch, workerEnv } = vi.hoisted(() => {
       DOCS_LINE: "production",
       CF_VERSION_METADATA: {
         id: "v-1",
-        tag: "site-3",
+        tag: "production-e5047e548abc",
         timestamp: "2026-11-24T00:00:00Z",
       },
     },
@@ -159,12 +159,12 @@ describe("beta line", () => {
 });
 
 describe("version document", () => {
-  it("names the live site release without caching it", async () => {
+  it("names the live deployment without caching it", async () => {
     const response = await server.fetch(
       new Request("https://zotlit.com/version.json"),
     );
     expect(await response.json()).toEqual({
-      tag: "site-3",
+      tag: "production-e5047e548abc",
       versionId: "v-1",
       uploadedAt: "2026-11-24T00:00:00Z",
     });
@@ -177,7 +177,7 @@ describe("version URLs", () => {
   it("keeps a page served on a version URL out of the index", async () => {
     const response = await server.fetch(
       new Request(
-        "https://site-3-zotlit-docs.aidenlx.workers.dev/docs/how-to/insert-citations",
+        "https://0f1e2d3c-zotlit-docs.aidenlx.workers.dev/docs/how-to/insert-citations",
       ),
     );
     expect(response.headers.get("x-robots-tag")).toBe("noindex");

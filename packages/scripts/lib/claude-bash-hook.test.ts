@@ -102,9 +102,9 @@ describe("the Bash tool hook of .claude/settings.json", () => {
         "git status",
         "wt remove x",
         "rg worktree",
-        "pnpm land --no-verify --no-ci",
+        "pnpm verify --local",
       ])("passes %s", async (command) => {
-      expect(await run(command, "Land the wt guide", { mode })).toEqual({
+      expect(await run(command, "Check the wt guide", { mode })).toEqual({
         code: 0,
         stdout: "",
         stderr: "",

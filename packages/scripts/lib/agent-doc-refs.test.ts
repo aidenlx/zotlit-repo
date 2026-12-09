@@ -15,14 +15,14 @@ const tree = trackedTree(
     "packages/db/AGENTS.md",
     "packages/db/scripts/generate.ts",
     "packages/db/src/index.ts",
-    ".agents/skills/land/SKILL.md",
-    ".claude/skills/land",
+    ".agents/skills/wayfinder/SKILL.md",
+    ".claude/skills/wayfinder",
   ],
-  new Map([[".claude/skills/land", ".agents/skills/land"]]),
+  new Map([[".claude/skills/wayfinder", ".agents/skills/wayfinder"]]),
 );
 const texts: Record<string, string> = {
   "docs/guide.md":
-    "# Guide\n\n## Run the `pnpm land` step\n\n## Notes\n\n## Notes\n",
+    "# Guide\n\n## Run the `pnpm verify` step\n\n## Notes\n\n## Notes\n",
   "packages/db/AGENTS.md": "# DB\n",
 };
 const source = {
@@ -35,7 +35,7 @@ const problems = (doc: string, text: string) =>
 describe("githubSlug", () => {
   it.each([
     ["Bootstrap & toolchain", "bootstrap--toolchain"],
-    ["Run the `pnpm land` step", "run-the-pnpm-land-step"],
+    ["Run the `pnpm verify` step", "run-the-pnpm-verify-step"],
     ["Edit a [journey](x.md)", "edit-a-journey"],
     ["Custom columns [experimental]", "custom-columns-experimental"],
     ["Über *große* Dateien", "über-große-dateien"],
@@ -79,8 +79,8 @@ describe("checkDocReferences", () => {
       problems(
         "packages/db/AGENTS.md",
         [
-          "[root](../../AGENTS.md), [guide](../../docs/guide.md#notes-1), [step](/docs/guide.md#run-the-pnpm-land-step)",
-          "[self](#db), [skill](../../.claude/skills/land/SKILL.md), [dir](src/)",
+          "[root](../../AGENTS.md), [guide](../../docs/guide.md#notes-1), [step](/docs/guide.md#run-the-pnpm-verify-step)",
+          "[self](#db), [skill](../../.claude/skills/wayfinder/SKILL.md), [dir](src/)",
           "`scripts/generate.ts`, `packages/db/src/index.ts:3-9`, `docs/guide.md#notes`",
         ].join("\n"),
       ),

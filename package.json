@@ -32,7 +32,6 @@
     "lint:files": "turbo run //#lint:repo --",
     "lint:fix": "turbo run //#lint:repo -- --fix",
     "lint:repo": "oxlint --deny-warnings",
-    "comments": "node packages/config/no-comments.ts",
     "lint:format-versions": "node packages/scripts/scripts/check-format-versions.ts",
     "lint:test-gates": "node packages/scripts/scripts/check-test-gates.ts",
     "lint:plugin-packages": "node packages/scripts/scripts/check-plugin-packages.ts",

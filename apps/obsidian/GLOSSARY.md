@@ -826,7 +826,7 @@ The Managed Binary that decides what a word is for item search and citation sear
 _Avoid_: search engine (the whole search), segmenter
 
 **Tokenizer Build**:
-The seven binaries that one source digest of the Search Tokenizer builds (the six desktop libraries and the SQLite engine), with the SHA-256 of each and the CI run that built them. It is kept by its source digest outside git, runs on main are the only writers, and each tree uses the Tokenizer Build of its own source digest. A pull request whose digest the store lacks builds it in its own run and tests with it.
+The seven binaries that one source digest of the Search Tokenizer builds (the six desktop libraries and the SQLite engine), with the SHA-256 of each and the CI run that built them. It is kept by its source digest outside git, runs on next are the only writers, and each tree uses the Tokenizer Build of its own source digest. A pull request whose digest the store lacks builds it in its own run and tests with it.
 _Avoid_: tokenizer artifact, committed libraries, tokenizer binaries (one binary of the build)
 
 **Citekey Resolution Snapshot**:

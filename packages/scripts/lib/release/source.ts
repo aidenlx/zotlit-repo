@@ -20,20 +20,20 @@ export function latestStableVersion(
   return latest;
 }
 
-export type OffTrunkRelease =
+export type OffBranchRelease =
   | {
       ok: true;
       baseTag: string;
     }
   | { ok: false; reason: string };
 
-export function offTrunkRelease(options: {
+export function offBranchRelease(options: {
   product: Product;
   version: string;
   tags: Iterable<string>;
-}): OffTrunkRelease {
+}): OffBranchRelease {
   const { product, version } = options;
-  const refuse = (reason: string): OffTrunkRelease => ({
+  const refuse = (reason: string): OffBranchRelease => ({
     ok: false,
     reason: `HEAD is not a commit of origin/next or origin/stable, and ${reason} A release builds a commit of next or stable; a stable hotfix cut outside them builds a branch from the latest stable release tag.`,
   });

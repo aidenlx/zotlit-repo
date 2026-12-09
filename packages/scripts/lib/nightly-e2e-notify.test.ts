@@ -71,7 +71,7 @@ describe("nightlyE2eNotifyProblems", () => {
         once(
           workflow,
           'workflows: ["Nightly End-to-end Run"]',
-          'workflows: ["Record PR"]',
+          'workflows: ["CI"]',
         ),
       ),
     ).toEqual([expect.stringContaining("Nightly End-to-end Run")]);

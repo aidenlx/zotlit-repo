@@ -40,7 +40,7 @@ The documentation deployment for the Stable channel, published at zotlit.com. It
 _Avoid_: production docs, main docs
 
 **Pre-release Docs**:
-The documentation deployment for the Pre-release channel, published at beta.zotlit.com. It deploys from each change to the trunk, so its content can describe a Stable Release Line that is ahead of Stable Docs.
+The documentation deployment for the Pre-release channel, published at beta.zotlit.com. It deploys from each change to `next`, so its content can describe a Stable Release Line that is ahead of Stable Docs.
 _Avoid_: beta content, mixed docs
 
 **Dormant Pre-release**:
