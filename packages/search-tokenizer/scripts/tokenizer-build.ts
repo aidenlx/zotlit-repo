@@ -402,7 +402,7 @@ if (import.meta.main)
     )
     .epilogue(
       [
-        `The store: the assets search-tokenizer-<source digest>.tar.gz of ${STORE}, which only workflow runs on main write. Each holds the seven binaries, ${SUMS}, ${DIGEST}, ${RUN} and ${REVISION}.`,
+        `The store: the assets search-tokenizer-<source digest>.tar.gz of ${STORE}, which only workflow runs on next write. Each holds the seven binaries, ${SUMS}, ${DIGEST}, ${RUN} and ${REVISION}.`,
         `${ARTIFACT}=<folder>: when the store lacks the digest, take the Tokenizer Build from <folder>, the artifact search-tokenizer-libraries of this CI run, with the checks of a stored asset.`,
         `The folder gets the files of the asset after each binary passes its SHA-256 in ${SUMS}. A copy of each Tokenizer Build that was got is kept in ${PLACES.copies}, so other worktrees and a branch switch need no network for that digest.`,
         `A local build holds the library of this computer only and the file ${LOCAL}. The store's build replaces it when the store holds the Tokenizer Build of its digest.`,

@@ -45,7 +45,7 @@ export async function writeGitConfig(
 }
 
 export async function makeGitRepos(): Promise<GitRepos> {
-  const root = await mkdtemp(join(tmpdir(), "land-"));
+  const root = await mkdtemp(join(tmpdir(), "git-repos-"));
   const saved = Object.fromEntries(ISOLATED.map((key) => [key, process.env[key]]));
   for (const key of ISOLATED) delete process.env[key];
   const hooks = join(root, "no-hooks");

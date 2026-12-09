@@ -137,57 +137,25 @@ disk has enough free space for its caches. A run that it refuses is blocked at
 admission, not failed.
 _Avoid_: disk check, space check
 
-## Landing
-
-**Trunk**:
-`main`, the one long-lived branch of the source repository. Every change and
-every Version Commit lands on it. An agent session pushes a task branch to
-the source repository only through a land, which deletes it once its Record
-PR shows as merged; a person may push one to share it.
-_Avoid_: next, primary branch, stable branch
-
-**Land**:
-The process that delivers a task branch to the Trunk. The default Land creates
-one commit from the record before verification. The landing App fast-forwards
-`main` to the verified Record PR head.
-_Avoid_: merge, PR merge, graduation
-
-**Record PR**:
-The pull request that a land opens from the record file of the task branch,
-so that the maintainer reads the change and its evidence on GitHub. GitHub marks it
-merged when its verified head reaches `main`.
-_Avoid_: review PR, merge request
-
-**Land Queue**:
-The machine-wide, first-come-first-served line of lands onto the Trunk. It is
-a Desktop Queue with one slot and no Memory Gate, so a land that dies leaves a
-turn the next land takes over.
-_Avoid_: merge queue, land lock
-
-**Land Turn**:
-The one slot of a Land Queue. Its holder keeps the slot through preparation,
-verification, and the landing App’s update of `main`.
-_Avoid_: land lock, push lock
-
 ## Releasing
 
 **Version Commit**:
-The commit that `pnpm release` makes and lands: the new app versions, the
-lockfile, and for a stable plugin release the root `manifest.json` and
-`versions.json`. It reaches the Trunk through the Land Queue, a beta and a
-stable release alike; its version picks the line.
-_Avoid_: release PR, release branch
+The commit that `pnpm release` makes on a release branch: the new app
+versions, the lockfile, and for a stable plugin release the root
+`manifest.json` and `versions.json`. It reaches `next` or `stable` through
+its Release PR, a beta and a stable release alike; its version picks the line.
+_Avoid_: version bump
 
 **Stable Hotfix**:
 A stable patch release built from a local branch cut from the latest stable
-release tag, for when the Trunk holds work that must not ship. Its Version
-Commit stays off the Trunk: `pnpm release:publish` publishes it from the
-machine, and the release tag carries its commits to the source repository.
-The fix itself lands on the Trunk separately.
-_Avoid_: hotfix land, hotfix branch on the remote
+release tag, for when `next` and `stable` hold work that must not ship. Its
+Version Commit stays off `next` and `stable`: `pnpm release:publish`
+publishes it from the machine, and the release tag carries its commits to the
+source repository. The fix itself reaches `next` in a pull request of its own.
+_Avoid_: hotfix branch on the remote
 
 **Publish**:
-What `release.yml` does for a product whose version the Trunk gained:
+What `release.yml` does for a product whose version `next` or `stable` gained:
 the steps of `pnpm release:publish`, which end with the release tag in the
 source repository. Each step skips what an earlier publish of the same
 version finished.

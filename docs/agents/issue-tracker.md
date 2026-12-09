@@ -10,7 +10,7 @@ Issues, specifications, and tickets for this repo live in GitHub Issues at `aide
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with suitable `--label` and `--state` filters.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`.
-- **Apply or remove labels**: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
+- **Apply or remove labels**: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`. [Triage labels](triage-labels.md) maps each triage role of a skill to its label.
 - **Close an issue**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number> --reason completed`. On an already-closed issue, `gh issue close --comment` drops the comment and exits 0.
 
 Run commands inside this clone so `gh` infers the repository from the `origin` remote. When `gh` asks which repository to use, choose `aidenlx/zotlit-repo` with `gh repo set-default aidenlx/zotlit-repo`.
@@ -52,7 +52,7 @@ To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/
 
 ## Ticket updates
 
-A ticket gets one progress comment when its pull request merges, or merges into the integration branch of its spec — what changed, the merge SHA, the tests run, the finding lines of its scan with their outcomes, open points with their exits — and is closed right after. Comments and assignees otherwise wait for that point.
+A ticket gets one progress comment when its pull request merges — what changed, the merge SHA, the tests run, the review findings with their outcomes, open points with their exits — and is closed right after. Comments and assignees otherwise wait for that point.
 
 A pull request merges as [Branches and pull requests](../../AGENTS.md#branches-and-pull-requests) describes. After the last merge of a spec, close the spec and each ticket still open with `gh issue close`.
 

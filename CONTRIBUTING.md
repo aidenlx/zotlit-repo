@@ -25,7 +25,7 @@ about research work.
   `next`. Run `pnpm verify` before you push. A pull request into `next` or
   `stable` runs `mise run lint` and `mise run test` in CI
   (`.github/workflows/ci.yml`). See
-  [Landing a change](#landing-a-change).
+  [Merging a change](#merging-a-change).
 - **The ZotLit name and logos** follow the [trademark policy](TRADEMARKS.md).
 
 ## Development flow
@@ -69,7 +69,7 @@ zotlit.com serves, and a push to it deploys zotlit.com when the docs change. Onl
 promotion of `next` into `stable` uses a merge commit.
 `AGENTS.md` "Branches and pull requests" is the reference.
 
-### Landing a change
+### Merging a change
 
 A change reaches `next` through a pull request from its task branch. The plan
 or kickoff names the base of each pull request; one change that you can verify

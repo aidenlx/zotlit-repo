@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { JsonTestResults } from "vitest/node";
 
-export const E2E_ISSUE_TITLE = "End-to-end Run fails on main";
+export const E2E_ISSUE_TITLE = "End-to-end Run fails on next";
 export const MAX_CASE_ISSUES = 5;
 const E2E_ISSUE_LABELS = ["needs-triage", "test-failure"];
 const EXCERPT_LINES = 80;
@@ -51,7 +51,7 @@ export const E2E_RUN_ISSUE: RunIssue = {
 };
 
 export const TEST_RUN_ISSUE: RunIssue = {
-  title: "Nightly Test Run fails on main",
+  title: "Nightly Test Run fails on next",
   maxCaseIssues: 0,
   failed: (count) =>
     count === 1 ? "1 task failed:" : `${count} tasks failed:`,
@@ -59,7 +59,7 @@ export const TEST_RUN_ISSUE: RunIssue = {
 };
 
 export const MEMORY_GATE_ISSUE: RunIssue = {
-  title: "Memory gate of the search index fails on main",
+  title: "Memory gate of the search index fails on next",
   maxCaseIssues: 0,
   failed: (count) =>
     count === 1 ? "1 case failed:" : `${count} cases failed:`,
@@ -88,7 +88,7 @@ export function commitRange({
   lastPass: string | undefined;
 }): string {
   if (lastPass === undefined)
-    return "No earlier night passed on `main`, so this report names no commit range.";
+    return "No earlier night passed on `next`, so this report names no commit range.";
   if (lastPass === commit)
     return `The last passing night ran at the same commit, so no commit came in since then.`;
   return `Commits since the last passing night: [${lastPass.slice(0, 12)}...${commit.slice(0, 12)}](${server}/${repository}/compare/${lastPass}...${commit}).`;

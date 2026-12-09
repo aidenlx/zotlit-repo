@@ -87,7 +87,7 @@ const {
   })
   .option("base", {
     type: "string",
-    describe: `Measure the changed packages from the merge base with this ref (default ${DEFAULT_AFFECTED_REF}), such as the integration branch of a ticket`,
+    describe: `Measure the changed packages from the merge base with this ref (default ${DEFAULT_AFFECTED_REF}), such as origin/stable for a change to the live line`,
   })
   .option("release", {
     type: "boolean",

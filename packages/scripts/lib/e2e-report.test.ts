@@ -334,7 +334,7 @@ describe("reportE2eFailure", () => {
 
     expect(issues.created).toMatchObject([
       {
-        title: "Nightly Test Run fails on main",
+        title: "Nightly Test Run fails on next",
         labels: ["needs-triage", "test-failure"],
       },
     ]);
@@ -363,7 +363,7 @@ describe("reportE2eFailure", () => {
     expect(issues.comments).toEqual([]);
     expect(issues.created).toMatchObject([
       {
-        title: "Memory gate of the search index fails on main",
+        title: "Memory gate of the search index fails on next",
         labels: ["needs-triage", "test-failure"],
       },
     ]);
@@ -405,7 +405,7 @@ describe("commitRange", () => {
 
   it("says that it names no range when no night passed", () => {
     expect(commitRange({ ...where, commit: tip, lastPass: undefined })).toBe(
-      "No earlier night passed on `main`, so this report names no commit range.",
+      "No earlier night passed on `next`, so this report names no commit range.",
     );
   });
 });
