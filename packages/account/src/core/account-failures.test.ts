@@ -349,7 +349,7 @@ const unknownProblem = (
     headers: { "content-type": "application/problem+json", ...headers },
   }) satisfies Scripted;
 
-describe("a read that the cloud refuses (F23)", () => {
+describe("a read that the cloud refuses", () => {
   it.effect.each([
     ["a 401", unauthorized],
     ["a 401 with a code that this version does not know", unknownProblem(401)],
@@ -2316,7 +2316,7 @@ describe("a revocation that the cloud has not confirmed", () => {
   );
 
   it.effect(
-    "shows the pending line from the start while a queued revocation waits (S10)",
+    "shows the pending line from the start while a queued revocation waits",
     () =>
       Effect.gen(function* () {
         const earlier = yield* gate();
@@ -2342,7 +2342,7 @@ describe("a revocation that the cloud has not confirmed", () => {
   );
 
   it.effect(
-    "keeps the pending line until the revocation of a sign-out made during the start-up revocation settles, so the start-up revocation does not end the wait (SignOut.vault Done)",
+    "keeps the pending line until the revocation of a sign-out made during the start-up revocation settles, so the start-up revocation does not end the wait",
     () =>
       Effect.gen(function* () {
         const earlier = yield* gate();
@@ -2383,7 +2383,7 @@ describe("a revocation that the cloud has not confirmed", () => {
   );
 
   it.effect(
-    "shows the pending line at a sign-out with the mark set while an earlier revocation waits, and queues no revocation of the token with the mark",
+    "shows the pending line at a sign-out with the unsettled mark set while an earlier revocation waits, and queues no revocation of the token with that mark",
     () =>
       Effect.gen(function* () {
         const earlier = yield* gate();
@@ -2778,7 +2778,7 @@ describe("the poll of a sign-in with a code", () => {
   );
 
   it.effect(
-    "U5: reads the account to its end when a Cancel comes after the code is allowed and before the first read answers",
+    "reads the account to its end when a Cancel comes after the code is allowed and before the first read answers",
     () =>
       Effect.gen(function* () {
         const { cloud, service, settled } = yield* vault;
@@ -2828,7 +2828,7 @@ describe("the poll of a sign-in with a code", () => {
   );
 
   it.effect(
-    "U4: keeps the sign-in with the time to try again, with no poll, when the cloud refuses the code request with a 429, and allows Try again once that time comes",
+    "keeps the sign-in with the time to try again, with no poll, when the cloud refuses the code request with a 429, and allows Try again once that time comes",
     () =>
       Effect.gen(function* () {
         const { cloud, service } = yield* vault;
@@ -2937,7 +2937,7 @@ describe("the poll of a sign-in with a code", () => {
   );
 
   it.effect(
-    "U4: keeps Try again off until the time of the code refusal when the wait of an earlier read refusal ends first",
+    "keeps Try again off until the time of the code refusal when the wait of an earlier read refusal ends first",
     () =>
       Effect.gen(function* () {
         const { cloud, service, signedIn } = yield* vault;
@@ -3339,7 +3339,7 @@ const clockAhead = (ahead: Duration.Duration) =>
     });
   });
 
-describe("a refresh whose answer is lost (D4, D5)", () => {
+describe("a refresh whose answer is lost", () => {
   const lostRefresh = Effect.gen(function* () {
     const started = yield* vault;
     yield* started.signedIn;
@@ -3552,7 +3552,7 @@ describe("a refresh whose answer is lost (D4, D5)", () => {
 
 describe("a restart with the unsettled mark in the session record", () => {
   it.effect(
-    "sends the same refresh token again at the start within 5 s of the first send and clears the mark",
+    "sends the same refresh token again at the start within 5 s of the first send and clears the unsettled mark",
     () =>
       Effect.gen(function* () {
         yield* TestClock.adjust(Duration.seconds(3));
@@ -3621,7 +3621,7 @@ describe("a restart with the unsettled mark in the session record", () => {
   );
 
   it.effect.each(["on the desktop", "on mobile"])(
-    "%s: a sign-out after a restart with the mark sends no revocation of that refresh token, and sends the revocation that an earlier sign-out queued",
+    "%s: a sign-out after a restart with the unsettled mark sends no revocation of that refresh token, and sends the revocation that an earlier sign-out queued",
     () =>
       Effect.gen(function* () {
         yield* TestClock.adjust(Duration.seconds(2));
@@ -3772,7 +3772,7 @@ describe("a refresh whose caller stops while it waits for the answer", () => {
   );
 });
 
-describe("a refresh that never leaves the device (F23)", () => {
+describe("a refresh that never leaves the device", () => {
   const INSECURE: CloudConfig = {
     ...SCRIPTED_CLOUD,
     issuer: "http://account.test/api/auth",

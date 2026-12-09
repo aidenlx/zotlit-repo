@@ -587,7 +587,7 @@ describe("the account state that the vault shows", () => {
     ["after the revocation settled", signedOut, SignOutState.Done(), false],
     ["with no revocation", signedOut, SignOutState.None(), false],
   ])(
-    "gives the pending line of a signed-out vault %s (S10)",
+    "gives the pending line of a signed-out vault %s",
     (...[, row, vault, pending]) => {
       const shown = accountStateOf(row, vault);
       expect(shown._tag === "SignedOut" && shown.revocationPending).toBe(

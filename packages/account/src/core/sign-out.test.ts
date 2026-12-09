@@ -55,13 +55,13 @@ describe("the transitions of a sign-out in the vault", () => {
       none,
     ],
     [
-      "queues no revocation for a sign-out with the mark set after a done one",
+      "queues no revocation for a sign-out with the unsettled mark set after a done one",
       done,
       unsettled,
       none,
     ],
     [
-      "keeps the wait of an earlier revocation for a sign-out with the mark set, which queues no revocation of its own",
+      "keeps the wait of an earlier revocation for a sign-out with the unsettled mark set, which queues no revocation of its own",
       queued,
       unsettled,
       queued,
@@ -135,7 +135,7 @@ describe("the sign-out of the vault replays its paths", () => {
     expect(shown).toEqual(expected);
   });
 
-  it("F18: holds the queue that the start finds and ends the wait when it answers", () => {
+  it("holds the queue that the start finds and ends the wait when it answers", () => {
     const { expected, shown } = replayedVault([
       {
         action: "RevocationsRestored",
@@ -183,7 +183,7 @@ const restartedMark = (firstSentAt: number) => {
 
 describe("a sign-out after a lost refresh answer", () => {
   it.each(["on the desktop", "on mobile"])(
-    "%s: the mark survives a restart in the session record, so the sign-out queues no revocation",
+    "%s: the unsettled mark survives a restart in the session record, so the sign-out queues no revocation",
     () => {
       const control = [
         {
@@ -215,7 +215,7 @@ describe("a sign-out after a lost refresh answer", () => {
     },
   );
 
-  it("the sign-out with the mark set queues no revocation", () => {
+  it("the sign-out with the unsettled mark set queues no revocation", () => {
     const { expected, shown } = replayedVault([
       {
         action: "YouSignOutInObsidian",
@@ -226,7 +226,7 @@ describe("a sign-out after a lost refresh answer", () => {
     expect(shown).not.toEqual(["Queued"]);
   });
 
-  it("accepted: the sign-out with the mark set leaves the family that the lost answer rotated live on the cloud, with no revocation", () => {
+  it("accepted: the sign-out with the unsettled mark set leaves the family that the lost answer rotated live on the cloud, with no revocation", () => {
     const { expected, shown } = replayedVault([
       {
         action: "YouSignOutInObsidian",

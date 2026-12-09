@@ -125,7 +125,7 @@ describe("the transitions of the token session", () => {
       refreshing,
     ],
     [
-      "sends the same refresh token again while the mark is set",
+      "sends the same refresh token again while the unsettled mark is set",
       unsettled,
       sent,
       resending,
@@ -137,7 +137,7 @@ describe("the transitions of the token session", () => {
       renewed,
     ],
     [
-      "clears the mark when a resent refresh answers",
+      "clears the unsettled mark when a resent refresh answers",
       resending,
       answered,
       renewed,
@@ -155,7 +155,7 @@ describe("the transitions of the token session", () => {
       unsettled,
     ],
     [
-      "drops the tokens when 5 s pass after the first send with the mark set",
+      "drops the tokens when 5 s pass after the first send with the unsettled mark set",
       unsettled,
       halfWindow,
       none,
@@ -197,7 +197,7 @@ describe("the transitions of the token session", () => {
       expired,
     ],
     [
-      "keeps the mark when the cloud refuses a resent refresh for a time",
+      "keeps the unsettled mark when the cloud refuses a resent refresh for a time",
       resending,
       refused,
       unsettled,
@@ -242,7 +242,7 @@ describe("the transitions of the token session", () => {
     ["drops a session that has no stored record", expired, ended, none],
     ["drops the tokens at a sign-out", valid, signOut, none],
     [
-      "drops the tokens at a sign-out with the mark set",
+      "drops the tokens at a sign-out with the unsettled mark set",
       unsettled,
       signOut,
       none,
@@ -276,7 +276,7 @@ describe("the transitions of the token session", () => {
     ["a read answer while signed out", none, meAnswered],
     ["the end of a session while signed out", none, ended],
     ["a sign-out while signed out", none, signOut],
-    ["a refresh after 5 s with the mark set", none, sent],
+    ["a refresh after 5 s with the unsettled mark set", none, sent],
     ["5 s with no mark", expired, halfWindow],
     ["5 s during a refresh with no mark", refreshing, halfWindow],
     ["5 s with a valid access token", valid, halfWindow],
@@ -376,7 +376,7 @@ describe("the token session replays the paths of the Tokens model", () => {
     expect(shown).toEqual(expected);
   });
 
-  it("F25: refreshes a restored session and holds the new access token", () => {
+  it("refreshes a restored session and holds the new access token", () => {
     const { expected, shown } = replayed(
       [
         {

@@ -102,7 +102,7 @@ describe("the view of the Sign-in dialog", () => {
     });
   });
 
-  it("shows that the cloud is not available, not too many codes, after a 503 to the code request (F22)", () => {
+  it("shows that the cloud is not available, not too many codes, after a 503 to the code request", () => {
     expect(
       signInView(
         attemptVia(
