@@ -26,6 +26,7 @@ jobs:
           COMPARE: ${{ github.event.compare }}
           GUIDE: ${{ github.server_url }}/${{ github.repository }}/blob/next/CONTRIBUTING.md#forward-port-stable-to-next
         run: |
+          set -o pipefail
           since=$BEFORE
           git cat-file -e "$BEFORE^{commit}" 2>/dev/null || since=$(git log -1 --format=%H --grep='^Promotes-next: ' "$AFTER")
           tick='`' quote="'"

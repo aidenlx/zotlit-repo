@@ -330,32 +330,38 @@ A forward port brings a commit of `stable` to `next`, so that the next
 promotion keeps it. For each push to `stable` with new commits,
 `forward-port.yml` opens an issue with the label `forward-port`. The issue
 lists each commit of the push that is not a merge and that `next` does not
-contain, with its full SHA and title. Answer each listed commit in one of two
-ways:
+contain, with its full SHA and title. The list compares SHAs: a commit that
+`next` holds under another SHA, such as a cherry-pick, is listed too and gets
+an answer. After a force push, or when the commit before the push is unknown,
+the issue lists the commits since the last promotion, so it can repeat
+commits of earlier issues. Answer each listed commit in one of two ways:
 
 - **Port it.** In a worktree from `origin/next`, pick the commit with
-  `git cherry-pick -x <sha>`, or write the change by hand. The commit on
-  `next` names the stable commit with the trailer
-  `Forward-ported-from: <full 40-character sha>` or the
-  `(cherry picked from commit <sha>)` line of `-x`; `pnpm promote` reads
-  both, and the squash merge keeps them. Keep the version lines as `next`
-  has them: the `version` of an app's `package.json`, and the `version` and
-  `minAppVersion` of `manifest.json`. Port the entries of a `versions.json`
-  file. The port is a normal pull request with base `next`: CI runs, a
-  verifier posts PASS or FAIL, and the owner merges it. Its body links the
-  issue and the stable pull request, and copies the 试用 section of the stable
-  pull request when it has one. The commits of one push can share one pull
-  request, with one commit for each stable commit in the order of `stable`;
-  port a revert in the same pull request as the commit that it reverts.
+  `git cherry-pick -x <sha>`, or write the change by hand and put the
+  trailer `Forward-ported-from: <full 40-character sha>` on the last line
+  of the commit message, after a blank line. `pnpm promote` reads the
+  trailer and the `(cherry picked from commit <sha>)` line of `-x`, and
+  the squash merge keeps them. Keep the version lines as `next` has them:
+  the `version` of an app's `package.json`, and the `version` and
+  `minAppVersion` of `manifest.json`. Port everything else, including the
+  entry that a release commit adds to a `versions.json` file. The port is a
+  normal pull request with base `next`: CI runs, a verifier posts PASS or
+  FAIL, and the owner merges it. Its body links the issue and the stable pull
+  request, and copies the 试用 section of the stable pull request when it has
+  one. The commits of one push can share one pull request, with one commit
+  for each stable commit in the order of `stable`. Port a fix and its revert
+  both, in one pull request.
 - **Answer it.** When the commit needs no port, write the reason in a
-  comment on the issue: it changes only version numbers, `next` already
-  holds the change, or `next` replaces it on purpose. For a commit that
-  `next` replaces on purpose, the next promotion starts its check after it
-  with `--since`.
+  comment on the issue: it changes only the version lines above and no
+  `versions.json` entry, `next` already holds the change, or `next`
+  replaces it on purpose. For a commit that `next` replaces on purpose, the
+  next promotion starts its check after it with `--since`.
 
 Close the issue when each listed commit is ported or answered.
-`pnpm promote --dry-run` is the check: it lists each commit of `stable` since
-the last promotion that `next` lacks.
+`pnpm promote --dry-run` is the check: it lists each commit of `stable`
+since the last promotion with its status, and MISSING marks a commit that
+`next` lacks. When a run of `forward-port.yml` fails and opens no issue,
+use `pnpm promote --dry-run` to find the commits to port.
 
 ### Stable hotfix
 

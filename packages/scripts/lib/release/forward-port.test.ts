@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   forwardPortCheck,
+  isVersionFile,
   onlyVersionLines,
   portedShas,
   versionGaps,
@@ -363,6 +364,15 @@ describe("forwardPortCheck", () => {
       [version, "version"],
       [dependency, "missing"],
     ]);
+  });
+});
+
+describe("isVersionFile", () => {
+  it("takes app package.json files and manifest.json, and no versions.json file", () => {
+    expect(isVersionFile("apps/obsidian/package.json")).toBe(true);
+    expect(isVersionFile("manifest.json")).toBe(true);
+    expect(isVersionFile("versions.json")).toBe(false);
+    expect(isVersionFile("apps/obsidian/versions.json")).toBe(false);
   });
 });
 
