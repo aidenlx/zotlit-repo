@@ -78,7 +78,6 @@ verifier that did not write it posts PASS or FAIL. With base `next`, the owner
 squash-merges after a PASS and green CI. With base `stable`, the maintainer
 approves and merges. Every commit that reaches `next` has a
 [Conventional Commits](https://www.conventionalcommits.org/) subject.
-`AGENTS.md` "Branches and pull requests" is the reference.
 
 ## Releasing
 

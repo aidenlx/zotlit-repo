@@ -106,7 +106,7 @@ Derived files include (non-exhaustive):
 
 Each entry names the upstream algorithm that the file derives from. Each entry
 with a source path derives from that path in zotero/zotero at commit 213b0d7d7.
-The source files carry no provenance comments, as policies/comments.md requires.
+The source files carry no provenance comments.
 
 This project also contains verbatim copies of three data files of zotero/zotero,
 an extract of its locale files, all pinned in

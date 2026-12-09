@@ -275,7 +275,7 @@ and the end of a page.
 
 ## Motion
 
-Values follow the `interfaces:better-ui` skill.
+Values follow the `interfaces:better-motion` skill.
 
 - State changes are short ease-out transitions on the properties that change.
 - Hover styling applies on hover-capable pointers only.
