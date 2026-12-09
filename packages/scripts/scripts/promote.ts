@@ -44,7 +44,7 @@ const argv = await yargs(hideBin(process.argv))
   .epilogue(
     `Opens the promotion pull request from next to stable. The promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next.
 
-Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version, minAppVersion and release entries of the generated apps/*/versions.json, manifest.json and versions.json. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since when next replaces it on purpose.`,
+Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), with the same patch on next, or with a change that next already holds. A commit that changes only version numbers is skipped: the version field of apps/*/package.json, and the version and minAppVersion of the generated manifest.json. An entry of a versions.json file is a change like any other. A released version entry of a versions.json file that only stable has, or whose value differs from next, also stops it: bring it to next in a pull request, or, when next removed or changed it on purpose, make stable match in a pull request to stable. A missing commit stops the promotion: forward-port it first, or start the check after it with --since when next replaces it on purpose.`,
   )
   .strict()
   .wrap(null)
@@ -91,7 +91,7 @@ if (missing.length > 0)
   );
 if (gaps.length > 0)
   console.error(
-    `\npromote: ${gaps.length} released version entr${gaps.length === 1 ? "y" : "ies"} of ${argv.stable} ${gaps.length === 1 ? "differs" : "differ"} from ${argv.next}:\n${gaps.map((gap) => `  ${gap}`).join("\n")}\nThe promotion takes the versions files of ${argv.next}. For each entry, bring it to ${argv.next} in a pull request (once the forward-port workflow runs on ${argv.stable}, it opens that pull request for each stable release). When ${argv.next} removed or changed the entry on purpose, keep that: change the entry on ${argv.stable} to match in a pull request to ${argv.stable}.`,
+    `\npromote: ${gaps.length} released version entr${gaps.length === 1 ? "y" : "ies"} of ${argv.stable} ${gaps.length === 1 ? "differs" : "differ"} from ${argv.next}:\n${gaps.map((gap) => `  ${gap}`).join("\n")}\nThe promotion takes the versions files of ${argv.next}. For each entry, bring it to ${argv.next} in a pull request (the forward port of the release commit brings it). When ${argv.next} removed or changed the entry on purpose, keep that: change the entry on ${argv.stable} to match in a pull request to ${argv.stable}.`,
   );
 if (missing.length > 0 || gaps.length > 0) {
   console.error("Then promote again.");

@@ -48,6 +48,12 @@ describe("forwardPortCheck", () => {
   };
 
   it("lists a stable fix that next lacks, and passes the ported, the same patch and the version commits", async () => {
+    await onStable(
+      "manifest.json",
+      '{\n  "version": "2.3.0"\n}\n',
+      "feat: add the manifest",
+    );
+    await git(work, "merge", "-q", "--no-edit", "stable");
     const ported = await onStable("a.txt", "a\n", "fix: ported by trailer");
     const picked = await onStable("b.txt", "b\n", "fix: same patch");
     const version = await onStable(
@@ -77,6 +83,23 @@ describe("forwardPortCheck", () => {
       [picked, "on-next"],
       [version, "version"],
       [missing, "missing"],
+    ]);
+  });
+
+  it("takes an empty commit as on next, not as a version commit", async () => {
+    await git(work, "switch", "-q", "stable");
+    await git(work, "commit", "-q", "--allow-empty", "-m", "chore: empty");
+    const empty = await git(work, "rev-parse", "HEAD");
+    await git(work, "switch", "-q", "next");
+
+    const commits = await forwardPortCheck({
+      cwd: work,
+      next: "next",
+      stable: "stable",
+    });
+
+    expect(commits.map(({ sha, status }) => [sha, status])).toEqual([
+      [empty, "on-next"],
     ]);
   });
 
@@ -374,7 +397,7 @@ describe("onlyVersionLines", () => {
     ).toBe(false);
   });
 
-  it("takes the version, minAppVersion and release entries of a generated file", () => {
+  it("takes the version and minAppVersion of manifest.json, and no line of versions.json", () => {
     expect(
       onlyVersionLines(
         "manifest.json",
@@ -386,7 +409,13 @@ describe("onlyVersionLines", () => {
         "versions.json",
         '@@ -40 +40,2 @@\n-  "2.2.4": "1.14.5"\n+  "2.2.4": "1.14.5",\n+  "2.2.5": "1.15.1"\n',
       ),
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      onlyVersionLines(
+        "manifest.json",
+        '@@ -7 +7 @@\n-  "2.2.4": "1.14.5"\n+  "2.2.5": "1.15.1"\n',
+      ),
+    ).toBe(false);
     expect(
       onlyVersionLines(
         "manifest.json",

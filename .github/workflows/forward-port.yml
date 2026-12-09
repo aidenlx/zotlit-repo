@@ -1,0 +1,43 @@
+name: Forward Port
+
+on:
+  push:
+    branches: [stable]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  forward-port:
+    name: List the commits that next lacks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Open an issue for the new commits of stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          COMPARE: ${{ github.event.compare }}
+          GUIDE: ${{ github.server_url }}/${{ github.repository }}/blob/next/CONTRIBUTING.md#forward-port-stable-to-next
+        run: |
+          since=$BEFORE
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || since=$(git log -1 --format=%H --grep='^Promotes-next: ' "$AFTER")
+          tick='`' quote="'"
+          list=$(git log --reverse --no-merges --format='%H%x09%s' "$AFTER" --not origin/next ${since:+"$since"} |
+            while IFS=$'\t' read -r sha subject; do printf -- '- [ ] %s %s%s%s\n' "$sha" "$tick" "${subject//$tick/$quote}" "$tick"; done)
+          if [ -z "$list" ]; then
+            echo "Each commit of this push is on next."
+            exit 0
+          fi
+          echo "$list"
+          gh label create forward-port --force --color 1D76DB --description "Commits of stable to port to next"
+          gh issue create --label forward-port --title "Forward-port stable ${AFTER:0:12} to next" --body "$(printf '%s\n\n%s\n\n%s\n' \
+            "A push to \`stable\` ([compare]($COMPARE)) added these commits, which \`next\` does not contain:" \
+            "$list" \
+            "Port each one to \`next\`, or answer it here with the reason that it needs no port, as [Forward-port stable to next]($GUIDE) tells. Close this issue when each commit is ported or answered. \`pnpm promote --dry-run\` lists the commits that \`next\` still lacks.")"
