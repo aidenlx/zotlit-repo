@@ -1,8 +1,0 @@
-{
-  "name": "@fixture/annotations",
-  "private": true,
-  "type": "module",
-  "imports": {
-    "#*": "./src/*"
-  }
-}

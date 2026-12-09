@@ -1,8 +1,0 @@
-{
-  "tailwind": {
-    "css": "packages/obsidian-kit/src/theme.css"
-  },
-  "aliases": {
-    "ui": "packages/obsidian-kit/src/components"
-  }
-}
