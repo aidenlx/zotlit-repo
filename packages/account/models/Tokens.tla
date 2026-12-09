@@ -5,7 +5,9 @@
    Redis check, and a second vault B of the same account (C8). A vault ends
    on the server by a reset or change with "Sign out everywhere else", a
    delete (cause "cred"), or "Sign out all vaults" on the account page (cause
-   "list", F27; the site has no per-vault sign-out, X21).
+   "list", F27; the site has no per-vault sign-out, X21). A refresh that the
+   plugin knows it did not send (navigator.onLine is false) sets no unsettled
+   mark (RefreshNotSent, 2026-12-07); every other failure sets it.
    Better Auth facts used:
    - a refresh rotates the row (OPA:1872-1900) and keeps the answer for the
      reuse window (OPA:1877-1878, 2061-2074);
@@ -36,20 +38,29 @@ CONSTANTS
   WithB,          \* TRUE: vault B reads and expires (FALSE only for the chart)
   WithCred,       \* TRUE: a reset, change or delete can end the vaults (FALSE only for the chart)
   FaultSet,       \* "all" | "answers" (429, 426, 503 only) | "network" (loss, hang, lost answers, a stray 401)
-  Faults          \* network loss, lost answers, Redis down, 429, 426, transient 401
+  Faults,         \* network loss, lost answers, Redis down, 429, 426, transient 401
+  Unsent,         \* a refresh while navigator.onLine is false (session.ts notSent):
+                  \* "known": design (2026-12-07): the plugin sends nothing and sets no unsettled
+                  \*   mark; the row keeps Signed in with "No connection." and the next request
+                  \*   refreshes normally
+                  \* "marks": control (the model before 2026-12-09): it sets the mark as a lost answer does
+                  \* "anyFailure": control: every failed refresh counts as not sent and sets no mark
+  DropEndsRow     \* TRUE: design | FALSE: control, the 5 s drop clears the tokens and the row stays Signed in
 
 F(x) == Faults /\ (FaultSet = "all" \/ FaultSet = x)
 
 
 VARIABLES
   net, redisUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, \* environment and server facts; why: cause behind "ended"
+                                                  \* net: "up" | "down" | "offline" (down, and navigator.onLine is false)
   famA, lag, phase, accA, preA,                   \* vault A on the server; phase: none|margin|late|closed
   row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, fresh,  \* plugin A
+  reached,                                         \* a refresh of these tokens may have reached the cloud, with no answer seen
   famB, accB, preB, rowB                           \* vault B
 
 env  == <<net, redisUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why>>
 srvA == <<famA, lag, phase, accA, preA>>
-plA  == <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, fresh>>
+plA  == <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, fresh, reached>>
 vB   == <<famB, accB, preB, rowB>>
 vars == <<env, srvA, plA, vB>>
 
@@ -61,7 +72,7 @@ Init ==
   /\ wipeA = "none" /\ wipeB = "none" /\ why = "none" /\ strayDone = FALSE
   /\ famA = "live" /\ lag = 0 /\ phase = "none" /\ accA = "valid" /\ preA = FALSE
   /\ row = "read" /\ notice = "none" /\ warning = "none" /\ waitOn = FALSE /\ shownAt = FALSE
-  /\ pc = "idle" /\ forced = FALSE /\ unsettled = FALSE /\ passed = FALSE /\ fresh = TRUE
+  /\ pc = "idle" /\ forced = FALSE /\ unsettled = FALSE /\ passed = FALSE /\ fresh = TRUE /\ reached = FALSE
   /\ famB = "live" /\ accB = "valid" /\ preB = FALSE /\ rowB = "read"
 
 Warn(w, wait) ==
@@ -71,7 +82,7 @@ Warn(w, wait) ==
 DropA(n) ==
   /\ row' = "out" /\ notice' = n /\ warning' = "none" /\ waitOn' = FALSE /\ shownAt' = FALSE
   /\ pc' = "idle" /\ forced' = FALSE /\ unsettled' = FALSE /\ passed' = FALSE
-  /\ accA' = "none"
+  /\ accA' = "none" /\ reached' = reached
 
 AccRefused == cred /\ preA
 
@@ -81,13 +92,13 @@ YouCheckAgain ==      \* opening the settings page or "Check again" (P4)
   /\ ~(Policy = "autoDrop" /\ unsettled /\ phase # "margin")
   /\ row' = "loading"
   /\ pc' = IF accA = "expired" \/ unsettled THEN "refresh" ELSE "me"
-  /\ UNCHANGED <<env, srvA, notice, warning, waitOn, shownAt, forced, unsettled, passed, fresh, vB>>
+  /\ UNCHANGED <<env, srvA, notice, warning, waitOn, shownAt, forced, unsettled, passed, fresh, reached, vB>>
 
 YouSignInAgain ==     \* the Authorize or DeviceCode model ends in AttemptSucceeded
   /\ row = "out"
   /\ row' = "loading" /\ notice' = "none" /\ pc' = "me" /\ fresh' = FALSE
   /\ famA' = "live" /\ lag' = 0 /\ phase' = "none" /\ accA' = "valid" /\ preA' = FALSE
-  /\ wipeA' = "none"
+  /\ wipeA' = "none" /\ reached' = FALSE
   /\ UNCHANGED <<net, redisUp, hang, t401, strayDone, cred, cause, wipeB, why, warning, waitOn, shownAt, forced, unsettled, passed, vB>>
 
 \* ---------- /me through apps/api (3.6b) ----------
@@ -113,18 +124,29 @@ MeAnswered(second) ==
         /\ UNCHANGED <<t401, strayDone, srvA, unsettled, passed>>
   /\ fresh' = TRUE
   /\ IF row' = "out" THEN TRUE ELSE why' = why /\ notice' = notice
-  /\ UNCHANGED <<net, redisUp, hang, cred, cause, wipeA, wipeB, vB>>
+  /\ UNCHANGED <<net, redisUp, hang, cred, cause, wipeA, wipeB, reached, vB>>
 FirstRead == MeAnswered(FALSE)
 SecondRead == MeAnswered(TRUE)
 
-\* no answer: the 15 s time-out ends the wait (U5)
+\* no answer: the 15 s time-out ends the wait (U5); the plugin cannot tell whether
+\* a refresh reached the cloud, so it sets the unsettled mark
 NoAnswer ==
   /\ pc \in {"me", "me2", "refresh"}
-  /\ (net = "down" \/ (hang /\ ClientTimeout))
+  /\ (net # "up" \/ (hang /\ ClientTimeout))
+  /\ ~(pc = "refresh" /\ net = "offline" /\ Unsent # "marks")
   /\ Warn("connection", FALSE)
-  /\ unsettled' = (unsettled \/ pc = "refresh")
-  /\ phase' = IF pc = "refresh" /\ ~unsettled /\ lag = 0 THEN "margin" ELSE phase
+  /\ LET mark == pc = "refresh" /\ Unsent # "anyFailure"
+     IN /\ unsettled' = (unsettled \/ mark)
+        /\ phase' = IF mark /\ ~unsettled /\ lag = 0 THEN "margin" ELSE phase
+  /\ reached' = (reached \/ (pc = "refresh" /\ net # "offline"))
   /\ UNCHANGED <<env, famA, lag, accA, preA, notice, passed, fresh, vB>>
+
+\* navigator.onLine is false at the send: no refresh leaves the plugin, so no mark
+\* (session.ts notSent, the log "An account refresh was not sent")
+RefreshNotSent ==
+  /\ pc = "refresh" /\ net = "offline" /\ Unsent # "marks"
+  /\ Warn("connection", FALSE)
+  /\ UNCHANGED <<env, srvA, notice, unsettled, passed, fresh, reached, vB>>
 
 \* ---------- refresh at /oauth2/token ----------
 TokenAnswered ==
@@ -141,7 +163,7 @@ TokenAnswered ==
         /\ lag' = 0
         /\ phase' = IF lag = 1 THEN phase ELSE IF Window THEN "margin" ELSE "closed"
         /\ accA' = "valid" /\ preA' = (lag = 1 /\ preA)          \* a replay gives the same token
-        /\ pc' = (IF forced THEN "me2" ELSE "me") /\ unsettled' = FALSE /\ passed' = FALSE
+        /\ pc' = (IF forced THEN "me2" ELSE "me") /\ unsettled' = FALSE /\ passed' = FALSE /\ reached' = FALSE
         /\ UNCHANGED <<famA, famB, wipeA, wipeB, why, row, notice, warning, waitOn, shownAt, forced>>
   /\ fresh' = TRUE
   /\ UNCHANGED <<net, redisUp, hang, t401, strayDone, cred, cause, accB, preB, rowB>>
@@ -151,35 +173,40 @@ TokenAnswerLost ==
   /\ F("network") /\ pc = "refresh" /\ net = "up" /\ ~hang /\ famA = "live" /\ (lag = 0 \/ open)
   /\ lag' = 1
   /\ phase' = IF lag = 1 THEN phase ELSE IF Window THEN "margin" ELSE "closed"
-  /\ Warn("connection", FALSE) /\ unsettled' = TRUE /\ passed' = FALSE
+  /\ Warn("connection", FALSE) /\ unsettled' = (unsettled \/ Unsent # "anyFailure") /\ passed' = FALSE
+  /\ reached' = TRUE
   /\ UNCHANGED <<env, famA, accA, preA, notice, fresh, vB>>
 
 \* time after the rotation (or after the lost request): 5 s, then 10 s
+TimerDrop ==
+  IF DropEndsRow THEN DropA("connLost")
+  ELSE /\ accA' = "none" /\ unsettled' = FALSE /\ passed' = FALSE
+       /\ UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, reached>>
 HalfWindowPasses ==
   /\ phase = "margin" /\ phase' = "late"
-  /\ passed' = unsettled
   /\ IF Policy = "autoDrop" /\ unsettled /\ pc = "idle"
-       THEN DropA("connLost") /\ UNCHANGED fresh
-       ELSE UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, accA, fresh>>
+       THEN TimerDrop /\ UNCHANGED fresh
+       ELSE /\ passed' = unsettled
+            /\ UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, accA, fresh, reached>>
   /\ UNCHANGED <<env, famA, lag, preA, vB>>
 WindowEnds ==
   /\ phase = "late" /\ phase' = "closed"
   /\ (pc # "refresh" \/ SlowNetwork)        \* a request sent in time reaches the server in time
-  /\ passed' = unsettled
   /\ IF Policy = "autoDrop" /\ unsettled /\ pc = "idle"
-       THEN DropA("connLost") /\ UNCHANGED fresh
-       ELSE UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, accA, fresh>>
+       THEN TimerDrop /\ UNCHANGED fresh
+       ELSE /\ passed' = unsettled
+            /\ UNCHANGED <<row, notice, warning, waitOn, shownAt, pc, forced, unsettled, accA, fresh, reached>>
   /\ UNCHANGED <<env, famA, lag, preA, vB>>
 
 \* ---------- environment ----------
-NetworkFails == F("network") /\ net = "up" /\ net' = "down"
+NetworkFails == F("network") /\ net = "up" /\ net' \in {"down", "offline"}
   /\ UNCHANGED <<redisUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 NetworkIsBack ==
-  /\ net = "down" /\ net' = "up"
+  /\ net # "up" /\ net' = "up"
   /\ IF Policy \in {"auto", "autoDrop"} /\ unsettled /\ phase = "margin" /\ pc = "idle" /\ row = "warn"
        THEN pc' = "refresh" /\ row' = "loading"                \* retry at once, inside the window
        ELSE UNCHANGED <<pc, row>>
-  /\ UNCHANGED <<redisUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, notice, warning, waitOn, shownAt, forced, unsettled, passed, fresh, vB>>
+  /\ UNCHANGED <<redisUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, notice, warning, waitOn, shownAt, forced, unsettled, passed, fresh, reached, vB>>
 ServerHangs == F("network") /\ ~hang /\ hang' = TRUE
   /\ UNCHANGED <<net, redisUp, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 ServerAnswersAgain == hang /\ hang' = FALSE
@@ -192,7 +219,7 @@ RedisIsBack == ~redisUp /\ redisUp' = TRUE
 OneStray401 == F("network") /\ ~t401 /\ ~cred /\ ~strayDone /\ t401' = TRUE /\ strayDone' = TRUE
   /\ UNCHANGED <<net, redisUp, hang, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 RetryTimePasses == waitOn /\ waitOn' = FALSE
-  /\ UNCHANGED <<env, srvA, row, notice, warning, shownAt, pc, forced, unsettled, passed, fresh, vB>>
+  /\ UNCHANGED <<env, srvA, row, notice, warning, shownAt, pc, forced, unsettled, passed, fresh, reached, vB>>
 AccessTokenAExpires == accA = "valid" /\ pc = "idle" /\ accA' = "expired"   \* 1 hour: never inside one read
   /\ UNCHANGED <<env, famA, lag, phase, preA, plA, vB>>
 AccessTokenBExpires == WithB /\ accB = "valid" /\ accB' = "expired"
@@ -206,7 +233,7 @@ CredentialsChangeElsewhere ==
   /\ UNCHANGED why
   /\ preA' = (accA # "none") /\ preB' = TRUE
   /\ fresh' = FALSE
-  /\ UNCHANGED <<net, redisUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, accB, rowB>>
+  /\ UNCHANGED <<net, redisUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, reached, accB, rowB>>
 
 \* "Sign out all vaults" on the account page (F27, VaultList model): every vault
 SignOutAllVaults ==
@@ -217,7 +244,7 @@ SignOutAllVaults ==
        ELSE UNCHANGED <<famB, wipeB, preB>>                             \* vault B left out (chart)
   /\ UNCHANGED why
   /\ fresh' = FALSE
-  /\ UNCHANGED <<net, redisUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, accB, rowB>>
+  /\ UNCHANGED <<net, redisUp, hang, t401, strayDone, lag, phase, accA, row, notice, warning, waitOn, shownAt, pc, forced, unsettled, passed, reached, accB, rowB>>
 
 \* vault B reads its account (its own refresh is plain: no faults)
 BReads == WithB /\
@@ -232,7 +259,7 @@ YouSignOut ==         \* details in the SignOut model
   /\ DropA("none") /\ UNCHANGED <<env, famA, lag, phase, preA, fresh, vB>>
 
 Next ==
-  \/ YouCheckAgain \/ YouSignInAgain \/ FirstRead \/ SecondRead \/ NoAnswer
+  \/ YouCheckAgain \/ YouSignInAgain \/ FirstRead \/ SecondRead \/ NoAnswer \/ RefreshNotSent
   \/ TokenAnswered \/ TokenAnswerLost \/ HalfWindowPasses \/ WindowEnds
   \/ NetworkFails \/ NetworkIsBack \/ ServerHangs \/ ServerAnswersAgain
   \/ RedisFails \/ RedisIsBack \/ OneStray401 \/ RetryTimePasses
@@ -240,7 +267,7 @@ Next ==
   \/ BReads \/ YouSignOut
 
 Spec == Init /\ [][Next]_vars
-          /\ WF_vars(FirstRead \/ SecondRead \/ TokenAnswered \/ NoAnswer)
+          /\ WF_vars(FirstRead \/ SecondRead \/ TokenAnswered \/ NoAnswer \/ RefreshNotSent)
           /\ WF_vars(NetworkIsBack)
 
 \* ---------- rules ----------
@@ -263,6 +290,10 @@ Buttons == CASE row = "out" -> {"signIn", "useCode"}
 U1_WayForward == Buttons # {}
 \* U4: a wait shows its time, and Check again is off until then
 U4_WaitShown == warning \in {"unavailable", "tooMany"} /\ waitOn => shownAt
+\* F23 (2026-12-07): "ZotLit lost the connection" shows only after a refresh that may have reached the cloud
+U2_ConnLostTextTrue == notice = "connLost" => reached
+\* the unsettled mark: tokens that a refresh may have used stay marked until an answer settles them
+C8_MaybeUsedMarked == (reached /\ HoldsTokens) => unsettled
 \* U5: busy always ends
 U5_BusyEnds == [](row = "loading" => <>(row # "loading"))
 =============================================================================
