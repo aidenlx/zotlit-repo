@@ -21,23 +21,23 @@ about research work.
   asks you.
 - **Code** comes from the maintainer only. Pull requests in
   `aidenlx/zotlit-repo` are open to collaborators.
-- **Maintainer changes** go to `aidenlx/zotlit-repo` against `main`. Run
-  `pnpm verify` before you push. A pull request into `main` runs
-  `pnpm verify --pr` in CI (`.github/workflows/record-pr.yml`). The maintainer
-  lands a change through the Land Queue (see
-  [Landing a change](#landing-a-change)).
+- **Maintainer changes** go to `aidenlx/zotlit-repo` as pull requests against
+  `next`. Run `pnpm verify` before you push. A pull request into `next` or
+  `stable` runs `mise run lint` and `mise run test` in CI
+  (`.github/workflows/ci.yml`). See
+  [Landing a change](#landing-a-change).
 - **The ZotLit name and logos** follow the [trademark policy](TRADEMARKS.md).
 
 ## Development flow
 
 ```text
 mise run init                                    once per clone: dependencies, generated types
-wt switch --create fix/<topic> --base origin/main   one worktree per change
+wt switch --create fix/<topic> --base origin/next   one worktree per change
   edit, commit                                   pre-commit: format, lint, messages
   pnpm verify                                    format, lint (the typecheck), tests of the
                                                  changed packages and their dependents
-pnpm land                                        rebase, squash, verify --local, record PR,
-                                                 wait for its CI tests, fast-forward main
+push, open a pull request against next          CI runs lint and tests; squash-merge
+                                                 after a PASS and green CI
 review the task worktree                         preserve local work and evidence
 wt remove fix/<topic>                            when the checkout is ready to retire
 ```
@@ -45,50 +45,39 @@ wt remove fix/<topic>                            when the checkout is ready to r
 The root [`AGENTS.md`](AGENTS.md) is the reference for each step, for people
 and agents alike:
 
-| Step                         | Read                                                                                                                                |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Toolchain and first setup    | `AGENTS.md` "Bootstrap & toolchain"                                                                                                 |
-| Where code goes              | `AGENTS.md` "Repo shape", then the `AGENTS.md` of the app or package: lint enforces their layers                                    |
-| Worktrees and scratch files  | `AGENTS.md` "Worktrees" and "Working files", then [Retire the task worktree](.agents/skills/land/SKILL.md#retire-the-task-worktree) |
-| Checks and tests             | `AGENTS.md` "Commands" and "Testing"; `packages/e2e/AGENTS.md` for the End-to-end Run                                               |
-| Landing, the queue, failures | `AGENTS.md` "Landing a change"                                                                                                      |
-| Decisions and their reasons  | `docs/adr/`                                                                                                                         |
+| Step                        | Read                                                                                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Toolchain and first setup   | `AGENTS.md` "Bootstrap & toolchain"                                                                                                 |
+| Where code goes             | `AGENTS.md` "Repo shape", then the `AGENTS.md` of the app or package: lint enforces their layers                                    |
+| Worktrees and scratch files | `AGENTS.md` "Worktrees" and "Working files", then [Retire the task worktree](.agents/skills/land/SKILL.md#retire-the-task-worktree) |
+| Checks and tests            | `AGENTS.md` "Commands" and "Testing"; `packages/e2e/AGENTS.md` for the End-to-end Run                                               |
+| Pull requests and merges    | `AGENTS.md` "Branches and pull requests"                                                                                            |
+| Decisions and their reasons | `docs/adr/`                                                                                                                         |
 
-The gate is `pnpm verify`. `pnpm land` runs `pnpm verify --local` on the tree
-it pushes, and the record pull request of the land runs `pnpm verify --pr` in
-CI before `main` moves
-([ADR 0126](docs/adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md),
-[ADR 0128](docs/adr/0128-changes-land-on-main-through-a-serial-land-queue.md),
-[ADR 0102](docs/adr/0102-each-land-opens-a-record-pull-request.md)).
+The local gate is `pnpm verify`. The CI of a pull request runs `mise run lint`
+and `mise run test` before the merge.
 
 Use `pnpm e2e` for functional checks. Read timing measurements in the run evidence or the GitHub artifact. For a performance change or a timing regression, use the optional `pnpm e2e:performance` command on the reference MacBook. [Reference machine and run conditions](docs/adr/0116-e2e-timing-limits-use-a-reference-machine.md#reference-baseline)
 
 ### Branching model
 
-`main` is the one long-lived branch of `aidenlx/zotlit-repo`. Every change
-lands on it, and every release, beta or stable, is a version commit on it. The
-version picks the release line: a pre-release version (`2.3.0-beta.1`) ships
-on the beta line, any other version (`2.3.0`) on the stable line. The code of
-a release is its tag. A land pushes its task branch to `aidenlx/zotlit-repo` as
-the head of its record pull request, and deletes it once the PR shows as
-merged. See
-[ADR 0102](docs/adr/0102-each-land-opens-a-record-pull-request.md).
+`aidenlx/zotlit-repo` has two long-lived branches. `next` is the default
+branch: every change reaches it through a pull request, a push to it deploys
+beta.zotlit.com when the docs change, and `release.yml` publishes each app
+version on it that is not yet released. `stable` holds the site that
+zotlit.com serves, and a push to it deploys zotlit.com when the docs change. Only a
+promotion of `next` into `stable` uses a merge commit.
+`AGENTS.md` "Branches and pull requests" is the reference.
 
 ### Landing a change
 
-A change reaches `main` through `pnpm land`, run from the task worktree on its
-branch with a clean tree. Lands on one machine run one at a time, in a queue:
-each fetches `origin/main`, rebases the branch, and creates one commit using
-the record title and body. It installs the
-dependencies when the rebase changed a lockfile or manifest, runs
-`pnpm verify --local` on the rebased tree, pushes the branch and opens or
-updates its record pull request from the record file, waits for the CI check
-of the PR (`pnpm verify --pr`), and dispatches the landing workflow on `main`.
-The workflow checks the PR, CI result, and the attribution and Conventional Commits subject of each incoming commit.
-The landing App fast-forwards `main` to the verified commit. A failed check fails the land, and `main` stays as it was.
-GitHub then shows the PR as merged. `pnpm land --help` names the record file
-and its sections. `pnpm land --no-verify` skips the gate; the CI check
-still runs. `pnpm land --no-ci` lands without the CI check: the land does not wait for it, and the landing workflow does not require it. Give both flags to skip every check. Use `pnpm land --no-squash` to preserve the rebased commits. `pnpm land --after-ci` is for a session whose GitHub token cannot dispatch workflows, such as a cloud agent: it marks the new record PR, the landing workflow lands that PR when its CI check passes (a `workflow_run` trigger with the same checks), or when the marker or the ready-for-review state comes after the check passed (a `pull_request_target` trigger), and the land waits for `main` to move. `pnpm land --draft` stops after it opens the record PR as a draft, for a review before the land; a later `pnpm land` marks the PR ready and lands it. Every commit that reaches `main` has a [Conventional Commits](https://www.conventionalcommits.org/) subject: the record title for a squash land, each commit subject for `--no-squash`. Releases preserve their version commit.
+A change reaches `next` through a pull request from its task branch. The plan
+or kickoff names the base of each pull request; one change that you can verify
+alone is one pull request with one owner. The owner proves the change, and a
+verifier that did not write it posts PASS or FAIL. With base `next`, the owner
+squash-merges after a PASS and green CI. With base `stable`, the maintainer
+approves and merges. Every commit that reaches `next` has a
+[Conventional Commits](https://www.conventionalcommits.org/) subject.
 
 ### Landing App
 

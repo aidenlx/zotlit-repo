@@ -41,13 +41,10 @@ workflow holds the SHA-256 of that archive, the same value as
 
 ## Release workflow
 
-The checks of a change run in `pnpm land`: it runs `pnpm verify --local` on
-the rebased result, and `.github/workflows/record-pr.yml` runs
-`pnpm verify --pr` on its record pull request, in three parallel shards
-([ADR 0102](adr/0102-each-land-opens-a-record-pull-request.md)). The land
-pushes to `main`, the one long-lived branch, only when that check passes, and
-the Lefthook pre-push hook lets only `pnpm land` push `main`
-([ADR 0126](adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md)). `pnpm release` opens the
+A change reaches `next` through a pull request. `.github/workflows/ci.yml`
+runs `mise run lint` and `mise run test` (in shards) on each pull request into
+`next` or `stable`, and the change merges after that check passes
+(`AGENTS.md` "Branches and pull requests"). `pnpm release` opens the
 Release PR of a version commit; `.github/workflows/release-check.yml` runs the
 release-only checks on each pull request that changes an app version.
 
