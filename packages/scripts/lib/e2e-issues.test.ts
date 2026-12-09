@@ -84,7 +84,7 @@ it("creates an issue with its title, labels and body, and comments on the issue 
   expect(comment!.body).toBe("a comment");
 });
 
-it("reads the head commit of the newest passing run of the workflow on main", async () => {
+it("reads the head commit of the newest passing run of the workflow on next", async () => {
   const calls: string[][] = [];
   const runs = async (args: string[]) => {
     calls.push(args);
@@ -109,6 +109,6 @@ it("reads the head commit of the newest passing run of the workflow on main", as
   ).toBeUndefined();
   expect(calls[0]).toEqual([
     "api",
-    "repos/owner/repo/actions/workflows/nightly-e2e.yml/runs?branch=main&status=success&per_page=1",
+    "repos/owner/repo/actions/workflows/nightly-e2e.yml/runs?branch=next&status=success&per_page=1",
   ]);
 });

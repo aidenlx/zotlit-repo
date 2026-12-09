@@ -5,11 +5,11 @@ import { parse } from "yaml";
 import { $ } from "zx";
 
 import {
+  CI_WORKFLOW,
   linuxOnlyWorkspaces,
   parseGateShard,
   shardTestArgs,
 } from "./gate-shards.ts";
-import { RECORD_PR_WORKFLOW } from "./land.ts";
 import { getWorkspaceRoot } from "./package-roots.ts";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -41,11 +41,11 @@ async function scheduledTests(args: readonly string[]): Promise<string[]> {
     .filter((id) => id.endsWith("#test") || id === "//#test:eval-runtime");
 }
 
-describe("the shards of the record PR", () => {
-  const { jobs } = parse(
-    readFileSync(join(root, RECORD_PR_WORKFLOW), "utf8"),
-  ) as { jobs: { shard: { strategy: { matrix: { shard: number[] } } } } };
-  const total = jobs.shard.strategy.matrix.shard.length;
+describe("the shards of the CI tests", () => {
+  const { jobs } = parse(readFileSync(join(root, CI_WORKFLOW), "utf8")) as {
+    jobs: { test: { strategy: { matrix: { shard: number[] } } } };
+  };
+  const total = jobs.test.strategy.matrix.shard.length;
 
   it(
     "run each test task of the workspace in one shard, and leave no shard empty",
@@ -53,7 +53,7 @@ describe("the shards of the record PR", () => {
     async () => {
       const [all, ...shards] = await Promise.all([
         scheduledTests(["test", "test:eval-runtime"]),
-        ...jobs.shard.strategy.matrix.shard.map((index) =>
+        ...jobs.test.strategy.matrix.shard.map((index) =>
           scheduledTests(shardTestArgs({ index, total })),
         ),
       ]);

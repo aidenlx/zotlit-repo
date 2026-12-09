@@ -17,7 +17,6 @@ const ISOLATED = [
   "GIT_OBJECT_DIRECTORY",
   "GIT_PREFIX",
   "ZOTLIT_DESKTOP_DIR",
-  "ZOTLIT_LAND_TURN",
 ];
 
 interface Change {

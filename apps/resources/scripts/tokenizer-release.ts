@@ -34,7 +34,9 @@ export type TokenizerRelease =
 
 const REPOSITORY = "aidenlx/zotlit-repo";
 const SIGNER = `${REPOSITORY}/.github/workflows/tokenizer-store.yml`;
-const SOURCE_REF = "refs/heads/main";
+const SOURCE_REF = "refs/heads/next";
+const RENAMED_SOURCE_REF = "refs/heads/main";
+const SOURCE_REFS = `${SOURCE_REF} or ${RENAMED_SOURCE_REF}`;
 
 const hasTag = (root: string, tag: string): boolean => {
   try {
@@ -96,7 +98,7 @@ export async function checkTokenizerOrigin(
   const url = store.url(digest);
   const failed = (detail: string): TokenizerRelease => ({
     ok: false,
-    message: `The release takes the Tokenizer Build of the source digest ${digest} only as ${url}, stored by ${SIGNER} on ${SOURCE_REF}: ${detail}. Start the Release workflow on main, so that it builds the Tokenizer Build of this digest and stores it, then run the release check again.`,
+    message: `The release takes the Tokenizer Build of the source digest ${digest} only as ${url}, stored by ${SIGNER} on ${SOURCE_REFS}: ${detail}. Start the Release workflow on next, so that it builds the Tokenizer Build of this digest and stores it, then run the release check again.`,
   });
   const answer = await store.get(digest);
   if (answer.kind === "absent") return failed("the store has no such asset");
@@ -122,14 +124,14 @@ export async function checkTokenizerOrigin(
       );
     return {
       ok: true,
-      line: `The Tokenizer Build in ${folder} is ${url}, attested by ${SIGNER} on ${SOURCE_REF}.`,
+      line: `The Tokenizer Build in ${folder} is ${url}, attested by ${SIGNER} on ${SOURCE_REFS}.`,
     };
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
 }
 
-const ghAttestation = (asset: string): Verified => {
+const ghAttestationOn = (asset: string, ref: string): Verified => {
   try {
     execFileSync(
       "gh",
@@ -142,7 +144,7 @@ const ghAttestation = (asset: string): Verified => {
         "--signer-workflow",
         SIGNER,
         "--source-ref",
-        SOURCE_REF,
+        ref,
       ],
       { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" },
     );
@@ -159,10 +161,19 @@ const ghAttestation = (asset: string): Verified => {
   }
 };
 
+const ghAttestation = (asset: string): Verified => {
+  const onNext = ghAttestationOn(asset, SOURCE_REF);
+  if (onNext.ok) return onNext;
+  const onMain = ghAttestationOn(asset, RENAMED_SOURCE_REF);
+  return onMain.ok
+    ? onMain
+    : { ok: false, detail: `${onNext.detail}; ${onMain.detail}` };
+};
+
 if (import.meta.main)
   await yargs(hideBin(process.argv))
     .usage(
-      "tokenizer-release: check that a changed Search Tokenizer ships in a new version of the Resource Pack, and that its Tokenizer Build is the one that a run on main stored",
+      "tokenizer-release: check that a changed Search Tokenizer ships in a new version of the Resource Pack, and that its Tokenizer Build is the one that a run on next, or on main before its rename to next, stored",
     )
     .command(
       "$0",
@@ -190,7 +201,7 @@ if (import.meta.main)
     .epilogue(
       [
         "A tokenizer Pack Entry records the version of the Resource Pack that carries it, so a new Tokenizer Build needs a new version of the pack. The check passes when the tag of this version does not exist.",
-        `The Tokenizer Build in ${LIBRARIES_DIR} must be the asset of this tree's source digest in the store, and gh attestation verify must find its attestation by ${SIGNER} on ${SOURCE_REF}. gh needs a token that can read the attestations of ${REPOSITORY} (GH_TOKEN in CI).`,
+        `The Tokenizer Build in ${LIBRARIES_DIR} must be the asset of this tree's source digest in the store, and gh attestation verify must find its attestation by ${SIGNER} on ${SOURCE_REFS}. gh needs a token that can read the attestations of ${REPOSITORY} (GH_TOKEN in CI).`,
       ].join("\n"),
     )
     .strict()

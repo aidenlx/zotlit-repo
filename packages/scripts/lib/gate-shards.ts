@@ -9,6 +9,7 @@ export interface GateShard {
 
 export const GATE_SHARD_FLAG = "--shard";
 export const GATE_SHARD_TAG = "ci-shard-";
+export const CI_WORKFLOW = ".github/workflows/ci.yml";
 export const SHIPPED_APPS = [
   "@zotlit/obsidian",
   "@zotlit/zotero",

@@ -5,19 +5,12 @@ const GATE_STEPS = {
   "Generated artifacts": "local",
   Lint: "local",
   "Snapshot size": "local",
-  "Record risk": "local",
-  "Record file": "local",
   "Agent guides": "local",
   Test: "pr",
   Bundle: "pr",
 } as const satisfies Record<string, GateHalf>;
 
 export type GateStep = keyof typeof GATE_STEPS;
-
-export const GATE_HALF_FLAGS = {
-  local: "--local",
-  pr: "--pr",
-} as const satisfies Record<GateHalf, string>;
 
 const AGENT_DOCS_STEPS: ReadonlySet<GateStep> = new Set([
   "Format",
@@ -35,8 +28,4 @@ export function gateSteps(
       GATE_STEPS[step] === half &&
       (agentDocsOnly ? AGENT_DOCS_STEPS.has(step) : !LINT_COVERS.has(step)),
   );
-}
-
-export function verifyHalf(half: GateHalf) {
-  return ["pnpm", "verify", GATE_HALF_FLAGS[half]] as const;
 }

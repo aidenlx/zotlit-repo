@@ -1,17 +1,41 @@
-name: Record PR
+name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [next, stable]
 
 permissions:
   contents: read
 
 concurrency:
-  group: record-pr-${{ github.event.pull_request.number }}
+  group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
+  types:
+    name: Types
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: ./.github/actions/setup-workspace
+      - run: mise run types
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-workspace
+      - run: mise run lint
+
   tokenizer:
     name: Tokenizer Build
     uses: ./.github/workflows/tokenizer-build.yml
@@ -20,8 +44,8 @@ jobs:
     permissions:
       contents: read
 
-  shard:
-    name: Record PR shard ${{ matrix.shard }}
+  test:
+    name: Tests, shard ${{ matrix.shard }}
     needs: tokenizer
     if: ${{ !cancelled() && needs.tokenizer.result == 'success' }}
     strategy:
@@ -54,7 +78,7 @@ jobs:
           mkdir -p ~/.config/obsidian
           bash .github/scripts/download-gz.sh \
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
-            ~/.config/obsidian/obsidian-$version.asar
+            "$HOME/.config/obsidian/obsidian-$version.asar"
           echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $HOME/.config/obsidian/obsidian-$version.asar" | sha256sum -c -
 
       - name: Tokenizer Build of this run
@@ -90,45 +114,6 @@ jobs:
         if: matrix.shard == strategy.job-total
         run: pnpm --filter @zotlit/obsidian exec playwright-core install --with-deps webkit
 
-      - name: pnpm verify --pr
-        env:
-          TURBO_RUN_SUMMARY: "true"
+      - env:
           ZOTLIT_TEST_WEBKIT: ${{ matrix.shard == strategy.job-total && 'required' || 'optional' }}
-        run: pnpm verify --pr --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-
-      - name: Time of each task
-        if: always()
-        run: |
-          node -e '
-          const { existsSync, readdirSync, readFileSync } = require("node:fs");
-          if (!existsSync(".turbo/runs")) process.exit(0);
-          const seconds = (ms) => (ms / 1000).toFixed(1).padStart(7) + " s";
-          const runs = readdirSync(".turbo/runs")
-            .map((name) => JSON.parse(readFileSync(".turbo/runs/" + name, "utf8")))
-            .sort((a, b) => a.execution.startTime - b.execution.startTime);
-          for (const { execution, tasks } of runs) {
-            console.log(seconds(execution.endTime - execution.startTime) + "  " + execution.command);
-            for (const task of tasks
-              .filter((each) => each.execution)
-              .sort((a, b) => (b.execution.endTime - b.execution.startTime) - (a.execution.endTime - a.execution.startTime)))
-              console.log("  " + seconds(task.execution.endTime - task.execution.startTime) + "  " + task.cache.status.padEnd(4) + "  exit " + task.execution.exitCode + "  " + task.taskId);
-          }
-          '
-          rm -rf .turbo/runs
-
-  tests:
-    name: Record PR tests
-    needs: [tokenizer, shard]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: The Tokenizer Build of the tree is in the store or in this run
-        env:
-          TOKENIZER: ${{ needs.tokenizer.result }}
-        run: test "$TOKENIZER" = success
-      - name: Every shard passed
-        env:
-          RESULT: ${{ needs.shard.result }}
-        run: test "$RESULT" = success
+        run: mise run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}

@@ -65,7 +65,7 @@ describe("nightlyE2eNotifyProblems", () => {
     expect(nightlyE2eNotifyProblems(workflow)).toEqual([]);
   });
 
-  it("reports a trigger that is not the completed Nightly End-to-end Run on main", () => {
+  it("reports a trigger that is not the completed Nightly End-to-end Run on next", () => {
     expect(
       nightlyE2eNotifyProblems(
         once(
@@ -82,9 +82,9 @@ describe("nightlyE2eNotifyProblems", () => {
     ).toEqual([expect.stringContaining("only to the completed type")]);
     expect(
       nightlyE2eNotifyProblems(
-        once(workflow, "branches: [main]", "branches: [main, develop]"),
+        once(workflow, "branches: [next]", "branches: [next, develop]"),
       ),
-    ).toEqual([expect.stringContaining("only to main")]);
+    ).toEqual([expect.stringContaining("only to next")]);
   });
 
   it("reports permissions, checkout, and a success filter", () => {
@@ -92,8 +92,8 @@ describe("nightlyE2eNotifyProblems", () => {
       nightlyE2eNotifyProblems(
         once(
           workflow,
-          "branches: [main]\n\npermissions: {}",
-          "branches: [main]\n\npermissions:\n  contents: read",
+          "branches: [next]\n\npermissions: {}",
+          "branches: [next]\n\npermissions:\n  contents: read",
         ),
       ),
     ).toEqual([expect.stringContaining("permissions must be {}")]);

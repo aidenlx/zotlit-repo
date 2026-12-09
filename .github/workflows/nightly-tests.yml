@@ -9,12 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-tests-main
+  group: nightly-tests-next
 
 jobs:
   tokenizer:
     name: Tokenizer Build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/next'
     uses: ./.github/workflows/tokenizer-build.yml
     with:
       ref: ${{ github.sha }}
@@ -24,7 +24,7 @@ jobs:
   tokenizer-store:
     name: Store the Tokenizer Build
     needs: tokenizer
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.tokenizer.outputs.stored == 'false'
+    if: github.ref == 'refs/heads/next' && github.event_name != 'pull_request' && needs.tokenizer.outputs.stored == 'false'
     uses: ./.github/workflows/tokenizer-store.yml
     with:
       digest: ${{ needs.tokenizer.outputs.digest }}
@@ -36,7 +36,7 @@ jobs:
 
   test:
     needs: [tokenizer, tokenizer-store]
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
+    if: ${{ github.ref == 'refs/heads/next' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
     name: Tests of ${{ matrix.scope }} on ${{ matrix.system }}, shard ${{ matrix.shard }}
     strategy:
       fail-fast: false
@@ -137,7 +137,7 @@ jobs:
 
   release-checks:
     needs: [tokenizer, tokenizer-store]
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
+    if: ${{ github.ref == 'refs/heads/next' && !cancelled() && needs.tokenizer.result == 'success' && (needs.tokenizer.outputs.stored == 'true' || needs.tokenizer-store.result == 'success') }}
     name: Obsidian guideline review and Publish shell
     runs-on: ubuntu-latest
     timeout-minutes: 45

@@ -4,7 +4,7 @@ on:
   workflow_run:
     workflows: ["Nightly End-to-end Run"]
     types: [completed]
-    branches: [main]
+    branches: [next]
 
 permissions: {}
 

@@ -47,7 +47,7 @@ const {
 } = await yargs(hideBin(process.argv))
   .scriptName("pnpm verify")
   .usage(
-    "$0 [--local | --pr [--shard <index>/<total>] [--shipped] | --tests | --release] [--all | --base <ref>]",
+    "$0 [--local | --pr [--shard <index>/<total>] [--shipped] | --tests [--shard <index>/<total>] | --release] [--all | --base <ref>]",
   )
   .version(false)
   .option("local", {
@@ -56,11 +56,11 @@ const {
   })
   .option("pr", {
     type: "boolean",
-    describe: `Only the half that runs on the record PR: ${gateSteps("pr").join(", ")}`,
+    describe: `Only the half that runs on hosted runners: ${gateSteps("pr").join(", ")}`,
   })
   .option("shard", {
     type: "string",
-    describe: `With --pr: the tests of one shard, such as 1/3`,
+    describe: `With --pr or --tests: the tests of one shard, such as 1/3`,
     coerce: (value: string) => {
       const parsed = parseGateShard(value);
       if (!parsed)
@@ -97,7 +97,11 @@ const {
   .conflicts("pr", ["release", "tests"])
   .conflicts("release", ["tests", "base", "all"])
   .conflicts("all", "base")
-  .implies("shard", "pr")
+  .check(({ shard, pr, tests }) =>
+    shard === undefined || pr || tests
+      ? true
+      : `${GATE_SHARD_FLAG} needs --pr or --tests.`,
+  )
   .implies("shipped", "pr")
   .strict()
   .demandCommand(0, 0)
@@ -106,7 +110,7 @@ const {
 
 The full output is also written to ${VERIFY_LOG}. A passing task prints nothing; a failed task prints its whole log.
 
-A package's test task joins a shard before the last through the task tag ${GATE_SHARD_TAG}<index> in its turbo.json. The last shard runs every other test task, the root test tasks and Bundle. With --shipped, each shard leaves out the test tasks of the other workspaces and the root, and the last shard leaves out Bundle. With --pr, a failed test task leaves the other tasks of its shard running (${CI_CONTINUE}), so one CI run reports every failed package; a local run stops at the first failure.
+A package's test task joins a shard before the last through the task tag ${GATE_SHARD_TAG}<index> in its turbo.json. The last shard runs every other test task, the root test tasks and Bundle. With --shipped, each shard leaves out the test tasks of the other workspaces and the root, and the last shard leaves out Bundle. With --pr, or --tests in CI, a failed test task leaves the other tasks of its shard running (${CI_CONTINUE}), so one CI run reports every failed package; a local run stops at the first failure.
 
 Exit codes:
   0    passed
@@ -211,24 +215,11 @@ async function localSteps(): Promise<void> {
     checkGenerated("all", generatedRun),
   );
 
-  await gateStep(
-    "Lint",
-    () => sh`pnpm lint ${ci ? ["--", "-f", "github"] : []}`,
-  );
+  await gateStep("Lint", () => sh`pnpm lint`);
 
   await gateStep(
     "Snapshot size",
     () => sh`node packages/scripts/scripts/snapshot-size.ts`,
-  );
-
-  await gateStep(
-    "Record risk",
-    () => sh`node packages/scripts/scripts/check-record-risk.ts`,
-  );
-
-  await gateStep(
-    "Record file",
-    () => sh`node packages/scripts/scripts/check-record-file.ts`,
   );
 }
 
@@ -249,7 +240,7 @@ async function ciSteps(): Promise<void> {
       "pnpm",
     ];
     const excluded = shipped ? await linuxOnlyWorkspaces(root) : [];
-    await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr ? [CI_CONTINUE] : []} --concurrency=${ci ? 1 : 2}`;
+    await gated`${run} exec turbo run ${shardTestArgs(shard ?? { index: 1, total: 1 }, { excluded })} ${scope} ${pr || (ci && tests) ? [CI_CONTINUE] : []} --concurrency=${ci ? 1 : 2}`;
   });
 
   if (last && !shipped) {
@@ -285,7 +276,7 @@ async function releaseRuns(): Promise<void> {
 }
 
 function electronEnv(): { ZOTLIT_TEST_ELECTRON_PATH?: string } {
-  if (ci && !pr) return {};
+  if (ci && !pr && !tests) return {};
   const binary =
     process.env.ZOTLIT_TEST_ELECTRON_PATH ?? installedElectron(root);
   if (binary) return { ZOTLIT_TEST_ELECTRON_PATH: binary };

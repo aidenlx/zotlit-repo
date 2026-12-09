@@ -22,13 +22,13 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
-      - name: Only a run on main writes to the store
+      - name: Only a run on next writes to the store
         env:
           REF: ${{ github.ref }}
           EVENT: ${{ github.event_name }}
         run: |
-          if [ "$REF" != refs/heads/main ] || [ "$EVENT" = pull_request ]; then
-            echo "::error::Only a run on main writes to the store, and this is a $EVENT run on $REF."
+          if [ "$REF" != refs/heads/next ] || [ "$EVENT" = pull_request ]; then
+            echo "::error::Only a run on next writes to the store, and this is a $EVENT run on $REF."
             exit 1
           fi
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0

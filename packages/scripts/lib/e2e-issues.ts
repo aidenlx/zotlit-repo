@@ -3,6 +3,8 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { SOURCE_BRANCH } from "@zotlit/config/repositories";
+
 import type { E2eIssue, E2eIssues } from "./e2e-report.ts";
 
 const execFileAsync = promisify(execFile);
@@ -25,7 +27,7 @@ export async function lastPassingCommit(
     await run(
       [
         "api",
-        `repos/${repository}/actions/workflows/${workflow}/runs?branch=main&status=success&per_page=1`,
+        `repos/${repository}/actions/workflows/${workflow}/runs?branch=${SOURCE_BRANCH}&status=success&per_page=1`,
       ],
       directory,
     ),

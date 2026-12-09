@@ -2,11 +2,11 @@ name: Docs Deploy
 
 on:
   push:
-    branches: [main]
+    branches: [next]
   workflow_dispatch:
     inputs:
       ref:
-        description: "The commit, tag or branch to build (default: main)"
+        description: "The commit, tag or branch to build (default: next)"
         type: string
         default: ""
 
@@ -94,10 +94,10 @@ jobs:
           lfs: true
 
       - name: Key of the Git LFS objects
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/next'
         id: lfs
         run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/next'
         uses: actions/cache/save@v5
         with:
           path: .git/lfs

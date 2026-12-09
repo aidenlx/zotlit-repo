@@ -141,7 +141,7 @@ reports.push(
     ? {
         name: "Style recalculation",
         lines: [
-          "not measured (--no-style-recalc): the record PR of each land measures it",
+          "not measured (--no-style-recalc): pnpm verify and the Nightly Test Run measure it",
         ],
         failures: [],
       }
