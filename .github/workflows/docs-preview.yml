@@ -100,8 +100,11 @@ jobs:
       - name: Install docs dependencies
         run: pnpm install --frozen-lockfile --filter @zotlit/docs...
 
-      - name: Generated inputs of the build
-        run: pnpm turbo run transit generate:messages generate:query-functions --filter=@zotlit/docs
+      - name: Build for a Preview
+        run: pnpm turbo run build --filter=@zotlit/docs -- --mode "$LINE"
+        env:
+          CLOUDFLARE_PREVIEW_BUILD: "true"
+          VITE_MEDIA_ORIGIN: https://media.zotlit.com
 
       - name: Upload media
         run: pnpm --filter @zotlit/docs upload:media
@@ -110,16 +113,16 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Build and deploy the Preview
+      - name: Deploy the Preview
         id: deploy
         working-directory: apps/docs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          VITE_MEDIA_ORIGIN: https://media.zotlit.com
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/preview-output.ndjson
         run: |
-          pnpm exec cf previews deploy --mode "$LINE" --preview-name "$PREVIEW_NAME" | tee "$RUNNER_TEMP/preview.log"
+          set -o pipefail
+          pnpm exec cf previews deploy --prebuilt --mode "$LINE" --preview-name "$PREVIEW_NAME" | tee "$RUNNER_TEMP/preview.log"
           url=""
           if [ -f "$WRANGLER_OUTPUT_FILE_PATH" ]; then
             url=$(jq -r 'select(.type == "preview") | .preview_urls[0] // empty' "$WRANGLER_OUTPUT_FILE_PATH" | tail -n 1)
