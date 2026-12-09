@@ -5,6 +5,7 @@ import {
   parseTryTarget,
   pickNextBuild,
   pickPullRequestBuild,
+  pullRequestNotice,
   tryPaths,
 } from "./try-build.ts";
 
@@ -106,6 +107,40 @@ describe("pickPullRequestBuild", () => {
     expect(
       refusal(pickPullRequestBuild([run(1, "2026-12-09T01:00:00Z")], head)),
     ).toMatch(/no Try Build/);
+  });
+
+  it("sends a merged pull request without a build to next", () => {
+    const reason = refusal(pickPullRequestBuild([], head, "MERGED"));
+    expect(reason).toMatch(/is merged/);
+    expect(reason).toMatch(/mise run try next/);
+    expect(reason).not.toMatch(/owner/);
+  });
+
+  it("sends a closed pull request without a build to GitHub to reopen it", () => {
+    const reason = refusal(pickPullRequestBuild([], head, "CLOSED"));
+    expect(reason).toMatch(/is closed/);
+    expect(reason).toMatch(/Reopen/);
+    expect(reason).not.toMatch(/owner/);
+  });
+
+  it("does not ask the owner to fix the failed build of a merged or closed pull request", () => {
+    const failed = [
+      run(1, "2026-12-09T01:00:00Z", { headSha: head, conclusion: "failure" }),
+    ];
+    expect(refusal(pickPullRequestBuild(failed, head, "MERGED"))).toMatch(
+      /mise run try next/,
+    );
+    expect(refusal(pickPullRequestBuild(failed, head, "CLOSED"))).toMatch(
+      /Reopen/,
+    );
+  });
+});
+
+describe("pullRequestNotice", () => {
+  it("says nothing for an open pull request", () => {
+    expect(pullRequestNotice("OPEN")).toBeUndefined();
+    expect(pullRequestNotice("MERGED")).toMatch(/mise run try next/);
+    expect(pullRequestNotice("CLOSED")).toMatch(/not merged/);
   });
 });
 

@@ -50,18 +50,54 @@ function newestFirst(runs: readonly WorkflowRun[]): WorkflowRun[] {
   return [...runs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+export type PullRequestState = "OPEN" | "CLOSED" | "MERGED";
+
+export function pullRequestNotice(state: PullRequestState): string | undefined {
+  if (state === "CLOSED") {
+    return "This pull request is closed and was not merged. This opens its last build.";
+  }
+  if (state === "MERGED") {
+    return 'This pull request is merged. This opens its own last build; "mise run try next" opens it together with the other merged changes.';
+  }
+  return undefined;
+}
+
+function noBuildReason(state: PullRequestState, short: string): string {
+  if (state === "MERGED") {
+    return `CI made no Try Build of the head commit ${short}, and the pull request is merged.\nIts change is in next: run "mise run try next".`;
+  }
+  if (state === "CLOSED") {
+    return `CI made no Try Build of the head commit ${short}, and the pull request is closed.\nReopen the pull request on GitHub: CI makes a build a few minutes later.`;
+  }
+  return `CI has no Try Build of the head commit ${short} yet.\nCI makes one a few minutes after each push. If the pull request is older than the Try Build, ask its owner to push a new commit.`;
+}
+
+function failedBuildReason(
+  state: PullRequestState,
+  short: string,
+  run: WorkflowRun,
+): string {
+  const said = `The Try Build of the head commit ${short} ended with ${run.conclusion}: ${run.url}`;
+  if (state === "MERGED") {
+    return `${said}\nThe pull request is merged and its change is in next: run "mise run try next".`;
+  }
+  if (state === "CLOSED") {
+    return `${said}\nThe pull request is closed. Reopen it on GitHub to make CI build it again.`;
+  }
+  return `${said}\nThe pull request can be tried after its owner fixes the build.`;
+}
+
 export function pickPullRequestBuild(
   runs: readonly WorkflowRun[],
   headSha: string,
+  state: PullRequestState = "OPEN",
 ): BuildChoice {
   const ofHead = newestFirst(runs.filter((run) => run.headSha === headSha));
   const built = ofHead.find((run) => run.conclusion === "success");
   if (built) return { run: built };
   const latest = ofHead[0];
   if (!latest) {
-    return {
-      reason: `CI has no Try Build of the head commit ${headSha.slice(0, 9)} yet.\nCI makes one a few minutes after each push. If the pull request is older than the Try Build, ask its owner to push a new commit.`,
-    };
+    return { reason: noBuildReason(state, headSha.slice(0, 9)) };
   }
   if (latest.status !== "completed") {
     return {
@@ -69,7 +105,7 @@ export function pickPullRequestBuild(
     };
   }
   return {
-    reason: `The Try Build of the head commit ${headSha.slice(0, 9)} ended with ${latest.conclusion}: ${latest.url}\nThe pull request can be tried after its owner fixes the build.`,
+    reason: failedBuildReason(state, headSha.slice(0, 9), latest),
   };
 }
 

@@ -1,7 +1,19 @@
 #!/usr/bin/env node
-import type { TryTarget, WorkflowRun } from "#try-build";
+import type {
+  BuildChoice,
+  PullRequestState,
+  TryTarget,
+  WorkflowRun,
+} from "#try-build";
 import { spawn } from "node:child_process";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -14,6 +26,7 @@ import {
   parseTryTarget,
   pickNextBuild,
   pickPullRequestBuild,
+  pullRequestNotice,
   TRY_ARTIFACT,
   TRY_WORKFLOW,
   tryPaths,
@@ -24,8 +37,7 @@ const argv = await yargs(hideBin(process.argv))
   .usage(
     "$0 <pull-request | next>\n\nOpen the plugins that CI built for a pull request, or for the newest next, in a Fixture Vault of their own. Nothing is built on this computer.",
   )
-  .demandCommand(1, 1)
-  .strict()
+  .strictOptions()
   .version(false)
   .parse();
 
@@ -56,14 +68,16 @@ async function ask(
   return result.stdout;
 }
 
-async function findBuild(target: TryTarget) {
+async function findBuild(
+  target: TryTarget,
+): Promise<{ choice: BuildChoice; notice?: string | undefined }> {
   if (target.kind === "next") {
     const runs = JSON.parse(
       await ask(
         gh`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${TRY_WORKFLOW} --branch next --event push --limit 20 --json ${runFields}`,
       ),
     ) as WorkflowRun[];
-    return pickNextBuild(runs);
+    return { choice: pickNextBuild(runs) };
   }
   const view =
     await gh`gh pr view ${target.number} --repo ${SOURCE_REPOSITORY} --json headRefOid,title,state`;
@@ -79,26 +93,25 @@ async function findBuild(target: TryTarget) {
   }
   const { headRefOid, title, state } = JSON.parse(
     await ask(Promise.resolve(view)),
-  ) as { headRefOid: string; title: string; state: string };
+  ) as { headRefOid: string; title: string; state: PullRequestState };
   console.error(`#${target.number} ${title}`);
-  if (state === "CLOSED") {
-    console.error(
-      `This pull request is closed and was not merged. This opens its last build.`,
-    );
-  } else if (state === "MERGED") {
-    console.error(
-      `This pull request is merged. This opens its own last build; "mise run try next" opens it together with the other merged changes.`,
-    );
-  }
   const runs = JSON.parse(
     await ask(
       gh`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${TRY_WORKFLOW} --commit ${headRefOid} --limit 20 --json ${runFields}`,
     ),
   ) as WorkflowRun[];
-  return pickPullRequestBuild(runs, headRefOid);
+  return {
+    choice: pickPullRequestBuild(runs, headRefOid, state),
+    notice: pullRequestNotice(state),
+  };
 }
 
 async function main(): Promise<number> {
+  if (argv._.length !== 1) {
+    stop(
+      'Say what to open: "mise run try <number>" opens the build of the pull request with that number, and "mise run try next" opens the build of next.',
+    );
+  }
   let target: TryTarget;
   try {
     target = parseTryTarget(String(argv._[0]));
@@ -106,8 +119,9 @@ async function main(): Promise<number> {
     stop(error instanceof Error ? error.message : String(error));
   }
   const paths = tryPaths(workspaceRoot, target);
-  const choice = await findBuild(target);
+  const { choice, notice } = await findBuild(target);
   if ("reason" in choice) stop(choice.reason);
+  if (notice) console.error(notice);
   const { run } = choice;
   if (choice.newer) {
     console.error(
@@ -127,8 +141,10 @@ async function main(): Promise<number> {
     const download =
       await gh`gh run download ${run.databaseId} --repo ${SOURCE_REPOSITORY} --name ${TRY_ARTIFACT} --dir ${paths.download}`;
     if (download.exitCode !== 0) {
+      await rm(paths.download, { recursive: true, force: true });
+      await rmdir(paths.root).catch(() => undefined);
       stop(
-        `The build could not be downloaded: ${firstLine(download.stderr)}\nRun the command again. GitHub keeps a build for 90 days; an older one is gone, and its pull request needs a new push.`,
+        `The build could not be downloaded: ${firstLine(download.stderr)}\nRun the command again. GitHub keeps a build for 90 days and then deletes it; "mise run try next" opens the newest build of next.`,
       );
     }
     await writeFile(join(paths.download, "COMMIT"), `${run.headSha}\n`);
