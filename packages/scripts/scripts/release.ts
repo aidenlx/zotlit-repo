@@ -1,5 +1,11 @@
 import type { ReleaseLine } from "#release/lines";
-import type { PlannedBump, ReleaseBase, RunEvidence } from "#release/prepare";
+import type {
+  ChangelogEntry,
+  Messages,
+  PlannedBump,
+  ProductCommits,
+  ReleaseBase,
+} from "#release/prepare";
 import * as p from "@clack/prompts";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -21,12 +27,13 @@ import {
 } from "#release/bump";
 import { releaseLine, releaseTag } from "#release/lines";
 import {
+  changelogText,
   changeSubjects,
   isReleaseBase,
+  nightlyLine,
   packBump,
   RELEASE_BASES,
   releasePrBody,
-  changelogText,
 } from "#release/prepare";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -241,38 +248,55 @@ async function releaseBody(): Promise<string> {
       ...(reason === undefined ? {} : { reason }),
     }),
   );
-  const lead = bumps[0]!;
-  const changelogPath = join(
-    workspaceRoot,
-    "apps/docs/content/changelog",
-    `${lead.next}.mdx`,
-  );
-  const changelog =
-    lead.app.name === "obsidian" && existsSync(changelogPath)
-      ? {
-          version: lead.next,
-          text: changelogText(await readFile(changelogPath, "utf-8")),
-        }
-      : undefined;
-  const since = releaseTag(lead.app.name, lead.current);
-  const commits = (await hasTag(since))
-    ? changeSubjects(
-        (
-          await git`git log --no-merges --format=%s ${`${since}..${releaseBranch}`}`
-        ).stdout,
-      )
-    : [];
+  const commits: ProductCommits[] = [];
+  for (const { app, current } of bumps) {
+    const since = releaseTag(app.name, current);
+    commits.push({
+      display: app.display,
+      since: (await hasTag(since)) ? since : undefined,
+      subjects: (await hasTag(since))
+        ? changeSubjects(
+            (
+              await git`git log --no-merges --format=%s ${`${since}..${releaseBranch}`}`
+            ).stdout,
+          )
+        : [],
+    });
+  }
   return releasePrBody({
     base: releaseBranch,
     bumps: planned,
-    changelog,
+    changelog: await changelogEntry(),
     commits,
     evidence: await nightlyEvidence(),
   });
 }
 
-async function nightlyEvidence(): Promise<RunEvidence[]> {
-  const runs: RunEvidence[] = [];
+async function changelogEntry(): Promise<ChangelogEntry> {
+  const zotlit = bumps.find((b) => b.app.name === "obsidian");
+  if (zotlit === undefined) return { kind: "no-zotlit" };
+  const path = join(
+    workspaceRoot,
+    "apps/docs/content/changelog",
+    `${zotlit.next}.mdx`,
+  );
+  if (!existsSync(path)) return { kind: "missing", version: zotlit.next };
+  const messages = JSON.parse(
+    await readFile(join(workspaceRoot, "messages/en.json"), "utf-8"),
+  ) as Messages;
+  return {
+    kind: "entry",
+    version: zotlit.next,
+    text: changelogText(await readFile(path, "utf-8"), messages),
+  };
+}
+
+async function nightlyEvidence(): Promise<string[]> {
+  if (releaseBranch === "stable")
+    return [
+      "- The nightly runs (End-to-end Run, Test Run) run on `next` only, so this release from `stable` has no nightly result. The promotion PR that brought this code to `stable` ran the full suite.",
+    ];
+  const lines: string[] = [];
   for (const [name, workflow] of [
     ["Nightly End-to-end Run", "nightly-e2e.yml"],
     ["Nightly Test Run", "nightly-tests.yml"],
@@ -280,16 +304,30 @@ async function nightlyEvidence(): Promise<RunEvidence[]> {
     const listed = await git({
       nothrow: true,
     })`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${workflow} --branch ${releaseBranch} --limit 1 --json conclusion,url,headSha`;
-    if (listed.exitCode !== 0) continue;
+    if (listed.exitCode !== 0) {
+      lines.push(
+        nightlyLine(name, releaseBranch, {
+          kind: "error",
+          detail:
+            listed.stdout.trim().split("\n")[0] ?? `exit ${listed.exitCode}`,
+        }),
+      );
+      continue;
+    }
     const [run] = JSON.parse(listed.stdout) as {
       conclusion: string;
       url: string;
       headSha: string;
     }[];
-    if (run)
-      runs.push({ name, ...run, conclusion: run.conclusion || "running" });
+    lines.push(
+      nightlyLine(
+        name,
+        releaseBranch,
+        run ? { kind: "run", ...run } : { kind: "none" },
+      ),
+    );
   }
-  return runs;
+  return lines;
 }
 
 async function abandon(releaseRef: string): Promise<void> {

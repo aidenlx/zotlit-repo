@@ -137,7 +137,7 @@ say(
 for (const command of outward.commands) say(`  ${command}`);
 if (source.ok && source.hotfix) {
   say(
-    "\nA stable hotfix publishes from this machine. Land its changelog entry on main as a commit of its own, then put it on the production docs site with pnpm site:release --pick <record PR>.",
+    "\nA stable hotfix cut from a tag publishes from this machine. Open its changelog entry as a pull request to stable: its merge deploys zotlit.com. Bring the fix and the entry to next in pull requests of their own.",
   );
 }
 

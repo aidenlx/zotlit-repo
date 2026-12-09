@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  changelogText,
   changeSubjects,
+  nightlyLine,
   packBump,
   releasePrBody,
-  changelogText,
 } from "./prepare.ts";
 
 describe("packBump", () => {
@@ -56,15 +57,21 @@ describe("releasePrBody", () => {
         reason: "the Search Tokenizer changed since resources-1.0.0-beta.0",
       },
     ],
-    changelog: { version: "2.3.0-beta.1", text: "## New\n\n- A feature.\n" },
-    commits: ["feat(account): sign in"],
-    evidence: [
+    changelog: {
+      kind: "entry",
+      version: "2.3.0-beta.1",
+      text: "## New\n\n- A feature.\n",
+    },
+    commits: [
       {
-        name: "Nightly Test Run",
-        conclusion: "success",
-        url: "https://example.com/run",
-        headSha: "0123456789abcdef",
+        display: "@zotlit/obsidian",
+        since: "2.3.0-beta.0",
+        subjects: ["feat(account): sign in"],
       },
+      { display: "@zotlit/resources", since: undefined, subjects: [] },
+    ],
+    evidence: [
+      "- Nightly Test Run on `next`: success on 0123456789ab (https://example.com/run)",
     ],
   });
 
@@ -77,44 +84,129 @@ describe("releasePrBody", () => {
     );
   });
 
-  it("carries the changelog entry, the commits and the nightly evidence", () => {
+  it("carries the changelog entry, the commits of each product and the evidence", () => {
     expect(body).toContain("- A feature.");
+    expect(body).toContain("@zotlit/obsidian: commits since 2.3.0-beta.0 (1)");
     expect(body).toContain("- feat(account): sign in");
     expect(body).toContain(
-      "- Nightly Test Run: success on 0123456789ab (https://example.com/run)",
+      "@zotlit/resources: no earlier release tag, so no commit list.",
     );
+    expect(body).toContain("- Nightly Test Run on `next`: success");
   });
 
   it("lists the first 100 commits and counts the rest", () => {
     const many = releasePrBody({
       base: "next",
       bumps: [],
-      changelog: undefined,
-      commits: Array.from({ length: 103 }, (_, index) => `fix: ${index}`),
+      changelog: { kind: "no-zotlit" },
+      commits: [
+        {
+          display: "@zotlit/zotero",
+          since: "zt-2.3.0-beta.0",
+          subjects: Array.from({ length: 103 }, (_, index) => `fix: ${index}`),
+        },
+      ],
       evidence: [],
     });
     expect(many).toContain("- fix: 99\n- and 3 more");
     expect(many).not.toContain("- fix: 100");
   });
 
-  it("asks for a changelog entry when the docs have none", () => {
+  it("asks for the entry of a ZotLit version that the docs lack", () => {
     expect(
       releasePrBody({
-        base: "stable",
+        base: "next",
         bumps: [],
-        changelog: undefined,
+        changelog: { kind: "missing", version: "2.3.0-beta.2" },
         commits: [],
         evidence: [],
       }),
-    ).toContain("The docs have no changelog entry for this version.");
+    ).toContain("The docs have no changelog entry for ZotLit 2.3.0-beta.2.");
+  });
+
+  it("says that a release without a ZotLit version has no changelog entry by design", () => {
+    expect(
+      releasePrBody({
+        base: "next",
+        bumps: [],
+        changelog: { kind: "no-zotlit" },
+        commits: [],
+        evidence: [],
+      }),
+    ).toContain("This release has no new ZotLit version");
+  });
+});
+
+describe("nightlyLine", () => {
+  it("tells a run, no run and a failed lookup apart", () => {
+    expect(
+      nightlyLine("Nightly Test Run", "next", {
+        kind: "run",
+        conclusion: "failure",
+        url: "u",
+        headSha: "0123456789abcdef",
+      }),
+    ).toBe("- Nightly Test Run on `next`: failure on 0123456789ab (u)");
+    expect(nightlyLine("Nightly Test Run", "next", { kind: "none" })).toBe(
+      "- Nightly Test Run: no run on `next` yet.",
+    );
+    expect(
+      nightlyLine("Nightly Test Run", "next", {
+        kind: "error",
+        detail: "HTTP 401",
+      }),
+    ).toBe(
+      "- Nightly Test Run: unknown, because `gh run list` failed (HTTP 401).",
+    );
   });
 });
 
 describe("changelogText", () => {
+  const messages = {
+    item_search_index_building:
+      "Preparing search: {done} of {total} items done.",
+    settings_search_index_name: "Search index",
+    command_insert_citation_name: "Insert citation",
+    docs_settings: "Settings",
+    zotero: { menu: { label: "Update from Zotero" } },
+  };
+
   it("drops the frontmatter and the imports of an entry", () => {
     expect(
-      changelogText('---\ntitle: x\n---\nimport { m } from "#m";\n\nBody\n'),
+      changelogText(
+        '---\ntitle: x\n---\nimport { m } from "#m";\n\nBody\n',
+        messages,
+      ),
     ).toBe("\nBody\n");
+  });
+
+  it("writes each interface label as its English text, with its values", () => {
+    expect(
+      changelogText(
+        [
+          "> <UiLabel name={m.item_search_index_building({ done: 120, total: 7000 })} />",
+          "Run <Command inline name={m.command_insert_citation_name()} />.",
+          "Open <SettingsPath page={m.settings_search_index_name()} />.",
+          '<UiLabel name={m["zotero.menu.label"]()} /> and <UiLabel name={m["zotero.gone"]()} />',
+          "<Command inline>ZotLit: Open</Command>",
+          '<Callout type="info" title="Version requirements">',
+          "- Obsidian 1.14.5.",
+          "</Callout>",
+        ].join("\n"),
+        messages,
+      ),
+    ).toBe(
+      [
+        "> **Preparing search: 120 of 7000 items done.**",
+        "Run **Insert citation**.",
+        "Open **Settings > ZotLit > Search index**.",
+        "**Update from Zotero** and **`zotero.gone`**",
+        "**ZotLit: Open**",
+        "**Version requirements**",
+        "- Obsidian 1.14.5.",
+        "",
+      ].join("\n"),
+    );
   });
 });
 
