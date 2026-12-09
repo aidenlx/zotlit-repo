@@ -57,4 +57,4 @@ Docs walks, query measurements, and startup measurements use the host desktop un
 
 - **Query planner.** Run `pnpm --filter @zotlit/e2e measure:query` before release and after planner changes. Keep the vault window visible. Read the invocation in [query-measure.ts](src/query-measure.ts) and its report under `.scratch/query-measure/`.
 - **UI comparison.** `pnpm ui-diff <base-ref-or-worktree>` captures the plugin UI scenes of two builds in separate Obsidian instances and prints their difference. Scenes live in [ui-diff/scenes.ts](src/ui-diff/scenes.ts); `pnpm ui-diff --help` has the steps and output.
-- **Startup.** `pnpm --filter @zotlit/e2e measure:startup --check` measures production bundles in a separate Obsidian instance. `mise run startup` runs it, as the nightly task on mac2. For modes, profiling, and output, see [startup-measure.ts](src/startup-measure.ts).
+- **Startup.** `pnpm --filter @zotlit/e2e measure:startup --check` measures production bundles in a separate Obsidian instance. `mise run startup` runs it on the host; the release gate leaves it out. For modes, profiling, and output, see [startup-measure.ts](src/startup-measure.ts).

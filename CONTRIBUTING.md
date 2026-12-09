@@ -218,8 +218,8 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    (`release-check.yml`: the Obsidian guideline review, the Publish shell check
    and the Search Tokenizer in the Resource Pack) run on the PR. The maintainer
    merges it. `--dry-run` stops after the local commit and writes the PR body
-   to `.scratch/release-pr.md`. The start-up measurement is the nightly task
-   `mise run startup` on mac2.
+   to `.scratch/release-pr.md`. The release gate leaves out the start-up
+   measurement; `mise run startup` runs it on a desktop host.
 
    To release without prompts, name each app and its version: a bump that the
    current version offers, or an explicit version.

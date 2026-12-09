@@ -87,7 +87,7 @@ export function releasePrBody(options: {
           ({ name, conclusion, url, headSha }) =>
             `- ${name}: ${conclusion} on ${headSha.slice(0, 12)} (${url})`,
         )),
-    "- The start-up measurement runs as the nightly task on mac2 (`mise run startup`).",
+    "- The release gate leaves out the start-up measurement; `mise run startup` measures it on a desktop host.",
   ];
   return `${sections.join("\n")}\n`;
 }
