@@ -312,10 +312,12 @@ commit that names a commit of `next` with the same change, the same patch, or a 
 already holds). It skips a commit that changes only version numbers: the
 `version` of an app's `package.json`, and the `version`, `minAppVersion` and
 release entries of the generated `manifest.json` and `versions.json` files.
-It stops and lists each missing commit. It also stops at each released version
-entry of a `versions.json` file that only `stable` has or that `stable` changed:
-the forward port skips version commits, so a stable release leaves its entry
-for a pull request to `next`. A second run while the promotion PR of
+It stops and lists each missing commit. It also stops at each released version entry of a `versions.json` file
+that `stable` has and `next` lacks or lists with another value: bring the
+entry to `next` in a pull request (once the forward-port workflow runs on
+`stable`, it opens that pull request for each stable release), or, when `next`
+removed or changed it on purpose, make `stable` match in a pull request to
+`stable`. A second run while the promotion PR of
 the same `next` is open names that PR; a run after `next` moved names the open
 promotion PR that it leaves open beside the new one. `--dry-run` pushes nothing. `stable`
 has no promotion before the first one; `--since <commit>` names where the

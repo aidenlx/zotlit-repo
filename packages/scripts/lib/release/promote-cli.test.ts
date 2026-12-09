@@ -134,9 +134,7 @@ describe("pnpm promote", () => {
     expect(stopped.out).toContain(
       'versions.json: "2.2.5": "1.14.5" (next: none)',
     );
-    expect(stopped.out).toContain(
-      "Bring these entries to next in a pull request",
-    );
+    expect(stopped.out).toContain("bring it to next in a pull request");
 
     await repos.commit(work, "versions.json", {
       text: '{\n  "2.2.4": "1.14.5",\n  "2.2.5": "1.14.5"\n}\n',

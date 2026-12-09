@@ -5,37 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   forwardPortCheck,
-  isVersionOnly,
   onlyVersionLines,
   portedShas,
   versionGaps,
 } from "./forward-port.ts";
 
 import { git, makeGitRepos } from "#git-repos";
-
-describe("isVersionOnly", () => {
-  it("takes a commit that changes only version files", () => {
-    expect(
-      isVersionOnly([
-        "apps/obsidian/package.json",
-        "apps/reader/versions.json",
-        "manifest.json",
-        "versions.json",
-      ]),
-    ).toBe(true);
-  });
-
-  it.each([
-    [
-      "a fix beside a version",
-      ["apps/obsidian/package.json", "apps/obsidian/src/main.ts"],
-    ],
-    ["a package manifest outside apps", ["packages/db/package.json"]],
-    ["no paths", []],
-  ])("refuses %s", (_, paths) => {
-    expect(isVersionOnly(paths)).toBe(false);
-  });
-});
 
 describe("portedShas", () => {
   it("reads Forward-ported-from and cherry-pick lines anywhere in a message", () => {
@@ -86,6 +61,10 @@ describe("forwardPortCheck", () => {
       message: `fix: ported by trailer (#2)\n\nForward-ported-from: ${ported}`,
     });
     await git(work, "cherry-pick", picked);
+    await repos.commit(work, "b.txt", {
+      text: "b, changed again on next\n",
+      message: "fix: b again",
+    });
 
     const commits = await forwardPortCheck({
       cwd: work,
@@ -164,6 +143,46 @@ describe("forwardPortCheck", () => {
     expect(commits.map(({ sha }) => sha)).toEqual([after]);
   });
 
+  it("takes a change that next holds in a commit that also bumps a version", async () => {
+    const lines = (around: string, middle: string) =>
+      ["a", around, "c", "d", middle, "f", ""].join("\n");
+    await onStable("f.txt", lines("b", "e"), "feat: add f");
+    await onStable(
+      "manifest.json",
+      '{\n  "version": "2.2.4"\n}\n',
+      "feat: add the manifest",
+    );
+    await git(work, "merge", "-q", "--no-edit", "stable");
+    await repos.commit(work, "f.txt", {
+      text: lines("B", "e"),
+      message: "feat: b on next",
+    });
+    await repos.commit(work, "f.txt", {
+      text: lines("B", "E"),
+      message: "fix: e on next",
+    });
+    await git(work, "switch", "-q", "stable");
+    await writeFile(join(work, "f.txt"), lines("b", "E"));
+    await writeFile(
+      join(work, "manifest.json"),
+      '{\n  "version": "2.2.5"\n}\n',
+    );
+    await git(work, "add", "f.txt", "manifest.json");
+    await git(work, "commit", "-q", "-m", "fix: e, and release 2.2.5");
+    const fixed = await git(work, "rev-parse", "HEAD");
+    await git(work, "switch", "-q", "next");
+
+    const commits = await forwardPortCheck({
+      cwd: work,
+      next: "next",
+      stable: "stable",
+    });
+
+    expect(commits.map(({ sha, status }) => [sha, status])).toEqual([
+      [fixed, "on-next"],
+    ]);
+  });
+
   it("takes a commit picked from next only with the same change", async () => {
     const lines = (around: string, middle: string) =>
       ["a", around, "c", "d", middle, "f", ""].join("\n");
@@ -180,6 +199,10 @@ describe("forwardPortCheck", () => {
     const unrelated = await repos.commit(work, "u.txt", {
       text: "u\n",
       message: "feat: u on next",
+    });
+    await repos.commit(work, "f.txt", {
+      text: lines("B", "E2"),
+      message: "fix: e again on next",
     });
     const picked = await onStable(
       "f.txt",

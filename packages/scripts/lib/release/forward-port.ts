@@ -19,10 +19,6 @@ export function isVersionFile(path: string): boolean {
   );
 }
 
-export function isVersionOnly(paths: readonly string[]): boolean {
-  return paths.length > 0 && paths.every((path) => isVersionFile(path));
-}
-
 export function onlyVersionLines(path: string, patch: string): boolean {
   const allowed = APP_PACKAGE.test(path) ? PACKAGE_LINE : GENERATED_LINE;
   return patch
