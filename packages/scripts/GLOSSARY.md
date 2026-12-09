@@ -13,7 +13,7 @@ _Avoid_: acceptance fixture, standard fixture, test fixture
 
 **Fixture Spec**:
 The committed, reviewable description of the Fixture's semantic content — the
-single source of truth every build reproduces.
+single source of truth that every build reproduces (trial A).
 _Avoid_: fixture data, seed data
 
 **Fixture Vault**:
