@@ -118,5 +118,8 @@
     "fundingUrl": {
       "GitHub Sponsor": "https://github.com/sponsors/aidenlx"
     }
-  }
+  },
+  "keywords": [
+    "probe"
+  ]
 }
