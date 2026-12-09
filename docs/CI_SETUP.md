@@ -48,11 +48,13 @@ the rebased result, and `.github/workflows/record-pr.yml` runs
 pushes to `main`, the one long-lived branch, only when that check passes, and
 the Lefthook pre-push hook lets only `pnpm land` push `main`
 ([ADR 0126](adr/0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md),
-[ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)). `pnpm release` lands the
-version commit with the release gate.
+[ADR 0131](adr/0131-main-is-the-one-long-lived-branch.md)). `pnpm release` opens the
+Release PR of a version commit; `.github/workflows/release-check.yml` runs the
+release-only checks on each pull request that changes an app version.
 
-`.github/workflows/release.yml` runs on every push to `main`, and on manual
-dispatch on `main`. It publishes ZotLit and the Companion to the publish
+`.github/workflows/release.yml` runs on every push to `next` and `stable`, and on
+manual dispatch on either branch. Keep its file name: npm trusted publishing
+names it. It publishes ZotLit and the Companion to the publish
 repository `aidenlx/zotlit` (`RELEASE_REPOSITORY`) and ZotLit Reader to
 `aidenlx/zotlit-reader` (`PUBLISHED_PLUGINS.reader`), and keeps its steps in
 `packages/scripts/lib/release/`:
