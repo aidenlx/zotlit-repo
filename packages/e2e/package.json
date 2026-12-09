@@ -45,6 +45,7 @@
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
+    "@zotlit/search-tokenizer": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/web-library": "workspace:*",

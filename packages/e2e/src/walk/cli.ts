@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { parseRequest } from "./request.ts";
 import type { Reply, Request } from "./session.ts";
 import { SESSION_SOCKET, WalkSession, serve } from "./session.ts";
+import { buildFiles, copyDigest } from "./source.ts";
+import { RUN_FLAGS } from "./walk-mode.ts";
 
 function send(request: Request): Promise<Reply> {
   return new Promise((resolve, reject) => {
@@ -34,11 +36,29 @@ async function main(argv: string[]): Promise<number> {
       hostOut: join(hostOut, "walk"),
       messagesFile: join(process.cwd(), "messages", "en.json"),
       record: !argv.includes("--no-record"),
+      source: {
+        commit: need(argv[argv.indexOf("--commit") + 1], "the commit"),
+        copy: copyDigest(process.cwd()),
+        build: buildFiles(process.cwd()),
+        flags: Object.fromEntries(
+          RUN_FLAGS.flatMap((name) => {
+            const value = process.env[name];
+            return value === undefined || value === "" ? [] : [[name, value]];
+          }),
+        ),
+      },
     });
     await serve(session, async () => {});
     return 0;
   }
-  const reply = await send(parseRequest(argv));
+  let request: Request;
+  try {
+    request = parseRequest(argv, process.env);
+  } catch (error) {
+    console.error(Error.isError(error) ? error.message : String(error));
+    return 1;
+  }
+  const reply = await send(request);
   if (!reply.ok) {
     console.error(reply.error);
     return 1;

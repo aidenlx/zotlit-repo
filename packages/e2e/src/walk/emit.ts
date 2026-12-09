@@ -5,12 +5,14 @@ export type Step =
       verb: "click" | "doubleClick" | "rightClick" | "hover" | "sees" | "gone";
       loc: Loc;
     }
-  | { verb: "fill"; loc: Loc; text: string }
-  | { verb: "type"; text: string }
+  | { verb: "fill"; loc: Loc; text: Typed }
+  | { verb: "type"; text: Typed }
   | { verb: "press"; chord: string }
   | { verb: "command"; id: string }
   | { verb: "open"; path: string }
   | { verb: "reload" };
+
+export type Typed = string | { secret: string };
 
 export type MessageIndex = ReadonlyMap<string, readonly string[]>;
 
@@ -31,6 +33,12 @@ function text(value: string, messages: MessageIndex): string {
   return ids?.length === 1 ? `run.m.${ids[0]}()` : JSON.stringify(value);
 }
 
+function typed(value: Typed, messages: MessageIndex): string {
+  return typeof value === "string"
+    ? text(value, messages)
+    : `walk.secret(${JSON.stringify(value.secret)})`;
+}
+
 function loc(value: Loc, messages: MessageIndex): string {
   if (typeof value === "string") return JSON.stringify(value);
   const fields = Object.entries(value).map(
@@ -48,10 +56,10 @@ export function stepLine(step: Step, messages: MessageIndex): string {
   const args = ["run.vaultId"];
   switch (step.verb) {
     case "fill":
-      args.push(loc(step.loc, messages), text(step.text, messages));
+      args.push(loc(step.loc, messages), typed(step.text, messages));
       break;
     case "type":
-      args.push(text(step.text, messages));
+      args.push(typed(step.text, messages));
       break;
     case "press":
       args.push(JSON.stringify(step.chord));

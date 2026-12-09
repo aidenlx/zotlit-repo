@@ -65,7 +65,7 @@ export function parseLauncherArgs(argv: readonly string[]): LauncherArgs {
   return { kind: "run", repeat, vitestArgs };
 }
 
-const TOKENIZER_BUILD = "packages/search-tokenizer/libraries";
+export const TOKENIZER_BUILD = "packages/search-tokenizer/libraries";
 
 function tokenizerBuildFiles(workspaceRoot: string): string[] {
   const folder = resolve(workspaceRoot, TOKENIZER_BUILD);

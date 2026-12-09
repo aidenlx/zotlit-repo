@@ -246,11 +246,35 @@ export async function press(vaultId: string, chord: string): Promise<Acted> {
   return { window };
 }
 
-export async function type(vaultId: string, text: string): Promise<Acted> {
+export interface Secret {
+  secret: string;
+  value: string;
+}
+
+export function secret(name: string): Secret {
+  const value = process.env[name];
+  if (value === undefined)
+    throw new Error(
+      `Set ${name} in the environment of pnpm e2e; it passes only WALK_SECRET_* variables to a journey`,
+    );
+  return { secret: name, value };
+}
+
+const MASK_FOCUSED = `document.activeElement?.style?.setProperty("-webkit-text-security", "disc")`;
+
+async function insert(session: CdpSession, text: string | Secret) {
+  if (typeof text !== "string") await evaluate(session, MASK_FOCUSED);
+  await session.send("Input.insertText", {
+    text: typeof text === "string" ? text : text.value,
+  });
+}
+
+export async function type(
+  vaultId: string,
+  text: string | Secret,
+): Promise<Acted> {
   const window = await focusedWindow(vaultId);
-  await inWindow(window, (session) =>
-    session.send("Input.insertText", { text }),
-  );
+  await inWindow(window, (session) => insert(session, text));
   await settle();
   return { window };
 }
@@ -258,13 +282,13 @@ export async function type(vaultId: string, text: string): Promise<Acted> {
 export async function fill(
   vaultId: string,
   loc: Loc,
-  text: string,
+  text: string | Secret,
 ): Promise<Acted> {
   const { window, at } = await resolve(vaultId, loc);
   await inWindow(window, async (session) => {
     await mouse(session, at);
     await sendKey(session, "Ctrl+a");
-    await session.send("Input.insertText", { text });
+    await insert(session, text);
   });
   await settle();
   return { window };
@@ -318,7 +342,7 @@ export async function sees(
         facts.matched === 0 ? "missing" : "hidden",
         `${
           (facts.matched === 0 ? "Missing: " : "Not visible: ") + showLoc(loc)
-        } (waited ${timeout} ms)`,
+        } (waited ${timeout} ms${facts.near === undefined ? "" : `; one is named "${facts.near}": an accessible name has a space between the texts of its child elements`})`,
       );
     await delay(100);
   }

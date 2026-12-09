@@ -23,7 +23,10 @@ interface VitestJson {
 }
 
 export function readRunOutcome(results: string, run: number): RunOutcome {
-  const file = join(results, `run-${run}`, "results.json");
+  return readOutcome(join(results, `run-${run}`, "results.json"), run);
+}
+
+function readOutcome(file: string, run: number): RunOutcome {
   if (!existsSync(file))
     return {
       run,
@@ -70,9 +73,11 @@ export function formatRepeatReport(report: RepeatReport): string {
 
 export function writeRepeatReport(results: string, runs: number): RepeatReport {
   const report = summarizeRepeat(
-    Array.from({ length: runs }, (_, index) =>
-      readRunOutcome(results, index + 1),
-    ),
+    runs === 1
+      ? [readOutcome(join(results, "results.json"), 1)]
+      : Array.from({ length: runs }, (_, index) =>
+          readRunOutcome(results, index + 1),
+        ),
   );
   writeFileSync(
     join(results, "repeat.json"),

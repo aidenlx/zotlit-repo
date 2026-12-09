@@ -1,1 +1,6 @@
 export const WALK_ENV = "ZOTLIT_E2E_WALK";
+export const SECRET_PREFIX = "WALK_SECRET_";
+export const RUN_FLAGS = [
+  "ANNOTATION_SUGGESTER_ENABLED",
+  "ZOTLIT_E2E_PERFORMANCE",
+] as const;
