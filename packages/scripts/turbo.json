@@ -36,7 +36,6 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.claude/settings.json",
-        "$TURBO_ROOT$/.config/wt.toml",
         "$TURBO_ROOT$/.github/scripts/download-gz.sh",
         "$TURBO_ROOT$/.github/workflows/ci.yml",
         "$TURBO_ROOT$/.github/workflows/nightly-e2e-notify.yml",
