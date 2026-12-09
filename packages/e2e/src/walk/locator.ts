@@ -19,6 +19,7 @@ export type Loc =
 export interface LocFacts {
   matched: number;
   visible: number;
+  near?: string;
   hidden?: { element: string; reason: string };
   target?: { element: string; x: number; y: number; covering: string | null };
 }
@@ -39,6 +40,7 @@ export interface Locator {
 export function installLocator(): Locator {
   const INTERACTIVE =
     "button,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=switch],[role=radio],[role=combobox],[role=treeitem],[role=row],a,input,textarea,select,summary,.menu-item,.clickable-icon,.suggestion-item,.tree-item-self,.nav-file-title,.workspace-tab-header,[aria-label],[tabindex]";
+  const LISTED = `${INTERACTIVE},[role=heading],h1,h2,h3,h4,[role=dialog],.modal,.menu,.notice`;
   const norm = (text: string | null | undefined) =>
     (text ?? "").replaceAll(/\s+/g, " ").trim();
   const inputRole = (input: HTMLInputElement) => {
@@ -153,7 +155,7 @@ export function installLocator(): Locator {
       : [document];
     let els: Element[] = [];
     for (const scope of scopes)
-      els.push(...scope.querySelectorAll(l.sel ?? (l.any ? "*" : INTERACTIVE)));
+      els.push(...scope.querySelectorAll(l.sel ?? (l.any ? "*" : LISTED)));
     if (l.label != null)
       els = els.filter((e) => e.getAttribute("aria-label") === l.label);
     if (l.labelIncludes != null)
@@ -169,8 +171,10 @@ export function installLocator(): Locator {
           (e) => ![...e.children].some((c) => norm(c.textContent) === l.text),
         );
     }
-    if (l.textIncludes != null)
+    if (l.textIncludes != null) {
       els = els.filter((e) => norm(e.textContent).includes(l.textIncludes!));
+      els = els.filter((e) => !els.some((o) => o !== e && e.contains(o)));
+    }
     if (l.placeholder != null)
       els = els.filter((e) => e.getAttribute("placeholder") === l.placeholder);
     return els;
@@ -185,7 +189,17 @@ export function installLocator(): Locator {
     find: (loc) => pick(loc, shown(loc, candidates(loc))),
     probe(loc) {
       const all = candidates(loc);
-      if (all.length === 0) return { matched: 0, visible: 0 };
+      if (all.length === 0) {
+        if (typeof loc === "string" || loc.name == null)
+          return { matched: 0, visible: 0 };
+        const squash = (text: string) => text.replaceAll(/\s+/g, "");
+        const near = candidates({ ...loc, name: undefined }).find(
+          (e) => squash(nameOf(e)) === squash(loc.name!),
+        );
+        return near
+          ? { matched: 0, visible: 0, near: nameOf(near) }
+          : { matched: 0, visible: 0 };
+      }
       const visible = shown(loc, all);
       if (visible.length === 0)
         return {
@@ -222,13 +236,7 @@ export function installLocator(): Locator {
     snapshot(within) {
       const scope = within ? document.querySelector(within) : document;
       if (!scope) return [];
-      return [
-        ...scope.querySelectorAll(
-          `${
-            INTERACTIVE
-          },[role=heading],h1,h2,h3,h4,[role=dialog],.modal,.menu,.notice`,
-        ),
-      ]
+      return [...scope.querySelectorAll(LISTED)]
         .filter(isVisible)
         .slice(0, 300)
         .map((e) => ({
@@ -261,7 +269,12 @@ export function showLoc(loc: Loc): string {
 export function locate(loc: Loc, facts: LocFacts): { x: number; y: number } {
   const shown = showLoc(loc);
   if (facts.matched === 0)
-    throw new WalkError("missing", `Missing: ${shown} (no element matches)`);
+    throw new WalkError(
+      "missing",
+      facts.near === undefined
+        ? `Missing: ${shown} (no element matches)`
+        : `Missing: ${shown} (no element matches; one is named "${facts.near}": an accessible name has a space between the texts of its child elements)`,
+    );
   if (facts.hidden)
     throw new WalkError(
       "hidden",

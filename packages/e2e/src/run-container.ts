@@ -39,7 +39,7 @@ import {
   e2eResultsDir,
   publishE2eResultsDir,
 } from "./results-dir.ts";
-import { WALK_ENV } from "./walk/walk-mode.ts";
+import { SECRET_PREFIX, WALK_ENV } from "./walk/walk-mode.ts";
 
 const VNC_ENV = "ZOTLIT_E2E_VNC";
 const launcherArgs = hideBin(process.argv);
@@ -218,6 +218,9 @@ const child = spawn(
     "--env",
     WALK_ENV,
     ...(repeat > 1 ? ["--env", `ZOTLIT_E2E_REPEAT=${repeat}`] : []),
+    ...Object.keys(process.env)
+      .filter((name) => name.startsWith(SECRET_PREFIX))
+      .flatMap((name) => ["--env", name]),
     ...(vnc ? ["--publish", `127.0.0.1:${vnc}:5900`, "--env", VNC_ENV] : []),
     image.tag,
     ...vitestArgs,

@@ -27,8 +27,10 @@ const HELP = String.raw`Walk the plugin in the Run Container the way a user does
   mise run walk click <loc>           also: dblclick, rightclick, hover
   mise run walk fill <loc> <text>     click a field, select its text and type the new text
   mise run walk type <text>           type into the focused control
-                                      fill <loc> --secret NAME and type --secret NAME type the value of the
-                                      environment variable NAME: the evidence names NAME, and the field shows dots
+                                      fill <loc> --secret WALK_SECRET_<NAME> and type --secret WALK_SECRET_<NAME> type
+                                      the value of that environment variable: the evidence names the variable, and
+                                      the focused element shows dots until a reload (in a note: the whole editor).
+                                      pnpm e2e passes WALK_SECRET_* variables to a journey, so the line replays
   mise run walk press <key>           Enter, Escape, Tab, ArrowDown, Ctrl+p, Shift+Tab, a
   mise run walk command <id>          run an Obsidian command, such as zotlit:open-library-view
   mise run walk open <path>           open a vault file in a new tab
@@ -38,21 +40,25 @@ const HELP = String.raw`Walk the plugin in the Run Container the way a user does
                                       effect, and the video still shows it, with no caption
   mise run walk steps                 print the step lines so far
   mise run walk stop                  end the session, let the run finish, and print the evidence folder
-  mise run walk report <pr> [<dir>]  post the steps, screenshots and recording of the last session (or <dir>/walk)
-                                      on a pull request; it refuses a walk of another commit than the PR head or
-                                      with uncommitted edits (--other-source posts it with a warning);
-                                      --dry-run writes report.md and posts nothing
+  mise run walk report <pr> [<dir>]  upload the steps, shots and recording of the last session (or <dir>/walk) to
+                                      the R2 bucket zotlit-pr-evidence (kept 180 days) and post them on a pull request;
+                                      it refuses a walk whose copied files are not those of the PR head
+                                      (--other-source posts it with a warning); --dry-run writes report.md and
+                                      uploads nothing
 
 <loc> is a JSON object or a CSS selector. Fields of the object: role (button, link, textbox, checkbox,
 tab, menuitem, ...; native elements count), name (accessible name: aria-label, label or text), text,
 textIncludes, label (aria-label), labelIncludes, placeholder, sel (CSS), within (CSS of a container),
-nth, last, hidden. Example: '{"role":"button","name":"Show steps"}'.
+nth, last, hidden, any. Example: '{"role":"button","name":"Show steps"}'. Every verb searches the
+elements that look lists (controls, headings, dialogs, menus, notices); "any": true searches every
+element. textIncludes takes the innermost element that holds the text.
 
 Each successful step prints one TypeScript line for a journey, such as
   await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });
 and saves a screenshot of the window. A step that fails prints Missing:, Not visible: or Covered:
 and is not recorded. look, shot and eval are not recorded. The session folder holds steps.ts,
-steps.json (with the commit that the walk ran on), steps/*.png and shots/; stop adds recording.mkv,
+steps.json (with the commit and a hash of the files that the Run Container copied), steps/*.png and
+shots/; stop adds recording.mkv,
 steps.srt, walk.mp4 and walk.gif. Every typed text is in the step line, the caption, steps.json, the
 screenshots and the video: use --secret for a key, a password or a sign-in code.
 
@@ -158,16 +164,7 @@ async function start(): Promise<void> {
     cwd: root,
     encoding: "utf8",
   }).stdout.trim();
-  const dirty =
-    spawnSync("git", ["status", "--porcelain"], {
-      cwd: root,
-      encoding: "utf8",
-    }).stdout.trim() !== "";
-  guest(
-    container,
-    ["serve", vault, "--commit", commit, ...(dirty ? ["--dirty"] : [])],
-    { detach: true },
-  );
+  guest(container, ["serve", vault, "--commit", commit], { detach: true });
   for (let attempt = 0; ; attempt++) {
     const ping = guest(container, ["ping"]);
     if (ping.status === 0) break;
@@ -200,7 +197,7 @@ async function stop(): Promise<void> {
   console.log(`Evidence: ${join(current.results, "walk")}`);
 }
 
-function report(args: string[]): void {
+async function report(args: string[]): Promise<void> {
   const [number, dir] = args.filter((arg) => !arg.startsWith("--"));
   const pr = Number(number);
   if (!Number.isInteger(pr) || pr < 1)
@@ -208,7 +205,7 @@ function report(args: string[]): void {
       "Give the pull request number: mise run walk report <number> [<session folder>] [--dry-run] [--other-source]",
     );
   console.log(
-    postReport({
+    await postReport({
       root,
       pr,
       walkDir: dir === undefined ? latestSession(root) : resolve(dir, "walk"),
@@ -223,7 +220,7 @@ async function main(argv: string[]): Promise<void> {
     console.log(HELP);
   else if (argv[0] === "start") await start();
   else if (argv[0] === "stop") await stop();
-  else if (argv[0] === "report") report(argv.slice(1));
+  else if (argv[0] === "report") await report(argv.slice(1));
   else {
     const secret = argv.indexOf("--secret");
     const result = guest(readCurrent().container, argv, {

@@ -1,6 +1,7 @@
 import type { Typed } from "./emit.ts";
 import type { Loc } from "./locator.ts";
 import type { Request } from "./session.ts";
+import { SECRET_PREFIX } from "./walk-mode.ts";
 
 const LOC_VERBS = {
   click: "click",
@@ -33,6 +34,10 @@ function typed(
     argv[at + 1],
     "the name of the environment variable that holds the secret",
   );
+  if (!name.startsWith(SECRET_PREFIX))
+    throw new Error(
+      `Name the secret ${SECRET_PREFIX}…, such as ${SECRET_PREFIX}ZOTERO_KEY: pnpm e2e passes only those variables to a journey`,
+    );
   const value = env[name];
   if (value === undefined)
     throw new Error(`Set ${name} in the environment of mise run walk`);

@@ -1,0 +1,89 @@
+import { execFileSync } from "node:child_process";
+import {
+  mkdtemp,
+  rm,
+  writeFile,
+  mkdir,
+  chmod,
+  symlink,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { commitDigest, copyDigest } from "./source.ts";
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+let repo: string;
+let copy: string;
+
+beforeEach(async () => {
+  repo = await mkdtemp(join(tmpdir(), "walk-source-repo-"));
+  copy = await mkdtemp(join(tmpdir(), "walk-source-copy-"));
+  git(repo, "init", "-q");
+  await writeFile(
+    join(repo, ".gitattributes"),
+    "* text=auto eol=lf\n*.bin filter=lfs -text\n",
+  );
+  await writeFile(join(repo, "a.md"), "a\n");
+  await writeFile(join(repo, "run.sh"), "echo\n");
+  await chmod(join(repo, "run.sh"), 0o755);
+  await symlink("a.md", join(repo, "link.md"));
+  git(repo, "add", ".");
+  git(
+    repo,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-qm",
+    "one",
+  );
+});
+
+afterEach(async () => {
+  await rm(repo, { recursive: true, force: true });
+  await rm(copy, { recursive: true, force: true });
+});
+
+async function copyOf(files: Record<string, string>) {
+  git(copy, "init", "-q");
+  await writeFile(
+    join(copy, ".gitattributes"),
+    "* text=auto eol=lf\n*.bin filter=lfs -text\n",
+  );
+  await writeFile(join(copy, "run.sh"), "echo\n");
+  await chmod(join(copy, "run.sh"), 0o755);
+  await symlink("a.md", join(copy, "link.md"));
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(join(copy, path, ".."), { recursive: true });
+    await writeFile(join(copy, path), text);
+  }
+  git(copy, "add", "-f", ".");
+  return copyDigest(copy);
+}
+
+describe("the digest of the copied files", () => {
+  it("equals the digest of the commit when the copy has the same files, and skips the Tokenizer Build", async () => {
+    expect(
+      await copyOf({
+        "a.md": "a\n",
+        "packages/search-tokenizer/libraries/libtok.so": "binary",
+      }),
+    ).toBe(commitDigest(repo, "HEAD"));
+  });
+
+  it("differs when a file of the copy has other content or the copy has another file", async () => {
+    const head = commitDigest(repo, "HEAD");
+    expect(await copyOf({ "a.md": "edited\n" })).not.toBe(head);
+  });
+
+  it("differs for an untracked file", async () => {
+    expect(await copyOf({ "a.md": "a\n", "probe.txt": "x" })).not.toBe(
+      commitDigest(repo, "HEAD"),
+    );
+  });
+});

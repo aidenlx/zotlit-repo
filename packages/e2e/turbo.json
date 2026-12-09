@@ -24,6 +24,7 @@
         "ZOTLIT_E2E_PERFORMANCE",
         "ZOTLIT_E2E_HOLD",
         "ZOTLIT_E2E_WALK",
+        "WALK_SECRET_*",
         "ZOTLIT_RUN_CONTAINER",
         "DISPLAY",
         "XDG_CONFIG_HOME",

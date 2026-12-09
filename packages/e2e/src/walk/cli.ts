@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseRequest } from "./request.ts";
 import type { Reply, Request } from "./session.ts";
 import { SESSION_SOCKET, WalkSession, serve } from "./session.ts";
+import { copyDigest } from "./source.ts";
 
 function send(request: Request): Promise<Reply> {
   return new Promise((resolve, reject) => {
@@ -34,12 +35,10 @@ async function main(argv: string[]): Promise<number> {
       hostOut: join(hostOut, "walk"),
       messagesFile: join(process.cwd(), "messages", "en.json"),
       record: !argv.includes("--no-record"),
-      source: argv.includes("--commit")
-        ? {
-            commit: need(argv[argv.indexOf("--commit") + 1], "the commit"),
-            dirty: argv.includes("--dirty"),
-          }
-        : null,
+      source: {
+        commit: need(argv[argv.indexOf("--commit") + 1], "the commit"),
+        copy: copyDigest(process.cwd()),
+      },
     });
     await serve(session, async () => {});
     return 0;

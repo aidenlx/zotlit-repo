@@ -19,7 +19,7 @@ export type Request =
 
 export interface WalkSource {
   commit: string;
-  dirty: boolean;
+  copy: string;
 }
 
 export type Reply =

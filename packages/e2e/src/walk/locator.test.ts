@@ -65,4 +65,17 @@ describe("the walk locator", () => {
       message: `Covered: {"role":"button","name":"Show steps"} (${BUTTON} is under <div class="modal-bg">)`,
     });
   });
+
+  it("names the element whose name differs only in spaces", () => {
+    expect(
+      attempt(
+        { role: "option", name: "Titletitle" },
+        { matched: 0, visible: 0, near: "Title title" },
+      ),
+    ).toEqual({
+      kind: "missing",
+      message:
+        'Missing: {"role":"option","name":"Titletitle"} (no element matches; one is named "Title title": an accessible name has a space between the texts of its child elements)',
+    });
+  });
 });

@@ -1,50 +1,90 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
   readFileSync,
   readdirSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join, relative } from "node:path";
+import { basename, extname, join, relative } from "node:path";
 
 import type { StepRecord, WalkSource } from "./session.ts";
+import { commitDigest } from "./source.ts";
 
 export interface SessionEvidence {
   stamp: string;
   source: WalkSource | null;
   steps: StepRecord[];
+  shots: string[];
   files: string[];
   video: string | null;
   preview: string | null;
 }
 
-export const EVIDENCE_BRANCH = (pr: number) => `walk-evidence/pr-${pr}`;
+export const EVIDENCE_BUCKET = "zotlit-pr-evidence";
+export const EVIDENCE_HOST =
+  "https://pub-b5a7338e2af2433eae10d89320e189ff.r2.dev";
+export const RETENTION_DAYS = 180;
+/** GitHub's image proxy serves 5,093,483 bytes and refuses 5,366,833 (measured 2026-12-09): the limit is 5 MiB. */
+export const IMAGE_PROXY_LIMIT = 5 * 1024 * 1024;
 
-export const EVIDENCE_IDENTITY = {
-  GIT_AUTHOR_NAME: "ZotLit walk evidence",
-  GIT_AUTHOR_EMAIL: "walk-evidence@zotlit.invalid",
-  GIT_COMMITTER_NAME: "ZotLit walk evidence",
-  GIT_COMMITTER_EMAIL: "walk-evidence@zotlit.invalid",
+const CONTENT_TYPES: Record<string, string> = {
+  ".gif": "image/gif",
+  ".json": "application/json",
+  ".mp4": "video/mp4",
+  ".png": "image/png",
+  ".srt": "text/plain; charset=utf-8",
+  ".ts": "text/plain; charset=utf-8",
 };
 
-export function sourceProblem(
+export function evidenceKey({
+  repo,
+  pr,
+  token,
+  file,
+  bytes,
+}: {
+  repo: string;
+  pr: number;
+  token: string;
+  file: string;
+  bytes: Uint8Array;
+}): string {
+  return `${repo}/pr-${pr}/${token}/${createHash("sha256").update(bytes).digest("hex")}${extname(file)}`;
+}
+
+export interface SourceVerdict {
+  ran: string;
+  problem: string | null;
+}
+
+export function judgeSource(
   source: WalkSource | null,
-  head: string,
-): string | null {
-  if (source === null)
-    return "The session recorded no commit, so the report cannot say what the walk ran on.";
-  const problems = [
-    ...(source.commit === head
-      ? []
-      : [
-          `the walk ran on ${source.commit.slice(0, 9)}, not on the head ${head.slice(0, 9)} of the pull request`,
-        ]),
-    ...(source.dirty ? ["the worktree had uncommitted edits"] : []),
-  ];
-  return problems.length === 0 ? null : `${problems.join(", and ")}.`;
+  {
+    head,
+    headCopy,
+    commitCopy,
+  }: { head: string; headCopy: string; commitCopy: string | null },
+): SourceVerdict {
+  if (source?.copy === undefined)
+    return {
+      ran: "an unrecorded copy",
+      problem:
+        "the session recorded no hash of the copied files, so the report cannot say what the walk ran on.",
+    };
+  const commit = source.commit.slice(0, 9);
+  const clean = source.copy === commitCopy;
+  const ran = clean
+    ? commit
+    : `files that differ from ${commit} (uncommitted edits, or a change to the worktree while the walk started)`;
+  if (source.copy === headCopy) return { ran, problem: null };
+  return {
+    ran,
+    problem: clean
+      ? `the walk ran on ${commit}, not on the head ${head.slice(0, 9)} of the pull request.`
+      : `the copied files are not those of the head ${head.slice(0, 9)} of the pull request: uncommitted edits, or a change to the worktree while the walk started (the worktree was at ${commit} when the walk was ready).`,
+  };
 }
 
 export function readSession(walkDir: string): SessionEvidence {
@@ -54,17 +94,33 @@ export function readSession(walkDir: string): SessionEvidence {
     steps: StepRecord[];
     source?: WalkSource | null;
   };
-  const files = ["steps.ts", "steps.json", ...steps.map(({ shot }) => shot)];
+  const shots = existsSync(join(walkDir, "shots"))
+    ? readdirSync(join(walkDir, "shots"))
+        .filter((name) => name.endsWith(".png"))
+        .toSorted()
+        .map((name) => `shots/${name}`)
+    : [];
+  const files = [
+    "steps.ts",
+    "steps.json",
+    ...steps.map(({ shot }) => shot),
+    ...shots,
+  ];
   for (const extra of ["walk.mp4", "walk.gif", "steps.srt"])
     if (existsSync(join(walkDir, extra))) files.push(extra);
   return {
     stamp: basename(join(walkDir, "..")),
     source: source ?? null,
     steps,
+    shots,
     files,
     video: files.includes("walk.mp4") ? "walk.mp4" : null,
     preview: files.includes("walk.gif") ? "walk.gif" : null,
   };
+}
+
+function megabytes(size: number): string {
+  return `${(size / 1_048_576).toFixed(1)} MB`;
 }
 
 function clock(ms: number): string {
@@ -75,13 +131,13 @@ function clock(ms: number): string {
 export function reportBody(
   evidence: SessionEvidence,
   url: (file: string) => string,
-  { head, videoBytes }: { head: string; videoBytes: number | null },
+  {
+    verdict,
+    bytes,
+  }: { verdict: SourceVerdict; bytes: (file: string) => number },
 ): string {
   const last = evidence.steps.at(-1);
-  const problem = sourceProblem(evidence.source, head);
-  const ran = evidence.source
-    ? `${evidence.source.commit.slice(0, 9)}${evidence.source.dirty ? " with uncommitted edits" : ""}`
-    : "an unrecorded commit";
+  const { ran, problem } = verdict;
   const rows = evidence.steps.map(
     ({ n, line, startMs, shot }) =>
       `| ${n} | ${clock(startMs)} | \`${line.replaceAll("|", "\\|")}\` | <a href="${url(shot)}"><img src="${url(shot)}" width="240"></a> |`,
@@ -97,12 +153,17 @@ export function reportBody(
           `> [!WARNING]\n> This evidence is not of the head of the pull request: ${problem}`,
           "",
         ]),
-    ...(evidence.preview
-      ? [`![The walk with each step named](${url(evidence.preview)})`, ""]
-      : []),
+    ...(evidence.preview === null
+      ? []
+      : bytes(evidence.preview) <= IMAGE_PROXY_LIMIT
+        ? [`![The walk with each step named](${url(evidence.preview)})`, ""]
+        : [
+            `[Preview of the walk (GIF, ${megabytes(bytes(evidence.preview))}; above the 5 MB that GitHub shows inline)](${url(evidence.preview)})`,
+            "",
+          ]),
     ...(evidence.video
       ? [
-          `[Recording of the whole display (MP4${videoBytes === null ? "" : `, ${(videoBytes / 1_048_576).toFixed(1)} MB`})](${url(evidence.video)})`,
+          `[Recording of the whole display (MP4, ${megabytes(bytes(evidence.video))})](${url(evidence.video)})`,
           "",
         ]
       : []),
@@ -110,6 +171,17 @@ export function reportBody(
     "| --- | --- | --- | --- |",
     ...rows,
     "",
+    ...(evidence.shots.length === 0
+      ? []
+      : [
+          "| shot | screen |",
+          "| --- | --- |",
+          ...evidence.shots.map(
+            (shot) =>
+              `| ${basename(shot, ".png")} | <a href="${url(shot)}"><img src="${url(shot)}" width="240"></a> |`,
+          ),
+          "",
+        ]),
     "<details><summary>Step lines for the journey</summary>",
     "",
     "```ts",
@@ -118,76 +190,9 @@ export function reportBody(
     "",
     "</details>",
     "",
+    `The files of this report are deleted ${RETENTION_DAYS} days after the upload.`,
+    "",
   ].join("\n");
-}
-
-function git(
-  cwd: string,
-  args: string[],
-  env: Record<string, string> = {},
-): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    env: { ...process.env, ...env },
-  }).trim();
-}
-
-export function pushEvidence({
-  root,
-  walkDir,
-  evidence,
-  pr,
-}: {
-  root: string;
-  walkDir: string;
-  evidence: SessionEvidence;
-  pr: number;
-}): string {
-  const branch = EVIDENCE_BRANCH(pr);
-  const remoteTip = git(root, [
-    "ls-remote",
-    "origin",
-    `refs/heads/${branch}`,
-  ]).split("\t")[0];
-  const index = join(tmpdir(), `zotlit-walk-evidence-${process.pid}.index`);
-  rmSync(index, { force: true });
-  const env = { GIT_INDEX_FILE: index };
-  try {
-    if (remoteTip) {
-      git(root, ["fetch", "--quiet", "origin", `refs/heads/${branch}`]);
-      git(root, ["read-tree", remoteTip], env);
-    }
-    for (const file of evidence.files) {
-      const blob = git(root, ["hash-object", "-w", join(walkDir, file)]);
-      git(
-        root,
-        [
-          "update-index",
-          "--add",
-          "--cacheinfo",
-          `100644,${blob},${evidence.stamp}/${file}`,
-        ],
-        env,
-      );
-    }
-    const tree = git(root, ["write-tree"], env);
-    const commit = git(
-      root,
-      [
-        "commit-tree",
-        tree,
-        ...(remoteTip ? ["-p", remoteTip] : []),
-        "-m",
-        `Walk evidence ${evidence.stamp} for pull request #${pr}`,
-      ],
-      EVIDENCE_IDENTITY,
-    );
-    git(root, ["push", "--quiet", "origin", `${commit}:refs/heads/${branch}`]);
-    return commit;
-  } finally {
-    rmSync(index, { force: true });
-  }
 }
 
 export function latestSession(root: string): string {
@@ -202,7 +207,89 @@ export function latestSession(root: string): string {
   return latest;
 }
 
-export function postReport({
+function git(cwd: string, args: string[]): string {
+  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+}
+
+function putObject(
+  root: string,
+  { key, file }: { key: string; file: string },
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "pnpm",
+      [
+        "--filter",
+        "@zotlit/docs",
+        "exec",
+        "cf",
+        "r2",
+        "objects",
+        "put",
+        key,
+        "--bucket-name",
+        EVIDENCE_BUCKET,
+        "--content-type",
+        CONTENT_TYPES[extname(file)] ?? "application/octet-stream",
+        "--file",
+        file,
+        "--quiet",
+      ],
+      { cwd: root, stdio: ["ignore", "ignore", "pipe"] },
+    );
+    const errors: Buffer[] = [];
+    child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
+    child.on("error", reject);
+    child.on("exit", (code) => {
+      if (code === 0) resolve();
+      else
+        reject(
+          new Error(
+            `The upload of ${basename(file)} to the bucket ${EVIDENCE_BUCKET} failed (exit ${code}). Log in to Cloudflare with the cf CLI of @zotlit/docs, then report again.\n${Buffer.concat(errors).toString().trim().split("\n").slice(-3).join("\n")}`,
+          ),
+        );
+    });
+  });
+}
+
+async function uploadEvidence({
+  root,
+  walkDir,
+  files,
+  repo,
+  pr,
+}: {
+  root: string;
+  walkDir: string;
+  files: string[];
+  repo: string;
+  pr: number;
+}): Promise<Map<string, string>> {
+  const token = randomBytes(16).toString("hex");
+  const objects = files.map((file) => ({
+    name: file,
+    file: join(walkDir, file),
+    key: evidenceKey({
+      repo,
+      pr,
+      token,
+      file,
+      bytes: readFileSync(join(walkDir, file)),
+    }),
+  }));
+  const queue = [...objects];
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift())
+        await putObject(root, next);
+    }),
+  );
+  return new Map(
+    objects.map(({ name, key }) => [name, `${EVIDENCE_HOST}/${key}`]),
+  );
+}
+
+export async function postReport({
   root,
   pr,
   walkDir,
@@ -214,36 +301,57 @@ export function postReport({
   walkDir: string;
   dryRun?: boolean;
   otherSource?: boolean;
-}): string {
+}): Promise<string> {
   const evidence = readSession(walkDir);
   const head = execFileSync(
     "gh",
     ["pr", "view", String(pr), "--json", "headRefOid", "--jq", ".headRefOid"],
     { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ).trim();
-  const problem = sourceProblem(evidence.source, head);
-  if (problem !== null && !otherSource)
+  const known = (sha: string) =>
+    execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], {
+      cwd: root,
+      stdio: "ignore",
+    });
+  const fetchCommit = (sha: string) => {
+    try {
+      known(sha);
+    } catch {
+      git(root, ["fetch", "--quiet", "origin", sha]);
+    }
+  };
+  fetchCommit(head);
+  let commitCopy: string | null = null;
+  if (evidence.source)
+    try {
+      fetchCommit(evidence.source.commit);
+      commitCopy = commitDigest(root, evidence.source.commit);
+    } catch {
+      commitCopy = null;
+    }
+  const verdict = judgeSource(evidence.source, {
+    head,
+    headCopy: commitDigest(root, head),
+    commitCopy,
+  });
+  if (verdict.problem !== null && !otherSource)
     throw new Error(
-      `Not posted: ${problem} Walk the head of the pull request with a clean worktree, or add --other-source to post this walk with a warning.`,
+      `Not posted: ${verdict.problem} Walk the head of the pull request with a clean worktree, or add --other-source to post this walk with a warning.`,
     );
-  const commit = dryRun ? null : pushEvidence({ root, walkDir, evidence, pr });
   const repo = git(root, ["remote", "get-url", "origin"])
     .replace(/^.*github\.com[:/]/, "")
     .replace(/\.git$/, "");
-  const url = (file: string) =>
-    commit === null
-      ? file
-      : `https://raw.githubusercontent.com/${repo}/${commit}/${evidence.stamp}/${file}`;
-  const body = reportBody(evidence, url, {
-    head,
-    videoBytes: evidence.video
-      ? statSync(join(walkDir, evidence.video)).size
-      : null,
+  const urls = dryRun
+    ? null
+    : await uploadEvidence({ root, walkDir, files: evidence.files, repo, pr });
+  const body = reportBody(evidence, (file) => urls?.get(file) ?? file, {
+    verdict,
+    bytes: (file) => statSync(join(walkDir, file)).size,
   });
   const bodyFile = join(walkDir, "report.md");
   writeFileSync(bodyFile, body);
   if (dryRun)
-    return `Dry run: nothing pushed or posted. The comment would be ${bodyFile}`;
+    return `Dry run: nothing uploaded or posted. The comment would be ${bodyFile}`;
   const posted = execFileSync(
     "gh",
     ["pr", "comment", String(pr), "--body-file", bodyFile],

@@ -254,7 +254,9 @@ export interface Secret {
 export function secret(name: string): Secret {
   const value = process.env[name];
   if (value === undefined)
-    throw new Error(`Set ${name} in the environment of the walk`);
+    throw new Error(
+      `Set ${name} in the environment of pnpm e2e; it passes only WALK_SECRET_* variables to a journey`,
+    );
   return { secret: name, value };
 }
 
@@ -340,7 +342,7 @@ export async function sees(
         facts.matched === 0 ? "missing" : "hidden",
         `${
           (facts.matched === 0 ? "Missing: " : "Not visible: ") + showLoc(loc)
-        } (waited ${timeout} ms)`,
+        } (waited ${timeout} ms${facts.near === undefined ? "" : `; one is named "${facts.near}": an accessible name has a space between the texts of its child elements`})`,
       );
     await delay(100);
   }
