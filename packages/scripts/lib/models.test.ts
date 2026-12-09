@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   configRules,
-  driftOf,
   judge,
   parseManifest,
   readVerdict,
@@ -87,39 +86,5 @@ describe("verdicts", () => {
     expect(judge(design!, readVerdict(report([], ["A"], ["B"])))).toContain(
       "not checked: B",
     );
-  });
-});
-
-describe("coverage drift", () => {
-  const coverage = {
-    baseline: "0123456789abcdef",
-    files: [
-      { path: "a.ts", machine: "A.row", blob: "1" },
-      { path: "b.ts", blob: "2" },
-    ],
-  };
-
-  it("is quiet while every covered file matches", () => {
-    expect(
-      driftOf(coverage, (path) =>
-        path === "a.ts"
-          ? { blob: "1", text: 'name: "A.row"' }
-          : { blob: "2", text: "" },
-      ),
-    ).toEqual([]);
-  });
-
-  it("names a changed file, a gone file and a moved machine", () => {
-    expect(
-      driftOf(coverage, (path) =>
-        path === "a.ts"
-          ? { blob: "3", text: 'name: "B.row"' }
-          : { blob: undefined, text: undefined },
-      ),
-    ).toEqual([
-      'a.ts no longer defines the machine "A.row"',
-      "a.ts changed since 012345678",
-      "b.ts is gone since 012345678",
-    ]);
   });
 });

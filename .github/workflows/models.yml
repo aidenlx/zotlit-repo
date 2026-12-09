@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [next, stable]
     paths:
-      - "packages/account/**"
+      - "packages/account/models/**"
       - "packages/scripts/lib/models.ts"
       - "packages/scripts/scripts/models.ts"
       - ".github/workflows/models.yml"
@@ -17,44 +17,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  coverage:
-    name: Model coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          filter: blob:none
-      - uses: jdx/mise-action@v4
-      - run: mise run models:coverage
-
   check:
     name: Model checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Read access to zotlit-home
-        env:
-          KEY: ${{ secrets.ZOTLIT_HOME_DEPLOY_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::error::The statechart tool is in the private repo aidenlx/zotlit-home. Add a read-only deploy key of that repo as the secret ZOTLIT_HOME_DEPLOY_KEY of this repo."
-            exit 1
-          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: actions/checkout@v7
-        with:
-          repository: aidenlx/zotlit-home
-          ssh-key: ${{ secrets.ZOTLIT_HOME_DEPLOY_KEY }}
-          path: .zotlit-home
-          persist-credentials: false
       - uses: jdx/mise-action@v4
-      - name: Tools of the statechart tool
-        run: mise trust .zotlit-home/mise.toml && mise -C .zotlit-home install
       - run: mise run models
-        env:
-          ZOTLIT_HOME: ${{ github.workspace }}/.zotlit-home

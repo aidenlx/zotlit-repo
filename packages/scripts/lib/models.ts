@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-
 export interface ManifestRow {
   readonly config: string;
   readonly model: string;
@@ -12,24 +10,6 @@ export interface Verdict {
   readonly broken: readonly string[];
   readonly unchecked: readonly string[];
   readonly held: boolean;
-}
-
-export interface CoveredFile {
-  readonly path: string;
-  readonly machine?: string;
-  readonly blob: string;
-}
-
-export interface ModelCoverage {
-  readonly baseline: string;
-  readonly files: readonly CoveredFile[];
-}
-
-export type CoverageRecord = Readonly<Record<string, ModelCoverage>>;
-
-export interface FileNow {
-  readonly blob: string | undefined;
-  readonly text: string | undefined;
 }
 
 const NEG_CONTROL = "neg control";
@@ -174,33 +154,4 @@ export function controlsOf(
         row.expected.includes(rule),
     )
     .map((row) => row.config);
-}
-
-export function driftOf(
-  coverage: ModelCoverage,
-  now: (path: string) => FileNow,
-): string[] {
-  const since = coverage.baseline.slice(0, 9);
-  const drift: string[] = [];
-  for (const file of coverage.files) {
-    const current = now(file.path);
-    if (current.blob === undefined || current.text === undefined) {
-      drift.push(`${file.path} is gone since ${since}`);
-      continue;
-    }
-    if (
-      file.machine !== undefined &&
-      !current.text.includes(`name: "${file.machine}"`)
-    )
-      drift.push(
-        `${file.path} no longer defines the machine "${file.machine}"`,
-      );
-    if (current.blob !== file.blob)
-      drift.push(`${file.path} changed since ${since}`);
-  }
-  return drift;
-}
-
-export async function readCoverage(path: string): Promise<CoverageRecord> {
-  return JSON.parse(await readFile(path, "utf8")) as CoverageRecord;
 }

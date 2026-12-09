@@ -1,8 +1,15 @@
 #!/usr/bin/env node
-import type { CoverageRecord, ManifestRow, Verdict } from "#models";
+import type { ManifestRow, Verdict } from "#models";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+} from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
@@ -11,10 +18,8 @@ import {
   configRules,
   controlsOf,
   describeVerdict,
-  driftOf,
   judge,
   parseManifest,
-  readCoverage,
   readVerdict,
   uncontrolledRules,
 } from "#models";
@@ -50,23 +55,38 @@ const manifestOf = async (dir: string) =>
 
 const wanted = (model: string) => names.length === 0 || names.includes(model);
 
-function zotlitHome(): string {
-  const primary = dirname(
-    git("rev-parse", "--path-format=absolute", "--git-common-dir"),
-  );
-  const candidates = [
-    process.env.ZOTLIT_HOME,
-    join(root, "..", "zotlit-home"),
-    join(primary, "..", "zotlit-home"),
-  ].filter((path): path is string => path !== undefined && path !== "");
-  const home = candidates.find((path) =>
-    existsSync(join(path, "tools", "statechart")),
-  );
-  if (home === undefined)
-    throw new Error(
-      `The statechart tool of zotlit-home is not at ${candidates.join(" or ")}. Set ZOTLIT_HOME to the zotlit-home checkout.`,
+const STATECHART_REPO = "https://github.com/cursor/plugins.git";
+const STATECHART_COMMIT = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
+const STATECHART_DIR = "pstack/skills/statechart/scripts";
+
+async function statechart(): Promise<string> {
+  const home = join(tmpdir(), "zotlit-statechart");
+  const checkout = join(home, STATECHART_COMMIT);
+  const script = join(checkout, STATECHART_DIR, "statechart");
+  if (existsSync(script)) return script;
+  await mkdir(home, { recursive: true });
+  const fetching = await mkdtemp(join(home, "fetch-"));
+  const inFetch = (...args: string[]) =>
+    execFileSync("git", ["-C", fetching, ...args], { stdio: "pipe" });
+  try {
+    inFetch("init", "--quiet");
+    inFetch("remote", "add", "origin", STATECHART_REPO);
+    inFetch("sparse-checkout", "set", STATECHART_DIR);
+    inFetch(
+      "fetch",
+      "--quiet",
+      "--depth",
+      "1",
+      "--filter=blob:none",
+      "origin",
+      STATECHART_COMMIT,
     );
-  return resolve(home);
+    inFetch("checkout", "--quiet", "FETCH_HEAD");
+    await rename(fetching, checkout);
+  } finally {
+    await rm(fetching, { recursive: true, force: true });
+  }
+  return script;
 }
 
 async function pool<T, R>(
@@ -96,23 +116,17 @@ interface RunResult {
 }
 
 interface RunPlace {
-  readonly home: string;
+  readonly tool: string;
   readonly dir: string;
   readonly outRoot: string;
 }
 
 async function runRow(
-  { home, dir, outRoot }: RunPlace,
+  { tool, dir, outRoot }: RunPlace,
   row: ManifestRow,
 ): Promise<RunResult> {
   const out = join(outRoot, row.config);
   const args = [
-    "-C",
-    home,
-    "run",
-    "--quiet",
-    "statechart",
-    "--",
     join(dir, `${row.model}.tla`),
     "--config",
     join(dir, `${row.config}.cfg`),
@@ -120,7 +134,7 @@ async function runRow(
     "--out",
     out,
   ];
-  const result = await run("mise", args, { maxBuffer: 1 << 26 }).then(
+  const result = await run(tool, args, { maxBuffer: 1 << 26 }).then(
     () => ({ code: 0, output: "" }),
     (error: { code?: number; stdout?: string; stderr?: string }) => ({
       code: error.code ?? -1,
@@ -156,7 +170,7 @@ async function runRow(
 }
 
 async function check(): Promise<string[]> {
-  const home = zotlitHome();
+  const tool = await statechart();
   const outRoot =
     values.keep === undefined
       ? await mkdtemp(join(tmpdir(), "zotlit-models-"))
@@ -180,7 +194,7 @@ async function check(): Promise<string[]> {
         problems.push(`${row.config}: the manifest row has no .cfg`);
     const runnable = rows.filter((row) => configs.includes(row.config));
     const results = await pool(runnable, (row) =>
-      runRow({ home, dir, outRoot }, row),
+      runRow({ tool, dir, outRoot }, row),
     );
     console.log(
       `\n${dir.slice(root.length + 1)}\n\n| Config | Role | Expected | Result | Distinct states | Match |\n|---|---|---|---|---|---|`,
@@ -235,118 +249,15 @@ async function check(): Promise<string[]> {
   return problems;
 }
 
-const blobOf = (path: string) => {
-  try {
-    return git("hash-object", "--", path);
-  } catch {
-    return undefined;
-  }
-};
-
-const fileNow = (path: string) => {
-  const absolute = join(root, path);
-  return existsSync(absolute)
-    ? {
-        blob: blobOf(path),
-        text: readFileSync(absolute, "utf8"),
-      }
-    : { blob: undefined, text: undefined };
-};
-
-async function coverage(): Promise<string[]> {
-  const problems: string[] = [];
-  for (const dir of modelDirs()) {
-    const recordPath = join(dir, "coverage.json");
-    const record: CoverageRecord = existsSync(recordPath)
-      ? await readCoverage(recordPath)
-      : {};
-    const models = [
-      ...new Set((await manifestOf(dir)).map((row) => row.model)),
-    ].filter(wanted);
-    for (const model of models) {
-      const entry = record[model];
-      if (entry === undefined) {
-        problems.push(
-          `${model}: ${recordPath.slice(root.length + 1)} has no entry for it`,
-        );
-        continue;
-      }
-      try {
-        git("merge-base", "--is-ancestor", entry.baseline, "HEAD");
-      } catch {
-        problems.push(
-          `${model}: its baseline ${entry.baseline.slice(0, 9)} is not in the history of HEAD`,
-        );
-      }
-      const drift = driftOf(entry, fileNow);
-      if (drift.length === 0) {
-        console.log(
-          `${model}: its ${entry.files.length} covered files match the model as confirmed at ${entry.baseline.slice(0, 9)}.`,
-        );
-        continue;
-      }
-      problems.push(
-        `${model} needs a check against the code: ${drift.join("; ")}. Compare the model with the code and update the model when they differ. Then run: mise run models:confirm ${model}`,
-      );
-    }
-  }
-  return problems;
-}
-
-async function confirm(): Promise<string[]> {
-  if (names.length === 0)
-    return ["Name the models to confirm: mise run models:confirm <Model>"];
-  const problems: string[] = [];
-  let baseline: string;
-  try {
-    baseline = git("merge-base", "HEAD", "origin/next");
-  } catch {
-    baseline = git("rev-parse", "HEAD");
-  }
-  for (const dir of modelDirs()) {
-    const recordPath = join(dir, "coverage.json");
-    if (!existsSync(recordPath)) continue;
-    const record = { ...(await readCoverage(recordPath)) };
-    let changed = false;
-    for (const model of names) {
-      const entry = record[model];
-      if (entry === undefined) continue;
-      const files = entry.files.map((file) => {
-        const now = fileNow(file.path);
-        if (now.blob === undefined)
-          problems.push(`${model}: ${file.path} does not exist`);
-        else if (
-          file.machine !== undefined &&
-          !(now.text ?? "").includes(`name: "${file.machine}"`)
-        )
-          problems.push(
-            `${model}: ${file.path} does not define the machine "${file.machine}"`,
-          );
-        return { ...file, blob: now.blob ?? "" };
-      });
-      record[model] = { baseline, files };
-      changed = true;
-      console.log(
-        `${model}: confirmed against ${files.length} files on ${baseline.slice(0, 9)}.`,
-      );
-    }
-    if (changed)
-      await writeFile(recordPath, `${JSON.stringify(record, null, 2)}\n`);
-  }
-  return problems;
-}
-
 const commands: Record<string, () => Promise<string[]>> = {
   check,
-  coverage,
-  confirm,
 };
 
 try {
   const action = command === undefined ? undefined : commands[command];
   if (action === undefined)
     throw new Error(
-      "Usage: node packages/scripts/scripts/models.ts check|coverage|confirm [Model ...] [--keep DIR]",
+      "Usage: node packages/scripts/scripts/models.ts check [Model ...] [--keep DIR]",
     );
   const problems = await action();
   if (problems.length > 0) {
