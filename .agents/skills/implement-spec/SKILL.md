@@ -33,7 +33,7 @@ Start every subagent with a fresh context window, and brief it through **context
    3. A new implementer fixes the `Important` findings, the Nits you pick, the chosen architecture candidates, and the accepted `no-comments` reshape flags and encodings in one batch, each at its root (`policies/root-fixes.md`), and reruns the focused checks. Each other finding takes its outcome (`code-review` step 5). The review ends here.
    4. Write the record file with the finding lines of the scans and the deep review, and run the e2e journey of step 4. Run `pnpm land` when the person said to land, otherwise `pnpm land --draft`, and report the record PR URL. Notify peer sessions that build on the integration branch once.
 
-6. Run `wt remove <branch>` once for each branch you created, with `-D` for one merged into the integration branch. Keep the integration worktree while its PR is open, and list a worktree that the owner guard refuses in the hand-off. Done when your branches are gone from `git worktree list` and every other entry is unchanged.
+6. Run `wt remove <branch>` once for each branch you created, with `-D` for one merged into the integration branch. Keep the integration worktree while its PR is open, and list a worktree that `wt remove` refuses in the hand-off. Done when your branches are gone from `git worktree list` and every other entry is unchanged.
 
 ## Choices
 
