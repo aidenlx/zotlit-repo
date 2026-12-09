@@ -1,6 +1,6 @@
 {
   "name": "@zotlit/resources",
-  "version": "1.0.0-beta.0",
+  "version": "1.0.0-beta.1",
   "private": true,
   "description": "Data files for ZotLit: the Pandoc engine for the built-in export and reference formatting, and the search component for item search. ZotLit reads them when the pack is installed.",
   "author": "AidenLx",
