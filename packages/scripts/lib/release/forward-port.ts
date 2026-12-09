@@ -3,24 +3,17 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-const GENERATED_FILES = [
-  /^apps\/[^/]+\/versions\.json$/,
-  /^manifest\.json$/,
-  /^versions\.json$/,
-];
+const MANIFEST = /^manifest\.json$/;
 const APP_PACKAGE = /^apps\/[^/]+\/package\.json$/;
-const GENERATED_LINE =
-  /^[+-]\s*(?:"(?:version|minAppVersion|\d[^"]*)"\s*:\s*"[^"]*",?|[{}],?)$/;
-const PACKAGE_LINE = /^[+-]\s*(?:"version"\s*:\s*"[^"]*",?|[{}],?)$/;
+const MANIFEST_LINE = /^[+-]\s*"(?:version|minAppVersion)"\s*:\s*"[^"]*",?$/;
+const PACKAGE_LINE = /^[+-]\s*"version"\s*:\s*"[^"]*",?$/;
 
 export function isVersionFile(path: string): boolean {
-  return (
-    APP_PACKAGE.test(path) || GENERATED_FILES.some((file) => file.test(path))
-  );
+  return APP_PACKAGE.test(path) || MANIFEST.test(path);
 }
 
 export function onlyVersionLines(path: string, patch: string): boolean {
-  const allowed = APP_PACKAGE.test(path) ? PACKAGE_LINE : GENERATED_LINE;
+  const allowed = APP_PACKAGE.test(path) ? PACKAGE_LINE : MANIFEST_LINE;
   return patch
     .split("\n")
     .filter((line) => /^[+-]/.test(line) && !/^(?:\+\+\+|---) /.test(line))
