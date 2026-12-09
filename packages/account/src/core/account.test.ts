@@ -597,7 +597,7 @@ describe("the account core against the cloud stand-in", () => {
   );
 
   it.live(
-    "returns to the signed-out state when the sign-in is cancelled, and names the cancelled sign-in at its late callback (Authorize-neg-noWithdrawn)",
+    "returns to the signed-out state when the sign-in is cancelled, and names the cancelled sign-in at its late callback",
     () =>
       Effect.gen(function* () {
         const { service, answer, pending } = yield* signedInVault;
@@ -894,7 +894,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect(
-    "Tokens-neg-nextRead (C8): a vault that lost a refresh answer drops its tokens 5 s later with the lost-connection text, sends its old refresh token never again, and another vault of the account stays signed in",
+    "Tokens-neg-nextRead: a vault that lost a refresh answer drops its tokens 5 s later with the lost-connection text, sends its old refresh token never again, and another vault of the account stays signed in",
     () =>
       Effect.gen(function* () {
         const here = yield* signedInVault;
@@ -940,7 +940,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect(
-    "SignOut-neg-memoryMark (C8): a vault that lost a refresh answer keeps the mark across a restart, drops its tokens at the start after 5 s with no request, and another vault of the account stays signed in",
+    "a vault that lost a refresh answer keeps the mark across a restart, drops its tokens at the start after 5 s with no request, and another vault of the account stays signed in",
     () =>
       Effect.gen(function* () {
         const here = yield* signedInVault;

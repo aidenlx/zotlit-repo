@@ -596,7 +596,7 @@ const afterSteps = (trace: readonly TraceStep[]) =>
     valid,
   ).at(-1) ?? valid;
 
-describe("the token session replays the lost refresh answers of the Tokens model (D4)", () => {
+describe("the token session replays the lost refresh answers of the Tokens model", () => {
   it("Tokens-design: sends the same refresh token again within 5 s of the first send and holds the new access token", () => {
     const { expected, shown } = replayed(
       [

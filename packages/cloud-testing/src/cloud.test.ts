@@ -823,40 +823,38 @@ describe("the sign-ins that the cloud stand-in ends", () => {
       }),
   );
 
-  it.live(
-    "CrossClient-removeAll-neg-keepsCodes: ends an approved device code, so a poll of it gets no tokens",
-    () =>
-      Effect.gen(function* () {
-        const cloud = yield* Effect.acquireRelease(
-          Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
-          (cloud) => Effect.promise(() => cloud.stop()),
-        );
-        const account = yield* Effect.promise(() => cloud.createAccount(ADA));
-        const device = yield* Effect.promise(() =>
-          postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
-            scope: OAUTH_SCOPES.join(" "),
-            resource: audienceOf(cloud),
-          }),
-        );
-        yield* Effect.promise(() =>
-          answerCode(cloud.accountOrigin, String(device.body.user_code), ADA),
-        );
-
-        yield* Effect.promise(() => cloud.endSignIns(account.id));
-        const poll = yield* tokenRequest(cloud, {
-          grant_type: DEVICE_CODE_GRANT,
-          device_code: String(device.body.device_code),
+  it.live("ends an approved device code, so a poll of it gets no tokens", () =>
+    Effect.gen(function* () {
+      const cloud = yield* Effect.acquireRelease(
+        Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
+        (cloud) => Effect.promise(() => cloud.stop()),
+      );
+      const account = yield* Effect.promise(() => cloud.createAccount(ADA));
+      const device = yield* Effect.promise(() =>
+        postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
+          scope: OAUTH_SCOPES.join(" "),
           resource: audienceOf(cloud),
-        });
+        }),
+      );
+      yield* Effect.promise(() =>
+        answerCode(cloud.accountOrigin, String(device.body.user_code), ADA),
+      );
 
-        assert.deepStrictEqual(poll, {
-          status: 400,
-          body: {
-            error: "invalid_grant",
-            error_description: "Invalid device code",
-          },
-        });
-      }),
+      yield* Effect.promise(() => cloud.endSignIns(account.id));
+      const poll = yield* tokenRequest(cloud, {
+        grant_type: DEVICE_CODE_GRANT,
+        device_code: String(device.body.device_code),
+        resource: audienceOf(cloud),
+      });
+
+      assert.deepStrictEqual(poll, {
+        status: 400,
+        body: {
+          error: "invalid_grant",
+          error_description: "Invalid device code",
+        },
+      });
+    }),
   );
 });
 

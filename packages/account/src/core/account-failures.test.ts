@@ -1269,7 +1269,7 @@ describe("the requests of the account", () => {
   );
 
   it.effect(
-    "Authorize-neg-issuerLogOnly: ends the sign-in as failed, with no request, when the account address is plain HTTP on another computer",
+    "ends the sign-in as failed, with no request, when the account address is plain HTTP on another computer",
     () =>
       Effect.gen(function* () {
         const { cloud, browser, origins, service } = yield* vault;
@@ -1918,7 +1918,7 @@ describe("a sign-out", () => {
     ["asks for a later try", answers.json(429, { error: "slow_down" })],
     ["times out the request", answers.json(408, {})],
   ])(
-    "SignOut-neg-dropOnNoAnswer: leaves the vault signed out, with no record, and keeps the refresh token and the pending line for a later try when the revocation endpoint %s",
+    "leaves the vault signed out, with no record, and keeps the refresh token and the pending line for a later try when the revocation endpoint %s",
     ([, revoke]) =>
       Effect.gen(function* () {
         const { cloud, service, store, revoking, signedIn } = yield* vault;
@@ -2707,7 +2707,7 @@ describe("the poll of a sign-in with a code", () => {
   );
 
   it.effect(
-    "DeviceCode-design: keeps polling after a 502, which is no refusal, with the doubled wait of a lost poll, and signs in when the code is allowed",
+    "keeps polling after a 502, which is no refusal, with the doubled wait of a lost poll, and signs in when the code is allowed",
     () =>
       Effect.gen(function* () {
         const { cloud, service } = yield* vault;
@@ -3529,7 +3529,7 @@ describe("a refresh whose answer is lost (D4, D5)", () => {
   );
 
   it.effect(
-    "SignOut-neg-revokeUnsettled: a sign-out within 5 s of the lost answer sends no revocation",
+    "a sign-out within 5 s of the lost answer sends no revocation",
     () =>
       Effect.gen(function* () {
         const { cloud, service, store, revoking } = yield* lostRefresh;
@@ -3550,7 +3550,7 @@ describe("a refresh whose answer is lost (D4, D5)", () => {
   );
 });
 
-describe("a restart with the unsettled mark in the session record (D5)", () => {
+describe("a restart with the unsettled mark in the session record", () => {
   it.effect(
     "sends the same refresh token again at the start within 5 s of the first send and clears the mark",
     () =>
@@ -3620,10 +3620,7 @@ describe("a restart with the unsettled mark in the session record (D5)", () => {
       }),
   );
 
-  it.effect.each([
-    "SignOut-neg-memoryMark-desktop",
-    "SignOut-neg-memoryMark-mobile",
-  ])(
+  it.effect.each(["on the desktop", "on mobile"])(
     "%s: a sign-out after a restart with the mark sends no revocation of that refresh token, and sends the revocation that an earlier sign-out queued",
     () =>
       Effect.gen(function* () {

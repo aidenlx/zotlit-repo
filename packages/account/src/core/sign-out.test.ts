@@ -106,12 +106,12 @@ const replayedVault = (trace: readonly TraceStep[]) => {
   };
 };
 
-describe("the sign-out of the vault replays the paths of the SignOut model", () => {
+describe("the sign-out of the vault replays its paths", () => {
   it("starts with no revocation queued", () => {
     expect(SignOutMachine.initial).toEqual(none);
   });
 
-  it("chart-so-desktop: queues the revocation at the sign-out and ends the wait when it answers", () => {
+  it("on the desktop, queues the revocation at the sign-out and ends the wait when it answers", () => {
     const { expected, shown } = replayedVault([
       {
         action: "YouSignOutInObsidian",
@@ -125,7 +125,7 @@ describe("the sign-out of the vault replays the paths of the SignOut model", () 
     expect(shown).toEqual(expected);
   });
 
-  it("SignOut-desktop: queues no revocation after a refresh answer was lost", () => {
+  it("on the desktop, queues no revocation after a refresh answer was lost", () => {
     const { expected, shown } = replayedVault([
       {
         action: "YouSignOutInObsidian",
@@ -181,8 +181,8 @@ const restartedMark = (firstSentAt: number) => {
   return markOf(restarted ?? TokensMachine.initial);
 };
 
-describe("a sign-out after a lost refresh answer replays the SignOut model (D5)", () => {
-  it.each(["SignOut-neg-memoryMark-desktop", "SignOut-neg-memoryMark-mobile"])(
+describe("a sign-out after a lost refresh answer", () => {
+  it.each(["on the desktop", "on mobile"])(
     "%s: the mark survives a restart in the session record, so the sign-out queues no revocation",
     () => {
       const control = [
@@ -215,7 +215,7 @@ describe("a sign-out after a lost refresh answer replays the SignOut model (D5)"
     },
   );
 
-  it("SignOut-neg-revokeUnsettled: the sign-out with the mark set queues no revocation", () => {
+  it("the sign-out with the mark set queues no revocation", () => {
     const { expected, shown } = replayedVault([
       {
         action: "YouSignOutInObsidian",
@@ -226,7 +226,7 @@ describe("a sign-out after a lost refresh answer replays the SignOut model (D5)"
     expect(shown).not.toEqual(["Queued"]);
   });
 
-  it("SignOut-residual-unsettled: accepted: the sign-out with the mark set leaves the family that the lost answer rotated live on the cloud, with no revocation", () => {
+  it("accepted: the sign-out with the mark set leaves the family that the lost answer rotated live on the cloud, with no revocation", () => {
     const { expected, shown } = replayedVault([
       {
         action: "YouSignOutInObsidian",
@@ -316,12 +316,12 @@ const sheet: TraceNames<PageEvent> = {
   },
 };
 
-describe("the browser page replays the paths of the SignOut model", () => {
+describe("the browser page of the sign-out replays its paths", () => {
   it("starts with no page open", () => {
     expect(SheetMachine.initial).toEqual(SheetState.Closed());
   });
 
-  it("chart-so-mobile: Back closes the sign-out page, so the return after it finds no page to close", () => {
+  it("on mobile, Back closes the sign-out page, so the return after it finds no page to close", () => {
     const steps = fromTrace(
       [
         { action: "YouSignOutInObsidian", values: { sheet: "ask" } },
@@ -344,7 +344,7 @@ describe("the browser page replays the paths of the SignOut model", () => {
     ).toEqual(Option.none());
   });
 
-  it("chart-so-mobile: holds the sign-out page until it closes after the return", () => {
+  it("on mobile, holds the sign-out page until it closes after the return", () => {
     const steps = fromTrace(
       [
         { action: "YouSignOutInObsidian", values: { sheet: "ask" } },

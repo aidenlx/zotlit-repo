@@ -260,7 +260,7 @@ const step = (
 
 const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
   [
-    "Authorize-K1: a sign-in link, Continue, Allow, the tokens, the link opened again, and a sign-out",
+    "a sign-in link, Continue, Allow, the tokens, the link opened again, and a sign-out",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -275,7 +275,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K2: a password sign-in that the researcher denies, then allows",
+    "a password sign-in that the researcher denies, then allows",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -288,7 +288,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K3: a passkey sign-in cancelled in Obsidian and allowed in the browser after, then a new sign-in",
+    "a passkey sign-in cancelled in Obsidian and allowed in the browser after, then a new sign-in",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouCancel", { row: "out", notice: "cancelled" }),
@@ -302,7 +302,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K3: a sign-in cancelled in Obsidian before a restart and allowed in the browser after it names the cancelled sign-in once",
+    "a sign-in cancelled in Obsidian before a restart and allowed in the browser after it names the cancelled sign-in once",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -320,7 +320,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K4: a provider sign-in whose consent answers 429, then a callback from another issuer, then the callback opened again",
+    "a provider sign-in whose consent answers 429, then a callback from another issuer, then the callback opened again",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -335,7 +335,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K5-password: a password with an app code, then a restart and the link opened again while signed in",
+    "a password with an app code, then a restart and the link opened again while signed in",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -348,7 +348,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K5-link: a sign-in link that the cloud refuses, the password instead, and a callback that vault B hands over",
+    "a sign-in link that the cloud refuses, the password instead, and a callback that vault B hands over",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -360,7 +360,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K5-passkey: a lost callback and Open Obsidian again",
+    "a passkey sign-in with a lost callback and Open Obsidian again",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -371,7 +371,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "Authorize-K5-provider: a denied provider sign-in, then a Cancel",
+    "a denied provider sign-in, then a Cancel",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouSignIn"),
@@ -382,7 +382,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "chart-az: Cancel, a new sign-in, sign-out, and a failed callback",
+    "Cancel, a new sign-in, sign-out, and a failed callback",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouCancel", { row: "out", notice: "cancelled" }),
@@ -398,7 +398,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
     ],
   ],
   [
-    "chart-az: the callback after Cancel names the cancelled sign-in once, and the same link again is not known",
+    "the callback after Cancel names the cancelled sign-in once, and the same link again is not known",
     [
       step("YouSelectSignIn", { row: "signingIn", notice: "none" }),
       step("YouCancel", { row: "out", notice: "cancelled" }),
@@ -411,7 +411,7 @@ const AUTHORIZE_PATHS: readonly (readonly [string, readonly Step[]])[] = [
   ],
 ];
 
-describe("the sign-in through the browser replays the paths of the Authorize model", () => {
+describe("the sign-in through the browser replays its paths on the plugin", () => {
   it.effect.each(AUTHORIZE_PATHS)("%s", ([, trace]) =>
     Effect.gen(function* () {
       const shown = yield* authorizeShown(trace);
@@ -420,7 +420,7 @@ describe("the sign-in through the browser replays the paths of the Authorize mod
   );
 
   it.effect(
-    "Authorize-neg-unknownNotice: the link opened again after a restart shows no unknown-link notice while the vault is signed in (D7)",
+    "the link opened again after a restart shows no unknown-link notice while the vault is signed in",
     () =>
       Effect.gen(function* () {
         const control = [
@@ -443,7 +443,7 @@ describe("the sign-in through the browser replays the paths of the Authorize mod
   );
 
   it.effect(
-    "Authorize-neg-noWithdrawn: the callback of a sign-in cancelled in Obsidian shows the Withdrawn notice",
+    "the callback of a sign-in cancelled in Obsidian shows the Withdrawn notice",
     () =>
       Effect.gen(function* () {
         const control = [
@@ -467,7 +467,7 @@ describe("the sign-in through the browser replays the paths of the Authorize mod
   );
 
   it.effect(
-    "Authorize-neg-issuerLogOnly: a callback from another issuer shows that the sign-in failed and keeps the sign-in",
+    "a callback from another issuer shows that the sign-in failed and keeps the sign-in",
     () =>
       Effect.gen(function* () {
         const control = [
@@ -488,7 +488,7 @@ describe("the sign-in through the browser replays the paths of the Authorize mod
   );
 
   it.effect(
-    "Authorize-neg-bShows: the vault that did not start the sign-in shows no notice when it hands the callback over",
+    "the vault that did not start the sign-in shows no notice when it hands the callback over",
     () =>
       Effect.gen(function* () {
         const control = [
@@ -652,10 +652,10 @@ const dialogShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
   return shown;
 });
 
-describe("the Sign-in dialog of a code replays the paths of the DeviceCode model", () => {
+describe("the Sign-in dialog of a code replays its paths on the plugin", () => {
   it.effect.each<readonly [string, readonly Step[]]>([
     [
-      "DeviceCode-design: a refused code shows the time to try again, Try again after it gets a code, and Allow signs in",
+      "a refused code shows the time to try again, Try again after it gets a code, and Allow signs in",
       [
         step("YouSelectUseACode", { dlg: "getting" }),
         step("CodeAnswer", { dlg: "refused429", startAt: "shown" }),
@@ -670,7 +670,7 @@ describe("the Sign-in dialog of a code replays the paths of the DeviceCode model
       ],
     ],
     [
-      "DeviceCode-design: a code request with no answer closes the dialog with no notice, and Use a code after it gets a code",
+      "a code request with no answer closes the dialog with no notice, and Use a code after it gets a code",
       [
         step("YouSelectUseACode", { dlg: "getting" }),
         step("CodeAnswerLost", { dlg: "cancelled" }),
@@ -679,7 +679,7 @@ describe("the Sign-in dialog of a code replays the paths of the DeviceCode model
       ],
     ],
     [
-      "chart-dc: Cancel closes the dialog, an expired code says to start again, and a denied code ends as failed",
+      "Cancel closes the dialog, an expired code says to start again, and a denied code ends as failed",
       [
         step("YouSelectUseACode", { dlg: "getting" }),
         step("CodeAnswer", { dlg: "shown" }),
@@ -801,17 +801,17 @@ const signOutShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
   };
 });
 
-describe("the sign-out of a vault replays the paths of the SignOut model", () => {
+describe("the sign-out of a vault replays its paths on the plugin", () => {
   it.effect.each<readonly [string, readonly Step[]]>([
     [
-      "SignOut-desktop: the row shows the pending line until the revoke answers",
+      "on the desktop, the row shows the pending line until the revoke answers",
       [
         step("YouSignOutInObsidian", { rowA: "out", rq: "queued" }),
         step("RefreshRevokeAnswered", { rq: "done" }),
       ],
     ],
     [
-      "chart-so-desktop: a lost revoke request keeps the pending line",
+      "on the desktop, a lost revoke request keeps the pending line",
       [
         step("YouSignOutInObsidian", { rowA: "out", rq: "queued" }),
         step("RefreshRevokeRequestLost", { rq: "queued" }),
@@ -826,7 +826,7 @@ describe("the sign-out of a vault replays the paths of the SignOut model", () =>
 
   it.effect.each<readonly [string, readonly Step[]]>([
     [
-      "SignOut-mobile: the page asks, the session ends, and the page closes itself after the return",
+      "on mobile, the page asks, the session ends, and the page closes itself after the return",
       [
         step("YouSignOutInObsidian", {
           rowA: "out",
@@ -840,7 +840,7 @@ describe("the sign-out of a vault replays the paths of the SignOut model", () =>
       ],
     ],
     [
-      "chart-so-mobile: Back closes the page, so a return after it sends no close",
+      "on mobile, Back closes the page, so a return after it sends no close",
       [
         step("YouSignOutInObsidian", {
           rowA: "out",
@@ -857,7 +857,7 @@ describe("the sign-out of a vault replays the paths of the SignOut model", () =>
         yield* signOutShown(trace);
       assert.deepStrictEqual(shown, signOutExpected(trace));
       assert.lengthOf(ended, 1);
-      if (name.startsWith("chart-so-mobile")) {
+      if (name.includes("Back closes the page")) {
         yield* returnToObsidian;
         assert.deepStrictEqual(closes(), []);
       } else assert.deepStrictEqual(closes(), ["close"]);
@@ -865,7 +865,7 @@ describe("the sign-out of a vault replays the paths of the SignOut model", () =>
   );
 
   it.effect(
-    "SignOut-neg-noPendingLine: the row shows the pending line while the revocation of the sign-out waits",
+    "the row shows the pending line while the revocation of the sign-out waits",
     () =>
       Effect.gen(function* () {
         const control = [
@@ -878,7 +878,7 @@ describe("the sign-out of a vault replays the paths of the SignOut model", () =>
   );
 
   it.effect(
-    "SignOut-neg-dropOnNoAnswer: a revoke request with no answer keeps the revocation and the pending line",
+    "a revoke request with no answer keeps the revocation and the pending line",
     () =>
       Effect.gen(function* () {
         const control = [
@@ -890,25 +890,4 @@ describe("the sign-out of a vault replays the paths of the SignOut model", () =>
         assert.isTrue(shown.at(-1)?.pendingLine);
       }),
   );
-});
-
-const NOT_IN_THE_PLUGIN: Readonly<Record<string, string>> = {
-  "Authorize-neg-linkElsewhere": "not in the plugin: ticket 51",
-  "Authorize-neg-noRetryAt": "not in the plugin: ticket 60",
-  "chart-ac": "not in the plugin: ticket 48",
-  "SignOut-u5": "not in the plugin: ticket 56",
-  "SignOut-neg-noPatch": "not in the plugin: ticket 56",
-  "SignOut-neg-noRead": "not in the plugin: ticket 56",
-  "SignOut-neg-noTryAgain": "not in the plugin: ticket 56",
-  "SignOut-neg-optimistic": "not in the plugin: ticket 56",
-  "SignOut-neg-u5-noTimeout": "not in the plugin: ticket 56",
-};
-
-describe("the model configs with no plugin part", () => {
-  it.each(Object.entries(NOT_IN_THE_PLUGIN))("%s: %s", (config, owner) => {
-    assert.match(owner, /^not in the plugin: ticket \d+$/);
-    assert.isFalse(
-      AUTHORIZE_PATHS.some(([name]) => name.startsWith(`${config}:`)),
-    );
-  });
 });

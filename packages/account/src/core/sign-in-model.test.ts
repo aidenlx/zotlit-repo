@@ -399,7 +399,7 @@ describe("the notice of a callback", () => {
     expect(callbackNotice(failedWith("other-vault"), loading)).toBeUndefined();
   });
 
-  it("gives none for an unknown link while the vault is signed in (D7)", () => {
+  it("gives none for an unknown link while the vault is signed in", () => {
     expect(
       callbackNotice(failedWith("unknown-state"), loading),
     ).toBeUndefined();

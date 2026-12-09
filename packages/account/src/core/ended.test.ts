@@ -70,7 +70,7 @@ describe("the attempts that a callback ended", () => {
     );
   });
 
-  it("Authorize-K1: knows the attempt after the exchange of its callback", () => {
+  it("knows the attempt after the exchange of its callback", () => {
     const names: TraceNames<Event> = {
       variable: "endedKnown",
       events: { ACallback: () => used },
