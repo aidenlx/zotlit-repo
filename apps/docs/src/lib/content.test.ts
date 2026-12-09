@@ -8,6 +8,8 @@ const catalogPath = resolve(
   "../../../../messages/en.json",
 );
 
+const messageReference = /paraglide\/|\bm(?:\.\w+|\[["'])/;
+
 function getMdxFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -71,13 +73,22 @@ describe("MDX content", () => {
       readFileSync(path, "utf8")
         .split("\n")
         .flatMap((line, index) =>
-          /#paraglide\/|\bm(?:\.\w+|\[["'])/.test(line)
+          messageReference.test(line)
             ? [`${relative(contentDirectory, path)}:${index + 1}`]
             : [],
         ),
     );
 
     expect(messageReferences).toEqual([]);
+  });
+
+  it("reads each import of the Messages in a changelog entry as a reference", () => {
+    expect(
+      [
+        'import { m } from "#paraglide/messages.js";',
+        'import * as t from "../../src/paraglide/messages.js";',
+      ].filter((line) => !messageReference.test(line)),
+    ).toEqual([]);
   });
 
   it("names only Messages the catalog holds", () => {

@@ -4,4 +4,5 @@
 - MDX prose reaches a Message only through such a prop. The components own the emphasis and the `Settings > ZotLit` prefix (`<SettingsPath plugin="ZotLit Reader" …/>` for a setting of ZotLit Reader); keep other framing such as the `ZotLit:` command prefix, colons, and surrounding sentence at the call site.
 - ZotLit Companion labels (its Zotero preferences pane, menu entries, and Database Status panel) live under the `zotero` namespace and are reached through the bracket accessor: `<UiLabel name={m["zotero.menu_item_open.label"]()} />`. A plural label takes its count, e.g. `m["zotero.menu_item_update.label"]({ count: 2 })`.
 - Keep labels owned by Obsidian, Zotero, and other products as literal prose.
+- A changelog entry records a release, so it writes each ZotLit UI Label as static text, as the label read in that release, with no `m.*()` call or Messages import; `content.test.ts` checks this.
 - Account for every handwritten ZotLit UI Label in changed prose before completion.
