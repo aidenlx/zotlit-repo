@@ -43,3 +43,7 @@ export function delimited(
 ): string {
   return delimitedStart(format) + delimitedLines(lines, format);
 }
+
+export function ciLintProbe(): void {
+  debugger;
+}
