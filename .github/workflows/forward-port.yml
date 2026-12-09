@@ -1,0 +1,57 @@
+name: Forward Port
+
+on:
+  push:
+    branches: [stable]
+
+permissions:
+  contents: read
+
+jobs:
+  forward-port:
+    name: Forward-port to next
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: Iv23liz48CJgWSZuI6xY
+          private-key: ${{ secrets.ZOTLIT_LAND_APP_PRIVATE_KEY }}
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Open a pull request to next for each new commit on stable
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          NEXT: next
+        run: |
+          git config user.name "zotlit-land[bot]"
+          git config user.email "360732281+zotlit-land[bot]@users.noreply.github.com"
+          gh label create same-patch --force --color 0E8A16 --description "Forward-port with the same patch as on stable: merges when CI passes"
+          gh label create needs-verify --force --color D93F0B --description "Forward-port that differs from stable: needs an owner and a verifier"
+          bash .github/scripts/forward-port.sh "$BEFORE" "$AFTER" "origin/$NEXT" > "$RUNNER_TEMP/ports"
+          cat "$RUNNER_TEMP/ports"
+          while read -r verdict sha branch conflicts; do
+            [ "$verdict" = skip ] && continue
+            git push -q origin "$branch"
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" --jq '.[0].number // empty')
+            source="$sha from stable${pr:+ (#$pr)}"
+            if [ "$verdict" = same-patch ]; then
+              body="Forward-ports $source. The patch is the same as on stable (version numbers left out), so the verification of the stable change holds. This pull request merges when CI passes."
+              gh pr create --base "$NEXT" --head "$branch" --title "$(git log -1 --format=%s "$sha")" --body "$body" --label same-patch
+              gh pr merge "$branch" --auto --squash
+            else
+              why="The patch differs from the one on stable."
+              [ "$conflicts" = - ] || why="The change conflicted with next in ${conflicts//,/, }, and the conflict markers are committed."
+              body="Forward-ports $source. $why An owner makes it right for next, and a verifier checks it."
+              gh pr create --draft --base "$NEXT" --head "$branch" --title "$(git log -1 --format=%s "$sha")" --body "$body" --label needs-verify
+            fi
+          done < "$RUNNER_TEMP/ports"
