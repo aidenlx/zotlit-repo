@@ -4,9 +4,7 @@ import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
-import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { join, resolve } from "node:path";
 
 import type { DocsLine } from "./shared.ts";
 import { baseURL, zotlitBetaUrl } from "./shared.ts";
@@ -69,7 +67,7 @@ export async function agentSkillAssets(
   packageRoot: string,
   docsLine: DocsLine,
 ): Promise<Map<string, Uint8Array>> {
-  const workspaceRoot = await getWorkspaceRoot(packageRoot);
+  const workspaceRoot = resolve(packageRoot, "../..");
   const commitSha = resolvePinnedCommitSha(workspaceRoot);
   const assetBaseURL = docsLine === "beta" ? zotlitBetaUrl : baseURL;
 

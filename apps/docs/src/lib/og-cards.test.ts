@@ -1,7 +1,6 @@
 import { Schema } from "effect";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-
-import { getPackageRoot } from "@zotlit/scripts/package-roots";
 
 import { scanContent } from "./content-scan.ts";
 import { ogCards } from "./og-cards.ts";
@@ -15,7 +14,7 @@ const decodeFrontmatter = Schema.decodeUnknownSync(frontmatter);
 
 describe("docs OG cards", () => {
   it("title each card with the page's own title", async () => {
-    const packageRoot = getPackageRoot(import.meta.filename);
+    const packageRoot = resolve(import.meta.dirname, "../..");
     const cards = await ogCards(packageRoot);
     const pages = scanContent(packageRoot).docs.map((page) => ({
       url: ogImageUrl("docs", { slugs: page.slugs }),
@@ -28,7 +27,7 @@ describe("docs OG cards", () => {
   });
 
   it("give each Chinese edition a card with its own title", async () => {
-    const packageRoot = getPackageRoot(import.meta.filename);
+    const packageRoot = resolve(import.meta.dirname, "../..");
     const cards = await ogCards(packageRoot);
     const chinese = scanContent(packageRoot, { locale: "zh-CN" }).docs;
     expect(chinese.length).toBeGreaterThan(0);

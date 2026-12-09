@@ -1,14 +1,12 @@
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createServer, isRunnableDevEnvironment } from "vite";
 import { expect, test } from "vitest";
-
-import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import { chinesePagesPlugin } from "./chinese-pages-plugin.ts";
 
 test("refreshes locale metadata when native Chinese files are added, renamed, and removed", async () => {
-  const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
+  const workspaceRoot = resolve(import.meta.dirname, "../../../..");
   await mkdir(join(workspaceRoot, ".scratch"), { recursive: true });
   await using resources = new AsyncDisposableStack();
   const root = resources.adopt(
