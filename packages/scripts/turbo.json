@@ -18,7 +18,6 @@
         "!lib/agent-*.ts",
         "!lib/ai-attribution.ts",
         "!lib/commit-tree.ts",
-        "!lib/conventional-commit.ts",
         "!lib/e2e-*.ts",
         "!lib/format-versions.ts",
         "!lib/gate-*.ts",

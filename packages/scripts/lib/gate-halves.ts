@@ -12,11 +12,6 @@ const GATE_STEPS = {
 
 export type GateStep = keyof typeof GATE_STEPS;
 
-export const GATE_HALF_FLAGS = {
-  local: "--local",
-  pr: "--pr",
-} as const satisfies Record<GateHalf, string>;
-
 const AGENT_DOCS_STEPS: ReadonlySet<GateStep> = new Set([
   "Format",
   "Generated artifacts",
@@ -33,8 +28,4 @@ export function gateSteps(
       GATE_STEPS[step] === half &&
       (agentDocsOnly ? AGENT_DOCS_STEPS.has(step) : !LINT_COVERS.has(step)),
   );
-}
-
-export function verifyHalf(half: GateHalf) {
-  return ["pnpm", "verify", GATE_HALF_FLAGS[half]] as const;
 }

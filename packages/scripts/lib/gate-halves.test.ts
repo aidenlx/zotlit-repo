@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gateSteps, verifyHalf } from "./gate-halves.ts";
+import { gateSteps } from "./gate-halves.ts";
 
 describe("the gate halves", () => {
   it("gives the local half the checks that need no hosted runner, and the pr half the tests and bundles", () => {
@@ -20,10 +20,5 @@ describe("the gate halves", () => {
       "Agent guides",
     ]);
     expect(gateSteps("pr", { agentDocsOnly: true })).toEqual([]);
-  });
-
-  it("is the run line of each half", () => {
-    expect(verifyHalf("local")).toEqual(["pnpm", "verify", "--local"]);
-    expect(verifyHalf("pr")).toEqual(["pnpm", "verify", "--pr"]);
   });
 });
