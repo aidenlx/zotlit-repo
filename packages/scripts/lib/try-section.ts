@@ -6,12 +6,36 @@ const PRODUCT_ROOT =
 const TEST_PATH =
   /(\.test\.|\.spec\.|\/__fixtures__\/|\/__mocks__\/|\/tests?\/)/;
 
-export function interactionFiles(paths: readonly string[]): string[] {
-  return paths.filter(
-    (path) =>
-      path.startsWith("messages/") ||
-      (PRODUCT_ROOT.test(path) && UI_FILE.test(path) && !TEST_PATH.test(path)),
+const DOCS_MESSAGE = "docs_";
+
+export interface ChangedFile {
+  readonly filename: string;
+  readonly messageKeys?: readonly string[];
+}
+
+export function changedMessageKeys(
+  before: string | undefined,
+  after: string | undefined,
+): string[] {
+  const parse = (text: string | undefined) =>
+    (text === undefined ? {} : JSON.parse(text)) as Record<string, unknown>;
+  const old = parse(before);
+  const now = parse(after);
+  return [...new Set([...Object.keys(old), ...Object.keys(now)])].filter(
+    (key) => JSON.stringify(old[key]) !== JSON.stringify(now[key]),
   );
+}
+
+export function interactionFiles(files: readonly ChangedFile[]): string[] {
+  return files
+    .filter(({ filename, messageKeys }) =>
+      filename.startsWith("messages/")
+        ? (messageKeys?.some((key) => !key.startsWith(DOCS_MESSAGE)) ?? true)
+        : PRODUCT_ROOT.test(filename) &&
+          UI_FILE.test(filename) &&
+          !TEST_PATH.test(filename),
+    )
+    .map(({ filename }) => filename);
 }
 
 export function trySection(body: string): string | undefined {
@@ -32,9 +56,9 @@ export type TrySectionVerdict =
 
 export function checkTrySection(
   body: string,
-  paths: readonly string[],
+  files: readonly ChangedFile[],
 ): TrySectionVerdict {
-  const changed = interactionFiles(paths);
+  const changed = interactionFiles(files);
   if (changed.length === 0) {
     return {
       ok: true,
