@@ -25,7 +25,7 @@ Run commands from the repository root.
 
 - **Iterate.** Run a package’s single test file with its own Vitest config. Check types and lint with `pnpm lint:files <paths>`: Turbo runs the generators the files read, then type-aware oxlint checks the paths. Use `pnpm exec turbo run <task> --filter=<package>` for package builds and tests so prerequisite generators run. `pnpm lint` covers the whole repository.
 - **Verify.** `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. PR CI runs `mise run lint` and `mise run test`. `pnpm quality:fix` applies lint and formatting fixes.
-- **Release.** `pnpm verify --release` adds the release checks, full local End-to-end Run, and host start-up measurement. `pnpm release` commits the versions, runs that gate and opens the release pull request to `next`; `release.yml` publishes after the merge. The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
+- **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix); CI and the Release Check run the release checks, and `release.yml` publishes after the merge. The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
 
 ### Testing
 
