@@ -215,11 +215,81 @@ export const noGlobalResizeObserver: Rule = {
   },
 };
 
+const popoverMembers = new Set(["togglePopover"]);
+const popoverAttributes = new Set(["popover"]);
+const attributeLikeObjects = new Set(["dataset", "style"]);
+const attributeSetters = new Set([
+  "setAttribute",
+  "toggleAttribute",
+  "setAttr",
+  "attr",
+]);
+
+export const noHtmlPopover: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow the HTML popover attribute and togglePopover(), which put an element in the top layer.",
+    },
+    messages: {
+      topLayer:
+        "An element in the top layer paints over Obsidian's tooltips, notices, menus and modals. Use the Obsidian Menu or PinnedPopover from @zotlit/obsidian-kit, which stay on the body at the menu layer (apps/obsidian/docs/adr/0044-menus-and-popovers-are-obsidians-own-primitives.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    const named = (node: Node, names: ReadonlySet<string>): boolean =>
+      (node.type === "Identifier" && names.has(node.name)) ||
+      (node.type === "Literal" &&
+        typeof node.value === "string" &&
+        names.has(node.value));
+    return {
+      JSXAttribute(node) {
+        if (
+          node.name.type === "JSXIdentifier" &&
+          popoverAttributes.has(node.name.name)
+        )
+          context.report({ node, messageId: "topLayer" });
+      },
+      CallExpression(node) {
+        const callee = node.callee;
+        if (callee.type !== "MemberExpression") return;
+        if (!callee.computed && named(callee.property, popoverMembers))
+          context.report({ node, messageId: "topLayer" });
+        const [first] = node.arguments;
+        if (
+          !callee.computed &&
+          named(callee.property, attributeSetters) &&
+          first !== undefined &&
+          first.type === "Literal" &&
+          named(first, popoverAttributes)
+        )
+          context.report({ node, messageId: "topLayer" });
+      },
+      AssignmentExpression(node) {
+        const target = node.left;
+        if (
+          target.type === "MemberExpression" &&
+          !target.computed &&
+          named(target.property, popoverAttributes) &&
+          !(
+            target.object.type === "MemberExpression" &&
+            named(target.object.property, attributeLikeObjects)
+          )
+        )
+          context.report({ node, messageId: "topLayer" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-obsidian" },
   rules: {
     "no-cross-window-instanceof": noCrossWindowInstanceof,
     "no-global-resize-observer": noGlobalResizeObserver,
     "no-global-timer": noGlobalTimer,
+    "no-html-popover": noHtmlPopover,
   },
 };

@@ -69,6 +69,18 @@ export default defineConfig({
       },
     },
     {
+      // The shared UI components carry plugin classes and render into Obsidian.
+      files: ["packages/ui/src/**/*.{ts,tsx}"],
+      jsPlugins: [
+        "./packages/config/oxlint-plugin-obsidian-css.ts",
+        "./packages/config/oxlint-plugin-popout-windows.ts",
+      ],
+      rules: {
+        "zotlit-css/no-ancestor-has-variant": "error",
+        "zotlit-obsidian/no-html-popover": "error",
+      },
+    },
+    {
       // The startup probe evaluates its report script on purpose.
       files: ["packages/e2e/src/startup-probe.ts"],
       rules: { "no-eval": "off" },

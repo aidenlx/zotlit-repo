@@ -30,11 +30,11 @@ export function coversSkill(
   return !entry || !entry.computedHash;
 }
 
-const BLOCK_START = regex(
+export const BLOCK_START = regex(
   "^<!--\\s*(?:BEGIN:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):start)\\s*-->$",
 );
 const WHITESPACE = regex("\\s+");
-const BLOCK_END = regex(
+export const BLOCK_END = regex(
   "^<!--\\s*(?:END:(?<upper>[\\w-]+)|(?<lower>[\\w-]+):end)\\s*-->$",
 );
 

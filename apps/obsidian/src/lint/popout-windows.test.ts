@@ -5,6 +5,7 @@ import {
   noCrossWindowInstanceof,
   noGlobalResizeObserver,
   noGlobalTimer,
+  noHtmlPopover,
 } from "../../../../packages/config/oxlint-plugin-popout-windows.ts";
 
 RuleTester.describe = describe;
@@ -164,6 +165,44 @@ tester.run("no-global-resize-observer", noGlobalResizeObserver, {
     {
       code: "const { ResizeObserver } = activeWindow as typeof window; new ResizeObserver(measure)",
       errors: [{ messageId: "globalResizeObserver" }],
+    },
+  ],
+});
+
+const jsxTester = new RuleTester({
+  languageOptions: {
+    parserOptions: { lang: "tsx", ecmaFeatures: { jsx: true } },
+  },
+});
+
+jsxTester.run("no-html-popover", noHtmlPopover, {
+  valid: [
+    "handlers.showPopover({ citekey })",
+    "const host = { popover: FieldsPopover };",
+    "<Workbench fieldsPopover={FieldsPopover} />",
+    'el.setAttribute("aria-haspopup", "menu")',
+    "el.dataset.popover = 'open'",
+  ],
+  invalid: [
+    {
+      code: "<div popover />",
+      errors: [{ messageId: "topLayer" }],
+    },
+    {
+      code: '<div popover="manual" />',
+      errors: [{ messageId: "topLayer" }],
+    },
+    {
+      code: "panel.togglePopover()",
+      errors: [{ messageId: "topLayer" }],
+    },
+    {
+      code: 'panel.setAttribute("popover", "auto")',
+      errors: [{ messageId: "topLayer" }],
+    },
+    {
+      code: 'panel.popover = "auto"',
+      errors: [{ messageId: "topLayer" }],
     },
   ],
 });

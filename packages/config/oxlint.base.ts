@@ -121,8 +121,14 @@ export const datePattern = {
   message: dateFix,
 };
 
+export const zustandPattern = {
+  group: ["zustand", "zustand/**"],
+  message:
+    "Keep view state in Effect Atom (effect/reactivity) and read it through view atoms, so each fact has one owner and a read stops when its leaf closes (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+};
+
 export const baseImports = {
-  patterns: [parentImportPattern, datePattern],
+  patterns: [parentImportPattern, datePattern, zustandPattern],
   paths: [...itemQuerySchemaPaths, ...uniqueIdPaths, fileSystemAdapterPath],
 };
 
@@ -741,7 +747,7 @@ const baseConfig = defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [parentImportPattern, datePattern],
+            patterns: [parentImportPattern, datePattern, zustandPattern],
             paths: uniqueIdPaths,
           },
         ],
@@ -754,7 +760,7 @@ const baseConfig = defineConfig({
         "no-restricted-imports": [
           "error",
           {
-            patterns: [parentImportPattern, datePattern],
+            patterns: [parentImportPattern, datePattern, zustandPattern],
             paths: itemQuerySchemaPaths,
           },
         ],
