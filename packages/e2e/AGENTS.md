@@ -24,6 +24,12 @@ The nightly shards the desktop project by the file times in `timings-baseline.js
 
 Use `pnpm e2e:query` for the Query CLI cases. Ordinary e2e checks correctness and records timings. To enforce a hardware-sensitive limit, run the optional `pnpm e2e:performance` alone on the [reference MacBook](../../docs/adr/0116-e2e-timing-limits-use-a-reference-machine.md#reference-baseline).
 
+### Walk a workflow
+
+`mise run walk start` starts Obsidian with the Fixture vault in a Run Container and opens a walk session. `mise run walk help` lists the commands: `look` lists the visible controls by role and name, and `click`, `fill`, `press` and the other actions act with trusted input. Each successful action prints one journey line, such as `await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });`, and saves a screenshot. `drop` removes the last step after an exploring action. A failed action prints `Missing:`, `Not visible:` or `Covered:`. `mise run walk stop` lets the run end; the session folder `.scratch/walk/<time>/walk/` holds `steps.ts`, `steps.json` and the screenshots.
+
+In a new journey, import `* as walk from "./walk/walk.ts"`, paste the step lines, and write each assertion with `obRunUntil`. A re-walk rewrites only the step lines. Locate by role and name; use `sel` with a `data-*` hook when a control has no name.
+
 ## Page callbacks
 
 Use `obRun` from [obsidian-cli.ts](src/obsidian-cli.ts) for page code. The callback is serialized. Pass host values as JSON arguments and return JSON data. For example:

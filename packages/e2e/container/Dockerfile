@@ -11,6 +11,7 @@ RUN node -p 'require("node:tls").rootCertificates.join("\n")' > /tmp/snapshot-ca
         ca-certificates \
         curl \
         dbus-x11 \
+        ffmpeg \
         fonts-dejavu-core \
         fonts-liberation \
         git \

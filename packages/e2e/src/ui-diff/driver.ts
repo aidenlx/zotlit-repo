@@ -1,3 +1,4 @@
+import type { Loc } from "#walk/locator.ts";
 import { setTimeout as delay } from "node:timers/promises";
 
 import type { CdpSession } from "@zotlit/scripts/obsidian-cdp";
@@ -5,22 +6,7 @@ import type { CdpSession } from "@zotlit/scripts/obsidian-cdp";
 import { PAGE_LIB } from "./page-lib.ts";
 import { WINDOW } from "./paths.ts";
 
-export type Loc =
-  | string
-  | {
-      sel?: string;
-      within?: string;
-      label?: string;
-      labelIncludes?: string;
-      role?: string;
-      text?: string;
-      textIncludes?: string;
-      placeholder?: string;
-      any?: boolean;
-      hidden?: boolean;
-      nth?: number;
-      last?: boolean;
-    };
+export type { Loc };
 
 export interface Dump {
   styles: string[][];

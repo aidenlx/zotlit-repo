@@ -23,6 +23,7 @@
         "ZOTLIT_E2E_REQUIRED",
         "ZOTLIT_E2E_PERFORMANCE",
         "ZOTLIT_E2E_HOLD",
+        "ZOTLIT_E2E_WALK",
         "ZOTLIT_RUN_CONTAINER",
         "DISPLAY",
         "XDG_CONFIG_HOME",

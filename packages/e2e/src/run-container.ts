@@ -33,11 +33,13 @@ import {
 } from "./disk-gc.ts";
 import { HOLD_ENV, HOLD_FILE } from "./hold-mode.ts";
 import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
+import { formatRepeatReport, writeRepeatReport } from "./repeat-report.ts";
 import {
   E2E_RESULTS_ENV,
   e2eResultsDir,
   publishE2eResultsDir,
 } from "./results-dir.ts";
+import { WALK_ENV } from "./walk/walk-mode.ts";
 
 const VNC_ENV = "ZOTLIT_E2E_VNC";
 const launcherArgs = hideBin(process.argv);
@@ -52,7 +54,7 @@ const help = yargs([])
   .option("repeat", {
     type: "number",
     description:
-      "Run the selected cases N times in one container start. Each run starts a new Obsidian, Zotero and vault, and writes its evidence to run-<n>/ in the evidence folder. The exit status is 1 when a run failed.",
+      "Run the selected cases N times in one container start. Each run starts a new Obsidian, Zotero and vault, and writes its evidence to run-<n>/ in the evidence folder. The launcher prints the pass rate and the failing cases and writes them to repeat.json. The exit status is 1 when a run failed.",
   })
   .help()
   .epilogue(
@@ -213,6 +215,8 @@ const child = spawn(
     E2E_PERFORMANCE_ENV,
     "--env",
     HOLD_ENV,
+    "--env",
+    WALK_ENV,
     ...(repeat > 1 ? ["--env", `ZOTLIT_E2E_REPEAT=${repeat}`] : []),
     ...(vnc ? ["--publish", `127.0.0.1:${vnc}:5900`, "--env", VNC_ENV] : []),
     image.tag,
@@ -232,4 +236,6 @@ child.on("error", (error) => {
 });
 child.on("exit", (code, signal) => {
   process.exitCode = code ?? 128 + (signal ? constants.signals[signal] : 0);
+  if (repeat > 1 && signal === null)
+    console.log(formatRepeatReport(writeRepeatReport(results, repeat)));
 });

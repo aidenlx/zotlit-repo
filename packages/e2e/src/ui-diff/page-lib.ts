@@ -1,4 +1,8 @@
-export const PAGE_LIB = String.raw`
+import { LOCATOR_SOURCE } from "#walk/locator.ts";
+
+export const PAGE_LIB =
+  LOCATOR_SOURCE +
+  String.raw`
 (() => {
   if (window.__u) return;
   const PROPS = [
@@ -23,25 +27,7 @@ export const PAGE_LIB = String.raw`
     const s = getComputedStyle(e);
     return s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
   };
-  const INTERACTIVE = 'button,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=switch],[role=radio],[role=combobox],[role=treeitem],[role=row],a,input,textarea,select,summary,.menu-item,.clickable-icon,.suggestion-item,.tree-item-self,.nav-file-title,.workspace-tab-header,[aria-label],[tabindex]';
-  function find(loc) {
-    if (typeof loc === "string") loc = { sel: loc };
-    const scope = loc.within ? [...document.querySelectorAll(loc.within)].filter(isVisible) : [document];
-    let els = [];
-    for (const s of scope) els.push(...s.querySelectorAll(loc.sel || (loc.any ? "*" : INTERACTIVE)));
-    if (loc.label != null) els = els.filter((e) => e.getAttribute("aria-label") === loc.label);
-    if (loc.labelIncludes != null) els = els.filter((e) => (e.getAttribute("aria-label") || "").includes(loc.labelIncludes));
-    if (loc.role != null) els = els.filter((e) => e.getAttribute("role") === loc.role);
-    if (loc.text != null) {
-      els = els.filter((e) => norm(e.textContent) === loc.text);
-      if (loc.any) els = els.filter((e) => ![...e.children].some((c) => norm(c.textContent) === loc.text));
-    }
-    if (loc.textIncludes != null) els = els.filter((e) => norm(e.textContent).includes(loc.textIncludes));
-    if (loc.placeholder != null) els = els.filter((e) => e.getAttribute("placeholder") === loc.placeholder);
-    if (!loc.hidden) els = els.filter(isVisible);
-    if (loc.last) return els[els.length - 1];
-    return els[loc.nth || 0];
-  }
+  const find = (loc) => globalThis.__walkLocator.find(loc);
   function center(loc) {
     const el = find(loc);
     if (!el) return null;
