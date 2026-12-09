@@ -3,13 +3,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { delay } from "./delay.ts";
 
-function now(): number {
-  return Temporal.Now.instant().epochMilliseconds;
-}
-
 function expectDefaultAbortReason(reason: unknown) {
   expect(reason).toBeInstanceOf(DOMException);
   expect((reason as DOMException).name).toBe("AbortError");
+}
+
+async function isSettledAfter(
+  promise: Promise<unknown>,
+  ms: number,
+): Promise<boolean> {
+  let settled = false;
+  promise.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  await vi.advanceTimersByTimeAsync(ms);
+  return settled;
 }
 
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
@@ -27,37 +40,31 @@ describe("delay()", () => {
   });
 
   it("resolves after the delay", async () => {
-    const start = now();
-    const resolved = await delay(100);
-    const diff = now() - start;
-    expect(resolved).toBeUndefined();
-    expect(diff).toBeGreaterThanOrEqual(100);
+    vi.useFakeTimers();
+    const delayed = delay(100);
+    expect(await isSettledAfter(delayed, 99)).toBe(false);
+    expect(await isSettledAfter(delayed, 1)).toBe(true);
+    expect(await delayed).toBeUndefined();
   });
 
-  it("resolves immediately with ms = 0", async () => {
-    const start = now();
-    await delay(0);
-    const diff = now() - start;
-    expect(diff).toBeLessThan(50);
+  it("resolves at the next timer tick with ms = 0", async () => {
+    vi.useFakeTimers();
+    expect(await isSettledAfter(delay(0), 1)).toBe(true);
   });
 
   it("treats negative ms as 0", async () => {
-    const start = now();
-    await delay(-100);
-    const diff = now() - start;
-    expect(diff).toBeLessThan(50);
+    vi.useFakeTimers();
+    expect(await isSettledAfter(delay(-100), 1)).toBe(true);
   });
 
   it("handles abort", async () => {
-    const start = now();
+    vi.useFakeTimers();
     const abort = new AbortController();
     const { signal } = abort;
     const delayedPromise = delay(100, { signal });
     setTimeout(() => abort.abort(), 0);
-    const cause = await rejection(delayedPromise);
-    const diff = now() - start;
-    expect(diff).toBeLessThan(100);
-    expectDefaultAbortReason(cause);
+    expect(await isSettledAfter(delayedPromise, 1)).toBe(true);
+    expectDefaultAbortReason(await rejection(delayedPromise));
   });
 
   it.each([
@@ -66,59 +73,53 @@ describe("delay()", () => {
     new DOMException("Timeout cancelled", "AbortError"),
     new DOMException("The signal has been aborted", "AbortError"),
   ])("rejects with the abort reason %s", async (reason) => {
-    const start = now();
+    vi.useFakeTimers();
     const abort = new AbortController();
     const { signal } = abort;
     const delayedPromise = delay(100, { signal });
     setTimeout(() => abort.abort(reason), 0);
-    const cause = await rejection(delayedPromise);
-    const diff = now() - start;
-    expect(diff).toBeLessThan(100);
-    expect(cause).toBe(reason);
+    expect(await isSettledAfter(delayedPromise, 1)).toBe(true);
+    expect(await rejection(delayedPromise)).toBe(reason);
   });
 
   it("rejects with the default reason when the abort reason is undefined", async () => {
-    const start = now();
+    vi.useFakeTimers();
     const abort = new AbortController();
     const { signal } = abort;
     const delayedPromise = delay(100, { signal });
     setTimeout(() => abort.abort(), 0);
-    const cause = await rejection(delayedPromise);
-    const diff = now() - start;
-    expect(diff).toBeLessThan(100);
-    expectDefaultAbortReason(cause);
+    expect(await isSettledAfter(delayedPromise, 1)).toBe(true);
+    expectDefaultAbortReason(await rejection(delayedPromise));
   });
 
   it("handles non-aborted signal", async () => {
-    const start = now();
+    vi.useFakeTimers();
     const abort = new AbortController();
     const { signal } = abort;
-    const resolved = await delay(100, { signal });
-    const diff = now() - start;
-    expect(resolved).toBeUndefined();
-    expect(diff).toBeGreaterThanOrEqual(100);
+    const delayed = delay(100, { signal });
+    expect(await isSettledAfter(delayed, 99)).toBe(false);
+    expect(await isSettledAfter(delayed, 1)).toBe(true);
+    expect(await delayed).toBeUndefined();
   });
 
   it("handles aborted signal after delay", async () => {
-    const start = now();
+    vi.useFakeTimers();
     const abort = new AbortController();
     const { signal } = abort;
-    const resolved = await delay(100, { signal });
+    const delayed = delay(100, { signal });
+    expect(await isSettledAfter(delayed, 100)).toBe(true);
     abort.abort();
-    const diff = now() - start;
-    expect(resolved).toBeUndefined();
-    expect(diff).toBeGreaterThanOrEqual(100);
+    expect(await delayed).toBeUndefined();
   });
 
   it("handles already aborted signal", async () => {
-    const start = now();
+    vi.useFakeTimers();
     const abort = new AbortController();
     abort.abort();
     const { signal } = abort;
-    const cause = await rejection(delay(100, { signal }));
-    const diff = now() - start;
-    expect(diff).toBeLessThan(100);
-    expectDefaultAbortReason(cause);
+    const delayed = delay(100, { signal });
+    expect(await isSettledAfter(delayed, 0)).toBe(true);
+    expectDefaultAbortReason(await rejection(delayed));
   });
 
   it.each([0x7fffffff, 0x80000000, Number.MAX_SAFE_INTEGER, Infinity])(
