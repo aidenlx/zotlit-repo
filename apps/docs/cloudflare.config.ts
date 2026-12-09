@@ -18,7 +18,7 @@ export default defineConfig((ctx) => {
   const { name, domain, previewUrls } = docsLines[docsLine];
   return {
     worker: {
-      name,
+      name: ctx.isPreview ? docsLines.production.name : name,
       compatibilityDate: "2026-08-25",
       compatibilityFlags: ["nodejs_compat"],
       entrypoint: "./src/server.ts",
@@ -49,10 +49,10 @@ export default defineConfig((ctx) => {
           "!/changelog/rss.xml",
         ],
       },
-      domains: [domain],
+      domains: ctx.isPreview ? [] : [domain],
       env: {
         DOCS_LINE: bindings.text(docsLine),
-        GITHUB_TOKEN: bindings.secret(),
+        ...(ctx.isPreview ? {} : { GITHUB_TOKEN: bindings.secret() }),
         CF_VERSION_METADATA: bindings.versionMetadata(),
         ASSETS: bindings.assets(),
       },
