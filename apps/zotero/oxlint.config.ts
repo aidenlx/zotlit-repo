@@ -56,7 +56,7 @@ export default defineConfig({
   },
   overrides: [
     {
-      // Zotero's Firefox 140 ESR ships no Temporal (policies/dates.md).
+      // Zotero's Firefox 140 ESR ships no Temporal.
       files: ["src/**"],
       rules: {
         "effecttsgo/global-date": "off",

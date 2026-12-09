@@ -14,10 +14,10 @@ the runtime interprets pack data synchronously.
 - `project.inlang/settings.json` — Inlang project configuration, base locale,
   and locale list.
 - `messages/{locale}.json` — shared message sources.
-- `@zotlit/plugin-messages` — the generated Message facade, the bundled English
-  pack and the runtime. [Its guide](../../../packages/plugin-messages/AGENTS.md)
-  names the generator, the import paths, the catalog filter, and when Turbo and
-  the app build regenerate the files.
+- `@zotlit/plugin-messages` — the generated Message facade
+  (`@zotlit/plugin-messages/messages.ts`), the bundled English pack and the
+  runtime. `packages/plugin-messages/scripts/language-pack-options.ts` filters
+  the catalog.
 
 Generated files are gitignored. When you run package tools directly, regenerate:
 

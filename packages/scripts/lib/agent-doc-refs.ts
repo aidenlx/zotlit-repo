@@ -12,16 +12,9 @@ export const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
   "docs/adr/0071-zotlit-query-is-one-command-over-three-datasets-with-relation-lists.md -> packages/item-query/prototype-query-cli/",
   "docs/adr/0079-the-literature-note-body-is-the-users-and-rendering-has-no-side-effects.md -> docs/research/note-refresh-user-needs.md",
   "docs/adr/0095-the-publish-repository-is-a-thin-generated-shell.md -> scripts/build.mjs",
-  "docs/adr/0105-zotero-development-uses-a-separate-profile-by-default.md -> scripts/dev-server/runner.ts",
   "docs/adr/0129-zotero-keys-node-test-fixtures-and-root-workspace-edges-stay-acyclic.md -> packages/messages",
   "docs/fixture.md -> apps/obsidian/src/lib/zotero-http.ts",
   "docs/research/end-to-end-run-isolation.md -> docs/adr/0078-desktop-slots-are-a-pool-of-n-vaults.md",
-  "docs/research/obsidian-graph-view-enhancement.md -> docs/research/obsidian-graph-view-reuse.md",
-  "docs/research/obsidian-graph-view-enhancement.md -> packages/obsidian-api/obsidian.d.ts",
-  "docs/research/obsidian-graph-view-enhancement.md -> apps/obsidian/src/services/citekey-navigation/shell.ts:77",
-  "docs/research/obsidian-graph-view-enhancement.md -> apps/obsidian/src/services/citekey-navigation/hover.ts:12",
-  "docs/research/obsidian-graph-view-enhancement.md -> apps/obsidian/src/services/citekey-editor/service.ts:163",
-  "docs/research/obsidian-graph-view-enhancement.md -> apps/obsidian/src/services/citation-popover/popover.ts:34",
   "policies/tautological-tests.md -> packages/query-views/src/__fixtures__/query-view/query-run.ts",
 ]);
 
