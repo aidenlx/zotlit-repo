@@ -210,8 +210,8 @@ NetworkFails == F("network") /\ net = "up" /\ net' \in {"down", "offline"}
   /\ UNCHANGED <<apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, plA, vB>>
 NetworkIsBack ==
   /\ net # "up" /\ net' = "up"
-  /\ IF Policy \in {"auto", "autoDrop"} /\ unsettled /\ phase = "margin" /\ pc = "idle" /\ row = "warn"
-       THEN pc' = "refresh" /\ row' = "loading"                \* retry at once, inside the window
+  /\ IF Policy = "auto" /\ unsettled /\ phase = "margin" /\ pc = "idle" /\ row = "warn"
+       THEN pc' = "refresh" /\ row' = "loading"                \* control "auto": retry at once
        ELSE UNCHANGED <<pc, row>>
   /\ UNCHANGED <<apiUp, hang, t401, strayDone, cred, cause, wipeA, wipeB, why, srvA, notice, warning, waitOn, shownAt, forced, unsettled, passed, fresh, reached, vB>>
 ServerHangs == F("network") /\ ~hang /\ hang' = TRUE

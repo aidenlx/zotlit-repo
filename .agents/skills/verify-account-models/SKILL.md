@@ -35,12 +35,12 @@ A change touches the covered code when it edits a listed function or machine, re
 ## Run
 
 ```sh
-mise run models               # every config, about 1 min
+mise run models               # every config: about 50 s, 94 s on a first run that downloads the tool
 mise run models -- Tokens     # one model
 mise run models -- Tokens --keep .scratch/models   # keep each run folder
 ```
 
-The command runs each config of `packages/account/models/` with pstack's statechart tool at a fixed commit and compares the verdict with the Expected column of `MANIFEST.md`. It also fails when a rule has no neg control config that breaks it. The first run downloads the tool, Java and TLC. CI runs the same command when a model file or the runner changes; the check is not required.
+Name a model, not a config: an unknown name fails and lists the models. The command runs each config of `packages/account/models/` with pstack's statechart tool at a fixed commit and compares the verdict with the Expected column of `MANIFEST.md`. It also fails when a rule has no neg control config that breaks it. The first run downloads the tool, Java and TLC. CI runs the same command when a model file or the runner changes; the check is not required.
 
 Read each run folder with the pstack `/statechart` skill: it gives each broken rule as its shortest path, and it draws the chart of `chart-tk`.
 
@@ -50,23 +50,21 @@ Read each run folder with the pstack `/statechart` skill: it gives each broken r
 2. Change the model from the code, before you run it. One indivisible step in the code stays one action in the model. Change a rule only for a promise that changed on purpose. Never weaken a rule or a model to make a run pass.
 3. Update `MANIFEST.md` for each config whose role or expected verdict changes, and run `mise run models`.
 4. When the check passes, break the new code the way the rule guards against, and confirm that the matching config breaks the rule. Then drop the break.
-5. Move the sync commit to a commit on `next` only after you confirmed that the models describe the code there, and update the table above.
+5. A constant that the model fixes by construction, such as `RESEND_WINDOW_MS`, has no value in the model, so a change of it passes the check. When such a constant changes, check the order that the model assumes (5 s before the 10 s window of the cloud) by hand. If the order changes, model it: add the order as a constant and a config for each order.
+6. Move the sync commit to a commit on `next` only after you confirmed that the models describe the code there, and update the table above.
 
 ## A failed check: a defect or a wrong model
 
-Replay the shortest path of the run against the code, one action at a time. The tests replay model paths too: their titles name the config (`core/tokens.test.ts`, `core/state.test.ts`, `core/account-failures.test.ts`).
+Replay the shortest path of the run against the code, one action at a time. Tests replay Tokens paths, and their titles name the config (`core/tokens.test.ts`, `core/state.test.ts`, `core/account.test.ts`, `core/account-failures.test.ts`, `core/transport.test.ts`). No test names a PluginAttempt config: `core/sign-in-attempt.test.ts` and `core/account-failures.test.ts` test the same steps by their plain names.
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
 - When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.
+- For a defect, keep the model edit that describes the code, and keep the Expected column at the promise (`holds`), so the check stays red until the code is fixed. Change the row to `accepted residual` only when the maintainer accepts the defect, and write the reason in the row.
 
 A config that expects `breaks` and now holds has lost its ability to fail: find what made the rule unreachable before you change the Expected column.
 
-## What the models leave out
+## Scope
 
-- **The 5 s drop with a refresh in flight.** When 5 s pass while a refresh waits for its answer, the code marks the window as passed and drops the tokens as soon as that refresh fails. The model drops at the 10 s step (`WindowEnds`).
-- A refresh that is not sent because the issuer is not `https` (`notSent`). The model has only the offline case (`RefreshNotSent`).
-- A refusal of the token endpoint (`RefreshRefused`, a 429 or 503 at the refresh).
-- After a reuse, the api also refuses the access tokens issued before it. In the model, vault B keeps its access token until it expires. `OtherVaultKept` is checked when the sign-ins end, so this changes no verdict.
-- The browser pages, the revocation queue, the notices, and the parts of the cloud that the stand-in of `@zotlit/cloud-testing` gives.
+[scope.md](scope.md) gives the bounds of each check and what the models leave out or assume: read it before you trust a pass. The main gaps: the 5 s drop with a refresh in flight, a restart in Tokens, the order of the two windows (`RESEND_WINDOW_MS`), and the sign-out guard `queuesToken`.
 
 For drift that built up over many commits, run the pstack `/maintain-formal-verification-skill` with this skill as its input.

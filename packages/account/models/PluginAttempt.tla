@@ -13,8 +13,8 @@ EXTENDS Integers, FiniteSets, TLC
 CONSTANTS MaxAtt,              \* attempt ids 1..MaxAtt
           Dup,                 \* callbacks that one browser attempt can send (a link opened twice)
           MaxRestarts,
-          CancelAlwaysClears,  \* FALSE: design | TRUE: control, Cancel cleared the poll also when refused (defect 1)
-          CodeStartEndsRoutes, \* TRUE: design | FALSE: control, a code start kept the routes of a killed app (defect 2)
+          CancelAlwaysClears,  \* FALSE: design | TRUE: control, Cancel cleared the poll also when refused (an earlier defect, fixed)
+          CodeStartEndsRoutes, \* TRUE: design | FALSE: control, a code start kept the routes of a killed app (an earlier defect, fixed)
           FinishChecksAttempt, \* TRUE: design (finishSignIn checks the attempt in the lock) | FALSE: control
           ExpiryChecked,       \* TRUE: design (a callback after the 10 min of its route fails) | FALSE: control
           SyncConsume,         \* TRUE: design (route read to consume in one step) | FALSE: control, an await between
