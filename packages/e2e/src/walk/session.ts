@@ -10,7 +10,7 @@ import * as walk from "./walk.ts";
 export const SESSION_SOCKET = "/tmp/zotlit-walk.sock";
 
 export type Request =
-  | { verb: "ping" | "steps" | "stop" }
+  | { verb: "ping" | "steps" | "stop" | "drop" }
   | { verb: "look"; within?: string }
   | { verb: "shot"; name: string }
   | { verb: "eval"; expression: string }
@@ -48,6 +48,8 @@ function act(vaultId: string, step: Step): Promise<walk.Acted> {
       return walk.command(vaultId, step.id);
     case "open":
       return walk.open(vaultId, step.path);
+    case "reload":
+      return walk.reload(vaultId);
     default:
       return walk[step.verb](vaultId, step.loc);
   }
@@ -121,6 +123,13 @@ export class WalkSession {
             ok: true,
             text: this.steps.map((record) => record.line).join("\n"),
           };
+        case "drop": {
+          const dropped = this.steps.pop();
+          if (!dropped) return { ok: false, error: "No step to drop" };
+          rmSync(join(this.#options.out, dropped.shot), { force: true });
+          this.#save();
+          return { ok: true, text: `dropped: ${dropped.line}` };
+        }
         case "stop":
           this.#save();
           return {
@@ -135,6 +144,7 @@ export class WalkSession {
               .map(
                 ({ window, rows }) =>
                   `# ${window}\n${rows
+                    .filter((row) => row.name !== "")
                     .map(
                       (row) =>
                         `${row.role} "${row.name}" ${row.element}${row.leaf ? ` in ${row.leaf}` : ""}`,
@@ -155,16 +165,19 @@ export class WalkSession {
           );
           return { ok: true, text: "saved", file: this.#host(file) };
         }
-        case "eval":
+        case "eval": {
+          const value = await walk.evalIn(
+            this.#options.vaultId,
+            request.expression,
+          );
           return {
             ok: true,
             text:
-              JSON.stringify(
-                await walk.evalIn(this.#options.vaultId, request.expression),
-                null,
-                1,
-              ) ?? "undefined",
+              typeof value === "string"
+                ? value
+                : (JSON.stringify(value, null, 1) ?? "undefined"),
           };
+        }
         default:
           return await this.#step(request);
       }

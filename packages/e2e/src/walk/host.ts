@@ -29,6 +29,8 @@ const HELP = String.raw`Walk the plugin in the Run Container the way a user does
   mise run walk command <id>          run an Obsidian command, such as zotlit:open-library-view
   mise run walk open <path>           open a vault file in a new tab
   mise run walk sees <loc>            wait until the control is visible; gone <loc> waits until it is not
+  mise run walk reload                reload the Obsidian window and wait until ZotLit is back
+  mise run walk drop                  remove the last recorded step, such as an exploring click
   mise run walk steps                 print the step lines so far
   mise run walk stop                  end the session, let the run finish, and print the evidence folder
 
@@ -41,7 +43,10 @@ Each successful step prints one TypeScript line for a journey, such as
   await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });
 and saves a screenshot of the window. A step that fails prints Missing:, Not visible: or Covered:
 and is not recorded. look, shot and eval are not recorded. The session folder holds steps.ts,
-steps.json and steps/*.png.`;
+steps.json and steps/*.png.
+
+The walk holds a Run Container: stop it before you run pnpm e2e, and run one walk at a time.
+mise run walk help prints this text.`;
 
 interface Current {
   results: string;
@@ -124,7 +129,7 @@ async function start(): Promise<void> {
   while (!existsSync(held)) {
     if (!alive(launcher.pid!))
       throw new Error(
-        `The run ended before it held. Read ${join(results, "launcher.log")}`,
+        `The run ended before it held:\n${readFileSync(join(results, "launcher.log"), "utf8").trimEnd().split("\n").slice(-4).join("\n")}`,
       );
     await delay(1000);
   }
@@ -167,7 +172,7 @@ async function stop(): Promise<void> {
 }
 
 const argv = process.argv.slice(2);
-if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h")
+if (argv.length === 0 || ["help", "--help", "-h"].includes(argv[0]!))
   console.log(HELP);
 else if (argv[0] === "start") await start();
 else if (argv[0] === "stop") await stop();

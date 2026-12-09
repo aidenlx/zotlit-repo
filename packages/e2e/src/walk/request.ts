@@ -52,6 +52,8 @@ export function parseRequest(argv: readonly string[]): Request {
       };
     case "eval":
       return { verb, expression: need(first, "a JavaScript expression") };
+    case "reload":
+    case "drop":
     case "ping":
     case "steps":
     case "stop":

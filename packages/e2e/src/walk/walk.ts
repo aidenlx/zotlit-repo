@@ -9,6 +9,8 @@ import {
 import type { Loc, LocFacts, SnapshotRow } from "./locator.ts";
 import { LOCATOR_SOURCE, WalkError, locate, showLoc } from "./locator.ts";
 
+import { reloadWindow } from "#window-reload.ts";
+
 const WAIT_MS = 5000;
 const SETTLE_MS = 150;
 
@@ -295,6 +297,11 @@ export async function open(vaultId: string, path: string): Promise<Acted> {
   );
   await settle();
   return { window };
+}
+
+export async function reload(vaultId: string): Promise<Acted> {
+  await reloadWindow(vaultId);
+  return { window: await mainWindow(vaultId) };
 }
 
 export async function sees(

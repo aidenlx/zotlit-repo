@@ -39,6 +39,9 @@ describe("stepLine", () => {
     expect(
       stepLine({ verb: "command", id: "zotlit:open-library-view" }, messages),
     ).toBe('await walk.command(run.vaultId, "zotlit:open-library-view");');
+    expect(stepLine({ verb: "reload" }, messages)).toBe(
+      "await walk.reload(run.vaultId);",
+    );
     expect(stepLine({ verb: "open", path: "Books.md" }, messages)).toBe(
       'await walk.open(run.vaultId, "Books.md");',
     );

@@ -9,7 +9,8 @@ export type Step =
   | { verb: "type"; text: string }
   | { verb: "press"; chord: string }
   | { verb: "command"; id: string }
-  | { verb: "open"; path: string };
+  | { verb: "open"; path: string }
+  | { verb: "reload" };
 
 export type MessageIndex = ReadonlyMap<string, readonly string[]>;
 
@@ -60,6 +61,8 @@ export function stepLine(step: Step, messages: MessageIndex): string {
       break;
     case "open":
       args.push(JSON.stringify(step.path));
+      break;
+    case "reload":
       break;
     default:
       args.push(loc(step.loc, messages));
