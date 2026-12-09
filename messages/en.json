@@ -44,7 +44,7 @@
   "settings_log_level_off": "Off",
   "settings_log_to_file_name": "Write logs to file",
   "settings_log_to_file_desc": "Also append log entries to `zotlit.log.jsonl` in the plugin folder.",
-  "settings_log_open_file_name": "Open log file",
+  "settings_log_open_file_name": "Open log file (check probe)",
   "settings_log_open_file_desc": "Open the current log file in the system default application.",
   "settings_log_export_name": "Save log archive",
   "settings_log_export_desc": "Save the log file as a zip file.",
