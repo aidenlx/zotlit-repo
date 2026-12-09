@@ -6,6 +6,7 @@ import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import {
   datePattern,
+  zustandPattern,
   fileSystemAdapterPath,
   itemQuerySchemaPaths,
   parentImportPattern,
@@ -117,7 +118,7 @@ const scanPattern: ImportPattern = {
 };
 
 export const commonImports: RestrictedImports = {
-  patterns: [parentImportPattern, datePattern, scanPattern],
+  patterns: [parentImportPattern, datePattern, zustandPattern, scanPattern],
   paths: [
     ...obsidianImportPaths,
     ...itemQuerySchemaPaths,
@@ -201,6 +202,7 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "effecttsgo/global-console-in-effect": "error",
     "zotlit-obsidian/no-cross-window-instanceof": "error",
     "zotlit-obsidian/no-global-resize-observer": "error",
+    "zotlit-obsidian/no-html-popover": "error",
     "zotlit-keyboard/no-layer-check": "error",
     "zotlit-menu/no-literal-section": "error",
     "zotlit-services/service-tag-id": "error",
@@ -465,6 +467,6 @@ export function pluginCodeOverrides({
 }
 
 export const pluginTestImports: RestrictedImports = {
-  patterns: [parentImportPattern, datePattern],
+  patterns: [parentImportPattern, datePattern, zustandPattern],
   paths: obsidianImportPaths,
 };
