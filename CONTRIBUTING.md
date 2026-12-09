@@ -310,8 +310,8 @@ commit on `stable` since the last promotion is on `next` (a
 `Forward-ported-from: <sha>` or `(cherry picked from commit <sha>)` line, or
 the same patch); it skips a commit that changes only version files, and it
 stops and lists each missing commit. `--dry-run` pushes nothing. `stable` has
-no promotion before the first one, so the first promotion names where the
-check starts: `pnpm promote --since site-22`.
+no promotion before the first one; `--since <commit>` names where the check
+of the first promotion starts.
 
 ### Stable hotfix
 
