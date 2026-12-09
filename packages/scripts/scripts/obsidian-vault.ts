@@ -762,7 +762,8 @@ const reference = `The open, create, and sync commands rebuild the Fixture Vault
 Obsidian dev build before them so its bundle is available to copy into the
 generated seed. Open also installs the Resource Pack without enabling it,
 and builds it first when its development build is missing or older than its
-sources. Open and sync keep extra Development Vault files unless
+sources; with --bundles, open builds nothing and takes every plugin from that
+folder. Open and sync keep extra Development Vault files unless
 --purge is set. Remove keeps the folder unless --purge is set.
 
 Environment:

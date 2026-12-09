@@ -29,81 +29,141 @@ const argv = await yargs(hideBin(process.argv))
   .version(false)
   .parse();
 
+class Stop extends Error {}
+
+function stop(message: string): never {
+  throw new Stop(message);
+}
+
+function firstLine(text: string): string {
+  return text.trim().split("\n")[0] ?? "";
+}
+
 const started = performance.now();
-const target = parseTryTarget(String(argv._[0]));
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
-const paths = tryPaths(workspaceRoot, target);
-const gh = $({ quiet: true, cwd: workspaceRoot });
+const gh = $({ quiet: true, nothrow: true, cwd: workspaceRoot });
 const runFields = "databaseId,headSha,status,conclusion,url,createdAt";
+
+async function ask(
+  command: Promise<{ exitCode: number | null; stdout: string; stderr: string }>,
+): Promise<string> {
+  const result = await command;
+  if (result.exitCode !== 0) {
+    stop(
+      `GitHub did not answer: ${firstLine(result.stderr)}\nCheck the internet connection and that "gh auth status" shows you signed in, then run the command again.`,
+    );
+  }
+  return result.stdout;
+}
 
 async function findBuild(target: TryTarget) {
   if (target.kind === "next") {
     const runs = JSON.parse(
-      (
-        await gh`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${TRY_WORKFLOW} --branch next --event push --limit 20 --json ${runFields}`
-      ).stdout,
+      await ask(
+        gh`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${TRY_WORKFLOW} --branch next --event push --limit 20 --json ${runFields}`,
+      ),
     ) as WorkflowRun[];
     return pickNextBuild(runs);
   }
-  const { headRefOid, title } = JSON.parse(
-    (
-      await gh`gh pr view ${target.number} --repo ${SOURCE_REPOSITORY} --json headRefOid,title`
-    ).stdout,
-  ) as { headRefOid: string; title: string };
+  const view =
+    await gh`gh pr view ${target.number} --repo ${SOURCE_REPOSITORY} --json headRefOid,title,state`;
+  if (
+    view.exitCode !== 0 &&
+    /could not resolve to a pullrequest|no pull requests? found/i.test(
+      view.stderr,
+    )
+  ) {
+    stop(
+      `There is no pull request #${target.number} in ${SOURCE_REPOSITORY}.\nCheck the number on GitHub, then run the command again.`,
+    );
+  }
+  const { headRefOid, title, state } = JSON.parse(
+    await ask(Promise.resolve(view)),
+  ) as { headRefOid: string; title: string; state: string };
   console.error(`#${target.number} ${title}`);
+  if (state === "CLOSED") {
+    console.error(
+      `This pull request is closed and was not merged. This opens its last build.`,
+    );
+  } else if (state === "MERGED") {
+    console.error(
+      `This pull request is merged. This opens its own last build; "mise run try next" opens it together with the other merged changes.`,
+    );
+  }
   const runs = JSON.parse(
-    (
-      await gh`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${TRY_WORKFLOW} --commit ${headRefOid} --limit 20 --json ${runFields}`
-    ).stdout,
+    await ask(
+      gh`gh run list --repo ${SOURCE_REPOSITORY} --workflow ${TRY_WORKFLOW} --commit ${headRefOid} --limit 20 --json ${runFields}`,
+    ),
   ) as WorkflowRun[];
   return pickPullRequestBuild(runs, headRefOid);
 }
 
-const choice = await findBuild(target);
-if ("reason" in choice) {
-  console.error(`try: ${choice.reason}`);
-  process.exit(1);
-}
-const { run } = choice;
-if ("newer" in choice && choice.newer) {
-  console.error(
-    `A newer build of next is still running: ${choice.newer.url}. This opens the one before it.`,
-  );
+async function main(): Promise<number> {
+  let target: TryTarget;
+  try {
+    target = parseTryTarget(String(argv._[0]));
+  } catch (error) {
+    stop(error instanceof Error ? error.message : String(error));
+  }
+  const paths = tryPaths(workspaceRoot, target);
+  const choice = await findBuild(target);
+  if ("reason" in choice) stop(choice.reason);
+  const { run } = choice;
+  if (choice.newer) {
+    console.error(
+      `A newer build of next is still running: ${choice.newer.url}. This opens the one before it.`,
+    );
+  }
+
+  const have = await readFile(paths.commit, "utf8").catch(() => "");
+  if (have.trim() === run.headSha) {
+    console.error(`The build of ${run.headSha.slice(0, 9)} is already here.`);
+  } else {
+    console.error(
+      `Downloading the build of ${run.headSha.slice(0, 9)}: ${run.url}`,
+    );
+    await rm(paths.download, { recursive: true, force: true });
+    await mkdir(paths.download, { recursive: true });
+    const download =
+      await gh`gh run download ${run.databaseId} --repo ${SOURCE_REPOSITORY} --name ${TRY_ARTIFACT} --dir ${paths.download}`;
+    if (download.exitCode !== 0) {
+      stop(
+        `The build could not be downloaded: ${firstLine(download.stderr)}\nRun the command again. GitHub keeps a build for 90 days; an older one is gone, and its pull request needs a new push.`,
+      );
+    }
+    await writeFile(join(paths.download, "COMMIT"), `${run.headSha}\n`);
+    await rm(paths.bundles, { recursive: true, force: true });
+    await rename(paths.download, paths.bundles);
+  }
+
+  const exitCode = await new Promise<number | null>((resolve, reject) => {
+    spawn(
+      process.execPath,
+      [
+        join(workspaceRoot, "packages/scripts/scripts/obsidian-vault.ts"),
+        "--fixture-root",
+        paths.fixture,
+        "open",
+        paths.vault,
+        "--bundles",
+        paths.bundles,
+      ],
+      { cwd: workspaceRoot, stdio: "inherit" },
+    )
+      .on("error", reject)
+      .on("close", resolve);
+  });
+  if (exitCode !== 0) return exitCode ?? 1;
+
+  const seconds = ((performance.now() - started) / 1000).toFixed(1);
+  console.error(`Ready in ${seconds} s: ${paths.vault}`);
+  return 0;
 }
 
-const have = await readFile(paths.commit, "utf8").catch(() => "");
-if (have.trim() === run.headSha) {
-  console.error(`The build of ${run.headSha.slice(0, 9)} is already here.`);
-} else {
-  console.error(
-    `Downloading the build of ${run.headSha.slice(0, 9)}: ${run.url}`,
-  );
-  await rm(paths.download, { recursive: true, force: true });
-  await mkdir(paths.download, { recursive: true });
-  await gh`gh run download ${run.databaseId} --repo ${SOURCE_REPOSITORY} --name ${TRY_ARTIFACT} --dir ${paths.download}`;
-  await writeFile(join(paths.download, "COMMIT"), `${run.headSha}\n`);
-  await rm(paths.bundles, { recursive: true, force: true });
-  await rename(paths.download, paths.bundles);
+try {
+  process.exitCode = await main();
+} catch (error) {
+  if (!(error instanceof Stop)) throw error;
+  console.error(error.message);
+  process.exitCode = 1;
 }
-
-const exitCode = await new Promise<number | null>((resolve, reject) => {
-  spawn(
-    process.execPath,
-    [
-      join(workspaceRoot, "packages/scripts/scripts/obsidian-vault.ts"),
-      "--fixture-root",
-      paths.fixture,
-      "open",
-      paths.vault,
-      "--bundles",
-      paths.bundles,
-    ],
-    { cwd: workspaceRoot, stdio: "inherit" },
-  )
-    .on("error", reject)
-    .on("close", resolve);
-});
-if (exitCode !== 0) process.exit(exitCode ?? 1);
-
-const seconds = ((performance.now() - started) / 1000).toFixed(1);
-console.error(`Ready in ${seconds} s: ${paths.vault}`);

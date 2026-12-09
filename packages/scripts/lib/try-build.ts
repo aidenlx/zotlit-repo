@@ -23,7 +23,7 @@ export function parseTryTarget(arg: string | undefined): TryTarget {
   const match = /^#?(\d+)$/.exec(arg ?? "");
   if (!match) {
     throw new Error(
-      `give a pull request number or "next", not ${JSON.stringify(arg ?? "")}`,
+      `${JSON.stringify(arg ?? "")} is not a pull request number.\nRun "mise run try <number>" with the number of the pull request on GitHub, or "mise run try next".`,
     );
   }
   return { kind: "pr", number: Number(match[1]) };
@@ -60,16 +60,16 @@ export function pickPullRequestBuild(
   const latest = ofHead[0];
   if (!latest) {
     return {
-      reason: `CI has no Try Build of the head commit ${headSha.slice(0, 9)} yet`,
+      reason: `CI has no Try Build of the head commit ${headSha.slice(0, 9)} yet.\nCI makes one a few minutes after each push. If the pull request is older than the Try Build, ask its owner to push a new commit.`,
     };
   }
   if (latest.status !== "completed") {
     return {
-      reason: `CI is still building the head commit ${headSha.slice(0, 9)} (${latest.status}): ${latest.url}`,
+      reason: `CI is still building the head commit ${headSha.slice(0, 9)}: ${latest.url}\nRun the command again in a few minutes.`,
     };
   }
   return {
-    reason: `the Try Build of the head commit ${headSha.slice(0, 9)} ended with ${latest.conclusion}: ${latest.url}`,
+    reason: `The Try Build of the head commit ${headSha.slice(0, 9)} ended with ${latest.conclusion}: ${latest.url}\nThe pull request can be tried after its owner fixes the build.`,
   };
 }
 
@@ -77,7 +77,11 @@ export function pickNextBuild(runs: readonly WorkflowRun[]): BuildChoice {
   const ordered = newestFirst(runs);
   const index = ordered.findIndex((run) => run.conclusion === "success");
   const built = ordered[index];
-  if (!built) return { reason: "CI has no successful Try Build of next yet" };
+  if (!built)
+    return {
+      reason:
+        "CI has no successful Try Build of next yet.\nRun the command again after the next merge into next.",
+    };
   const newer = ordered
     .slice(0, index)
     .find((run) => run.status !== "completed");
