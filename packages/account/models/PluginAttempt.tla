@@ -1,12 +1,13 @@
 ---------------------------- MODULE PluginAttempt ----------------------------
 (* The sign-in attempt of the plugin (vault A), composed: the browser sign-in
-   and the code sign-in share one Account row (option a of #921 candidate 3).
-   Code: packages/account/src/core/sign-in-attempt.ts at next 979c2ddfe:
-   signIn, startCode, signInWithCode, cancel (Account.cancelSignIn),
-   finishSignIn, pollCode, receiveCallback, the start-up (endRoutes,
-   ObsidianRestarts); the row is Account.row (state.ts).
+   and the code sign-in share one Account row (option a of #921).
+   Code: packages/account/src/core/sign-in-attempt.ts: signIn, startCode,
+   signInWithCode, cancel (Account.cancelSignIn), finishSignIn, pollCode,
+   receiveCallback, the start-up (endRoutes, ObsidianRestarts); the row is
+   Account.row (state.ts). The skill verify-account-models names the code
+   that each part describes.
    Leaves out: the poll waits (slow_down, refusals, lost polls; table tests of
-   pollStep), the server pages, other vaults (Authorize.tla), the notices.  *)
+   pollStep), the pages of the cloud, other vaults, the notices.        *)
 EXTENDS Integers, FiniteSets, TLC
 
 CONSTANTS MaxAtt,              \* attempt ids 1..MaxAtt
@@ -189,8 +190,8 @@ Next == \/ YouSignInInTheBrowser \/ YouUseACode \/ YouCancel \/ YouSignOut \/ Ob
 Spec == Init /\ [][Next]_vars
 
 \* ---------- rules ----------
-\* U5: a "Loading" account row always has a read that will end it
-U5_ReadRuns == (row = "in" /\ read = "loading") => (poll = "reading" \/ cbRead)
+\* a "Loading" account row always has a read that will end it
+R_ReadRuns == (row = "in" /\ read = "loading") => (poll = "reading" \/ cbRead)
 \* the vault signs in only with the sign-in that you started last
 R_SignInIsYours == row = "in" => sess = lastStarted
 \* an attempt that you cancelled or left for a code signs in no vault

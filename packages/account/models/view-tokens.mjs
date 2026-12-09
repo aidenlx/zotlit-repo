@@ -21,7 +21,7 @@ const rowA = (v) =>
               "Signed in + 'ZotLit could not load your account.' [Check again]",
           }[v.warning] ?? `Signed in + ${v.warning}`);
 export const title =
-  "F23: token refresh and the /me read (vault A, with vault B beside it), design 2026-12-07";
+  "Token refresh and the account read (vault A, with vault B beside it)";
 export const state = (v) => ({
   "Vault A": rowA(v),
   "Vault B":
@@ -41,18 +41,18 @@ export const step = (a, f, t) => {
     SecondRead: null,
     MeAnswered:
       t.row === "read"
-        ? "/me answers 200"
+        ? "the account read answers 200"
         : t.row === "out"
-          ? "the second /me answers 401"
+          ? "the second account read answers 401"
           : t.row === "warn"
             ? ({
-                tooMany: "/me answers 429",
-                unavailable: "/me answers 503",
-                updateRequired: "/me answers 426",
-                other: "/me answers 403 or another error",
+                tooMany: "the account read answers 429",
+                unavailable: "the account read answers 503",
+                updateRequired: "the account read answers 426",
+                other: "the account read answers 403 or another error",
                 connection: "no answer",
-              }[t.warning] ?? "/me answers")
-            : "/me answers 401: one forced refresh",
+              }[t.warning] ?? "the account read answers")
+            : "the account read answers 401: one forced refresh",
     NoAnswer: "no answer (15 s)",
     RefreshNotSent: "the plugin is offline: no refresh is sent",
     TokenAnswered:
@@ -74,8 +74,8 @@ export const step = (a, f, t) => {
     NetworkIsBack: null,
     ServerHangs: null,
     ServerAnswersAgain: null,
-    RedisFails: null,
-    RedisIsBack: null,
+    ApiUnavailable: null,
+    ApiAvailableAgain: null,
     OneStray401: null,
     RetryTimePasses: "the wait ends",
     AccessTokenAExpires: null,
@@ -83,7 +83,7 @@ export const step = (a, f, t) => {
     CredentialsChangeElsewhere:
       "a reset or change with 'Sign out everywhere else', or a delete, on the site",
     SignOutAllVaults: "'Sign out all vaults' on the account page",
-    BReads: "vault B reads /me",
+    BReads: "vault B reads its account",
     YouSignOut: "you sign out",
     Done: null,
   };
