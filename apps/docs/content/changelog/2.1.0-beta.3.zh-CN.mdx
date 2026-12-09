@@ -6,7 +6,6 @@ description: "支持 Zotero 10、文库范围、有歧义的文献引用标识"
 ---
 
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 ## 亮点 [#highlights]
 
@@ -14,7 +13,7 @@ import { m } from "#paraglide/messages.js";
 
 ZotLit 现已同时支持 Zotero 10 与 Zotero 9。
 
-Zotero 10 更改了存储最近编辑的方式，导致在 Zotero 打开时所作的更改可能无法被 ZotLit 识别。Companion 现在会自动为 ZotLit 保持数据库处于最新状态。当你从 Zotero 切换到 Obsidian 时，无论是否开启实时更新，你的更改都已就绪。Zotero 侧边栏新增的 <UiLabel name={m["zotero.database_status.tooltiptext"]()} /> 面板可以确认最近的更改是否已写入数据库，并在出现问题时允许你手动触发更新。详情请参阅[修复未显示的 Zotero 更改](/docs/how-to/fix-stale-data)。
+Zotero 10 更改了存储最近编辑的方式，导致在 Zotero 打开时所作的更改可能无法被 ZotLit 识别。Companion 现在会自动为 ZotLit 保持数据库处于最新状态。当你从 Zotero 切换到 Obsidian 时，无论是否开启实时更新，你的更改都已就绪。Zotero 侧边栏新增的 <UiLabel name="数据库状态" /> 面板可以确认最近的更改是否已写入数据库，并在出现问题时允许你手动触发更新。详情请参阅[修复未显示的 Zotero 更改](/docs/how-to/fix-stale-data)。
 
 ### 文库范围 [#library-scope]
 

@@ -5,7 +5,6 @@ description: "桌面端与手机端的新搜索、无需下载即可搜索中日
 ---
 
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 此测试版重做了 Zotero 文库的搜索。桌面端与手机端按相同方式查找你输入的词语，中文、日文和韩文标题无需额外下载即可搜到。
 
@@ -15,7 +14,7 @@ import { m } from "#paraglide/messages.js";
 
 无论在桌面端还是手机、平板上，搜索现在都需要 ZotLit Resource Pack 插件。没有它时，本应显示结果的位置会显示一句提示和一个安装按钮：
 
-> <UiLabel name={m.item_search_component_missing()} />
+> <UiLabel name="要在此设备上搜索文库，ZotLit 需要 ZotLit Resource Pack 的搜索组件。" />
 
 更新步骤：
 
@@ -25,7 +24,7 @@ import { m } from "#paraglide/messages.js";
 
 更新后首次启动时，ZotLit 会为你的文库建立一次搜索索引，用到搜索的界面会显示进度：
 
-> <UiLabel name={m.item_search_index_building({ done: 120, total: 7000 })} />
+> <UiLabel name="正在准备 Zotero 文库的搜索：已完成 7000 个条目中的 120 个。完成后将自动显示结果。" />
 
 建立完成后结果会自动显示。此后，Zotero 中的更改只会更新有变化的文献。无需修改任何设置。各状态请参阅[搜索需要资源包](/docs/reference/settings#resource-pack-search)，手机端步骤请参阅[安装 ZotLit](/docs/install-zotlit)。
 
@@ -48,8 +47,8 @@ import { m } from "#paraglide/messages.js";
 
 ### 在设置中查看搜索状态 [#check-in-settings]
 
-<UiLabel name={m.settings_search_index_name()} /> 显示此设备上搜索索引的状态，
-<UiLabel name={m.settings_search_tokenizer_name()} /> 显示 ZotLit Resource Pack
+<UiLabel name="搜索索引" /> 显示此设备上搜索索引的状态，
+<UiLabel name="搜索组件" /> 显示 ZotLit Resource Pack
 中负责把标题和姓名切分为搜索词的部分的状态。该组件提供 Windows、macOS 和 Linux
 版本，Intel 与 ARM
 处理器均可使用。详见[搜索设置](/docs/reference/settings#search-index)。

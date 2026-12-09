@@ -6,7 +6,6 @@ description: "Batch operations on collections, Citation Key Links toggle, AGPL l
 ---
 
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 This is the first public stable release of ZotLit v2. If you participated in the beta, thank you! Your feedback shaped every part of this release.
 
@@ -34,7 +33,7 @@ The feature resolves each citation key against Zotero's own native citation key,
 
 ### Batch operations on libraries and collections
 
-You can now create or update literature notes and import Zotero notes across an entire library or a single collection (including subcollections), instead of selecting items one at a time. Right-click a library or collection in Zotero's sidebar to find <UiLabel name={m["zotero.menu_collection_update_all.label"]()} /> and <UiLabel name={m["zotero.menu_collection_import_all_notes.label"]()} /> in the <UiLabel name={m["zotero.menu_submenu.label"]()} /> submenu. The same actions are available as Obsidian commands and protocol links (`update-all`, `import-all-notes`).
+You can now create or update literature notes and import Zotero notes across an entire library or a single collection (including subcollections), instead of selecting items one at a time. Right-click a library or collection in Zotero's sidebar to find <UiLabel name="Create or Update Literature Notes" /> and <UiLabel name="Import Child and Standalone Notes" /> in the <UiLabel name="ZotLit" /> submenu. The same actions are available as Obsidian commands and protocol links (`update-all`, `import-all-notes`).
 
 ### Other improvements
 

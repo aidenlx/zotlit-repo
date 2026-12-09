@@ -6,7 +6,6 @@ description: "Bases 风格的表格列标题、长列表滚动更流畅"
 ---
 
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 此版本为表格视图带来了类似 Obsidian Bases 风格的列标题，并让长列表与嵌入视图的滚动更加顺畅。随之发布的 ZotLit Companion 2.2.4 仅更新了文档链接，因此 Companion 2.2.0 至 2.2.3 版本仍可继续正常使用。
 
@@ -18,15 +17,15 @@ import { m } from "#paraglide/messages.js";
 
 列菜单现可通过右键点击打开（移动端为轻点），包含以下选项：
 
-- <UiLabel name={m.query_view_table_hide_column()} />
-- <UiLabel name={m.query_view_table_group_by()} />
+- <UiLabel name="隐藏列" />
+- <UiLabel name="按此属性分组" />
   ，适用于该视图支持分组的属性
-- <UiLabel name={m.query_view_table_sort_az()} /> 与
-  <UiLabel name={m.query_view_table_sort_za()} />
+- <UiLabel name="排序 A → Z" /> 与
+  <UiLabel name="排序 Z → A" />
   （当前生效的排序会带有对勾标记），以及
-  <UiLabel name={m.query_view_table_clear_sort()} />
-- <UiLabel name={m.query_view_table_edit_property()} />
-  （对于公式列则为 <UiLabel name={m.query_view_table_edit_formula()} />
+  <UiLabel name="清除排序" />
+- <UiLabel name="编辑属性…" />
+  （对于公式列则为 <UiLabel name="编辑公式…" />
   ），可在列标题旁展开并编辑显示名称与公式
 
 详见[表格列](/docs/how-to/use-query-files#table-columns)。

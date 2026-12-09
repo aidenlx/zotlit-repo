@@ -6,7 +6,6 @@ description: "Library View, visual query tables and blocks, reading status track
 
 import { Command } from "#components/command.tsx";
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 This beta introduces the Library View to browse your Zotero library directly in Obsidian. It turns ZotLit Query into interactive tables and note blocks. You can also track reading status in place and view recent papers ranked by active research.
 
@@ -16,15 +15,15 @@ This beta introduces the Library View to browse your Zotero library directly in 
 
 ![The Library View with a collection filtered to papers with PDFs, and the Reading Card showing a paper's abstract, attachment, and annotation counts by color](/img/changelog/library-view.webp)
 
-The Library View is a visual library browser directly inside Obsidian. It opens with <Command inline name={m.command_open_library_view_name()} /> or from the ribbon. It reads directly from your local Zotero database, so it works without the ZotLit Companion or a local server.
+The Library View is a visual library browser directly inside Obsidian. It opens with <Command inline name="Open Zotero library" /> or from the ribbon. It reads directly from your local Zotero database, so it works without the ZotLit Companion or a local server.
 
-The sidebar tree shows your collections, subcollections, and paper counts. Quick filters let you focus on <UiLabel name={m.library_view_facet_unread()} />, <UiLabel name={m.library_view_facet_annotated()} />, papers with literature notes, or papers with PDFs. You can also filter papers by tags.
+The sidebar tree shows your collections, subcollections, and paper counts. Quick filters let you focus on <UiLabel name="Unread" />, <UiLabel name="Annotated" />, papers with literature notes, or papers with PDFs. You can also filter papers by tags.
 
 The papers list shows two-line cards with reading status indicators and citation keys. Press the arrow keys to browse, or drag a row into an open note to insert a citation. On the right, the Reading Card shows metadata, an abstract, and expandable annotation previews. See [Browse your library in the Library View](/docs/how-to/use-library-view) for a full walkthrough.
 
 ![A table of papers with reading status, note, related, done, rating, and finished columns from each literature note, with the status cell of one paper open for editing and suggesting read, reading, to-read, and unread](/img/changelog/reading-status-table.webp)
 
-To track reading status, select <UiLabel name={m.annot_view_save_as_query_file()} /> and switch the view to the Table layout. Add a literature note property such as `reading-status` in <UiLabel name={m.query_view_properties()} />, then select a cell to change the value without opening the note. Checkboxes toggle with one click, lists edit as chips, and dates open pickers. A paper without a note shows <UiLabel name={m.query_view_vault_no_note()} />; type a value there to create the note and save the value. Values live in your notes, so Obsidian's Properties panel and Bases show the same values. See [Track reading status in the Query View](/docs/how-to/track-reading-status).
+To track reading status, select <UiLabel name="Save as query file…" /> and switch the view to the Table layout. Add a literature note property such as `reading-status` in <UiLabel name="Properties" />, then select a cell to change the value without opening the note. Checkboxes toggle with one click, lists edit as chips, and dates open pickers. A paper without a note shows <UiLabel name="No note" />; type a value there to create the note and save the value. Values live in your notes, so Obsidian's Properties panel and Bases show the same values. See [Track reading status in the Query View](/docs/how-to/track-reading-status).
 
 ## Breaking Changes
 
@@ -44,7 +43,7 @@ To keep a static markdown list instead, use a custom template with an annotation
 
 ![A query file showing papers in a table with reading status and note columns, beside a note whose embedded query block groups annotations by paper](/img/changelog/query-file-and-block.webp)
 
-You can now create standalone `.zotquery` query files and embed query blocks in any note. Create a new file with <Command inline name={m.command_new_query_file_name()} /> or from an empty tab.
+You can now create standalone `.zotquery` query files and embed query blocks in any note. Create a new file with <Command inline name="Create new query file" /> or from an empty tab.
 
 Each query view can display as a Table, Cards, a List, or Annotations. In the Table layout, drag column headers to reorder or resize columns. Expand rows to inspect attached files and child notes, or click links to open PDFs directly.
 
@@ -58,13 +57,13 @@ Recent lists now put the papers you worked on last at the top. Opening a literat
 
 The Library View explains each paper's position with a reason and relative time. The Quick Switcher, Citation Suggester, and Template Workbench use this same order.
 
-The Library View's <UiLabel name={m.library_view_facet_unread()} /> filter leaves out papers with a Zotero read time. With Write Authorization enabled, reading a PDF in Obsidian updates Zotero's Recently Read list.
+The Library View's <UiLabel name="Unread" /> filter leaves out papers with a Zotero read time. With Write Authorization enabled, reading a PDF in Obsidian updates Zotero's Recently Read list.
 
 See [How Recent orders papers](/docs/how-to/use-library-view#recent) for details.
 
 ### Sidebar Annotation View built on the Query View engine
 
-The sidebar <UiLabel name={m.annot_view_name()} /> view now runs on the Query View engine. You can save the sidebar view and its active filters directly as a `.zotquery` file.
+The sidebar <UiLabel name="Zotero annotations" /> view now runs on the Query View engine. You can save the sidebar view and its active filters directly as a `.zotquery` file.
 
 Newly created annotations appear on screen immediately without waiting for database sync. The view shows clear diagnostic messages if database reads fail or a filter has an error.
 

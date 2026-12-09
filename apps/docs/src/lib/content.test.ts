@@ -65,6 +65,21 @@ describe("MDX content", () => {
     expect(bareMessages).toEqual([]);
   });
 
+  it("writes changelog entries as static text, with no Messages", () => {
+    const changelogDirectory = join(contentDirectory, "changelog");
+    const messageReferences = getMdxFiles(changelogDirectory).flatMap((path) =>
+      readFileSync(path, "utf8")
+        .split("\n")
+        .flatMap((line, index) =>
+          /#paraglide\/|\bm(?:\.\w+|\[["'])/.test(line)
+            ? [`${relative(contentDirectory, path)}:${index + 1}`]
+            : [],
+        ),
+    );
+
+    expect(messageReferences).toEqual([]);
+  });
+
   it("names only Messages the catalog holds", () => {
     const catalog = JSON.parse(readFileSync(catalogPath, "utf8")) as Record<
       string,
