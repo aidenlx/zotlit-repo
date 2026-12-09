@@ -56,6 +56,9 @@
       ],
       "outputs": ["src/vocabulary.ts"],
       "outputLogs": "errors-only"
+    },
+    "test": {
+      "tags": ["ci-shard-3"]
     }
   }
 }

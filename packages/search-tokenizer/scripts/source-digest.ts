@@ -2,8 +2,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
-import yargs from "yargs";
-import { hideBin } from "yargs/helpers";
 
 export const REPOSITORY_ROOT = resolve(import.meta.dirname, "../../..");
 
@@ -90,7 +88,9 @@ let treeDigestOnce: string | undefined;
 
 export const treeDigest = (): string => (treeDigestOnce ??= sourceDigest());
 
-if (import.meta.main)
+if (import.meta.main) {
+  const { default: yargs } = await import("yargs");
+  const { hideBin } = await import("yargs/helpers");
   await yargs(hideBin(process.argv))
     .usage(
       "source-digest: print the SHA-256 digest of the source files that determine the Search Tokenizer libraries and the SQLite Engine",
@@ -111,3 +111,4 @@ if (import.meta.main)
     )
     .strict()
     .parse();
+}

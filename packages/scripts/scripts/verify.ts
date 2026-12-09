@@ -20,6 +20,7 @@ import { EXIT_LEASE_ENDED } from "#desktop-slot";
 import { gateSteps } from "#gate-halves";
 import { teeGateOutput } from "#gate-output";
 import {
+  CI_SHARDS,
   GATE_SHARD_FLAG,
   GATE_SHARD_TAG,
   isLastShard,
@@ -60,12 +61,12 @@ const {
   })
   .option("shard", {
     type: "string",
-    describe: `With --pr or --tests: the tests of one shard, such as 1/3`,
+    describe: `With --pr or --tests: the tests of one shard, such as 1/3; at most ${CI_SHARDS} shards`,
     coerce: (value: string) => {
       const parsed = parseGateShard(value);
       if (!parsed)
         throw new Error(
-          `${GATE_SHARD_FLAG} takes <index>/<total>, such as 1/3; it got ${JSON.stringify(value)}.`,
+          `${GATE_SHARD_FLAG} takes <index>/<total> with at most ${CI_SHARDS} shards, such as 1/3; it got ${JSON.stringify(value)}.`,
         );
       return parsed;
     },
@@ -110,7 +111,7 @@ const {
 
 The full output is also written to ${VERIFY_LOG}. A passing task prints nothing; a failed task prints its whole log.
 
-A package's test task joins a shard before the last through the task tag ${GATE_SHARD_TAG}<index> in its turbo.json. The last shard runs every other test task, the root test tasks and Bundle. With --shipped, each shard leaves out the test tasks of the other workspaces and the root, and the last shard leaves out Bundle. With --pr, or --tests in CI, a failed test task leaves the other tasks of its shard running (${CI_CONTINUE}), so one CI run reports every failed package; a local run stops at the first failure.
+A test task joins one of the first ${CI_SHARDS - 1} of the ${CI_SHARDS} CI shards through the task tag ${GATE_SHARD_TAG}<n> in its turbo.json. With fewer shards, shard <index> runs each tag n where (n - 1) mod <total> + 1 = <index>. The last shard also runs every untagged test task and Bundle. With --shipped, each shard leaves out the test tasks of the other workspaces and the root, and the last shard leaves out Bundle. With --pr, or --tests in CI, a failed test task leaves the other tasks of its shard running (${CI_CONTINUE}), so one CI run reports every failed package; a local run stops at the first failure.
 
 Exit codes:
   0    passed

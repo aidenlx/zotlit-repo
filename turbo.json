@@ -89,6 +89,7 @@
       "outputLogs": "errors-only"
     },
     "//#test:eval-runtime": {
+      "tags": ["ci-shard-2"],
       "dependsOn": [
         "@zotlit/db#transit",
         "@zotlit/item-query#generate:schema",

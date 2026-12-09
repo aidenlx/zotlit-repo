@@ -31,15 +31,15 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+          filter: blob:none
+          sparse-checkout: packages/search-tokenizer/scripts/source-digest.ts
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          install_args: node
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - name: Install the dependencies of the scripts
-        run: pnpm install --filter @zotlit/search-tokenizer --frozen-lockfile --ignore-scripts
+          node-version: 24
       - name: Source digest
         id: digest
-        run: echo "digest=$(node packages/search-tokenizer/scripts/source-digest.ts)" >> "$GITHUB_OUTPUT"
+        run: echo "digest=$(node --input-type=module --eval 'const { sourceDigest } = await import("./packages/search-tokenizer/scripts/source-digest.ts"); console.log(sourceDigest(undefined, "HEAD"))')" >> "$GITHUB_OUTPUT"
       - name: Look for the Tokenizer Build in the store
         id: store
         env:

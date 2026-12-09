@@ -6,6 +6,10 @@ inputs:
     description: Run the full workspace bootstrap after cache restoration.
     required: false
     default: "true"
+  turbo-cache-scope:
+    description: Tells apart the Turborepo caches of jobs that share one job id, such as the shards of a matrix, so that each job saves its own.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -20,9 +24,9 @@ runs:
       uses: actions/cache@v5
       with:
         path: .turbo
-        key: turbo-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-${{ github.sha }}-${{ github.run_attempt }}
+        key: turbo-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}${{ inputs.turbo-cache-scope }}-${{ github.sha }}-${{ github.run_attempt }}
         restore-keys: |
-          turbo-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}-
+          turbo-${{ runner.os }}-${{ github.workflow }}-${{ github.job }}${{ inputs.turbo-cache-scope }}-
           turbo-${{ runner.os }}-
 
     - name: Record toolchain identity

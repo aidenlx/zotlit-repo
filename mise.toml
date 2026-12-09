@@ -18,13 +18,6 @@ ZOTLIT_TOOLCHAIN = { value = "node-{{ exec(command='node --version') }}", tools 
 description = "Bootstrap a fresh clone or worktree: install dependencies and generate editor types"
 run = "zx packages/scripts/scripts/init.ts"
 
-[tasks.types]
-description = "Check the types of the whole repository: the TypeScript diagnostics, without lint rules"
-run = [
-  "pnpm exec turbo run //#lint:repo:deps",
-  "oxlint --allow=all --type-aware --type-check --report-unused-disable-directives-severity=off",
-]
-
 [tasks.lint]
 description = "Format, generated artifacts, lint and snapshot size: pnpm verify --local"
 run = "node packages/scripts/scripts/verify.ts --local"

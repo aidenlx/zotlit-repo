@@ -25,6 +25,7 @@
       "outputLogs": "errors-only"
     },
     "test": {
+      "tags": ["ci-shard-3"],
       "dependsOn": ["$TURBO_EXTENDS$", "generate"]
     }
   }

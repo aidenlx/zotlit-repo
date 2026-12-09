@@ -5,6 +5,7 @@ import { parse } from "yaml";
 import { $ } from "zx";
 
 import {
+  CI_SHARDS,
   CI_WORKFLOW,
   linuxOnlyWorkspaces,
   parseGateShard,
@@ -22,9 +23,12 @@ describe("parseGateShard", () => {
     expect(parseGateShard(value)).toEqual(shard);
   });
 
-  it.each(["0/3", "4/3", "1", "1/0", "1/3x", ""])("refuses %j", (value) => {
-    expect(parseGateShard(value)).toBeUndefined();
-  });
+  it.each(["0/3", "4/3", `1/${CI_SHARDS + 1}`, "1", "1/0", "1/3x", ""])(
+    "refuses %j",
+    (value) => {
+      expect(parseGateShard(value)).toBeUndefined();
+    },
+  );
 });
 
 async function scheduledTests(args: readonly string[]): Promise<string[]> {
@@ -55,6 +59,23 @@ describe("the shards of the CI tests", () => {
         scheduledTests(["test", "test:eval-runtime"]),
         ...jobs.test.strategy.matrix.shard.map((index) =>
           scheduledTests(shardTestArgs({ index, total })),
+        ),
+      ]);
+
+      expect(total).toBe(CI_SHARDS);
+      expect(shards.flat().toSorted()).toEqual(all.toSorted());
+      expect(shards.filter((tests) => tests.length === 0)).toEqual([]);
+    },
+  );
+
+  it(
+    "run each test task of the workspace in one of the three shards of the Nightly Test Run",
+    { timeout: 30_000 },
+    async () => {
+      const [all, ...shards] = await Promise.all([
+        scheduledTests(["test", "test:eval-runtime"]),
+        ...[1, 2, 3].map((index) =>
+          scheduledTests(shardTestArgs({ index, total: 3 })),
         ),
       ]);
 

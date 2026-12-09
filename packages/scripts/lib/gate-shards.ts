@@ -9,6 +9,7 @@ export interface GateShard {
 
 export const GATE_SHARD_FLAG = "--shard";
 export const GATE_SHARD_TAG = "ci-shard-";
+export const CI_SHARDS = 6;
 export const CI_WORKFLOW = ".github/workflows/ci.yml";
 export const SHIPPED_APPS = [
   "@zotlit/obsidian",
@@ -23,7 +24,7 @@ export function parseGateShard(value: string): GateShard | undefined {
   if (!groups) return undefined;
   const index = Number(groups.index);
   const total = Number(groups.total);
-  return index <= total ? { index, total } : undefined;
+  return index <= total && total <= CI_SHARDS ? { index, total } : undefined;
 }
 
 export function isLastShard({ index, total }: GateShard): boolean {
@@ -35,15 +36,21 @@ export function shardTestArgs(
   { excluded = [] }: { excluded?: readonly string[] } = {},
 ): string[] {
   const exclusions = excluded.map((name) => `--filter=!${name}`);
+  const tags = Array.from({ length: CI_SHARDS - 1 }, (_, at) => at + 1);
+  const own = (tag: number) => ((tag - 1) % shard.total) + 1 === shard.index;
   if (!isLastShard(shard))
-    return ["test", `--filter=${shardTag(shard.index)}`, ...exclusions];
+    return [
+      "test",
+      "test:eval-runtime",
+      ...tags.filter(own).map((tag) => `--filter=${shardTag(tag)}`),
+      ...exclusions,
+    ];
   return [
     "test",
     "test:eval-runtime",
-    ...Array.from(
-      { length: shard.total - 1 },
-      (_, at) => `--filter=!${shardTag(at + 1)}`,
-    ),
+    ...tags
+      .filter((tag) => !own(tag))
+      .map((tag) => `--filter=!${shardTag(tag)}`),
     ...exclusions,
   ];
 }
