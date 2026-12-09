@@ -1,0 +1,73 @@
+name: Forward Port
+
+on:
+  push:
+    branches: [stable]
+
+permissions:
+  contents: read
+
+jobs:
+  forward-port:
+    name: Forward-port to next
+    runs-on: ubuntu-latest
+    environment: forward-port
+    timeout-minutes: 15
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: Iv23liz48CJgWSZuI6xY
+          private-key: ${{ secrets.ZOTLIT_LAND_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+          permission-pull-requests: write
+          permission-issues: write
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
+
+      - name: Open a pull request to next for each new commit on stable
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          NEXT: next
+        run: |
+          git config user.name "zotlit-land[bot]"
+          git config user.email "360732281+zotlit-land[bot]@users.noreply.github.com"
+          gh label create same-patch --force --color 0E8A16 --description "Forward-port with the same patch as on stable: merges when CI passes"
+          gh label create needs-verify --force --color D93F0B --description "Forward-port that differs from stable: needs an owner and a verifier"
+          bash .github/scripts/forward-port.sh "$BEFORE" "$AFTER" "origin/$NEXT" > "$RUNNER_TEMP/ports"
+          cat "$RUNNER_TEMP/ports"
+          failed=0
+          while read -r verdict sha branch conflicts; do
+            [ "$verdict" = skip ] && continue
+            git ls-remote --exit-code --heads origin "$branch" >/dev/null || git push -q origin "$branch"
+            state=$(gh pr list --head "$branch" --state all --json state --jq '.[0].state // empty')
+            if [ -n "$state" ]; then
+              echo "$branch already has a pull request ($state)"
+            else
+              pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$sha\")][0].number // empty")
+              source="$sha from stable${pr:+ (#$pr)}"
+              try=""
+              [ -z "$pr" ] || try=$(gh pr view "$pr" --json body --jq .body | awk '{ sub(/\r$/, "") } /^[ \t]*##[ \t]+试用[ \t]*$/ { f = 1; print; next } f && /^[ \t]*##?[ \t]/ { f = 0 } f')
+              if [ "$verdict" = same-patch ]; then
+                body=$(printf '%s\n\n%s' "Forward-ports $source. The patch is the same as on stable (version numbers left out), so the verification of the stable change holds. This pull request merges when CI passes." "$try")
+                gh pr create --base "$NEXT" --head "$branch" --title "$(git log -1 --format=%s "$sha")" --body "$body" --label same-patch
+              else
+                why="The patch differs from the one on stable."
+                [ "$conflicts" = - ] || why="The change conflicted with next in ${conflicts//,/, }, and the conflict markers are committed."
+                body=$(printf '%s\n\n%s' "Forward-ports $source. $why An owner makes it right for next, and a verifier checks it." "$try")
+                gh pr create --draft --base "$NEXT" --head "$branch" --title "$(git log -1 --format=%s "$sha")" --body "$body" --label needs-verify
+              fi
+            fi
+            if [ "$verdict" = same-patch ] && { [ -z "$state" ] || [ "$state" = OPEN ]; }; then
+              gh pr merge "$branch" --auto --squash || { echo "::error::auto-merge of $branch failed"; failed=1; }
+            fi
+          done < "$RUNNER_TEMP/ports"
+          exit "$failed"
