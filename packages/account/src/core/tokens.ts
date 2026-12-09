@@ -10,7 +10,7 @@ export interface Access {
   readonly expiresAt: number;
 }
 
-export const RESEND_WINDOW_MS = 5 * 1000;
+export const RESEND_WINDOW_MS = 6 * 1000;
 
 export type Mark = Data.TaggedEnum<{
   Settled: object;
