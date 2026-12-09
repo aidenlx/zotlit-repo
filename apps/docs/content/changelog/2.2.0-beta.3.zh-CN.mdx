@@ -7,7 +7,6 @@ description: "查询 Zotero 文库、后台读取文库、中文分词搜索"
 import { Command } from "#components/command.tsx";
 import { SettingsPath } from "#components/settings-path.tsx";
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 此测试版新增了一个用于查询 Zotero 文库的实验性命令行界面，将数据库读取移至后台以保持 Obsidian 响应流畅，并引入了针对标题的中文分词搜索。
 
@@ -31,19 +30,19 @@ Zotero 数据库读取、搜索索引和引文查找现在均在后台运行。�
 
 ### 中文分词搜索 [#chinese-word-search]
 
-<SettingsPath page={m.settings_page_zotero()} /> 下新增了 **中文分词器**
+<SettingsPath page="Zotero" /> 下新增了 **中文分词器**
 选项。一键安装即可将中文标题切分为词语，因此即使搜索词位于中文标题中间，也能准确检索到该文献。
 
 ### 重组的 Zotero 设置 [#reorganized-zotero-settings]
 
-Zotero 设置页面现在按照研究任务组织：Zotero 数据库、<UiLabel name={m.settings_zotero_libraries_heading()} />、<UiLabel name={m.settings_zotero_sync_heading()} />、<UiLabel name={m.settings_zotero_editing_heading()} /> 以及 <UiLabel name={m.settings_zotero_search_heading()} />。高级连接和数据库覆盖选项已移至专门的 <UiLabel name={m.settings_page_zotero_location()} /> 子页面。
+Zotero 设置页面现在按照研究任务组织：Zotero 数据库、<UiLabel name="文库" />、<UiLabel name="与 Zotero 同步" />、<UiLabel name="编辑" /> 以及 <UiLabel name="搜索" />。高级连接和数据库覆盖选项已移至专门的 <UiLabel name="Zotero 位置" /> 子页面。
 
 该页面会清晰显示本地服务器的实时状态，并提供指向其配置的直接链接。
 
 ### 其他改进 [#other-improvements]
 
 - 文件菜单和标签页“更多选项”（More options）菜单中的 ZotLit 菜单项现在位于专属分组中，紧邻 Obsidian 自带的选项，而不再挤在“删除”（Delete）下方的底部区域。
-- 条目搜索弹窗和快速切换（Quick Switcher）打开时会准备好列表行或显示清晰的加载提示（<UiLabel name={m.modal_item_search_loading()} />），界面不再出现空白突变。
+- 条目搜索弹窗和快速切换（Quick Switcher）打开时会准备好列表行或显示清晰的加载提示（<UiLabel name="正在加载 Zotero 条目…" />），界面不再出现空白突变。
 
 ## 问题修复 [#bug-fixes]
 

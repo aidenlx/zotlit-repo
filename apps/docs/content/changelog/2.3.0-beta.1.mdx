@@ -5,7 +5,6 @@ description: "New search on desktop and phone, Chinese, Japanese and Korean titl
 ---
 
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 This beta replaces the search of your Zotero library. It finds papers by the words you type in the same way on desktop and on a phone, and it finds Chinese, Japanese and Korean titles with no extra download.
 
@@ -15,7 +14,7 @@ This beta replaces the search of your Zotero library. It finds papers by the wor
 
 Search now needs the ZotLit Resource Pack plugin, on desktop and on a phone or tablet. Without it, the places where results would appear show one sentence and a button to install the pack:
 
-> <UiLabel name={m.item_search_component_missing()} />
+> <UiLabel name="To search your library on this device, ZotLit needs the search component of ZotLit Resource Pack." />
 
 To update:
 
@@ -25,7 +24,7 @@ To update:
 
 The first start after the update builds the search index of your library once, and the surfaces that search show how far it has come:
 
-> <UiLabel name={m.item_search_index_building({ done: 120, total: 7000 })} />
+> <UiLabel name="Preparing search of your Zotero library: 120 of 7000 items done. Results appear when it is finished." />
 
 Results appear when the build ends. After that, a change in Zotero updates only the papers that changed. No setting needs a change. See [Search needs the pack](/docs/reference/settings#resource-pack-search) for each state, and [Install ZotLit](/docs/install-zotlit) for the phone steps.
 
@@ -48,8 +47,8 @@ The citation picker, the item search dialogs, the Library View and the search of
 
 ### Check the search in the settings
 
-<UiLabel name={m.settings_search_index_name()} /> shows the state of the search
-index on this device, and <UiLabel name={m.settings_search_tokenizer_name()} />
+<UiLabel name="Search index" /> shows the state of the search index on this
+device, and <UiLabel name="Search component" />
 shows the state of the part of ZotLit Resource Pack that splits titles and names
 into search words. The component ships for Windows, macOS and Linux, each on
 Intel and on ARM processors. See [Search

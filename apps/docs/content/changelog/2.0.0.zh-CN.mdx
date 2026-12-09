@@ -6,7 +6,6 @@ description: "文库与分类的批量操作、文献引用标识链接开关、
 ---
 
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 这是 ZotLit v2 的首个公开发布的稳定版本。如果你参与了测试版，非常感谢！你的反馈塑造了本次发布的方方面面。
 
@@ -34,7 +33,7 @@ ZotLit 现采用 AGPL-3.0-or-later 许可协议（此前为 MIT）。此项变�
 
 ### 文库和分类的批量操作 [#batch-operations-on-libraries-and-collections]
 
-你现在可以针对整个文库或单个分类（包含子分类）批量创建或更新文献笔记并导入 Zotero 笔记，无需再逐个选择条目。在 Zotero 的侧边栏中右键点击文库或分类，即可在 <UiLabel name={m["zotero.menu_submenu.label"]()} /> 子菜单中找到 <UiLabel name={m["zotero.menu_collection_update_all.label"]()} /> 和 <UiLabel name={m["zotero.menu_collection_import_all_notes.label"]()} />。这些操作同样可以通过 Obsidian 命令和协议链接（`update-all`、`import-all-notes`）使用。
+你现在可以针对整个文库或单个分类（包含子分类）批量创建或更新文献笔记并导入 Zotero 笔记，无需再逐个选择条目。在 Zotero 的侧边栏中右键点击文库或分类，即可在 <UiLabel name="ZotLit" /> 子菜单中找到 <UiLabel name="创建或更新文献笔记" /> 和 <UiLabel name="导入子笔记与独立笔记" />。这些操作同样可以通过 Obsidian 命令和协议链接（`update-all`、`import-all-notes`）使用。
 
 ### 其他改进 [#other-improvements]
 

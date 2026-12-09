@@ -9,7 +9,6 @@ import { Callout } from "#components/callout.tsx";
 import { Command } from "#components/command.tsx";
 import { SettingsPath } from "#components/settings-path.tsx";
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 This beta lets you read and annotate your Zotero PDFs in Obsidian, next to the note you are writing, and every mark you make is saved in Zotero.
 
@@ -30,27 +29,27 @@ A Zotero item's PDF now opens in an Obsidian tab beside the note you are writing
 
 You can open a PDF from several places:
 
-- From a literature note, run <Command inline name={m.command_open_pdf_name()} />, or choose it from the note's tab menu.
-- In <Command inline name={m.command_open_lit_note_name()} />, press `Shift+Enter` on a result.
-- In Zotero, choose <UiLabel name={m["zotero.menu_item_open_pdf.label"]()} /> from an item's context menu, or <UiLabel name={m["zotero.menu_reader_page_open_pdf"]()} /> from the page menu of Zotero's reader. Both need the updated ZotLit Companion.
+- From a literature note, run <Command inline name="Open PDF" />, or choose it from the note's tab menu.
+- In <Command inline name="Open literature note quick switcher" />, press `Shift+Enter` on a result.
+- In Zotero, choose <UiLabel name="Open PDF in Obsidian" /> from an item's context menu, or <UiLabel name="Open PDF in Obsidian" /> from the page menu of Zotero's reader. Both need the updated ZotLit Companion.
 - Click a file link in a note. The PDF opens on the right page, with the linked annotation selected.
 
-The <UiLabel name={m.annot_view_name()} /> view comes forward in the sidebar with the PDF. To keep your sidebar as it is, turn off <SettingsPath page={m.settings_page_reader()} setting={m.settings_reader_focus_annot_view_name()} />. To send file links to your system app again, turn off <UiLabel name={m.settings_reader_open_file_links_name()} /> on the same page. Only PDFs open in Obsidian; EPUBs and web snapshots stay in Zotero. [Open an item's PDF in Obsidian](/docs/how-to/open-pdf-in-obsidian) lists every way in.
+The <UiLabel name="Zotero annotations" /> view comes forward in the sidebar with the PDF. To keep your sidebar as it is, turn off <SettingsPath page="Reader" setting="Reveal the annotation view" />. To send file links to your system app again, turn off <UiLabel name="Open PDF file links in Obsidian" /> on the same page. Only PDFs open in Obsidian; EPUBs and web snapshots stay in Zotero. [Open an item's PDF in Obsidian](/docs/how-to/open-pdf-in-obsidian) lists every way in.
 
 ![A thesis chapter note with an inserted annotation callout that links back to page 1 of the PDF, beside the PDF and the annotation view with the same annotation selected](/img/changelog/pdf-reader-insert-into-note.webp)
 
-The toolbar beside the page creates the same annotations as Zotero's reader: <UiLabel name={m.pdf_toolbar_highlight()} />, <UiLabel name={m.pdf_toolbar_underline()} />, <UiLabel name={m.pdf_toolbar_note()} />, <UiLabel name={m.pdf_toolbar_text()} /> for text typed onto the page, <UiLabel name={m.pdf_toolbar_image()} /> to capture a figure or table, and <UiLabel name={m.pdf_toolbar_ink()} /> for freehand strokes. Each tool keeps the color you last chose for it, in every PDF.
+The toolbar beside the page creates the same annotations as Zotero's reader: <UiLabel name="Highlight" />, <UiLabel name="Underline" />, <UiLabel name="Add note" />, <UiLabel name="Add text" /> for text typed onto the page, <UiLabel name="Select area" /> to capture a figure or table, and <UiLabel name="Draw" /> for freehand strokes. Each tool keeps the color you last chose for it, in every PDF.
 
-Select a mark to change its color, comment, or tags. The comment editor takes bold, italic, subscript, and superscript, as in Zotero. When the PDF's text came out wrong, for example with broken ligatures, <UiLabel name={m.annot_view_menu_edit_text()} /> on the annotation's card corrects the quoted text. You can drag a mark to move or resize it, and delete an annotation after a confirmation. While the PDF is open, `Ctrl+Z` (Windows) or `Command+Z` (macOS) undoes your last annotation change, and redo applies it again. [Edit PDF annotations in Obsidian](/docs/how-to/edit-pdf-annotations) covers each tool and key.
+Select a mark to change its color, comment, or tags. The comment editor takes bold, italic, subscript, and superscript, as in Zotero. When the PDF's text came out wrong, for example with broken ligatures, <UiLabel name="Edit quoted text" /> on the annotation's card corrects the quoted text. You can drag a mark to move or resize it, and delete an annotation after a confirmation. While the PDF is open, `Ctrl+Z` (Windows) or `Command+Z` (macOS) undoes your last annotation change, and redo applies it again. [Edit PDF annotations in Obsidian](/docs/how-to/edit-pdf-annotations) covers each tool and key.
 
 Reading needs no permission. Editing needs four things:
 
 - Zotero 10 or later. With Zotero 9, the PDF opens and shows its annotations, but changes cannot be saved from Obsidian, and ZotLit tells you to update Zotero.
 - Zotero is running on the same computer.
 - In Zotero, **Allow other applications on this computer to communicate with Zotero** is on, under Settings → Advanced. ZotLit tells you when it is off.
-- ZotLit has your permission, given once. Select <UiLabel name={m.capability_enable_editing()} /> in the annotation view, or <UiLabel name={m.settings_zotero_editing_enable()} /> on the <UiLabel name={m.settings_zotero_editing_name()} /> row under <SettingsPath page={m.settings_page_zotero()} />. When Zotero asks, choose **Always Allow**. **Allow** alone leaves editing off.
+- ZotLit has your permission, given once. Select <UiLabel name="Allow editing" /> in the annotation view, or <UiLabel name="Allow editing" /> on the <UiLabel name="Zotero editing" /> row under <SettingsPath page="Zotero" />. When Zotero asks, choose **Always Allow**. **Allow** alone leaves editing off.
 
-When an annotation changed in Zotero while you were editing it in Obsidian, the card shows <UiLabel name={m.annot_view_conflict_title()} /> with both versions, and you choose which one to keep. Annotations that Zotero will not let you change are locked in Obsidian too. Examples are annotations Zotero imported from the PDF file itself, and in a group library, annotations another member made. A lock icon on the card gives the reason.
+When an annotation changed in Zotero while you were editing it in Obsidian, the card shows <UiLabel name="Changed in Zotero" /> with both versions, and you choose which one to keep. Annotations that Zotero will not let you change are locked in Obsidian too. Examples are annotations Zotero imported from the PDF file itself, and in a group library, annotations another member made. A lock icon on the card gives the reason.
 
 Edit a given annotation in one app at a time, and let each change save before you switch. A [known Zotero issue](https://github.com/aidenlx/zotlit/issues/1165) can make one edit silently overwrite the other when both apps change the same annotation.
 
@@ -58,12 +57,11 @@ Edit a given annotation in one app at a time, and let each change save before yo
 
 ### Exports cite with the note's own style
 
-<Command inline name={m.command_pandoc_export_name()} /> and native Pandoc runs
-now format citations in the style the note uses in Obsidian. That is the note's
-own `zotlit-csl` property, the style of an imported note's profile, or your
-<UiLabel name={m.settings_citation_references_style_name()} />. The export
-dialog says where the style comes from, and the notice at the end names the
-style it used.
+<Command inline name="Export note with citations" /> and native Pandoc runs now
+format citations in the style the note uses in Obsidian. That is the note's own
+`zotlit-csl` property, the style of an imported note's profile, or your
+<UiLabel name="Citation and references style" />. The export dialog says where
+the style comes from, and the notice at the end names the style it used.
 
 The built-in export used to fall back to a bundled style when Zotero could not supply the one you chose. It now stops and tells you, so a document never comes out in a style you did not pick. Install the style in Zotero, or choose another one in the dialog.
 
@@ -73,31 +71,31 @@ If you run Pandoc yourself with ZotLit's integration files, save them again from
 
 ### Annotation view
 
-- The view keeps the follow mode you choose, <UiLabel name={m.annot_view_mode_active_tab()} />, <UiLabel name={m.annot_view_mode_zotero_reader()} />, or <UiLabel name={m.annot_view_mode_pinned()} />, until you change it. When its source has nothing to show, the view says so in place.
+- The view keeps the follow mode you choose, <UiLabel name="Active tab" />, <UiLabel name="Zotero reader" />, or <UiLabel name="Pinned" />, until you change it. When its source has nothing to show, the view says so in place.
 - Select several cards with `Ctrl`-click or `Command`-click, `Shift`-click, or `Ctrl+A` / `Command+A`. Then delete them, recolor them with the keys `1` to `8`, or copy their text together. One undo reverses the whole group.
-- <UiLabel name={m.annot_view_menu_insert()} /> in a card's menu inserts the
-  annotation at the cursor in your note, the same text a drag leaves, so you can
-  insert from the keyboard as well.
-- <UiLabel name={m.command_open_pdf_name()} /> in the view's menu opens the
-  attachment on screen in Obsidian.
-- <UiLabel name={m.annot_view_filter_tag_trigger()} /> and
-  <UiLabel name={m.annot_view_filter_color_trigger()} /> open as small popovers,
-  so the filters no longer push the list down.
-- Edit an annotation's tags on its card or in the PDF popup, then select <UiLabel name={m.annot_view_tags_save()} />.
+- <UiLabel name="Insert into note" /> in a card's menu inserts the annotation at
+  the cursor in your note, the same text a drag leaves, so you can insert from
+  the keyboard as well.
+- <UiLabel name="Open PDF" /> in the view's menu opens the attachment on screen
+  in Obsidian.
+- <UiLabel name="Filter by tag" /> and
+  <UiLabel name="Filter by color" /> open as small popovers, so the filters no
+  longer push the list down.
+- Edit an annotation's tags on its card or in the PDF popup, then select <UiLabel name="Save tags" />.
 - Image and ink annotations show their picture on the card and insert into notes with both PDF readers closed. The picture updates after you edit the annotation. See [Excerpt images](/docs/reference/excerpt-images).
 
 [Use the annotation view](/docs/how-to/use-annotation-view) has the full guide.
 
 ### ZotLit Companion
 
-- <UiLabel name={m["zotero.prefs_pane_type"]()} />, in the
-  <UiLabel name={m["zotero.prefs_open_section"]()} /> section of the
-  <UiLabel name={m["zotero.prefs_pane_label"]()} /> pane in Zotero's settings,
-  chooses where notes opened from Zotero's menus appear:
-  <UiLabel name={m["zotero.prefs_pane_type_active.label"]()} />,
-  <UiLabel name={m["zotero.prefs_pane_type_tab.label"]()} />,
-  <UiLabel name={m["zotero.prefs_pane_type_split.label"]()} />, or
-  <UiLabel name={m["zotero.prefs_pane_type_window.label"]()} />.
+- <UiLabel name="Open notes in" />, in the
+  <UiLabel name="Opening in Obsidian" /> section of the
+  <UiLabel name="ZotLit" /> pane in Zotero's settings, chooses where notes
+  opened from Zotero's menus appear:
+  <UiLabel name="Active tab" />,
+  <UiLabel name="New tab" />,
+  <UiLabel name="New tab group" />, or
+  <UiLabel name="New window" />.
 - `obsidian://zotlit/` links take the same choice as a `paneType` parameter: `tab`, `split`, or `window`. See [Where the link opens](/docs/reference/protocol-links#pane-type).
 
 ## Bug Fixes

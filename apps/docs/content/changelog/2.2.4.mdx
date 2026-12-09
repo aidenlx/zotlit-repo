@@ -6,7 +6,6 @@ description: "Bases-style Table headers, smoother long lists"
 ---
 
 import { UiLabel } from "#components/ui-label.tsx";
-import { m } from "#paraglide/messages.js";
 
 This release brings Obsidian Bases-style column headers to Table views and makes long lists and embedded views scroll smoothly. ZotLit Companion 2.2.4 ships with it and only updates documentation links, so Companion versions 2.2.0 to 2.2.3 keep working.
 
@@ -18,15 +17,15 @@ Select a column header in a Table view to sort by that column. Each click steps 
 
 The column menu now opens on right-click (tap on mobile) and includes:
 
-- <UiLabel name={m.query_view_table_hide_column()} />
-- <UiLabel name={m.query_view_table_group_by()} />, for properties the view can
-  group by
-- <UiLabel name={m.query_view_table_sort_az()} /> and
-  <UiLabel name={m.query_view_table_sort_za()} />, with a check mark for the
-  active sort, and <UiLabel name={m.query_view_table_clear_sort()} />
-- <UiLabel name={m.query_view_table_edit_property()} /> (or
-  <UiLabel name={m.query_view_table_edit_formula()} /> for a formula), which
-  opens the display name and formula beside the header
+- <UiLabel name="Hide column" />
+- <UiLabel name="Group by this property" />, for properties the view can group
+  by
+- <UiLabel name="Sort A → Z" /> and
+  <UiLabel name="Sort Z → A" />, with a check mark for the active sort, and
+  <UiLabel name="Clear sort" />
+- <UiLabel name="Edit property…" /> (or
+  <UiLabel name="Edit formula…" /> for a formula), which opens the display name
+  and formula beside the header
 
 See [Table columns](/docs/how-to/use-query-files#table-columns).
 
