@@ -33,6 +33,7 @@ async function main(argv: string[]): Promise<number> {
       out: join(out, "walk"),
       hostOut: join(hostOut, "walk"),
       messagesFile: join(process.cwd(), "messages", "en.json"),
+      record: !argv.includes("--no-record"),
     });
     await serve(session, async () => {});
     return 0;

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { MessageIndex, Step } from "./emit.ts";
 import { indexMessages, stepLine } from "./emit.ts";
 import { WalkError } from "./locator.ts";
+import { PREVIEW, Recording, VIDEO } from "./recording.ts";
 import * as walk from "./walk.ts";
 
 export const SESSION_SOCKET = "/tmp/zotlit-walk.sock";
@@ -34,6 +35,7 @@ export interface SessionOptions {
   out: string;
   hostOut: string;
   messagesFile: string;
+  record: boolean;
 }
 
 function act(vaultId: string, step: Step): Promise<walk.Acted> {
@@ -61,6 +63,7 @@ export class WalkSession {
   readonly #clock = performance.now();
   readonly #options: SessionOptions;
   readonly #messages: MessageIndex;
+  readonly #recording: Recording | undefined;
   constructor(options: SessionOptions) {
     this.#options = options;
     this.#messages = indexMessages(
@@ -71,6 +74,9 @@ export class WalkSession {
     );
     mkdirSync(join(options.out, "steps"), { recursive: true });
     mkdirSync(join(options.out, "shots"), { recursive: true });
+    this.#recording = options.record
+      ? new Recording(options.out, Math.round(performance.now() - this.#clock))
+      : undefined;
   }
   #host(file: string): string {
     return join(this.#options.hostOut, file);
@@ -79,7 +85,11 @@ export class WalkSession {
     writeFileSync(
       join(this.#options.out, "steps.json"),
       `${JSON.stringify(
-        { startedAt: this.startedAt, steps: this.steps },
+        {
+          startedAt: this.startedAt,
+          recordingStartMs: this.#recording?.startMs ?? null,
+          steps: this.steps,
+        },
         null,
         2,
       )}\n`,
@@ -130,13 +140,22 @@ export class WalkSession {
           this.#save();
           return { ok: true, text: `dropped: ${dropped.line}` };
         }
-        case "stop":
+        case "stop": {
           this.#save();
+          const lines = [`${this.steps.length} steps`];
+          if (this.#recording) {
+            await this.#recording.render(this.steps);
+            lines.push(
+              `video: ${this.#host(VIDEO)}`,
+              `preview: ${this.#host(PREVIEW)}`,
+            );
+          }
           return {
             ok: true,
-            text: `${this.steps.length} steps`,
+            text: lines.join("\n"),
             file: this.#host("steps.ts"),
           };
+        }
         case "look":
           return {
             ok: true,

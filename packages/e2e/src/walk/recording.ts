@@ -1,0 +1,165 @@
+import type { ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { Step } from "./emit.ts";
+import type { Loc } from "./locator.ts";
+import { showLoc } from "./locator.ts";
+
+export interface TimedStep {
+  n: number;
+  step: Step;
+  startMs: number;
+  endMs: number;
+}
+
+export const RAW_VIDEO = "recording.mkv";
+export const VIDEO = "walk.mp4";
+export const CAPTIONS = "steps.srt";
+export const PREVIEW = "walk.gif";
+
+const HOLD_LAST_MS = 3000;
+
+function describe(loc: Loc): string {
+  if (typeof loc === "string") return loc;
+  const name =
+    loc.name ?? loc.text ?? loc.label ?? loc.placeholder ?? loc.textIncludes;
+  const parts = [
+    loc.role,
+    name === undefined ? undefined : `"${name}"`,
+    loc.sel,
+  ].filter((part) => part !== undefined);
+  return parts.length > 0 ? parts.join(" ") : showLoc(loc);
+}
+
+function target(step: Step): string {
+  switch (step.verb) {
+    case "fill":
+      return `${describe(step.loc)} with "${step.text}"`;
+    case "type":
+      return `"${step.text}"`;
+    case "press":
+      return step.chord;
+    case "command":
+      return step.id;
+    case "open":
+      return step.path;
+    case "reload":
+      return "the window";
+    default:
+      return describe(step.loc);
+  }
+}
+
+export function stepLabel({ n, step }: Pick<TimedStep, "n" | "step">): string {
+  return `${n}. ${step.verb} ${target(step)}`;
+}
+
+function srtTime(ms: number): string {
+  const total = Math.max(0, Math.round(ms));
+  const pad = (value: number, size = 2) => String(value).padStart(size, "0");
+  const hours = pad(Math.floor(total / 3_600_000));
+  const minutes = pad(Math.floor(total / 60_000) % 60);
+  const seconds = pad(Math.floor(total / 1000) % 60);
+  return `${hours}:${minutes}:${seconds},${pad(total % 1000, 3)}`;
+}
+
+export function captions(
+  steps: readonly TimedStep[],
+  offsetMs: number,
+): string {
+  return steps
+    .map((record, index) => {
+      const start = record.startMs - offsetMs;
+      const next = steps[index + 1];
+      const end = next
+        ? next.startMs - offsetMs
+        : record.endMs - offsetMs + HOLD_LAST_MS;
+      return `${record.n}\n${srtTime(start)} --> ${srtTime(end)}\n${stepLabel(record)}\n`;
+    })
+    .join("\n");
+}
+
+export class Recording {
+  readonly #ffmpeg: ChildProcess;
+  readonly #out: string;
+  readonly startMs: number;
+  constructor(out: string, startMs: number) {
+    this.#out = out;
+    this.startMs = startMs;
+    this.#ffmpeg = spawn(
+      "ffmpeg",
+      [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "x11grab",
+        "-framerate",
+        "10",
+        "-i",
+        process.env.DISPLAY ?? ":99",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "28",
+        "-y",
+        join(out, RAW_VIDEO),
+      ],
+      { stdio: ["pipe", "ignore", "inherit"] },
+    );
+  }
+  async stop(): Promise<void> {
+    if (this.#ffmpeg.exitCode !== null) return;
+    const exited = once(this.#ffmpeg, "exit");
+    this.#ffmpeg.stdin!.end("q");
+    await exited;
+  }
+  async render(steps: readonly TimedStep[]): Promise<string> {
+    await this.stop();
+    writeFileSync(join(this.#out, CAPTIONS), captions(steps, this.startMs));
+    await ffmpeg(this.#out, [
+      "-i",
+      RAW_VIDEO,
+      "-vf",
+      `subtitles=${CAPTIONS}:force_style='FontName=DejaVu Sans,FontSize=9,Alignment=2,BorderStyle=3,Outline=1,Shadow=0,MarginV=8'`,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "30",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      VIDEO,
+    ]);
+    await ffmpeg(this.#out, [
+      "-i",
+      VIDEO,
+      "-vf",
+      "fps=3,scale=720:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer",
+      PREVIEW,
+    ]);
+    return join(this.#out, VIDEO);
+  }
+}
+
+async function ffmpeg(cwd: string, args: string[]): Promise<void> {
+  const encode = spawn(
+    "ffmpeg",
+    ["-hide_banner", "-loglevel", "error", "-y", ...args],
+    {
+      cwd,
+      stdio: ["ignore", "ignore", "inherit"],
+    },
+  );
+  const [code] = (await once(encode, "exit")) as [number | null];
+  if (code !== 0)
+    throw new Error(`ffmpeg could not write ${args.at(-1)} (exit ${code})`);
+}
