@@ -294,7 +294,7 @@ async function changelogEntry(): Promise<ChangelogEntry> {
 async function nightlyEvidence(): Promise<string[]> {
   if (releaseBranch === "stable")
     return [
-      "- The nightly runs (End-to-end Run, Test Run) run on `next` only, so this release from `stable` has no nightly result. The promotion PR that brought this code to `stable` ran the full suite.",
+      "- The nightly runs (End-to-end Run, Test Run) run on `next` only, so this release from `stable` has no nightly result. CI on the pull requests that brought this code to `stable` ran the lint and the tests of the changed packages and their dependents; no End-to-end Run ran on it.",
     ];
   const lines: string[] = [];
   for (const [name, workflow] of [

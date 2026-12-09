@@ -210,8 +210,9 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    release, refreshes the lockfile, commits on a local release branch, pushes
    it and opens the Release PR to the base: `next`, or `stable` with
    `--base stable`. The PR body names each version and its line, carries the
-   changelog entry of the docs and the commits since the last release, and
-   links the last nightly runs of the base. When the Search Tokenizer changed
+   changelog entry of the docs and the commits since the last release. For a
+   release from `next` it links the last nightly runs on `next`; for a
+   release from `stable` it says that the nightly runs cover `next` only. When the Search Tokenizer changed
    since the last release of the Resource Pack, the script adds a pack version
    on ZotLit's line, because a release check refuses a changed tokenizer in a
    released pack version. CI and the Release Check workflow
@@ -233,7 +234,14 @@ aidenlx/zotlit-resources  plugin-release.yml of the shell, on the tag:
    pnpm release --obsidian prerelease --resources prerelease  # a ZotLit beta with a new pack
    ```
 
-   On a failure the script deletes its release branch and returns to the base.
+   When the version bump, the lockfile refresh or the commit fails, the script
+   deletes its release branch and returns to the base. When the push or
+   `gh pr create` fails, the version commit stays on the local release branch
+   (`release/<product>-<version>`, joined with `+`), and you stay on it. Fix
+   the cause, then push that branch and open the pull request with `gh pr
+   create --base <base>`. Or start again: delete the branch with
+   `git switch <base> && git branch -D <branch>`, and also with
+   `git push origin --delete <branch>` when the push had passed.
 
 3. `release.yml` in `aidenlx/zotlit-repo` runs on the push to `next` or `stable`. Its `plan` job
    publishes each product whose `publish` switch in
@@ -334,9 +342,11 @@ them.
    the hotfix version to the root `versions.json`, so the next stable shell
    lists it, and merge it after its CI passes. Then remove the hotfix
    worktree with `wt remove hotfix/2.3.1`.
-6. Open the changelog entry of the hotfix as a pull request to `stable`. Its
-   merge deploys zotlit.com (`docs-deploy.yml`); bring the same entry to
-   `next` too. The site never builds from the hotfix tag.
+6. Open the changelog entry of the hotfix as a pull request to `stable`.
+   After the first promotion of `next` into `stable`, `stable` holds
+   `docs-deploy.yml`, and the merge deploys zotlit.com. Before it, `stable`
+   holds the `docs-deploy.yml` of `site-22`, which runs on a push to `main`
+   only, so the merge deploys nothing. Bring the same entry to `next` too. The site never builds from the hotfix tag.
 
 ### ZotLit and ZotLit Reader
 
@@ -367,11 +377,10 @@ the lead's machine, logged in to npm as the owner of the scope, while the
 `Release` workflow is disabled. The desktop plugin's first release in this
 flow was `2.3.0-beta.0`. ZotLit Reader's was `1.0.0-beta.0`: product `reader`,
 source tag `reader-1.0.0-beta.0`, publish repository `aidenlx/zotlit-reader`,
-npm bundle package `@zotlit/reader-plugin`, on BRAT. The Resource Pack's
-first release is open: product `resources`, source tag
-`resources-1.0.0-beta.0`, publish repository `aidenlx/zotlit-resources`, npm
-bundle package `@zotlit/resources-plugin`. Its publish repository exists and
-its `publish` switch is on; the first npm publish (step 3) is open.
+npm bundle package `@zotlit/reader-plugin`, on BRAT. The Resource Pack's was
+`1.0.0-beta.0`: product `resources`, source tag `resources-1.0.0-beta.0`,
+publish repository `aidenlx/zotlit-resources`, npm bundle package
+`@zotlit/resources-plugin`.
 
 1. Add the plugin to `PUBLISHED_PLUGINS`
    (`packages/scripts/lib/shell/plugins.ts`) with the profile of its kind

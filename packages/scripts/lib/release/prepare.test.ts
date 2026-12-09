@@ -75,12 +75,12 @@ describe("releasePrBody", () => {
     ],
   });
 
-  it("names each version, its line and npm dist-tag, and why it ships", () => {
+  it("names each version, its line, and why it ships", () => {
     expect(body).toContain(
-      "| @zotlit/obsidian | 2.3.0-beta.0 | 2.3.0-beta.1 | beta (npm `beta`) | requested |",
+      "| @zotlit/obsidian | 2.3.0-beta.0 | 2.3.0-beta.1 | beta | requested |",
     );
     expect(body).toContain(
-      "| @zotlit/resources | 1.0.0-beta.0 | 1.0.0-beta.1 | beta (npm `beta`) | the Search Tokenizer changed since resources-1.0.0-beta.0 |",
+      "| @zotlit/resources | 1.0.0-beta.0 | 1.0.0-beta.1 | beta | the Search Tokenizer changed since resources-1.0.0-beta.0 |",
     );
   });
 
@@ -156,7 +156,7 @@ describe("nightlyLine", () => {
         detail: "HTTP 401",
       }),
     ).toBe(
-      "- Nightly Test Run: unknown, because `gh run list` failed (HTTP 401).",
+      "- Nightly Test Run: unknown, because `gh run list` failed. Run it to see the error.",
     );
   });
 });

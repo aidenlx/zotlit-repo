@@ -1,7 +1,7 @@
 import { inc, prerelease } from "semver";
 
 import type { ReleaseLine } from "./lines.ts";
-import { NPM_DIST_TAG, releaseLine } from "./lines.ts";
+import { releaseLine } from "./lines.ts";
 
 export const RELEASE_BASES = ["next", "stable"] as const;
 export type ReleaseBase = (typeof RELEASE_BASES)[number];
@@ -46,7 +46,7 @@ export function nightlyLine(
   if (result.kind === "run")
     return `- ${name} on \`${base}\`: ${result.conclusion || "running"} on ${result.headSha.slice(0, 12)} (${result.url})`;
   if (result.kind === "none") return `- ${name}: no run on \`${base}\` yet.`;
-  return `- ${name}: unknown, because \`gh run list\` failed (${result.detail}).`;
+  return `- ${name}: unknown, because \`gh run list\` failed. Run it to see the error.`;
 }
 
 export type ChangelogEntry =
@@ -96,12 +96,12 @@ export function releasePrBody(options: {
   const { base, bumps, changelog, commits, evidence } = options;
   const rows = bumps.map(({ display, current, next, reason }) => {
     const line = releaseLine(next);
-    return `| ${display} | ${current} | ${next} | ${line} (npm \`${NPM_DIST_TAG[line]}\`) | ${reason ?? "requested"} |`;
+    return `| ${display} | ${current} | ${next} | ${line} | ${reason ?? "requested"} |`;
   });
   const sections = [
     "## Summary",
     "",
-    `Merging this pull request into \`${base}\` publishes these versions: \`release.yml\` runs on the push, finds each version without a release tag, runs the release gate and publishes it (npm trusted publishing with provenance, the shell commit and tag of each publish repository, and the source tag here).`,
+    `Merging this pull request into \`${base}\` publishes these versions: \`release.yml\` runs on the push, finds each version without a release tag, runs the release gate and publishes it (each Obsidian plugin through npm trusted publishing with provenance and the shell commit and tag of its publish repository, the Zotero Companion through its GitHub release and update manifests, and the source tag here). An npm package gets the dist-tag of its line: \`latest\` for stable, \`beta\` for beta.`,
     "",
     "| Product | Current | Release | Line | Why |",
     "| --- | --- | --- | --- | --- |",
