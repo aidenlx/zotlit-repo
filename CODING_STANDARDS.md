@@ -2,14 +2,13 @@
 
 Review-only policy index for repository. Load these during standards review. Keep implementation context in `AGENTS.md`.
 
-Record each meaningful agent mistake in the relevant policy on its first occurrence, through `/retro`
-or a direct edit. State the expected behavior and what the reviewer must check.
+Record each meaningful agent mistake in the relevant policy on its first occurrence, through a direct edit.
+State the expected behavior and what the reviewer must check.
 
 ## Policies
 
 - [CLI help](policies/cli-help.md)
 - [CLI + skill pair](policies/cli-skill-pair.md)
-- [Comments](policies/comments.md)
 - [Event naming](policies/event-naming.md)
 - [Fixture pages](policies/fixture-pages.md)
 - [Function parameters](policies/function-parameters.md)

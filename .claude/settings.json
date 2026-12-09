@@ -11,5 +11,25 @@
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "interfaces@interfaces": true,
+    "pstack@cursor-plugins": true
+  },
+  "extraKnownMarketplaces": {
+    "interfaces": {
+      "source": {
+        "source": "github",
+        "repo": "jakubkrehel/skills",
+        "ref": "185cb53a3035d48212cb9b553770400c89e249f3"
+      }
+    },
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins",
+        "ref": "fed69df5f88e94d4915417e88d6f7c37759625b6"
+      }
+    }
   }
 }

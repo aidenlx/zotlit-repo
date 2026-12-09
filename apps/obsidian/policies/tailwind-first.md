@@ -8,7 +8,7 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   when the kit has that look, the feature uses the kit; when a second feature draws the
   same look, the look moves into the kit with a registry item.
 - For a judgement the lint cannot make (spacing rhythm, emphasis, motion), review with
-  `/interface-review` and take the reference values from `packages/obsidian-kit/DESIGN.md`.
+  `/interfaces:interface-review` and take the reference values from `packages/obsidian-kit/DESIGN.md`.
 
 - `style` carries data; the class list carries declarations. A runtime value is a `--zt-*`
   custom property a utility reads back (`zt:border-s-(--zt-annot-color)`), a finite state is
@@ -23,8 +23,7 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   `group-has-*` and `in-[…:has()]`: the lint rule `zotlit-css/no-ancestor-has-variant`
   reports those, and `pnpm check:bundle` reads the selectors of the shipped stylesheets
   and measures one style recalculation with each sheet on and off. The
-  [host-cost pass](../../../.agents/skills/code-review/host-cost.md) of `/code-review`
-  gives the reason.
+  issue [#772](https://github.com/aidenlx/zotlit-repo/issues/772) gives the reason.
 - In a recursive tree — a Match group, an explorer node — an item styles its own state
   with a child selector, `zt:[&:hover>[data-part=handle]]:opacity-100`. A named
   `group-*/name` variant matches every ancestor of that name, so one hover lights every

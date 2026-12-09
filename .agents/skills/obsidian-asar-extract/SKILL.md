@@ -5,8 +5,7 @@ description: |
   `.asar` archive into `node_modules/.ob-rev-<version>/` so it can be grepped and read for
   reverse engineering. Use this whenever you need to inspect Obsidian internals, look up a
   minified export, hook an undocumented API, read Obsidian's own `app.css` stylesheet
-  (a theme variable's value, such as `--text-faint`, for a contrast check), or
-  before running the obsidian-reverse-engineer agent — anytime the analysis needs a readable
+  (a theme variable's value, such as `--text-faint`, for a contrast check) — anytime the analysis needs a readable
   `app.js` or `app.css` and it isn't extracted yet.
 ---
 
@@ -19,9 +18,7 @@ numbers and `rg` are meaningful. This skill does exactly that.
 
 The output lands at `node_modules/.ob-rev-<version>/` — `app.js` plus the other top-level
 runtime bundles (`enhance.js`, `i18n.js`, `worker.js`, …), all formatted with oxfmt, and
-`app.css`, Obsidian's full stylesheet, which ships readable and is extracted as-is. The
-`obsidian-reverse-engineer` agent reads `node_modules/.ob-rev-<version>/app.js` as its
-source of truth.
+`app.css`, Obsidian's full stylesheet, which ships readable and is extracted as-is.
 
 ## Resolve a version, reuse if already extracted
 
@@ -123,8 +120,7 @@ node .agents/skills/obsidian-asar-extract/extract.mjs --asar obsidian-<version>.
 
 Analyze `node_modules/.ob-rev-<version>/app.js` with `rg` and targeted `Read` (it is large —
 ~200k lines). The minified export tables (`PublicName: () => minifiedVar`) live in `app.js`
-itself and are the source for name mappings. See the `obsidian-reverse-engineer` agent for
-the full analysis workflow.
+itself and are the source for name mappings.
 
 ## Implementation notes
 

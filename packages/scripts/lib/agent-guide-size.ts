@@ -8,21 +8,13 @@ export interface GuideCount {
 export const SKILL_LIMIT = 1200;
 
 export const SKILL_CEILINGS: Readonly<Record<string, number>> = {
-  "ask-matt": 2000,
   "be-ambitious": 2000,
-  "code-review": 1900,
-  "diagnosing-bugs": 1600,
 };
 
 export const UPSTREAM_SKILLS: ReadonlySet<string> = new Set([
   "codebase-design",
   "grilling",
-  "handoff",
-  "research",
-  "setup-matt-pocock-skills",
-  "teach",
   "wayfinder",
-  "wizard",
 ]);
 
 export interface SkillLockEntry {

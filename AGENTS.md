@@ -57,8 +57,6 @@ Write reports to the user in ASD-STE100 Simplified Technical English.
 
 Every changed line traces to the user's request. Leave adjacent code, comments, and formatting as found. Remove only the orphans your own changes created; mention pre-existing dead code, don't delete it.
 
-For code comments, follow the [comment policy](policies/comments.md).
-
 ## Speculative robustness
 
 Spend complexity on failures that happen. Before you add a guard, retry, lock or check for a race or security edge case that is speculative or very unlikely, tell the user the concrete failure, how likely it is and what the guard costs in complexity, and build it once they agree. A guard of this kind that is already in code you touch stays in place: report where it is, its failure, likelihood and cost, and the user decides. Keep the task's scope to what was asked.
@@ -73,7 +71,7 @@ Keep probes, logs, drafts, and intermediate output in the relevant workspace’s
 
 ## Worktrees
 
-Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or open a pull request, leaving the primary checkout clean: `wt switch --create <branch> --base origin/next` (`origin/stable` for a change to the live line). Use `--no-cd` for an agent worktree and give the agent the printed path. A lead session that coordinates subagents (for example chief-of-staff or implement-spec) stays in the primary checkout and creates each agent worktree with `wt switch --create <branch> --base origin/next --no-cd`. Claude Code isolates a session inside a worktree from the git commands and the ignored files of the primary checkout. Name branches by change type. Any agent session removes a finished worktree with plain `wt remove <branch>`, which keeps a worktree with uncommitted or untracked files and an unmerged branch; when wt refuses, report the worktree path to the person.
+Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree before editing files for any task that will commit or open a pull request, leaving the primary checkout clean: `wt switch --create <branch> --base origin/next` (`origin/stable` for a change to the live line). Use `--no-cd` for an agent worktree and give the agent the printed path. A lead session that coordinates subagents stays in the primary checkout and creates each agent worktree with `wt switch --create <branch> --base origin/next --no-cd`. Claude Code isolates a session inside a worktree from the git commands and the ignored files of the primary checkout. Name branches by change type. Any agent session removes a finished worktree with plain `wt remove <branch>`, which keeps a worktree with uncommitted or untracked files and an unmerged branch; when wt refuses, report the worktree path to the person.
 
 ## Branches and pull requests
 
@@ -82,16 +80,6 @@ Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree 
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
 
 A deploy is an action that reaches users: a merge into `stable`, a plugin release, or a cloud production deploy. Each waits for the maintainer. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy. Agents run no deploy command.
-
-## Agent skills
-
-Keep instructions in `AGENTS.md` and preserve the matching `CLAUDE.md` import for Claude sessions.
-
-`pnpm lint:agent-guides` limits the words of each `SKILL.md` that this repository edits, so move a skill's long, rarely needed reference to a sibling file that its `SKILL.md` links. The maintainer reviews the length of each `AGENTS.md`.
-
-For issue triage, use the [repository labels](docs/agents/triage-labels.md). For changes to domain terminology or glossary ownership, use the [domain guide](docs/agents/domain.md).
-
-A skill holds the method (steps, judgement, the traps of a tool or host API, completion criteria); a fact about this codebase's structure, such as a source path, a symbol or a directory layout, goes in the guide or policy of the package that owns it, and the skill names that owner.
 
 ## Effect
 

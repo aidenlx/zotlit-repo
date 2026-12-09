@@ -52,11 +52,11 @@ To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/
 
 ## Ticket updates
 
-A ticket gets one progress comment when its branch lands, or merges into the integration branch of its spec — what changed, the landed or merge SHA, the tests run, the finding lines of its scan with their outcomes, open points with their exits ([`pr` skill, Open points](../../.agents/skills/pr/SKILL.md#open-points)) — and is closed right after. Comments and assignees otherwise wait for that point.
+A ticket gets one progress comment when its pull request merges, or merges into the integration branch of its spec — what changed, the merge SHA, the tests run, the finding lines of its scan with their outcomes, open points with their exits — and is closed right after. Comments and assignees otherwise wait for that point.
 
-After a [land](../../AGENTS.md#landing-a-change), the landed SHA is the merged record PR head. After the last land of a spec, close the spec and each ticket still open with `gh issue close`.
+A pull request merges as [Branches and pull requests](../../AGENTS.md#branches-and-pull-requests) describes. After the last merge of a spec, close the spec and each ticket still open with `gh issue close`.
 
-The tickets of a spec land one by one, in dependency order: each branch starts from `origin/main` after the lands of its blockers. `implement-spec` step 2 names the case that takes one integration branch.
+The tickets of a spec merge one by one, in dependency order: each branch starts from `origin/next` after the pull requests of its blockers merge.
 
 ## Pull requests as a triage surface
 
