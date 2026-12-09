@@ -56,7 +56,7 @@ const {
   })
   .option("pr", {
     type: "boolean",
-    describe: `Only the half that runs on the record PR: ${gateSteps("pr").join(", ")}`,
+    describe: `Only the half that runs on hosted runners: ${gateSteps("pr").join(", ")}`,
   })
   .option("shard", {
     type: "string",

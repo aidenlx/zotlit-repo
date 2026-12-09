@@ -178,7 +178,7 @@ function reasonMessage(
         target === undefined
           ? ""
           : ` To work before that, build the library of this computer with node packages/search-tokenizer/scripts/build-native.ts --target ${nativeTriple(target)} --out <folder>, then run: ${COMMAND} local <folder>/search-tokenizer.${target.file.split(".").pop()}`;
-      return `The store has no Tokenizer Build for the source digest ${digest} (${url(digest)}). Push the branch: the Record PR workflow builds the Tokenizer Build of its tree and tests with it, and the store gets it when the tree reaches main.${local}`;
+      return `The store has no Tokenizer Build for the source digest ${digest} (${url(digest)}). Push the branch and open a pull request: the CI workflow builds the Tokenizer Build of its tree and tests with it, and the store gets it when the tree reaches next.${local}`;
     }
     case "damaged":
       return `The Tokenizer Build of the source digest ${digest} from ${url(digest)} failed its check, so it was not used: ${reason.detail}. Run ${COMMAND} again; if it fails again, the stored asset is damaged.`;
