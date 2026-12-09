@@ -461,7 +461,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const card = el.querySelector<HTMLElement>("[data-library-card]");
 
         press(
-          card!.querySelector<HTMLElement>('[data-library-card-action="note"]'),
+          card!.querySelector<HTMLElement>(
+            '[data-library-card-action="literature-note"]',
+          ),
           "Open literature note",
         );
       },
@@ -1389,7 +1391,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           "the Reading Card",
           () =>
             el.querySelector<HTMLElement>(
-              '[data-library-card] [data-library-card-action="note"]',
+              '[data-library-card] [data-library-card-action="literature-note"]',
             ) && el.querySelector<HTMLElement>("[data-library-card]"),
           10000,
         );
@@ -1403,13 +1405,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             el.querySelector("[data-query-item-row]")!.getBoundingClientRect()
               .bottom,
           inView: Object.fromEntries(
-            ["pdf", "note"].map((action) => {
-              const button = card.querySelector<HTMLElement>(
-                `[data-library-card-action="${action}"]`,
-              )!;
-              const b = button.getBoundingClientRect();
-              return [action, b.top >= tab.top && b.bottom <= tab.bottom];
-            }),
+            Object.entries({ pdf: "pdf", note: "literature-note" }).map(
+              ([action, hook]) => {
+                const button = card.querySelector<HTMLElement>(
+                  `[data-library-card-action="${hook}"]`,
+                )!;
+                const b = button.getBoundingClientRect();
+                return [action, b.top >= tab.top && b.bottom <= tab.bottom];
+              },
+            ),
           ),
         };
       },

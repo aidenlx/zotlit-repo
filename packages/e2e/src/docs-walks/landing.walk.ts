@@ -719,7 +719,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           "Reading Card",
           () =>
             el.querySelector<HTMLElement>(
-              '[data-library-card] [data-library-card-action="note"]',
+              '[data-library-card] [data-library-card-action="literature-note"]',
             ),
           10000,
         );
@@ -744,7 +744,7 @@ describe.skipIf(!reachable)("Landing page clips", () => {
           }
           const button = await page.stands(
             el.querySelector<HTMLElement>(
-              '[data-library-card] [data-library-card-action="note"]',
+              '[data-library-card] [data-library-card-action="literature-note"]',
             ),
             "Write literature note",
           );
