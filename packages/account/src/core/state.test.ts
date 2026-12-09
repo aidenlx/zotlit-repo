@@ -587,7 +587,7 @@ describe("the account state that the vault shows", () => {
     ["after the revocation settled", signedOut, SignOutState.Done(), false],
     ["with no revocation", signedOut, SignOutState.None(), false],
   ])(
-    "gives the pending line of a signed-out vault %s (S10)",
+    "gives the pending line of a signed-out vault %s",
     (...[, row, vault, pending]) => {
       const shown = accountStateOf(row, vault);
       expect(shown._tag === "SignedOut" && shown.revocationPending).toBe(
@@ -609,7 +609,7 @@ describe("the account machine replays the paths of its models", () => {
     expect(AccountMachine.initial).toEqual(signedOut);
   });
 
-  it("chart-az: signs in after a Cancel, signs out, and ends a failed callback signed out", () => {
+  it("signs in after a Cancel, signs out, and ends a failed callback signed out", () => {
     const { expected, shown } = replayed(
       [
         { action: "YouSelectSignIn", values: { row: "signingIn" } },
@@ -747,8 +747,8 @@ const replayedDialog = (trace: readonly TraceStep[]) => {
   };
 };
 
-describe("the account machine replays the dialog paths of the DeviceCode model", () => {
-  it("DeviceCode-design: a refused code waits for its time, Try again gets a code, and the allowed code signs in", () => {
+describe("the account machine replays the dialog paths of a code sign-in", () => {
+  it("a refused code waits for its time, Try again gets a code, and the allowed code signs in", () => {
     const { expected, shown } = replayedDialog([
       { action: "YouSelectUseACode", values: { dlg: "getting" } },
       { action: "CodeAnswer", values: { dlg: "refused429", startAt: "shown" } },
@@ -763,7 +763,7 @@ describe("the account machine replays the dialog paths of the DeviceCode model",
     expect(shown).toEqual(expected);
   });
 
-  it("DeviceCode-design: a code request with no answer ends the code sign-in as the dialog closes", () => {
+  it("a code request with no answer ends the code sign-in as the dialog closes", () => {
     const { expected, shown } = replayedDialog([
       { action: "YouSelectUseACode", values: { dlg: "getting" } },
       { action: "CodeAnswerLost", values: { dlg: "cancelled" } },
@@ -773,7 +773,7 @@ describe("the account machine replays the dialog paths of the DeviceCode model",
     expect(shown).toEqual(expected);
   });
 
-  it("chart-dc: Cancel, an expired code and a denied code each end the code sign-in", () => {
+  it("Cancel, an expired code and a denied code each end the code sign-in", () => {
     const { expected, shown } = replayedDialog([
       { action: "YouSelectUseACode", values: { dlg: "getting" } },
       { action: "CodeAnswer", values: { dlg: "shown" } },

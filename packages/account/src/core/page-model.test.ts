@@ -69,7 +69,7 @@ describe("the rows of the Account group", () => {
     ]);
   });
 
-  it("says that ZotLit finishes the sign-out on the server while the revocation of a sign-out waits (S10)", () => {
+  it("says that ZotLit finishes the sign-out on the server while the revocation of a sign-out waits", () => {
     const state = AccountState.SignedOut({
       notice: "none",
       revocationPending: true,
@@ -154,7 +154,7 @@ describe("the rows of the Account group", () => {
     },
   );
 
-  it("shows the time to try again after the cloud refused a code (U4)", () => {
+  it("shows the time to try again after the cloud refused a code", () => {
     const retryAt = DateTime.toEpochMillis(
       DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
     );
@@ -172,7 +172,7 @@ describe("the rows of the Account group", () => {
     expect(actionsOf(state)).toEqual(["continue", "cancel"]);
   });
 
-  it("shows that the cloud is not available, with its time, after a 503 to the code request (F22)", () => {
+  it("shows that the cloud is not available, with its time, after a 503 to the code request", () => {
     const retryAt = DateTime.toEpochMillis(
       DateTime.makeUnsafe("2026-12-07T09:30:00Z"),
     );

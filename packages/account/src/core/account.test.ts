@@ -424,34 +424,31 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
-    "ends the sign-in as failed when the researcher denies consent (F21, Authorize YouDeny)",
-    () =>
-      Effect.gen(function* () {
-        const { service, answer, tokenRequests, pending } =
-          yield* signedInVault;
-        yield* service.signIn;
+  it.live("ends the sign-in as failed when the researcher denies consent", () =>
+    Effect.gen(function* () {
+      const { service, answer, tokenRequests, pending } = yield* signedInVault;
+      yield* service.signIn;
 
-        const params = yield* answer(false);
-        const outcome = yield* service.receiveCallback(params);
+      const params = yield* answer(false);
+      const outcome = yield* service.receiveCallback(params);
 
-        assert.strictEqual(params.error, "access_denied");
-        assert.deepStrictEqual(
-          outcome,
-          CallbackOutcome.Failed({ reason: "refused" }),
-        );
-        const state = yield* service.state;
-        assert.deepStrictEqual(
-          state,
-          AccountState.SignedOut({
-            notice: "failed",
-            revocationPending: false,
-          }),
-        );
-        assert.strictEqual(tokenRequests(), 0);
-        assert.strictEqual(pending.routes.size, 0);
-        assert.strictEqual(pending.transactions.size, 0);
-      }),
+      assert.strictEqual(params.error, "access_denied");
+      assert.deepStrictEqual(
+        outcome,
+        CallbackOutcome.Failed({ reason: "refused" }),
+      );
+      const state = yield* service.state;
+      assert.deepStrictEqual(
+        state,
+        AccountState.SignedOut({
+          notice: "failed",
+          revocationPending: false,
+        }),
+      );
+      assert.strictEqual(tokenRequests(), 0);
+      assert.strictEqual(pending.routes.size, 0);
+      assert.strictEqual(pending.transactions.size, 0);
+    }),
   );
 
   it.live(
@@ -597,7 +594,7 @@ describe("the account core against the cloud stand-in", () => {
   );
 
   it.live(
-    "returns to the signed-out state when the sign-in is cancelled, and names the cancelled sign-in at its late callback (Authorize-neg-noWithdrawn)",
+    "returns to the signed-out state when the sign-in is cancelled, and names the cancelled sign-in at its late callback",
     () =>
       Effect.gen(function* () {
         const { service, answer, pending } = yield* signedInVault;
@@ -894,7 +891,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect(
-    "Tokens-neg-nextRead (C8): a vault that lost a refresh answer drops its tokens 5 s later with the lost-connection text, sends its old refresh token never again, and another vault of the account stays signed in",
+    "Tokens-neg-nextRead: a vault that lost a refresh answer drops its tokens 5 s later with the lost-connection text, sends its old refresh token never again, and another vault of the account stays signed in",
     () =>
       Effect.gen(function* () {
         const here = yield* signedInVault;
@@ -940,7 +937,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
   );
 
   it.effect(
-    "SignOut-neg-memoryMark (C8): a vault that lost a refresh answer keeps the mark across a restart, drops its tokens at the start after 5 s with no request, and another vault of the account stays signed in",
+    "a vault that lost a refresh answer keeps the unsettled mark across a restart, drops its tokens at the start after 5 s with no request, and another vault of the account stays signed in",
     () =>
       Effect.gen(function* () {
         const here = yield* signedInVault;
@@ -1257,7 +1254,7 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
   );
 
   it.live(
-    "ends the sign-in as failed when the researcher denies the code (DeviceCode deniedHere)",
+    "ends the sign-in as failed when the researcher denies the code",
     () =>
       Effect.gen(function* () {
         const { store, until, shownCode, answer } = yield* codeVault;
