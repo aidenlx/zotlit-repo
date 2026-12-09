@@ -91,7 +91,7 @@ const {
   .option("release", {
     type: "boolean",
     describe:
-      "Every package, then the End-to-end Run, Start-up, Obsidian guideline review, Publish shell and the Search Tokenizer in the Resource Pack",
+      "Every package, then the End-to-end Run, Obsidian guideline review, Publish shell and the Search Tokenizer in the Resource Pack",
   })
   .conflicts("local", ["pr", "release", "tests"])
   .conflicts("pr", ["release", "tests"])
@@ -261,17 +261,12 @@ function xvfbRun(): string[] {
 async function releaseRuns(): Promise<void> {
   await step("End-to-end Run", async () => {
     if (ci) {
-      console.log("The End-to-end Run ran before publishing in pnpm release.");
+      console.log(
+        "The Nightly End-to-end Run covers the End-to-end Run in CI; the Release PR names its last result.",
+      );
       return;
     }
     await sh`pnpm e2e`;
-  });
-  await step("Start-up", async () => {
-    if (ci) {
-      console.log("The start-up gate is desktop-only and ran in pnpm release.");
-      return;
-    }
-    await sh`pnpm --filter @zotlit/e2e measure:startup --check`;
   });
 }
 
