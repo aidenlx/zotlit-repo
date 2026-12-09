@@ -50,7 +50,6 @@
     "@zotlit/web-library": "workspace:*",
     "arkregex": "catalog:",
     "effect": "catalog:",
-    "happy-dom": "catalog:",
     "obsidian": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
