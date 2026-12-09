@@ -1,6 +1,10 @@
 # Fixture
 
+<<<<<<< HEAD
 The generated, throwaway test environment for ZotLit (trial edit on next) — Zotero data, a Zotero
+=======
+The generated, single-use test environment for ZotLit (trial fix on stable) — Zotero data, a Zotero
+>>>>>>> d1945f46a (fix(scripts): reword the Fixture entry (#966))
 profile, and an Obsidian vault built from one committed spec — and the
 vocabulary around building and consuming it.
 
