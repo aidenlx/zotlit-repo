@@ -16,7 +16,6 @@
     "promote": "node packages/scripts/scripts/promote.ts",
     "build:plugin": "turbo run build --filter=@zotlit/obsidian --output-logs=full",
     "desktop-slot": "node packages/scripts/scripts/desktop-slot.ts",
-    "site:release": "node packages/scripts/scripts/site-release.ts",
     "dev": "turbo run dev",
     "fixture": "turbo run fixture --output-logs=full --ui=stream --log-order=stream --log-prefix=none --",
     "e2e": "node packages/e2e/src/run-container.ts",

@@ -30,7 +30,7 @@ aidenlx/zotlit       plugin-release.yml on tag (own GITHUB_TOKEN) ─▶ officia
 
 ## Considered Options
 
-- **Dual-branch `next`/`main` releases with graduation and `--hotfix` lands**: dropped in [ADR 0131](0131-main-is-the-one-long-lived-branch.md) because `aidenlx/zotlit` already holds the stable/beta branch state and the SemVer version alone selects the line.
+- **Dual-branch `next`/`main` releases with graduation and `--hotfix` lands**: dropped in ADR 0131 because `aidenlx/zotlit` already holds the stable/beta branch state and the SemVer version alone selects the line.
 - **Release pull requests**: added merge overhead after local gating; version commits land through the Land Turn, and the land opens and merges their record pull request like a feature land ([ADR 0102](0102-each-land-opens-a-record-pull-request.md)).
 - **Publish triggered by pushing a source tag**: a failed publish would leave a tag claiming a completed release, breaking tag-based retry gating.
 - **Force-pushing `beta` after each stable release**: avoided via a second parent commit.

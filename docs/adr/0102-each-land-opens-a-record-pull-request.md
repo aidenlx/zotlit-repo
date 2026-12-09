@@ -6,7 +6,7 @@ Decided in spec [#122](https://github.com/aidenlx/zotlit-repo/issues/122) (Q3), 
 
 ZotLit has one human maintainer, and agents write most of the code. A change reaches `main` only through `pnpm land`, and the pre-push hook lets an agent session push nothing itself. The record of a change stays in the agent session and in `.scratch/`: the review findings and their outcomes, the fix rounds, the architecture choices, and the e2e evidence. So the maintainer cannot see on GitHub what happened between the spec and the commits on `main`.
 
-The trunk model keeps one long-lived branch on the source repository ([ADR 0131](0131-main-is-the-one-long-lived-branch.md)) and no merge path beside `pnpm land` ([ADR 0128](0128-changes-land-on-main-through-a-serial-land-queue.md)). Those rules do not require the source repository to have no temporary task branches and no pull requests at all.
+The trunk model keeps one long-lived branch on the source repository (ADR 0131) and no merge path beside `pnpm land` ([ADR 0128](0128-changes-land-on-main-through-a-serial-land-queue.md)). Those rules do not require the source repository to have no temporary task branches and no pull requests at all.
 
 ## Decision
 

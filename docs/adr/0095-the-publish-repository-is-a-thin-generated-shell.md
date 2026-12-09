@@ -2,7 +2,7 @@
 
 ## Context
 
-The source lives in `aidenlx/zotlit-repo` (trunk `main`, [ADR 0131](0131-main-is-the-one-long-lived-branch.md)). `aidenlx/zotlit` keeps what users and the Obsidian community directory reach: the plugin releases (`x.y.z`), the Resource Releases (`res-x.y.z`, [ADR 0019](0019-runtime-assets-ship-on-a-parallel-resource-release.md)), the Companion releases (`zt-x.y.z`) and the rolling `zotero-release` update channel, the directory entry, the old issues and the discussions. Installed Companions read their `update_url` from `aidenlx/zotlit`, so that repository cannot change.
+The source lives in `aidenlx/zotlit-repo` (trunk `main`, ADR 0131). `aidenlx/zotlit` keeps what users and the Obsidian community directory reach: the plugin releases (`x.y.z`), the Resource Releases (`res-x.y.z`, [ADR 0019](0019-runtime-assets-ship-on-a-parallel-resource-release.md)), the Companion releases (`zt-x.y.z`) and the rolling `zotero-release` update channel, the directory entry, the old issues and the discussions. Installed Companions read their `update_url` from `aidenlx/zotlit`, so that repository cannot change.
 
 The directory builds and reviews a plugin from the repository its entry names. Its official action (`obsidianmd/obsidian-workflows`, read at 8167caed39664214d82c86fdfa32e06d8d55f61d, v1.2.3) picks pnpm by `pnpm-lock.yaml` but does not install pnpm, runs the first of the root `build`, `build:plugin` and `compile` scripts with `npm run`, expects a root `main.js`, lints with type-aware rules when a root `tsconfig.json` exists, passes no environment variable to the build, attests `main.js` and `styles.css`, and creates a draft release with `main.js`, `manifest.json` and `styles.css`.
 
