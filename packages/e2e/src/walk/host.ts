@@ -1,0 +1,179 @@
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+
+import { WALK_ENV } from "./walk-mode.ts";
+
+import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
+
+const HELP = String.raw`Walk the plugin in the Run Container the way a user does, and record each step.
+
+  mise run walk start                 start Obsidian with the Fixture vault in a Run Container and open a walk session
+  mise run walk look [<css>]          list the visible controls: role "name" <element> in <view type>
+  mise run walk shot <name>           save a screenshot of the main window and print its path
+  mise run walk eval '<js>'           read app state in the main window (an expression; wrap statements in an async IIFE)
+  mise run walk click <loc>           also: dblclick, rightclick, hover
+  mise run walk fill <loc> <text>     click a field, select its text and type the new text
+  mise run walk type <text>           type into the focused control
+  mise run walk press <key>           Enter, Escape, Tab, ArrowDown, Ctrl+p, Shift+Tab, a
+  mise run walk command <id>          run an Obsidian command, such as zotlit:open-library-view
+  mise run walk open <path>           open a vault file in a new tab
+  mise run walk sees <loc>            wait until the control is visible; gone <loc> waits until it is not
+  mise run walk steps                 print the step lines so far
+  mise run walk stop                  end the session, let the run finish, and print the evidence folder
+
+<loc> is a JSON object or a CSS selector. Fields of the object: role (button, link, textbox, checkbox,
+tab, menuitem, ...; native elements count), name (accessible name: aria-label, label or text), text,
+textIncludes, label (aria-label), labelIncludes, placeholder, sel (CSS), within (CSS of a container),
+nth, last, hidden. Example: '{"role":"button","name":"Show steps"}'.
+
+Each successful step prints one TypeScript line for a journey, such as
+  await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });
+and saves a screenshot of the window. A step that fails prints Missing:, Not visible: or Covered:
+and is not recorded. look, shot and eval are not recorded. The session folder holds steps.ts,
+steps.json and steps/*.png.`;
+
+interface Current {
+  results: string;
+  container: string;
+  vault: string;
+  launcher: number;
+}
+
+const root = await getWorkspaceRoot(import.meta.dirname);
+const currentFile = join(root, ".scratch", "walk", "current.json");
+
+function readCurrent(): Current {
+  if (!existsSync(currentFile))
+    throw new Error("No walk session. Run mise run walk start.");
+  return JSON.parse(readFileSync(currentFile, "utf8")) as Current;
+}
+
+function guest(container: string, args: string[], detach = false) {
+  return spawnSync(
+    "docker",
+    [
+      "exec",
+      ...(detach ? ["-d"] : []),
+      container,
+      "node",
+      "packages/e2e/src/walk/cli.ts",
+      ...args,
+    ],
+    { encoding: "utf8" },
+  );
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+async function start(): Promise<void> {
+  if (existsSync(currentFile) && alive(readCurrent().launcher))
+    throw new Error(
+      `A walk session is open: ${
+        readCurrent().results
+      }. Run mise run walk stop first.`,
+    );
+  const time = Temporal.Now.instant()
+    .toString()
+    .replaceAll(":", "-")
+    .slice(0, 19);
+  const results = resolve(root, ".scratch", "walk", time);
+  mkdirSync(results, { recursive: true });
+  const log = openSync(join(results, "launcher.log"), "a");
+  const launcher = spawn(
+    process.execPath,
+    [
+      "packages/e2e/src/run-container.ts",
+      "--project=desktop",
+      "src/walk.e2e.ts",
+    ],
+    {
+      cwd: root,
+      detached: true,
+      stdio: ["ignore", log, log],
+      env: {
+        ...process.env,
+        [HOLD_ENV]: "1",
+        [WALK_ENV]: "1",
+        ZOTLIT_E2E_RESULTS: results,
+      },
+    },
+  );
+  launcher.unref();
+  console.log(
+    `Starting the Run Container; the log is ${join(results, "launcher.log")}`,
+  );
+  const held = join(results, HOLD_FILE);
+  while (!existsSync(held)) {
+    if (!alive(launcher.pid!))
+      throw new Error(
+        `The run ended before it held. Read ${join(results, "launcher.log")}`,
+      );
+    await delay(1000);
+  }
+  const { container, vaults } = JSON.parse(readFileSync(held, "utf8")) as {
+    container: string;
+    vaults: string[];
+  };
+  const vault = vaults[0]!;
+  guest(container, ["serve", vault], true);
+  for (let attempt = 0; ; attempt++) {
+    const ping = guest(container, ["ping"]);
+    if (ping.status === 0) break;
+    if (attempt > 50)
+      throw new Error(`The walk session did not start: ${ping.stderr}`);
+    await delay(200);
+  }
+  writeFileSync(
+    currentFile,
+    `${JSON.stringify(
+      { results, container, vault, launcher: launcher.pid! } satisfies Current,
+      null,
+      2,
+    )}\n`,
+  );
+  console.log(
+    `Walk session ready on vault ${vault}. Evidence: ${join(results, "walk")}`,
+  );
+}
+
+async function stop(): Promise<void> {
+  const current = readCurrent();
+  const reply = guest(current.container, ["stop"]);
+  process.stdout.write(reply.stdout);
+  process.stderr.write(reply.stderr);
+  rmSync(join(current.results, HOLD_FILE), { force: true });
+  for (let waited = 0; alive(current.launcher) && waited < 300; waited++)
+    await delay(1000);
+  rmSync(currentFile, { force: true });
+  console.log(`Evidence: ${join(current.results, "walk")}`);
+}
+
+const argv = process.argv.slice(2);
+if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h")
+  console.log(HELP);
+else if (argv[0] === "start") await start();
+else if (argv[0] === "stop") await stop();
+else {
+  const result = guest(readCurrent().container, argv);
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  process.exitCode = result.status ?? 1;
+}

@@ -1732,6 +1732,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
+      happy-dom:
+        specifier: 'catalog:'
+        version: 20.9.0
       obsidian:
         specifier: 'catalog:'
         version: 1.14.4(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)
