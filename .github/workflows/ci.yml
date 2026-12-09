@@ -60,7 +60,8 @@ jobs:
         env:
           PLAYWRIGHT: ${{ steps.playwright.outputs.version }}
         run: |
-          (npx --yes "playwright-core@$PLAYWRIGHT" install-deps webkit > "$RUNNER_TEMP/webkit-deps.log" 2>&1
+          (set +e
+            npx --yes "playwright-core@$PLAYWRIGHT" install-deps webkit > "$RUNNER_TEMP/webkit-deps.log" 2>&1
             echo $? > "$RUNNER_TEMP/webkit-deps.exit") &
 
       - name: Key of the Git LFS objects
