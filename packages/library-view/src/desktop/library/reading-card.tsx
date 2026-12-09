@@ -534,7 +534,7 @@ function CardBody({ card }: { card: ReadingCard }) {
             <Button
               {...(!item?.pdf && { variant: "cta" as const })}
               icon={noted ? "notebook-pen" : "file-plus"}
-              data-library-card-action="note"
+              data-library-card-action="literature-note"
               onClick={() => items.openNote(key, false)}
             >
               {noted
