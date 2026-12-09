@@ -23,7 +23,8 @@
         "VITE_CF_BEACON_TOKEN",
         "VITE_UMAMI_WEBSITE_ID",
         "VITE_MEDIA_ORIGIN",
-        "GITHUB_SHA"
+        "GITHUB_SHA",
+        "CLOUDFLARE_PREVIEW_BUILD"
       ]
     },
     "generate:messages": {
