@@ -25,3 +25,4 @@ run = "node packages/scripts/scripts/verify.ts --local"
 [tasks.test]
 description = "The tests of the changed packages and of the packages that depend on them; --shard=<index>/<total> runs one shard"
 run = "node packages/scripts/scripts/verify.ts --tests"
+# cold-cache measurement, removed in the next commit
