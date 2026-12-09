@@ -155,3 +155,25 @@ export function controlsOf(
     )
     .map((row) => row.config);
 }
+
+export function selectionProblems(
+  names: readonly string[],
+  manifests: readonly {
+    readonly path: string;
+    readonly rows: readonly ManifestRow[];
+  }[],
+): string[] {
+  const problems = manifests
+    .filter(({ rows }) => rows.length === 0)
+    .map(({ path }) => `${path} has no config rows`);
+  const models = [
+    ...new Set(manifests.flatMap(({ rows }) => rows.map((row) => row.model))),
+  ];
+  for (const name of names)
+    if (!models.includes(name))
+      problems.push(
+        `${name} is not a model. The models are: ${models.length === 0 ? "none" : models.join(", ")}`,
+      );
+  if (manifests.length === 0) problems.push("no models/MANIFEST.md was found");
+  return problems;
+}

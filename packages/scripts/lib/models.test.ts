@@ -5,6 +5,7 @@ import {
   judge,
   parseManifest,
   readVerdict,
+  selectionProblems,
   uncontrolledRules,
 } from "./models.ts";
 
@@ -86,5 +87,38 @@ describe("verdicts", () => {
     expect(judge(design!, readVerdict(report([], ["A"], ["B"])))).toContain(
       "not checked: B",
     );
+  });
+});
+
+describe("the models to run", () => {
+  const manifests = [
+    { path: "a/models/MANIFEST.md", rows: parseManifest(manifest) },
+  ];
+
+  it("accepts no name and the name of a model", () => {
+    expect(selectionProblems([], manifests)).toEqual([]);
+    expect(selectionProblems(["M"], manifests)).toEqual([]);
+  });
+
+  it("refuses a config name or a misspelled model and lists the models", () => {
+    expect(selectionProblems(["M-design", "Mx"], manifests)).toEqual([
+      "M-design is not a model. The models are: M",
+      "Mx is not a model. The models are: M",
+    ]);
+  });
+
+  it("refuses a manifest with no config rows", () => {
+    expect(
+      selectionProblems(
+        [],
+        [{ path: "b/models/MANIFEST.md", rows: parseManifest("# Models\n") }],
+      ),
+    ).toEqual(["b/models/MANIFEST.md has no config rows"]);
+  });
+
+  it("refuses a repository with no manifest", () => {
+    expect(selectionProblems([], [])).toEqual([
+      "no models/MANIFEST.md was found",
+    ]);
   });
 });

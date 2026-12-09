@@ -16,6 +16,7 @@ import { parseArgs, promisify } from "node:util";
 
 import {
   configRules,
+  selectionProblems,
   controlsOf,
   describeVerdict,
   judge,
@@ -170,6 +171,16 @@ async function runRow(
 }
 
 async function check(): Promise<string[]> {
+  const dirs = modelDirs();
+  const manifests = await Promise.all(
+    dirs.map(async (dir) => ({
+      dir,
+      path: join(dir.slice(root.length + 1), "MANIFEST.md"),
+      rows: await manifestOf(dir),
+    })),
+  );
+  const selection = selectionProblems(names, manifests);
+  if (selection.length > 0) return selection;
   const tool = await statechart();
   const outRoot =
     values.keep === undefined
@@ -177,8 +188,8 @@ async function check(): Promise<string[]> {
       : resolve(values.keep);
   await mkdir(outRoot, { recursive: true });
   const problems: string[] = [];
-  for (const dir of modelDirs()) {
-    const rows = (await manifestOf(dir)).filter((row) => wanted(row.model));
+  for (const { dir, rows: all } of manifests) {
+    const rows = all.filter((row) => wanted(row.model));
     if (rows.length === 0) continue;
     const configs = (await readdir(dir))
       .filter((name) => name.endsWith(".cfg"))
