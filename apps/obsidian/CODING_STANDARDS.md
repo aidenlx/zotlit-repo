@@ -9,7 +9,6 @@ Review-only policy index for apps/obsidian. Load these during standards review. 
 - [File operations](policies/file-ops.md)
 - [Hover popovers](policies/hover-popover.md)
 - [Keyboard scope](policies/keyboard-scope.md)
-- [Local storage](policies/local-storage.md)
 - [Mobile stand-ins](policies/mobile-stand-ins.md)
 - [Pop-out windows](policies/popout-windows.md)
 - [Services](policies/services.md)

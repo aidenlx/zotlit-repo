@@ -9,9 +9,7 @@ State the expected behavior and what the reviewer must check.
 
 - [CLI help](policies/cli-help.md)
 - [CLI + skill pair](policies/cli-skill-pair.md)
-- [Event naming](policies/event-naming.md)
 - [Fixture pages](policies/fixture-pages.md)
-- [Function parameters](policies/function-parameters.md)
 - [Grouping](policies/grouping.md)
 - [Host state](policies/host-state.md)
 - [IME input](policies/ime-input.md)
