@@ -1,3 +1,4 @@
+import type { Typed } from "./emit.ts";
 import type { Loc } from "./locator.ts";
 import type { Request } from "./session.ts";
 
@@ -21,8 +22,28 @@ function need(value: string | undefined, what: string): string {
   return value;
 }
 
-export function parseRequest(argv: readonly string[]): Request {
-  const [verb, first, second] = argv;
+function typed(
+  argv: readonly string[],
+  at: number,
+  env: Readonly<Record<string, string | undefined>>,
+): { text: Typed; value?: string } {
+  if (argv[at] !== "--secret")
+    return { text: need(argv[at], "the text to type") };
+  const name = need(
+    argv[at + 1],
+    "the name of the environment variable that holds the secret",
+  );
+  const value = env[name];
+  if (value === undefined)
+    throw new Error(`Set ${name} in the environment of mise run walk`);
+  return { text: { secret: name }, value };
+}
+
+export function parseRequest(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = {},
+): Request {
+  const [verb, first] = argv;
   if (verb !== undefined && verb in LOC_VERBS)
     return {
       verb: LOC_VERBS[verb as keyof typeof LOC_VERBS],
@@ -30,13 +51,9 @@ export function parseRequest(argv: readonly string[]): Request {
     };
   switch (verb) {
     case "fill":
-      return {
-        verb,
-        loc: parseLoc(first),
-        text: need(second, "the text to fill in"),
-      };
+      return { verb, loc: parseLoc(first), ...typed(argv, 2, env) };
     case "type":
-      return { verb, text: need(first, "the text to type") };
+      return { verb, ...typed(argv, 1, env) };
     case "press":
       return { verb, chord: need(first, "a key, such as Enter or Ctrl+p") };
     case "command":

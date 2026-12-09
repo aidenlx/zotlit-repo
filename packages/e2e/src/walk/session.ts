@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 
-import type { MessageIndex, Step } from "./emit.ts";
+import type { MessageIndex, Step, Typed } from "./emit.ts";
 import { indexMessages, stepLine } from "./emit.ts";
 import { WalkError } from "./locator.ts";
 import { PREVIEW, Recording, VIDEO } from "./recording.ts";
@@ -15,7 +15,12 @@ export type Request =
   | { verb: "look"; within?: string }
   | { verb: "shot"; name: string }
   | { verb: "eval"; expression: string }
-  | Step;
+  | (Step & { value?: string });
+
+export interface WalkSource {
+  commit: string;
+  dirty: boolean;
+}
 
 export type Reply =
   | { ok: true; text: string; file?: string }
@@ -36,14 +41,26 @@ export interface SessionOptions {
   hostOut: string;
   messagesFile: string;
   record: boolean;
+  source: WalkSource | null;
 }
 
-function act(vaultId: string, step: Step): Promise<walk.Acted> {
+function typed(text: Typed, value: string | undefined): string | walk.Secret {
+  if (typeof text === "string") return text;
+  if (value === undefined)
+    throw new Error(`No value for the secret ${text.secret}`);
+  return { secret: text.secret, value };
+}
+
+function act(
+  vaultId: string,
+  step: Step,
+  value: string | undefined,
+): Promise<walk.Acted> {
   switch (step.verb) {
     case "fill":
-      return walk.fill(vaultId, step.loc, step.text);
+      return walk.fill(vaultId, step.loc, typed(step.text, value));
     case "type":
-      return walk.type(vaultId, step.text);
+      return walk.type(vaultId, typed(step.text, value));
     case "press":
       return walk.press(vaultId, step.chord);
     case "command":
@@ -87,6 +104,7 @@ export class WalkSession {
       `${JSON.stringify(
         {
           startedAt: this.startedAt,
+          source: this.#options.source,
           recordingStartMs: this.#recording?.startMs ?? null,
           steps: this.steps,
         },
@@ -99,9 +117,9 @@ export class WalkSession {
       `${this.steps.map((record) => record.line).join("\n")}\n`,
     );
   }
-  async #step(step: Step): Promise<Reply> {
+  async #step({ value, ...step }: Step & { value?: string }): Promise<Reply> {
     const startMs = Math.round(performance.now() - this.#clock);
-    const { window } = await act(this.#options.vaultId, step);
+    const { window } = await act(this.#options.vaultId, step, value);
     const n = this.steps.length + 1;
     const shot = join(
       "steps",

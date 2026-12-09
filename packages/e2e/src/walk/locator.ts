@@ -71,6 +71,33 @@ export function installLocator(): Locator {
         return null;
     }
   };
+  const INLINE_TAGS = new Set([
+    "A",
+    "ABBR",
+    "B",
+    "CODE",
+    "EM",
+    "I",
+    "KBD",
+    "MARK",
+    "S",
+    "SMALL",
+    "STRONG",
+    "SUB",
+    "SUP",
+    "U",
+  ]);
+  const spaced = (node: Node): string =>
+    node.nodeType === Node.ELEMENT_NODE
+      ? [...node.childNodes]
+          .map((child) =>
+            child.nodeType === Node.ELEMENT_NODE &&
+            !INLINE_TAGS.has((child as Element).tagName)
+              ? ` ${spaced(child)} `
+              : spaced(child),
+          )
+          .join("")
+      : (node.textContent ?? "");
   const nameOf = (e: Element): string => {
     const label = e.getAttribute("aria-label");
     if (label) return norm(label);
@@ -92,7 +119,7 @@ export function installLocator(): Locator {
       if (norm(owned)) return norm(owned);
       return norm(e.getAttribute("placeholder") ?? e.getAttribute("title"));
     }
-    return norm(e.textContent) || norm(e.getAttribute("title"));
+    return norm(spaced(e)) || norm(e.getAttribute("title"));
   };
   const hiddenReason = (e: Element): string | null => {
     const style = e.ownerDocument.defaultView!.getComputedStyle(e);

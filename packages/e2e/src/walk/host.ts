@@ -20,21 +20,28 @@ import { HOLD_ENV, HOLD_FILE } from "#hold-mode.ts";
 const HELP = String.raw`Walk the plugin in the Run Container the way a user does, and record each step.
 
   mise run walk start                 start Obsidian with the Fixture vault in a Run Container and open a walk session
-  mise run walk look [<css>]          list the visible controls: role "name" <element> in <view type>
+  mise run walk look [<css>]          list the visible named controls: role "name" <element> in <view type>;
+                                      an element with no role shows its tag in place of the role
   mise run walk shot <name>           save a screenshot of the main window and print its path
   mise run walk eval '<js>'           read app state in the main window (an expression; wrap statements in an async IIFE)
   mise run walk click <loc>           also: dblclick, rightclick, hover
   mise run walk fill <loc> <text>     click a field, select its text and type the new text
   mise run walk type <text>           type into the focused control
+                                      fill <loc> --secret NAME and type --secret NAME type the value of the
+                                      environment variable NAME: the evidence names NAME, and the field shows dots
   mise run walk press <key>           Enter, Escape, Tab, ArrowDown, Ctrl+p, Shift+Tab, a
   mise run walk command <id>          run an Obsidian command, such as zotlit:open-library-view
   mise run walk open <path>           open a vault file in a new tab
   mise run walk sees <loc>            wait until the control is visible; gone <loc> waits until it is not
   mise run walk reload                reload the Obsidian window and wait until ZotLit is back
-  mise run walk drop                  remove the last recorded step, such as an exploring click
+  mise run walk drop                  remove the step line and screenshot of the last step; the app keeps its
+                                      effect, and the video still shows it, with no caption
   mise run walk steps                 print the step lines so far
   mise run walk stop                  end the session, let the run finish, and print the evidence folder
-  mise run walk report <pr> [<dir>]  post the steps, screenshots and recording of the last session (or <dir>/walk) on a pull request
+  mise run walk report <pr> [<dir>]  post the steps, screenshots and recording of the last session (or <dir>/walk)
+                                      on a pull request; it refuses a walk of another commit than the PR head or
+                                      with uncommitted edits (--other-source posts it with a warning);
+                                      --dry-run writes report.md and posts nothing
 
 <loc> is a JSON object or a CSS selector. Fields of the object: role (button, link, textbox, checkbox,
 tab, menuitem, ...; native elements count), name (accessible name: aria-label, label or text), text,
@@ -45,7 +52,9 @@ Each successful step prints one TypeScript line for a journey, such as
   await walk.click(run.vaultId, { role: "button", name: run.m.welcome_show_steps() });
 and saves a screenshot of the window. A step that fails prints Missing:, Not visible: or Covered:
 and is not recorded. look, shot and eval are not recorded. The session folder holds steps.ts,
-steps.json and steps/*.png.
+steps.json (with the commit that the walk ran on), steps/*.png and shots/; stop adds recording.mkv,
+steps.srt, walk.mp4 and walk.gif. Every typed text is in the step line, the caption, steps.json, the
+screenshots and the video: use --secret for a key, a password or a sign-in code.
 
 The walk holds a Run Container: stop it before you run pnpm e2e, and run one walk at a time.
 mise run walk help prints this text.`;
@@ -66,12 +75,17 @@ function readCurrent(): Current {
   return JSON.parse(readFileSync(currentFile, "utf8")) as Current;
 }
 
-function guest(container: string, args: string[], detach = false) {
+function guest(
+  container: string,
+  args: string[],
+  { detach = false, env = [] }: { detach?: boolean; env?: string[] } = {},
+) {
   return spawnSync(
     "docker",
     [
       "exec",
       ...(detach ? ["-d"] : []),
+      ...env.flatMap((name) => ["--env", name]),
       container,
       "node",
       "packages/e2e/src/walk/cli.ts",
@@ -140,7 +154,20 @@ async function start(): Promise<void> {
     vaults: string[];
   };
   const vault = vaults[0]!;
-  guest(container, ["serve", vault], true);
+  const commit = spawnSync("git", ["rev-parse", "HEAD"], {
+    cwd: root,
+    encoding: "utf8",
+  }).stdout.trim();
+  const dirty =
+    spawnSync("git", ["status", "--porcelain"], {
+      cwd: root,
+      encoding: "utf8",
+    }).stdout.trim() !== "";
+  guest(
+    container,
+    ["serve", vault, "--commit", commit, ...(dirty ? ["--dirty"] : [])],
+    { detach: true },
+  );
   for (let attempt = 0; ; attempt++) {
     const ping = guest(container, ["ping"]);
     if (ping.status === 0) break;
@@ -173,23 +200,47 @@ async function stop(): Promise<void> {
   console.log(`Evidence: ${join(current.results, "walk")}`);
 }
 
-const argv = process.argv.slice(2);
-if (argv.length === 0 || ["help", "--help", "-h"].includes(argv[0]!))
-  console.log(HELP);
-else if (argv[0] === "start") await start();
-else if (argv[0] === "stop") await stop();
-else if (argv[0] === "report") {
-  const pr = Number(argv[1]);
+function report(args: string[]): void {
+  const [number, dir] = args.filter((arg) => !arg.startsWith("--"));
+  const pr = Number(number);
   if (!Number.isInteger(pr) || pr < 1)
     throw new Error(
-      "Give the pull request number: mise run walk report <number> [<session folder>]",
+      "Give the pull request number: mise run walk report <number> [<session folder>] [--dry-run] [--other-source]",
     );
   console.log(
-    postReport(root, pr, argv[2] ? resolve(argv[2]) : latestSession(root)),
+    postReport({
+      root,
+      pr,
+      walkDir: dir === undefined ? latestSession(root) : resolve(dir, "walk"),
+      dryRun: args.includes("--dry-run"),
+      otherSource: args.includes("--other-source"),
+    }),
   );
-} else {
-  const result = guest(readCurrent().container, argv);
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
-  process.exitCode = result.status ?? 1;
+}
+
+async function main(argv: string[]): Promise<void> {
+  if (argv.length === 0 || ["help", "--help", "-h"].includes(argv[0]!))
+    console.log(HELP);
+  else if (argv[0] === "start") await start();
+  else if (argv[0] === "stop") await stop();
+  else if (argv[0] === "report") report(argv.slice(1));
+  else {
+    const secret = argv.indexOf("--secret");
+    const result = guest(readCurrent().container, argv, {
+      env:
+        secret === -1 || argv[secret + 1] === undefined
+          ? []
+          : [argv[secret + 1]!],
+    });
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    process.exitCode = result.status ?? 1;
+  }
+}
+
+try {
+  await main(process.argv.slice(2));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
 }

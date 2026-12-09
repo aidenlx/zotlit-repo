@@ -10,10 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 
-import type { StepRecord } from "./session.ts";
+import type { StepRecord, WalkSource } from "./session.ts";
 
 export interface SessionEvidence {
   stamp: string;
+  source: WalkSource | null;
   steps: StepRecord[];
   files: string[];
   video: string | null;
@@ -22,17 +23,43 @@ export interface SessionEvidence {
 
 export const EVIDENCE_BRANCH = (pr: number) => `walk-evidence/pr-${pr}`;
 
+export const EVIDENCE_IDENTITY = {
+  GIT_AUTHOR_NAME: "ZotLit walk evidence",
+  GIT_AUTHOR_EMAIL: "walk-evidence@zotlit.invalid",
+  GIT_COMMITTER_NAME: "ZotLit walk evidence",
+  GIT_COMMITTER_EMAIL: "walk-evidence@zotlit.invalid",
+};
+
+export function sourceProblem(
+  source: WalkSource | null,
+  head: string,
+): string | null {
+  if (source === null)
+    return "The session recorded no commit, so the report cannot say what the walk ran on.";
+  const problems = [
+    ...(source.commit === head
+      ? []
+      : [
+          `the walk ran on ${source.commit.slice(0, 9)}, not on the head ${head.slice(0, 9)} of the pull request`,
+        ]),
+    ...(source.dirty ? ["the worktree had uncommitted edits"] : []),
+  ];
+  return problems.length === 0 ? null : `${problems.join(", and ")}.`;
+}
+
 export function readSession(walkDir: string): SessionEvidence {
-  const { steps } = JSON.parse(
+  const { steps, source } = JSON.parse(
     readFileSync(join(walkDir, "steps.json"), "utf8"),
   ) as {
     steps: StepRecord[];
+    source?: WalkSource | null;
   };
   const files = ["steps.ts", "steps.json", ...steps.map(({ shot }) => shot)];
   for (const extra of ["walk.mp4", "walk.gif", "steps.srt"])
     if (existsSync(join(walkDir, extra))) files.push(extra);
   return {
     stamp: basename(join(walkDir, "..")),
+    source: source ?? null,
     steps,
     files,
     video: files.includes("walk.mp4") ? "walk.mp4" : null,
@@ -51,6 +78,10 @@ export function reportBody(
   { head, videoBytes }: { head: string; videoBytes: number | null },
 ): string {
   const last = evidence.steps.at(-1);
+  const problem = sourceProblem(evidence.source, head);
+  const ran = evidence.source
+    ? `${evidence.source.commit.slice(0, 9)}${evidence.source.dirty ? " with uncommitted edits" : ""}`
+    : "an unrecorded commit";
   const rows = evidence.steps.map(
     ({ n, line, startMs, shot }) =>
       `| ${n} | ${clock(startMs)} | \`${line.replaceAll("|", "\\|")}\` | <a href="${url(shot)}"><img src="${url(shot)}" width="240"></a> |`,
@@ -58,8 +89,14 @@ export function reportBody(
   return [
     "## Walk evidence",
     "",
-    `Walk session ${evidence.stamp} on ${head.slice(0, 9)}: ${evidence.steps.length} steps in ${last ? clock(last.endMs) : "0:00"}.`,
+    `Walk session ${evidence.stamp} on ${ran}: ${evidence.steps.length} ${evidence.steps.length === 1 ? "step" : "steps"} in ${last ? clock(last.endMs) : "0:00"}.`,
     "",
+    ...(problem === null
+      ? [`This is the head of the pull request.`, ""]
+      : [
+          `> [!WARNING]\n> This evidence is not of the head of the pull request: ${problem}`,
+          "",
+        ]),
     ...(evidence.preview
       ? [`![The walk with each step named](${url(evidence.preview)})`, ""]
       : []),
@@ -135,13 +172,17 @@ export function pushEvidence({
       );
     }
     const tree = git(root, ["write-tree"], env);
-    const commit = git(root, [
-      "commit-tree",
-      tree,
-      ...(remoteTip ? ["-p", remoteTip] : []),
-      "-m",
-      `Walk evidence ${evidence.stamp} for pull request #${pr}`,
-    ]);
+    const commit = git(
+      root,
+      [
+        "commit-tree",
+        tree,
+        ...(remoteTip ? ["-p", remoteTip] : []),
+        "-m",
+        `Walk evidence ${evidence.stamp} for pull request #${pr}`,
+      ],
+      EVIDENCE_IDENTITY,
+    );
     git(root, ["push", "--quiet", "origin", `${commit}:refs/heads/${branch}`]);
     return commit;
   } finally {
@@ -161,22 +202,38 @@ export function latestSession(root: string): string {
   return latest;
 }
 
-export function postReport(root: string, pr: number, walkDir: string): string {
+export function postReport({
+  root,
+  pr,
+  walkDir,
+  dryRun = false,
+  otherSource = false,
+}: {
+  root: string;
+  pr: number;
+  walkDir: string;
+  dryRun?: boolean;
+  otherSource?: boolean;
+}): string {
   const evidence = readSession(walkDir);
-  const commit = pushEvidence({ root, walkDir, evidence, pr });
-  const repo = git(root, ["remote", "get-url", "origin"])
-    .replace(/^.*github\.com[:/]/, "")
-    .replace(/\.git$/, "");
   const head = execFileSync(
     "gh",
     ["pr", "view", String(pr), "--json", "headRefOid", "--jq", ".headRefOid"],
-    {
-      cwd: root,
-      encoding: "utf8",
-    },
+    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   ).trim();
+  const problem = sourceProblem(evidence.source, head);
+  if (problem !== null && !otherSource)
+    throw new Error(
+      `Not posted: ${problem} Walk the head of the pull request with a clean worktree, or add --other-source to post this walk with a warning.`,
+    );
+  const commit = dryRun ? null : pushEvidence({ root, walkDir, evidence, pr });
+  const repo = git(root, ["remote", "get-url", "origin"])
+    .replace(/^.*github\.com[:/]/, "")
+    .replace(/\.git$/, "");
   const url = (file: string) =>
-    `https://raw.githubusercontent.com/${repo}/${commit}/${evidence.stamp}/${file}`;
+    commit === null
+      ? file
+      : `https://raw.githubusercontent.com/${repo}/${commit}/${evidence.stamp}/${file}`;
   const body = reportBody(evidence, url, {
     head,
     videoBytes: evidence.video
@@ -185,6 +242,8 @@ export function postReport(root: string, pr: number, walkDir: string): string {
   });
   const bodyFile = join(walkDir, "report.md");
   writeFileSync(bodyFile, body);
+  if (dryRun)
+    return `Dry run: nothing pushed or posted. The comment would be ${bodyFile}`;
   const posted = execFileSync(
     "gh",
     ["pr", "comment", String(pr), "--body-file", bodyFile],

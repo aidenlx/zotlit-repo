@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Step } from "./emit.ts";
+import type { Step, Typed } from "./emit.ts";
 import type { Loc } from "./locator.ts";
 import { showLoc } from "./locator.ts";
 
@@ -34,12 +34,16 @@ function describe(loc: Loc): string {
   return parts.length > 0 ? parts.join(" ") : showLoc(loc);
 }
 
+function typed(text: Typed): string {
+  return typeof text === "string" ? `"${text}"` : `the secret ${text.secret}`;
+}
+
 function target(step: Step): string {
   switch (step.verb) {
     case "fill":
-      return `${describe(step.loc)} with "${step.text}"`;
+      return `${describe(step.loc)} with ${typed(step.text)}`;
     case "type":
-      return `"${step.text}"`;
+      return typed(step.text);
     case "press":
       return step.chord;
     case "command":

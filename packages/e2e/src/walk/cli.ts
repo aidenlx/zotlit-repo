@@ -34,11 +34,17 @@ async function main(argv: string[]): Promise<number> {
       hostOut: join(hostOut, "walk"),
       messagesFile: join(process.cwd(), "messages", "en.json"),
       record: !argv.includes("--no-record"),
+      source: argv.includes("--commit")
+        ? {
+            commit: need(argv[argv.indexOf("--commit") + 1], "the commit"),
+            dirty: argv.includes("--dirty"),
+          }
+        : null,
     });
     await serve(session, async () => {});
     return 0;
   }
-  const reply = await send(parseRequest(argv));
+  const reply = await send(parseRequest(argv, process.env));
   if (!reply.ok) {
     console.error(reply.error);
     return 1;
