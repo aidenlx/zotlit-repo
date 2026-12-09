@@ -307,9 +307,12 @@ and `stable`, and the trailer `Promotes-next: <sha>`. Merge it with **Create a
 merge commit**: then the merge base of `next` and `stable` is the promoted
 commit of `next`. Before it builds the commit, the command checks that each
 commit on `stable` since the last promotion is on `next` (a
-`Forward-ported-from: <sha>` or `(cherry picked from commit <sha>)` line, or
-the same patch); it skips a commit that changes only version files, and it
-stops and lists each missing commit. `--dry-run` pushes nothing. `stable` has
+`Forward-ported-from: <sha>` or `(cherry picked from commit <sha>)` line on
+`next`, such a line on the stable commit that names a commit of `next`, or the
+same patch); it skips a commit that changes only version files (in an app's
+`package.json`, only its `version`), and it stops and lists each missing
+commit. A second run while the promotion PR of the same `next` is open names
+that PR. `--dry-run` pushes nothing. `stable` has
 no promotion before the first one; `--since <commit>` names where the check
 of the first promotion starts.
 

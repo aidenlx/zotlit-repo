@@ -1,7 +1,14 @@
 import type { GitRepos } from "#git-repos";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { forwardPortCheck, isVersionOnly, portedShas } from "./forward-port.ts";
+import {
+  forwardPortCheck,
+  isVersionOnly,
+  onlyVersionLines,
+  portedShas,
+} from "./forward-port.ts";
 
 import { git, makeGitRepos } from "#git-repos";
 
@@ -154,5 +161,78 @@ describe("forwardPortCheck", () => {
     });
 
     expect(commits.map(({ sha }) => sha)).toEqual([after]);
+  });
+
+  it("takes a stable commit picked from next, and refuses one that names a commit next lacks", async () => {
+    const fromNext = await repos.commit(work, "x.txt", {
+      text: "x on next\n",
+      message: "fix: made on next",
+    });
+    const picked = await onStable(
+      "x.txt",
+      "x, resolved on stable\n",
+      `fix: made on next\n\n(cherry picked from commit ${fromNext})`,
+    );
+    const stray = await onStable(
+      "y.txt",
+      "y\n",
+      `fix: picked from elsewhere\n\n(cherry picked from commit ${"c".repeat(40)})`,
+    );
+
+    const commits = await forwardPortCheck({
+      cwd: work,
+      next: "next",
+      stable: "stable",
+    });
+
+    expect(commits.map(({ sha, status }) => [sha, status])).toEqual([
+      [picked, "on-next"],
+      [stray, "missing"],
+    ]);
+  });
+
+  it("skips a package.json change of the version only", async () => {
+    const manifest = (version: string, dependency: string) =>
+      `{\n  "name": "app",\n  "version": "${version}",\n  "dependencies": { "a": "${dependency}" }\n}\n`;
+    await mkdir(join(work, "apps/app"), { recursive: true });
+    await onStable(
+      "apps/app/package.json",
+      manifest("1.0.0", "1"),
+      "feat: add the app",
+    );
+    const version = await onStable(
+      "apps/app/package.json",
+      manifest("1.0.1", "1"),
+      "chore: release app@1.0.1",
+    );
+    const dependency = await onStable(
+      "apps/app/package.json",
+      manifest("1.0.1", "2"),
+      "fix: update a",
+    );
+
+    const commits = await forwardPortCheck({
+      cwd: work,
+      next: "next",
+      stable: "stable",
+    });
+
+    expect(commits.slice(1).map(({ sha, status }) => [sha, status])).toEqual([
+      [version, "version"],
+      [dependency, "missing"],
+    ]);
+  });
+});
+
+describe("onlyVersionLines", () => {
+  it("takes a patch that changes only the version field", () => {
+    expect(
+      onlyVersionLines(
+        '--- a/apps/a/package.json\n+++ b/apps/a/package.json\n@@ -3 +3 @@\n-  "version": "1.0.0",\n+  "version": "1.0.1",\n',
+      ),
+    ).toBe(true);
+    expect(
+      onlyVersionLines('@@ -4 +4 @@\n-    "a": "1"\n+    "a": "2"\n'),
+    ).toBe(false);
   });
 });

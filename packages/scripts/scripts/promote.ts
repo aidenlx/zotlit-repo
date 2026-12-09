@@ -42,7 +42,7 @@ const argv = await yargs(hideBin(process.argv))
   .epilogue(
     `Opens the promotion pull request from next to stable. The promotion commit has the tree of next and two parents, next and stable, and the trailer ${PROMOTES_NEXT}: <sha of next>. Merge it with "Create a merge commit": after the merge, the merge base of next and stable is that commit of next.
 
-Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, or with the same patch on next. A commit that changes only version files (apps/*/package.json, apps/*/versions.json, manifest.json, versions.json) is skipped. A missing commit stops the promotion; forward-port it first.`,
+Before it builds the commit, it checks that each commit on stable since the last promotion is on next: named by a Forward-ported-from: <sha> or (cherry picked from commit <sha>) line on next, picked from next (its own such line names a commit of next), or with the same patch on next. A commit that changes only version files (the version field of apps/*/package.json, apps/*/versions.json, manifest.json, versions.json) is skipped. A missing commit stops the promotion: forward-port it first, or start the check after it with --since when next replaces it on purpose.`,
   )
   .strict()
   .wrap(null)
@@ -59,16 +59,6 @@ await git`git fetch -q ${remote} ${`+refs/heads/${argv.next}:${nextRef}`} ${`+re
 const next = (await git`git rev-parse ${nextRef}`).stdout.trim();
 const stable = (await git`git rev-parse ${stableRef}`).stdout.trim();
 
-if (
-  (await git({ nothrow: true })`git merge-base --is-ancestor ${next} ${stable}`)
-    .exitCode === 0
-) {
-  console.log(
-    `${argv.stable} already holds ${argv.next} at ${next.slice(0, 12)}.`,
-  );
-  process.exit(0);
-}
-
 const commits = await forwardPortCheck({
   cwd,
   next,
@@ -83,9 +73,19 @@ if (commits.length > 0) {
 const missing = commits.filter(({ status }) => status === "missing");
 if (missing.length > 0) {
   console.error(
-    `\npromote: ${missing.length} commit(s) on ${argv.stable} are not on ${argv.next}. Forward-port each one to ${argv.next} (a pull request whose commit carries Forward-ported-from: <sha>), then promote again.`,
+    `\npromote: ${missing.length} commit(s) on ${argv.stable} are not found on ${argv.next}. For each one, either forward-port it to ${argv.next} (a pull request whose commit carries Forward-ported-from: <sha>), or, when ${argv.next} replaces it on purpose, start the check after it with --since <commit>. Then promote again.`,
   );
   process.exit(1);
+}
+
+if (
+  (await git({ nothrow: true })`git merge-base --is-ancestor ${next} ${stable}`)
+    .exitCode === 0
+) {
+  console.log(
+    `\n${argv.stable} already holds ${argv.next} at ${next.slice(0, 12)}; there is nothing to promote.`,
+  );
+  process.exit(0);
 }
 
 const short = next.slice(0, 12);
@@ -140,7 +140,29 @@ if (argv.dryRun) {
   process.exit(0);
 }
 
-await git`git push -q ${remote} ${`${promotion}:refs/heads/${branch}`}`;
+const open = await git({
+  nothrow: true,
+})`gh pr list --repo ${repo} --head ${branch} --base ${argv.stable} --state open --json url --jq .[].url`;
+if (open.exitCode === 0 && open.stdout.trim() !== "") {
+  console.log(
+    `A promotion pull request for ${argv.next}@${short} is already open: ${open.stdout.trim()}. Merge it with "Create a merge commit", or close it and delete ${branch} to open a new one.`,
+  );
+  process.exit(0);
+}
+const pushed = await git({
+  nothrow: true,
+})`git push -q ${remote} ${`${promotion}:refs/heads/${branch}`}`;
+if (pushed.exitCode !== 0) {
+  console.error(
+    `promote: the push of ${branch} to ${remote} failed: ${
+      pushed.stderr
+        .split("\n")
+        .find((line) => /rejected|error|fatal/.test(line))
+        ?.trim() ?? pushed.stderr.trim().split("\n").at(-1)
+    }. When ${branch} is left from an earlier promotion of the same commit, delete it (git push ${remote} --delete ${branch}) and run again.`,
+  );
+  process.exit(1);
+}
 const url = (
   await git`gh pr create --repo ${repo} --base ${argv.stable} --head ${branch} --title ${title} --body ${body}`
 ).stdout.trim();

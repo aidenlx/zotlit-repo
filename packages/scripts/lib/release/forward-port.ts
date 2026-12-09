@@ -17,6 +17,13 @@ export function isVersionOnly(paths: readonly string[]): boolean {
   );
 }
 
+export function onlyVersionLines(patch: string): boolean {
+  return patch
+    .split("\n")
+    .filter((line) => /^[+-]/.test(line) && !/^(?:\+\+\+|---) /.test(line))
+    .every((line) => /^[+-]\s*"version": "[^"]*",?$/.test(line));
+}
+
 const PORTED =
   /^(?:Forward-ported-from: ([0-9a-f]{40})|\(cherry picked from commit ([0-9a-f]{40})\))$/gm;
 
@@ -72,18 +79,47 @@ export async function forwardPortCheck(options: {
   )
     .split("\n")
     .filter(Boolean);
-  const commits: StableCommit[] = [];
-  for (const sha of shas) {
-    const subject = (await git("log", "-1", "--format=%s", sha)).trim();
+  const onNext = async (sha: string) => {
+    try {
+      await git("merge-base", "--is-ancestor", sha, next);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const pickedFromNext = async (sha: string) => {
+    for (const source of portedShas(await git("log", "-1", "--format=%B", sha)))
+      if (await onNext(source)) return true;
+    return false;
+  };
+  const versionOnly = async (sha: string) => {
     const paths = (
       await git("diff-tree", "--no-commit-id", "--name-only", "-r", sha)
     )
       .split("\n")
       .filter(Boolean);
+    if (!isVersionOnly(paths)) return false;
+    const manifests = paths.filter((path) => path.endsWith("package.json"));
+    if (manifests.length === 0) return true;
+    return onlyVersionLines(
+      await git(
+        "diff-tree",
+        "-p",
+        "-U0",
+        "--no-commit-id",
+        sha,
+        "--",
+        ...manifests,
+      ),
+    );
+  };
+  const commits: StableCommit[] = [];
+  for (const sha of shas) {
+    const subject = (await git("log", "-1", "--format=%s", sha)).trim();
     const status: ForwardPortStatus =
-      ported.has(sha) || equivalent.has(sha)
+      ported.has(sha) || equivalent.has(sha) || (await pickedFromNext(sha))
         ? "on-next"
-        : isVersionOnly(paths)
+        : (await versionOnly(sha))
           ? "version"
           : "missing";
     commits.push({ sha, subject, status });
