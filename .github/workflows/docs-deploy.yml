@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "The commit, tag or branch to build (default: the head of the branch this runs on)"
+        description: "On next: the commit, tag or branch to build for beta (default: the head of next). On stable the run builds the head of stable."
         type: string
         default: ""
 
@@ -32,7 +32,7 @@ jobs:
       - name: Pick the ref
         id: target
         env:
-          REF: ${{ inputs.ref || github.sha }}
+          REF: ${{ github.ref_name != 'stable' && inputs.ref || github.sha }}
           LINE: ${{ github.ref_name == 'stable' && 'production' || 'beta' }}
         run: |
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
