@@ -3,19 +3,19 @@ import { bindings, defineConfig } from "cf/config";
 const docsLines = {
   production: {
     name: "zotlit-docs",
-    domain: "zotlit.com",
+    domains: ["zotlit.com", "zotlit.aidenlx.site"],
     previewUrls: true,
   },
   beta: {
     name: "zotlit-docs-beta",
-    domain: "beta.zotlit.com",
+    domains: ["beta.zotlit.com"],
     previewUrls: false,
   },
 } as const;
 
 export default defineConfig((ctx) => {
   const docsLine = ctx.mode === "beta" ? "beta" : "production";
-  const { name, domain, previewUrls } = docsLines[docsLine];
+  const { name, domains, previewUrls } = docsLines[docsLine];
   return {
     worker: {
       name: ctx.isPreview ? docsLines.production.name : name,
@@ -49,7 +49,7 @@ export default defineConfig((ctx) => {
           "!/changelog/rss.xml",
         ],
       },
-      domains: ctx.isPreview ? [] : [domain],
+      domains: ctx.isPreview ? [] : [...domains],
       env: {
         DOCS_LINE: bindings.text(docsLine),
         ...(ctx.isPreview ? {} : { GITHUB_TOKEN: bindings.secret() }),
