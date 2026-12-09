@@ -15,6 +15,9 @@
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**"
       ]
+    },
+    "test": {
+      "tags": ["ci-shard-2"]
     }
   }
 }

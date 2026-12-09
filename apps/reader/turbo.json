@@ -25,6 +25,7 @@
       "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
     },
     "test": {
+      "tags": ["ci-shard-3"],
       "dependsOn": [
         "$TURBO_EXTENDS$",
         "@zotlit/plugin-messages#generate:language-packs",

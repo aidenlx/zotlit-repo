@@ -3,6 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "test": {
+      "tags": ["ci-shard-5"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/project.inlang/settings.json"]
     }
   }

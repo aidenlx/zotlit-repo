@@ -20,6 +20,9 @@
       ],
       "outputs": ["AGENTS.md"],
       "outputLogs": "errors-only"
+    },
+    "test": {
+      "tags": ["ci-shard-2"]
     }
   }
 }

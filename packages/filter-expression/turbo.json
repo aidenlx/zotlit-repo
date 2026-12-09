@@ -9,6 +9,9 @@
       ],
       "outputs": ["src/generated/parser.ts", "src/generated/parser.terms.ts"],
       "outputLogs": "errors-only"
+    },
+    "test": {
+      "tags": ["ci-shard-4"]
     }
   }
 }
