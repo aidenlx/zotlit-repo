@@ -194,7 +194,10 @@ describe("the answers of a Paired Zotero 10.0.8 with Better BibTeX 9.0.64", () =
       decoders["localRead.cslItems"](response("localRead.cslItems")),
       (entries) => {
         const paper = entries.find((entry) => entry.key === "RUGIER24");
-        expect(paper?.csljson[0]?.id).toBe("rougierTenSimpleRules2014");
+        expect(paper?.csljson[0]).toMatchObject({
+          id: "rougierTenSimpleRules2014",
+          type: "article-journal",
+        });
       },
     ),
   );
