@@ -54,8 +54,16 @@ function refusalOf(error: AccountApiError): Option.Option<CloudFileReason> {
   return kind === undefined ? Option.none() : Option.some({ kind });
 }
 
-const baseName = (name: string) =>
-  name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
+const SANE_EXTENSION = /^\.[\dA-Za-z]{1,10}$/u;
+
+function baseName(name: string, key: string) {
+  const base = name.slice(
+    Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1,
+  );
+  if (!base.startsWith(".")) return base || key;
+  const extension = base.slice(base.lastIndexOf("."));
+  return SANE_EXTENSION.test(extension) ? key + extension : key;
+}
 
 const decodeKey = Schema.decodeUnknownOption(AttachmentKey);
 const decodeMd5 = Schema.decodeUnknownOption(Md5);
@@ -73,7 +81,7 @@ const locatedOf = (
           expiresAt: file.expires_at.getTime(),
           size: file.size,
           md5,
-          name: baseName(file.name),
+          name: baseName(file.name, file.id),
         },
       }),
   });
