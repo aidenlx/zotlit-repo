@@ -43,6 +43,15 @@ export class RateLimited extends problem<RateLimited>()("RateLimited", {
   title: "Too many requests.",
 }) {}
 
+export class FileNotReadable extends problem<FileNotReadable>()(
+  "FileNotReadable",
+  {
+    code: "file_not_readable",
+    title:
+      "ZotLit Cloud keeps this attachment as several files, not as one PDF. Open it in Zotero.",
+  },
+) {}
+
 export class ResourceMissing extends problem<ResourceMissing>()(
   "ResourceMissing",
   { code: "resource_missing", title: "The object does not exist." },

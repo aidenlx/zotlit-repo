@@ -8,11 +8,12 @@ import {
   ServiceUnavailable,
   Unauthorized,
 } from "./errors.ts";
-import type { OAUTH_SCOPES } from "./oauth.ts";
+import type { OAuthScope } from "./oauth.ts";
 
-export const RequiredScopes = Context.Reference<
-  readonly (typeof OAUTH_SCOPES)[number][]
->("zotlit/contract/RequiredScopes", { defaultValue: () => [] });
+export const RequiredScopes = Context.Reference<readonly OAuthScope[]>(
+  "zotlit/contract/RequiredScopes",
+  { defaultValue: () => [] },
+);
 
 export const CLIENT_VERSION_HEADER = "x-zotlit-client-version";
 

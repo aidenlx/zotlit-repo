@@ -2,6 +2,7 @@ import { Cause, Effect, ErrorReporter, SchemaIssue, SemVer } from "effect";
 import { SecureRandom } from "effect/crypto";
 import {
   Headers,
+  HttpBody,
   HttpEffect,
   HttpRouter,
   HttpServerError,
@@ -62,13 +63,13 @@ const fallbackProblems = new Map<
 
 const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
+const isProblem = (response: HttpServerResponse.HttpServerResponse) =>
+  "contentType" in response.body &&
+  response.body.contentType?.startsWith(PROBLEM_CONTENT_TYPE) === true;
+
 const asProblem = (response: HttpServerResponse.HttpServerResponse) => {
   const fallback = fallbackProblems.get(response.status);
-  if (
-    fallback === undefined ||
-    ("contentType" in response.body &&
-      response.body.contentType?.startsWith(PROBLEM_CONTENT_TYPE) === true)
-  )
+  if (fallback === undefined || isProblem(response))
     return Effect.succeed(response);
   return Effect.map(HttpServerRespondable.toResponse(fallback()), (problem) =>
     HttpServerResponse.setHeaders(
@@ -85,13 +86,30 @@ const requestIds = new WeakMap<HttpServerRequest.HttpServerRequest, string>();
 export const requestIdOf = (request: HttpServerRequest.HttpServerRequest) =>
   requestIds.get(request);
 
+const withRequestId = (
+  response: HttpServerResponse.HttpServerResponse,
+  requestId: string,
+) =>
+  response.body._tag === "Uint8Array" && isProblem(response)
+    ? HttpServerResponse.setBody(
+        response,
+        HttpBody.jsonUnsafe(
+          {
+            ...JSON.parse(new TextDecoder().decode(response.body.body)),
+            request_id: requestId,
+          },
+          response.body.contentType,
+        ),
+      )
+    : response;
+
 const finish = (
   response: HttpServerResponse.HttpServerResponse,
   requestId: string,
   retryAfterSeconds: number,
 ) => {
   const identified = HttpServerResponse.setHeader(
-    response,
+    withRequestId(response, requestId),
     REQUEST_ID_HEADER,
     requestId,
   );

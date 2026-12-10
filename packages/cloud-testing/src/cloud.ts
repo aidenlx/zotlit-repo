@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+
+import type { FakeFile } from "@zotlit/cloud-contract/fake";
+
 import type {
   AccountRefusal,
   PlanState,
@@ -7,6 +11,8 @@ import { API_CORS, startApi } from "./api.ts";
 import type { NewAccount } from "./auth.ts";
 import { ACCOUNT_CORS, AUTH_PATH, startAuth } from "./auth.ts";
 import { OBSIDIAN_ORIGINS, withCors } from "./cors.ts";
+import type { FileReadRefusal } from "./files.ts";
+import { FILES_CORS, filesHandler } from "./files.ts";
 import { listen } from "./loopback.ts";
 
 const EACH_CLIENT_VERSION = "0.0.0";
@@ -19,6 +25,18 @@ export interface TokenRefusal {
 export interface Refusals {
   readonly account: AccountRefusal;
   readonly token: TokenRefusal;
+  readonly file: FileReadRefusal;
+}
+
+export interface NewFile {
+  readonly key: string;
+  readonly name: string;
+  readonly bytes: Uint8Array;
+  readonly kind?: FakeFile["kind"];
+}
+
+interface StoredFile extends FakeFile {
+  readonly bytes: Uint8Array;
 }
 
 export type RefusedRoute = keyof Refusals;
@@ -46,8 +64,11 @@ export interface CloudOptions {
 export interface Cloud extends AsyncDisposable {
   readonly accountOrigin: string;
   readonly apiOrigin: string;
+  readonly filesOrigin: string;
   readonly createAccount: (account: NewAccount & PlanState) => Promise<Account>;
   readonly setPlan: (accountId: string, plan: PlanState) => void;
+  readonly putFile: (accountId: string, file: NewFile) => FakeFile;
+  readonly removeFile: (accountId: string, key: string) => void;
   readonly endRefreshReuse: () => Promise<void>;
   readonly expireRotatedRefresh: () => Promise<void>;
   readonly endSignIns: (accountId: string) => Promise<number>;
@@ -66,19 +87,30 @@ export async function startCloud({
 }: CloudOptions = {}): Promise<Cloud> {
   const accountServer = await listen();
   const apiServer = await listen();
+  const filesServer = await listen();
   const auth = await startAuth(accountServer.origin, `${apiServer.origin}/`, {
     intervalSeconds: codeIntervalSeconds,
     lifetimeSeconds: codeLifetimeSeconds,
   });
-  const accounts = new Map<string, { account: Account; plan: PlanState }>();
+  const accounts = new Map<
+    string,
+    { account: Account; plan: PlanState; files: StoredFile[] }
+  >();
   const refusals: { [Route in RefusedRoute]: Refusals[Route][] } = {
     account: [],
     token: [],
+    file: [],
+  };
+  const entryOf = (accountId: string) => {
+    const entry = accounts.get(accountId);
+    if (!entry) throw new Error(`The stand-in has no account ${accountId}.`);
+    return entry;
   };
   const api = startApi({
     issuer: auth.issuer,
     apiAudience: `${apiServer.origin}/`,
     minimumClientVersion,
+    filesUrl: `${filesServer.origin}/`,
     keySet: auth.keySet,
     find: (accountId) => accounts.get(accountId),
     endedAt: auth.endedAt,
@@ -102,27 +134,62 @@ export async function startCloud({
   };
   accountServer.handle(withCors(allowedOrigins, ACCOUNT_CORS, refusingTokens));
   apiServer.handle(withCors(allowedOrigins, API_CORS, api.handler));
+  filesServer.handle(
+    withCors(
+      allowedOrigins,
+      FILES_CORS,
+      filesHandler({
+        bytesOf: (accountId, key, md5) =>
+          accounts
+            .get(accountId)
+            ?.files.find((file) => file.key === key && file.md5 === md5)?.bytes,
+        takeRefusal: () => refusals.file.shift(),
+      }),
+    ),
+  );
 
   const stop = async () => {
-    await Promise.all([accountServer.close(), apiServer.close()]);
+    await Promise.all([
+      accountServer.close(),
+      apiServer.close(),
+      filesServer.close(),
+    ]);
     await api.dispose();
   };
   return {
     accountOrigin: accountServer.origin,
     apiOrigin: apiServer.origin,
+    filesOrigin: filesServer.origin,
     createAccount: async ({ email, password, name, ...plan }) => {
       const account = await auth.createAccount({
         email,
         password,
         ...(name === undefined ? {} : { name }),
       });
-      accounts.set(account.id, { account, plan });
+      accounts.set(account.id, { account, plan, files: [] });
       return account;
     },
     setPlan: (accountId, plan) => {
-      const entry = accounts.get(accountId);
-      if (!entry) throw new Error(`The stand-in has no account ${accountId}.`);
-      accounts.set(accountId, { ...entry, plan });
+      entryOf(accountId).plan = plan;
+    },
+    putFile: (accountId, { key, name, bytes, kind = "raw" }) => {
+      const entry = entryOf(accountId);
+      const file = {
+        key,
+        name,
+        kind,
+        md5: createHash("md5").update(bytes).digest("hex"),
+        size: bytes.byteLength,
+      };
+      entry.files = [
+        ...entry.files.filter((stored) => stored.key !== key),
+        { ...file, bytes },
+      ];
+      return file;
+    },
+    removeFile: (accountId, key) => {
+      const entry = entryOf(accountId);
+      entry.files = entry.files.filter((stored) => stored.key !== key);
     },
     endRefreshReuse: auth.endRefreshReuse,
     expireRotatedRefresh: auth.expireRotatedRefresh,

@@ -2,6 +2,7 @@ import { isAPIError } from "better-auth/api";
 import { verifyAccessTokenRequest } from "better-auth/oauth2";
 import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest } from "effect/http";
+import { HttpApi } from "effect/http-api";
 
 import {
   CLIENT_VERSION_HEADER,
@@ -11,18 +12,21 @@ import {
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 import { layerFake } from "@zotlit/cloud-contract/fake";
-import type { FakeAccount } from "@zotlit/cloud-contract/fake";
+import type { FakeAccount, FakeFile } from "@zotlit/cloud-contract/fake";
 
 import type { KeySetFetch } from "./auth.ts";
 import type { CorsRule } from "./cors.ts";
 
+const apiRoutes: { method: string; path: string }[] = [];
+HttpApi.reflect(ZotlitApi, {
+  onGroup: () => undefined,
+  onEndpoint: ({ endpoint: { method, path } }) => {
+    apiRoutes.push({ method, path });
+  },
+});
+
 export const API_CORS: CorsRule = {
-  routes: Object.values(ZotlitApi.groups).flatMap((group) =>
-    Object.values(group.endpoints).map(({ method, path }) => ({
-      method,
-      path,
-    })),
-  ),
+  routes: apiRoutes,
   allowedHeaders: ["authorization", "content-type", CLIENT_VERSION_HEADER],
   exposedHeaders: ["Request-Id", "Retry-After", "WWW-Authenticate"],
 };
@@ -44,11 +48,14 @@ export interface ApiSettings {
   readonly issuer: string;
   readonly apiAudience: string;
   readonly minimumClientVersion: string;
+  readonly filesUrl: string;
   readonly keySet: KeySetFetch;
-  readonly find: (
-    accountId: string,
-  ) =>
-    | { readonly account: StandInAccount; readonly plan: PlanState }
+  readonly find: (accountId: string) =>
+    | {
+        readonly account: StandInAccount;
+        readonly plan: PlanState;
+        readonly files: readonly FakeFile[];
+      }
     | undefined;
   readonly endedAt: (accountId: string) => number | undefined;
   readonly takeRefusal?: () => AccountRefusal | undefined;
@@ -100,6 +107,7 @@ export function startApi(settings: ApiSettings) {
       {
         token: authorizationHeader.slice(BEARER.length),
         account: entry.account,
+        files: entry.files,
         scopes:
           typeof payload.scope === "string" ? payload.scope.split(" ") : [],
         ...entry.plan,
@@ -129,6 +137,7 @@ export function startApi(settings: ApiSettings) {
     layerFake({
       accounts,
       minimumClientVersion: settings.minimumClientVersion,
+      filesUrl: settings.filesUrl,
       retryAfterSeconds: RETRY_AFTER_SECONDS,
     }).pipe(Layer.provide(HttpServer.layerServices)),
     { disableLogger: true },

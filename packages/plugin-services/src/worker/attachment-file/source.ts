@@ -14,7 +14,10 @@ export interface FileIdentity {
 export class SourceReadFailed extends Schema.TaggedError<
   SourceReadFailed,
   { readonly brand: unique symbol }
->()("SourceReadFailed", { message: Schema.String }) {}
+>()("SourceReadFailed", {
+  reason: Schema.Literals(["offline", "refused", "changed", "failed"]),
+  message: Schema.String,
+}) {}
 
 export interface RangedSource extends FileIdentity {
   readonly kind: "ranged";
@@ -33,6 +36,7 @@ export type AttachmentSource = RangedSource | WholeSource;
 
 export type FileUnavailableReason =
   | { readonly kind: "not-in-source" }
+  | { readonly kind: "several-files" }
   | {
       readonly kind: "over-size-limit";
       readonly size: number;

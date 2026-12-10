@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerTestObsidianEnv } from "@zotlit/obsidian-kit/__fixtures__/obsidian-env.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
+import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
@@ -29,18 +30,21 @@ describe("the account feature of a build with no cloud line", () => {
     expect(accountOff.settingTab.rebuild ?? []).toEqual([]);
   });
 
-  effectIt.effect("gives the Library View no account entry", () =>
-    Effect.gen(function* () {
-      expect(
-        accountOff.services.flatMap((group) =>
-          group.provides.map((tag) => tag.key),
-        ),
-      ).toEqual([AccountEntry.key]);
-      const entry = yield* AccountEntry.pipe(
-        Effect.provide(accountOff.services[0]!.layer),
-      );
-      expect(Option.isNone(entry)).toBe(true);
-    }),
+  effectIt.effect(
+    "gives the Library View no account entry and features no plan",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          accountOff.services.flatMap((group) =>
+            group.provides.map((tag) => tag.key),
+          ),
+        ).toEqual([AccountEntry.key, AccountPlan.key]);
+        const [entry, plan] = yield* Effect.all([AccountEntry, AccountPlan], {
+          concurrency: 1,
+        }).pipe(Effect.provide(accountOff.services[0]!.layer));
+        expect(Option.isNone(entry)).toBe(true);
+        expect(Option.isNone(plan)).toBe(true);
+      }),
   );
 
   it("leaves the place of the Account group in the setting tab empty", () => {
@@ -70,7 +74,12 @@ describe("the account feature of a build with a cloud line", () => {
   it("gives the Account service, the Sign-in dialog, the account entry, the sign-in command and the Account group", () => {
     expect(
       feature.services.flatMap((group) => group.provides.map((tag) => tag.key)),
-    ).toEqual([Account.key, SignInSurface.key, AccountEntry.key]);
+    ).toEqual([
+      Account.key,
+      SignInSurface.key,
+      AccountEntry.key,
+      AccountPlan.key,
+    ]);
     expect(feature.registrations.map(({ name }) => name)).toEqual([
       "SignInCommand",
     ]);
