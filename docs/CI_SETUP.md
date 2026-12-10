@@ -83,9 +83,10 @@ that runs it:
 
 - Secret `CLOUDFLARE_API_TOKEN` — `cf deploy` and the Previews of
   `docs-preview.yml`
-- Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the media upload
-- Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the S3 key pair of
-  the media upload (`pnpm --filter @zotlit/docs upload:media`)
+- Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the Previews
+- Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the media upload of
+  the workflows on `stable`. Delete both, and their R2 token, after the first
+  promotion of `next` that holds the docs media in Git
 - Variable `CF_BEACON_TOKEN` — the production line's Web Analytics site token
 
 The `GITHUB_TOKEN` Worker secret is configured separately for each Worker with

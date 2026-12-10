@@ -46,6 +46,7 @@ export default defineConfig((ctx) => {
           "/blog/*",
           "/learn",
           "/learn/*",
+          "/img/*.mp4",
           "!/changelog/rss.xml",
         ],
       },

@@ -94,17 +94,6 @@ jobs:
         with:
           ref: ${{ needs.gate.outputs.ref }}
           fetch-depth: 0
-          lfs: true
-
-      - name: Key of the Git LFS objects
-        if: github.ref == 'refs/heads/next'
-        id: lfs
-        run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - if: github.ref == 'refs/heads/next'
-        uses: actions/cache/save@v5
-        with:
-          path: .git/lfs
-          key: ${{ steps.lfs.outputs.key }}
 
       - uses: ./.github/actions/setup-workspace
         with:
@@ -117,16 +106,8 @@ jobs:
         run: pnpm turbo run build --filter=@zotlit/docs -- --mode "$LINE"
         env:
           LINE: ${{ needs.gate.outputs.line }}
-          VITE_MEDIA_ORIGIN: https://media.zotlit.com
           VITE_UMAMI_WEBSITE_ID: ${{ needs.gate.outputs.line == 'production' && 'bbeb5193-2d48-4b23-8933-157e29beb87d' || '' }}
           VITE_CF_BEACON_TOKEN: ${{ needs.gate.outputs.line == 'production' && vars.CF_BEACON_TOKEN || '' }}
-
-      - name: Upload media
-        run: pnpm --filter @zotlit/docs upload:media
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy
         run: |
