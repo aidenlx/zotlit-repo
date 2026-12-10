@@ -11,4 +11,5 @@ A Query File is a `.zotquery` vault file that keeps the shape of an Obsidian `.b
 
 - An Obsidian update can change or remove `embedRegistry` or `replaceCode`. Then embeds show Obsidian's file card, and Query Blocks still save through public API.
 - `.base` key names are kept where the meaning is the same, so a researcher who knows Bases can read a Query File.
+- Keep saved Manual group entries that have no matching row at the end of an edited order. They can become visible again when the query returns matching rows.
 - A pending edit of a Formula applies only while the Formula still exists, so it cannot restore a deleted Formula or its settings.

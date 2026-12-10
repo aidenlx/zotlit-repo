@@ -9,6 +9,7 @@ A Reader plugin and a Mobile plugin need the same schema, queries and Item Query
 
 ## Consequences
 
+- `packages/db/drizzle.config.js` is JavaScript because the TypeScript loader failed to pass the nested casing option through validation when introspection was set up.
 - Code that closes a connection keeps the adapter's own type, because closing is a driver operation.
 - The tested schema-version range is advisory. Report the stored stamps and whether both fall within that range. Let each caller handle an untested version, because a newer Zotero copy can still have the columns the reader requires.
 - A statement prepared for one Library must still accept a different Library on its next call.

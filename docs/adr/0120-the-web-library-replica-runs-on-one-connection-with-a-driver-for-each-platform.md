@@ -1,6 +1,6 @@
 # The Web Library Replica runs on one connection, with a driver for each platform
 
-Decided in issue #320. The Web Library Replica ([ADR 0119](0119-the-online-library-is-a-web-library-replica-in-opfs.md)) first ran on `sqlite-wasm` on desktop and on Mobile, with a read connection and a write connection, so on desktop, where most development and testing happen, a slow apply stayed hidden. During the beta each replica now runs on one connection on each platform: the apply of a sync is one transaction, and readers wait from its begin to its commit, so a reader never sees part of a library version, where the Zotero clients let a reader see part of a sync. Desktop uses `node:sqlite` on a file in `zotlit/<vault id>/` under Obsidian's user-data folder, outside the vault; Mobile uses `sqlite-wasm` with `opfs-sahpool`, with `journal_mode=TRUNCATE`.
+Decided in issue #320. The Web Library Replica ([ADR 0119](0119-the-online-library-is-a-web-library-replica-in-opfs.md)) first ran on `sqlite-wasm` on desktop and on Mobile, with a read connection and a write connection, so on desktop, where most development and testing happen, a slow apply stayed hidden. During the beta each replica now runs on one connection on each platform: the apply of a later sync is one transaction, and readers wait from its begin to its commit; a first build commits after each of its steps, and readers have no data until its last commit marks it complete. So a reader never sees part of a library version, where the Zotero clients let a reader see part of a sync. Desktop uses `node:sqlite` on a file in `zotlit/<vault id>/` under Obsidian's user-data folder, outside the vault; Mobile uses `sqlite-wasm` with `opfs-sahpool`, with `journal_mode=TRUNCATE`.
 
 ## Considered Options
 
@@ -14,7 +14,7 @@ Decided in issue #320. The Web Library Replica ([ADR 0119](0119-the-online-libra
 ## Consequences
 
 - During an apply, every borrow waits, so the sync must be fast, on Mobile too.
-- Other tools can open the desktop replica only while Obsidian is closed.
+- Other tools can open the desktop replica only while Obsidian is closed, because each adapter opens the replica with `locking_mode=EXCLUSIVE`.
 - **Remove online library data** removes the online library data of this vault. On desktop it keeps the search index of the local Zotero database (`zotero-search.sqlite`), so the folder stays while that index is there.
 - A vault that leaves Obsidian's list, or gets a new vault ID, leaves its folder in place. An advanced setting removes such data by hand.
 - The tests of each adapter do not prove the Mobile host itself: its manifest, the WebView of Android and iOS, their OPFS and its quota, and a Worker that the system stops. These stay unverified until the check on a real Android or iOS device before each release.

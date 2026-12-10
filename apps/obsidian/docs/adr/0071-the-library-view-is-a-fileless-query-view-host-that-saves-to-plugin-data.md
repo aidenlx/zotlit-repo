@@ -1,6 +1,6 @@
 # The Library View is a fileless Query View host that saves to plugin data
 
-The Library View is a host of the one Query View ([ADR 0069](0069-the-annotation-view-is-the-annotations-layout-of-the-query-view.md)) with no Query File. What it shows is its Library View Document (the Library Tree node, the Reading State facets, the search text, the sort and the layout of its panes), which ZotLit saves for each vault under one key of plugin data. The researcher made no file for it, and expects the view back as they left it in every tab that opens it and on every device that syncs the vault.
+The Library View is a host of the one Query View ([ADR 0069](0069-the-annotation-view-is-the-annotations-layout-of-the-query-view.md)) with no Query File. What it shows is its Library View Document (the Library Tree node and the tree nodes left open, the Reading State facets, the tags, the search text, the sort, and the layout of its panes and its Reading Card), which ZotLit saves for each vault under one key of plugin data. The researcher made no file for it, and expects the view back as they left it in every tab that opens it and on every device that syncs the vault.
 
 ## Considered Options
 

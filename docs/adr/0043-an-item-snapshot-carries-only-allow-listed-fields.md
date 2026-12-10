@@ -4,4 +4,5 @@ The Item Snapshot exporter spread every Zotero field and custom field of the sel
 
 ## Consequences
 
+- Absolute paths, attachment contents, child-note bodies, annotation image bytes, and Zotero cache paths never leave.
 - An export with a root that the Template contract does not declare fails, so no snapshot passes through unpruned.
