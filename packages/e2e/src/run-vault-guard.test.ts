@@ -43,13 +43,38 @@ beforeEach(async () => {
 
 const FILE = "/suite/query-view.e2e.ts";
 
-const live = (): Promise<string> => Promise.resolve('=> {"value":[]}');
+const vault = {
+  files: {} as Record<string, number>,
+  standing: [] as string[],
+  deleted: [] as string[],
+  foundAtRestore: [] as Record<string, number>[],
+};
+const live = (code: string): Promise<string> => {
+  const reply = (value: unknown) =>
+    Promise.resolve(`=> ${JSON.stringify({ value })}`);
+  const restore = /\{\\"tabs\\":.*?\\"keepFiles\\":\w+\}/.exec(code)?.[0];
+  if (restore) {
+    const { files } = JSON.parse(restore.replaceAll('\\"', '"')) as {
+      files: Record<string, number>;
+    };
+    vault.foundAtRestore.push(files);
+    return reply({ deleted: vault.deleted, standing: vault.standing });
+  }
+  if (code.includes("getFiles")) return reply({ tabs: [], files: vault.files });
+  return reply([]);
+};
 const dead = (): Promise<string> => new Promise<string>(() => {});
 
 beforeEach(() => {
   vi.useFakeTimers();
   socketBoundary.calls = 0;
   socketBoundary.answer = live;
+  Object.assign(vault, {
+    files: {},
+    standing: [],
+    deleted: [],
+    foundAtRestore: [],
+  });
 });
 
 afterEach(() => {
@@ -63,6 +88,7 @@ function caseContext(
 ): Parameters<ReturnType<typeof createRunVaultGuard>["after"]>[0] {
   return {
     task: {
+      id: fullName,
       fullName,
       file: { filepath },
       result: errors ? { state: "fail", errors } : { state: "pass" },
@@ -108,7 +134,7 @@ it("fails the remaining cases of the file at once, naming the first failed case 
 
   const callsAfterBreak = socketBoundary.calls;
   const later = caseContext(file, "Query View > the next case");
-  expect(() => guard.before(later)).toThrow(
+  await expect(guard.before(later)).rejects.toThrow(
     /"Query View > draws past the edge in the popout"[\s\S]*Filter popover did not open[\s\S]*layout restore got no answer/,
   );
   await guard.after(later);
@@ -122,7 +148,7 @@ it("names the leftovers check when it is the only failure of the case", async ()
   expect(
     String(await settled(guard.after(caseContext(file, "passing case")))),
   ).toContain("run vault stopped answering");
-  expect(() => guard.before(caseContext(file, "next case"))).toThrow(
+  await expect(guard.before(caseContext(file, "next case"))).rejects.toThrow(
     /"passing case"[\s\S]*did not answer/,
   );
 });
@@ -133,7 +159,7 @@ it("still runs the cases of another file", async () => {
   await settled(guard.after(caseContext(FILE, "breaks", [new Error("x")])));
   socketBoundary.answer = live;
   const other = caseContext("/suite/b.e2e.ts", "runs");
-  expect(() => guard.before(other)).not.toThrow();
+  await expect(guard.before(other)).resolves.toBeUndefined();
   const calls = socketBoundary.calls;
   await guard.after(other);
   expect(socketBoundary.calls).toBeGreaterThan(calls);
@@ -143,25 +169,34 @@ it("keeps a case's own failure when the vault still answers", async () => {
   const guard = createRunVaultGuard(() => "run-vault");
   const file = FILE;
   await guard.after(caseContext(file, "fails", [new Error("assertion")]));
-  expect(() => guard.before(caseContext(file, "next case"))).not.toThrow();
+  await expect(
+    guard.before(caseContext(file, "next case")),
+  ).resolves.toBeUndefined();
 });
 
 it("reports a stalled leftovers check without failing the file when the vault answers again", async () => {
   const guard = createRunVaultGuard(() => "run-vault");
   const file = FILE;
   let stalls = 1;
-  socketBoundary.answer = () => (stalls-- > 0 ? dead() : live());
+  socketBoundary.answer = (code) => (stalls-- > 0 ? dead() : live(code));
   const outcome = await settled(guard.after(caseContext(file, "stalls once")));
   expect(outcome).toMatchObject({
-    message: "The leftovers check got no reply",
+    message: expect.stringContaining(
+      "The leftovers check or the restore did not finish",
+    ) as string,
     cause: { name: "ObsidianUnreachableError" },
   });
   expect(String(outcome)).not.toContain("run vault stopped answering");
-  expect(() => guard.before(caseContext(file, "next case"))).not.toThrow();
+  await expect(
+    guard.before(caseContext(file, "next case")),
+  ).resolves.toBeUndefined();
 });
 
-it("asks a vault without a leftovers check only after a failed case", async () => {
-  const guard = createRunVaultGuard(() => "run-vault", { leftovers: false });
+it("asks a vault without a leftovers check and a restore only after a failed case", async () => {
+  const guard = createRunVaultGuard(() => "run-vault", {
+    leftovers: false,
+    restore: "nothing",
+  });
   const file = FILE;
   socketBoundary.answer = dead;
   await guard.after(caseContext(file, "passes"));
@@ -173,9 +208,65 @@ it("asks a vault without a leftovers check only after a failed case", async () =
       ),
     ),
   ).toContain("run vault stopped answering");
-  expect(() => guard.before(caseContext(file, "next step"))).toThrow(
+  await expect(guard.before(caseContext(file, "next step"))).rejects.toThrow(
     /"fails"[\s\S]*step failed/,
   );
+});
+
+it("names the tabs and files that it could not take back", async () => {
+  const guard = createRunVaultGuard(() => "run-vault");
+  const context = caseContext(FILE, "leaves a tab and a file");
+  await guard.before(context);
+  vault.standing = ["tab: graph", "file: Left.md"];
+  await expect(guard.after(context)).rejects.toThrow(
+    /not taken back: tab: graph[\s\S]*not taken back: file: Left\.md/,
+  );
+});
+
+it("takes back a deleted file that a late write brings back before the next case", async () => {
+  const guard = createRunVaultGuard(() => "run-vault");
+  vault.files = { "Fixture.md": 1 };
+  const first = caseContext(FILE, "leaves a file");
+  await guard.before(first);
+  vault.deleted = ["Late.md"];
+  await guard.after(first);
+  vault.files = { "Fixture.md": 1, "Late.md": 2 };
+  vault.foundAtRestore = [];
+  await guard.before(caseContext(FILE, "next case"));
+  expect(vault.foundAtRestore).toEqual([{ "Fixture.md": 1 }]);
+});
+
+it("takes nothing back when it could not read the vault before the case", async () => {
+  const guard = createRunVaultGuard(() => "run-vault");
+  const first = caseContext(FILE, "first case");
+  await guard.before(first);
+  await guard.after(first);
+  vault.foundAtRestore = [];
+  socketBoundary.answer = dead;
+  const second = caseContext(FILE, "second case", [new Error("no state")]);
+  expect(String(await settled(guard.before(second)))).toContain(
+    "did not answer",
+  );
+  socketBoundary.answer = live;
+  await guard.after(second);
+  expect(vault.foundAtRestore).toEqual([]);
+});
+
+it("restores the vault and reports both when a dialog does not close", async () => {
+  const guard = createRunVaultGuard(() => "run-vault");
+  const context = caseContext(FILE, "leaves a dialog and a file");
+  await guard.before(context);
+  vault.standing = ["file: Left.md"];
+  socketBoundary.answer = (code) =>
+    code.includes(".modal-container")
+      ? Promise.resolve(
+          '=> __zotlitEvalError__{"message":"Timed out: menus and dialogs close"}',
+        )
+      : live(code);
+  await expect(guard.after(context)).rejects.toThrow(
+    /Timed out: menus and dialogs close[\s\S]*not taken back: file: Left\.md/,
+  );
+  expect(vault.foundAtRestore).toHaveLength(1);
 });
 
 it("refuses at once a hook's call to the stopped vault from the same file", async () => {

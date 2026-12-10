@@ -14,7 +14,6 @@ import {
   reportDesktopProgress,
 } from "@zotlit/scripts/desktop-slot";
 
-import { captureContainerWindows } from "./container-screenshot.ts";
 import { dedicatedDesktop } from "./dedicated-desktop.ts";
 import { e2eResultsDir, publishE2eResultsDir } from "./results-dir.ts";
 import type { HookSpan, ModuleTiming } from "./run-timings.ts";
@@ -23,7 +22,6 @@ import { EACH_TEST, moduleTiming, runTimings } from "./run-timings.ts";
 export default class E2eReporter extends DefaultReporter {
   readonly #directory = e2eResultsDir();
   readonly #log = resolve(this.#directory, "console.log");
-  readonly #captures: Promise<void>[] = [];
   readonly #hookStarts = new Map<string, number>();
   readonly #hookSpans = new Map<string, HookSpan[]>();
   readonly #timings: ModuleTiming[] = [];
@@ -86,17 +84,6 @@ export default class E2eReporter extends DefaultReporter {
   override onTestCaseResult(test: TestCase): void {
     super.onTestCaseResult(test);
     reportDesktopProgress(`finished test "${test.fullName}"`);
-    if (dedicatedDesktop() && test.result().state === "failed") {
-      this.#captures.push(
-        captureContainerWindows(this.#directory, test.id).catch(
-          (error: unknown) => {
-            this.log(
-              `Could not capture a Run Container window: ${String(error)}`,
-            );
-          },
-        ),
-      );
-    }
   }
 
   override onHookStart(hook: ReportedHookContext): void {
@@ -129,7 +116,6 @@ export default class E2eReporter extends DefaultReporter {
     unhandledErrors: Parameters<DefaultReporter["onTestRunEnd"]>[1],
     reason: TestRunEndReason,
   ) {
-    await Promise.all(this.#captures);
     writeFileSync(
       resolve(this.#directory, "timings.json"),
       `${JSON.stringify(runTimings(this.#timings), null, 2)}\n`,

@@ -36,7 +36,10 @@ const reachable = await isObsidianReachable(root);
 
 describe.skipIf(!reachable)("Walkthrough regressions", () => {
   let vaultId = "";
-  registerRunVaultGuard(() => vaultId, { leftovers: false });
+  registerRunVaultGuard(() => vaultId, {
+    leftovers: false,
+    restore: "nothing",
+  });
   beforeAll(async () => {
     await clearVault(run, path);
     const opened = await run([
