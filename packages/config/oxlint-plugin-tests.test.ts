@@ -539,6 +539,10 @@ tester.run("no-raw-menu-item", noRawMenuItem, {
     "document.querySelectorAll('.menu').length",
     'document.querySelector(\'[role="menu"] [data-chooser-page-menu-item="default"]\')',
     'document.querySelector(`[data-chooser-page-menu-item="${hook}"]`)',
+    ...["page-helpers.ts", "walk/locator.ts"].map((owner) => ({
+      code: "el.querySelectorAll('.menu-item')",
+      filename: join(import.meta.dirname, "../e2e/src", owner),
+    })),
   ],
   invalid: [
     "document.querySelectorAll('.menu .menu-item')",
@@ -550,7 +554,11 @@ tester.run("no-raw-menu-item", noRawMenuItem, {
     "document.querySelector('[class~=menu-item]')",
     "document.getElementsByClassName('menu-item')",
     "el.classList.contains('menu-item')",
-  ].map((code) => ({ code, errors: [{ messageId: "menuItem" }] })),
+  ].map((code) => ({
+    code,
+    filename: join(import.meta.dirname, "../e2e/src/reader-gestures.ts"),
+    errors: [{ messageId: "menuItem" }],
+  })),
 });
 
 tester.run("no-raw-window-focus", noRawWindowFocus, {

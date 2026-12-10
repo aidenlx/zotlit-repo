@@ -341,10 +341,8 @@ export function createPageHelpers(
     // Obsidian shows a Menu and binds its keys in a timer of the main window, also for a menu in a pop-out. A press before that timer leaves the keys bound with no menu.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     const rows = Array.from(
-      // oxlint-disable-next-line zotlit-tests/no-raw-menu-item -- page.menu owns the menu items.
       el.querySelectorAll<HTMLElement>(".menu-item"),
       (row) => ({
-        // oxlint-disable-next-line zotlit-tests/no-raw-menu-item -- page.menu owns the menu items.
         label: row.querySelector(".menu-item-title")?.textContent.trim() ?? "",
         el: row,
         checked: row.classList.contains("mod-checked"),

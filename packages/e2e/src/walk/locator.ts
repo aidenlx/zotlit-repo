@@ -39,7 +39,6 @@ export interface Locator {
 
 export function installLocator(): Locator {
   const INTERACTIVE =
-    // oxlint-disable-next-line zotlit-tests/no-raw-menu-item -- A walk step can name a menu item among the controls.
     "button,[role=button],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=switch],[role=radio],[role=combobox],[role=treeitem],[role=row],a,input,textarea,select,summary,.menu-item,.clickable-icon,.suggestion-item,.tree-item-self,.nav-file-title,.workspace-tab-header,[aria-label],[tabindex]";
   const LISTED = `${INTERACTIVE},[role=heading],h1,h2,h3,h4,[role=dialog],.modal,.menu,.notice`;
   const norm = (text: string | null | undefined) =>
