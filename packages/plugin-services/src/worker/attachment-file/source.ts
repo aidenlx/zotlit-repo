@@ -47,10 +47,12 @@ export type FileUnavailableReason =
   | { readonly kind: "offline" }
   | { readonly kind: "group-library" };
 
-export type AttachmentFileAnswer =
+export type AttachmentFileAnswer<
+  Reason extends FileUnavailableReason = FileUnavailableReason,
+> =
   | {
       readonly kind: "file";
       readonly source: AttachmentSource;
       readonly name: string;
     }
-  | { readonly kind: "unavailable"; readonly reason: FileUnavailableReason };
+  | { readonly kind: "unavailable"; readonly reason: Reason };

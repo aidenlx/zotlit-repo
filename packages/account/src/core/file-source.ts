@@ -44,7 +44,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
   files: AccountFiles,
   key: string,
 ): Effect.fn.Return<
-  AttachmentFileAnswer,
+  AttachmentFileAnswer<CloudFileReason>,
   Effect.Error<ReturnType<AccountFiles["locate"]>>,
   HttpClient.HttpClient
 > {
