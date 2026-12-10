@@ -2,17 +2,27 @@
 
 ## Clients
 
-The Node client reads each integer of a query with a mapper as a `bigint`, so an integer `sql` field takes a number mapper (`.mapWith(Number)`, or `epochMilliseconds` from `src/item-query/scan-page.ts`), and `src/desktop/number-fields.test.ts` fails on a field without one.
+Every query, reader and context takes a `ZoteroDatabase` (`src/client/database.ts`, exported from `@zotlit/db`): the Drizzle SQLite database in the synchronous result mode over the Zotero relations. It names no driver, so the engine runs on any synchronous SQLite driver. An adapter makes the client: `@zotlit/db/client/node` over `node:sqlite`, which only a desktop host and Node tests import, and `@zotlit/db/client/wasm` (`src/client/wasm.ts`), which opens a file of a loaded `@zotlit/drizzle-sqlite-wasm` module with the Zotero relations and runs in the Worker zone. The Node client reads each integer of a query with a mapper as a `bigint`, so an integer `sql` field takes a number mapper (`.mapWith(Number)`, or `epochMilliseconds` from `src/item-query/scan-page.ts`), and `src/desktop/number-fields.test.ts` fails on a field without one. The adapter is in `src/desktop/node-client.ts`, because it needs Node; the `./path` export (`src/lib/zt-path.ts`) joins and normalises paths in pure code with `/` separators.
 
 ## Item fields
 
 Field naming follows type-specific names — `BookSectionFields.bookTitle`, not `publicationTitle`. Use `FIELD_ALIASES` from `@zotlit/zotero-types` for type-specific → base-field resolution.
+
+## Date and language parsing
+
+`item.date` and `item.language` are raw strings — the query layer does not parse them. Consumers call `parseItemDate` at the use site.
 
 ## Item Query readers
 
 Define each statement with `defineStatement` in `src/item-query/database.ts` and name its reader: it is the one place where a driver call becomes an Effect, a thrown value becomes `ItemQueryDatabaseError`, and `ItemQueryStatementObserver` (a reference with a no-op default) gets the reader, the parameters, and the rows of each statement.
 
 A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libraryID = ?` and reads every `items` row of the Library. In a statement that starts at a leaf, an ID list, or an Item ID scan cursor, write the Library term with `unindexed` (`src/item-query/database.ts`), and check the plan with `EXPLAIN QUERY PLAN` on a Stress Build (`pnpm fixture stress --library-items 100000`).
+
+Resolve the Target Libraries from `readLibraries` (`src/item-query/libraries.ts`). It is the one Library reader: the statement of `getLibraries` (`selectLibraries` in `src/queries/libraries.ts`) through the reader seam, with the one `Library` row shape, so it gives the rows that ZoteroReads and Library Scope get. `getLibraryByGroupID` and `groupIDForLibrary` use the same statement; `libraryGroupID` puts the group in a reader's row. The other readers take one Library; a query of several Libraries calls them once for each.
+
+## Layout of a copy
+
+A reader that selects a column some copies lack asks `layout.has(table, column)`; the stamps are for logging and `getSchemaVersions` only. A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
 
 ## Web Library Replica
 
@@ -21,6 +31,8 @@ A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libra
 - `src/replica/parity.test.ts` holds the readers equal on the scenario database and on a replica built from its Web API records (`@zotlit/db-testing/web-api`). `@zotlit/db/replica/parity-pair` gives the pair to the parity tests of Item Query and item lookup; it names each change it makes to the scenario database and each column parity leaves out (`PARITY_LEAVES_OUT`). Each entry of that list is in one of two states: the reader layout lacks it, and for a column `parity.test.ts` writes another value into the replica and holds every reader result unchanged. Local numeric IDs differ between any two Zotero databases; the parity tests compare by key.
 
 ## Item Index
+
+`src/search/` (export `@zotlit/db/search`) holds the Item Index: the full-text search of both library sources, in tables with the prefix `itemIndex`. It is Worker-zone code. Its statements are raw `sql`, because the FTS5 tables and the Item Index tables are outside the Drizzle schema.
 
 - A caller gives the index connection: the Item Index tables are in its main schema, and the unqualified Zotero table names resolve to the library source (the same file for the Web Library Replica, the read clone attached as `zotero` for the Zotero File Source). The Search Tokenizer is loaded on it (`zot_name`, `zot_year`, `zot_fold`). The caller holds one transaction for each call and rolls it back when the call throws; the items then stay in the queue.
 - `src/search/records.ts` is the one writer of a record, a key row or a queue removal: `writeSearchRecords` for named items and `writePendingSearchRecords` for one step of `itemIndexPending`.

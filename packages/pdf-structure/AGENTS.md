@@ -11,9 +11,33 @@ file header and in `PINNED_COMMITS` in the parity test in the same change.
 Parity means parity with one fork; drift across Zotero versions is accepted,
 because Zotero's own import worker already produces it.
 
+The hand-written `.d.ts` files are ours: `structure.js`, `page-label.js` and
+`native-text-selection-map.js` have one each, because the port imports them; `util.js` has none, because only
+`page-label.js` reaches it and TypeScript never sees that edge.
+`tsconfig.lib.json` keeps `allowJs` off, so TypeScript reads the declaration and
+the bundler reads the JS.
+
 ## Running the golden parity test
 
-The page-label document shim stays duplicated between `oracle/extract.mjs`
+The oracle is Zotero's own code, run from a local checkout, and only from there.
+It needs `zotero/zotero` with its submodules initialised and pinned to the
+commits `src/parity.test.ts` names:
+
+```sh
+ZOTLIT_ZOTERO_CHECKOUT=/path/to/zotero pnpm --filter @zotlit/pdf-structure test
+```
+
+Without the variable the test looks for `zotero-10` beside the repository — the
+repository itself, so the default still resolves from a worktree. A checkout
+that is missing, at another revision, or carrying uncommitted changes skips the
+suite and reports which, rather than passing on nothing.
+
+`oracle/extract.mjs` loads Zotero's pdf.js source directly: `oracle/register.mjs`
+supplies the three module aliases its webpack build would, and the extractor
+stubs the browser globals its rendering modules touch. No pdf.js build step is
+involved. `oracle/fingerprint.mjs` prints a Structured Character for comparison
+and both sides import it, so one field can never be compared under two
+spellings. The page-label document shim stays duplicated between the extractor
 and `src/page-label.ts` on purpose: a shared shim would put the port on both
 sides of the comparison.
 

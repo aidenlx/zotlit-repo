@@ -9,7 +9,17 @@
 
 - The public surface is plain: `@zotlit/reader-api` and the `PdfReader` members give Promises, callbacks and `Disposable` values, because each plugin bundles its own Effect copy ([ADR 0098](../../docs/adr/0098-zotlit-and-zotlit-reader-cooperate-through-a-versioned-workspace-handshake.md)).
 - pdf.js objects (`EventBus`, `PDFViewer`, `RenderTask`, the worker) keep their own control flow. A flow wraps one where it enters: `Effect.tryPromise` with the signal, or `Effect.callback` with `task.cancel()` as the finalizer. A flow renders a page with `renderPage` and loads a document with `acquireDocument` (both in `src/core/engine/`).
+- Async lifecycle work in `src/core` runs as a fiber in the Scope of the open document (`Held.scope`), started with `forkIn` on `readerServices` (`src/core/internal/scheduler.ts`). A close or reload closes that Scope and interrupts the fiber, so the flow needs no staleness check of its own.
+- A navigation runs in the latest-wins slot of `Navigation` (`latestSlot` in `src/core/internal/scheduler.ts`): a new navigation interrupts the one before, which answers "superseded".
 
 ## Styles
 
-The reader core runs outside Obsidian too, so its chrome uses the `zpr:` prefix, not the plugin's `zt:`: `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight.
+The reader core runs outside Obsidian too, so its chrome uses the `zpr:` prefix, not the plugin's `zt:`: `zpr:` utilities over `--zpr-*` tokens (each defaults to an Obsidian variable) under a `.zpr-root` preflight. Its icon buttons are bare `<button data-zpr-control>` elements that `src/core/styles/obsidian-reset.css` returns to the layered utilities with `all: revert-layer`.
+
+## Generated files and checks
+
+`src/generated/` comes from the scripts in `build/`: embedded assets, strings, pdf.js build data and CSS. Edit their inputs. `turbo.json` wires generation before tests and lint; use the root scoped commands so those dependencies run.
+
+The `*.test.ts` files include Node tests and hosts for the shared `*.browser-test.ts` cases. Read the host test before selecting a browser case: a browser-test file is not a standalone Vitest entry. Browser cases skip unless `ZOTLIT_TEST_ELECTRON_PATH` names an Electron binary ([electron-renderer guide](../electron-renderer/AGENTS.md)).
+
+To add a browser case, export `run()` from a `*.browser-test.ts` file that mounts a PDF with `mountFixture` (`test/reader.ts`). Then call `runInElectron` with `plugins: [binaryAssets]` and `alias: readerAlias` (`test/vite.ts`) from an `it.skipIf(!testElectron)` test in the host `*.test.ts`, as `src/core/menus/menus.test.ts` does.

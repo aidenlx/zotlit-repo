@@ -1,5 +1,13 @@
 # @zotlit/notes
 
+The package imports `@zotlit/annotations` and `@zotlit/citations` for the ports they declare, and fills them:
+
+- `AnnotationNoteActions` of `@zotlit/annotations`: `desktop/note-feature/view-actions.ts`. Its citation render, `obsidian/note-feature/annotation-citation.ts`, takes the annotation resolvers as a parameter, so the Mobile host's stand-in renders a citation with `fileFreeResolvers`.
+
+A capability of a unit outside the package comes in as a port that the host fills:
+
+- `ItemMatchQuery` (`core/profile-selection/item-matches.ts`) tests Profile Matches through ZotLit Query; `@zotlit/query-views` fills it (`obsidian/item-query/item-matches.ts`). Its reader, `obsidian/profile-selection/select.ts`, adds it to `ViewServiceRegistry`, because the registry is an Obsidian kit module.
+
 ## Tests
 
 Fixtures hold only data of a published work, placeholders, or invented values. Seed each caller-supplied Item in the test database, because production callers read it from Zotero. Close a read service before its database. Fork an interruption probe detached, so a failed interruption cannot hold the case open.

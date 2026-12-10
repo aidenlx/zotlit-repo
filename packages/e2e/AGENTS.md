@@ -4,7 +4,7 @@ The Android journey runs on an emulator of the Mac ([Android journey](src/mobile
 
 ## Edit a journey
 
-1. Extend the feature’s existing journey in `src/`.
+1. Extend the feature’s existing journey in `src/`. Use `registerEndToEndRunHooks()` for the shared Fixture. A file that opens its own vault registers `registerRunVaultGuard` for that vault.
 2. From the repo root, run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Add `-t '<test name>'` to iterate. Use `--project=paired` for Zotero interaction.
 3. Read the evidence directory printed by the launcher. For a run started by another tool, give it a dedicated `ZOTLIT_E2E_RESULTS` directory. Concurrent runs can move the `latest` link. When a case fails, run it at most 3 times without a code change (`--repeat=3` does this in one start), then decide from the evidence of a failed run.
 4. Rerun the complete changed file after the focused case passes.
@@ -26,7 +26,7 @@ To enforce a hardware-sensitive limit, run the optional `pnpm e2e:performance` a
 
 `mise run walk start` starts Obsidian with the Fixture vault in a Run Container and opens a walk session. `drop` removes the line and the screenshot of the last step after an exploring action; the app keeps the effect of that step, and the video still shows it with no caption, so a journey of the kept lines can start from another state than the walk had.
 
-For an API key, a password or a sign-in code, put it in an environment variable named `WALK_SECRET_<NAME>` and use `fill <loc> --secret WALK_SECRET_<NAME>` or `type --secret WALK_SECRET_<NAME>`. Other places that show the value, such as a heading that repeats a search or an account name, stay visible.
+Every text that `fill` or `type` enters is in the step line, the caption, `steps.json`, the screenshots and the video. For an API key, a password or a sign-in code, put it in an environment variable named `WALK_SECRET_<NAME>` and use `fill <loc> --secret WALK_SECRET_<NAME>` or `type --secret WALK_SECRET_<NAME>`. Other places that show the value, such as a heading that repeats a search or an account name, stay visible.
 
 `mise run walk report <pull request> [<session folder>]` uploads the steps, the screenshots, the `shot` images and the recording to the public R2 bucket `zotlit-pr-evidence` and posts them as a comment. Each file gets a key with a random part and the hash of its bytes: the bucket lists no keys, so only a reader of the comment finds the files.
 
@@ -36,6 +36,8 @@ In a new journey, import `* as walk from "./walk/walk.ts"`, paste the step lines
 
 ## Page callbacks
 
+Read a saved note from disk when testing its contents. Wait for indexing when the next action depends on the index.
+
 Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWindow(leaf)` represents the user switching windows. An Obsidian `Menu` binds its keys a timer after it shows, so await `page.menuReady()` between seeing a menu and pressing one of its items. Read the active document when locating a modal. In a host run, attach the Electron debugger before sending debugger input. In the Run Container, herbstluftwm gives each new window the focus except Zotero's, so a journey works in Obsidian with Zotero in the background.
 
 ## Run Container
@@ -43,6 +45,7 @@ Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWind
 - **Image changes.** Refresh the Node base digest and Debian snapshot together in [the Dockerfile](container/Dockerfile). When changing an app version, update its archive checksums for both architectures. Verify the full desktop and paired projects.
 - **Permissions.** The launcher keeps a pnpm store volume per UID and a `zotlit-e2e-worktree-*` volume per worktree for `node_modules` and the Turbo cache; reset a worktree's volume with `docker volume rm`. On a Linux engine with user namespace remapping, apply bind-mount permissions to the mapped identity.
 - **Parallel runs.** Use one full suite at a time on the reference Mac’s 8 GiB Docker VM. For the measured 10 GiB overlap and the single-container cap comparison, see the [sizing trials](https://github.com/aidenlx/zotlit-repo/issues/197#issuecomment-7081075509). The cgroup peak in `memory-peak.bytes` includes filesystem cache.
+- **Fixture plugins.** The suite uses development builds for commands such as `zotlit:library-scope`. Install the Resource Pack with `installWithoutEnabling` so ZotLit can read its entries while the Pack stays disabled.
 
 ## Docs walks
 

@@ -12,3 +12,7 @@ The package has no dependency (`dependencies` in its `package.json` is absent), 
 ## Decoding
 
 The reader decodes base64 through `fetch` of a `data:` URL, the host's own decoder, and gunzips with `DecompressionStream`. `Uint8Array.fromBase64` is a slow polyfill on WebView 124 and absent in its Worker. Keep the reader inside that API floor.
+
+## Tests
+
+`src/container.browser-test.ts` holds the Pack container cases, each with its expected outcome. `src/container.test.ts` runs them in Node (`pnpm exec vitest run`), and `apps/resources/scripts/container.electron.test.ts` runs the same cases in an Electron renderer, on its `fetch`, `crypto.subtle` and `DecompressionStream`. Add a case to the list and both suites run it.

@@ -22,3 +22,7 @@ A cross-feature port is a tag: the reading feature owns the tag and lists it in 
 - Registrations, handles and start-up hooks run in host feature order, and in declaration order inside each feature.
 - The file menu, the folder menu and the setting tab follow the host's lists, not feature order.
 - The body of a `"layout-ready"` host (desktop ZotLit) starts once Obsidian's layout is ready on a start of the app, and inside `onload` when the plugin is turned on while the app runs. The body of an `"onload"` host (the Reader) starts inside `onload`. A link that starts Obsidian waits in the entry of a `"layout-ready"` host until the body has started, and then runs.
+
+## Settings registry
+
+A host checks its composed settings against the registry of its own program (`Equals<ComposedSettings<typeof features>, Settings>`), so a slice of a feature the host does not compose fails the check when its module enters the host's program.

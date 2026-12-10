@@ -5,6 +5,7 @@ ZotLit's desktop and Mobile Obsidian host. Feature code lives in packages; this 
 ## Host wiring
 
 - `src/zt-main.ts` uses `shellEntry` to start once the layout is ready. Keep the static entry free of Effect and feature code.
+- `src/worker/zotero-reads-web-root.ts` is the Web Worker root of ZoteroReads (the Worker zone): it composes `serveZoteroReadsWeb` with the Query Job runner of `@zotlit/query-views`, a Node-free meter and no file writer. The root rethrows a failed start (as a failed load of the floor piece) outside the promise, so the host gets an error event, and then closes the Worker.
 - `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages. Change production behavior in the owning package.
 - `src/obsidian/` holds the app code that loads on Mobile. `mobile/` is the Mobile host; its `stand-ins.ts` gives each missing desktop service as a typed Layer: inert, an Obsidian adapter, or a desktop-only notice. Add one for each new desktop service a feature needs.
 
@@ -18,6 +19,12 @@ For UI changes, run `/obsidian-css`; for rendered behavior, use `/obsidian-debug
 
 - `I18N_DEV_SERVER=true pnpm --filter @zotlit/obsidian dev` serves Language Packs locally on port 9092 (or set a port number). Development versions have no Resource Release, so non-English development needs this server; otherwise the bundled English pack remains active.
 
+## Messages and CLI
+
+For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `cli-params.ts`; `packages/query-views/src/obsidian/item-query/decode.ts` shows parameter decoding.
+
 ## Tests and private APIs
 
-Obsidian's global `sleep` is absent in Node; use `delay` from `@zotlit/shared/async` for a timed wait, or `yieldToMain` from `@zotlit/plugin-kernel/yield-to-main.ts` for a macrotask yield without timer clamping.
+Capture plugin logs with `captureLogRecords` or `forwardLogRecords` from `packages/plugin-kernel/src/__fixtures__/log-capture.ts`; a local `Logger.layer` only sees the Effect it is supplied to.
+
+Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts`; update the mock separately. A mock used by message calls needs `getLanguage()` returning the fixture locale. Obsidian's global `sleep` is absent in Node; use `delay` from `@zotlit/shared/async` for a timed wait, or `yieldToMain` from `@zotlit/plugin-kernel/yield-to-main.ts` for a macrotask yield without timer clamping.
