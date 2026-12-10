@@ -112,7 +112,7 @@ export const noLegacyService: Rule = {
     },
     messages: {
       legacy:
-        "Build a new service as a Context.Service tag with a scoped Layer in a feature's serviceGroup (policies/services.md → Effect services only).",
+        "Build a new service as a Context.Service tag with a scoped Layer in a feature's serviceGroup.",
     },
     schema: [],
   },
@@ -420,11 +420,11 @@ export const obsidianCapabilities: Rule = {
     },
     messages: {
       capability:
-        "Read `app.{{name}}` through the {{tag}}; a file that imports Effect takes Obsidian from the capability tags (policies/events.md → Obsidian events).",
+        "Read `app.{{name}}` through the {{tag}}; a file that imports Effect takes Obsidian from the capability tags.",
       event:
-        "Take `app.{{name}}` events from its capability tag's `changes` Stream (Vault, MetadataCache, Workspace); an event the tag does not expose enters through obsidianEvents from @zotlit/obsidian-kit/effect-obsidian-events.ts (policies/events.md → Obsidian events).",
+        "Take `app.{{name}}` events from its capability tag's `changes` Stream (Vault, MetadataCache, Workspace); an event the tag does not expose enters through obsidianEvents from @zotlit/obsidian-kit/effect-obsidian-events.ts.",
       registerEvent:
-        "Take Obsidian events from a capability tag's `changes` Stream, or, for a source or event with no tag yet, from obsidianEvents in @zotlit/obsidian-kit/effect-obsidian-events.ts: one ordered intake with a failure boundary per event (policies/events.md → Obsidian events).",
+        "Take Obsidian events from a capability tag's `changes` Stream, or, for a source or event with no tag yet, from obsidianEvents in @zotlit/obsidian-kit/effect-obsidian-events.ts: one ordered intake with a failure boundary per event.",
     },
     schema: [],
   },

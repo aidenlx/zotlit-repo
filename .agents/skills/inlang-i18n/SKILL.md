@@ -31,7 +31,7 @@ pnpm --filter @zotlit/plugin-messages generate:language-packs
    `docs_` belong only to the docs site and are excluded from plugin artifacts.
    Companion copy (Zotero preferences, menus, Database Status) goes under the
    nested `zotero` object: [Localization](../../../apps/zotero/policies/localization.md) gives
-   the attribute shape and Fluent ID mapping; [English wording](#english-wording) covers Title Case. The plugin carries
+   the attribute shape; [English wording](#english-wording) covers Title Case. The plugin carries
    a `zotero.` message only when its catalog filter names it (the package guide above); the docs site carries every one.
 2. Import `m` from the facade (the package guide names the import path) and keep named-input call shapes:
 

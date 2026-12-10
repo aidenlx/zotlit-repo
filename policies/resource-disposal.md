@@ -1,7 +1,5 @@
 # Resource disposal
 
-Explicit Resource Management is stage-4 and available in every runtime this repo targets.
-
 `using` / `await using` for scope-bound lifetime. Manual `[Symbol.asyncDispose]()` for field-stored resources or conditional disposal. Prefix with underscore when the binding exists only for its disposal side-effect (`using _harness = harness`).
 
 `Disposable` when cleanup is synchronous; `AsyncDisposable` only when disposal genuinely awaits. A synchronous body wrapped in `Promise.resolve()` just to satisfy `AsyncDisposable` is the smell — use `Symbol.dispose` and let `AsyncDisposableStack.use()` handle it.
@@ -10,10 +8,8 @@ Explicit Resource Management is stage-4 and available in every runtime this repo
 
 ## Effect code
 
-Inside Effect, a resource's lifetime is its `Scope`. Acquire with `Effect.acquireRelease` (or `Layer.effect` for a service's resources), and register bare cleanup with `Effect.addFinalizer`. An entry and exit around one piece of work (a gate, a lock, an add / work / remove guard) is `Effect.acquireUseRelease`, so no interrupt lands between the entry and the release. A `Disposable` from outside Effect, such as an Obsidian event registration, enters through `Effect.acquireDisposable` (wrap a synchronous acquire in `Effect.sync`, a Promise in `Effect.tryPromise`), which also takes an `AsyncDisposable`. A failed release reaches the code that closes the scope, which logs it, and the remaining finalizers still run.
+An entry and exit around one piece of work (a gate, a lock, an add / work / remove guard) is `Effect.acquireUseRelease`, so no interrupt lands between the entry and the release.
 
 Stacks and scopes meet only at the boundary where non-Effect code owns an Effect lifetime: `openScope()` and `buildRuntime()` put the scope's close, or the runtime's disposal, on the caller's stack (`stack.defer(…)`).
 
 In tests: `using` / `await using` for routine cleanup; manual `[Symbol.dispose]()` calls only when exercising disposal behavior itself.
-
-Gotcha: `await using` does not support destructuring — acquire first, then destructure (`await using h = …; const { a, b } = h;`).

@@ -10,8 +10,6 @@ Hand-written code needs the measured reason that no source fits and the maintain
 
 ## Find what Effect provides
 
-From the workspace that the diff changes, list the export groups of the installed `effect`, then search its declarations for the concept. Read the hit's `AGENTS.md` and `ai-docs/src/` topic before judging that it does not fit.
-
 ```sh
 node -p "Object.keys(require('effect/package.json').exports).join(' ')"
 rg -il '<concept>' "$(dirname "$(node -p "require.resolve('effect/package.json')")")/dist" --glob '*.d.ts'
