@@ -10,6 +10,56 @@ export interface ByteRange {
 
 export type PresenceMap = readonly ByteRange[] & Brand.Brand<"PresenceMap">;
 
+export function presenceOf(ranges: Iterable<ByteRange>): PresenceMap {
+  const sorted = [...ranges]
+    .filter((range) => range.end > range.start)
+    .sort((a, b) => a.start - b.start);
+  const merged: ByteRange[] = [];
+  for (const range of sorted) {
+    const last = merged.at(-1);
+    if (last !== undefined && range.start <= last.end) {
+      merged[merged.length - 1] = {
+        start: last.start,
+        end: Math.max(last.end, range.end),
+      };
+    } else {
+      merged.push(range);
+    }
+  }
+  const normal: readonly ByteRange[] = merged;
+  return normal as PresenceMap;
+}
+
+export function withRange(
+  presence: PresenceMap,
+  range: ByteRange,
+): PresenceMap {
+  return presenceOf([...presence, range]);
+}
+
+export function missingRanges(
+  presence: PresenceMap,
+  range: ByteRange,
+): readonly ByteRange[] {
+  const gaps: ByteRange[] = [];
+  let cursor = range.start;
+  for (const present of presence) {
+    if (present.start >= range.end) break;
+    if (present.end <= cursor) continue;
+    if (present.start > cursor)
+      gaps.push({ start: cursor, end: present.start });
+    cursor = present.end;
+  }
+  if (cursor < range.end) gaps.push({ start: cursor, end: range.end });
+  return gaps;
+}
+
+export function presentBytes(presence: PresenceMap): number {
+  let total = 0;
+  for (const range of presence) total += range.end - range.start;
+  return total;
+}
+
 export interface FileOwner {
   readonly attachmentKey: string;
   readonly itemKey: string;
