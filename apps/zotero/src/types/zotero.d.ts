@@ -1,10 +1,35 @@
 declare global {
   const __DEV__: boolean;
+  const __CLOUD_LINE__: "production" | "beta" | "development" | null;
 
   namespace Zotero {
     namespace Profile {
       const dir: string;
     }
+    const OSKeyStore: ZoteroOSKeyStore | undefined;
+  }
+
+  // zotero-types gives Zotero.Sync the type any.
+  interface ZoteroSync {
+    Runner: {
+      getStorageController(mode: "webdav"): WebdavStorageController;
+      resetStorageController(mode: "webdav"): void;
+    };
+    Storage: {
+      Local: { resetAllSyncStates(libraryID: number): Promise<void> };
+    };
+  }
+
+  interface WebdavStorageController {
+    getPassword(): Promise<string>;
+    checkServer(): Promise<void>;
+    handleVerificationError(error: unknown, window: Window): Promise<boolean>;
+    clearCachedCredentials(): void;
+  }
+
+  // Zotero 10 encrypts the WebDAV password with the OS key store; Zotero 9 has none.
+  interface ZoteroOSKeyStore {
+    encrypt(text: string): Promise<string>;
   }
 
   namespace _ZoteroTypes {
@@ -41,6 +66,12 @@ declare global {
   }
 
   const Services: {
+    logins: nsILoginManager;
+    obs: nsIObserverService;
+    prompt: {
+      confirm(parent: Window | null, title: string, text: string): boolean;
+    };
+    dns: nsIDNSService;
     console: {
       logStringMessage(message: string): void;
     };

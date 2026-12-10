@@ -983,6 +983,9 @@ importers:
       '@logtape/logtape':
         specifier: 'catalog:'
         version: 2.1.0
+      '@zotlit/cloud-contract':
+        specifier: workspace:*
+        version: link:../../packages/cloud-contract
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db

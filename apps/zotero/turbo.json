@@ -7,14 +7,16 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**"
-      ]
+      ],
+      "env": ["$TURBO_EXTENDS$", "ZOTLIT_CLOUD_LINE"]
     },
     "build:dev": {
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**"
-      ]
+      ],
+      "env": ["$TURBO_EXTENDS$", "ZOTLIT_CLOUD_LINE"]
     },
     "test": {
       "tags": ["ci-shard-3"]

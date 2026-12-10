@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@logtape/logtape": "catalog:",
+    "@zotlit/cloud-contract": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/protocol": "workspace:*",
     "@zotlit/shared": "workspace:*",
