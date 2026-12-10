@@ -115,33 +115,25 @@ it("removes only this vault's online library data and consent before starting ag
   files.set(marker, JSON.stringify({ address, key, reset: true }));
   device.saveLocalStorage(CONSENTED_ACCOUNT_KEY, 123);
   device.saveLocalStorage(PENDING_REMOVAL_KEY, true);
-  const pools = new Set(["0123456789abcdef", "fedcba9876543210"]);
-  vi.stubGlobal("navigator", {
-    storage: {
-      getDirectory: async () => ({
-        getDirectoryHandle: async (name: string) => {
-          expect(name).toBe("zotlit");
-          return {
-            getDirectoryHandle: async (id: string) => {
-              if (!pools.has(id))
-                throw new DOMException(`No pool ${id}`, "NotFoundError");
-              return {};
-            },
-            removeEntry: async (
-              id: string,
-              options: { recursive: boolean },
-            ) => {
-              expect(options.recursive).toBe(true);
-              pools.delete(id);
-            },
-          };
-        },
-      }),
+  const pool = { ".opaque": { a1: { size: 10, lastModified: 0 } } };
+  const kept = { "0123abcd.pdf": { size: 10, lastModified: 0 } };
+  const tree: OriginTree = {
+    zotlit: {
+      "0123456789abcdef": { ...structuredClone(pool), files: kept },
+      fedcba9876543210: pool,
     },
+  };
+  vi.stubGlobal("navigator", {
+    storage: { getDirectory: () => originPools(tree)() },
   });
   try {
     await withMobileFixtureSetup(async () => {
-      expect([...pools]).toEqual(["fedcba9876543210"]);
+      expect(tree).toEqual({
+        zotlit: {
+          "0123456789abcdef": { files: kept },
+          fedcba9876543210: pool,
+        },
+      });
       expect(device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBeNull();
       expect(device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
       expect(secrets.get("zotlit-mobile-fixture")).toBe(key);

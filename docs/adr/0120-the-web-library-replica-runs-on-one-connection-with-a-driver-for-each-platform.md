@@ -15,6 +15,6 @@ Decided in issue #320. The Web Library Replica ([ADR 0119](0119-the-online-libra
 
 - During an apply, every borrow waits, so the sync must be fast, on Mobile too.
 - Other tools can open the desktop replica only while Obsidian is closed, because each adapter opens the replica with `locking_mode=EXCLUSIVE`.
-- **Remove online library data** removes the online library data of this vault. On desktop it keeps the search index of the local Zotero database (`zotero-search.sqlite`), so the folder stays while that index is there.
+- **Remove online library data** removes the replica of this vault and keeps every other entry of its folder. On desktop it keeps the search index of the local Zotero database (`zotero-search.sqlite`); on Mobile it removes the slot files of the `opfs-sahpool` pool (`.opaque`) and keeps the other entries of `zotlit/<vault id>/`, such as attachment files. The folder goes once it is empty. The removal of another vault's data in the advanced setting removes that vault's whole folder.
 - A vault that leaves Obsidian's list, or gets a new vault ID, leaves its folder in place. An advanced setting removes such data by hand.
 - The tests of each adapter do not prove the Mobile host itself: its manifest, the WebView of Android and iOS, their OPFS and its quota, and a Worker that the system stops. These stay unverified until the check on a real Android or iOS device before each release.
