@@ -61,7 +61,9 @@ declare global {
   const Services: {
     logins: nsILoginManager;
     obs: nsIObserverService;
-    prompt: nsIPromptService;
+    prompt: {
+      confirm(parent: Window | null, title: string, text: string): boolean;
+    };
     dns: nsIDNSService;
     console: {
       logStringMessage(message: string): void;

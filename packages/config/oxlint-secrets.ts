@@ -18,6 +18,7 @@ const secretAdapters = [
   "packages/pdf-reader/src/obsidian/legacy-text.ts",
   "apps/zotero/src/cloud/zotero-port.ts",
   "apps/zotero/src/cloud/cloud-api.ts",
+  "apps/zotero/src/cloud/pane.ts",
 ];
 
 export const secretAtSource: OxlintOverride = {

@@ -1,3 +1,4 @@
+import { registerCloud } from "./cloud/index.ts";
 import { DEV_READY_FILE_NAME } from "./constant.ts";
 import type { BootstrapReason } from "./lib/bootstrap-reasons.ts";
 import { BOOTSTRAP_REASONS } from "./lib/bootstrap-reasons.ts";
@@ -35,6 +36,7 @@ export class ZotLitZotero {
       attachFluentToWindow(win);
     }
     await registerPrefPane(this.#data.id);
+    stack.use(registerCloud(this.#data.version));
     stack.use(await registerMenus(this.#data.id));
     const notify = stack.use(await registerNotify());
     this.#databaseStatus = stack.use(registerDatabaseStatus(notify.checkpoint));

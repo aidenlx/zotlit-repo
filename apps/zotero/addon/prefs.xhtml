@@ -1,6 +1,7 @@
 <vbox
   xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
   xmlns:html="http://www.w3.org/1999/xhtml"
+  onload="Services.obs.notifyObservers(event.target, 'zotlit-prefs-pane-load')"
 >
   <html:link rel="localization" href="zotlit.ftl" />
 
@@ -67,6 +68,121 @@
     />
 
     <description data-l10n-id="zotlit-prefs-wal-checkpoint-description" />
+  </groupbox>
+
+  <groupbox id="zotlit-cloud" hidden="true">
+    <html:h2 data-l10n-id="zotlit-prefs-cloud-section" />
+
+    <description data-l10n-id="zotlit-prefs-cloud-description" />
+
+    <vbox id="zotlit-cloud-failed" hidden="true">
+      <description id="zotlit-cloud-error" />
+      <hbox>
+        <button
+          id="zotlit-cloud-pricing"
+          data-l10n-id="zotlit-prefs-cloud-pricing"
+          hidden="true"
+        />
+      </hbox>
+    </vbox>
+
+    <hbox id="zotlit-cloud-idle">
+      <button id="zotlit-cloud-use" data-l10n-id="zotlit-prefs-cloud-use" />
+    </hbox>
+
+    <description id="zotlit-cloud-status" hidden="true" />
+
+    <vbox id="zotlit-cloud-code" hidden="true">
+      <description data-l10n-id="zotlit-prefs-cloud-code-intro" />
+      <html:input
+        id="zotlit-cloud-user-code"
+        type="text"
+        readonly="readonly"
+        style="font-size: 1.6em; font-family: monospace; width: 12em"
+      />
+      <hbox>
+        <button
+          id="zotlit-cloud-open"
+          data-l10n-id="zotlit-prefs-cloud-open-page"
+        />
+        <button
+          id="zotlit-cloud-cancel"
+          data-l10n-id="zotlit-prefs-cloud-cancel"
+        />
+      </hbox>
+    </vbox>
+
+    <vbox id="zotlit-cloud-in-use" hidden="true">
+      <description data-l10n-id="zotlit-prefs-cloud-in-use" />
+      <html:h3 data-l10n-id="zotlit-prefs-cloud-phone-title" />
+      <description data-l10n-id="zotlit-prefs-cloud-phone-steps" />
+
+      <hbox align="center">
+        <label
+          data-l10n-id="zotlit-prefs-cloud-url"
+          control="zotlit-cloud-url"
+          style="min-width: 7em"
+        />
+        <html:input
+          id="zotlit-cloud-url"
+          type="text"
+          readonly="readonly"
+          style="flex: 1; min-width: 20em"
+        />
+        <button
+          id="zotlit-cloud-copy-url"
+          data-l10n-id="zotlit-prefs-cloud-copy"
+        />
+      </hbox>
+      <description id="zotlit-cloud-url-note" />
+
+      <hbox align="center">
+        <label
+          data-l10n-id="zotlit-prefs-cloud-username"
+          control="zotlit-cloud-username"
+          style="min-width: 7em"
+        />
+        <html:input
+          id="zotlit-cloud-username"
+          type="text"
+          readonly="readonly"
+          style="flex: 1; min-width: 20em"
+        />
+        <button
+          id="zotlit-cloud-copy-username"
+          data-l10n-id="zotlit-prefs-cloud-copy"
+        />
+      </hbox>
+
+      <hbox align="center">
+        <label
+          data-l10n-id="zotlit-prefs-cloud-password"
+          control="zotlit-cloud-password"
+          style="min-width: 7em"
+        />
+        <html:input
+          id="zotlit-cloud-password"
+          type="password"
+          readonly="readonly"
+          style="flex: 1; min-width: 20em"
+        />
+        <button
+          id="zotlit-cloud-show-password"
+          data-l10n-id="zotlit-prefs-cloud-show-password"
+        />
+        <button
+          id="zotlit-cloud-copy-password"
+          data-l10n-id="zotlit-prefs-cloud-copy"
+        />
+      </hbox>
+
+      <description data-l10n-id="zotlit-prefs-cloud-limit" />
+
+      <hbox>
+        <button id="zotlit-cloud-stop" data-l10n-id="zotlit-prefs-cloud-stop" />
+      </hbox>
+      <description data-l10n-id="zotlit-prefs-cloud-stop-note" />
+    </vbox>
   </groupbox>
 
   <groupbox>
