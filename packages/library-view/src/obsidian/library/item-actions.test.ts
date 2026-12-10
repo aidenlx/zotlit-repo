@@ -37,6 +37,7 @@ import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { whenAtom } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
+const NO_PDF_KEY = "NPDF2345";
 
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
@@ -145,7 +146,10 @@ async function setup(
     inProcessReadsService(
       memoryOpener(() =>
         seedWorksSql(
-          [{ itemID: 1, key: KEY, citationKey: "vaswani2017" }],
+          [
+            { itemID: 1, key: KEY, citationKey: "vaswani2017" },
+            { itemID: 2, key: NO_PDF_KEY, citationKey: "doe2020" },
+          ],
           [
             { key: "SNAP2345", path: "storage:page.html" },
             { key: "PDFA2345", path: "storage:vaswani.pdf" },
@@ -537,5 +541,14 @@ it("gives the PDF to the host's opener where the vault has no folder on disk", a
       target: { kind: "attachment", attachmentKey: "PDFA2345" },
       pane: false,
     },
+  ]);
+});
+
+it("tells the user that a paper has no PDF where the vault has no folder on disk", async () => {
+  const env = await setup();
+  await env.actions.openPdf(NO_PDF_KEY);
+  expect(env.opened).toEqual([]);
+  expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
+    [m.notice_no_pdf_attachment()],
   ]);
 });

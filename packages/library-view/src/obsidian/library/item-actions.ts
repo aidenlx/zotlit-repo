@@ -127,11 +127,16 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
           const disk = yield* VaultDiskOption;
           if (Option.isNone(disk)) {
             const attachmentKey = yield* firstPdf(indexedKey);
-            if (attachmentKey !== null)
-              yield* deps.opener.open(
-                { kind: "attachment", attachmentKey },
-                pane,
+            if (attachmentKey === null) {
+              yield* Notifier.use((notifier) =>
+                notifier.show(m.notice_no_pdf_attachment()),
               );
+              return;
+            }
+            yield* deps.opener.open(
+              { kind: "attachment", attachmentKey },
+              pane,
+            );
             return;
           }
           const pdfs = yield* literatureNoteAttachments(indexedKey);
