@@ -41,18 +41,6 @@ const ALLOW: readonly AllowedUse[] = [
     module: "pdfjs/dist/pdf_viewer.mjs",
     reason: "pdf.js reads Temporal only when globalThis has it",
   },
-  {
-    api: "Temporal",
-    module: "packages/obsidian-kit/src/file-save.ts",
-    reason:
-      "Not filled: the log archive export of the Reader settings throws on a phone (follow-up)",
-  },
-  {
-    api: "Temporal",
-    module: "packages/obsidian-i18n/src/core/runtime.ts",
-    reason:
-      "Not filled: a datetime Message argument given as text throws on a phone (follow-up)",
-  },
 ];
 
 export const READER_FLOOR_APIS = {

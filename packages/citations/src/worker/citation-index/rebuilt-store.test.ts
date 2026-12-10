@@ -27,8 +27,8 @@ it("deletes and rebuilds a store that a newer version wrote", async () => {
   const appId = SecureRandom.uuidV4Unsafe();
   const name = `${appId}-zotlit-citation-index`;
   await writeNewerStore(name);
+  const store = await openRebuiltCitekeyStore(appId);
   try {
-    using store = await openRebuiltCitekeyStore(appId);
     await store.put({
       path: "draft.md",
       mtime: 1,
@@ -46,6 +46,7 @@ it("deletes and rebuilds a store that a newer version wrote", async () => {
     expect((await store.get("draft.md"))?.path).toBe("draft.md");
     expect(store.rebuilt).toBe(true);
   } finally {
+    store.close();
     await deleteDB(name);
   }
 });

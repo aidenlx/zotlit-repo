@@ -257,43 +257,68 @@ export function missingApiUses(
   return uses;
 }
 
+export interface FloorApiReport {
+  readonly failures: readonly string[];
+  readonly allowed: ReadonlySet<AllowedUse>;
+}
+
 export function aboveFloorApis(
   fileName: string,
   code: string,
   gate: FloorApiGate,
-): string[] {
+): FloorApiReport {
   const { program, comments } = parseSync(fileName, code);
   const filled = floorKeys(gate.floor);
-  return missingApiUses(program, comments, gate.missing).flatMap((use) => {
-    const open = use.apis.filter((api) => !filled.has(api));
-    const allowed = gate.allow.some(
-      (entry) =>
-        open.includes(entry.api) && use.module?.endsWith(entry.module) === true,
-    );
-    if (open.length === 0 || allowed) return [];
-    const where = [
-      ...new Set(open.flatMap((api) => gate.missing.get(api) ?? [])),
-    ].join(", ");
-    const snippet = code
-      .slice(Math.max(0, use.offset - 40), use.offset + 60)
-      .replaceAll(/\s+/g, " ");
-    return [
-      `${open.join(" or ")} (missing on ${where}) in ${use.module ?? "the chunk"} at offset ${use.offset}: ${snippet}`,
-    ];
-  });
+  const allowed = new Set<AllowedUse>();
+  const failures = missingApiUses(program, comments, gate.missing).flatMap(
+    (use) => {
+      const open = use.apis.filter((api) => !filled.has(api));
+      const entry = gate.allow.find(
+        (entry) =>
+          open.includes(entry.api) &&
+          use.module?.endsWith(entry.module) === true,
+      );
+      if (entry) allowed.add(entry);
+      if (open.length === 0 || entry) return [];
+      const where = [
+        ...new Set(open.flatMap((api) => gate.missing.get(api) ?? [])),
+      ].join(", ");
+      const snippet = code
+        .slice(Math.max(0, use.offset - 40), use.offset + 60)
+        .replaceAll(/\s+/g, " ");
+      return [
+        `${open.join(" or ")} (missing on ${where}) in ${use.module ?? "the chunk"} at offset ${use.offset}: ${snippet}`,
+      ];
+    },
+  );
+  return { failures, allowed };
 }
 
+// An allowlist entry that no use matches fails the build, so the list keeps
+// only the uses that the bundle still has.
 export function floorApis(gate: FloorApiGate): Plugin {
+  const allowed = new Set<AllowedUse>();
   return {
     name: "floor-apis",
     apply: "build",
+    buildStart() {
+      allowed.clear();
+    },
     renderChunk(code, chunk) {
-      const found = aboveFloorApis(chunk.fileName, code, gate);
-      if (found.length > 0)
+      const report = aboveFloorApis(chunk.fileName, code, gate);
+      for (const entry of report.allowed) allowed.add(entry);
+      if (report.failures.length > 0)
         this.error(
-          `${chunk.fileName} uses APIs that the Mobile floor lacks and its fills do not give:\n${found.join("\n")}\nAdd each API to the Floor of the chunk and to its fill, or add a feature-tested use to the allowlist with its reason.`,
+          `${chunk.fileName} uses APIs that the Mobile floor lacks and its fills do not give:\n${report.failures.join("\n")}\nAdd each API to the Floor of the chunk and to its fill, or add a feature-tested use to the allowlist with its reason.`,
         );
       return null;
+    },
+    generateBundle() {
+      const stale = gate.allow.filter((entry) => !allowed.has(entry));
+      if (stale.length > 0)
+        this.error(
+          `The floor API allowlist has entries that match no use in the bundle:\n${stale.map((entry) => `${entry.api} in ${entry.module}`).join("\n")}\nRemove each entry.`,
+        );
     },
   };
 }

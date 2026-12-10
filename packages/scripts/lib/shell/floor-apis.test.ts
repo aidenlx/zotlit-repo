@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { AllowedUse, FloorList } from "./floor-apis.ts";
-import { aboveFloorApis, missingAtFloor, NO_FILLS } from "./floor-apis.ts";
+import {
+  aboveFloorApis,
+  floorApis,
+  missingAtFloor,
+  NO_FILLS,
+} from "./floor-apis.ts";
 
 const missing = missingAtFloor({ ios: "18.6", androidWebView: "133" });
 
@@ -9,7 +14,7 @@ const check = (
   code: string,
   floor: FloorList = NO_FILLS,
   allow: readonly AllowedUse[] = [],
-) => aboveFloorApis("bundle.js", code, { missing, floor, allow });
+) => aboveFloorApis("bundle.js", code, { missing, floor, allow }).failures;
 
 describe("missingAtFloor", () => {
   it("names the platforms that lack each API", () => {
@@ -109,5 +114,45 @@ describe("aboveFloorApis", () => {
         /^scheduler \(.+\) in packages\/app\/src\/idle\.ts /,
       ),
     ]);
+  });
+});
+
+describe("floorApis", () => {
+  const SCHEDULER: AllowedUse = {
+    api: "scheduler",
+    module: "effect/dist/Scheduler.js",
+    reason: "tests postTask",
+  };
+  const build = (code: string, allow: readonly AllowedUse[]) => {
+    const plugin = floorApis({ missing, floor: NO_FILLS, allow });
+    const context = {
+      error: (message: string) => {
+        throw new Error(message);
+      },
+    };
+    const hook = (name: "buildStart" | "renderChunk" | "generateBundle") =>
+      plugin[name] as (...args: unknown[]) => unknown;
+    hook("buildStart").call(context);
+    hook("renderChunk").call(context, code, { fileName: "main.js" });
+    hook("generateBundle").call(context);
+  };
+  const code = [
+    "// ../../node_modules/effect/dist/Scheduler.js",
+    "const scheduler = globalThis.scheduler;",
+  ].join("\n");
+
+  it("passes when each allowlist entry matches a use", () => {
+    expect(() => build(code, [SCHEDULER])).not.toThrow();
+  });
+
+  it("fails on an allowlist entry that matches no use", () => {
+    const stale: AllowedUse = {
+      api: "Temporal",
+      module: "packages/app/src/clock.ts",
+      reason: "gone",
+    };
+    expect(() => build(code, [SCHEDULER, stale])).toThrow(
+      /match no use in the bundle:\nTemporal in packages\/app\/src\/clock\.ts\n/,
+    );
   });
 });
