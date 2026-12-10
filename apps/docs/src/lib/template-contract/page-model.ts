@@ -1,7 +1,7 @@
-import { regex } from "arkregex";
 import type { Token } from "liquidjs";
 import { Tokenizer, TypeGuards } from "liquidjs";
 
+import { regex } from "@zotlit/config/regex";
 import type {
   ContractExample,
   ContractHelper,

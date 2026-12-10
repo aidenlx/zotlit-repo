@@ -1,7 +1,8 @@
-import { regex } from "arkregex";
 import { rcompare, valid } from "semver";
 import type { ESTree } from "vite";
 import { parseSync } from "vite";
+
+import { regex } from "@zotlit/config/regex";
 
 export interface FormatVersion {
   name: string;
@@ -138,4 +139,44 @@ export function compareFormatVersion(
   if (head !== null && (released === null ? head === 1 : head <= released + 1))
     return null;
   return `${entry.name}: ${entry.constant} (${entry.file}): HEAD=${head ?? "absent"}, release=${released ?? "absent"}. One bump per release; a version that has not shipped stays where it is (a new format starts at 1).`;
+}
+
+export interface ReleasedEntries {
+  name: string;
+  file: string;
+}
+
+export const releasedEntries: readonly ReleasedEntries[] = [
+  {
+    name: "Account session records",
+    file: "packages/account/src/core/session-record.released.json",
+  },
+  {
+    name: "Public URI Links",
+    file: "apps/obsidian/src/released-links.json",
+  },
+];
+
+export function compareReleasedEntries(
+  entry: ReleasedEntries,
+  head: string | null,
+  released: string | null,
+): string | null {
+  if (released === null) return null;
+  const entriesOf = (text: string) =>
+    (JSON.parse(text) as unknown[]).map((item) =>
+      JSON.stringify(item, (_key, value: unknown) =>
+        value !== null && typeof value === "object" && !Array.isArray(value)
+          ? Object.fromEntries(
+              Object.entries(value).toSorted(([a], [b]) =>
+                a < b ? -1 : a > b ? 1 : 0,
+              ),
+            )
+          : value,
+      ),
+    );
+  const kept = new Set(head === null ? [] : entriesOf(head));
+  const missing = entriesOf(released).filter((item) => !kept.has(item));
+  if (missing.length === 0) return null;
+  return `${entry.name} (${entry.file}): HEAD changed or removed entries that the release holds:\n  ${missing.join("\n  ")}\nEach entry is data that a release wrote: leave it as it is, and add a new entry for a new shape.`;
 }

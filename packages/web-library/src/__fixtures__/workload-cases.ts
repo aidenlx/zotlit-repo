@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 import type { FakeZoteroApi } from "./fake-zotero-api.ts";
 import type { GeneratedAccount } from "./workload-library.ts";

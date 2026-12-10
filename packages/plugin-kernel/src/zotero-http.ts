@@ -1,12 +1,16 @@
 import type { EffectBridge } from "#effect-bridge.ts";
-import { Cause, Context, Effect, Exit, Layer, Option, Redacted } from "effect";
-import type { HttpMethod } from "effect/http";
 import {
-  HttpBody,
-  HttpClient,
-  HttpClientError,
-  HttpClientRequest,
-} from "effect/http";
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+import type { HttpClientError, HttpMethod } from "effect/http";
+import { HttpBody, HttpClient, HttpClientRequest } from "effect/http";
 
 import { AbortError } from "#abort-error.ts";
 
@@ -60,6 +64,37 @@ export interface ZoteroRequest {
 
 export type ZoteroMethod = HttpMethod.HttpMethod;
 
+/**
+ * A failed exchange with Zotero. It keeps the kind, the message and the cause
+ * of the `HttpClientError`, and leaves out its request and response: the
+ * request holds the write key in a header.
+ */
+export class ZoteroHttpError extends Schema.TaggedError<
+  ZoteroHttpError,
+  { readonly brand: unique symbol }
+>()("ZoteroHttpError", {
+  kind: Schema.Literals([
+    "EncodeError",
+    "DecodeError",
+    "TransportError",
+    "InvalidUrlError",
+    "StatusCodeError",
+    "EmptyBodyError",
+  ]),
+  message: Schema.String,
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {}
+
+function withoutRequest({
+  reason,
+}: HttpClientError.HttpClientError): ZoteroHttpError {
+  return ZoteroHttpError.make({
+    kind: reason._tag,
+    message: reason.message,
+    ...(reason.cause === undefined ? {} : { cause: reason.cause }),
+  });
+}
+
 export interface ZoteroAnswer {
   readonly status: number;
   readonly headers: Headers;
@@ -69,7 +104,7 @@ export interface ZoteroAnswer {
 export function exchangeWithZotero(
   http: ZoteroHttp["Service"],
   { port, path, method = "GET", headers = {}, apiKey, body }: ZoteroRequest,
-): Effect.Effect<ZoteroAnswer, HttpClientError.HttpClientError> {
+): Effect.Effect<ZoteroAnswer, ZoteroHttpError> {
   const request = HttpClientRequest.make(method)(
     `${zoteroOrigin(port)}${path}`,
     {
@@ -93,7 +128,7 @@ export function exchangeWithZotero(
       headers: new Headers(response.headers),
       text,
     })),
-  );
+  ).pipe(Effect.mapError((error) => withoutRequest(error)));
 }
 
 export type ZoteroRunner = Pick<EffectBridge, "runPromiseExit">;
@@ -112,22 +147,15 @@ export async function sendToZotero(
     Cause.squash(exit.cause),
   );
   if (isTransportAbort(error)) throw new AbortError();
-  throw new TypeError("fetch failed", {
-    cause: transportReason(error),
-  });
+  throw new TypeError("fetch failed", { cause: error });
 }
 
 export function isTransportAbort(error: unknown): boolean {
-  const reason = transportReason(error);
   const cause =
-    typeof reason === "object" && reason !== null && "cause" in reason
-      ? reason.cause
+    typeof error === "object" && error !== null && "cause" in error
+      ? error.cause
       : undefined;
-  return isAbort(reason) || isAbort(cause);
-}
-
-function transportReason(error: unknown): unknown {
-  return HttpClientError.isHttpClientError(error) ? error.reason : error;
+  return isAbort(error) || isAbort(cause);
 }
 
 function isAbort(error: unknown): boolean {

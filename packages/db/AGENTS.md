@@ -32,7 +32,7 @@ Resolve the Target Libraries from `readLibraries` (`src/item-query/libraries.ts`
 
 ## Layout of a copy
 
-`src/layout/` is the Layout module. `readDatabaseLayout` reads the columns of each table and view and the `userdata` and `compatibility` stamps of a copy once for each client, logs the stamps, and gives the gaps against the manifest. A reader that selects a column some copies lack asks `layout.has(table, column)`; the stamps are for logging and `getSchemaVersions` only. A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
+`src/layout/` is the Layout module. `readDatabaseLayout` reads the columns of each table and view and the `userdata` and `compatibility` stamps of a copy once for each client, logs the stamps, and gives the gaps against the manifest. A reader that selects a column some copies lack asks `layout.has(table, column)`. A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
 
 ## Web Library Replica
 

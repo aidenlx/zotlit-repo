@@ -1,5 +1,6 @@
-import { regex } from "arkregex";
 import { posix } from "node:path";
+
+import { regex } from "@zotlit/config/regex";
 
 import { isAgentDoc } from "./agent-docs.ts";
 import { BLOCK_END, BLOCK_START } from "./agent-guide-size.ts";

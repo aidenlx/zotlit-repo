@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 export const MAX_SNAPSHOT_LINES = 600;
 

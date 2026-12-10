@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import type { FileView, MarkdownView } from "obsidian";
 import { describe, expect, it, beforeAll } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/scripts/fixture";
 
@@ -748,9 +749,11 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             const text = view.editor.getValue();
             return (
               text.includes("> [!note]") &&
-              new RegExp(
-                `zotero://open/library/items/\\w+\\?annotation=${RegExp.escape(key)}\\b`,
-              ).test(text)
+              (
+                text.match(
+                  /zotero:\/\/open\/library\/items\/\w+\?annotation=\w+/g,
+                ) ?? []
+              ).some((link) => link.endsWith(`=${key}`))
             );
           },
           { notePath, key },
@@ -934,7 +937,9 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           "```",
         ].join("\n");
         const managed = (text: string) =>
-          /%%zt-managed%%\n([\s\S]*?)%%\/zt-managed%%/.exec(text)?.[1] ?? "";
+          regex("%%zt-managed%%\n([\\s\\S]*?)%%/zt-managed%%").exec(
+            text,
+          )?.[1] ?? "";
         const createdText = await read();
         expect(createdText).toContain(block);
         expect(createdText).not.toContain("%%zt-managed%%");

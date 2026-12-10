@@ -1,13 +1,13 @@
-import { regex } from "arkregex";
 import type { CachedMetadata, MetadataCache, TFile } from "obsidian";
 
+import { regex } from "@zotlit/config/regex";
 import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
 
 export const PROFILE_ID_LENGTH = 12;
 
 const PROFILE_ID_SOURCE = `[A-Za-z0-9]{${PROFILE_ID_LENGTH}}`;
 
-export const PROFILE_ID_PATTERN = new RegExp(`^${PROFILE_ID_SOURCE}$`);
+export const PROFILE_ID_PATTERN = regex(`^${PROFILE_ID_SOURCE}$`);
 
 export const PROFILE_ID_RULE = `The Profile ID must contain ${PROFILE_ID_LENGTH} letters or digits.`;
 

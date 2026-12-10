@@ -1,6 +1,6 @@
-import { regex } from "arkregex";
 import { Effect, Schema, SchemaGetter, SchemaIssue } from "effect";
 
+import { regex } from "@zotlit/config/regex";
 import type { Library } from "@zotlit/db";
 
 const groupID = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));

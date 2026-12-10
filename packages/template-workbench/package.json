@@ -48,7 +48,6 @@
     "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "class-variance-authority": "catalog:",
     "diff": "catalog:",
     "effect": "catalog:",

@@ -1,5 +1,4 @@
 import { it } from "@effect/vitest";
-import { regex } from "arkregex";
 import { Context, Effect, Layer, DateTime } from "effect";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterAll, describe, expect, vi } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
   fetchNoteSource,
@@ -79,7 +79,7 @@ const planRows = (rows: readonly unknown[]): PlanRow[] =>
   rows.filter(isPlanRow);
 
 const SKIPPED =
-  /^\s*(create|drop|pragma|begin|commit|rollback|savepoint|release|analyze|vacuum|explain|--)/iu;
+  /^\s*(?:create|drop|pragma|begin|commit|rollback|savepoint|release|analyze|vacuum|explain|--)/iu;
 
 function recordStatements() {
   const ran = new Map<string, Ran>();
@@ -488,7 +488,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
                 .some(
                   (before) =>
                     before.parent === row.parent &&
-                    /^(SCAN|SEARCH) /u.test(before.detail),
+                    /^(?:SCAN|SEARCH) /u.test(before.detail),
                 );
             }),
         );
@@ -536,7 +536,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             "from itemNotes indexed by itemNotes_parentItemID",
             [
               expect.stringMatching(
-                /^(SCAN|SEARCH) itemNotes USING COVERING INDEX itemNotes_parentItemID/u,
+                /^(?:SCAN|SEARCH) itemNotes USING COVERING INDEX itemNotes_parentItemID/u,
               ),
               "USE TEMP B-TREE FOR ORDER BY",
               "SCAN r",
@@ -582,7 +582,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             .map((row) => row.detail)
             .filter(
               (detail) =>
-                !/^(CORRELATED SCALAR SUBQUERY|CO-ROUTINE|MATERIALIZE|SEARCH d )/u.test(
+                !/^(?:CORRELATED SCALAR SUBQUERY|CO-ROUTINE|MATERIALIZE|SEARCH d )/u.test(
                   detail,
                 ),
             );

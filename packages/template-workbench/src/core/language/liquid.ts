@@ -5,7 +5,8 @@ import type { ViewUpdate } from "@codemirror/view";
 import { Decoration, ViewPlugin } from "@codemirror/view";
 import type { Tree } from "@lezer/common";
 import { parseMixed } from "@lezer/common";
-import { regex } from "arkregex";
+
+import { regex } from "@zotlit/config/regex";
 
 import { templateToken } from "./highlight.ts";
 import { liquidRanges } from "./liquid-ranges.ts";

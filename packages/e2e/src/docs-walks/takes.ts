@@ -1,8 +1,9 @@
-import { regex } from "arkregex";
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
+
+import { regex } from "@zotlit/config/regex";
 
 import type { CameraEvent, CameraTrack } from "./camera.ts";
 import type { ClipSettings } from "./clip-settings.ts";

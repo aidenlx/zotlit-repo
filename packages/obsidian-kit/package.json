@@ -25,7 +25,6 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "class-variance-authority": "catalog:",
     "cn": "catalog:",
     "diff": "catalog:",

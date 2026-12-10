@@ -1,9 +1,9 @@
 import { it } from "@effect/vitest";
-import { regex } from "arkregex";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import type { CslItemData } from "@zotlit/db";
 import { fakeFetchClient } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import {

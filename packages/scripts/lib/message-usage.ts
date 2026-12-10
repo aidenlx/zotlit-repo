@@ -1,6 +1,7 @@
 import type { Operand } from "#scope-walk";
-import { regex } from "arkregex";
 import { parseSync } from "vite";
+
+import { regex } from "@zotlit/config/regex";
 
 import { literalOf, walkScopes } from "#scope-walk";
 

@@ -65,7 +65,7 @@ describe("generateShell", () => {
   it("points the README's images at the source repository, since the shell carries no assets", async () => {
     const { read } = await shell("2.3.0");
     const readme = await read("README.md");
-    expect(readme).not.toMatch(/(src|srcset)="assets\//);
+    expect(readme).not.toMatch(/(?:src|srcset)="assets\//);
     expect(readme).toContain(
       'src="https://raw.githubusercontent.com/aidenlx/zotlit-repo/main/assets/logo/',
     );

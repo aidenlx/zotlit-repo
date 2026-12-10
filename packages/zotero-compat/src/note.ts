@@ -1,3 +1,4 @@
+import { regex } from "@zotlit/config/regex";
 const NOTE_PREFIX = '<div class="zotero-note znv1">';
 const NOTE_SUFFIX = "</div>";
 const WRAPPED_RE = /^<div class="zotero-note znv[0-9]+">[\s\S]*<\/div>$/;
@@ -18,7 +19,7 @@ export function wrapNote(text: string): string {
 
 export function noteToTitle(html: string): string {
   let text = html.trim();
-  text = text.replaceAll(/(<\/(h\d|p|div)+>)/g, "$1\n");
+  text = text.replaceAll(regex("(</(h\\d|p|div)+>)", "g"), "$1\n");
   text = text.replaceAll(/<br\s*\/?>/g, " ");
   const trim = /^<[^>\n]+[^/]>\n/.test(html);
   if (!text.includes("<") && !text.includes("&")) {

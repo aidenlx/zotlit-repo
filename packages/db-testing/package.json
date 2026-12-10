@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "drizzle-orm": "catalog:",
     "vitest": "catalog:"
   },

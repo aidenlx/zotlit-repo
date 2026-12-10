@@ -1,5 +1,4 @@
-import { regex } from "arkregex";
-
+import { regex } from "@zotlit/config/regex";
 import type { ContractType } from "@zotlit/db/contract/ir";
 import { ANNOTATION_HEADER } from "@zotlit/templates/constants";
 

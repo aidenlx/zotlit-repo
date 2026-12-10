@@ -1,7 +1,7 @@
-import { regex } from "arkregex";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { regex } from "@zotlit/config/regex";
 import type { PackPins } from "@zotlit/resource-pack/pins.ts";
 import { parsePackPins } from "@zotlit/resource-pack/pins.ts";
 

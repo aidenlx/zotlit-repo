@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 const contentDirectory = resolve(import.meta.dirname, "../../content");
 const catalogPath = resolve(
   import.meta.dirname,
@@ -100,7 +102,7 @@ describe("MDX content", () => {
       readFileSync(path, "utf8")
         .split("\n")
         .flatMap((line, index) =>
-          [...line.matchAll(/\bm\.(\w+)\(/g)]
+          [...line.matchAll(regex("\\bm\\.(\\w+)\\(", "g"))]
             .filter(([, key]) => !Object.hasOwn(catalog, key!))
             .map(
               ([, key]) =>

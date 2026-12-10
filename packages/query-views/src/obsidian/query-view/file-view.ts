@@ -11,7 +11,6 @@ export const QUERY_FILE_VIEW_TYPE = "zotlit-query-file";
 export class QueryFileView extends TextFileView {
   override scope: Scope;
   readonly query: QueryView;
-  #writing: Promise<void> = Promise.resolve();
 
   constructor(leaf: WorkspaceLeaf, deps: QueryViewDeps) {
     super(leaf);
@@ -22,12 +21,8 @@ export class QueryFileView extends TextFileView {
       sourcePath: () => this.file?.path ?? "",
       context: () => undefined,
       save: (text) => {
-        const write = this.#writing.then(() => {
-          this.data = text;
-          return this.save();
-        });
-        this.#writing = write.catch(() => {});
-        return write;
+        this.data = text;
+        return this.save();
       },
     });
   }

@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { dynamicRegExp } from "@zotlit/config/regex";
 
 import { DATE_FORMATS, DAY_SUFFIXES, ZOTERO_LOCALES } from "./date-formats.ts";
 
@@ -75,14 +75,16 @@ export function datePatterns(requested = DEFAULT_DATE_LOCALE): DatePatterns {
   const result: DatePatterns = {
     country: locale.slice(3),
     months,
-    monthRe: regex.as<
+    monthRe: dynamicRegExp<
       string,
       { captures: [string, string, string | undefined] }
     >(
+      "the client puts the month names in the pattern unescaped",
       `(.*)(?:^|[^\\p{L}]|[\\u{10000}-\\u{10FFFF}])(${months.join("|")})[^ ]*(?: (.*)$|$)`,
       "iu",
     ),
-    dayRe: regex.as<string, { captures: [string, string] }>(
+    dayRe: dynamicRegExp<string, { captures: [string, string] }>(
+      "the client puts the day suffixes in the pattern unescaped",
       `\\b([0-9]{1,2})(?:${suffixes})?\\b(.*)`,
       "i",
     ),

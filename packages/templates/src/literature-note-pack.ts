@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 import type { TemplateLanguage } from "./constants.ts";
 import { updateLiteratureNoteTemplateManifestKeys } from "./literature-note-template-manifest-edit.ts";

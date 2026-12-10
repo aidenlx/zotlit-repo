@@ -16,7 +16,7 @@ A feature package exports a Node-free value from `src/obsidian/feature.ts`, made
 - `registrations` — layers that provide nothing: commands, CLI handlers, notices.
 - `settings` — the settings slices the feature owns.
 - `settingTab` — `entries` (pages or top-level items by id), `slots` (rows for a slot another feature's page holds), `rebuild` streams, and `controls` codecs.
-- `protocol` — `obsidian://` handlers, one `protocolHandler(action, handle)` per action, owned by the feature the action acts on; `action` is a literal type, which the host's link actions are checked against. A handler shows its own notice and returns its outcome; it may read the registration's `Scope.Scope` for work that outlives its run.
+- `protocol` — `obsidian://` handlers, one `protocolHandler(action, handle)` per action (`linkHandler(link, handle)` for a Public URI Link of `@zotlit/protocol`), owned by the feature the action acts on; `action` is a literal type, which the host's link actions are checked against. A handler shows its own notice and returns its outcome; it may read the registration's `Scope.Scope` for work that outlives its run.
 - `handles` — the values the debug surface and the End-to-end Run read. Another feature's start-up hook reads them through `ctx.handlesOf(feature)`.
 - `onload` — registers what is not a layer yet (views, editor suggests, ribbon icons), and answers the feature's file menu and folder menu segments by id.
 

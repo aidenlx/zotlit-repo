@@ -13,7 +13,7 @@ import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 
-import { readDatabaseLayout } from "./index.ts";
+import { readDatabaseLayout, readLayoutStamps } from "./index.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { relations } from "#drizzle/relations.ts";
@@ -49,7 +49,10 @@ describe("readDatabaseLayout", () => {
     const layout = readDatabaseLayout(copy.db);
 
     expect(layout.missing).toEqual([]);
-    expect(layout.versions).toEqual({ userdata: 131, compatibility: 9 });
+    expect(readLayoutStamps(copy.db)).toEqual({
+      userdata: 131,
+      compatibility: 9,
+    });
     expect(layout.has("items", "clientVersion")).toBe(true);
     expect(layout.has("libraries", "clientVersion")).toBe(true);
   });
@@ -60,7 +63,10 @@ describe("readDatabaseLayout", () => {
     const layout = readDatabaseLayout(copy.db);
 
     expect(layout.missing).toEqual([]);
-    expect(layout.versions).toEqual({ userdata: 125, compatibility: 7 });
+    expect(readLayoutStamps(copy.db)).toEqual({
+      userdata: 125,
+      compatibility: 7,
+    });
     expect(layout.has("items", "clientVersion")).toBe(false);
     expect(layout.has("libraries", "clientVersion")).toBe(false);
     expect(layout.has("libraries", "libraryID")).toBe(true);
@@ -79,7 +85,7 @@ describe("readDatabaseLayout", () => {
     const layout = readDatabaseLayout(copy.db);
 
     expect(layout.missing).toEqual([]);
-    expect(layout.versions.userdata).toBe(999);
+    expect(readLayoutStamps(copy.db).userdata).toBe(999);
     expect(layout.has("libraries", "clientVersion")).toBe(false);
   });
 
@@ -89,10 +95,33 @@ describe("readDatabaseLayout", () => {
       sqlite.exec('alter table "fieldsCombined" drop column "custom"');
     });
 
-    expect(readDatabaseLayout(copy.db)).toMatchObject({
-      missing: [{ table: "fieldsCombined", column: "custom" }],
-      versions: { userdata: 129, compatibility: 9 },
+    expect(readDatabaseLayout(copy.db).missing).toEqual([
+      { table: "fieldsCombined", column: "custom" },
+    ]);
+    expect(readLayoutStamps(copy.db)).toEqual({
+      userdata: 129,
+      compatibility: 9,
     });
+  });
+
+  it.each([
+    ["no stamps", "delete from version"],
+    [
+      "a userdata stamp above the supported range",
+      "update version set version = 999 where schema = 'userdata'",
+    ],
+    [
+      "a userdata stamp below the supported range",
+      "update version set version = 1 where schema = 'userdata'",
+    ],
+  ])("reads the columns of a copy with %s as they are", (_case, sql) => {
+    using copy = openCopy((sqlite) => sqlite.exec(sql));
+
+    const layout = readDatabaseLayout(copy.db);
+
+    expect(layout.missing).toEqual([]);
+    expect(layout.has("items", "clientVersion")).toBe(true);
+    expect(layout.has("libraries", "clientVersion")).toBe(true);
   });
 
   it("names a missing table once", () => {
@@ -109,9 +138,13 @@ describe("readDatabaseLayout", () => {
     using sqlite = new DatabaseSync(":memory:");
     sqlite.exec("create table notes (id integer primary key)");
 
-    const layout = readDatabaseLayout(drizzle({ client: sqlite, relations }));
+    const db = drizzle({ client: sqlite, relations });
+    const layout = readDatabaseLayout(db);
 
-    expect(layout.versions).toEqual({ userdata: null, compatibility: null });
+    expect(readLayoutStamps(db)).toEqual({
+      userdata: null,
+      compatibility: null,
+    });
     expect(layout.missing).toContainEqual({ table: "items", column: null });
   });
 

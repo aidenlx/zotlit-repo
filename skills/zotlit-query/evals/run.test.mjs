@@ -968,7 +968,7 @@ for (const { field, value } of [
       },
     });
     assert.equal(report.failureKind, "task");
-    assert.match(report.errors.join("\n"), new RegExp(`wrong ${field}`));
+    assert.ok(report.errors.join("\n").includes(`wrong ${field}`));
   });
 }
 
@@ -986,7 +986,7 @@ for (const [field, value] of [
       },
     });
     assert.equal(report.failureKind, "task");
-    assert.match(report.errors.join("\n"), new RegExp(`wrong ${field}`));
+    assert.ok(report.errors.join("\n").includes(`wrong ${field}`));
   });
 }
 

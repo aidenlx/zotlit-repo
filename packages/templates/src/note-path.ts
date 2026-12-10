@@ -1,6 +1,6 @@
 const FORBIDDEN_CHARS = /[\\/:*?"<>|#^[\]]/g;
 
-const WINDOWS_RESERVED = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+const WINDOWS_RESERVED = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
 
 function isBidirectionalFormattingControl(codePoint: number): boolean {
   return (

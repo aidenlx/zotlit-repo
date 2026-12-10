@@ -1,7 +1,7 @@
-import { regex } from "arkregex";
 import type { Node } from "jsonc-parser";
 import { findNodeAtOffset, getLocation, parseTree } from "jsonc-parser";
 
+import { regex } from "@zotlit/config/regex";
 import type { ContractType } from "@zotlit/db/contract/ir";
 
 import {

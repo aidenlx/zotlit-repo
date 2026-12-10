@@ -1,3 +1,4 @@
+import { regex } from "@zotlit/config/regex";
 const HEADINGS: Readonly<Record<string, string>> = {
   ar: "المراجع",
   ca: "Referències",
@@ -83,5 +84,8 @@ end
 }
 
 function luaString(value: string): string {
-  return JSON.stringify(value).replaceAll(/\\u([\da-f]{4})/g, "\\u{$1}");
+  return JSON.stringify(value).replaceAll(
+    regex("\\\\u([\\da-f]{4})", "g"),
+    "\\u{$1}",
+  );
 }

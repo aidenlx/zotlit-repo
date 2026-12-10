@@ -54,7 +54,6 @@
     "@zotlit/templates": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:",
     "eta": "catalog:",
     "preact": "catalog:",

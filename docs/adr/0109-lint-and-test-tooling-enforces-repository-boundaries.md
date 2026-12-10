@@ -165,8 +165,6 @@ The content title and description checks apply the site's 60 and 160 limits and 
 
 Check that Chinese lessons retain the original course order, media, and numbered steps with one check per step. Related docs destinations must exist and linked how-to guides link back to their lesson before the first section. Answer pages have no reciprocal-guide requirement. Media tests build disposable input folders and use binary fixture headers so they check parsing independently of the actual recordings, including the version 0 MP4 track dimensions in 16.16 form.
 
-Media-store tests use two known video hashes calculated independently of the uploader. The S3 stub reports presence for HEAD and stores PUT bodies. Build a minimal client entry that exposes the media URL map, then check those URLs against the keys the uploader generates.
-
 ## Library View tests
 
 Build the Library View settings fixtures from the slices that the tests read. A test supplies its own migrations when it exercises old plugin data. Layer the unread service stubs first so a controlled service can replace one. The stub fails if the test starts reading an unprovided member.

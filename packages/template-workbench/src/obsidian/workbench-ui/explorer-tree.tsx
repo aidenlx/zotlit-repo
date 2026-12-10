@@ -5,11 +5,11 @@ import type {
   PlaceholderNode,
   ValueNode,
 } from "#core/data-tree/index.ts";
-import { regex } from "arkregex";
 import type { IconName } from "obsidian";
 import type { ReactNode } from "react";
 import { createContext, useContext, useState } from "react";
 
+import { regex } from "@zotlit/config/regex";
 import { ColorDot } from "@zotlit/obsidian-kit/components/color-dot.tsx";
 import { iconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";

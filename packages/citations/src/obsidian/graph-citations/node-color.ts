@@ -1,8 +1,8 @@
-import { regex } from "arkregex";
 import { Effect } from "effect";
 import { around } from "monkey-around";
 import type { GraphColor, GraphData } from "obsidian";
 
+import { regex } from "@zotlit/config/regex";
 import { disposable } from "@zotlit/obsidian-kit/disposables.ts";
 import {
   logServices,

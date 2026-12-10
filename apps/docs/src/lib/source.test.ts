@@ -3,6 +3,8 @@ import { join, resolve } from "node:path";
 import { rcompare } from "semver";
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import { cjkGlyph, textWidth } from "./cjk.ts";
 import { docsPageTitle } from "./shared.ts";
 import {
@@ -84,7 +86,7 @@ const docsDirectory = resolve(import.meta.dirname, "../../content/docs");
 
 function plainText(markdown: string): string {
   return markdown
-    .replaceAll(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replaceAll(regex("\\[([^\\]]*)\\]\\([^)]*\\)", "g"), "$1")
     .replaceAll("**", "")
     .replaceAll("`", "")
     .split(/\s+/)

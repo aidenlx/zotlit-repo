@@ -8,6 +8,7 @@ import {
   pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
+  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
 
 const SERVICES = [
@@ -19,11 +20,22 @@ const SERVICES = [
   "src/*/batch/*.ts",
 ];
 
+const NOTE_IDENTITY = "src/core/note-identity.ts";
+
+// A file holds zotero-key or zotero-note-key, never both (ADR 0001).
+const noteImports = withPatterns(runtimeImports, [
+  {
+    group: ["@zotlit/plugin-kernel/constants*"],
+    importNames: ["FIELD_ZOTERO_KEY", "FIELD_ZOTERO_NOTE_KEY"],
+    message: `Read and write zotero-key and zotero-note-key through ${NOTE_IDENTITY}, so a file keeps one of them.`,
+  },
+]);
+
 export default defineConfig({
   extends: [baseConfig],
   settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
-  rules: pluginCodeRules(runtimeImports),
+  rules: pluginCodeRules(noteImports),
   overrides: [
     // A modal dialog hands its answer to a Promise-returning Obsidian callback.
     promiseBridge(["src/desktop/profile/dialogs.ts"]),
@@ -35,6 +47,11 @@ export default defineConfig({
     ...pluginCodeOverrides({
       testImports: pluginTestImports,
       services: SERVICES,
+      imports: noteImports,
     }),
+    {
+      files: [NOTE_IDENTITY],
+      rules: { "no-restricted-imports": ["error", runtimeImports] },
+    },
   ],
 });

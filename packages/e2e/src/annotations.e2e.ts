@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { reachable } from "./e2e-run-fixture.ts";
@@ -1745,7 +1746,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       {
         notePath,
         updatedNoteText: noteText.replace(
-          /^(---\n[\s\S]*?\n---\n)/,
+          regex("^(---\n[\\s\\S]*?\n---\n)"),
           "$1\n![[Saved colour.zotquery]]\n\n",
         ),
       },

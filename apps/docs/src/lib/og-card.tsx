@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -7,6 +6,8 @@ import { render } from "takumi-js";
 import type { FetchLike, FontSubset } from "takumi-js/helpers";
 import { googleFonts, subsetFonts } from "takumi-js/helpers";
 import { Renderer } from "takumi-js/node";
+
+import { regex } from "@zotlit/config/regex";
 
 import { cjkGlyph, textWidth } from "./cjk.ts";
 

@@ -27,8 +27,8 @@ A feature package type-checks its desktop and Obsidian layers in one program. Th
 The plugin's generated Message facade is a shared input of the feature packages and their tests. Turbo resolves this generator before checking programs that consume its source.
 
 The docs build hashes the shared skill source files it packages into
-downloadable archives. It also hashes the build-time analytics token,
-Cloudflare environment, and media origin so the cache keeps the distinct
+downloadable archives. It also hashes the build-time analytics token
+and the Cloudflare environment so the cache keeps the distinct
 outputs separate. Cache restoration includes the build output
 under `.cloudflare/output/` because `cf deploy --prebuilt` deploys it.
 The docs type check reads the generated Query Schema.

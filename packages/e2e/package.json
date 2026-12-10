@@ -49,7 +49,6 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/web-library": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:",
     "obsidian": "catalog:",
     "typescript": "catalog:",

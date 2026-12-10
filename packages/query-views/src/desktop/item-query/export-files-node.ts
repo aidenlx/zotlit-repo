@@ -1,5 +1,4 @@
 import type { ExportFiles } from "#core/item-query/export-files.ts";
-import { regex } from "arkregex";
 import {
   Cause,
   Duration,
@@ -13,6 +12,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 
+import { regex } from "@zotlit/config/regex";
 import {
   isOlderThan,
   isProcessLive,

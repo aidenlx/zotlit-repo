@@ -82,17 +82,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Key of the Git LFS objects
-        id: lfs
-        run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v5
-        with:
-          path: .git/lfs
-          key: ${{ steps.lfs.outputs.key }}
-          restore-keys: lfs-
-      - name: Git LFS objects
-        run: git lfs pull
-
       - uses: ./.github/actions/setup-workspace
         with:
           bootstrap: "false"
@@ -104,14 +93,6 @@ jobs:
         run: pnpm turbo run build --filter=@zotlit/docs -- --mode "$LINE"
         env:
           CLOUDFLARE_PREVIEW_BUILD: "true"
-          VITE_MEDIA_ORIGIN: https://media.zotlit.com
-
-      - name: Upload media
-        run: pnpm --filter @zotlit/docs upload:media
-        env:
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Deploy the Preview
         id: deploy

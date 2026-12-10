@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 import type { FootprintSample } from "./report.ts";
 import type { EvalAnswer } from "./transport.ts";

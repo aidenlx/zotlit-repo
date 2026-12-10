@@ -1,5 +1,4 @@
-import { regex } from "arkregex";
-
+import { regex } from "@zotlit/config/regex";
 import { basename, dirname, join } from "@zotlit/plugin-kernel/vault-path.ts";
 import citation from "@zotlit/templates/defaults/citation.liquid?raw";
 import content from "@zotlit/templates/defaults/content.liquid?raw";

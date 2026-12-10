@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 import { createServer } from "vite";
 import { describe, expect, test, vi } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import type { CompileResult, GeneratedArtifacts } from "./compiler.ts";
 import {
   formatCompilerWarnings,
@@ -595,7 +597,7 @@ describe("generateLanguagePacks", () => {
             ],
           }),
         ).rejects.toThrow(
-          new RegExp(`${RegExp.escape(catalogPath)}:2:3.*markup-start`),
+          regex(`${RegExp.escape(catalogPath)}:2:3.*markup-start`),
         );
       } finally {
         await project.close();
@@ -727,7 +729,7 @@ describe("generateLanguagePacks", () => {
   });
 
   test.each([
-    ["markup", "Bad {#link}markup{/link}", /markup-start/],
+    ["markup", "Bad {#link}markup{/link}", "markup-start"],
     [
       "unknown formatter",
       [
@@ -737,12 +739,12 @@ describe("generateLanguagePacks", () => {
           match: { "category=*": "{count}" },
         },
       ],
-      /formatter "unsupported"/,
+      'formatter "unsupported"',
     ],
     [
       "unknown declaration",
       [{ declarations: ["mystery value"], match: { "value=*": "bad" } }],
-      /Unsupported declaration type/,
+      "Unsupported declaration type",
     ],
   ])("rejects %s with a positioned error", async (_name, message, detail) => {
     const projectPath = await createFixtureProject({
@@ -755,8 +757,8 @@ describe("generateLanguagePacks", () => {
     ).rejects.toThrow(
       expect.objectContaining({
         message: stringMatching(
-          new RegExp(
-            `${RegExp.escape(join(dirname(projectPath), "messages", "en.json"))}:3:3.*${detail.source}`,
+          regex(
+            `${RegExp.escape(join(dirname(projectPath), "messages", "en.json"))}:3:3.*${RegExp.escape(detail)}`,
           ),
         ),
       }),
@@ -1075,7 +1077,7 @@ describe("generateLanguagePacks", () => {
     ).rejects.toThrow(
       expect.objectContaining({
         message: stringMatching(
-          new RegExp(
+          regex(
             `${RegExp.escape(join(dirname(projectPath), "messages", "zh-CN.json"))}:3:3.*markup-start`,
           ),
         ),

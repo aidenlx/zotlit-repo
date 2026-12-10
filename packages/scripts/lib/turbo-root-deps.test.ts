@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import { getWorkspaceRoot } from "./package-roots.ts";
 
 import scriptsManifest from "#package-manifest" with { type: "json" };
@@ -190,8 +192,14 @@ function transitInputs(): Set<string> {
   return new Set(Object.keys(task!.inputs));
 }
 
-const PATH_REFERENCE = /packages\/scripts\/((?:lib|scripts)\/[\w./-]*\w)/g;
-const IMPORT = /(?:from\s*|import\s*\(\s*|import\s+)["']([^"']+)["']/g;
+const PATH_REFERENCE = regex(
+  "packages/scripts/((?:lib|scripts)/[\\w./-]*\\w)",
+  "g",
+);
+const IMPORT = regex(
+  "(?:from\\s*|import\\s*\\(\\s*|import\\s+)[\"']([^\"']+)[\"']",
+  "g",
+);
 
 function trackedUnder(path: string): string[] {
   return git(["ls-files", "--", path]).split("\n").filter(Boolean);

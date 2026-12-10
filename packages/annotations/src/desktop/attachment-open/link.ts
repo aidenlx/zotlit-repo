@@ -16,11 +16,8 @@ import {
 } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
 import { showLinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/notices.ts";
 import { LinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
-import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import {
-  openAttachmentProtocolActionId,
-  parseOpenAttachmentProtocolQuery,
-} from "@zotlit/protocol";
+import { linkHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { publicLinks } from "@zotlit/protocol";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { toObsidianOpenable } from "#core/attachment-open/openable.ts";
@@ -54,9 +51,9 @@ export function attachmentLink(
     ObsidianApp | Scope.Scope
   > = attachmentLinkPorts,
 ) {
-  return protocolHandler(openAttachmentProtocolActionId, (data) =>
+  return linkHandler(publicLinks.openAttachment, (data, parse) =>
     Effect.flatMap(ports, (deps) =>
-      handleOpenAttachmentProtocol(data, deps).pipe(
+      handleOpenAttachmentProtocol(data, deps, parse).pipe(
         Effect.tap(showLinkOutcome),
       ),
     ),
@@ -65,12 +62,13 @@ export function attachmentLink(
 
 const handleOpenAttachmentProtocol = Effect.fn(
   "protocol.handleOpenAttachmentProtocol",
-)(function* (data: ObsidianProtocolData, deps: AttachmentLinkPorts) {
+)(function* (
+  data: ObsidianProtocolData,
+  deps: AttachmentLinkPorts,
+  parse: typeof publicLinks.openAttachment.query,
+) {
   const action = "open-attachment";
-  const parsed = yield* parseProtocolData(data, {
-    action,
-    parse: parseOpenAttachmentProtocolQuery,
-  });
+  const parsed = yield* parseProtocolData(data, { action, parse });
   if (Result.isFailure(parsed)) return parsed.failure;
   const query = parsed.success;
 

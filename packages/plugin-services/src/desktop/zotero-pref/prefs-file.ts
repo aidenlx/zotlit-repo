@@ -1,7 +1,7 @@
 import type { PrefValue } from "#core/zotero-pref/service.ts";
-import { regex } from "arkregex";
 import { join } from "node:path";
 
+import { regex } from "@zotlit/config/regex";
 import { parseIni } from "@zotlit/shared/ini";
 
 export const PREF_BRANCH = "extensions.zotero.";

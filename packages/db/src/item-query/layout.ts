@@ -1,11 +1,12 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { DatabaseLayout } from "#layout/index.ts";
+import type { DatabaseLayout, LayoutVersions } from "#layout/index.ts";
 import { Schema } from "effect";
 
 import {
   describeLayoutGaps,
   NotZoteroDatabaseError,
   readDatabaseLayout,
+  readLayoutStamps,
 } from "#layout/index.ts";
 
 export type { LayoutGap, LayoutVersions } from "#layout/index.ts";
@@ -32,19 +33,17 @@ export class ItemQueryLayoutError extends Schema.TaggedError<
 
 export function layoutErrorOf(
   layout: DatabaseLayout,
+  versions: LayoutVersions,
 ): ItemQueryLayoutError | null {
   return layout.missing.length === 0
     ? null
-    : ItemQueryLayoutError.make({
-        missing: layout.missing,
-        versions: layout.versions,
-      });
+    : ItemQueryLayoutError.make({ missing: layout.missing, versions });
 }
 
 export function checkDatabaseLayout(client: ZoteroDatabase): DatabaseLayout {
   const layout = readDatabaseLayout(client);
   if (!layout.isZoteroDatabase) throw new NotZoteroDatabaseError();
-  const error = layoutErrorOf(layout);
+  const error = layoutErrorOf(layout, readLayoutStamps(client));
   if (error) throw error;
   return layout;
 }

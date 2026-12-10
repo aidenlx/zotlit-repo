@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { createHash } from "node:crypto";
 import {
   mkdir,
@@ -14,6 +13,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import {
   getAnnotationsByKey,
   getAnnotationsByParent,
