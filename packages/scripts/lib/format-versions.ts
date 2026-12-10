@@ -67,13 +67,17 @@ export const formatVersions: readonly FormatVersion[] = [
   },
 ];
 
-export function latestReleaseTag(tags: readonly string[]): string {
-  const tag = tags.filter((tag) => valid(tag) !== null).sort(rcompare)[0];
-  if (!tag)
+export function latestReleaseTag(tags: readonly string[], prefix = ""): string {
+  const version = tags
+    .filter((tag) => tag.startsWith(prefix))
+    .map((tag) => tag.slice(prefix.length))
+    .filter((version) => valid(version) !== null)
+    .sort(rcompare)[0];
+  if (!version)
     throw new Error(
-      "No release tag found. Run git fetch origin --tags, then retry.",
+      "No release tag found. Run git fetch origin --tags, or git fetch --unshallow origin --tags in a shallow clone, then retry.",
     );
-  return tag;
+  return `${prefix}${version}`;
 }
 
 export interface ModuleBinding {
@@ -183,4 +187,112 @@ export function compareReleasedEntries(
   const missing = entriesOf(released).filter((item) => !kept.has(item));
   if (missing.length === 0) return null;
   return `${entry.name} (${entry.file}): HEAD changed or removed entries that the release holds:\n  ${missing.join("\n  ")}\nEach entry is data that a release wrote: leave it as it is, and add a new entry for a new shape.`;
+}
+
+export const HTTP_SURFACE_FILE = "packages/protocol/src/http-surface.json";
+
+/** The form that packages/protocol/src/http-surface.test.ts writes. */
+export interface HttpSurface {
+  version: number;
+  headers: Record<string, "required" | "optional">;
+  bodies: Record<string, HttpValue>;
+}
+
+export interface HttpValue {
+  type?: string;
+  fields?: Record<string, HttpValue>;
+  items?: HttpValue;
+  oneOf?: Record<string, HttpValue>;
+  checks?: string;
+  optional?: true;
+  whenAbsent?: unknown;
+}
+
+// Both peers send and read each value, so a value that both know stays the
+// same, and only an optional field can be new.
+function valueBreaks(
+  path: string,
+  released: HttpValue,
+  head: HttpValue,
+): string[] {
+  const facts = ({ type, checks, optional, whenAbsent, ...rest }: HttpValue) =>
+    [
+      optional ? "optional" : "required",
+      type ?? Object.keys(rest).join(),
+      checks,
+      whenAbsent !== undefined && `${JSON.stringify(whenAbsent)} when absent`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  if (facts(released) !== facts(head))
+    return [`${path} changed from (${facts(released)}) to (${facts(head)})`];
+  const breaks: string[] = [];
+  if (released.items && head.items)
+    breaks.push(...valueBreaks(`${path}[]`, released.items, head.items));
+  for (const kind of ["fields", "oneOf"] as const) {
+    const before = released[kind] ?? {};
+    const after = head[kind] ?? {};
+    for (const [name, value] of Object.entries(before))
+      breaks.push(
+        ...(after[name]
+          ? valueBreaks(`${path} ${name}`, value, after[name])
+          : [`${path} ${name} is gone`]),
+      );
+    for (const [name, value] of Object.entries(after))
+      if (!before[name] && !value.optional)
+        breaks.push(
+          `${path} ${name} is new${kind === "fields" ? " and required" : ""}`,
+        );
+  }
+  return breaks;
+}
+
+function surfaceBreaks(released: HttpSurface, head: HttpSurface): string[] {
+  const headerFields = ({ headers }: HttpSurface): HttpValue => ({
+    fields: Object.fromEntries(
+      Object.entries(headers).map(([name, presence]) => [
+        name.toLowerCase(),
+        presence === "optional" ? { optional: true } : {},
+      ]),
+    ),
+  });
+  return [
+    ...valueBreaks("header", headerFields(released), headerFields(head)),
+    ...Object.entries(released.bodies).flatMap(([route, body]) =>
+      head.bodies[route]
+        ? valueBreaks(route, body, head.bodies[route])
+        : [`${route} is gone`],
+    ),
+  ];
+}
+
+export interface HttpRelease {
+  tag: string;
+  surface: HttpSurface;
+}
+
+/**
+ * The version goes up only. HEAD keeps the highest released version, unless it
+ * breaks a release that has that version.
+ */
+export function compareHttpSurface(
+  releases: readonly HttpRelease[],
+  head: HttpSurface,
+): string | null {
+  const highest = Math.max(...releases.map(({ surface }) => surface.version));
+  const current = releases.filter(({ surface }) => surface.version === highest);
+  const tags = current.map(({ tag }) => tag).join(" and ");
+  const breaks = new Set(
+    current.flatMap(({ surface }) => surfaceBreaks(surface, head)),
+  );
+  const versions = `PROTOCOL_VERSION is ${head.version} in HEAD and ${highest} in ${tags}`;
+  const set = "PROTOCOL_VERSION in packages/protocol/src/version.ts";
+  if (breaks.size > 0)
+    return head.version > highest
+      ? null
+      : `${versions}, and ${HTTP_SURFACE_FILE} has changes that break the release:\n  ${[...breaks].join("\n  ")}\nKeep each released field and value as it is and add a field as an optional one, or set ${set} to ${highest + 1}.`;
+  if (head.version === highest) return null;
+  return head.version < highest
+    ? `${versions}. The version goes up only: set ${set} to ${highest}.`
+    : `${versions}, but ${HTTP_SURFACE_FILE} records no change that breaks the release. A bump makes the plugin answer 426 to every request of the other version: set ${set} to ${highest}. If the meaning of a field changed, give the field a new name. The check then sees a break and accepts the bump.`;
 }
