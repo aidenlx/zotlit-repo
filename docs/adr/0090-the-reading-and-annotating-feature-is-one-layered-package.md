@@ -26,6 +26,7 @@ The plugin base (ADR 0087), ZoteroReads (ADR 0088) and the platform services (AD
 
 ## Consequences
 
+- The largest folder-level value cycle loses the group's units that moved.
 - A host composes `readerSettings` into its settings definition, imports the cards' stylesheet where it registers the view, and provides `AnnotationNoteActions`.
 
 ## Palette, comment conversion, and highlight mappings
@@ -40,7 +41,7 @@ Use one Reader Session per reader and let a surface follow one session at a time
 
 The Zotero Reader Session adapter has test callers only. It translates the Companion's numeric IDs to Indexed Keys. Retain the previous target during resolution, abort a superseded read or a read from a disposed session, and retry the last push on refresh. A completed resolution without a match clears the target and selection. Zotero owns selection in its reader, so the adapter publishes only selection that Zotero pushes. [Zotero adapter](../../packages/annotations/src/core/reader-session/zotero.ts)
 
-Allow the IndexedDB store and its browser trial to import the yield guard because its requests and accounting must stay in one active transaction. Annotation View timers use the owning window so the same controls work in pop-outs.
+The Annotation test config loads the Obsidian runtime stand-in and the plugin's build constants. Bundle dependencies that need Vite's Preact alias so an external React copy cannot create a second component runtime. Tests provide the package's settings and view-service registrations. Install fail-fast stand-ins for unread services before the case's own implementations so a missing dependency fails where it is used. Keep host-free, mobile and desktop lint boundaries. Allow the IndexedDB store and its browser trial to import the yield guard because its requests and accounting must stay in one active transaction. Annotation View timers use the owning window so the same controls work in pop-outs.
 
 ### Reader gesture proof
 

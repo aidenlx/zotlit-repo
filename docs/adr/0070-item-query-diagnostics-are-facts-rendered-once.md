@@ -63,3 +63,9 @@ shared by Query View and the Match editors. Omit a hint that only repeats the
 expected forms, and show a correction list when there is more than the one a
 hint can name. Keep only the line where the fault starts and count code
 points in that displayed line. Mark a zero-width fault with one character.
+
+Keep a wavy fault underline and omit the gutter and hover tooltip. The Name field has initial focus. Block saves for text that fails syntax checking. New Formulas save through Add Formula, and an existing Formula saves as it is edited or its page closes. Show an engine fault only for the saved expression that produced it.
+
+When one Formula is invalid, report separate diagnostics for it and its dependents in one run while preserving other columns. A filter that reads a failed Formula clears the rows, and a removed Formula leaves its filter reference with a diagnostic. For a per-record Error Value, draw a mark without placeholder text and keep the other row values.
+
+A malformed filter can keep the previous cards and their count while the view reports the fault. Report the expected syntax tokens once at the offending location.

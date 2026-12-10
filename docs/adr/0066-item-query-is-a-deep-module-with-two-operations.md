@@ -16,7 +16,7 @@ Cancellation is cooperative at the engine's scheduler yields and stream/file ste
 
 ## SQLite reader bounds and value fidelity
 
-Reuse a prepared statement per client. Chunked reads use fixed placeholder slots and bind unused slots to null so the statement shape stays constant. Execute a statement and notify its observer in one synchronous step. A test or measurement can count statements and rows without adding a cancellation point between the read and its report.
+The database package puts its Effect-based SQL readers behind `@zotlit/db/item-query`. Reuse a prepared statement per client. Chunked reads use fixed placeholder slots and bind unused slots to null so the statement shape stays constant. Execute a statement and notify its observer in one synchronous step. A test or measurement can count statements and rows without adding a cancellation point between the read and its report.
 
 Zotero copies lack SQLite planning statistics. On scans, candidate joins, and ID-list reads, keep the Library predicate outside the indexes with unary plus so SQLite starts from the requested IDs, leaf, or scan cursor. Check that a scan does not sort each Item ID page into a temporary B-tree. In exact field candidates, the untyped `itemData.valueID` joins to `+itemDataValues.valueID` so the planner can find a value first and use the `itemData.valueID` index. Apply the field-ID list after the value lookup.
 
@@ -35,6 +35,8 @@ Prefer pure seeks, then mixed branches, then pure sweeps. Skip sweep branches of
 Load only filter, sort, and group fields in the scan pass. A match retains its scan row, sort keys, and Library index. A bounded result retains at most the limit plus one match per group, in addition to the active page and hydrate chunk. The extra match proves truncation. An unlimited result keeps sorted runs and merges them in steps. Hydrate projection fields only for returned rows. Use the same scan and candidate evaluation and order the combined Libraries together.
 
 Order missing sort values last in both directions. Break final record ties by Indexed Key. A Zotero Key has a fixed length so comparing the bare keys first gives the same order, and matching keys from two Libraries then compare by Indexed Key. When distinct group strings collate equally, compare code units to keep group order independent of read order. Tuning changes the amount of work done per step and the plan chosen while preserving the Query Result.
+
+Count work at the reader seam so unrelated children and children from other Libraries cannot silently exhaust a selective plan's budget.
 
 ## Source reads and record hydration
 

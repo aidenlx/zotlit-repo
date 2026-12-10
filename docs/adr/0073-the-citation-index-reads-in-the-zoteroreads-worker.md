@@ -8,7 +8,26 @@ Each worker prepared its own read copy at every refresh. Every Read Mode makes a
 
 The earlier two-worker isolation experiment removed the production page bound. The production query plan itself caused the long sparse-Library page: it scanned every `itemData` row between two itemIDs across all Libraries and fields, then filtered the rows. A small Library with Items at both ends of the range could block one statement for 64 ms.
 
-[#1440](https://github.com/aidenlx/zotlit/issues/1440) measured three full walks per window size, with 15 fields per Item after adding 11 shared-value fields. The sparse layout kept Library 4's ten lowest and ten highest itemIDs.
+The [#1439 probe](https://github.com/aidenlx/zotlit/issues/1439) used 100,000 Items:
+
+| Layout                                                    | Production-bound `getCitekeyPage` | One walk across every Library, 2,000-itemID windows |
+| --------------------------------------------------------- | --------------------------------- | --------------------------------------------------- |
+| Four interleaved Libraries, all Items keyed               | 420 ms total; 4.4 ms maximum page | 60 ms total; 1.9 ms maximum page                    |
+| Small Library with Items at both ends of the itemID range | 64 ms maximum page                | 1.7 ms maximum page                                 |
+| One Item in 1,000 keyed                                   | —                                 | 8 ms total; 0.2 ms maximum page                     |
+
+[#1440](https://github.com/aidenlx/zotlit/issues/1440) measured three full walks per window size, with 15 fields per Item after adding 11 shared-value fields. The sparse layout kept Library 4's ten lowest and ten highest itemIDs. Total is the mean per walk; p50 and maximum cover all three walks, without a warm-up walk.
+
+| Layout | Window | Windows/run | Total ms | p50 ms | Maximum ms |
+| ------ | -----: | ----------: | -------: | -----: | ---------: |
+| Dense  |    500 |         202 |   116.29 |   0.52 |       3.65 |
+| Dense  |  1,000 |         101 |   119.30 |   1.08 |       3.56 |
+| Dense  |  2,000 |          51 |   116.55 |   2.07 |       6.89 |
+| Dense  |  5,000 |          21 |   108.13 |   5.22 |       7.22 |
+| Sparse |    500 |         202 |   113.52 |   0.51 |       5.61 |
+| Sparse |  1,000 |         101 |   111.02 |   1.04 |       3.08 |
+| Sparse |  2,000 |          51 |   126.60 |   2.15 |      13.10 |
+| Sparse |  5,000 |          21 |   112.84 |   5.41 |       9.46 |
 
 The selected window is 1,000 itemIDs: the largest tested size with a maximum below 8 ms in both layouts. These measurements included other validation jobs. The smaller window preserves margin under that load.
 
@@ -41,8 +60,8 @@ CDP sampled used JavaScript heap every 25 ms. The one-worker design reduced the 
 
 ## Snapshot ownership and resolution
 
-The worker scope owns the shared citation build and its connection borrow. A lookup caller owns only its wait, so interrupting the first caller does not discard a build other callers still need. Publish complete snapshots without mutating them after publication.
+The worker scope owns the shared citation build and its connection borrow. A lookup caller owns only its wait, so interrupting the first caller does not discard a build other callers still need. Publish complete snapshots without mutating them after publication. Forward resolution follows Library Scope and orders candidates by canonical Library order then item id. Narrowing the scope can make an ambiguous key unique. Reverse resolution takes an exact Indexed Key and covers all local Libraries.
 
-Construction and comparison share a 4 ms cooperative work budget. The loops check the deadline every 128 steps so they can yield without creating an Effect per row.
+Construction and comparison share a 4 ms cooperative work budget. The loops check the deadline every 128 steps so they can yield without creating an Effect per row. A rebuild on the same database that answers both lookup directions identically retains the previous snapshot and revision.
 
-Read native citation keys in ascending Item ID order so duplicate keys resolve consistently across rebuilds.
+Read native citation keys in ascending Item ID order so duplicate keys resolve consistently across rebuilds. For a bounded read, apply the citation-key field predicate outside the indexes with unary plus so SQLite uses the Item ID range and avoids a page sort.

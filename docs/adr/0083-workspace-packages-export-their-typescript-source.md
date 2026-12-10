@@ -22,6 +22,10 @@ No internal package is published to npm. The apps `apps/obsidian`, `apps/reader`
 
 ## Configuration inputs for source consumers
 
+A feature package type-checks its desktop and Obsidian layers in one program. The program includes Node types for desktop code. Layer lint enforces the host boundary. Consumers also include the ambient declarations of dependencies that read build constants or raw assets. An isolated consumer program can explicitly include settings or preference modules that register host types through module augmentation. The host's composition imports those modules when it builds the complete application.
+
+The plugin's generated Message facade is a shared input of the feature packages and their tests. Turbo resolves this generator before checking programs that consume its source.
+
 The docs build hashes the shared skill source files it packages into
 downloadable archives. It also hashes the build-time analytics token,
 Cloudflare environment, and media origin so the cache keeps the distinct

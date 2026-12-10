@@ -30,6 +30,8 @@ Generate one static catalog per plugin version from the same dataset descriptors
 
 Derive each path's filter capability by planning its text. List index samples use index zero. A path with an Item-dependent filter type reports `any`, and a path that cannot be filtered reports null. A filter-only name that matches an already-described nested projection path keeps that path's projection and grouping capabilities. Report dates and durations as ISO strings in JSON rows. Include bounds on typed parameters, such as nullability and a closed set of string values, and publish the names that element-expression methods bind.
 
+Function, method, and property descriptions are single sentences.
+
 Use the same function signature formatter in the reference, completion list, and Signature Hint. Render required, optional, and rest parameters in order. Show closed text values or the accepted types, including null when allowed. Show a varying return type as `any`.
 
 ## Renderer decoding and export contract
@@ -41,3 +43,5 @@ Share command parameters and defaults with the guide. Render command, flag, guid
 Build the guide's examples through its command and Filter Expression helpers. Collect those examples and run them against a real source in tests. Share the topic registry between parsing, generated help, and the index. Use the same parameter constants and defaults in the synopsis and handlers.
 
 The Template Workbench CLI shares selector vocabulary between request validation and the guide so accepted values and examples use the same words and order.
+
+A held Snapshot can coexist with a new query of the changed source, including an integer beyond JavaScript's exact range. A grouped CSV places the group column first and uses a BOM with CRLF. A failed projection produces an Error Value cell, while a failed filter excludes the Item. Use the same lexical collation in Electron and Node.

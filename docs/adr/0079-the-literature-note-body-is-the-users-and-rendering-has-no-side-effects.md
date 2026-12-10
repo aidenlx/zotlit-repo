@@ -38,9 +38,30 @@ Only a vault override of the legacy content slot keeps its Managed Region on cre
 
 Look up an Imported Note by the Child Note's Indexed Key so the mirror can move within the vault. Use its current path and the Zotero title as the default alias. A title change can update the displayed link without renaming the mirror. If there is no mirror, link to the Child Note in Zotero. Rendering the link performs no writes.
 
+### Paired note body proof
+
+Set aside the Fixture's notes before checking a new default
+Profile render. Its Query Block is outside any Managed Region
+and reads the Item's current Annotations. A sort change
+rewrites the block source. A full update preserves the body
+with no Managed Region. A legacy static listing inside a
+Managed Region can migrate to the Query Block on full update.
+Use the legacy text as the starting state and preserve the
+citations and Attachment links below that region.
+
 Keep the originating Literature Note in the Workbench session, independent of the Preview Item or focus changes. A later launch supersedes an unfinished target lookup. Update joins an in-progress update, saves the template, waits for compilation, and checks both the saved source and its revision before writing the note. The note operation checks the Item key in the content being replaced. A changed target or source revision cancels the write. Closing the Workbench interrupts the operation before it writes, and an already started write finishes. Report template-save and note-update outcomes separately. Mark the session's note unavailable if its key changed.
 
 The CLI and Preview compose the same in-memory baseline. Profile checks
 use that write-free composition and execute each contribution on its own,
 including one check per independent Managed Frontmatter contribution.
 Apply result disclosure after all checks finish.
+
+### Desktop batch proof
+
+Wait for metadata cache publication after a write before running a
+command that reads the paper key or Profile stamp. A file is briefly
+unstamped in cache while the parser replaces its entry. An unsaved
+editor change can disagree with that cache. Keep the explicit
+Profile choice local to one create, with Default preselected.
+
+Creation writes one vault file and imports no Zotero Child Note. A full update refreshes managed Properties without rewriting the reader's body. The first update after a template edit must apply the new Managed Frontmatter.

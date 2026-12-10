@@ -5,7 +5,7 @@ Quality checks split by cost and environment across local checks (`pnpm verify`)
 ## Decision
 
 - **Lint gate (`pnpm verify --local`).** Runs in pull-request CI as `mise run lint`: formatting, generated contract artifacts and template data page, lint (oxlint type-checks every file), and snapshot size.
-- **Pull-request CI (`pnpm verify --tests`).** `.github/workflows/ci.yml` runs `mise run test`: affected package tests and the bundle budget on Linux.
+- **Pull-request CI (`pnpm verify --tests`).** `.github/workflows/ci.yml` runs `mise run test`: affected package tests on Linux.
 - **Full local check (`pnpm verify`).** Without a flag, scopes tests with Turbo `--affected` against `origin/next` so contributors and agents can run the combined check locally.
 - **Release gate (`pnpm verify --release`).** Checks every package and adds `pnpm review` (the Obsidian guideline ESLint backstop of [ADR 0020](0020-obsidian-guideline-review-runs-on-eslint-at-release.md)). Locally it also runs the full End-to-end Run; `release.yml` runs `pnpm verify --release` on the merged tree (skipping desktop checks) before publishing.
 

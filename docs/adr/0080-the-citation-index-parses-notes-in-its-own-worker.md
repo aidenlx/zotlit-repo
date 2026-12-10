@@ -46,9 +46,15 @@ Code (fenced, indented, inline), math (`$…$`, `$$…$$`), `%%` comments and fr
 - **Lezer quirk:** `[@key]` parses as a `Link` with no `URL` child. The scanner treats such a link as text, and the Pandoc grammar reads the text ranges.
 - **Retired:** `scanDocumentCitations`, `maskExclusions` and `maskWikilinks` leave the index and export paths. The editor's single-line lookup (`editor-lookup.ts`) stays synchronous on the main thread.
 
+Index delimiter runs per paragraph to avoid rescanning a suffix for repeated unmatched openers of the same width. Consume runs of plain characters together and skip the parse for simple prose with no possible references or export ranges. When display math in a container has no closer, restore the original block structure so later code still masks its citations. Inline code and links keep ownership of their dollar signs.
+
+Decode Markdown link punctuation and character references in one pass so an escaped ampersand cannot start a new reference. Leave invalid percent encoding literal. Treat a no-break space before a quoted title as a separator. Give the shared Annotation classifier the destination after the caller parses the Markdown syntax. Keep a link label masked while recording any nested images or wikilinks.
+
+Return unresolved occurrences with half-open UTF-16 positions. Retain raw links before Citation eligibility and complete Pandoc groups for author-in-text rendering. Export-only ranges are transient. Preserve container prefixes when export adds a blank line before a fence. Mask code before pairing `%%` markers across quote and list boundaries, and merge overlapping ranges before copying the text so each span appears once.
+
 ### Who owns what
 
-- **The worker parses notes and keeps the store.** It is a new embedded worker, separate from ZoteroReads, and long-lived from layout-ready. On failure it restarts with backoff, and there is no main-thread fallback.
+- **The worker parses notes and keeps the store.** It is a new embedded worker, separate from ZoteroReads, and long-lived from layout-ready. On failure it restarts with backoff, and there is no main-thread fallback. An `Index` request carries `{path, generation, text}` with the file's modification time and size. The worker scans the note, compares it with the stored record, writes a changed record, and answers the key changes and a digest of the note's key set. When only positions moved, the answer also says whether the citations changed (`citationsChanged`) and, when only positions moved, carries shift runs ([#735](https://github.com/aidenlx/zotlit-repo/pull/735), [#744](https://github.com/aidenlx/zotlit-repo/pull/744)): a held answer whose anchors match the run moves by it and reads nothing, and any other held answer reads the note once ([answer](../../packages/citations/src/worker/citation-parse/rpc.ts) · [follower](../../packages/citations/src/obsidian/citation-text/service.ts)).
 - **The renderer owns everything else:**
   - intake: `changed` text, `deleted`, `rename`, and the backfill walk through `cachedRead`
   - generations: a later `changed` makes an in-flight result for that path stale
@@ -57,6 +63,7 @@ Code (fenced, indented, inline), math (`$…$`, `$$…$$`), `%%` comments and fr
 
 ### The store
 
+- **Record shape.** One record per file: `{path, mtime, size, scannerRevision, citekeys, wikilinks, malformedWikilinks, annotations, malformedAnnotationCitations, citations, citationDigest}`.
 - **Versioning.** A `SCHEMA_VERSION` bump discards the old records once. After that, a grammar fix bumps `scannerRevision` instead. Stale records keep serving until the backfill rescans them, the same way an mtime or size mismatch is handled.
 - **Clearing.** Reset Citation Index clears the store.
 
@@ -67,6 +74,14 @@ Use one IndexedDB database per Obsidian app ID and update one path record at a t
 - **Lookup on demand.** `CitationLookupRequest` gains `annotationKeys`. ZoteroReads answers them against the published revision as `{parent Item Indexed Key, citekey}` or missing. Occurrences stay raw.
 - **New choice.** **Annotation Citations** joins Pandoc Citations and Wikilink Citations as a Document Citation Set choice. The current setting defaults to off.
 - **Export.** Pandoc export reads the worker's parse and cites exactly the worker's citations. A Pandoc `Cite` the worker did not report renders as its source text. Export drops each worker-reported `%%` comment, preserving a blank line for whole-line block comments and joining the surrounding text for inline comments. What export emits for an Annotation Citation is left to a follow-up issue linked to [#1678](https://github.com/aidenlx/zotlit/issues/1678). Until then export leaves the link untouched.
+
+### Evidence
+
+- **Performance gate.** A committed benchmark (10k, 100k and 1M characters; dense and sparse; with and without links) must show:
+  - linear parse time
+  - under about 100 ms in the worker for a 1M-character note
+  - fixture backfill worker/legacy ≤ 1.0, evaluated as the median of three in-process comparisons; each comparison uses the worker median divided by the legacy median, with three warm-ups and 15 measured samples per path
+  - under 2 ms of renderer work (post plus apply) per `changed` at 100k characters
 
 ## Considered Options
 
@@ -88,6 +103,12 @@ Use one IndexedDB database per Obsidian app ID and update one path record at a t
 
 ## Worker build and measurement
 
-Keep the service span and skip transport spans because the latter add work during backfill.
+The worker serves the same stateless RPC parse handler as the in-process path. Keep the service span and skip transport spans because the latter add work during backfill. Launch the server at the worker lifetime boundary.
 
-Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotlit/obsidian bench src/services/citation-parse/scan-pipeline.bench.ts`.
+Encode the scanner's record once as JSON. RPC carries the string in its success envelope, and the plain client decodes it once. Citation Index requests collect and return citekeys, Wikilink Citations, Annotation Occurrences, and malformed Citations. Full parse requests also collect links, source ranges, and Pandoc citation details.
+
+Each connection owns one worker and one RPC client. RPC owns request IDs, replies, and interruption. Parse requests transfer no owned buffers. The connection Scope revokes its object URL and terminates the dedicated worker, since the platform layer only sends a port close message. Observe worker errors and message errors as connection death even when no parse is waiting. Buffer early messages until the RPC listener is attached.
+
+On death, publish the new availability wait before releasing requests from the old connection so retries join the replacement. Keep the attempt and its deadline in the client lifetime Scope, so a caller that abandons a note cannot prevent recovery from a stalled worker. Instrument codec encoding in the send fiber for benchmarks. Leave the unobserved codec on the production path.
+
+Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotlit/obsidian bench src/services/citation-parse/scan-pipeline.bench.ts`. A 10x increase in note size permits a 15x increase in median parse time.

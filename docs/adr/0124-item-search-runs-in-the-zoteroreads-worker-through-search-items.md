@@ -23,4 +23,5 @@ The renderer sends the local IDs of the Libraries in Library Scope, the query, a
 
 ## Consequences
 
+- Index heap and worst-case search work stay off the renderer thread (on 10,000 synthetic items, renderer heap stays within +0.3–0.5 MB after GC and max frame gap stays at 18 ms with zero long tasks).
 - Where the database has no `clientVersion` columns, the change mark falls back to second-precision `clientDateModified` and scans the boundary second again, accepting the rare missed change around a refresh or a `skipAll` Zotero write.

@@ -17,7 +17,7 @@ The plugin base (ADR 0087), ZoteroReads (ADR 0088), the platform services (ADR 0
   - The settings atoms of the template folder and the default bindings move to the slices' owners (`template/atoms.ts`, `profile/atoms.ts`).
 - **The 11-import back-edge between the two template views is resolved by a lower unit.** The Obsidian host of the headless Workbench UI (host, theme, Match pane, popups, completion, Item and Annotation choice, the action runner and the layout turn) is the `editor/` unit, which the View, the Data Explorer and the host's Query View import. The Data Explorer imports only `editor/`; the View imports both.
 - **Port layers live with their owner.** The notes package fills the ports of the annotations and citations (`AnnotationNoteActions`, `CitationTemplate`, `CitekeyNoteActions`, `ProfileStyles`): each layer reads only the notes' services and the port's tag, and the host only composes it.
-- **Host composition stays in the app**: the PDF view's note button (`views/pdf-note/`, which reads the Query View's Literature Notes), the Annotation Suggester (`views/annotation-suggest/`, an Item Query consumer), the citations' host tests, and the tests that run Profile selection or the Match tab over the host's ZotLit Query service (`src/services/notes/`, `src/services/template-workbench/`).
+- **Host composition stays in the app**: the PDF view's note button (which reads the Query View's Literature Notes), the Annotation Suggester (an Item Query consumer), the citations' host tests, and the tests that run Profile selection or the Match tab over the host's ZotLit Query service (`src/services/notes/`, `src/services/template-workbench/`). [ADR 0093](0093-the-query-views-and-the-library-view-are-two-layered-packages-and-the-app-is-a-host.md) later moved the note button and the Annotation Suggester to `@zotlit/query-views`.
 - **Each unit registers itself**: the service tags in `ViewServiceRegistry`, the Profile, template and note import slices in `SettingsRegistry`, the `zotlit:open-template-workbench` event in `obsidian`'s `Workspace`.
 
 ## Considered options
@@ -50,6 +50,8 @@ Profile selection and the Template Workbench's Match tab use the same Item Match
 
 Enforce inward imports and host capabilities in each Notes layer. The portable Obsidian feature supplies Templates, citation styles, and settings. The desktop feature adds Note Feature writes, Note Import, template migration, Profile dialogs, and Companion links. Wire creation planning after the Item Match Query port. Share the Annotation insertion port between Annotation View and ZotLit Reader. The Library View and Citation Suggester use bound Note Feature calls.
 
+Use the Obsidian runtime stand-in and apply the Effect entry checks to Notes and its source dependencies in Vitest. Run the view dependencies through Vite so `@effect/atom-react` receives the same React-to-Preact alias as view code.
+
 ## Template Workbench package boundaries
 
 Lint enforces the direction of imports: desktop can use Node and Electron,
@@ -59,6 +61,8 @@ extension adds Customize, the view, the standalone Explorer, Profile settings
 and Workbench links, and fills the launch port from Notes. The Citation
 Template and the Profile dialogs use that port. A refused link reports the
 failure, while an ignored link or a successful open needs no notice.
+
+The Workbench state, scheduler, and hooks use Effect Atom APIs, so the TypeScript configuration allows those unstable imports.
 
 ## Testing editor parsing
 
