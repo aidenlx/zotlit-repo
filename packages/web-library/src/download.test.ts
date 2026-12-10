@@ -2105,6 +2105,49 @@ describe("downloadReplica", () => {
       ),
   );
 
+  it.effect(
+    "fails the sync with a body error on a group list whose key is not a group ID, and keeps the group",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          yield* syncAndApply(harness);
+          harness.api.inject({
+            match: (request) => request.path === `${USER}/groups`,
+            answer: {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                "Total-Results": "1",
+              },
+              body: JSON.stringify({ abc: 5 }),
+            },
+          });
+
+          const exit = yield* Effect.exit(harness.download());
+
+          expect(exit).toMatchObject({
+            _tag: "Failure",
+            cause: {
+              reasons: [
+                {
+                  _tag: "Fail",
+                  error: {
+                    _tag: "WebApiProtocolError",
+                    path: `${USER}/groups`,
+                    reason: "body",
+                  },
+                },
+              ],
+            },
+          });
+          expect(Object.keys(readerView(harness.replica.db))).toContain(
+            `group:${GROUP_ID}`,
+          );
+        }),
+      ),
+  );
+
   it.effect("removes a group library that the key no longer reads", () =>
     Effect.scoped(
       Effect.gen(function* () {

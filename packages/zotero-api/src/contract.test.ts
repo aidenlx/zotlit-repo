@@ -194,6 +194,13 @@ describe("the Web API captures", () => {
     expect(Schema.is(VersionMap)({ KC6WFG78: "12" })).toBe(false);
   });
 
+  it("refuse a group version map whose key is not a group ID", () => {
+    expect(Schema.is(VersionMap)({ "4815": 12 })).toBe(true);
+    expect(Schema.is(VersionMap)({ abc: 12 })).toBe(false);
+    expect(Schema.is(VersionMap)({ "4815.5": 12 })).toBe(false);
+    expect(Schema.is(VersionMap)({ "99999999999999999999": 12 })).toBe(false);
+  });
+
   it("keep a link mode and an annotation type that Zotero adds later, which the replica stores as a problem", () => {
     const [item] = (read("web-api-public-group.json") as { items: unknown[] })
       .items as Record<string, unknown>[];

@@ -24,7 +24,21 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
 
 const optional = Schema.optionalKey;
 
-export const VersionMap = Schema.Record(Schema.String, Schema.Int);
+const isGroupID = (key: string) =>
+  Number.isSafeInteger(Number(key)) && String(Number(key)) === key;
+
+// The dataserver writes each key of the group version map as a group ID, an
+// integer (zotero-dataserver@318c442:controllers/GroupsController.php:279).
+export const VersionMap = Schema.Record(Schema.String, Schema.Int).check(
+  Schema.makeFilter((versions) =>
+    Object.keys(versions)
+      .filter((key) => !isGroupID(key))
+      .map((key) => ({
+        path: [key],
+        issue: "Expected a group ID, an integer",
+      })),
+  ),
+);
 
 export const Library = withRest({
   type: Schema.Literals(["user", "group"]),
