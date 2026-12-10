@@ -3,7 +3,7 @@ import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
-import { debounce, ItemView, Keymap, Scope } from "obsidian";
+import { debounce, ItemView, Keymap, Platform, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
@@ -316,10 +316,7 @@ export class LibraryView extends ItemView {
     const parts = { ...deps, run: runner.run };
     this.card = new ReadingCard(parts, {
       menu: (item, button) => showMenuAtButton(menuOf(item), button),
-      openInSidebar: (key) => {
-        if (Option.isSome(deps.annotationView.showItem))
-          deps.annotationView.showItem.value(key);
-      },
+      openInSidebar: deps.annotationView.showItem,
       close: () => this.#setDetails(false),
       keepDisclosure: (name, open) => {
         this.#saveDocument(
@@ -365,7 +362,8 @@ export class LibraryView extends ItemView {
     this.#arrived = answerOf(
       this.#arrivals.run(
         Effect.map(decided, (shown) => {
-          if (shown) return;
+          // A focused box opens the on-screen keyboard over the list.
+          if (shown || Platform.isMobile) return;
           if (
             !known &&
             (!this.contentEl.isConnected || doc.activeElement !== before)

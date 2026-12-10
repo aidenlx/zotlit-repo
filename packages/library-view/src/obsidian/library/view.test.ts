@@ -93,6 +93,7 @@ async function openView(
         recovery: { kind: "locate-zotero", locate: () => {} },
         openSettings: () => {},
       },
+      annotationView: { showItem: Option.none() },
       items: stubService<ItemActions>("ItemActions", {}),
       cardFocus: new QueryCardFocus(app),
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),
@@ -273,4 +274,15 @@ it("opens on the Recent list, with no help action, where the host gives no Welco
   expect(view.query.state.getState().phase).toBe("ready");
   expect(focus).toHaveBeenCalledOnce();
   expect(addAction).not.toHaveBeenCalled();
+});
+
+it("leaves the keyboard closed on arrival on Mobile", async () => {
+  setMockPlatform({ isMobile: true });
+  cleanup.defer(resetMockPlatform);
+  const { view } = await openView(Layer.empty, { withWelcome: false });
+  cleanup.defer(() => view.close());
+  const focus = vi.spyOn(view.search, "focus");
+  view.arrive();
+  await view.arrived;
+  expect(focus).not.toHaveBeenCalled();
 });
