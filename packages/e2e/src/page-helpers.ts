@@ -381,6 +381,22 @@ export function createPageHelpers(
     });
     return [...docs];
   }
+  function openTabs(): { leaf: WorkspaceLeaf; name: string }[] {
+    const { leftSplit, rightSplit } = app.workspace;
+    const tabs: { leaf: WorkspaceLeaf; name: string }[] = [];
+    app.workspace.iterateAllLeaves((leaf) => {
+      const { type, state } = leaf.getViewState();
+      if (type === "empty") return;
+      const root = leaf.getRoot();
+      const file =
+        root === leftSplit || root === rightSplit ? undefined : state?.file;
+      tabs.push({
+        leaf,
+        name: typeof file === "string" ? `${type} ${file}` : type,
+      });
+    });
+    return tabs;
+  }
   function workbenchSurfaces() {
     const surfaces = (type: keyof WalkthroughViews) =>
       leavesOfType(type).map((leaf) => {
@@ -1212,6 +1228,7 @@ export function createPageHelpers(
     closePopovers,
     menu,
     windowDocuments,
+    openTabs,
     popupEditor,
     pickQueryView,
     listAnnotations,

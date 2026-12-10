@@ -17,6 +17,11 @@ describe.skipIf(!reachable)("Workbench item search", () => {
         const { Effect } = require(
           modulePath,
         ) as typeof import("@zotlit/plugin-kernel/effect.ts");
+        await using cleanup = new AsyncDisposableStack();
+        const popout = app.vault.getConfig("settingsPopoutWindow");
+        cleanup.defer(() =>
+          app.vault.setConfig("settingsPopoutWindow", popout),
+        );
         app.vault.setConfig("settingsPopoutWindow", false);
         const services = zotlit.services;
         const lookup = (await services.runtime.context()).mapUnsafe.get(
@@ -24,7 +29,6 @@ describe.skipIf(!reachable)("Workbench item search", () => {
         ) as ItemLookup["Service"];
         const previous = Object.getOwnPropertyDescriptor(lookup, "state")!;
         let state: SearchState = { _tag: "Building", done: 120, total: 7000 };
-        await using cleanup = new AsyncDisposableStack();
         Object.defineProperty(lookup, "state", {
           ...previous,
           value: Effect.sync(() => state),

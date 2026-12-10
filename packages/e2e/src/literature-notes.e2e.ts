@@ -63,7 +63,7 @@ import {
 const firstNoteVaultScript = ownVaultScript("first-note");
 
 describe.skipIf(!reachable)("End-to-end Run", () => {
-  registerEndToEndRunHooks();
+  registerEndToEndRunHooks({ restore: "tabs" });
 
   it("sets Citation Presentation and dismisses pending changes on cancel and unload", async () => {
     const result = await obRun(
