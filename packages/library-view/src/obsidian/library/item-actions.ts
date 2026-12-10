@@ -1,5 +1,5 @@
 import type { Scope } from "effect";
-import { Effect, Exit, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 import type { Editor, MarkdownFileInfo, PaneType } from "obsidian";
 
 import { captureInsertion } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
@@ -15,7 +15,7 @@ import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup
 import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import type { Item } from "@zotlit/db";
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
-import type { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type {
@@ -27,9 +27,11 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
 import type { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
+import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
 
@@ -122,6 +124,16 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
     openPdf: (indexedKey, pane) =>
       run(
         Effect.gen(function* () {
+          const disk = yield* VaultDiskOption;
+          if (Option.isNone(disk)) {
+            const attachmentKey = yield* firstPdf(indexedKey);
+            if (attachmentKey !== null)
+              yield* deps.opener.open(
+                { kind: "attachment", attachmentKey },
+                pane,
+              );
+            return;
+          }
           const pdfs = yield* literatureNoteAttachments(indexedKey);
           openAttachments(pdfs.attachments, {
             reader: withFixedPane(
@@ -219,6 +231,18 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
     },
   };
 }
+
+const firstPdf = Effect.fnUntraced(function* (indexedKey: string) {
+  const item = yield* readActionItem(indexedKey);
+  if (!item) return null;
+  const { reads } = yield* ZoteroReads;
+  const attachments = yield* reads.AttachmentsOf({ itemIDs: [item.itemID] });
+  return (
+    attachments.find(({ contentType, path }) =>
+      isPdfAttachment(contentType, path ?? ""),
+    )?.indexedKey ?? null
+  );
+});
 
 const editorTarget = Effect.fnUntraced(function* (
   workspace: Workspace["Service"],
