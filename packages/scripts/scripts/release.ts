@@ -201,7 +201,7 @@ async function completeRelease(): Promise<void> {
   ).stdout.trim();
 
   p.outro(
-    `Opened ${url}. Its CI and the Release Check run the release gate. When it merges into ${releaseBranch}, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.`,
+    `Opened ${url}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.`,
   );
 }
 

@@ -101,7 +101,7 @@ export function releasePrBody(options: {
   const sections = [
     "## Summary",
     "",
-    `Merging this pull request into \`${base}\` publishes these versions: \`release.yml\` runs on the push, finds each version without a release tag, runs the release gate and publishes it (each Obsidian plugin through npm trusted publishing with provenance and the shell commit and tag of its publish repository, the Zotero Companion through its GitHub release and update manifests, and the source tag here). An npm package gets the dist-tag of its line: \`latest\` for stable, \`beta\` for beta.`,
+    `After this pull request merges into \`${base}\`, \`release.yml\` finds each version without a release tag and runs the release gate. When the maintainer approves the run in the environment \`release\`, it publishes these versions (each Obsidian plugin through npm trusted publishing with provenance and the shell commit and tag of its publish repository, the Zotero Companion through its GitHub release and update manifests, and the source tag here). An npm package gets the dist-tag of its line: \`latest\` for stable, \`beta\` for beta.`,
     "",
     "| Product | Current | Release | Line | Why |",
     "| --- | --- | --- | --- | --- |",
