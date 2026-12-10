@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { Layer, Logger, References } from "effect";
+import { Layer } from "effect";
 import type {
   App,
   PluginManifest,
@@ -10,6 +10,7 @@ import { Events, Plugin } from "obsidian";
 import { expect, it } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
@@ -96,21 +97,13 @@ async function startReader(options: {
   });
   const plugin = new ReaderPlugin(app, manifest) as ReaderPlugin &
     ShellPluginInstance;
-  const logs: { message: unknown; annotations: Record<string, unknown> }[] = [];
   const writes: Record<string, unknown>[] = [];
   const notifier = testNotifier();
   const stack = new AsyncDisposableStack();
+  const logs = stack.use(captureLogRecords());
   const runtime = buildRuntime(
     Layer.mergeAll(
       notifier.layer,
-      Logger.layer([
-        Logger.make(({ message, fiber }) => {
-          logs.push({
-            message,
-            annotations: { ...fiber.getRef(References.CurrentLogAnnotations) },
-          });
-        }),
-      ]),
       layerPluginSettings(
         {
           loadData: async () => options.saved ?? null,
@@ -141,7 +134,7 @@ async function startReader(options: {
   return {
     app,
     plugin,
-    logs,
+    logs: logs.records,
     notices: notifier.notices,
     writes,
     release: () => bridge.runPromise(runtime.runSync(PluginSettings).release),
@@ -245,7 +238,7 @@ it("refuses a plugin that asks for version 2, names version 1, and writes one lo
     { refused: { supported: [1], readerVersion: manifest.version } },
   ]);
   await expect.poll(() => started.logs).toHaveLength(1);
-  expect(started.logs[0]!.annotations).toMatchObject({
+  expect(started.logs[0]!.properties).toMatchObject({
     client: "reader-probe",
     major: 2,
     supported: [1],

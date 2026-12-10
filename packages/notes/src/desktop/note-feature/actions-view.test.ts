@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Effect, Layer, Logger, References, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import type { App, Workspace } from "obsidian";
 import { ButtonComponent, ConfirmationModal, TFile } from "obsidian";
 import { expect, vi } from "vitest";
@@ -10,13 +10,13 @@ import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Workspace as WorkspaceTag } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { MissingTemplateError } from "@zotlit/templates/facade";
 import { readsAnswering } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -132,24 +132,9 @@ function actions(
 const errorLogs = Effect.fnUntraced(function* <A, E, R>(
   run: Effect.Effect<A, E, R>,
 ) {
-  const errors: {
-    message: unknown;
-    annotations: Readonly<Record<string, unknown>>;
-  }[] = [];
-  yield* run.pipe(
-    Effect.provide(
-      Logger.layer([
-        Logger.make(({ logLevel, message, fiber }) => {
-          if (logLevel !== "Error") return;
-          errors.push({
-            message: Array.isArray(message) ? message[0] : message,
-            annotations: fiber.getRef(References.CurrentLogAnnotations),
-          });
-        }),
-      ]),
-    ),
-  );
-  return errors;
+  using logs = captureLogRecords("error");
+  yield* run;
+  return logs.records;
 });
 
 it("names the loading database that stopped an update all", () => {
@@ -171,11 +156,8 @@ it.effect("logs and shows an update all that failed", () =>
     const errors = yield* errorLogs(
       updateAll(harness.ports).pipe(Effect.provide(harness.layer)),
     );
-    expect(errors).toEqual([
-      {
-        message: "Toast reported error",
-        annotations: objectContaining({ error: failure }),
-      },
+    expect(errors).toMatchObject([
+      { rawMessage: "Toast reported error", properties: { error: failure } },
     ]);
     expect(harness.notices.map((notice) => notice.messages)).toEqual([
       [m.batch_update_run_failed()],

@@ -5,9 +5,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
-  Logger,
   Queue,
-  References,
   Stream,
 } from "effect";
 import type { App } from "obsidian";
@@ -34,6 +32,7 @@ import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
@@ -43,7 +42,6 @@ import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/ser
 import { createNoteHost } from "@zotlit/plugin-services/obsidian/note-index/__fixtures__.ts";
 import { layerNoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
-import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { lookupAnswerFor } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import {
@@ -287,33 +285,16 @@ describe("CitekeyEditor note creation", () => {
           works: [{ itemID: paper.itemID, key: paper.key }],
           planCreations: () => Effect.fail(refused),
         });
-        const errors: {
-          message: unknown;
-          annotations: Readonly<Record<string, unknown>>;
-        }[] = [];
-        const logs = Logger.layer([
-          Logger.make(({ logLevel, message, fiber }) => {
-            if (logLevel !== "Error") return;
-            errors.push({
-              message: Array.isArray(message) ? message[0] : message,
-              annotations: fiber.getRef(References.CurrentLogAnnotations),
-            });
-          }),
-        ]);
+        using logs = captureLogRecords("error");
 
-        yield* editor
-          .openCitekey("paper2024", false)
-          .pipe(Effect.provide(logs));
+        yield* editor.openCitekey("paper2024", false);
 
         expect(workspace.opened).toEqual([]);
         expect(events).toEqual([]);
-        expect(errors).toEqual([
+        expect(logs.records).toMatchObject([
           {
-            message: "Cannot create the citekey note",
-            annotations: objectContaining({
-              indexedKey: "PAPER234",
-              error: refused,
-            }),
+            rawMessage: "Cannot create the citekey note",
+            properties: { indexedKey: "PAPER234", error: refused },
           },
         ]);
       }),

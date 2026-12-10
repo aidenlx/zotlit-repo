@@ -1,7 +1,8 @@
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Logger } from "effect";
+import { Deferred, Effect, Exit, Fiber } from "effect";
 import { expect, vi } from "vitest";
 
+import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -999,17 +1000,13 @@ it.effect(
         );
       const warnings: unknown[] = [];
       const warned = yield* Deferred.make<void>();
-      const collector = Logger.make(({ message, logLevel }) => {
-        if (logLevel !== "Warn") return;
-        warnings.push(...[message].flat());
+      using _forwarding = forwardLogRecords(({ level, text }) => {
+        if (level !== "warning") return;
+        warnings.push(text);
         Deferred.doneUnsafe(warned, Exit.void);
       });
 
-      yield* service
-        .editTextField("comment", "PUPR5FG5", "Saved on its own")
-        .pipe(
-          Effect.provideService(Logger.CurrentLoggers, new Set([collector])),
-        );
+      yield* service.editTextField("comment", "PUPR5FG5", "Saved on its own");
       yield* adjustLayerClock("1 second");
       yield* Effect.promise(() => sending.promise);
       dbEvents.emit("changed");

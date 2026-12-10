@@ -1,3 +1,5 @@
+import { sep } from "node:path";
+
 import type { AstNode, Context, Definition, Rule } from "./oxlint-ast.ts";
 import {
   constOf,
@@ -720,11 +722,103 @@ export const noNoticeMock: Rule = {
   },
 };
 
+/** The tests whose subject is the logger of a runtime. */
+const LOGGER_TESTS = [
+  "effect-log.test.ts",
+  "effect-runtime.test.ts",
+  "effect-worker-runtime.test.ts",
+  "worker/effect-log-port.test.ts",
+].map((name) => `/packages/plugin-kernel/src/${name}`);
+
+function memberKey(node: AstNode): string | undefined {
+  return node.computed && node.property?.type !== "Literal"
+    ? undefined
+    : keyName(node.property);
+}
+
+/** The module of Effect that the expression names, and "" for Effect's root namespace. */
+function effectModule(
+  context: Context,
+  node: AstNode | undefined,
+  seen = new Set<AstNode>(),
+): string | undefined {
+  if (!node || seen.has(node)) return undefined;
+  seen.add(node);
+  if (node.type === "MemberExpression")
+    return effectModule(context, node.object, seen) === ""
+      ? memberKey(node)
+      : undefined;
+  if (node.type !== "Identifier") return undefined;
+  const definition = definitionOf(context, node);
+  const alias = constOf(definition);
+  if (alias?.id.type === "Identifier")
+    return effectModule(context, alias.init, seen);
+  const imported = importOf(definition);
+  if (imported?.source === "effect")
+    return imported.name === "*" ? "" : imported.name;
+  return imported?.name === "*" && imported.source.startsWith("effect/")
+    ? imported.source.slice("effect/".length)
+    : undefined;
+}
+
+const setsLoggers = (module: string | undefined, name: string | undefined) =>
+  (module === "Logger" && (name === "layer" || name === "CurrentLoggers")) ||
+  (module === "References" && name === "CurrentLoggers");
+
+export const noLocalLogger: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects Logger.layer and CurrentLoggers in a test or a fixture of plugin code, through an import under another name, a const alias and a destructured name. Logger.make passes: a fake sink needs it. The four tests of packages/plugin-kernel whose subject is the logger of a runtime set it.",
+    },
+    messages: {
+      local:
+        "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts. A local logger sees only the Effect that it is supplied to, so it misses the records of callbacks and other runtimes.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const filename = context.filename.split(sep).join("/");
+    if (LOGGER_TESTS.some((test) => filename.endsWith(test))) return {};
+    return {
+      ImportDeclaration(node) {
+        const source = node.source.value;
+        if (node.importKind === "type" || !source.startsWith("effect/")) return;
+        const specifiers: readonly ImportSpecifier[] = node.specifiers;
+        for (const { imported } of specifiers)
+          if (
+            setsLoggers(
+              source.slice("effect/".length),
+              imported?.name ?? imported?.value,
+            )
+          )
+            context.report({ node, messageId: "local" });
+      },
+      MemberExpression(node) {
+        const member = node as AstNode;
+        if (
+          setsLoggers(effectModule(context, member.object), memberKey(member))
+        )
+          context.report({ node, messageId: "local" });
+      },
+      VariableDeclarator(node) {
+        const { id, init } = node as { id: Expression; init: AstNode | null };
+        if (id.type !== "ObjectPattern" || !init) return;
+        const module = effectModule(context, init);
+        if (id.properties?.some(({ key }) => setsLoggers(module, keyName(key))))
+          context.report({ node, messageId: "local" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-effect-tests" },
   rules: {
     "no-effect-run-in-test": noEffectRunInTest,
     "no-live-test": noLiveTest,
+    "no-local-logger": noLocalLogger,
     "no-notice-mock": noNoticeMock,
     "no-real-timer-in-effect-test": noRealTimerInEffectTest,
     "service-stub": serviceStub,

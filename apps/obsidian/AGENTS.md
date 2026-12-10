@@ -32,6 +32,6 @@ For a CLI schema or downloadable resource, read `packages/template-workbench/src
 
 ## Tests and private APIs
 
-`vitest.config.ts` resolves `obsidian` to the mock in `packages/obsidian-kit/src/__mocks__/obsidian.ts` and `@effect/vitest` through the plugin's Effect wrapper. The wrapper supplies the browser scheduler and plugin logger as well as TestClock/TestConsole. Capture plugin logs with `captureLogRecords` or `forwardLogRecords` from `packages/plugin-kernel/src/__fixtures__/log-capture.ts`; a local `Logger.layer` only sees the Effect it is supplied to.
+`vitest.config.ts` resolves `obsidian` to the mock in `packages/obsidian-kit/src/__mocks__/obsidian.ts` and `@effect/vitest` through the plugin's Effect wrapper. The wrapper supplies the browser scheduler and plugin logger as well as TestClock/TestConsole.
 
 Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts`; update the mock separately. A mock used by message calls needs `getLanguage()` returning the fixture locale. Obsidian's global `sleep` is absent in Node; use `delay` from `@zotlit/shared/async` for a timed wait, or `yieldToMain` from `@zotlit/plugin-kernel/yield-to-main.ts` for a macrotask yield without timer clamping.

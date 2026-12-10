@@ -6,9 +6,7 @@ import {
   Exit,
   Fiber,
   Layer,
-  Logger,
   Queue,
-  References,
   Scope,
   Stream,
 } from "effect";
@@ -16,6 +14,7 @@ import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { testPluginData } from "@zotlit/plugin-services/__fixtures__/plugin-data.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 
@@ -306,7 +305,7 @@ it.effect("mutation failures retain their tag and original cause", () =>
 it.effect("migration failures log the original error and stage", () =>
   Effect.gen(function* () {
     const failure = new Error("migration failed");
-    const records: Record<string, unknown>[] = [];
+    using logs = captureLogRecords();
     yield* settingsOf({
       plugin: {
         loadData: async () => ({ __VERSION__: 9 }),
@@ -315,16 +314,8 @@ it.effect("migration failures log the original error and stage", () =>
       migrateV9: () => {
         throw failure;
       },
-    }).pipe(
-      Effect.provide(
-        Logger.layer([
-          Logger.make(({ fiber }) => {
-            records.push(fiber.getRef(References.CurrentLogAnnotations));
-          }),
-        ]),
-      ),
-    );
-    expect(records).toContainEqual(
+    });
+    expect(logs.records.map(({ properties }) => properties)).toContainEqual(
       expect.objectContaining({ error: failure, stage: "v9 migration" }),
     );
   }),

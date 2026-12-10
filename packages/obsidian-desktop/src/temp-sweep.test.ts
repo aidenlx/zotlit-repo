@@ -1,16 +1,7 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it } from "@effect/vitest";
 import type { FileSystem } from "effect";
-import {
-  Cause,
-  Duration,
-  Effect,
-  Exit,
-  Fiber,
-  Logger,
-  PlatformError,
-  References,
-} from "effect";
+import { Cause, Duration, Effect, Exit, Fiber, PlatformError } from "effect";
 import { TestClock } from "effect/testing";
 import {
   chmod,
@@ -25,9 +16,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
-import { LogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import {
-  arrayContaining,
+  anything,
   objectContaining,
 } from "@zotlit/shared/__fixtures__/matchers";
 
@@ -62,60 +54,37 @@ const denied = PlatformError.systemError({
   method: "stat",
 });
 
-interface LogRecord {
-  readonly level: string;
-  readonly message: unknown;
-  readonly category: readonly string[];
-  readonly annotations: Readonly<Record<string, unknown>>;
-}
-
-function capture(records: LogRecord[]) {
-  return Logger.layer([
-    Logger.make(({ logLevel, message, fiber }) => {
-      records.push({
-        level: logLevel,
-        message,
-        category: fiber.getRef(LogCategory),
-        annotations: fiber.getRef(References.CurrentLogAnnotations),
-      });
-    }),
-  ]);
-}
+const CATEGORY = ["zotlit", "obsidian", "temp-sweep"];
 
 const logsOf = Effect.fnUntraced(function* (
   sweepOptions: TempSweepOptions<never>,
 ) {
-  const records: LogRecord[] = [];
-  yield* sweepTempDirectory(sweepOptions).pipe(
-    Effect.provide(capture(records)),
-  );
-  return records;
+  using logs = captureLogRecords();
+  yield* sweepTempDirectory(sweepOptions);
+  return logs.records;
 });
 
 const interruptedLogsOf = Effect.fnUntraced(function* (
   sweepOptions: TempSweepOptions<never>,
   { early = false }: { early?: boolean } = {},
 ) {
-  const records: LogRecord[] = [];
-  const run = yield* Effect.forkChild(
-    sweepTempDirectory(sweepOptions).pipe(Effect.provide(capture(records))),
-    { startImmediately: false },
-  );
+  using logs = captureLogRecords();
+  const run = yield* Effect.forkChild(sweepTempDirectory(sweepOptions), {
+    startImmediately: false,
+  });
   if (early) run.interruptUnsafe();
-  return { records, exit: yield* Fiber.await(run) };
+  return { records: logs.records, exit: yield* Fiber.await(run) };
 });
 
 const onDisk = <A, E>(self: Effect.Effect<A, E, FileSystem.FileSystem>) =>
   Effect.provide(self, NodeFileSystem.layer);
 
-const byPath = (records: readonly LogRecord[]) =>
+const byPath = (records: readonly CapturedLogRecord[]) =>
   records
     .toSorted((a, b) =>
-      String(a.annotations["path"]).localeCompare(
-        String(b.annotations["path"]),
-      ),
+      String(a.properties["path"]).localeCompare(String(b.properties["path"])),
     )
-    .map(({ level, annotations }) => [level, annotations["path"]]);
+    .map(({ level, properties }) => [level, properties["path"]]);
 
 describe("sweepTempDirectory", () => {
   it.effect("removes only the entries the residue rule claims", () =>
@@ -194,15 +163,15 @@ describe("sweepTempDirectory", () => {
             isResidue: () => Effect.succeed(true),
           });
           expect(records).toEqual([
-            {
-              level: "Debug",
-              message: ["Reaped a stale ZotLit temp entry"],
-              category: ["temp-sweep"],
-              annotations: {
+            objectContaining({
+              level: "debug",
+              rawMessage: "Reaped a stale ZotLit temp entry",
+              category: CATEGORY,
+              properties: {
                 path: join(directory, "drop"),
                 kind: "test entry",
               },
-            },
+            }),
           ]);
         }),
       ),
@@ -224,12 +193,14 @@ describe("sweepTempDirectory", () => {
                 : Effect.succeed(true),
           });
           expect(byPath(records)).toEqual([
-            ["Warn", join(directory, "a-unreadable")],
-            ["Debug", join(directory, "b-drop")],
+            ["warning", join(directory, "a-unreadable")],
+            ["debug", join(directory, "b-drop")],
           ]);
-          expect(records.find(({ level }) => level === "Warn")).toMatchObject({
-            message: arrayContaining(["Failed to check a ZotLit temp entry"]),
-            category: ["temp-sweep"],
+          expect(
+            records.find(({ level }) => level === "warning"),
+          ).toMatchObject({
+            rawMessage: "Failed to check a ZotLit temp entry",
+            category: CATEGORY,
           });
           const namesResult = yield* names;
           expect(namesResult).toEqual(["a-unreadable"]);
@@ -249,12 +220,14 @@ describe("sweepTempDirectory", () => {
         });
         expect(records).toEqual([
           objectContaining({
-            level: "Warn",
-            message: arrayContaining([
-              "Failed to sweep a ZotLit temp directory",
-            ]),
-            category: ["temp-sweep"],
-            annotations: { directory: file, kind: "test entry" },
+            level: "warning",
+            rawMessage: "Failed to sweep a ZotLit temp directory",
+            category: CATEGORY,
+            properties: {
+              directory: file,
+              kind: "test entry",
+              error: anything(),
+            },
           }),
         ]);
       }),
@@ -279,15 +252,13 @@ describe("sweepTempDirectory", () => {
             isResidue: () => Effect.succeed(true),
           });
           expect(byPath(records)).toEqual([
-            ["Debug", join(directory, "a-drop")],
-            ["Warn", join(directory, "b-locked")],
-            ["Debug", join(directory, "c-drop")],
+            ["debug", join(directory, "a-drop")],
+            ["warning", join(directory, "b-locked")],
+            ["debug", join(directory, "c-drop")],
           ]);
           expect(
-            records.find(({ level }) => level === "Warn")?.message,
-          ).toEqual(
-            arrayContaining(["Failed to reap a stale ZotLit temp entry"]),
-          );
+            records.find(({ level }) => level === "warning")?.rawMessage,
+          ).toBe("Failed to reap a stale ZotLit temp entry");
           const namesResult = yield* names;
           expect(namesResult).toEqual(["b-locked"]);
         }),

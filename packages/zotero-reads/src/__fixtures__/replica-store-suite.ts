@@ -1,18 +1,9 @@
 import { it } from "@effect/vitest";
-import {
-  Cause,
-  DateTime,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Logger,
-  Scope,
-  SubscriptionRef,
-} from "effect";
+import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Scope, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, expectTypeOf } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { beginLibraryPass, recordUnchanged } from "@zotlit/db/replica";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
@@ -689,29 +680,23 @@ export function describeReplicaStore(
       "logs a failed close of the broken handle when it opens the file again",
       () =>
         Effect.gen(function* () {
-          const warnings: string[] = [];
+          const logs = yield* Effect.acquireDisposable(
+            Effect.sync(() => captureLogRecords()),
+          );
           const faults: Faults = { failing: false, opens: 0 };
-          yield* Effect.gen(function* () {
-            const { store } = yield* openStore({ faults });
-            faults.failing = true;
-            faults.closeFails = true;
-            yield* Effect.flip(
-              store.apply({ steps: inserts(["lost"]), visible: () => true }),
-            );
-            faults.failing = false;
-            faults.closeFails = false;
-          }).pipe(
-            Effect.provide(
-              Logger.layer([
-                Logger.make(({ logLevel, message }) => {
-                  if (logLevel === "Warn") warnings.push(String(message));
-                }),
-              ]),
-            ),
+          const { store } = yield* openStore({ faults });
+          faults.failing = true;
+          faults.closeFails = true;
+          yield* Effect.flip(
+            store.apply({ steps: inserts(["lost"]), visible: () => true }),
           );
-          expect(warnings).toContainEqual(
-            expect.stringContaining("could not close"),
-          );
+          faults.failing = false;
+          faults.closeFails = false;
+          expect(
+            logs.records
+              .filter(({ level }) => level === "warning")
+              .map(({ rawMessage }) => rawMessage),
+          ).toContainEqual(expect.stringContaining("could not close"));
         }).pipe(Effect.scoped),
     );
 

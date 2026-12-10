@@ -2,8 +2,7 @@ import type { CitationPopoverFixtureDeps } from "#__fixtures__/citation-popover.
 import type { CitationPopoverContentProps } from "#desktop/citation-popover/content.tsx";
 import type { DocumentCitations } from "#obsidian/citation-text/service.ts";
 import type { BibliographyRenderResult } from "#obsidian/pandoc/render-cache.ts";
-import type { Layer } from "effect";
-import { Effect, Logger, References, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import type { HoverParent } from "obsidian";
 import type {
   MouseEvent as ReactMouseEvent,
@@ -15,8 +14,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
 import { testEvents } from "@zotlit/plugin-kernel/__fixtures__/event-stream.ts";
-import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
+import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { anyOf, objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import {
   lookupAnswer,
   lookupForWorks,
@@ -111,7 +111,6 @@ function sourceLessFixture(
       options: { signal: AbortSignal },
     ) => Promise<BibliographyRenderResult | null>;
     openPopover?: HoverPopoverFactory;
-    logs?: Layer.Layer<never>;
   } = {},
 ) {
   const events = {
@@ -132,48 +131,14 @@ function sourceLessFixture(
         ...events,
       },
     },
-    { logs: options.logs, openPopover: options.openPopover },
+    { openPopover: options.openPopover },
   );
   return { db, fixture };
 }
 
-function captureWarnings() {
-  const warnings: Array<{
-    message: unknown;
-    category: readonly string[];
-    annotations: Readonly<Record<string, unknown>>;
-  }> = [];
-  const logs: Layer.Layer<never> = Logger.layer([
-    Logger.make(({ logLevel, message, fiber }) => {
-      if (logLevel !== "Warn") return;
-      warnings.push({
-        message: Array.isArray(message) ? message[0] : message,
-        category: fiber.getRef(LogCategory),
-        annotations: fiber.getRef(References.CurrentLogAnnotations),
-      });
-    }),
-  ]);
-  return { warnings, logs };
-}
-
-function captureErrors() {
-  const errors: Array<{
-    message: unknown;
-    category: readonly string[];
-    annotations: Readonly<Record<string, unknown>>;
-  }> = [];
-  const logs: Layer.Layer<never> = Logger.layer([
-    Logger.make(({ logLevel, message, fiber }) => {
-      if (logLevel !== "Error") return;
-      errors.push({
-        message: Array.isArray(message) ? message[0] : message,
-        category: fiber.getRef(LogCategory),
-        annotations: fiber.getRef(References.CurrentLogAnnotations),
-      });
-    }),
-  ]);
-  return { errors, logs };
-}
+/** The in-memory database logs its own warnings; these are the records of the plugin. */
+const pluginRecords = ({ records }: CapturedLogs) =>
+  records.filter(({ category }) => category[1] === "obsidian");
 
 function workRequest(work: WorkHoverRequest["work"]): WorkHoverRequest {
   return {
@@ -383,11 +348,10 @@ describe("source-less Citation Popover reads", () => {
   });
 
   it("keeps a readable Item when bibliography formatting fails", async () => {
-    const captured = captureWarnings();
+    using logs = captureLogRecords("warning");
     await using run = sourceLessFixture({
       works: [{ itemID: 1, key: "ABCD2345", title: "Readable study" }],
       readBibliography: async () => Promise.reject(new Error("Engine stopped")),
-      logs: captured.logs,
     }).fixture;
 
     const result = await run.readWork(
@@ -397,15 +361,16 @@ describe("source-less Citation Popover reads", () => {
     expect(result.blocks).toMatchObject([
       { kind: "entry", content: null, summary: "Readable study" },
     ]);
-    expect(captured.warnings).toEqual([
-      {
-        message: "Cannot format source-less Item",
-        category: ["citation-popover"],
-        annotations: {
+    expect(pluginRecords(logs)).toEqual([
+      objectContaining({
+        level: "warning",
+        rawMessage: "Cannot format source-less Item",
+        category: ["zotlit", "obsidian", "citation-popover"],
+        properties: {
           indexedKey: "ABCD2345",
           error: new Error("Engine stopped"),
         },
-      },
+      }),
     ]);
   });
 });
@@ -610,7 +575,7 @@ function contentProps(node: ReactNode): CitationPopoverContentProps {
 describe("Citation Popover visit coordination", () => {
   it("fails the caller when the presentation boundary rejects a draw", async () => {
     const failure = new Error("draw failed");
-    const captured = captureErrors();
+    using logs = captureLogRecords("error");
     await using run = citationPopoverFixture(
       {
         host: {},
@@ -620,7 +585,6 @@ describe("Citation Popover visit coordination", () => {
         profile: profileReader(),
       },
       {
-        logs: captured.logs,
         openPopover: (parent, targetEl) =>
           new FakePopover(parent, targetEl, failure) as FakePopover &
             CitationHoverPopover,
@@ -634,12 +598,13 @@ describe("Citation Popover visit coordination", () => {
         ),
       ),
     ).rejects.toThrow("draw failed");
-    expect(captured.errors).toEqual([
-      {
-        message: "Cannot show the entries of a hovered citation",
-        category: ["citation-popover"],
-        annotations: { error: failure },
-      },
+    expect(pluginRecords(logs)).toEqual([
+      objectContaining({
+        level: "error",
+        rawMessage: "Cannot show the entries of a hovered citation",
+        category: ["zotlit", "obsidian", "citation-popover"],
+        properties: { error: failure },
+      }),
     ]);
   });
 
@@ -739,7 +704,7 @@ describe("Citation Popover visit coordination", () => {
   });
 
   it("keeps the newer work when the pointer moves before the first read settles", async () => {
-    const captured = captureWarnings();
+    using logs = captureLogRecords("warning");
     const popovers: FakePopover[] = [];
     const pending = Promise.withResolvers<BibliographyRenderResult | null>();
     const readBibliography = vi
@@ -760,7 +725,6 @@ describe("Citation Popover visit coordination", () => {
         bibliographyRender: { readBibliography },
       },
       {
-        logs: captured.logs,
         openPopover: (parent, targetEl) => {
           const popover = new FakePopover(parent, targetEl);
           popovers.push(popover);
@@ -800,7 +764,7 @@ describe("Citation Popover visit coordination", () => {
         findContentProps(draw) ? [draw] : [],
       ),
     ).toHaveLength(1);
-    expect(captured.warnings).toEqual([]);
+    expect(pluginRecords(logs)).toEqual([]);
   });
 
   it("keeps the corrected presentation when an older render settles later", async () => {

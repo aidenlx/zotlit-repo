@@ -9,12 +9,10 @@ import {
   Exit,
   Fiber,
   Layer,
-  Logger,
   Option,
   PlatformError,
   Queue,
   Ref,
-  References,
   Scope,
   Stream,
   SubscriptionRef,
@@ -38,6 +36,8 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { SUPPORTED_SCHEMA_VERSIONS } from "@zotlit/db";
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
+import type { CapturedLogs } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
@@ -2270,32 +2270,21 @@ describe("ZoteroReads source", () => {
       insert.run("compatibility", versions.compatibility);
     };
 
-    const schemaLog = () => {
-      const records: {
-        level: string;
-        message: string;
-        userdata: unknown;
-        compatibility: unknown;
-      }[] = [];
-      const logger = Logger.make(({ message, logLevel, fiber }) => {
-        const text = [message].flat().map(String).join(" ");
-        if (!text.startsWith("Zotero schema version")) return;
-        const annotations = fiber.getRef(References.CurrentLogAnnotations);
-        records.push({
-          level: logLevel,
+    const schemaRecords = ({ records }: CapturedLogs) =>
+      records
+        .filter(({ text }) => text.startsWith("Zotero schema version"))
+        .map(({ level, text, properties }) => ({
+          level,
           message: text,
-          userdata: annotations.userdata,
-          compatibility: annotations.compatibility,
-        });
-      });
-      return { records, layer: Logger.layer([logger]) };
-    };
+          userdata: properties["userdata"],
+          compatibility: properties["compatibility"],
+        }));
 
     it.effect(
       "logs a Zotero 10.0.9 database at info once, and a warning when its versions leave the range, while reads go on",
-      () => {
-        const log = schemaLog();
-        return Effect.gen(function* () {
+      () =>
+        Effect.gen(function* () {
+          using logs = captureLogRecords();
           stampVersions({ userdata: 131, compatibility: 9 });
           const { ports } = testPorts();
           const source = yield* startSource(config(), ports);
@@ -2314,46 +2303,44 @@ describe("ZoteroReads source", () => {
           const stampedVersion = yield* source.version();
           expect(stampedVersion).toBe(3);
 
-          expect(log.records).toEqual([
+          expect(schemaRecords(logs)).toEqual([
             {
-              level: "Info",
+              level: "info",
               message: "Zotero schema version is within the supported range",
               userdata: 131,
               compatibility: 9,
             },
             {
-              level: "Warn",
+              level: "warning",
               message:
                 "Zotero schema version is outside the range ZotLit is verified against",
               userdata: newer,
               compatibility: 9,
             },
           ]);
-        }).pipe(Effect.provide(log.layer));
-      },
+        }),
     );
 
     it.effect(
       "logs a database without version rows as outside the range and reads it",
-      () => {
-        const log = schemaLog();
-        return Effect.gen(function* () {
+      () =>
+        Effect.gen(function* () {
+          using logs = captureLogRecords();
           const { ports } = testPorts();
           const source = yield* startSource(config(), ports);
           const version = yield* source.version();
           expect(version).toBe(1);
 
-          expect(log.records).toEqual([
+          expect(schemaRecords(logs)).toEqual([
             {
-              level: "Warn",
+              level: "warning",
               message:
                 "Zotero schema version is outside the range ZotLit is verified against",
               userdata: null,
               compatibility: null,
             },
           ]);
-        }).pipe(Effect.provide(log.layer));
-      },
+        }),
     );
   });
 });

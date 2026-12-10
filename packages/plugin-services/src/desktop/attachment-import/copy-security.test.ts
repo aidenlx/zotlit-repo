@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Logger, References } from "effect";
+import { Effect } from "effect";
 import {
   lstat,
   mkdir,
@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { reflink } from "@zotlit/obsidian-desktop/reflink.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { attachmentImportFixture } from "./__fixtures__.ts";
 import type { AttachmentImport } from "./service.ts";
@@ -140,30 +141,16 @@ describe("AttachmentImport copy-time confirmation", () => {
           await writeFile(outside, "secret");
           await symlink(outside, source);
         });
-        const records: {
-          level: string;
-          message: unknown;
-          annotations: Record<string, unknown>;
-        }[] = [];
-        const capture = Logger.make(({ logLevel, message, fiber }) => {
-          records.push({
-            level: logLevel,
-            message,
-            annotations: fiber.getRef(References.CurrentLogAnnotations),
-          });
-        });
-
         const service = yield* makeService();
-        yield* importSource(service, source).pipe(
-          Effect.provide(Logger.layer([capture])),
-        );
+        using logs = captureLogRecords();
+        yield* importSource(service, source);
 
-        const refusal = records.find((record) =>
-          JSON.stringify(record.message).includes("Refused attachment source"),
+        const refusal = logs.records.find((record) =>
+          record.rawMessage.includes("Refused attachment source"),
         );
         expect(refusal).toMatchObject({
-          level: "Warn",
-          annotations: { origin: "storage", reason: "escaped-root" },
+          level: "warning",
+          properties: { origin: "storage", reason: "escaped-root" },
         });
         expect(JSON.stringify(refusal)).not.toContain(source);
         expect(JSON.stringify(refusal)).not.toContain(outside);
