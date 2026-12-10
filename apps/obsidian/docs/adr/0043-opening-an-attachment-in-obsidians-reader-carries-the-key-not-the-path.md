@@ -10,7 +10,7 @@ The Companion offers "Open PDF in Obsidian" on an item row, an attachment row, a
 
 ## Consequences
 
-- `open-attachment` is a frozen contract from its first release, per ADR 0006. It takes one numeric `item`, which may name a regular item or an attachment, and Obsidian branches on which it finds. `PROTOCOL_VERSION` does not move, because the URL transport carries no version.
+- The `open-attachment` action does not move `PROTOCOL_VERSION`, because the URL transport carries no version.
 - The `file:` prefix is undocumented. It is read from the 1.14.2 bundle and confirmed live on that version alone, so an Obsidian upgrade is a place this can break silently; the feature fails to a notice rather than to a wrong file.
 - An Attachment already inside the vault opens by its vault-relative path. `Vault.fileMap` is keyed that way, so the `file:` spelling would miss it and build a second representation of one file, and the PDF annotation editor binds per path.
 - The two readers disagree on what qualifies, and the glossary says so: a Zotero-Openable Attachment is any file the path names, an Obsidian-Openable Attachment is a PDF. One seam carries both rules.

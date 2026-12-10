@@ -19,10 +19,7 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   element: a `group-*` or `group-data-*` variant. An ancestor state that needs `:has()`
   names the ancestor in an arbitrary variant,
   `zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100`, which
-  compiles to `:has()` on the ancestor compound, outside `:is()`. Prefer it over
-  `group-has-*` and `in-[…:has()]`: the lint rule `zotlit-css/no-ancestor-has-variant`
-  reports those, and `pnpm check:bundle` reads the selectors of the shipped stylesheets
-  and measures one style recalculation with each sheet on and off. The
+  compiles to `:has()` on the ancestor compound, outside `:is()`. The
   issue [#772](https://github.com/aidenlx/zotlit-repo/issues/772) gives the reason.
 - In a recursive tree — a Match group, an explorer node — an item styles its own state
   with a child selector, `zt:[&:hover>[data-part=handle]]:opacity-100`. A named

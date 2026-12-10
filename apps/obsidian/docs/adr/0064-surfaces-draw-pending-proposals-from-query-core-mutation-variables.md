@@ -8,7 +8,7 @@ The repository's published list (`read()`, `peek()`, and the Held Read it announ
 
 The tag editor closes at once onto the proposed chips. A Geometry Edit draws the Reader Surface State's drag proposal while the pointer is down and the repository's proposal from release, rounded as Zotero stores it. Pixels (the Excerpt Image) are announced only on confirmation. Delete and create keep their visible behaviour. The `MutationState` a surface reads for saving, failure, and verb stand-down is unchanged.
 
-A comment saved behind a comment save in flight coalesces: a waiting comment mutation sends nothing when a later comment or delete write waits after it, or when its draft is gone or in conflict. Only the newest text reaches Zotero.
+A waiting comment mutation sends nothing when a later comment or delete write waits after it, or when its draft is gone or in conflict.
 
 ## Considered Options
 
@@ -42,7 +42,7 @@ A delete shows an explicit prompt against the refreshed card.
 
 A new write takes over existing failures and its own field's conflict. Conflicts on other fields can still stand.
 
-Resolve a rejected write silently when the fresh value already equals what the edit asked for. A refused delete has no value to compare, so ask against the fresh record.
+Resolve a rejected write silently when the fresh value already equals what the edit asked for.
 
 A queued command sends nothing if the repository closes before the command starts. Keep the Annotation visible until Zotero acknowledges its deletion. Leave high-frequency card state accessors untraced because the Annotation View calls them per Annotation or per field.
 

@@ -4,7 +4,7 @@ The interop contract between ZotLit Reader (the provider) and a plugin that exte
 
 ## Boundary
 
-The contract crosses between two plugins, each with its own Effect and Preact copy. `tsconfig.lib.json` has `types: []`, and `obsidian` is the only peer dependency. Values that cross are plain: functions, promises, plain objects, DOM nodes and Obsidian objects. A failure is a rejected promise whose error has a `reason` string.
+The contract crosses between two plugins, each with its own Effect and Preact copy. Values that cross are plain: functions, promises, plain objects, DOM nodes and Obsidian objects. A failure is a rejected promise whose error has a `reason` string.
 
 ## Structural types
 

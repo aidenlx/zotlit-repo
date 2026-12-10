@@ -5,7 +5,6 @@ Review-only policy index for apps/zotero. Load these during standards review. Ap
 ## Policies
 
 - [Chrome injection](policies/chrome-injection.md)
-- [HTTP](policies/http.md)
 - [Localization](policies/localization.md)
 - [Patching reader internals](policies/reader-patching.md)
 - [Zotero 9 / 10 API shapes](policies/zotero-api-shapes.md)

@@ -36,7 +36,7 @@ const zoteroHttp = {
   object: "Zotero",
   property: "HTTP",
   message:
-    "Use fetch. Zotero.HTTP.request is only for a CORS bypass that chrome-scope fetch cannot do: disable this rule on that line and give the reason (apps/zotero/policies/http.md).",
+    "Use fetch. Zotero.HTTP.request is only for a CORS bypass that chrome-scope fetch cannot do: disable this rule on that line and give the reason.",
 };
 
 const monkeyAround = {

@@ -35,8 +35,7 @@ researcher selects **Turn on editing**.
 
 A saved grant records that confirmation. A grant saved before the
 confirmation existed has no record of it and can come from a dismissed
-dialog. ZotLit keeps its key and reports authorization required. The
-next **Allow editing** asks the same confirmation without Zotero's
-dialog. **Turn on editing** records the confirmation; **Keep read-only**
-leaves the key stored and unused.
+dialog. The next **Allow editing** asks the same confirmation without
+Zotero's dialog. **Turn on editing** records the confirmation; **Keep
+read-only** leaves the key stored and unused.
 [Authorization store](../../../../packages/plugin-services/src/obsidian/zotero-local-api/write-authorization.ts)

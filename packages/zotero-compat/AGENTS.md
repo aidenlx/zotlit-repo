@@ -71,7 +71,7 @@ The replica has other differences that no function of this package computes (loc
 
 ## Client data
 
-`zotero-client/` holds verbatim copies of three files of zotero/zotero: `chrome/content/zotero/xpcom/isbn.js` (the ISBN registrant ranges), `resource/schema/dateFormats.json` (the month names of each language) and `app/assets/multilocale.txt` (the languages that Zotero ships). It also holds `day-suffixes.json`, the `date.daySuffixes` entry of each `chrome/locale/*/zotero/zotero.properties`, which the vendoring command extracts from the same commit (the 48 properties files are 4.8 MB). `zotero-client/provenance.json` records the commit and the extract. `scripts/generate-client-data.ts` writes `src/isbn-ranges.ts` and `src/date-formats.ts` from them; the generated-artifact step of `pnpm verify` fails when they differ from the commit.
+`zotero-client/` holds verbatim copies of three files of zotero/zotero: `chrome/content/zotero/xpcom/isbn.js` (the ISBN registrant ranges), `resource/schema/dateFormats.json` (the month names of each language) and `app/assets/multilocale.txt` (the languages that Zotero ships). It also holds `day-suffixes.json`, the `date.daySuffixes` entry of each `chrome/locale/*/zotero/zotero.properties`, which the vendoring command extracts from the same commit (the 48 properties files are 4.8 MB). `zotero-client/provenance.json` records the commit and the extract. `scripts/generate-client-data.ts` writes `src/isbn-ranges.ts` and `src/date-formats.ts` from them.
 
 ## Third-party dependencies
 

@@ -358,7 +358,7 @@ The pre-commit tree guard runs before format and lint. Type-aware lint reads wor
 
 ### Verification tool inputs
 
-Count both marker lines in the 600-line limit for each external snapshot entry. This limit accommodates deliberate contract snapshots such as the documentation package-swap tree while rejecting full catalog dumps. Whole-output snapshots pin the structure of unrelated data and make test changes harder to review.
+The snapshot size limit accommodates deliberate contract snapshots such as the documentation package-swap tree while rejecting full catalog dumps. Whole-output snapshots pin the structure of unrelated data and make test changes harder to review.
 
 The test gate discovers package Vitest and Node runs plus the desktop End-to-end Run and the root runtime evaluation. Resolve each Vite configuration without starting a Vitest server. Load a project's separate extends file and merge the inline fields over it. Match files with Vitest's installed glob engine, including dotfiles, configured roots, and include and exclude sets. The directive check drops optional suppression reasons, and the configuration check replaces comment spans with whitespace to preserve token boundaries. Use the parser from the shared lint configuration so both checks see the same syntax.
 

@@ -34,6 +34,6 @@ Keep the rendered comment's node when a card becomes selected alone so its text 
 
 A closing editor clears the editing target only while it still owns it. This lets a late unmount leave the replacement editor open.
 
-Interpret the attribute-free `b`, `i`, `sub`, and `sup` pairs and line feeds from Zotero's stored syntax. The parser is intended to find the earliest opening tag with a closing partner, parse its contents recursively, and leave unmatched or crossing tags as literal text. Keep ordinary angle brackets in prose. Use the same complete pairs for copying plain text. [Zotero formatting and parsing](https://github.com/zotero/zotero/blob/9.0.3/reader/src/common/components/common/editor.js#L66)
+Interpret the attribute-free `b`, `i`, `sub`, and `sup` pairs and line feeds from Zotero's stored syntax. The parser is intended to find the earliest opening tag with a closing partner. Keep ordinary angle brackets in prose. Use the same complete pairs for copying plain text. [Zotero formatting and parsing](https://github.com/zotero/zotero/blob/9.0.3/reader/src/common/components/common/editor.js#L66)
 
 Create-mode comment entry submits with the named create button or Ctrl/Command+Enter. The text travels with the create and has no independent draft or manual save action.

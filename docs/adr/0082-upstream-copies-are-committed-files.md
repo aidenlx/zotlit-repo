@@ -1,4 +1,4 @@
-# Upstream copies are committed files, and the repository has no submodule
+# Upstream copies are committed files
 
 ## Context
 
