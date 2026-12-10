@@ -1,9 +1,20 @@
 import type { SourceReadFailed } from "#worker/attachment-file/source.ts";
-import type { ByteRange, PresenceMap } from "#worker/attachment-file/store.ts";
-import { Option, Schema } from "effect";
+import type {
+  ByteRange,
+  FileOwner,
+  PresenceMap,
+} from "#worker/attachment-file/store.ts";
+import { Effect, Option, Schema } from "effect";
+
+import type { StoreBackedSourceOptions } from "./stored-source.ts";
+import { storeBackedSource } from "./stored-source.ts";
 
 import { ZoteroKey } from "#worker/attachment-file/layout.ts";
-import { missingRanges } from "#worker/attachment-file/store.ts";
+import {
+  missingRanges,
+  presentBytes,
+  StoreFailed,
+} from "#worker/attachment-file/store.ts";
 
 /**
  * Keep on this device: the items whose PDF files stay whole in the attachment
@@ -159,3 +170,52 @@ export const KEEP_OPTIONS: KeepOptions = {
   rangeBytes: KEEP_RANGE_BYTES,
   concurrentRanges: KEEP_CONCURRENT_RANGES,
 };
+
+/**
+ * Makes `file` whole in the store and reports each step. It reads the ranges
+ * the store lacks through the store-backed source that a page read uses, so
+ * the store stays the one record of what is present and the one writer of it.
+ * It resumes from what the store holds. Before it ends, each range it read has
+ * reached the store, also when a read failed; a cancel leaves the ranges in
+ * flight. It fails with `StoreFailed` when the store still lacks a byte after
+ * the last read.
+ */
+export const fillFile = Effect.fnUntraced(function* (
+  options: StoreBackedSourceOptions & { readonly owner: FileOwner },
+  report: (event: DownloadEvent) => Effect.Effect<void>,
+  { rangeBytes, concurrentRanges }: KeepOptions = KEEP_OPTIONS,
+): Effect.fn.Return<void, SourceReadFailed | StoreFailed> {
+  const { store, file, presence, owner } = options;
+  yield* report({
+    kind: "start",
+    done: presentBytes(presence),
+    total: file.size,
+  });
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const source = yield* storeBackedSource(options);
+      const reads = yield* Effect.exit(
+        Effect.forEach(
+          rangesToKeep(presence, file.size, rangeBytes),
+          (range) =>
+            source
+              .read(range.start, range.end - range.start)
+              .pipe(
+                Effect.andThen(
+                  report({ kind: "progress", bytes: range.end - range.start }),
+                ),
+              ),
+          { concurrency: concurrentRanges, discard: true },
+        ),
+      );
+      yield* source.idle;
+      return yield* reads;
+    }),
+  );
+  const stored = yield* store.open(file, owner);
+  if (rangesToKeep(stored, file.size).length > 0)
+    return yield* StoreFailed.make({
+      message: "The attachment store lacks part of a file after its download",
+    });
+  yield* report({ kind: "finish" });
+});
