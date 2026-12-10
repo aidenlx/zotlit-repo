@@ -10,9 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { BINARIES, treeBuild } from "./libraries.ts";
+import { BINARIES, treeBuild, undeclaredRead } from "./libraries.ts";
 import { packPins } from "./pack-pins.ts";
-import { treeDigest } from "./source-digest.ts";
+import { REPOSITORY_ROOT, treeDigest } from "./source-digest.ts";
 
 const OTHER = "b".repeat(64);
 const MANIFEST = { version: "1.0.0", packEntries: {} };
@@ -58,6 +58,76 @@ function holding(
     writeFileSync(join(directory, "REVISION"), "revision\n");
   }
 }
+
+describe("a Turbo task that reads the Tokenizer Build", () => {
+  const dependsOn = ["transit", "@zotlit/search-tokenizer#libraries"];
+  const globs = ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"];
+  const inputs = ["$TURBO_DEFAULT$", { mode: "jit", globs }];
+
+  function read(tasks: object | undefined, env: NodeJS.ProcessEnv = {}) {
+    if (tasks !== undefined)
+      writeFileSync(join(root, "turbo.json"), JSON.stringify({ tasks }));
+    return undeclaredRead({
+      TURBO_HASH: "0123456789abcdef",
+      npm_lifecycle_event: "test",
+      npm_package_json: join(root, "package.json"),
+      ...env,
+    });
+  }
+
+  it("reads it when the task declares the dependency and the jit input", () => {
+    expect(read({ test: { dependsOn, inputs } })).toBeUndefined();
+  });
+
+  it("reads a turbo.json that holds a comment", () => {
+    writeFileSync(
+      join(root, "turbo.json"),
+      `{ // why\n "tasks": ${JSON.stringify({ test: { dependsOn, inputs } })} }`,
+    );
+    expect(read(undefined)).toBeUndefined();
+  });
+
+  it("reads it outside Turbo, which caches nothing", () => {
+    expect(read(undefined, { TURBO_HASH: undefined })).toBeUndefined();
+  });
+
+  it("reads it in a root task, which only loads the configs of the apps", () => {
+    expect(
+      read(undefined, {
+        npm_lifecycle_event: "lint:test-gates",
+        npm_package_json: join(REPOSITORY_ROOT, "package.json"),
+      }),
+    ).toBeUndefined();
+  });
+
+  const dependency =
+    'add "@zotlit/search-tokenizer#libraries" to its dependsOn';
+  const input =
+    '{"mode":"jit","globs":["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"]} to its inputs';
+  it.each([
+    ["a package with no turbo.json", undefined, `${dependency} and ${input}`],
+    [
+      "another task that declares both",
+      { build: { dependsOn, inputs } },
+      `${dependency} and ${input}`,
+    ],
+    ["no input", { test: { dependsOn } }, `add ${input}`],
+    [
+      "an input that Turbo hashes before the dependency runs",
+      { test: { dependsOn, inputs: globs } },
+      `add ${input}`,
+    ],
+    ["no dependency", { test: { inputs } }, dependency],
+  ])("refuses it with %s, and names the fix", (_, tasks, fix) => {
+    const refusal = read(tasks);
+    expect(refusal).toContain(
+      'The Turbo task "test" reads the Tokenizer Build',
+    );
+    expect(refusal?.endsWith(`In ${join(root, "turbo.json")}, ${fix}`)).toBe(
+      true,
+    );
+  });
+});
 
 describe("the reader of the Tokenizer Build of the tree", () => {
   it("reads a folder that holds the Tokenizer Build of the tree's source digest", () => {

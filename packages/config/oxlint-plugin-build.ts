@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
+import { parse as parseJsonc } from "jsonc-parser";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, resolve, sep } from "node:path";
 import type { Expression } from "oxc-parser";
@@ -115,7 +116,7 @@ export function buildModules(entry: string): Set<string> {
 }
 
 interface BuildPolicy {
-  files: Set<string>;
+  files: ReadonlySet<string>;
   tasks: Record<string, string[]>;
 }
 
@@ -126,22 +127,25 @@ function propertyName(node: Member): string | undefined {
   return undefined;
 }
 
-export function undeclaredEnvRule(policy: BuildPolicy): Rule {
+export function undeclaredEnvRule(builds: readonly BuildPolicy[]): Rule {
   return {
     meta: {
       type: "problem",
       docs: {
         description:
-          "Declare each env variable the plugin build reads in its Turbo tasks.",
+          "Declare each env variable that the plugin build or the docs build reads in its Turbo tasks.",
       },
       schema: [],
       messages: {
         undeclared:
-          "Declare {{name}} in the Turbo {{tasks}} env lists; these tasks read it when they build the Obsidian plugin.",
+          "Declare {{name}} in the env list of {{tasks}} (turbo.json of the package). Turbo runs the task in strict mode: a variable outside env does not reach the build and is not in the task hash, so a restored cache can hold the output of an earlier value.",
       },
     },
     create(context) {
-      if (!policy.files.has(context.filename)) return {};
+      const tasks = builds
+        .filter(({ files }) => files.has(context.filename))
+        .flatMap((build) => Object.entries(build.tasks));
+      if (tasks.length === 0) return {};
       return {
         MemberExpression(node) {
           const env = node.object;
@@ -191,7 +195,7 @@ export function undeclaredEnvRule(policy: BuildPolicy): Rule {
             }
           }
           if (!name || name === "GH_TOKEN" || name === "GITHUB_TOKEN") return;
-          const missing = Object.entries(policy.tasks)
+          const missing = tasks
             .filter(
               ([, patterns]) =>
                 !patterns.some(
@@ -296,28 +300,51 @@ export function appPathRule({ root }: { root: string }): Rule {
 }
 
 const root = resolve(import.meta.dirname, "../..");
-const obsidian = join(root, "apps/obsidian");
-const turbo = JSON.parse(
-  readFileSync(join(obsidian, "turbo.json"), "utf8"),
-) as { tasks: Record<string, { env?: string[] }> };
-const rootTurbo = JSON.parse(
-  readFileSync(join(root, "turbo.json"), "utf8"),
-) as typeof turbo;
-export const noUndeclaredEnv = undeclaredEnvRule({
-  files: buildModules(join(obsidian, "vite.config.ts")),
-  tasks: Object.fromEntries(
-    ["build:dev", "dev"].map((task) => {
-      const local = turbo.tasks[task]?.env;
-      const inherited = rootTurbo.tasks[task]?.env ?? [];
-      return [
-        task,
-        local?.flatMap((name) =>
-          name === "$TURBO_EXTENDS$" ? inherited : [name],
-        ) ?? inherited,
-      ];
-    }),
-  ),
-});
+const readTurbo = (directory: string) =>
+  parseJsonc(readFileSync(join(directory, "turbo.json"), "utf8")) as {
+    tasks: Record<string, { env?: string[] }>;
+  };
+const rootTurbo = readTurbo(root);
+
+function appBuild(
+  app: string,
+  configs: readonly string[],
+  tasks: readonly string[],
+): BuildPolicy {
+  const directory = join(root, "apps", app);
+  const turbo = readTurbo(directory);
+  return {
+    files: new Set(
+      configs.flatMap((config) => [...buildModules(join(directory, config))]),
+    ),
+    tasks: Object.fromEntries(
+      tasks.map((task) => {
+        const local = turbo.tasks[task]?.env;
+        const inherited = rootTurbo.tasks[task]?.env ?? [];
+        return [
+          `@zotlit/${app}#${task}`,
+          local?.flatMap((name) =>
+            name === "$TURBO_EXTENDS$" ? inherited : [name],
+          ) ?? inherited,
+        ];
+      }),
+    ),
+  };
+}
+
+const TOOL_CONFIGS = [
+  "oxfmt.config.ts",
+  "oxlint.config.ts",
+  "vitest.config.ts",
+];
+const docsConfigs = readdirSync(join(root, "apps/docs")).filter(
+  (file) => file.endsWith(".config.ts") && !TOOL_CONFIGS.includes(file),
+);
+
+export const noUndeclaredEnv = undeclaredEnvRule([
+  appBuild("obsidian", ["vite.config.ts"], ["build:dev", "dev"]),
+  appBuild("docs", docsConfigs, ["build"]),
+]);
 
 type ObjectNode = Extract<
   Parameters<NonNullable<Visitor["Property"]>>[0]["value"],

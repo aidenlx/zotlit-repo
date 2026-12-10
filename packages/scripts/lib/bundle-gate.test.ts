@@ -12,6 +12,7 @@ import {
   checkModuleLevelRequires,
   checkRequires,
   checkBundleRuntime,
+  checkResetLayer,
   checkSelectors,
   checkStyleSources,
   bundleFile,
@@ -188,6 +189,81 @@ describe("checkSelectors", () => {
     );
     expect(report.failures).toEqual([
       expect.stringContaining('styles.css holds ":has()" inside'),
+    ]);
+  });
+});
+
+describe("checkResetLayer", () => {
+  const rule = ".zt-root *,.zt-root :after{border:0 solid;margin:0;padding:0}";
+  const reset = `@layer base{${rule}}`;
+  const other = "@layer base{.zt-root .native *{all:revert-layer}}";
+  const utility = "@layer utilities{.spaced{padding:1px}}";
+
+  it.each([
+    [
+      "a statement before both",
+      `@layer theme,base,utilities;${utility}${reset}`,
+    ],
+    ["the blocks in order", `${reset}${utility}`],
+    ["no utilities", ".a{color:red}"],
+  ])("passes a sheet with %s", (_, css) => {
+    expect(checkResetLayer("styles.css", css)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "no statement and the utilities first",
+      `${utility}${reset}`,
+      'in the layer "base", which is not before "utilities" (layers: utilities, base)',
+    ],
+    [
+      "a layer block of a feature before the statement",
+      `@supports (color:red){${utility}}@layer base,utilities;${reset}`,
+      'in the layer "base", which is not before "utilities" (layers: utilities, base)',
+    ],
+    [
+      "the reset outside the layers and another rule in base",
+      `@layer base,utilities;${rule}${other}${utility}`,
+      "outside the cascade layers",
+    ],
+    [
+      "the reset among the utilities and another rule in base",
+      `@layer base,utilities;${other}@layer utilities{${rule}.spaced{padding:1px}}`,
+      'in the layer "utilities", which is not before "utilities"',
+    ],
+    [
+      "a second reset outside the layers",
+      `${reset}${utility}${rule}`,
+      "outside the cascade layers",
+    ],
+    [
+      "no reset and another rule in base",
+      `${other}${utility}`,
+      'holds the zt: utilities and no reset ".zt-root *"',
+    ],
+  ])("fails a sheet with %s", (_, css, where) => {
+    expect(checkResetLayer("styles.css", css)).toEqual([
+      expect.stringContaining(where),
+    ]);
+  });
+
+  it("joins the reset check to a plugin's report", async () => {
+    const dir = await app(
+      "late-reset",
+      {},
+      { "main.js": "", "styles.css": `${utility}${reset}` },
+    );
+    const report = await checkBundle(
+      "late-reset",
+      {
+        profile: bundledPlugin({ resources: "Language Packs" }),
+        budget: { mainJsBytes: 1_000, stylesCssBytes: 1_000 },
+        runtime: OBSIDIAN_MODULE_ONLY,
+      },
+      dir,
+    );
+    expect(report.failures).toEqual([
+      expect.stringContaining("(layers: utilities, base)"),
     ]);
   });
 });

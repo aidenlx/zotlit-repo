@@ -34,6 +34,7 @@
     "@effect/tsgo": "catalog:",
     "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
+    "jsonc-parser": "catalog:",
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
