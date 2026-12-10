@@ -20,6 +20,7 @@ import type { AccountApi } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
 import type { CloudConfig, CloudPage } from "./cloud.ts";
 import { cloudPageUrl } from "./cloud.ts";
+import { locateFile } from "./files.ts";
 import { endSessionUrl, oauthClient } from "./oauth.ts";
 import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
 import { Browser, PendingStore } from "./ports.ts";
@@ -148,7 +149,13 @@ export const layerAccount = (options: AccountOptions) =>
         access: session.access,
       });
 
-      const api: AccountApi = { me: session.readMe(requests.me) };
+      const api: AccountApi = {
+        me: session.readMe(requests.me),
+        files: {
+          locate: (key) =>
+            locateFile(key, (id) => session.readMe(requests.file(id))),
+        },
+      };
 
       const waitUntil = (retryAt: number, ended: AccountEvent) =>
         Effect.gen(function* () {

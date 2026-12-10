@@ -18,6 +18,7 @@ import { request } from "node:http";
 
 import {
   ACCESS_TOKEN_SECONDS,
+  FILE_ADDRESS_SECONDS,
   OAUTH_CLIENT_ID,
   OAUTH_POST_LOGOUT_REDIRECT_URI,
   OAUTH_REDIRECT_URI,
@@ -64,6 +65,8 @@ const VAULT = "vault-a";
 
 const refreshTokenOf = (record: string) =>
   (JSON.parse(record) as { readonly refreshToken: string }).refreshToken;
+
+const serverTimeMillis = TestClock.withLive(Clock.currentTimeMillis);
 
 /** The stand-in stamps its tokens with the real time, so the clock of the vault starts there. */
 const atServerTime = Effect.flatMap(
@@ -160,11 +163,13 @@ const vaultOver = Effect.fnUntraced(function* (
   {
     losesTokenAnswers = 0,
     revokesReach = { now: true },
+    apiReaches = { now: true },
     pending = memoryPendingStore(),
     revoking = memoryRevocationStore(),
   }: {
     readonly losesTokenAnswers?: number;
     readonly revokesReach?: { now: boolean };
+    readonly apiReaches?: { now: boolean };
     readonly pending?: ReturnType<typeof memoryPendingStore>;
     readonly revoking?: ReturnType<typeof memoryRevocationStore>;
   } = {},
@@ -178,6 +183,8 @@ const vaultOver = Effect.fnUntraced(function* (
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     requests.push({ path, record: store.held.record });
     if (!revokesReach.now && path.endsWith("/oauth2/revoke"))
+      return Promise.reject(new TypeError("Failed to fetch"));
+    if (!apiReaches.now && path.startsWith("/v1/"))
       return Promise.reject(new TypeError("Failed to fetch"));
     const answer = fetch(input, init);
     if (toLose === 0 || !path.endsWith("/oauth2/token")) return answer;
@@ -1290,6 +1297,98 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
           }),
         );
         assert.deepStrictEqual(store.held.record, Option.none());
+      }),
+  );
+});
+
+describe("the files of an account in ZotLit Cloud", () => {
+  const KEY = "ABCD2345";
+  const PDF = new Uint8Array(4096).map((_, index) => index % 251);
+
+  const vaultWithFile = Effect.gen(function* () {
+    const cloud = yield* cloudStandIn;
+    const account = yield* Effect.promise(() =>
+      cloud.createAccount({ ...ADA, ...PRO }),
+    );
+    const stored = cloud.putFile(account.id, {
+      key: KEY,
+      name: "storage/../Paper.pdf",
+      bytes: PDF,
+    });
+    const apiReaches = { now: true };
+    const vault = yield* vaultOver(cloud, memoryTokenStore(), { apiReaches });
+    yield* vault.signedIn;
+    yield* vault.settled;
+    const fileRequests = () =>
+      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+    return { cloud, account, stored, apiReaches, fileRequests, ...vault };
+  });
+
+  it.effect(
+    "locates a file that ZotLit Cloud holds, with its size, md5, the base name of its stored name and an address that lasts 15 minutes",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, stored, service } = yield* vaultWithFile;
+        const before = yield* serverTimeMillis;
+
+        const location = yield* service.api.files.locate(KEY);
+
+        assert.strictEqual(location.kind, "located");
+        if (location.kind !== "located") return;
+        const { url, expiresAt, ...facts } = location.file;
+        assert.deepStrictEqual(facts, {
+          size: PDF.byteLength,
+          md5: stored.md5,
+          name: "Paper.pdf",
+        });
+        assert.isTrue(url.startsWith(`${cloud.filesOrigin}/raw/`));
+        assert.approximately(
+          expiresAt - before,
+          FILE_ADDRESS_SECONDS * 1000,
+          2000,
+        );
+      }),
+  );
+
+  it.effect(
+    "answers the reason of each refusal: several files, not in ZotLit Cloud, not a Zotero key, no plan and offline",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, apiReaches, fileRequests, service } =
+          yield* vaultWithFile;
+        cloud.putFile(account.id, {
+          key: "ZZZZ2345",
+          name: "Paper.zip",
+          bytes: PDF,
+          kind: "zip",
+        });
+        const reasonOf = (key: string) =>
+          Effect.map(service.api.files.locate(key), (location) =>
+            location.kind === "unavailable" ? location.reason.kind : "located",
+          );
+
+        const zip = yield* reasonOf("ZZZZ2345");
+        const missing = yield* reasonOf("MMMM2345");
+        const asked = fileRequests();
+        const notAKey = yield* reasonOf("not a key");
+        const notAsked = fileRequests() === asked;
+        apiReaches.now = false;
+        const offline = yield* reasonOf(KEY);
+        apiReaches.now = true;
+        cloud.setPlan(account.id, { planUntil: null });
+        const noPlan = yield* reasonOf(KEY);
+
+        assert.deepStrictEqual(
+          { zip, missing, notAKey, notAsked, offline, noPlan },
+          {
+            zip: "several-files",
+            missing: "not-in-source",
+            notAKey: "not-in-source",
+            notAsked: true,
+            offline: "offline",
+            noPlan: "plan-required",
+          },
+        );
       }),
   );
 });
