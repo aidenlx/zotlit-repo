@@ -6,6 +6,7 @@ import { BackCrumb } from "#components/back-crumb.tsx";
 import { CompanionNote } from "#components/companion-note.tsx";
 import { getMDXComponents } from "#components/mdx.tsx";
 import { missingReleaseRedirect } from "#lib/beta-fallback.ts";
+import { formatReleaseDate } from "#lib/browser-dates.ts";
 import { cn } from "#lib/cn.ts";
 import { changelogs } from "#lib/collections.ts";
 import { localeInput } from "#lib/i18n.ts";
@@ -16,7 +17,6 @@ import {
   appName,
   changelogFeedRoute,
   changelogRoute,
-  formatReleaseDate,
   ogImageUrl,
   repoUrl,
 } from "#lib/shared.ts";

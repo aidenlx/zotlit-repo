@@ -144,16 +144,22 @@ export default defineConfig({
       rules: { "typescript/only-throw-error": "off" },
     },
     {
-      // This workerd app uses native Date in these date helpers (AGENTS.md, Dates).
+      // Date adapter: fumadocs gives each page's last commit as a Date, and the feed library takes a Date.
+      files: ["src/lib/date-adapter.ts", "src/lib/date-adapter.test.ts"],
+      rules: {
+        "effecttsgo/global-date": "off",
+        "no-restricted-globals": "off",
+        "typescript/no-restricted-types": "off",
+      },
+    },
+    {
+      // Safari ships no Temporal, and these date helpers also run in the reader's browser.
       files: [
-        "src/lib/shared.ts",
-        "src/routes/changelog/rss\\[.\\]xml.ts",
+        "src/lib/browser-dates.ts",
         "src/components/docs-last-updated.tsx",
-        "src/lib/sitemap.ts",
       ],
       rules: {
         "effecttsgo/global-date": "off",
-        "effecttsgo/global-date-in-effect": "off",
         "no-restricted-globals": "off",
         "typescript/no-restricted-types": "off",
       },

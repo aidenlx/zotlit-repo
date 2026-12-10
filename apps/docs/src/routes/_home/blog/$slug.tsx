@@ -7,18 +7,15 @@ import { Comments } from "#components/comments.tsx";
 import { DocsLastUpdated } from "#components/docs-last-updated.tsx";
 import { getMDXComponents } from "#components/mdx.tsx";
 import { FooterCards } from "#layouts/docs/page/slots/footer.tsx";
+import { formatReleaseDate } from "#lib/browser-dates.ts";
 import { cn } from "#lib/cn.ts";
 import { blogs } from "#lib/collections.ts";
+import { lastCommitDay } from "#lib/date-adapter.ts";
 import { localeInput, unlocalizedPath } from "#lib/i18n.ts";
 import { getPageLocaleState } from "#lib/locale-state.ts";
 import { ztProse } from "#lib/prose.ts";
 import { pageHead } from "#lib/seo.ts";
-import {
-  appName,
-  blogRoute,
-  formatReleaseDate,
-  ogImageUrl,
-} from "#lib/shared.ts";
+import { appName, blogRoute, ogImageUrl } from "#lib/shared.ts";
 import { blog, getBlogPages } from "#lib/source.ts";
 import {
   blogPostingSchema,
@@ -32,9 +29,7 @@ const getPost = createServerFn({ method: "GET" })
   .handler(async ({ data: { slug, locale } }) => {
     const page = blog.getPage([slug], locale);
     if (!page) throw notFound();
-    const modified = (await page.data.load()).lastModified
-      ?.toISOString()
-      .slice(0, 10);
+    const modified = await lastCommitDay(page);
     const pages = getBlogPages({ locale });
     const index = pages.findIndex((entry) => entry.url === page.url);
     const neighbour = (entry: (typeof pages)[number] | undefined) =>

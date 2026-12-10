@@ -1,5 +1,6 @@
 import type { FileRouteTypes } from "#routeTree.gen.ts";
 
+import { lastCommitDay } from "./date-adapter.ts";
 import type { SiteLocale } from "./i18n.ts";
 import { getPageLocaleState } from "./locale-state.ts";
 import { baseURL } from "./shared.ts";
@@ -30,13 +31,6 @@ export const xmlHeaders = {
 function renderUrl(loc: string, lastModified?: string): string {
   const lastmod = lastModified ? `<lastmod>${lastModified}</lastmod>` : "";
   return `<url><loc>${loc.replaceAll("&", "&amp;")}</loc>${lastmod}</url>`;
-}
-
-async function lastCommitDay(page: {
-  data: { load(): Promise<{ lastModified?: Date }> };
-}): Promise<string | undefined> {
-  const { lastModified } = await page.data.load();
-  return lastModified?.toISOString().slice(0, 10);
 }
 
 export function nativeChinese<P extends { path: string; slugs: string[] }>(

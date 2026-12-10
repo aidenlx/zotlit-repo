@@ -252,7 +252,7 @@ describe("translated documentation links", () => {
 describe("translator-facing UI and formatting", () => {
   it("formats dates in the requested locale while English is the default", async () => {
     const { formatReleaseDate, formatReleaseInstant } =
-      await import("./shared.ts");
+      await import("./browser-dates.ts");
     expect(formatReleaseDate("2026-10-11")).toBe("October 11, 2026");
     expect(formatReleaseDate("2026-10-11", { locale: "zh-CN" })).toBe(
       "2026年10月11日",

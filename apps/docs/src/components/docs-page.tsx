@@ -22,6 +22,7 @@ import {
   releaseSnapshotQuery,
 } from "#components/release-snapshot.tsx";
 import { docs } from "#lib/collections.ts";
+import { lastCommitDay } from "#lib/date-adapter.ts";
 import { installPageSlugs } from "#lib/github-releases.ts";
 import { localeInput } from "#lib/i18n.ts";
 import { getPageLocaleState } from "#lib/locale-state.ts";
@@ -57,8 +58,6 @@ export const resolveDocsPage = createServerFn({ method: "GET" })
         typeof crumb.name === "string" && typeof crumb.url === "string",
     );
 
-    const { lastModified } = await page.data.load();
-
     return {
       path: page.path,
       url: page.url,
@@ -66,7 +65,7 @@ export const resolveDocsPage = createServerFn({ method: "GET" })
       title: docsPageTitle(page.data),
       description: page.data.description,
       published: __FIRST_COMMIT_DAYS__[`docs/${page.path}`],
-      modified: lastModified?.toISOString().slice(0, 10),
+      modified: await lastCommitDay(page),
       faq: page.data.faq ?? [],
       trail,
       markdownUrl: localizeHref(

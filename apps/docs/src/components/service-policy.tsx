@@ -1,8 +1,9 @@
 import { Message } from "#components/message.tsx";
 import { SiteFooter } from "#components/site-footer.tsx";
+import { formatReleaseDate } from "#lib/browser-dates.ts";
 import { pageHead, HOME_OG_ALT } from "#lib/seo.ts";
 import policies from "#lib/service-policies.json";
-import { formatReleaseDate, forumUrl, sourceBlobUrl } from "#lib/shared.ts";
+import { forumUrl, sourceBlobUrl } from "#lib/shared.ts";
 import { m } from "#paraglide/messages.js";
 import { getLocale } from "#paraglide/runtime.js";
 

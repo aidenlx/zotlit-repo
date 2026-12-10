@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter } from "effect";
+import { DateTime, Schema, SchemaGetter } from "effect";
 
 import {
   RELEASE_REPOSITORY,
@@ -82,43 +82,16 @@ export const publishedOn = Schema.Union([
 ])
   .check(
     Schema.makeFilter(
-      (val: string | Date) =>
-        typeof val !== "string" || isoDay.test(val) || isoDayMessage,
+      (val) => typeof val !== "string" || isoDay.test(val) || isoDayMessage,
     ),
   )
   .pipe(
     Schema.decodeTo(Schema.String, {
-      decode: SchemaGetter.transform((val: string | Date) =>
-        typeof val === "string" ? val : val.toISOString().slice(0, 10),
+      decode: SchemaGetter.transform((val) =>
+        typeof val === "string"
+          ? val
+          : DateTime.formatIsoDateUtc(DateTime.fromDateUnsafe(val)),
       ),
       encode: SchemaGetter.transform((day: string) => day),
     }),
   );
-
-export function currentYear() {
-  return new Date().getFullYear();
-}
-
-export function formatReleaseDate(
-  isoDay: string,
-  { locale = "en" }: { locale?: string } = {},
-) {
-  return new Intl.DateTimeFormat(locale === "zh-CN" ? "zh-CN" : "en-US", {
-    timeZone: "UTC",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  }).format(new Date(`${isoDay}T00:00:00Z`));
-}
-
-export function formatReleaseInstant(
-  iso: string,
-  { locale = "en" }: { locale?: string } = {},
-) {
-  return new Intl.DateTimeFormat(locale === "zh-CN" ? "zh-CN" : "en-US", {
-    timeZone: "UTC",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(new Date(iso));
-}

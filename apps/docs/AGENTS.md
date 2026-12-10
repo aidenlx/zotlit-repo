@@ -26,7 +26,7 @@ The block above is vendor-generated. This repo's own skills come first — load 
 ## Content pipeline
 
 - **Collections:** Read [`content.config.ts`](content.config.ts) for schemas and Markdown editions, and [`source.config.ts`](source.config.ts) for global MDX and syntax-highlighting options. Keep compile-time imports inside macro arguments so the transform removes them from app modules.
-- **Dates:** This workerd app uses native `Date` in its date helpers, RSS feed, and git-date consumers; keep those runtime boundaries when changing date handling.
+- **Dates:** Safari ships no Temporal, so code that runs in the reader's browser (components and the helpers they call) formats dates through [`src/lib/browser-dates.ts`](src/lib/browser-dates.ts). Server functions, server routes and build code use Temporal, and [`src/lib/date-adapter.ts`](src/lib/date-adapter.ts) converts the `Date` that fumadocs gives and the feed library takes.
 
 ## Routing
 

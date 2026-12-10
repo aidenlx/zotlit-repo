@@ -10,6 +10,7 @@ import {
   releaseSnapshotQuery,
 } from "#components/release-snapshot.tsx";
 import { lessons } from "#lib/collections.ts";
+import { lastCommitDay } from "#lib/date-adapter.ts";
 import { installLessonSlugs } from "#lib/github-releases.ts";
 import { localeInput } from "#lib/i18n.ts";
 import { lessonOpeningView } from "#lib/lesson-opening.ts";
@@ -29,9 +30,7 @@ const getLesson = createServerFn({ method: "GET" })
   .handler(async ({ data: { slug, locale } }) => {
     const page = learn.getPage([slug], locale);
     if (!page) throw notFound();
-    const modified = (await page.data.load()).lastModified
-      ?.toISOString()
-      .slice(0, 10);
+    const modified = await lastCommitDay(page);
     const pages = getLessonPages({ locale });
     const { data } = page;
 

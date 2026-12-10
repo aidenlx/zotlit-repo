@@ -1,4 +1,5 @@
-import { currentYear, sourceBlobUrl } from "#lib/shared.ts";
+import { currentYear } from "#lib/browser-dates.ts";
+import { sourceBlobUrl } from "#lib/shared.ts";
 import * as m from "#paraglide/messages.js";
 
 export function SiteFooter() {
