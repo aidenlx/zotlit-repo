@@ -1,9 +1,9 @@
 import type { WorkspaceLeaf } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
 import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 
+import type { LibraryView } from "./desktop-library-view.ts";
 import { reachable } from "./e2e-run-fixture.ts";
 import { registerEndToEndRunHooks, run } from "./e2e-run-lifecycle.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";

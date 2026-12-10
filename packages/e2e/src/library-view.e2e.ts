@@ -4,8 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { WorkspaceLeaf, MarkdownView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import type { StoredLibraryViewDocument } from "@zotlit/library-view/desktop/library/document.ts";
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { StoredLibraryViewDocument } from "@zotlit/library-view/obsidian/library/document.ts";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import {
   ANNOTATIONS,
@@ -22,6 +21,7 @@ import { arrayContaining } from "@zotlit/shared/__fixtures__/matchers";
 
 import { annotationOpenKeys } from "./annotation-open-subpath.ts";
 import { prepareRunWindow } from "./background-throttling.ts";
+import type { LibraryView } from "./desktop-library-view.ts";
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   MY_LIBRARY_DOCUMENT,

@@ -3,7 +3,10 @@ import { Context } from "effect";
 import type { PaneType, TFile } from "obsidian";
 
 import type { Item } from "@zotlit/db";
-import type { OpenLinkFailed } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import type {
+  OpenLinkFailed,
+  RevealLeafFailed,
+} from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 
 import type { LiteratureNoteLink, NoteCreationFailure } from "./table-notes.ts";
@@ -15,6 +18,14 @@ export class LiteratureNoteNavigation extends Context.Service<
       note: LiteratureNoteLink,
       newLeaf: PaneType | boolean,
     ) => Effect.Effect<void, OpenLinkFailed>;
+    readonly openItem: (
+      indexedKey: string,
+      pane: PaneType | boolean,
+    ) => Effect.Effect<
+      void,
+      NoteCreationFailure | OpenLinkFailed | RevealLeafFailed,
+      ViewServices
+    >;
     readonly create: Option.Option<
       (
         item: Item,

@@ -1,7 +1,7 @@
 import type { FileView, WorkspaceLeaf } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 
 import {
   annotationAttachment,
