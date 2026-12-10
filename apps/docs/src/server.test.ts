@@ -239,6 +239,19 @@ describe("clips", () => {
     },
   );
 
+  it("ignores the range of a HEAD request", async () => {
+    const response = await server.fetch(
+      new Request(clip, { method: "HEAD", headers: { range: "bytes=0-1" } }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-range")).toBeNull();
+  });
+
+  it.each([304, 404])("passes a %i answer through", async (status) => {
+    assetsFetch.mockImplementation(() => new Response(null, { status }));
+    expect((await get({ range: "bytes=0-1" })).status).toBe(status);
+  });
+
   it("keeps a clip off the search index on every host but the canonical one", async () => {
     expect((await get()).headers.get("x-robots-tag")).toBeNull();
     const preview = await get({}, clip.replace("zotlit.com", "pr-1.example"));
