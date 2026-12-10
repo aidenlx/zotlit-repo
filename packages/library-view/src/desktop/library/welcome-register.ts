@@ -115,5 +115,5 @@ function notFoundNotice(locate: () => void): BaseNotice {
 
 export async function openWelcomeView(app: App): Promise<void> {
   const view = await openLibraryView(app);
-  view?.welcome.request();
+  view?.welcome?.request();
 }

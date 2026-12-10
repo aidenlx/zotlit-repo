@@ -1,3 +1,4 @@
+import type { LibraryWelcome } from "#desktop/library/welcome-port.ts";
 // @vitest-environment happy-dom
 import { Context, Effect } from "effect";
 import type { SettingGroup, WorkspaceLeaf } from "obsidian";
@@ -76,7 +77,7 @@ function libraryWorkspace() {
     Object.create(LibraryView.prototype) as LibraryView,
     {
       arrive: () => {},
-      welcome: stubService<LibraryView["welcome"]>("WelcomeBanner", {
+      welcome: stubService<LibraryWelcome>("WelcomeBanner", {
         request: () => welcomeRequested.resolve(),
       }),
     },

@@ -1,4 +1,3 @@
-import type { WelcomeBannerDeps } from "#desktop/welcome/banner.tsx";
 import type { LibrarySelection } from "#obsidian/library/model.ts";
 import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -88,6 +87,7 @@ import { renderHeading } from "./heading.tsx";
 import type { ItemActions } from "./item-actions.ts";
 import { createItemDrag, refuseItemDrop } from "./item-drag.ts";
 import { FACET_LABELS, LibraryTree } from "./library-tree.tsx";
+import type { ZoteroSetupActions } from "./not-found.tsx";
 import { ZoteroNotFound } from "./not-found.tsx";
 import { PaneWidth } from "./pane-width.ts";
 import { ReadingCard } from "./reading-card.tsx";
@@ -98,10 +98,10 @@ import type { SearchFound } from "./search-box.tsx";
 import { LibrarySearch } from "./search-box.tsx";
 import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
+import type { LibraryWelcome, OpenLibraryWelcome } from "./welcome-port.ts";
 
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
 import { ACCOUNT_ICON, AccountRow } from "#desktop/library/account-row.tsx";
-import { WelcomeBanner } from "#desktop/welcome/banner.tsx";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
 import "./style.css";
 
@@ -116,7 +116,8 @@ export const LIBRARY_VIEW_TYPE = "zotlit-library";
 export interface LibraryViewDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
   items: ItemActions;
-  welcome: Omit<WelcomeBannerDeps, "run">;
+  welcome: Option.Option<OpenLibraryWelcome>;
+  setupActions: ZoteroSetupActions;
   annotationView: AnnotationViewLink["Service"];
 }
 
@@ -141,7 +142,7 @@ export class LibraryView extends ItemView {
   readonly tree: LibraryTree;
   readonly search: LibrarySearch;
   readonly card: ReadingCard;
-  readonly welcome: WelcomeBanner;
+  readonly welcome: LibraryWelcome | null;
   readonly #deps: LibraryViewDeps;
   readonly #storage: LibraryViewStorage;
   readonly #runner: ViewRunner;
@@ -209,10 +210,14 @@ export class LibraryView extends ItemView {
     this.scope = new Scope(deps.app.scope);
     this.contentEl.addClass("zt-root", "zt-library-view");
     this.contentEl.dataset.libraryView = "";
-    this.welcome = new WelcomeBanner(
-      { ...deps.welcome, run: runner.run },
-      { searchLibrary: () => this.search.focus() },
-      this.contentEl.createDiv({ cls: cn("zt:shrink-0") }),
+    this.welcome = Option.getOrNull(
+      Option.map(deps.welcome, (open) =>
+        open({
+          run: runner.run,
+          el: this.contentEl.createDiv({ cls: cn("zt:shrink-0") }),
+          searchLibrary: () => this.search.focus(),
+        }),
+      ),
     );
     this.#storage = new LibraryViewStorage(
       deps.registry,
@@ -352,12 +357,13 @@ export class LibraryView extends ItemView {
   }
 
   arrive(): void {
-    const { known } = this.welcome;
+    const known = this.welcome?.known ?? true;
+    const decided = this.welcome?.whenDecided ?? Effect.succeed(false);
     const { doc } = this.contentEl;
     const before = doc.activeElement;
     this.#arrived = answerOf(
       this.#arrivals.run(
-        Effect.map(this.welcome.whenDecided, (shown) => {
+        Effect.map(decided, (shown) => {
           if (shown) return;
           if (
             !known &&
@@ -383,21 +389,21 @@ export class LibraryView extends ItemView {
     return LIBRARY_VIEW_TYPE;
   }
 
-  #addWelcomeAction(): void {
+  #addWelcomeAction(welcome: LibraryWelcome): void {
     const action = this.addAction(
       "circle-help",
       m.library_view_help_action(),
       () => {
-        if (this.welcome.shown) {
-          this.welcome.dismiss();
+        if (welcome.shown) {
+          welcome.dismiss();
           return;
         }
         this.tree.setOpen(false);
-        this.welcome.request();
+        welcome.request();
       },
     );
-    this.welcome.register(
-      this.welcome.subscribeShown((shown) => {
+    welcome.register(
+      welcome.subscribeShown((shown) => {
         action.classList.toggle("is-active", shown);
         action.setAttribute("aria-pressed", String(shown));
       }),
@@ -445,7 +451,7 @@ export class LibraryView extends ItemView {
       attr: { "data-library-column": "" },
     });
     this.#columnEl = column;
-    column.append(this.welcome.el);
+    if (this.welcome) column.append(this.welcome.el);
     const shell = column.createDiv({
       cls: cn(
         "zt:group zt:@container/library zt:relative zt:flex zt:min-h-[min(20rem,100%)] zt:flex-1 zt:overflow-hidden zt:@max-4xl/column:not-data-zotero-missing:has-[[data-library-card]:not([hidden])]:min-h-[min(36rem,100%)]",
@@ -593,7 +599,7 @@ export class LibraryView extends ItemView {
       new ZoteroNotFound(
         {
           registry: this.#deps.registry,
-          setupActions: this.#deps.welcome.setupActions,
+          setupActions: this.#deps.setupActions,
         },
         {
           shell,
@@ -607,11 +613,11 @@ export class LibraryView extends ItemView {
         },
         () => void this.search.run(),
       ),
-      this.welcome,
     );
+    if (this.welcome) this.#parts.push(this.welcome);
     this.#addAccountEntry(treePane);
     for (const part of this.#parts) part.load();
-    this.#addWelcomeAction();
+    if (this.welcome) this.#addWelcomeAction(this.welcome);
     this.tree.load();
     this.tree.render(treeEl.createDiv({ cls: hidden }));
     this.tree.renderToggle(toggleEl);

@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { literatureNoteAttachmentsOf } from "@zotlit/annotations/desktop/feature.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -34,6 +34,7 @@ import {
   registerWelcomeView,
 } from "./library/welcome-register.ts";
 import { registerQuickSwitch } from "./quick-switch/register.ts";
+import { WelcomeBanner } from "./welcome/banner.tsx";
 import { resourcesGroup } from "./welcome/settings-resources.ts";
 import { createSetupActions } from "./welcome/setup-actions.ts";
 
@@ -104,17 +105,23 @@ export const libraryView = extendFeature(obsidianLibraryView, {
       opener,
       showInLibrary: (indexedKey) => showInLibrary(app, indexedKey),
     });
+    const setupActions = createSetupActions({
+      app,
+      registry,
+      pluginId: manifest.id,
+    });
     registerLibraryView(plugin, {
       ...ctx.handlesOf(queryViews).queryViewDeps,
       annotationView: read(AnnotationViewLink),
-      welcome: {
-        registry,
-        setupActions: createSetupActions({
-          app,
-          registry,
-          pluginId: manifest.id,
-        }),
-      },
+      welcome: Option.some(
+        ({ run, el, searchLibrary }) =>
+          new WelcomeBanner(
+            { registry, run, setupActions },
+            { searchLibrary },
+            el,
+          ),
+      ),
+      setupActions,
       items: itemActions({
         navigation: read(LiteratureNoteNavigation),
         registry,
