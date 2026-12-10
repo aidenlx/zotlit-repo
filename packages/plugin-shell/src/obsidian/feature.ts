@@ -110,7 +110,7 @@ export interface ProtocolHandler<
 }
 
 export function protocolHandler<R, E, const A extends string>(
-  action: A,
+  action: A & (A extends `zotlit/${string}` ? never : unknown),
   handle: (data: ObsidianProtocolData) => Effect.Effect<unknown, E, R>,
 ): ProtocolHandler<Exclude<R, ShellBase | Scope.Scope>, A> {
   return { action, handle: shellProvided(handle) };

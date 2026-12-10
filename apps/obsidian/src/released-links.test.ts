@@ -7,8 +7,8 @@ import { publicLinks } from "@zotlit/protocol";
 import { features } from "./features.ts";
 import releasedLinks from "./released-links.json" with { type: "json" };
 
-// A field, or one value of a field, of a publicLinks query that no release
-// has made. Remove its line when a release makes it and released-links.json
+// An action (field ""), a field, or one value of a field, of publicLinks that
+// no release has made. Remove its line when a release makes it and released-links.json
 // gets its link.
 const newSinceLastRelease: readonly {
   readonly action: string;
@@ -88,6 +88,21 @@ describe("a link in released-links.json", () => {
       `The query of ${link} no longer decodes. ${rule}`,
     ).not.toThrow();
   });
+});
+
+describe("each publicLinks action", () => {
+  it.each(Object.values(publicLinks).map(({ action }) => action))(
+    "has a released link, or is new since the last release: %s",
+    (action) => {
+      expect(
+        linksOf(action).length > 0 ||
+          newSinceLastRelease.some(
+            (entry) => entry.action === action && entry.field === "",
+          ),
+        `No link in released-links.json opens ${action}. Add the link that a release made, or name the action in newSinceLastRelease with field "" until a release makes it.`,
+      ).toBe(true);
+    },
+  );
 });
 
 describe("each field of each publicLinks query", () => {
