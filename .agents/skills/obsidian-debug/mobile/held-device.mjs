@@ -8,7 +8,6 @@ function heldSerial() {
   const token = process.env.ZOTLIT_DEVICE_SLOT;
   const root = process.env.ZOTLIT_DEVICE_DIR || `/tmp/zotlit-device-${process.getuid()}`;
   const serial =
-    token &&
     existsSync(root) &&
     readdirSync(root).find((each) => {
       const owner = join(root, each, "slot-0", "owner.json");
