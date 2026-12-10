@@ -2,7 +2,7 @@ import jsonE from "json-e";
 
 import { basename } from "./basename.ts";
 import { RESERVED_FRONTMATTER_KEYS } from "./constants.ts";
-import { failedJsonEParses } from "./frontmatter-json-e-parse.ts";
+import { sameJsonESyntaxError } from "./frontmatter-json-e-parse.ts";
 import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
 import { parseTemplateSource } from "./template-parse.ts";
 
@@ -125,15 +125,14 @@ export function renderJsonEFrontmatterValue(
         { cause },
       );
     // A syntax error: parse the template's expressions again, with no data in
-    // scope, so the error that leaves here is recorded with its source.
-    const failed =
-      cause instanceof JsonESyntaxError ? failedJsonEParses(template) : [];
-    if (failed.length === 1)
-      parseTemplateSource(
-        { source: failed[0]!.source },
-        failed[0]!.parse,
-        failure,
-      );
+    // scope. When a parse gives the message json-e threw, the error that leaves
+    // here is recorded with that expression as its source.
+    const same =
+      cause instanceof JsonESyntaxError
+        ? sameJsonESyntaxError(template, cause)
+        : [];
+    if (same.length > 0)
+      parseTemplateSource({ source: same[0]!.source }, same[0]!.parse, failure);
     throw failure();
   }
 

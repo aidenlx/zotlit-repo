@@ -7,6 +7,9 @@ A template failure once showed a missing partial's name, an explanation and two 
 - **Detailed guidance in the preview:** competes with the result, and needs another route when the preview is closed.
 - **An expanded block below the source line:** moves source text as problems appear, and is hard to follow with several errors or an error in another template file.
 - **Expand on every detected problem:** temporary errors while the reader types keep changing the source space.
+- **Expand only on request:** adds a step after a deliberate failed attempt, such as a failed Run.
+- **Expand every problem at once:** the explanations compete for reading space; one selected explanation leaves room for its suggestion.
+- **Keep the split at every size, or collapse it on success:** squeezes the explanation, or moves the editor during a repair.
 - **Engine message first:** asks researchers who are not template experts to translate it into a repair.
 - **Copy only the friendly explanation:** loses the evidence that a helper needs.
 - **Copy the raw engine evidence:** an engine message, a cause or a stack can quote the item data that a template failed on, and researchers paste the report in public.
@@ -16,6 +19,9 @@ A template failure once showed a missing partial's name, an explanation and two 
 ## Consequences
 
 - The Problems area performs no repair: every diagnosis keeps text suggestions alone.
+- Expansion follows the reader's action: Show problem, a source marker, a failed Run, or an arrival from a failed note operation. Automatic checks keep the area as the reader left it, because a template is often invalid for a moment while the reader types.
+- The note name renders in its own step ahead of the note body, so a mistake in the Filename Template leaves the body on screen and a mistake elsewhere leaves the last working note name.
+- A document that fails to parse is worded apart from a paused or waiting check: one sentence for both named the wrong cause.
 - The repair target is a call in the source that this render read, naming the template the engine blamed. Attribution uses structured template names, never a path in an engine message.
 - When two attempts report a failure, deduplicate by structured cause, never by equal message text. A problem's identity holds no offset.
 - An open Problems area holds the selected problem until a check finds nothing or the reader reclaims the area.

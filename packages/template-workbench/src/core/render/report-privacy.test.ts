@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AnnotationExample } from "@zotlit/notes/core/template-preview/sample-annotations.ts";
 import { REPORT_MAX_LENGTH } from "@zotlit/notes/core/template/render-report.ts";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 import {
@@ -95,6 +96,7 @@ function property(value: string): string {
 function reports(source: string, data: Data): string[] {
   const result = renderProfile(source, data.snapshot, {
     annotation: data.annotation,
+    javascript: grantJavaScriptTemplates(),
   });
   expect(result.diagnostics).not.toHaveLength(0);
   return result.diagnostics.map((diagnostic) =>

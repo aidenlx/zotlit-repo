@@ -85,12 +85,16 @@ export interface JsonEParse {
 }
 
 const OPERATOR = /^\$[a-zA-Z][a-zA-Z0-9]*$/u;
+const EACH = /^each\([a-zA-Z_][a-zA-Z0-9_]*(?:,\s*[a-zA-Z_][a-zA-Z0-9_]*)?\)$/u;
+const BY = /^by\([a-zA-Z_][a-zA-Z0-9_]*\)$/u;
 
 /**
  * The parses that json-e makes of the expressions written in a template:
- * `$eval`, `$if`, the keys of `$switch` and `$match`, and the `${..}`
- * parts of strings and keys. json-e parses no other text: a value that comes
- * from data is never parsed as an expression.
+ * `$eval`, `$if`, the keys of `$switch` and `$match`, the `each(x)` of
+ * `$find`, the `by(x)` of `$sort`, and the `${..}` parts of strings and
+ * keys. The list can miss a construct of a later json-e: a caller publishes a
+ * message only when one of these parses gives the same message that json-e
+ * threw, so a missed construct loses the message and never shows another one.
  */
 export function jsonEParses(template: unknown): readonly JsonEParse[] {
   const found: JsonEParse[] = [];
@@ -106,7 +110,15 @@ export function jsonEParses(template: unknown): readonly JsonEParse[] {
     }
     if (value === null || typeof value !== "object") return;
     const entries: [string, unknown][] = Object.entries(value);
+    const keys = entries.map(([key]) => key);
+    const parsedKey = keys.includes("$find")
+      ? EACH
+      : keys.includes("$sort")
+        ? BY
+        : undefined;
     for (const [key, item] of entries) {
+      if (parsedKey?.test(key) && typeof item === "string")
+        found.push({ source: item, parse: () => parseExpression(item) });
       if ((key === "$eval" || key === "$if") && typeof item === "string") {
         found.push({ source: item, parse: () => parseExpression(item) });
         continue;
@@ -137,14 +149,22 @@ export function jsonEParses(template: unknown): readonly JsonEParse[] {
   return found;
 }
 
-/** The parses of a template that fail with a json-e syntax error. */
-export function failedJsonEParses(template: unknown): readonly JsonEParse[] {
+/**
+ * The parses of a template that fail with the same json-e syntax error, by
+ * its message, that json-e threw when it rendered the template.
+ */
+export function sameJsonESyntaxError(
+  template: unknown,
+  thrown: JsonESyntaxError,
+): readonly JsonEParse[] {
   return jsonEParses(template).filter(({ parse }) => {
     try {
       parse();
       return false;
     } catch (error) {
-      return error instanceof JsonESyntaxError;
+      return (
+        error instanceof JsonESyntaxError && error.message === thrown.message
+      );
     }
   });
 }

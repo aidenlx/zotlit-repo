@@ -260,7 +260,7 @@ holds the engine message only for an error that a parse of a template source
 threw: a document parse, or a parse that `parseTemplateSource` of
 `@zotlit/templates` recorded with the source it read. After a JSON-e syntax
 error, the expressions of that property are parsed again by themselves, with no
-data in scope, and the one that fails is recorded. It also holds the error
+data in scope, and a parse that fails with json-e's own message is recorded. It also holds the error
 classes, the location where the engine gives a position, and lines that our code
 cuts from a template source: for a recorded parse, from the source it read; for
 a Liquid runtime failure, from the Profile document, when the whole source that
