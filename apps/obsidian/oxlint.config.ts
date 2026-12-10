@@ -5,7 +5,7 @@ import baseConfig, {
   nodeFreeGlobals,
   nodeAllowed,
   nodeImportFix,
-  datePattern,
+  parentImportPattern,
 } from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
@@ -15,6 +15,12 @@ import {
   pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
+
+// A relative path reaches files that the @/ alias does not.
+const relativeImports = restrictImports(pluginTestImports, {
+  allow: [parentImportPattern],
+});
 
 export default defineConfig({
   extends: [baseConfig],
@@ -40,7 +46,7 @@ export default defineConfig({
       files: ["src/zt-main.ts"],
       rules: { "zotlit-runtime/no-app-kind-branch": "off" },
     },
-    ...pluginCodeOverrides({ testImports: pluginTestImports }),
+    ...pluginCodeOverrides(),
     {
       files: ["src/obsidian/**"],
       // Tests run in Node.
@@ -60,15 +66,13 @@ export default defineConfig({
     {
       // The rule tests import the Oxlint plugins from packages/config by path.
       files: ["src/lint/*.test.ts"],
-      rules: {
-        "no-restricted-imports": ["error", { patterns: [datePattern] }],
-      },
+      rules: { "no-restricted-imports": ["error", relativeImports] },
     },
     {
       // Node runs the scripts from source, where the @/ alias does not resolve.
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [datePattern] }],
+        "no-restricted-imports": ["error", relativeImports],
         "zotlit-imports/no-restricted-module": [
           "error",
           {

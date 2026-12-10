@@ -2,27 +2,28 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
 import {
+  effectIndexPath,
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = ["src/*/item-query/**"];
 
-const jobImports = {
-  ...runtimeImports,
-  paths: runtimeImports.paths.map((path) =>
-    path.name === "effect"
-      ? {
-          ...path,
-          importNames: path.importNames?.filter((name) => name !== "Scheduler"),
-        }
-      : path,
-  ),
-};
+const jobImports = restrictImports(runtimeImports, {
+  allow: [effectIndexPath],
+  add: [
+    {
+      ...effectIndexPath,
+      importNames: effectIndexPath.importNames?.filter(
+        (name) => name !== "Scheduler",
+      ),
+    },
+  ],
+});
 
 export default defineConfig({
   extends: [baseConfig],
@@ -38,7 +39,6 @@ export default defineConfig({
     // The draw latch hands a Promise to the DOM paint check.
     promiseBridge(["src/core/query-view/draw-latch.ts"]),
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
       services: SERVICES,
     }),
     {

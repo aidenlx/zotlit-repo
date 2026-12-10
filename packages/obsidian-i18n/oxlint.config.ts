@@ -6,6 +6,7 @@ import {
   nonEffectConfig,
   promiseBridge,
 } from "@zotlit/config/oxlint";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const buildFiles = [
   "bin.mjs",
@@ -29,17 +30,15 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          {
-            patterns: [
-              ...baseImports.patterns,
+          restrictImports(baseImports, {
+            add: [
               {
                 group: ["@inlang/**"],
                 message:
                   "Plugins bundle this file with the Language Pack runtime. Import the Inlang compiler in src/compiler.ts, behind the ./compiler and ./vite build entries.",
               },
             ],
-            paths: baseImports.paths,
-          },
+          }),
         ],
       },
     },

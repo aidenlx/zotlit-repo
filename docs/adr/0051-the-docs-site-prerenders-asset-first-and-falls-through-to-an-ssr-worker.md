@@ -51,8 +51,6 @@ Use the first browser language at the pre-paint head script and let any Chinese 
 
 Build an ISO publication day from the first Git author date in UTC. Use full history and fail for a shallow or absent clone.
 
-Keep Date at the Worker boundary for the render year and UTC release labels because this runtime lacks Temporal.
-
 ## Markdown assets and links
 
 Rewrite localized Markdown link destinations by source offset to preserve code, image destinations, labels, titles, and unrelated URLs. A definition used by an image remains in its authored form. HTML and JSX links keep their authored destinations, except components such as ActionLink that render ordinary Markdown. A Markdown destination that starts with `\/` is localized as one that starts with `/`, and the English direction decodes backslash escapes to find the `/zh-CN` prefix before removing it. Accepted limit: a character reference such as `&#47;` or `&sol;` at the start of a destination stays as written. [Link rewriting](https://github.com/aidenlx/zotlit-repo/issues/113) · [PR 243](https://github.com/aidenlx/zotlit-repo/pull/243)

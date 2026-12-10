@@ -1,19 +1,15 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, {
-  promiseBridge,
-  datePattern,
-  zustandPattern,
-  itemQuerySchemaPaths,
-} from "@zotlit/config/oxlint";
+import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
 import {
+  hoverPopoverPath,
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 export default defineConfig({
   extends: [baseConfig],
@@ -25,7 +21,7 @@ export default defineConfig({
     promiseBridge(["src/modal-answer.ts"]),
     // The view runner returns a Promise to the Obsidian view lifecycle.
     promiseBridge(["src/view-runner.ts"]),
-    ...pluginCodeOverrides({ testImports: pluginTestImports }),
+    ...pluginCodeOverrides(),
     {
       // The kit components own the look that call sites may not restyle (DESIGN.md).
       files: ["src/components/**"],
@@ -53,10 +49,7 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          {
-            patterns: [datePattern, zustandPattern],
-            paths: itemQuerySchemaPaths,
-          },
+          restrictImports(runtimeImports, { allow: [hoverPopoverPath] }),
         ],
       },
     },

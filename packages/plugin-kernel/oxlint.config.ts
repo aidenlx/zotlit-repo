@@ -2,46 +2,48 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
 import {
-  commonImports,
+  effectRuntimePaths,
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
-  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
+
+const wrapperModules = {
+  group: [
+    "./effect.ts",
+    "./effect-runtime.ts",
+    "./effect-worker.ts",
+    "./effect-worker-runtime.ts",
+    "./effect-vitest.ts",
+  ],
+  message:
+    'Import from "effect" or "@effect/vitest": the effectEntry Vite plugin (scripts/effect-entry.ts) resolves them to these wrappers.',
+};
+const kernelImports = restrictImports(runtimeImports, {
+  add: [
+    wrapperModules,
+    {
+      group: ["@zotlit/db/client/node"],
+      message:
+        "The kernel is host-free, and its tests hold it to that; take the database client as a value.",
+    },
+  ],
+});
 
 export default defineConfig({
   extends: [baseConfig],
   settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
-  rules: pluginCodeRules(
-    withPatterns(runtimeImports, [
-      {
-        group: [
-          "./effect.ts",
-          "./effect-runtime.ts",
-          "./effect-worker.ts",
-          "./effect-worker-runtime.ts",
-          "./effect-vitest.ts",
-        ],
-        message:
-          'Import from "effect" or "@effect/vitest": the effectEntry Vite plugin (scripts/effect-entry.ts) resolves them to these wrappers.',
-      },
-    ]),
-  ),
+  rules: pluginCodeRules(kernelImports),
   overrides: [
     // A MessageChannel message resolves the macrotask yield that non-Effect callers await.
     promiseBridge(["src/yield-to-main.ts"]),
     ...pluginCodeOverrides({
-      testImports: withPatterns(pluginTestImports, [
-        {
-          group: ["@zotlit/db/client/node"],
-          message:
-            "The kernel is host-free, and its tests hold it to that; take the database client as a value.",
-        },
-      ]),
+      testAllow: [wrapperModules],
+      imports: kernelImports,
     }),
     {
       // The helper that the rule points to.
@@ -88,7 +90,14 @@ export default defineConfig({
         "src/effect-worker.ts",
         "src/effect-worker-runtime.ts",
       ],
-      rules: { "no-restricted-imports": ["error", commonImports] },
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(kernelImports, {
+            allow: [wrapperModules, ...effectRuntimePaths],
+          }),
+        ],
+      },
     },
   ],
 });

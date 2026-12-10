@@ -18,6 +18,7 @@
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
     "./oxlint-secrets": "./oxlint-secrets.ts",
+    "./restrict-imports": "./restrict-imports.ts",
     "./runtime-zones": "./runtime-zones.ts"
   },
   "scripts": {

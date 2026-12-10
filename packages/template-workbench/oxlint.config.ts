@@ -6,7 +6,6 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -27,7 +26,6 @@ export default defineConfig({
       "src/desktop/cli/check-profile-document.ts",
     ]),
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
       services: SERVICES,
     }),
     {

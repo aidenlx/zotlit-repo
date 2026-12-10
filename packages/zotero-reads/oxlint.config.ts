@@ -68,7 +68,7 @@ export default defineConfig({
       files: ["src/__fixtures__/**"],
       rules: { "no-restricted-imports": ["error", pluginTestImports] },
     },
-    ...pluginCodeOverrides({ testImports: pluginTestImports }),
+    ...pluginCodeOverrides(),
     {
       // These adapters and tests create and stop their Workers themselves.
       files: [

@@ -1,31 +1,24 @@
 import { defineConfig } from "oxlint";
 
-import {
-  fileSystemAdapterPath,
-  nonEffectConfig,
-  parentImportPattern,
-} from "@zotlit/config/oxlint";
+import { baseImports, nonEffectConfig } from "@zotlit/config/oxlint";
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const contractOnly =
   "The reader contract crosses between two plugins: it takes Obsidian types only, so no Effect, Node, Zotero or ZotLit value reaches the other side.";
 
+const contractRestrictions = [
+  { group: ["*", "!obsidian", "!./*.ts"], message: contractOnly },
+  { name: "obsidian", allowTypeImports: true, message: contractOnly },
+];
+const contractImports = restrictImports(baseImports, {
+  add: contractRestrictions,
+});
+
 export default defineConfig({
   extends: [nonEffectConfig],
   rules: {
-    "no-restricted-imports": [
-      "error",
-      {
-        patterns: [
-          parentImportPattern,
-          { group: ["*", "!obsidian", "!./*.ts"], message: contractOnly },
-        ],
-        paths: [
-          { name: "obsidian", allowTypeImports: true, message: contractOnly },
-          fileSystemAdapterPath,
-        ],
-      },
-    ],
+    "no-restricted-imports": ["error", contractImports],
   },
   overrides: [
     secretAtSource,
@@ -33,7 +26,10 @@ export default defineConfig({
       // Tests and configs do not cross to the other plugin.
       files: ["src/**/*.test.ts", "*.config.ts"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [parentImportPattern] }],
+        "no-restricted-imports": [
+          "error",
+          restrictImports(contractImports, { allow: contractRestrictions }),
+        ],
       },
     },
   ],

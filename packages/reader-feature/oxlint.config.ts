@@ -6,7 +6,6 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   readerImports,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -15,5 +14,5 @@ export default defineConfig({
   settings: pluginCodeSettings,
   jsPlugins: pluginCodeJsPlugins,
   rules: pluginCodeRules(readerImports),
-  overrides: [...pluginCodeOverrides({ testImports: pluginTestImports })],
+  overrides: [...pluginCodeOverrides({ imports: readerImports })],
 });
