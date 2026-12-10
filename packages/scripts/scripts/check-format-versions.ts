@@ -39,6 +39,8 @@ try {
     release,
     "HEAD",
   ).split("\0");
+  // A moved file is read under its path in the release. The records are separated
+  // by NUL: the status, the old path and the new path.
   const releasedPath = new Map<string, string>();
   for (let i = 0; i + 2 < renames.length; i += 3)
     releasedPath.set(renames[i + 2]!, renames[i + 1]!);

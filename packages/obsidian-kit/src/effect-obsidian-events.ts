@@ -9,6 +9,11 @@ type Payload<E> = {
   [K in keyof E]: { readonly type: K; readonly args: E[K] };
 }[keyof E];
 
+/**
+ * One ordered intake for each layer. It subscribes before the caller registers
+ * a host callback, because a callback such as `onLayoutReady` or `onCleanCache`
+ * can fire at once.
+ */
 export const obsidianEvents = Effect.fnUntraced(function* <
   E extends { [K in keyof E]: unknown[] },
 >() {
@@ -61,6 +66,7 @@ export const obsidianEvents = Effect.fnUntraced(function* <
     consume,
     on,
     callback,
+    /** Each published payload that is not dispatched yet, also one that the stream buffers. */
     get pending() {
       return pending;
     },

@@ -17,6 +17,11 @@ export function observeExit<A, E>(
   });
 }
 
+/**
+ * The mask keeps a cancellation from falling between the fork and the wait. The
+ * join propagates an interruption of the child, also when the child interrupts
+ * its caller before the join starts.
+ */
 export function joinForked<A, E, E2, R>(
   fork: Effect.Effect<Fiber.Fiber<A, E>, E2, R>,
 ): Effect.Effect<A, E | E2, R> {

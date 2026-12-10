@@ -21,6 +21,7 @@ export const host = defineHost({
   settingTab: {
     top: ["resources", "account", "literature-notes"],
     pages: [
+      // First, because it extends the default Profile controls on the top page.
       "profiles",
       "note-import",
       "citations",

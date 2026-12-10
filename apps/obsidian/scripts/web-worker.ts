@@ -40,6 +40,7 @@ const NOTICES = {
 
 const WASM_GLUE = [/[\\/]@sqlite\.org[\\/]sqlite-wasm[\\/]dist[\\/]/];
 
+// The glue code of the dependency reads its own URL, which a bundled Worker lacks.
 function wasmGlueUrls(): Plugin {
   return {
     name: "wasm-glue-urls",

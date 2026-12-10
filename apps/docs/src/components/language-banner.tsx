@@ -90,6 +90,7 @@ export function LanguageBanner({ state }: { state: PageLocaleState }) {
 const STRIP_CLASS =
   "not-prose border-b border-fd-border/70 bg-fd-secondary py-2 text-fd-secondary-foreground";
 
+/** A native anchor: the router would apply its outgoing locale rewrite to a change of locale. */
 function StripText({
   message,
   href,

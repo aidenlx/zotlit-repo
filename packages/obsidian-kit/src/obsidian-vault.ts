@@ -63,8 +63,10 @@ export type VaultSource = Pick<
 
 export interface VaultShape {
   read(file: TFile): Effect.Effect<string, VaultError>;
+  /** Can reuse contents that Obsidian already holds. */
   cachedRead(file: TFile): Effect.Effect<string, VaultError>;
   resourcePath(path: string): Effect.Effect<string>;
+  /** Reads through the adapter, for a file outside the vault cache. */
   readPath(path: string): Effect.Effect<string, FileNotFound | VaultError>;
   process(
     file: TFile,
@@ -85,6 +87,11 @@ export interface VaultShape {
   getFileByPath(path: string): Effect.Effect<TFile | null>;
   getFolderByPath(path: string): Effect.Effect<TFolder | null>;
   getAbstractFileByPath(path: string): Effect.Effect<TAbstractFile | null>;
+  /**
+   * The path under the parent's cached spelling. Create or rename there: a disk
+   * that folds case can accept another spelling, and Obsidian then reports a file
+   * that its parent does not hold.
+   */
   underHeldParent(path: string): Effect.Effect<string>;
   getAbstractFileByPathInsensitive(
     path: string,
@@ -139,6 +146,8 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
         : source.getAbstractFileByPathInsensitive(parent);
     return held instanceof TFolder ? held : null;
   };
+  // Most creates miss, so this looks at the children of the parent and does not
+  // walk the full vault.
   const heldInAnyCase = (path: string): TAbstractFile | null => {
     const exact = source.getAbstractFileByPath(path);
     if (exact) return exact;

@@ -53,6 +53,11 @@ export function shellEntry(
     readonly #linkHandlers = new Map<string, ObsidianProtocolHandler | null>();
     #heldLinks: ObsidianProtocolData[] = [];
 
+    /**
+     * For external scripts and the End-to-end Run, which read it by name through
+     * Obsidian eval. In-bundle callers take explicit dependencies. It answers only
+     * after the start has committed.
+     */
     get services(): unknown {
       if (!this.#started) throw new Error("Plugin not loaded");
       return this.#started.services;
@@ -103,6 +108,7 @@ export function shellEntry(
       }
       workspace.onLayoutReady(() => {
         this.#start().catch((error: unknown) => {
+          // No onload awaits this start, and the entry has no Language Pack yet.
           new Notice(`Failed to load plugin ${this.manifest.name}`);
           // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the entry module stays free of Effect
           console.error(`Plugin failure: ${this.manifest.id}`, error);
@@ -116,6 +122,7 @@ export function shellEntry(
       if (this.unloaded) return;
       this.#started = await start(this);
       if (!this.#started) return;
+      // The links that arrived before the start, in their order.
       const held = this.#heldLinks;
       this.#heldLinks = [];
       for (const data of held) this.#linkHandlers.get(data.action)?.(data);
@@ -123,6 +130,7 @@ export function shellEntry(
 
     override onunload(): void {
       const started = this.#started;
+      // Before the asynchronous disposal.
       this.#started = undefined;
       started?.unload();
     }

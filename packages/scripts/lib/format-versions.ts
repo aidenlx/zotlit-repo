@@ -12,6 +12,12 @@ export interface FormatVersion {
   constant: string;
 }
 
+/**
+ * Register a new ZotLit-owned persisted format at version 1 with a top-level
+ * decimal integer literal. Keep upstream schema pins and Fixture copies with
+ * their owners. Zotero's minimum compatible version and CLI and wire protocol
+ * versions follow compatibility or exchange contracts.
+ */
 export const formatVersions: readonly FormatVersion[] = [
   {
     name: "Citation store",

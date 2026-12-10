@@ -22,6 +22,7 @@ export type FileManagerSource = Pick<
 >;
 
 export interface FileManagerShape {
+  /** Writes the Properties from disk: a caller that may find an open editor uses `live-text.ts`. */
   processFrontMatter(
     file: TFile,
     fn: (frontmatter: Record<string, unknown>) => void,
@@ -35,10 +36,12 @@ export interface FileManagerShape {
     sourcePath: string,
     options?: { readonly subpath?: string; readonly alias?: string },
   ): Effect.Effect<string>;
+  /** Obsidian chooses the folder from the user's settings. */
   getAvailablePathForAttachment(
     filename: string,
     sourcePath?: string,
   ): Effect.Effect<string, VaultError>;
+  /** Obsidian chooses the system trash, the vault trash or a permanent delete from the user's settings. */
   trashFile(file: TAbstractFile): Effect.Effect<void, VaultError>;
 }
 
@@ -56,6 +59,8 @@ export class FileManager extends Context.Service<
 export const makeFileManager = Effect.fnUntraced(function* (
   source: FileManagerSource,
 ) {
+  // Each member of `source` is read when a call needs it, so that a test that
+  // uses none can build the layer.
   const vault = yield* Vault;
   return FileManager.of({
     processFrontMatter: Effect.fn("FileManager.processFrontMatter")(
@@ -73,6 +78,7 @@ export const makeFileManager = Effect.fnUntraced(function* (
       const target = yield* vault.underHeldParent(path);
       yield* Effect.tryPromise({
         try: () => source.renameFile(file, target),
+        // Read before the call, because Obsidian can change the path of the file object.
         catch: vaultError("renameFile", file.path),
       });
     }),
@@ -121,6 +127,7 @@ export const layerFileManager: Layer.Layer<
   }),
 );
 
+/** A synchronous call for the Template rendering, which produces links inline. */
 export const markdownLinker: Effect.Effect<MarkdownLinker, never, FileManager> =
   Effect.gen(function* () {
     const context = yield* Effect.context<FileManager>();

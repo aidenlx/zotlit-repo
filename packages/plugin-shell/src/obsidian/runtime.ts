@@ -67,6 +67,8 @@ export async function createShellRuntime<F extends readonly Feature[]>(
   await runtime.context();
   built.settle();
   const bridge = effectBridge(runtime);
+  // The order on the stack: an unload disposes the feature hooks first, interrupts
+  // the CLI handlers next, and closes the graph last.
   const runCli = cliRunner(
     bridge,
     stack.use(new DisposableAbortController()).signal,

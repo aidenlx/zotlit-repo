@@ -43,6 +43,26 @@ describe("processLiveFrontMatter", () => {
   });
 });
 
+describe("processLiveFrontMatter over invalid YAML", () => {
+  it.each([
+    ["no view has the note open", false],
+    ["a view has the note open", true],
+  ])("fails and leaves the note as it is when %s", async (_, open) => {
+    const text = "---\ntitle: [My paper\nmy-notes: keep me\n---\nBody";
+    const host = createObsidianHost({ [PATH]: text });
+    if (open) host.openInEditor(host.file(PATH));
+
+    await expect(
+      processLiveFrontMatter(host.app, host.file(PATH), (fm) => {
+        fm["zotlit-profile"] = "Books";
+      }),
+    ).rejects.toThrow();
+
+    expect(host.text(PATH)).toBe(text);
+    expect(await readLiveText(host.app, host.file(PATH))).toBe(text);
+  });
+});
+
 describe("processLiveText", () => {
   it("rewrites a note no view has open on disk", async () => {
     const host = createObsidianHost({ [PATH]: "Old" });

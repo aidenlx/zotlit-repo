@@ -31,12 +31,14 @@ export function shellStart<
   return async (plugin) => {
     if (__DEV__) enableStartupLogging();
 
+    // Before the preflight, so that a notice outside the graph uses the active language.
     const languagePack = startI18n(
       plugin.app,
       host.languagePack,
       plugin.manifest,
     );
 
+    // Before the start acquires a resource.
     options?.preflight?.();
 
     await using stack = new AsyncDisposableStack();
@@ -50,6 +52,7 @@ export function shellStart<
     }).catch((error: unknown) =>
       reportStartupFailure(error, plugin.manifest.name),
     );
+    // The production logger has its sinks only after the graph is built.
     if (lateRelease) logLateRelease(plugin.manifest.id);
 
     if (plugin.unloaded) return undefined;
@@ -62,6 +65,8 @@ export function shellStart<
       services,
       runCli: services.runCli,
       unload: () => {
+        // Starts the last settings write now, so that a rapid re-enable reads it. A
+        // write that a view makes during its later cleanup uses the same handoff.
         services.bridge.runSync(services.settings.release);
 
         void owned.disposeAsync().catch((error: unknown) => {

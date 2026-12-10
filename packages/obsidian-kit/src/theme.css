@@ -1,7 +1,10 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme) prefix(zt);
 
+/* Same-name mappings are compile-time references, so that they do not override
+   the CSS variables of the host. */
 @theme inline reference {
+  /* Clears Tailwind's colors, so that only the palette of the host is available. */
   --color-*: initial;
 
   --color-transparent: transparent;
@@ -59,6 +62,7 @@
   --color-pink: var(--color-pink);
 
   --radius-*: initial;
+  /* For small marks: the native small radius can turn a square swatch into a circle. */
   --radius-xs: 2px;
   --radius-sm: var(--radius-s);
   --radius-md: var(--radius-m);
@@ -103,6 +107,8 @@
   --font-weight-semibold: var(--font-semibold);
   --font-weight-bold: var(--font-bold);
 
+  /* The host's cursor for controls: an arrow on desktop and a pointer on mobile, unless a
+     theme changes it. The name is apart from Tailwind's default cursor utility. */
   --cursor-clickable: var(--cursor);
   --cursor-link: var(--cursor-link);
 
@@ -128,11 +134,15 @@
 @source not "../../../**/*.md";
 @import "tw-animate-css" prefix(zt);
 
+/* The preflight applies only under `zt-root`, in a layer below the utilities, so
+   that spacing and border utilities win over it. Obsidian's unlayered controls
+   keep their native styles. */
 @layer base {
   .zt-root {
     @import "tailwindcss/preflight.css";
   }
 
+  /* Native Markdown output gets its own styles back; the plugin surface around it keeps the reset. */
   .zt-root .zt-native-markdown,
   .zt-root .zt-native-markdown *,
   .zt-root .zt-native-markdown::before,
@@ -143,6 +153,8 @@
   }
 }
 
+/* A styled scrollbar reserves a stable gutter. A native overlay scrollbar gets
+   padding at the edge, so that it cannot cover content. */
 @utility scroll-gutter {
   scrollbar-gutter: stable;
   body:not(.styled-scrollbars) & {

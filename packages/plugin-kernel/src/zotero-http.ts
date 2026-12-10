@@ -36,6 +36,10 @@ export const layerZoteroHttp: Layer.Layer<
   Effect.map(HttpClient.HttpClient, (client) => withZoteroHeaders(client)),
 );
 
+/**
+ * An aborted request may have reached Zotero, so the caller cannot infer whether
+ * it took effect.
+ */
 export function isTransportAbort(error: unknown): boolean {
   const cause =
     typeof error === "object" && error !== null && "cause" in error
