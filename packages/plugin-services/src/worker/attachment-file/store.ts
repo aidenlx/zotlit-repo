@@ -63,6 +63,14 @@ export function presentBytes(presence: PresenceMap): number {
 export interface FileOwner {
   readonly attachmentKey: string;
   readonly itemKey: string;
+  /** The file name, shown as the title of the tab that reads the file. */
+  readonly name: string;
+}
+
+/** An attachment whose file the store knows, read with no request. */
+export interface StoredAttachment {
+  readonly file: FileIdentity;
+  readonly owner: FileOwner;
 }
 
 export interface StoreUsage {
@@ -73,14 +81,18 @@ export interface StoreUsage {
 export class StoreFailed extends Schema.TaggedError<
   StoreFailed,
   { readonly brand: unique symbol }
->()("StoreFailed", { message: Schema.String }) {}
+>()("StoreFailed", {
+  message: Schema.String,
+  /** The name of the error the file system threw, such as `SecurityError`. */
+  errorName: Schema.optionalKey(Schema.String),
+}) {}
 
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {
     find(
       attachmentKey: string,
-    ): Effect.Effect<Option.Option<FileIdentity>, StoreFailed>;
+    ): Effect.Effect<Option.Option<StoredAttachment>, StoreFailed>;
     open(
       file: FileIdentity,
       owner: FileOwner,
@@ -95,6 +107,8 @@ export class AttachmentStore extends Context.Service<
       offset: number,
       bytes: Uint8Array,
     ): Effect.Effect<void, StoreFailed>;
+    /** Removes the bytes of `file` and each attachment that names it. */
+    drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
     keep(itemKey: string, kept: boolean): Effect.Effect<void, StoreFailed>;
     evict(limit: number): Effect.Effect<void, StoreFailed>;
     readonly usage: Effect.Effect<StoreUsage, StoreFailed>;

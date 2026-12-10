@@ -138,3 +138,28 @@ export const openCloudFile = Effect.fnUntraced(function* (
   };
   return { kind: "file", source, name: location.file.name };
 });
+
+/**
+ * The ranged source of the file that ZotLit Cloud holds for `key` now, or the
+ * reason that a read of it fails: the network of a file the store already
+ * names, asked for only when a read needs it.
+ */
+export const cloudSource = (
+  files: AccountFiles,
+  key: string,
+): Effect.Effect<RangedSource, SourceReadFailed, HttpClient.HttpClient> =>
+  openCloudFile(files, key).pipe(
+    Effect.catch((error) =>
+      failed("failed", `ZotLit Cloud gave no address: ${error._tag}`),
+    ),
+    Effect.flatMap((answer) =>
+      answer.kind === "unavailable"
+        ? failed(
+            RENEWAL_REFUSED[answer.reason.kind],
+            `ZotLit Cloud gave no address: ${answer.reason.kind}`,
+          )
+        : answer.source.kind === "ranged"
+          ? Effect.succeed(answer.source)
+          : failed("failed", "ZotLit Cloud gave no ranged source."),
+    ),
+  );

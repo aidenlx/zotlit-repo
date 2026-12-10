@@ -28,7 +28,7 @@ const failed = (error: StoreFailed | RpcClientError.RpcClientError) =>
 
 /** The AttachmentStore over an RPC client that `client` gives on each call. */
 export function storeOverClient(
-  client: Effect.Effect<AttachmentStoreClient>,
+  client: Effect.Effect<AttachmentStoreClient, StoreFailed>,
 ): AttachmentStore["Service"] {
   const call = <A>(
     run: (
@@ -44,7 +44,7 @@ export function storeOverClient(
       return Option.fromNullishOr(found);
     }),
     open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
-      const ranges = yield* call((rpc) => rpc.Open({ file, ...owner }));
+      const ranges = yield* call((rpc) => rpc.Open({ file, owner }));
       return presenceOf(ranges);
     }),
     read: Effect.fn("AttachmentStore.read")(function* (
@@ -62,6 +62,9 @@ export function storeOverClient(
     ) {
       yield* call((rpc) => rpc.Write({ file, offset, bytes }));
     }),
+    drop: Effect.fn("AttachmentStore.drop")(function* (file) {
+      yield* call((rpc) => rpc.Drop({ file }));
+    }),
     keep: Effect.fn("AttachmentStore.keep")(function* (
       itemKey: string,
       kept: boolean,
@@ -78,7 +81,7 @@ export function storeOverClient(
 }
 
 const spawnClient = Effect.fnUntraced(function* (
-  source: string,
+  source: BlobPart,
   folder: readonly string[],
 ) {
   const url = yield* Effect.acquireRelease(
@@ -120,17 +123,19 @@ const spawnClient = Effect.fnUntraced(function* (
 });
 
 /**
- * The AttachmentStore served by a Worker made from `source` over the store
- * folder at `folder`. The Worker starts on the first call and ends with the
- * scope.
+ * The AttachmentStore served by a Worker made from the code that `source`
+ * gives, over the store folder at `folder`. The code is read and the Worker
+ * starts on the first call; the Worker ends with the scope.
  */
 export const connectAttachmentStore = Effect.fnUntraced(function* (
-  source: string,
+  source: Effect.Effect<BlobPart, StoreFailed>,
   folder: readonly string[],
 ) {
   const scope = yield* Effect.scope;
   const client = yield* Effect.cached(
-    spawnClient(source, folder).pipe(Effect.provideService(Scope.Scope, scope)),
+    Effect.flatMap(source, (code) => spawnClient(code, folder)).pipe(
+      Effect.provideService(Scope.Scope, scope),
+    ),
   );
   return storeOverClient(client);
 });

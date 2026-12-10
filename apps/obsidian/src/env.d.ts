@@ -36,7 +36,7 @@ declare module "virtual:citation-parse-worker" {
 }
 
 declare module "virtual:attachment-store-worker" {
-  const source: string;
+  const source: () => string;
   export default source;
 }
 

@@ -1630,6 +1630,7 @@
   "notice_open_mobile_reader_install": "Install ZotLit Reader to open attachments on this device.",
   "notice_open_mobile_reader_turn_on": "Turn on ZotLit Reader to open attachments on this device.",
   "notice_open_mobile_reader_update": "Update {plugin} to open attachments on this device.",
+  "notice_open_mobile_update_webview": "Update Android System WebView from Google Play so that ZotLit can keep attachment files on this device.",
   "notice_protocol_invalid": "Invalid ZotLit protocol link.",
   "notice_protocol_update_obsidian": "Update ZotLit in Obsidian to use this version of ZotLit Companion, the Zotero add-on.",
   "notice_protocol_update_zotero": "Update ZotLit Companion, the Zotero add-on, to use this version of ZotLit.",

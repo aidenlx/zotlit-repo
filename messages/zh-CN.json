@@ -1209,6 +1209,7 @@
   "notice_open_mobile_reader_install": "安装 ZotLit Reader，即可在此设备上打开附件。",
   "notice_open_mobile_reader_turn_on": "启用 ZotLit Reader，即可在此设备上打开附件。",
   "notice_open_mobile_reader_update": "更新 {plugin}，即可在此设备上打开附件。",
+  "notice_open_mobile_update_webview": "请在 Google Play 中更新 Android System WebView，以便 ZotLit 在此设备上保存附件文件。",
   "notice_protocol_invalid": "ZotLit 协议链接无效。",
   "notice_protocol_update_obsidian": "更新 Obsidian 中的 ZotLit，以使用此版本的 ZotLit Companion（Zotero 扩展）。",
   "notice_protocol_update_zotero": "更新 ZotLit Companion（Zotero 扩展），以使用此版本的 ZotLit。",

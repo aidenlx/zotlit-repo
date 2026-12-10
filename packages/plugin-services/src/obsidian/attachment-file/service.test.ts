@@ -24,7 +24,7 @@ it.effect("starts no Worker when the layer builds", () =>
       },
     );
     yield* Layer.build(
-      layerAttachmentStore("").pipe(
+      layerAttachmentStore(() => "").pipe(
         Layer.provide(
           Layer.succeed(
             ObsidianApp,

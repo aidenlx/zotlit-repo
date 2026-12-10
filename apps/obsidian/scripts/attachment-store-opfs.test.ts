@@ -13,7 +13,10 @@ it.skipIf(!testElectron)(
   "reads ranges written out of order to OPFS back as the file after the store closes, unkeeps an item that was never kept, and reads a removed folder as empty",
   async () => {
     const source = exported(
-      await builtModule(attachmentStoreRoot("production")),
+      await builtModule({
+        ...attachmentStoreRoot("production"),
+        form: "string",
+      }),
     );
     const result = await runInElectron({
       entry: fileURLToPath(

@@ -125,16 +125,18 @@ describe("the head", () => {
 });
 
 describe("the owner", () => {
-  it("reads back the md5 and the item key", () => {
-    expect(decodeOwner(encodeOwner({ md5, itemKey }))).toEqual({
-      md5,
-      itemKey,
-    });
+  it("reads back the md5, the item key and the name", () => {
+    const owner = { md5, itemKey, name: "Lovelace 論文.pdf" };
+    expect(decodeOwner(encodeOwner(owner))).toEqual(owner);
   });
 
   it("reads a torn or foreign owner as absent", () => {
-    const bytes = encodeOwner({ md5, itemKey });
+    const bytes = encodeOwner({ md5, itemKey, name: "論文.pdf" });
     expect(decodeOwner(bytes.subarray(0, 39))).toBeNull();
-    expect(decodeOwner(new TextEncoder().encode("x".repeat(40)))).toBeNull();
+    expect(decodeOwner(bytes.subarray(0, 40))).toBeNull();
+    expect(decodeOwner(bytes.subarray(0, 41))).toBeNull();
+    expect(decodeOwner(bytes.subarray(0, -1))).toBeNull();
+    expect(decodeOwner(bytes.subarray(0, -2))).toBeNull();
+    expect(decodeOwner(new TextEncoder().encode("x".repeat(48)))).toBeNull();
   });
 });

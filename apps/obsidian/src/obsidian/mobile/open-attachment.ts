@@ -1,8 +1,9 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Scope } from "effect";
 import { HttpClient } from "effect/http";
 import type { PaneType } from "obsidian";
 
 import {
+  cloudSource,
   layerFileHttpClient,
   openCloudFile,
 } from "@zotlit/account/core/file-source.ts";
@@ -32,11 +33,24 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
   AttachmentSource,
+  FileIdentity,
   FileUnavailableReason,
+  RangedSource,
+  SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import type {
+  PresenceMap,
+  StoredAttachment,
+  StoreFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  AttachmentStore,
+  missingRanges,
+} from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
@@ -165,6 +179,25 @@ const documentSource = (
         read: (signal) => run(source.download, signal),
       };
 
+interface StoredFile extends StoredAttachment {
+  readonly presence: PresenceMap;
+}
+
+const holdsAll = ({ file, presence }: StoredFile) =>
+  missingRanges(presence, { start: 0, end: file.size }).length === 0;
+
+const sameFile = (a: FileIdentity, b: FileIdentity) =>
+  a.md5 === b.md5 && a.size === b.size;
+
+interface OpenRequest {
+  readonly target: OpenTarget;
+  readonly attachment: {
+    readonly key: string;
+    readonly groupID: number | null;
+  };
+  readonly pane: PaneType | boolean;
+}
+
 const subpathOf = (target: OpenTarget) =>
   target.kind === "annotation"
     ? formatAnnotationSubpath({
@@ -185,6 +218,9 @@ export const layerMobileTargetOpener = Layer.effect(
     const app = yield* ObsidianApp;
     const bridge = yield* scopedBridge;
     const http = yield* HttpClient.HttpClient;
+    const store = yield* AttachmentStore;
+    const scope = yield* Effect.scope;
+    let webViewNoticeShown = false;
     const username = library.reads.SourceIdentity({}).pipe(
       Effect.map((identity) =>
         identity.kind === "web-api" ? identity.username : null,
@@ -194,7 +230,7 @@ export const layerMobileTargetOpener = Layer.effect(
     const run = <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) =>
       bridge.runPromise(effect, { signal });
 
-    const refused = Effect.fnUntraced(function* (
+    const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
       attachment: { key: string; groupID: number | null },
     ) {
@@ -218,7 +254,92 @@ export const layerMobileTargetOpener = Layer.effect(
           },
         }),
       );
-      return { kind: "failed" } satisfies OpenOutcome;
+    });
+
+    const refused = (
+      refusal: OpenRefusal,
+      attachment: { key: string; groupID: number | null },
+    ) =>
+      Effect.as(notify(refusal, attachment), {
+        kind: "failed",
+      } satisfies OpenOutcome);
+
+    const withoutStore = Effect.fnUntraced(function* (failure: StoreFailed) {
+      yield* Effect.logWarning(
+        "The attachment store failed, so Open reads from ZotLit Cloud with no cache",
+        failure,
+      );
+      if (failure.errorName !== "SecurityError" || webViewNoticeShown) return;
+      webViewNoticeShown = true;
+      yield* notifier.show({ title: m.notice_open_mobile_update_webview() });
+    });
+
+    const storedOf = (key: string) =>
+      store.find(key).pipe(
+        Effect.flatMap((found) =>
+          Option.isNone(found)
+            ? Effect.succeed(Option.none<StoredFile>())
+            : Effect.map(
+                store.open(found.value.file, found.value.owner),
+                (presence) => Option.some({ ...found.value, presence }),
+              ),
+        ),
+        Effect.map((stored) => ({ usable: true, stored })),
+        Effect.catchTag("StoreFailed", (failure) =>
+          Effect.as(withoutStore(failure), {
+            usable: false,
+            stored: Option.none<StoredFile>(),
+          }),
+        ),
+      );
+
+    const itemKeyOf = (attachment: { key: string }, indexedKey: string) =>
+      library.reads
+        .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
+        .pipe(
+          Effect.map(({ attachments, parentItems }) => {
+            const parentID = attachments.find(
+              (found) => found.indexedKey === indexedKey,
+            )?.parentItemID;
+            return (
+              parentItems.find(({ itemID }) => itemID === parentID)?.key ??
+              attachment.key
+            );
+          }),
+          Effect.orElseSucceed(() => attachment.key),
+        );
+
+    const throughStore = (
+      file: FileIdentity,
+      presence: PresenceMap,
+      network: Effect.Effect<RangedSource, SourceReadFailed>,
+    ) =>
+      storeBackedSource({ store, file, presence, network }).pipe(
+        Effect.provideService(Scope.Scope, scope),
+      );
+
+    const show = Effect.fnUntraced(function* (
+      { target, attachment, pane }: OpenRequest,
+      name: string,
+      source: AttachmentSource,
+    ) {
+      const state = yield* connection.current;
+      if (state.status !== "connected")
+        return yield* refused(
+          { kind: "reader", status: readerStatus(state, readerInstalled(app)) },
+          attachment,
+        );
+      const subpath = subpathOf(target);
+      const reader = yield* Effect.tryPromise({
+        try: () =>
+          state.api.openSource(
+            documentSource({ key: target.attachmentKey, name, source }, run),
+            { pane, ...(subpath ? { subpath } : {}) },
+          ),
+        catch: (cause) => ReaderOpenFailed.make({ cause }),
+      });
+      if (reader === null) return yield* Effect.fail("not-shown" as const);
+      return { kind: "reader" } satisfies OpenOutcome;
     });
 
     const open = Effect.fnUntraced(function* (
@@ -231,37 +352,70 @@ export const layerMobileTargetOpener = Layer.effect(
         return yield* refused({ kind: "no-cloud" }, attachment);
       if (attachment.groupID !== null)
         return yield* refused({ kind: "group-library" }, attachment);
-      if (Option.isSome(plan) && (yield* plan.value.current) === "signed-out")
-        return yield* refused({ kind: "signed-out" }, attachment);
-      const answer = yield* openCloudFile(cloud.value, attachment.key).pipe(
+      const request: OpenRequest = { target, attachment, pane };
+      const files = cloud.value;
+      const later = cloudSource(files, attachment.key).pipe(
         Effect.provideService(HttpClient.HttpClient, http),
       );
-      if (answer.kind === "unavailable")
-        return yield* refused(answer.reason, attachment);
-      const state = yield* connection.current;
-      if (state.status !== "connected")
-        return yield* refused(
-          { kind: "reader", status: readerStatus(state, readerInstalled(app)) },
-          attachment,
+      const { usable, stored } = yield* storedOf(attachment.key);
+      if (Option.isSome(stored) && holdsAll(stored.value)) {
+        const { file, owner, presence } = stored.value;
+        const source = yield* throughStore(file, presence, later);
+        return yield* show(request, owner.name, source);
+      }
+      const signedOut =
+        Option.isSome(plan) && (yield* plan.value.current) === "signed-out";
+      const answer = signedOut
+        ? ({
+            kind: "unavailable",
+            reason: { kind: "signed-out" },
+          } as const)
+        : yield* openCloudFile(files, attachment.key).pipe(
+            Effect.provideService(HttpClient.HttpClient, http),
+          );
+      if (answer.kind === "unavailable") {
+        if (Option.isNone(stored))
+          return yield* refused(answer.reason, attachment);
+        const { file, owner, presence } = stored.value;
+        const source = yield* throughStore(file, presence, later);
+        const outcome = yield* show(request, owner.name, source);
+        if (outcome.kind === "reader") yield* notify(answer.reason, attachment);
+        return outcome;
+      }
+      const located = answer.source;
+      if (located.kind !== "ranged")
+        return yield* show(request, answer.name, located);
+      if (Option.isSome(stored) && sameFile(stored.value.file, located)) {
+        const { file, owner, presence } = stored.value;
+        const source = yield* throughStore(
+          file,
+          presence,
+          Effect.succeed(located),
         );
-      const subpath = subpathOf(target);
-      const reader = yield* Effect.tryPromise({
-        try: () =>
-          state.api.openSource(
-            documentSource(
-              {
-                key: target.attachmentKey,
-                name: answer.name,
-                source: answer.source,
-              },
-              run,
-            ),
-            { pane, ...(subpath ? { subpath } : {}) },
-          ),
-        catch: (cause) => ReaderOpenFailed.make({ cause }),
-      });
-      if (reader === null) return yield* Effect.fail("not-shown" as const);
-      return { kind: "reader" } satisfies OpenOutcome;
+        return yield* show(request, owner.name, source);
+      }
+      if (Option.isSome(stored))
+        yield* store
+          .drop(stored.value.file)
+          .pipe(
+            Effect.catchTag("StoreFailed", (failure) => withoutStore(failure)),
+          );
+      if (!usable) return yield* show(request, answer.name, located);
+      const owner = {
+        attachmentKey: attachment.key,
+        itemKey: yield* itemKeyOf(attachment, target.attachmentKey),
+        name: answer.name,
+      };
+      const presence = yield* store.open(located, owner).pipe(
+        Effect.asSome,
+        Effect.catchTag("StoreFailed", (failure) =>
+          Effect.as(withoutStore(failure), Option.none()),
+        ),
+      );
+      const source = Option.isSome(presence)
+        ? yield* throughStore(located, presence.value, Effect.succeed(located))
+        : located;
+      return yield* show(request, answer.name, source);
     });
 
     return TargetOpener.of({

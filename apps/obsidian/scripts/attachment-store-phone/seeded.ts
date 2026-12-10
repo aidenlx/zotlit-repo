@@ -1,6 +1,10 @@
 export const PROBE_SIZE = 8 * 1024 * 1024;
 export const PROBE_RANGE = 64 * 1024;
-export const PROBE_OWNER = { attachmentKey: "PRBE2345", itemKey: "PRBI2345" };
+export const PROBE_OWNER = {
+  attachmentKey: "PRBE2345",
+  itemKey: "PRBI2345",
+  name: "Probe.pdf",
+};
 
 function xorshift(seed: number) {
   let state = seed;
