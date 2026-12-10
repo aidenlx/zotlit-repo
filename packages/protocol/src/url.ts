@@ -419,35 +419,45 @@ export function parseProtocolQuery(
 
 export interface PublicLink<A extends string, Q> {
   readonly action: A;
+  readonly schema: Schema.Top;
   readonly query: (data: Record<string, unknown>) => Q;
 }
 
-const publicLink = <const A extends string, Q>(
+const publicLink = <
+  const A extends string,
+  S extends Schema.Top & Schema.ConstraintDecoder<unknown>,
+>(
   action: A,
-  query: (data: Record<string, unknown>) => Q,
-): PublicLink<A, Q> => ({ action, query });
+  schema: S,
+): PublicLink<A, S["Type"]> => {
+  const decode = Schema.decodeUnknownSync(schema);
+  return { action, schema, query: (data) => decode(data) };
+};
 
 export const publicLinks = {
-  open: publicLink(protocolActionId("open"), parseProtocolQuery),
-  update: publicLink(protocolActionId("update"), parseProtocolQuery),
-  updateMany: publicLink(batchProtocolActionId, parseProtocolBatchQuery),
-  updateAll: publicLink(updateAllProtocolActionId, parseUpdateAllProtocolQuery),
-  importNote: publicLink(importProtocolActionId, parseImportProtocolQuery),
+  open: publicLink(protocolActionId("open"), protocolQuerySchema),
+  update: publicLink(protocolActionId("update"), protocolQuerySchema),
+  updateMany: publicLink(batchProtocolActionId, protocolBatchQuerySchema),
+  updateAll: publicLink(
+    updateAllProtocolActionId,
+    updateAllProtocolQuerySchema,
+  ),
+  importNote: publicLink(importProtocolActionId, importProtocolQuerySchema),
   importNotes: publicLink(
     importManyProtocolActionId,
-    parseImportManyProtocolQuery,
+    importManyProtocolQuerySchema,
   ),
   importAllNotes: publicLink(
     importAllNotesProtocolActionId,
-    parseImportAllNotesProtocolQuery,
+    importAllNotesProtocolQuerySchema,
   ),
-  explore: publicLink(exploreProtocolActionId, parseExploreProtocolQuery),
+  explore: publicLink(exploreProtocolActionId, exploreProtocolQuerySchema),
   openAttachment: publicLink(
     openAttachmentProtocolActionId,
-    parseOpenAttachmentProtocolQuery,
+    openAttachmentProtocolQuerySchema,
   ),
   showInLibrary: publicLink(
     showInLibraryProtocolActionId,
-    parseShowInLibraryProtocolQuery,
+    showInLibraryProtocolQuerySchema,
   ),
 } as const;

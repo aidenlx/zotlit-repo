@@ -1,54 +1,138 @@
 [
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4"
   },
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "documentation at 2.2.0-beta.0",
+    "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4&profile=V1StGXR8Z5jd"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4&paneType=tab"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4&paneType=split"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4&paneType=window"
+  },
+  {
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4"
   },
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4&scope=metadata"
   },
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "documentation at 2.0.0-beta.1",
+    "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4&scope=full"
+  },
+  {
+    "madeBy": "documentation at 2.2.0-beta.0",
+    "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4&profile=V1StGXR8Z5jd"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4&scope=metadata&paneType=tab"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4&scope=metadata&paneType=split"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4&scope=metadata&paneType=window"
+  },
+  {
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/update-many?items=1%2C2%2C3&source-id=a1b2c3d4"
   },
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "Companion at zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/update-many?items=1%2C2%2C3&source-id=a1b2c3d4&scope=metadata"
+  },
+  {
+    "madeBy": "documentation at 2.0.0-beta.1",
+    "link": "obsidian://zotlit/update-many?items=1%2C2%2C3&source-id=a1b2c3d4&scope=full"
+  },
+  {
+    "madeBy": "documentation at 2.2.0-beta.0",
+    "link": "obsidian://zotlit/update-many?items=1%2C2%2C3&source-id=a1b2c3d4&profile=V1StGXR8Z5jd"
+  },
+  {
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/import-note?item=42&mode=note&source-id=a1b2c3d4"
   },
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "Companion at zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/import-note?item=42&mode=child&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "Companion at zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/import-notes?items=1%2C2%2C3&mode=note&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/import-notes?items=1%2C2%2C3&mode=child&source-id=a1b2c3d4"
   },
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/explore?item=42&source-id=a1b2c3d4"
   },
   {
-    "madeBy": "zt-2.0.0-beta.1",
+    "madeBy": "Companion at zt-2.0.0-beta.1",
     "link": "obsidian://zotlit/explore?item=42&source-id=a1b2c3d4&annotation=ABCD2345"
   },
   {
-    "madeBy": "zt-2.0.0",
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/explore?item=42&source-id=a1b2c3d4&paneType=tab"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/explore?item=42&source-id=a1b2c3d4&paneType=split"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/explore?item=42&source-id=a1b2c3d4&paneType=window"
+  },
+  {
+    "madeBy": "Companion at zt-2.0.0",
+    "link": "obsidian://zotlit/update-all?source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "Companion at zt-2.0.0",
     "link": "obsidian://zotlit/update-all?source-id=a1b2c3d4&library=7&collection=ABCD2345"
   },
   {
-    "madeBy": "zt-2.0.0",
+    "madeBy": "Companion at zt-2.0.0",
     "link": "obsidian://zotlit/import-all-notes?source-id=a1b2c3d4"
   },
   {
-    "madeBy": "zt-2.2.0-beta.1",
-    "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4&profile=V1StGXR8Z5jd&paneType=tab"
+    "madeBy": "Companion at zt-2.0.0",
+    "link": "obsidian://zotlit/import-all-notes?source-id=a1b2c3d4&library=7&collection=ABCD2345"
   },
   {
-    "madeBy": "zt-2.2.0-beta.1",
+    "madeBy": "Companion at zt-2.2.0-beta.1",
     "link": "obsidian://zotlit/open-attachment?item=9&source-id=a1b2c3d4"
   },
   {
-    "madeBy": "2.2.0-beta.5",
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open-attachment?item=9&source-id=a1b2c3d4&paneType=tab"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open-attachment?item=9&source-id=a1b2c3d4&paneType=split"
+  },
+  {
+    "madeBy": "Companion at zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open-attachment?item=9&source-id=a1b2c3d4&paneType=window"
+  },
+  {
+    "madeBy": "plugin template helper at 2.2.0-beta.5",
     "link": "obsidian://zotlit/show-in-library?item-key=ABCD2345g7"
   }
 ]

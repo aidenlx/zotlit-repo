@@ -164,7 +164,17 @@ export function compareReleasedEntries(
 ): string | null {
   if (released === null) return null;
   const entriesOf = (text: string) =>
-    (JSON.parse(text) as unknown[]).map((item) => JSON.stringify(item));
+    (JSON.parse(text) as unknown[]).map((item) =>
+      JSON.stringify(item, (_key, value: unknown) =>
+        value !== null && typeof value === "object" && !Array.isArray(value)
+          ? Object.fromEntries(
+              Object.entries(value).toSorted(([a], [b]) =>
+                a < b ? -1 : a > b ? 1 : 0,
+              ),
+            )
+          : value,
+      ),
+    );
   const kept = new Set(head === null ? [] : entriesOf(head));
   const missing = entriesOf(released).filter((item) => !kept.has(item));
   if (missing.length === 0) return null;

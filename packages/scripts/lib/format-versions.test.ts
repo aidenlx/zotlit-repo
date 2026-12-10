@@ -128,6 +128,16 @@ describe("entries that a release wrote", () => {
     ).toBeNull();
   });
 
+  it("reads an entry whose keys only changed their order as the same", () => {
+    expect(
+      compareReleasedEntries(
+        fixture,
+        json({ b: { d: 2, c: 1 }, a: 1 }),
+        json({ a: 1, b: { c: 1, d: 2 } }),
+      ),
+    ).toBeNull();
+  });
+
   it("refuses a released entry that HEAD changed or removed", () => {
     expect(
       compareReleasedEntries(fixture, json({ a: 2 }), json({ a: 1 })),
