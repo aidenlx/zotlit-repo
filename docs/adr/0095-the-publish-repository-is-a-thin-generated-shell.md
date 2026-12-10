@@ -78,8 +78,7 @@ Pack compares main.js alone.
 Replace Effect platform-node's eager HTTP loader at build time and
 require the replacement to match. The shell's lazy built-in pass
 then loads HTTP and HTTPS when first used, deferring their TLS and
-crypto dependencies. Pick the synchronous fflate path so importing
-the plugin does not start its Node worker support.
+crypto dependencies.
 
 ## Published plugin profiles
 

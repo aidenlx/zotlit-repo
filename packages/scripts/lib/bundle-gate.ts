@@ -132,6 +132,14 @@ export function developmentOnlyFailures(
     );
 }
 
+export function nodeWorkerFailures(file: string, code: string): string[] {
+  return code.includes("worker_threads")
+    ? [
+        `${file} holds "worker_threads", the Node worker support of fflate's Node build, which starts when the plugin loads. Alias fflate to fflate/browser (apps/obsidian/scripts/build-base.ts).`,
+      ]
+    : [];
+}
+
 export function checkBundleRuntime(
   name: string,
   {
@@ -317,6 +325,7 @@ export async function checkBundle(
       ...sizes.flatMap(({ failure }) => (failure ? [failure] : [])),
       ...checkSelectors("styles.css", styles),
       ...requires.failures,
+      ...nodeWorkerFailures("main.js", mainJs),
       ...(plugin.moduleLevelRuntime
         ? checkModuleLevelRequires("main.js", mainJs, plugin.moduleLevelRuntime)
         : []),
