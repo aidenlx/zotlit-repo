@@ -1,0 +1,161 @@
+import type { SourceReadFailed } from "#worker/attachment-file/source.ts";
+import type { ByteRange, PresenceMap } from "#worker/attachment-file/store.ts";
+import { Option, Schema } from "effect";
+
+import { ZoteroKey } from "#worker/attachment-file/layout.ts";
+import { missingRanges } from "#worker/attachment-file/store.ts";
+
+/**
+ * Keep on this device: the items whose PDF files stay whole in the attachment
+ * store of this vault on this device.
+ *
+ * - The kept set holds top-level items of My Library, not files: each PDF of a
+ *   kept item is kept, also one that Zotero adds to it later.
+ * - It is a device key of the vault (`app.saveLocalStorage`), so Obsidian Sync
+ *   carries none of it to another device, and a store that the system cleared
+ *   still knows what to download again. The store's `.kept` entries are its
+ *   copy for eviction, written again at each fill.
+ */
+export const KEPT_ITEMS_KEY = "zotlit-kept-items";
+
+export const KeptItems = Schema.Array(ZoteroKey);
+
+const decodeKept = Schema.decodeUnknownOption(KeptItems);
+
+/** The kept set that a device key holds; a value that does not decode is empty. */
+export function keptItemsOf(raw: unknown): ReadonlySet<ZoteroKey> {
+  return new Set(Option.getOrElse(decodeKept(raw), () => []));
+}
+
+/** Why a download stopped before the file was whole. */
+export type KeepStop =
+  | "signed-out"
+  | "plan-required"
+  | "offline"
+  | "not-in-source"
+  | "several-files"
+  | "store-failed"
+  | "failed";
+
+/** The download of one file of a kept item. */
+export type FileDownload =
+  | { readonly state: "queued" }
+  | { readonly state: "running"; readonly done: number; readonly total: number }
+  | { readonly state: "done"; readonly total: number }
+  | { readonly state: "failed"; readonly reason: KeepStop }
+  | { readonly state: "cancelled" };
+
+export type DownloadEvent =
+  | { readonly kind: "start"; readonly done: number; readonly total: number }
+  | { readonly kind: "progress"; readonly bytes: number }
+  | { readonly kind: "finish" }
+  | { readonly kind: "fail"; readonly reason: KeepStop }
+  | { readonly kind: "cancel" };
+
+export const QUEUED: FileDownload = { state: "queued" };
+
+/**
+ * queued → running → done; queued or running → failed or cancelled. A done,
+ * failed or cancelled download stays as it is: the next fill starts a new one.
+ */
+export function stepDownload(
+  download: FileDownload,
+  event: DownloadEvent,
+): FileDownload {
+  const live = download.state === "queued" || download.state === "running";
+  if (!live) return download;
+  switch (event.kind) {
+    case "start":
+      return download.state === "queued"
+        ? { state: "running", done: event.done, total: event.total }
+        : download;
+    case "progress":
+      return download.state === "running"
+        ? {
+            ...download,
+            done: Math.min(download.total, download.done + event.bytes),
+          }
+        : download;
+    case "finish":
+      return download.state === "running"
+        ? { state: "done", total: download.total }
+        : download;
+    case "fail":
+      return { state: "failed", reason: event.reason };
+    case "cancel":
+      return { state: "cancelled" };
+  }
+}
+
+/** What a kept item shows: the state of the download of its files together. */
+export type ItemKeep =
+  | { readonly state: "running"; readonly done: number; readonly total: number }
+  | { readonly state: "done"; readonly files: number }
+  | { readonly state: "failed"; readonly reason: KeepStop }
+  | { readonly state: "cancelled" };
+
+/** A running file makes the item run; otherwise a cancel, then a stop, tells. */
+export function itemKeep(files: Iterable<FileDownload>): ItemKeep {
+  const all = [...files];
+  let done = 0;
+  let total = 0;
+  for (const file of all) {
+    if (file.state === "running") {
+      done += file.done;
+      total += file.total;
+    } else if (file.state === "done") {
+      done += file.total;
+      total += file.total;
+    }
+  }
+  if (all.some(({ state }) => state === "queued" || state === "running"))
+    return { state: "running", done, total };
+  if (all.some(({ state }) => state === "cancelled"))
+    return { state: "cancelled" };
+  const failed = all.find((file) => file.state === "failed");
+  if (failed?.state === "failed")
+    return { state: "failed", reason: failed.reason };
+  return { state: "done", files: all.length };
+}
+
+/** The reason a read of the network gives, as the stop of a download. */
+export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
+  offline: "offline",
+  refused: "plan-required",
+  gone: "not-in-source",
+  changed: "failed",
+  failed: "failed",
+};
+
+/** Large sequential reads: the store keeps them as written. */
+export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
+/**
+ * At most this many reads in flight, so a download holds at most about
+ * three copies of each (the fetched body, the copy that the read returns, the
+ * message to the store's Worker) and never the whole file.
+ */
+export const KEEP_CONCURRENT_RANGES = 2;
+
+/** The ranges a download of a file of `size` bytes still reads, in file order. */
+export function rangesToKeep(
+  presence: PresenceMap,
+  size: number,
+  rangeBytes: number = KEEP_RANGE_BYTES,
+): readonly ByteRange[] {
+  return missingRanges(presence, { start: 0, end: size }).flatMap((gap) => {
+    const parts: ByteRange[] = [];
+    for (let start = gap.start; start < gap.end; start += rangeBytes)
+      parts.push({ start, end: Math.min(gap.end, start + rangeBytes) });
+    return parts;
+  });
+}
+
+export interface KeepOptions {
+  readonly rangeBytes: number;
+  readonly concurrentRanges: number;
+}
+
+export const KEEP_OPTIONS: KeepOptions = {
+  rangeBytes: KEEP_RANGE_BYTES,
+  concurrentRanges: KEEP_CONCURRENT_RANGES,
+};
