@@ -20,6 +20,7 @@ import type {
   MintAnswer,
   TokenPoll,
 } from "./device-flow.ts";
+import { signInPage } from "./sign-in-page.ts";
 
 const DEFAULT_INTERVAL_S = 5;
 const NAME_LIMIT = 100;
@@ -46,6 +47,7 @@ const decodeOAuthError = Schema.decodeUnknownOption(OAuthError);
 const decodeCredential = Schema.decodeUnknownOption(WebdavCredential);
 
 export function decodeDeviceCode(
+  line: WorkerLine,
   status: number,
   body: unknown,
 ):
@@ -56,13 +58,18 @@ export function decodeDeviceCode(
       ? Option.getOrUndefined(decodeDeviceCodeAnswer(body))
       : undefined;
   if (!answer) return failed("failed");
+  const page = signInPage(
+    line,
+    answer.verification_uri,
+    answer.verification_uri_complete,
+  );
+  if (page === undefined) return failed("failed");
   return {
     _tag: "Issued",
     code: {
       deviceCode: answer.device_code,
       userCode: answer.user_code,
-      verificationUri: answer.verification_uri,
-      verificationUriComplete: answer.verification_uri_complete,
+      page,
       expiresInMs: answer.expires_in * 1000,
       intervalMs: (answer.interval ?? DEFAULT_INTERVAL_S) * 1000,
     },
@@ -130,7 +137,7 @@ export async function requestDeviceCode(http: CloudHttp, line: WorkerLine) {
       resource: apiAudience,
     }),
   });
-  return decodeDeviceCode(status, body);
+  return decodeDeviceCode(line, status, body);
 }
 
 export async function pollToken(

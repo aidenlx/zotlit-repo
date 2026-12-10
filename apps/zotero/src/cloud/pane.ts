@@ -17,6 +17,7 @@ import {
   stopCloudFileSync,
   useCloudFileSync,
 } from "./file-sync.ts";
+import type { SignInPage } from "./sign-in-page.ts";
 import { zoteroFileSyncPort as port } from "./zotero-port.ts";
 
 import { l10nArgs, requireMessage } from "#lib/l10n.ts";
@@ -86,6 +87,8 @@ function paneElements(doc: Document) {
     stop: get("zotlit-cloud-stop"),
   };
 }
+
+const openPage = (page: SignInPage) => launchExternalUrl(page);
 
 function sleepIn(window: Window, ms: number, signal: AbortSignal) {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
@@ -221,7 +224,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
         fetch: (url, init) => fetch(url, init),
         sleep: (ms, signal) => sleepIn(window, ms, signal),
         now: () => Date.now(),
-        openPage: launchExternalUrl,
+        openPage,
         signal: aborter.signal,
       },
       dispatch,
@@ -271,11 +274,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     [
       ui.open,
       act("open", () => {
-        if (flow._tag === "Code") {
-          launchExternalUrl(
-            flow.verificationUriComplete ?? flow.verificationUri,
-          );
-        }
+        if (flow._tag === "Code") openPage(flow.page);
       }),
     ],
     [ui.pricing, act("pricing", () => launchExternalUrl(PRICING_URL))],

@@ -6,6 +6,7 @@ import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import type { Fetch } from "./cloud-api.ts";
 import { mintCredential, pollToken, requestDeviceCode } from "./cloud-api.ts";
 import type { FileSyncState, WebdavLogin } from "./file-sync.ts";
+import type { SignInPage } from "./sign-in-page.ts";
 
 export type FailReason =
   | "offline"
@@ -16,8 +17,7 @@ export type FailReason =
 
 export interface UserCode {
   readonly userCode: string;
-  readonly verificationUri: string;
-  readonly verificationUriComplete: string | undefined;
+  readonly page: SignInPage;
   readonly expiresAt: number;
   readonly intervalMs: number;
 }
@@ -139,7 +139,7 @@ export interface SignInDeps {
   readonly fetch: Fetch;
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly now: () => number;
-  readonly openPage: (url: string) => void;
+  readonly openPage: (page: SignInPage) => void;
   readonly signal: AbortSignal;
 }
 
@@ -164,7 +164,7 @@ export async function signInAndMint(
     });
     if (flow._tag !== "Code") return undefined;
     logger.info("waiting for approval of the device code");
-    deps.openPage(flow.verificationUriComplete ?? flow.verificationUri);
+    deps.openPage(flow.page);
     while (flow._tag === "Code") {
       await deps.sleep(flow.intervalMs, deps.signal);
       if (deps.now() >= flow.expiresAt) {

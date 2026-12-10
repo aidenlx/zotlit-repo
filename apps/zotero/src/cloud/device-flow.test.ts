@@ -12,6 +12,7 @@ import {
 } from "./cloud-api.ts";
 import type { Flow, FlowEvent, SignInDeps } from "./device-flow.ts";
 import { signInAndMint, step } from "./device-flow.ts";
+import type { SignInPage } from "./sign-in-page.ts";
 
 const DEVICE_CODE = "dc-91b0-secret";
 const ACCESS_TOKEN = "at-77aa-secret";
@@ -53,6 +54,7 @@ interface Sent {
 function server(
   tokenAnswers: { status: number; body: unknown }[],
   mint: { status: number; body: unknown },
+  code: unknown = codeAnswer,
 ) {
   const sent: Sent[] = [];
   const fetchFn: Fetch = async (url, init) => {
@@ -62,7 +64,7 @@ function server(
       body: init.body.toString(),
     });
     const answer = url.endsWith("/device/code")
-      ? { status: 200, body: codeAnswer }
+      ? { status: 200, body: code }
       : url.endsWith("/oauth2/token")
         ? (tokenAnswers.shift() ?? oauthError("authorization_pending"))
         : mint;
@@ -216,12 +218,82 @@ describe("signing in with the device flow", () => {
   });
 });
 
+describe("the sign-in page", () => {
+  const minted = { status: 201, body: credential };
+
+  it("opens verification_uri when the answer has no verification_uri_complete", async () => {
+    const { verification_uri_complete: _, ...plain } = codeAnswer;
+    const { fetchFn } = server(
+      [{ status: 200, body: tokenAnswer }],
+      minted,
+      plain,
+    );
+    const flow = run(fetchFn);
+
+    await flow.result;
+
+    expect(flow.opened).toEqual(["https://account-beta.zotlit.com/device"]);
+  });
+
+  it.each([
+    ["a file", "file:///Applications/Calculator.app"],
+    ["a script", "javascript:alert(document.domain)"],
+    ["http on the account host", "http://account-beta.zotlit.com/device"],
+    ["another host", "https://evil.example/device"],
+    ["the account host of another line", "https://account.zotlit.com/device"],
+    [
+      "a host that only starts with the account host",
+      "https://account-beta.zotlit.com.evil.example/device",
+    ],
+    [
+      "the account host as user info",
+      "https://account-beta.zotlit.com@evil.example/device",
+    ],
+    [
+      "user info on the account host",
+      "https://someone@account-beta.zotlit.com/device",
+    ],
+    ["text that is no address", "account-beta.zotlit.com/device"],
+  ])(
+    "opens nothing and ends the sign-in as failed for %s",
+    async (_, address) => {
+      const { sent, fetchFn } = server(
+        [{ status: 200, body: tokenAnswer }],
+        minted,
+        {
+          ...codeAnswer,
+          verification_uri: address,
+          verification_uri_complete: `${address}?user_code=WDJB-MJHT`,
+        },
+      );
+      const flow = run(fetchFn);
+
+      expect(await flow.result).toBeUndefined();
+      expect(flow.opened).toEqual([]);
+      expect(flow.last()).toEqual({ _tag: "Failed", reason: "failed" });
+      expect(sent.map((s) => s.url)).toEqual([`${ISSUER}/device/code`]);
+      expect(logs.some((record) => record.level === "warning")).toBe(true);
+      expect(JSON.stringify(logs)).not.toContain("WDJB-MJHT");
+    },
+  );
+
+  it("checks verification_uri too when verification_uri_complete is on the account site", async () => {
+    const { fetchFn } = server([], minted, {
+      ...codeAnswer,
+      verification_uri: "file:///Applications/Calculator.app",
+    });
+    const flow = run(fetchFn);
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.opened).toEqual([]);
+  });
+});
+
 describe("the flow", () => {
   const code: Flow = {
     _tag: "Code",
     userCode: "WDJB-MJHT",
-    verificationUri: "https://account-beta.zotlit.com/device",
-    verificationUriComplete: undefined,
+    page: "https://account-beta.zotlit.com/device" as SignInPage,
     expiresAt: 900_000,
     intervalMs: 5000,
   };
@@ -261,11 +333,11 @@ describe("the flow", () => {
 
 describe("decoding the answers of ZotLit Cloud", () => {
   it("reads a device code and takes 5 s when no interval is given", () => {
-    expect(decodeDeviceCode(200, codeAnswer)).toMatchObject({
+    expect(decodeDeviceCode("beta", 200, codeAnswer)).toMatchObject({
       _tag: "Issued",
       code: { userCode: "WDJB-MJHT", intervalMs: 5000, expiresInMs: 900_000 },
     });
-    expect(decodeDeviceCode(200, { user_code: "X" })).toEqual({
+    expect(decodeDeviceCode("beta", 200, { user_code: "X" })).toEqual({
       _tag: "Failed",
       reason: "failed",
     });
