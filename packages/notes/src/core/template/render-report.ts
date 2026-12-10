@@ -14,9 +14,10 @@ export const REPORT_MAX_LENGTH = 12_000;
 
 const TEMPLATE_DATA = "[template data]";
 const WITHHELD =
-  "[withheld: the failure was captured without its template data]";
+  "[left out: this text can contain your Zotero data. Read it in full in the Problems area of the Template Workbench]";
 const CUT = "\n[cut to the report limit]";
 const SHORTEST_MASKED = 4;
+const QUOTES = ['"', "'", "`"];
 
 /**
  * The template data that one attempt read, kept to mask it out of engine text
@@ -55,18 +56,24 @@ export class AttemptData {
     if (values.length === 0) return text;
     const hidden = new Uint8Array(text.length);
     for (const value of values) {
+      const word = PLAIN_WORD.test(value);
       for (
         let at = text.indexOf(value);
         at >= 0;
         at = text.indexOf(value, at + 1)
       )
-        hidden.fill(1, at, at + value.length);
+        if (!word || standsAlone(text, at, at + value.length))
+          hidden.fill(1, at, at + value.length);
     }
     for (const { from, to } of quotedRuns(text)) {
       const fragment = text.slice(from, to);
       if (
         !this.#source.includes(fragment) &&
-        values.some((value) => value.includes(fragment))
+        values.some((value) =>
+          PLAIN_WORD.test(fragment)
+            ? value === fragment
+            : value.includes(fragment),
+        )
       )
         hidden.fill(1, from, to);
     }
@@ -77,6 +84,24 @@ export class AttemptData {
     }
     return masked;
   }
+}
+
+/**
+ * A value of one plain word can be a word the engine writes too ("read", "line",
+ * "Template"), so it is masked only where it stands alone: a whole line, a whole
+ * message after the error name, or a whole quoted run. Elsewhere it stays.
+ */
+const PLAIN_WORD = /^\p{L}+$/u;
+const ERROR_NAME = /^[\w$]*: $/u;
+
+function standsAlone(text: string, from: number, to: number): boolean {
+  const quote = text[from - 1];
+  if (quote !== undefined && QUOTES.includes(quote) && text[to] === quote)
+    return true;
+  const lineEnd = text.indexOf("\n", to);
+  const after = lineEnd < 0 ? text.slice(to) : text.slice(to, lineEnd);
+  const before = text.slice(text.lastIndexOf("\n", from - 1) + 1, from);
+  return after === "" && (before === "" || ERROR_NAME.test(before));
 }
 
 function dataValues(roots: readonly unknown[], source: string): string[] {
@@ -120,8 +145,7 @@ function quotedRuns(text: string): { from: number; to: number }[] {
     const char = text[at]!;
     if (char === "\n") open = null;
     else if (open === null) {
-      if (char === '"' || char === "'" || char === "`")
-        open = { quote: char, at };
+      if (QUOTES.includes(char)) open = { quote: char, at };
     } else if (char === open.quote) {
       if (at - open.at - 1 >= SHORTEST_MASKED)
         runs.push({ from: open.at + 1, to: at });
@@ -413,14 +437,50 @@ export function captureRenderReport({
   };
 }
 
-function field(label: string, value: ReportText | undefined): string {
-  return `${label}: ${value === undefined || value.length === 0 ? REPORT_UNAVAILABLE : value}`;
+const LABELS = [
+  "Engine message",
+  "Problem code",
+  "Engine name",
+  "Reported location",
+  "Engine location",
+  "Calling template",
+  "Repair target",
+  "Document section",
+  "Cause",
+  "Source excerpt",
+  "Stack",
+  "Captured at",
+  "Trigger",
+  "Attempt",
+  "Template document",
+  "Template language",
+  "Rendering root",
+  "Render options",
+  "Selection",
+  "Source revision",
+  "Snapshot revision",
+  "ZotLit version",
+  "Host version",
+  "Engine version",
+] as const;
+type Label = (typeof LABELS)[number];
+
+const TITLE = "ZotLit template error report" as ReportText;
+const BLANK = "" as ReportText;
+
+function field(label: Label, value: ReportText | undefined): ReportText {
+  return `${label}: ${value === undefined || value.length === 0 ? REPORT_UNAVAILABLE : value}` as ReportText;
 }
 
-function block(label: string, value: ReportText | undefined): string {
+function block(label: Label, value: ReportText | undefined): ReportText {
   return value === undefined || value.length === 0
     ? field(label, undefined)
-    : `${label}:\n${value}`;
+    : (`${label}:\n${value}` as ReportText);
+}
+
+/** Joins the lines of the copied report: each line is ReportText. */
+export function joinReport(lines: readonly ReportText[]): string {
+  return lines.join("\n");
 }
 
 function renderOptions(identity: RenderIdentity): ReportText | undefined {
@@ -476,11 +536,11 @@ export function formatRenderReport(report: RenderReport): string {
   const read =
     evidence?.read instanceof AttemptData ? evidence.read : AttemptData.unknown;
   const compose = (free: FreeText) =>
-    [
-      "ZotLit template error report",
-      "",
+    joinReport([
+      TITLE,
+      BLANK,
       block("Engine message", free.message),
-      "",
+      BLANK,
       field("Problem code", fromHost(report.code)),
       field("Engine name", fromEngine(evidence?.name, read)),
       field(
@@ -496,13 +556,13 @@ export function formatRenderReport(report: RenderReport): string {
       field("Calling template", fromEngine(fromVaultPath(report.caller), read)),
       field("Repair target", fromHost(report.repairTarget)),
       field("Document section", fromHost(report.section)),
-      "",
+      BLANK,
       block("Cause", free.cause),
-      "",
+      BLANK,
       block("Source excerpt", free.excerpt),
-      "",
+      BLANK,
       block("Stack", free.stack),
-      "",
+      BLANK,
       field("Captured at", fromHost(report.capturedAt)),
       field("Trigger", fromHost(report.trigger)),
       field("Attempt", fromHost(report.sequence)),
@@ -516,7 +576,7 @@ export function formatRenderReport(report: RenderReport): string {
       field("ZotLit version", fromHost(context.zotlitVersion)),
       field("Host version", fromHost(context.hostVersion)),
       field("Engine version", fromHost(context.engineVersion)),
-    ].join("\n");
+    ]);
   let free: FreeText = {
     message: fromEngine(evidence?.message, read),
     cause: fromEngine(evidence?.causes?.join("\n"), read),

@@ -258,8 +258,10 @@ message. `read` is the `AttemptData` of that attempt (`requestData(request)` for
 a render request), so the report can mask the template data that engine text
 quotes. The scheduler pairs it with that attempt through `captureRenderReport`
 and hands the result's diagnostics a `report`; `formatRenderReport` is the one
-serializer, so displayed and copied text are the same string; it prints only
-`ReportText`, which the mints of `render-report.ts` make. Its labels and
+serializer, so displayed and copied text are the same string. Each line it
+joins is `ReportText`: a mint of `render-report.ts` makes it, and lint refuses a
+cast to it in other files. `fromHost` and `fromVaultPath` take any string, so
+review checks that their callers pass no template data. Its labels and
 its `unavailable` marker stay English: a report travels to an issue or the
 community, where one format keeps reports comparable. A scheduler's
 `reportContext` names the Template Document, language, rendering root, Item,

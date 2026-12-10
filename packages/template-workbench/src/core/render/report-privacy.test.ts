@@ -34,34 +34,63 @@ const STRUCTURAL = new Set([
   "type",
 ]);
 
-let marks = 0;
-/** Puts a recognisable marker into every researcher-written string of the data. */
-function marked<T>(value: T): T {
-  if (typeof value === "string") return `${MARK}${++marks}-${value}` as T;
-  if (Array.isArray(value)) return value.map(marked) as T;
+/** Gives every researcher-written string of the data a new value. */
+function rewritten<T>(value: T, next: (old: string) => string): T {
+  if (typeof value === "string") return next(value) as T;
+  if (Array.isArray(value))
+    return value.map((entry: unknown) => rewritten(entry, next)) as T;
   if (value === null || typeof value !== "object") return value;
   if ("$helper" in value) return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, field]) => [
       key,
-      STRUCTURAL.has(key) ? field : marked(field),
+      STRUCTURAL.has(key) ? field : rewritten(field, next),
     ]),
   ) as T;
 }
 
+interface Data {
+  readonly snapshot: ItemSnapshot;
+  readonly annotation: AnnotationExample;
+}
+
 const sample = SAMPLE_ITEMS[0]!;
-const snapshot: ItemSnapshot = {
-  ...sample,
-  roots: marked(sample.roots),
-};
 const example = SAMPLE_ANNOTATIONS[0]!;
-const annotation: AnnotationExample = {
-  ...example,
-  root: marked({
-    ...example.root,
-    text: `${String(example.root.text)} ${"a long annotation ".repeat(400)}`,
-  }),
-};
+
+function dataOf(
+  next: (old: string) => string,
+  fields: Readonly<Record<string, string>> = {},
+): Data {
+  const roots = rewritten(sample.roots, next);
+  return {
+    snapshot: {
+      ...sample,
+      roots: {
+        ...roots,
+        note: { ...roots.note, ...fields },
+        filename: { ...roots.filename, ...fields },
+      },
+    },
+    annotation: { ...example, root: rewritten(example.root, next) },
+  };
+}
+
+let marks = 0;
+/** A recognisable marker in every researcher-written string of the data. */
+const marked: Data = (() => {
+  const data = dataOf((old) => `${MARK}${++marks}-${old}`);
+  return {
+    ...data,
+    annotation: {
+      ...data.annotation,
+      root: {
+        ...data.annotation.root,
+        text: `${String(data.annotation.root.text)} ${"a long annotation ".repeat(400)}`,
+      },
+    },
+  };
+})();
+const { snapshot } = marked;
 
 function profile(body: string, format = "{{ zt.text }}"): string {
   const start = DEFAULT_PROFILE_SOURCE.replace("# {{ zt.title }}", body);
@@ -90,8 +119,10 @@ function property(value: string): string {
   );
 }
 
-function reports(source: string): string[] {
-  const result = renderProfile(source, snapshot, { annotation });
+function reports(source: string, data: Data = marked): string[] {
+  const result = renderProfile(source, data.snapshot, {
+    annotation: data.annotation,
+  });
   expect(result.diagnostics).not.toHaveLength(0);
   return result.diagnostics.map((diagnostic) =>
     formatRenderReport(
@@ -105,7 +136,7 @@ function reports(source: string): string[] {
           document: `Research/${VAULT_MARK} seminar/Literature.md`,
           language: "liquid",
           root: "note",
-          selection: snapshot.item.indexedKey,
+          selection: data.snapshot.item.indexedKey,
         },
       }),
     ),
@@ -136,8 +167,9 @@ const FAILURES = {
 describe("the copied error report", () => {
   it("renders the marked data without a failure", () => {
     expect(
-      renderProfile(DEFAULT_PROFILE_SOURCE, snapshot, { annotation })
-        .diagnostics,
+      renderProfile(DEFAULT_PROFILE_SOURCE, snapshot, {
+        annotation: marked.annotation,
+      }).diagnostics,
     ).toEqual([]);
   });
 
@@ -163,6 +195,69 @@ describe("the copied error report", () => {
     expect(
       reports(FAILURES["a cut of a value that the engine quotes"])[0],
     ).toContain("is not valid JSON");
+  });
+});
+
+/** Words that engine messages hold too; "at", "of" and "not" are shorter than any masked value. */
+const WORDS = [
+  "read",
+  "Template",
+  "found",
+  "line",
+  "string",
+  "undefined",
+  "not",
+  "at",
+  "of",
+  "Error",
+  "illegal",
+];
+let word = 0;
+const ordinary = dataOf(() => WORDS[word++ % WORDS.length]!, {
+  title: "Methods",
+});
+let token = 0;
+const neutral = dataOf(
+  () => `Zqxv${String.fromCodePoint(97 + (token++ % 26))}`,
+  { title: "Zqxvtitle" },
+);
+
+const ORDINARY_FAILURES = {
+  "a Liquid syntax error": profile("{% if zt.title %} unclosed"),
+  "an illegal Liquid tag": profile("{% for note i zt.notes %}{% endfor %}"),
+  "an unknown Liquid filter": profile("{{ zt.title | no_such_filter }}"),
+  "a missing partial": profile('{% render "missing-note" %}'),
+  "an Eta undefined property": eta("<%= zt.title.foo.bar %>"),
+  "an Eta syntax error": eta("<%= zt.title( %>"),
+  "a JSON-e type error": property('{"$eval":"zt.title - 1"}'),
+  "a JSON-e undefined property": property('{"$eval":"zt.nowhere.deep"}'),
+} as const;
+
+describe("data made of ordinary words", () => {
+  it.each(Object.entries(ORDINARY_FAILURES))(
+    "keeps the engine's own words of %s",
+    (_name, source) => {
+      // One call site, so both stacks name the same frame.
+      const [words, plain] = [ordinary, neutral].map((data) =>
+        reports(source, data),
+      );
+      expect(words).toEqual(plain);
+    },
+  );
+
+  it("masks a one-word title that the engine quotes or gives alone", () => {
+    for (const source of [
+      eta("<% throw new Error(zt.title) %>"),
+      profile("{% render zt.title %}"),
+    ])
+      for (const text of reports(source, ordinary))
+        expect(text).not.toContain("Methods");
+  });
+
+  it("keeps a one-word title inside a sentence of the engine", () => {
+    // The engine's words win here: a plain word inside its sentence cannot be told from them.
+    const [text] = reports(property('{"$eval":"zt.title(1)"}'), ordinary);
+    expect(text).toContain("Methods is not callable");
   });
 });
 

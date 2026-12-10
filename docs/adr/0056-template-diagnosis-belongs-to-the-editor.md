@@ -59,8 +59,9 @@ while the reader edits or changes the selection. Technical details shows the
 exact report text, and Copy error report remains available while that
 disclosure is collapsed. This gives issue investigation the original evidence while researchers can work from the plain explanation.
 Researchers paste the copied report in public forums to ask for help, so the
-report masks the template data and vault folders that engine text quotes; logs
-and template data reach a helper only through their own collection steps.
+report masks the template data that engine text quotes and names each template
+file without its vault folders; logs and template data reach a helper only
+through their own collection steps.
 
 Preview retention is per preview surface. One attempt renders the note name,
 the note body, the annotation, the Citation text, and a Shared Partial apart:
