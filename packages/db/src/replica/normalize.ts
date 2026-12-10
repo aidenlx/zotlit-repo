@@ -1,6 +1,12 @@
 import type { CreatorFieldMode } from "#lib/zt-creator.ts";
 
 import { logLibrary } from "@zotlit/shared/logging";
+import { isSingleFieldCreator } from "@zotlit/zotero-api";
+import type {
+  Collection as WebApiCollection,
+  Item as WebApiItem,
+  ItemData as WebApiItemData,
+} from "@zotlit/zotero-api";
 import {
   accessDateToSql,
   annotationColor,
@@ -19,11 +25,6 @@ import {
   wrapNote,
 } from "@zotlit/zotero-compat";
 import { isMultipartDate } from "@zotlit/zotero-types/date";
-import type {
-  WebApiCollection,
-  WebApiItem,
-  WebApiItemData,
-} from "@zotlit/zotero-types/web-api";
 
 import type { ReplicaVocabulary } from "./vocabulary.ts";
 
@@ -431,7 +432,7 @@ function normalizeCreators(
     let firstName = "";
     let lastName: string;
     let fieldMode: CreatorFieldMode = 0;
-    if ("name" in creator) {
+    if (isSingleFieldCreator(creator)) {
       lastName = normalizeText(creator.name);
       fieldMode = 1;
     } else {

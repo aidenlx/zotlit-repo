@@ -19,9 +19,17 @@ export {
   Collection,
   CslItem,
   Group,
+  isSingleFieldCreator,
   Item,
   KeyDescription,
   VersionMap,
+} from "./object.ts";
+export type {
+  CollectionData,
+  Creator,
+  ItemData,
+  Library,
+  Tag,
 } from "./object.ts";
 export { Source } from "./source.ts";
 export { DeletionList, SettingList, WebApi } from "./web-api.ts";

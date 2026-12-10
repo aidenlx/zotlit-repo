@@ -2,10 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type {
-  WebApiCollection,
-  WebApiItem,
-  WebApiItemData,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  Item as WebApiItem,
+  ItemData as WebApiItemData,
+} from "@zotlit/zotero-api";
 
 import { writeRecords } from "./__fixtures__/write-records.ts";
 import { createReplica } from "./create.ts";

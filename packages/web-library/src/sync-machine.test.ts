@@ -5,7 +5,7 @@ import { describe, expect } from "vitest";
 
 import { closeState } from "@zotlit/db/replica";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
-import type { WebApiKey, WebApiLinkMode } from "@zotlit/zotero-types/web-api";
+import type { ItemData, KeyDescription as WebApiKey } from "@zotlit/zotero-api";
 
 import type { FakeLibrary } from "./__fixtures__/fake-zotero-api.ts";
 import type { SyncHarness } from "./__fixtures__/harness.ts";
@@ -19,6 +19,8 @@ import {
 import { libraryRows } from "./__fixtures__/replica-rows.ts";
 import type { Random } from "./__fixtures__/workload-library.ts";
 import { seededRandom } from "./__fixtures__/workload-library.ts";
+
+type WebApiLinkMode = NonNullable<ItemData["linkMode"]>;
 
 const SEEDS = Number(process.env["ZOTLIT_SYNC_SEEDS"] ?? 200);
 const FIRST_SEED = Number(process.env["ZOTLIT_SYNC_SEED"] ?? 1);

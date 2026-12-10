@@ -16,6 +16,7 @@
     "lint": "oxlint"
   },
   "dependencies": {
+    "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "drizzle-orm": "catalog:",
     "vitest": "catalog:"

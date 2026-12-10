@@ -16,7 +16,6 @@
     "./keys": "./src/keys.ts",
     "./uri": "./src/uri.ts",
     "./vocabulary": "./src/vocabulary.ts",
-    "./web-api": "./src/web-api.ts",
     "./schema.json": "./zotero-schema/schema.json",
     "./fixtures/item-to-csl.json": "./fixtures/item-to-csl.json",
     "./package.json": "./package.json"

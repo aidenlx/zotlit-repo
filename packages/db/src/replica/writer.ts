@@ -2,8 +2,8 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
+import type { Item as WebApiItem } from "@zotlit/zotero-api";
 import { instantToSql } from "@zotlit/zotero-compat";
-import type { WebApiItem } from "@zotlit/zotero-types/web-api";
 
 import type {
   ReplicaBatch,

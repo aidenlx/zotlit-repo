@@ -5,11 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { countStatements } from "@zotlit/db-testing";
 import type {
-  WebApiCollection,
-  WebApiGroup,
-  WebApiGroupData,
-  WebApiItem,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+} from "@zotlit/zotero-api";
 
 import {
   buildRecords,
@@ -46,6 +45,8 @@ import { drain, emptyReport, ReplicaWriter } from "./writer.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
 import { checkDatabaseLayout } from "#item-query/layout.ts";
+
+type WebApiGroupData = WebApiGroup["data"];
 
 const NOW = Temporal.Instant.from("2026-11-26T12:00:00Z");
 
@@ -187,7 +188,7 @@ const GROUP: WebApiGroup = {
     name: "New group",
     type: "Private",
     owner: 7,
-  } satisfies Partial<WebApiGroupData> as WebApiGroupData,
+  } satisfies Partial<WebApiGroupData>,
 };
 
 function manyRecords(

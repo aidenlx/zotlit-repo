@@ -18,10 +18,10 @@ import {
 } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type {
-  WebApiCreator,
-  WebApiItem,
-  WebApiItemData,
-} from "@zotlit/zotero-types/web-api";
+  Creator as WebApiCreator,
+  Item as WebApiItem,
+  ItemData as WebApiItemData,
+} from "@zotlit/zotero-api";
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 

@@ -5,10 +5,10 @@ import { sql } from "drizzle-orm";
 
 import { regex } from "@zotlit/config/regex";
 import type {
-  WebApiCollection,
-  WebApiGroup,
-  WebApiItem,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+} from "@zotlit/zotero-api";
 
 import {
   ACTIVITY_COMMITS,

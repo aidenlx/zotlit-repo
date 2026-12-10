@@ -7,18 +7,18 @@ import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import type {
-  WebApiCollection,
-  WebApiCreator,
-  WebApiGroup,
-  WebApiItem,
-  WebApiItemData,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  Creator as WebApiCreator,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+  ItemData as WebApiItemData,
+} from "@zotlit/zotero-api";
+import golden from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
+import sandbox from "@zotlit/zotero-api/fixtures/web-api-sandbox-user.json" with { type: "json" };
 
 import { openNodeReplica } from "./__fixtures__/parity.ts";
 import { replicaViolations } from "./__fixtures__/replica-invariants.ts";
 import { installStatementMeter } from "./__fixtures__/statement-meter.ts";
-import golden from "./__fixtures__/web-api-public-group.json" with { type: "json" };
-import sandbox from "./__fixtures__/web-api-sandbox-user.json" with { type: "json" };
 import { writeRecords } from "./__fixtures__/write-records.ts";
 import { createReplica } from "./create.ts";
 import {

@@ -1,5 +1,5 @@
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
-import type { WebApiGroup } from "@zotlit/zotero-types/web-api";
+import type { Group as WebApiGroup } from "@zotlit/zotero-api";
 
 import type {
   FakeItemInput,

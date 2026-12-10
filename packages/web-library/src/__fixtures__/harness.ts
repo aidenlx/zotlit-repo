@@ -18,7 +18,7 @@ import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
 import { openNodeReplica } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
-import type { WebApiKey } from "@zotlit/zotero-types/web-api";
+import type { KeyDescription as WebApiKey } from "@zotlit/zotero-api";
 
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import type { FakeZoteroServer } from "./fake-zotero-server.ts";

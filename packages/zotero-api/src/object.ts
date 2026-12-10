@@ -13,6 +13,7 @@ export const Library = withRest({
   type: Schema.Literals(["user", "group"]),
   id: Schema.Int,
 });
+export type Library = typeof Library.Type;
 
 const User = withRest({
   id: Schema.Int,
@@ -21,6 +22,7 @@ const User = withRest({
 });
 
 const Tag = withRest({ tag: Schema.String, type: optional(Schema.Int) });
+export type Tag = typeof Tag.Type;
 
 const Creator = Schema.Union([
   withRest({
@@ -30,6 +32,11 @@ const Creator = Schema.Union([
   }),
   withRest({ creatorType: Schema.String, name: Schema.String }),
 ]);
+export type Creator = typeof Creator.Type;
+
+export const isSingleFieldCreator = (
+  creator: Creator,
+): creator is Extract<Creator, { readonly name: string }> => "name" in creator;
 
 const Relations = Schema.Record(
   Schema.String,
@@ -79,6 +86,7 @@ export const ItemData = withRest({
   annotationSortIndex: optional(Schema.String),
   annotationPosition: optional(Schema.String),
 });
+export type ItemData = typeof ItemData.Type;
 
 export const CollectionData = withRest({
   key: Schema.NonEmptyString,
@@ -88,6 +96,7 @@ export const CollectionData = withRest({
   relations: optional(Relations),
   deleted: optional(Deleted),
 });
+export type CollectionData = typeof CollectionData.Type;
 
 const object = <Data extends Schema.Top>(data: Data) =>
   withRest({
@@ -104,7 +113,9 @@ const object = <Data extends Schema.Top>(data: Data) =>
   });
 
 export const Item = object(ItemData);
+export type Item = typeof Item.Type;
 export const Collection = object(CollectionData);
+export type Collection = typeof Collection.Type;
 
 export const Group = withRest({
   id: Schema.Int,
@@ -114,12 +125,18 @@ export const Group = withRest({
     description: optional(Schema.String),
   }),
 });
+export type Group = typeof Group.Type;
 
 export const KeyDescription = withRest({
   userID: Schema.Int,
   username: Schema.String,
   access: withRest({
-    user: optional(withRest({ library: optional(Schema.Boolean) })),
+    user: optional(
+      withRest({
+        library: optional(Schema.Boolean),
+        notes: optional(Schema.Boolean),
+      }),
+    ),
     groups: optional(
       Schema.Record(
         Schema.String,
@@ -128,5 +145,7 @@ export const KeyDescription = withRest({
     ),
   }),
 });
+
+export type KeyDescription = typeof KeyDescription.Type;
 
 export const CslItem = withRest({ id: Schema.String });

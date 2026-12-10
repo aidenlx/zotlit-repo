@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
+import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 
 import {
   DeletionList,

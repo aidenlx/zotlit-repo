@@ -8,7 +8,8 @@ import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
-import type { WebApiItem } from "@zotlit/zotero-types/web-api";
+import { isSingleFieldCreator } from "@zotlit/zotero-api";
+import type { Item as WebApiItem } from "@zotlit/zotero-api";
 
 import type { ReplicaClient } from "./__fixtures__/parity.ts";
 import { openNodeReplica } from "./__fixtures__/parity.ts";
@@ -179,7 +180,7 @@ function renamed(item: WebApiItem): WebApiItem {
       version: data.version + 1,
       ...(typeof data.title === "string" ? { title: `${data.title} 2` } : {}),
       creators: data.creators?.map((creator) =>
-        "name" in creator
+        isSingleFieldCreator(creator)
           ? { ...creator, name: `${creator.name} 2` }
           : { ...creator, lastName: `${creator.lastName ?? ""} 2` },
       ),

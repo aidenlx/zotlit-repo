@@ -30,6 +30,7 @@
   "dependencies": {
     "@zotlit/db": "workspace:*",
     "@zotlit/shared": "workspace:*",
+    "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "effect": "catalog:"
   },

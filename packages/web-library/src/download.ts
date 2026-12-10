@@ -49,11 +49,11 @@ import type {
 import { withLogCategory } from "@zotlit/shared/logging";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
 import type {
-  WebApiCollection,
-  WebApiGroup,
-  WebApiItem,
-  WebApiKey,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+  KeyDescription as WebApiKey,
+} from "@zotlit/zotero-api";
 
 import {
   DeletionList,
@@ -895,7 +895,7 @@ const fetchGroup = Effect.fnUntraced(function* (
       `The answer to ${path} is another group`,
     );
   }
-  return group as WebApiGroup;
+  return group;
 });
 
 export const verifyKey = Effect.fnUntraced(function* (
