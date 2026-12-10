@@ -4,6 +4,7 @@ import type { DummyRuleMap, OxlintOverride } from "oxlint";
 
 import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
+import { secretAtSource } from "./oxlint-secrets.ts";
 import {
   datePattern,
   zustandPattern,
@@ -325,6 +326,7 @@ export function pluginCodeOverrides({
       files: ["src/**"],
       rules: { "zotlit-services/worker-rpc": "error" },
     },
+    secretAtSource,
     {
       files: ["src/**"],
       rules: { "zotlit-logging/effect-logging-only": "error" },

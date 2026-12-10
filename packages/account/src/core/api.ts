@@ -185,10 +185,10 @@ export const makeAccountApi = Effect.fnUntraced(function* ({
   const client = yield* HttpApiClient.makeWith(ZotlitApi, {
     httpClient: http.pipe(
       HttpClient.mapRequestEffect((request) =>
-        Effect.map(access, ({ token, apiOrigin }) =>
+        Effect.map(access, (granted) =>
           request.pipe(
-            HttpClientRequest.prependUrl(apiOrigin),
-            HttpClientRequest.bearerToken(RedactedValue.value(token)),
+            HttpClientRequest.prependUrl(granted.apiOrigin),
+            HttpClientRequest.bearerToken(RedactedValue.value(granted.token)),
           ),
         ),
       ),

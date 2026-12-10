@@ -1,4 +1,4 @@
-import { Effect, Result, Schema } from "effect";
+import { Effect, Redacted, Result, Schema } from "effect";
 import type { SecretStorage } from "obsidian";
 
 import {
@@ -14,17 +14,17 @@ const RECORD_VERSION = 1;
 const recordSchema = Schema.Struct({
   version: Schema.Int,
   serverID: Schema.String,
-  key: Schema.optional(Schema.String),
+  key: Schema.optional(Schema.RedactedFromValue(Schema.String)),
   confirmed: Schema.optional(Schema.Literal(true)),
 });
 
 type StoredRecord = typeof recordSchema.Type;
 
 export interface WriteAuthorizationStore {
-  read(serverID: string): Promise<string | null>;
+  read(serverID: string): Promise<Redacted.Redacted<string> | null>;
   holdsUnconfirmed(serverID: string): Promise<boolean>;
   has(): Promise<boolean>;
-  remember(serverID: string, key: string): Promise<void>;
+  remember(serverID: string, apiKey: Redacted.Redacted<string>): Promise<void>;
   confirm(serverID: string): Promise<void>;
   forget(): Promise<void>;
 }
@@ -42,7 +42,7 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
     this.#secrets = secrets;
   }
 
-  read(serverID: string): Promise<string | null> {
+  read(serverID: string): Promise<Redacted.Redacted<string> | null> {
     const record = this.#record();
     if (record === null || record.key === undefined) {
       return Promise.resolve(null);
@@ -79,13 +79,13 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
     return Promise.resolve(this.#record()?.key !== undefined);
   }
 
-  remember(serverID: string, key: string): Promise<void> {
+  remember(serverID: string, apiKey: Redacted.Redacted<string>): Promise<void> {
     this.#secrets.setSecret(
       RECORD_ID,
       JSON.stringify({
         version: RECORD_VERSION,
         serverID,
-        key,
+        key: Redacted.value(apiKey),
         confirmed: true,
       }),
     );
@@ -108,7 +108,7 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
       JSON.stringify({
         version: RECORD_VERSION,
         serverID,
-        key: record.key,
+        key: Redacted.value(record.key),
         confirmed: true,
       }),
     );
@@ -139,9 +139,9 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
   }
 
   #record(): StoredRecord | null {
-    let stored: string | null;
+    let stored: Redacted.Redacted<string | null>;
     try {
-      stored = this.#secrets.getSecret(RECORD_ID);
+      stored = Redacted.make(this.#secrets.getSecret(RECORD_ID));
     } catch (error) {
       Effect.runSyncWith(logServices)(
         Effect.logWarning("Obsidian's keychain refused to answer").pipe(
@@ -151,9 +151,10 @@ export class SecretWriteAuthorizationStore implements WriteAuthorizationStore {
       );
       return null;
     }
-    if (stored === null) return null;
+    const text = Redacted.value(stored);
+    if (text === null) return null;
 
-    const parsed = Schema.decodeUnknownResult(recordSchema)(parseJson(stored));
+    const parsed = Schema.decodeUnknownResult(recordSchema)(parseJson(text));
     if (Result.isFailure(parsed)) {
       Effect.runSyncWith(logServices)(
         Effect.logWarning("The stored write authorization cannot be read").pipe(

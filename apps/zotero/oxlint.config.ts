@@ -6,6 +6,7 @@ import {
   nodeGlobalNames,
   nonEffectConfig,
 } from "@zotlit/config/oxlint";
+import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 
 const companionNodeFix =
   "The Companion runs in Zotero, where Node is absent. Take the value from the Zotero API or a parameter.";
@@ -58,6 +59,7 @@ export default defineConfig({
     ],
   },
   overrides: [
+    secretAtSource,
     {
       // Zotero's Firefox 140 ESR ships no Temporal.
       files: ["src/**"],

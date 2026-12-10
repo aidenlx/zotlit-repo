@@ -78,8 +78,8 @@ describe("the error of a request to the cloud", () => {
 
         const exchange = yield* Effect.flip(
           client.exchangeCode({
-            code: SECRETS.code,
-            codeVerifier: SECRETS.verifier,
+            code: Redacted.make(SECRETS.code),
+            codeVerifier: Redacted.make(SECRETS.verifier),
             redirectUri: OAUTH_REDIRECT_URI,
           }),
         );
@@ -142,8 +142,8 @@ describe("the error of a request to the cloud", () => {
         const errors = yield* Effect.forEach(
           [
             client.exchangeCode({
-              code: SECRETS.code,
-              codeVerifier: SECRETS.verifier,
+              code: Redacted.make(SECRETS.code),
+              codeVerifier: Redacted.make(SECRETS.verifier),
               redirectUri: OAUTH_REDIRECT_URI,
             }),
             client.refresh(Redacted.make(SECRETS.refresh)),

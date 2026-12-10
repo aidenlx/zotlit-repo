@@ -248,6 +248,7 @@ export interface AnnotationDraft {
 }
 
 export interface CreateRequest extends WriteRequest {
+  // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- an idempotency key for one write, not a secret
   writeToken: string;
 }
 

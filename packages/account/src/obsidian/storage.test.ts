@@ -35,7 +35,7 @@ const transactionOf = (state: string) => ({
   issuer: "https://account.test/api/auth",
   clientId: "zotlit-obsidian",
   state,
-  codeVerifier: `verifier-of-${state}`,
+  codeVerifier: Redacted.make(`verifier-of-${state}`),
   redirectUri: "obsidian://zotlit-auth/callback",
   requestedAt: 400,
 });

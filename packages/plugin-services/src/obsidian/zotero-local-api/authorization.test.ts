@@ -2,6 +2,7 @@ import { DateTime, Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, it, vi } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 
 import type { ClientOptions, ZoteroAnswers } from "./__fixtures__.ts";
@@ -798,6 +799,53 @@ function capabilityInput(
 ) {
   const state = bridge.runSync(service.state);
   return { authorized: state.kind === "available" && state.authorized };
+}
+
+it("keeps the write key out of the log when Zotero's HTTP server does not answer", async () => {
+  await using stack = new AsyncDisposableStack();
+  const key = "XmplApiKey00000000000000Leaked9";
+  const logs = stack.use(captureLogRecords());
+  const { service, bridge, requests } = await setup(
+    stack,
+    { write: () => unreachable() },
+    { key },
+  );
+
+  await bridge.runPromise(service.authorize);
+  const write = await bridge.runPromise(
+    service.authorizedSend(ITEM_PATH, { library: PERSONAL, method: "PATCH" }),
+  );
+
+  expect(write).toEqual({ failure: { kind: "unreachable" } });
+  expect(
+    requests
+      .find(({ method }) => method === "PATCH")
+      ?.headers.get("zotero-api-key"),
+  ).toBe(key);
+  expect(logs.records.length).toBeGreaterThan(0);
+  expect(reachableText(logs.records)).not.toContain(key);
+  expect(JSON.stringify(logs.records)).not.toContain(key);
+});
+
+function reachableText(value: unknown, seen = new Set<object>()): string {
+  if (typeof value === "string") return value;
+  if (typeof value !== "object" || value === null) return String(value);
+  if (seen.has(value)) return "";
+  seen.add(value);
+  const parts: string[] = [];
+  for (
+    let holder: object | null = value;
+    holder !== null && holder !== Object.prototype;
+    holder = Object.getPrototypeOf(holder) as object | null
+  )
+    for (const name of Reflect.ownKeys(holder)) {
+      try {
+        parts.push(reachableText(Reflect.get(holder, name, value), seen));
+      } catch {
+        parts.push("");
+      }
+    }
+  return parts.join("\n");
 }
 
 async function setup(

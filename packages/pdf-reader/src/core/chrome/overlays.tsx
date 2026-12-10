@@ -2,6 +2,7 @@
 import type { FailureReason } from "#/core/types.ts";
 import type { ReaderStringKey } from "#/generated/strings.ts";
 import { useAtomValue } from "@effect/atom-react";
+import * as Redacted from "effect/Redacted";
 import type { JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 
@@ -35,7 +36,7 @@ function PasswordPrompt(props: { readonly retry: boolean }): JSX.Element {
       className={OVERLAY}
       onSubmit={(event) => {
         event.preventDefault();
-        actions.submitPassword(inputRef.current?.value ?? "");
+        actions.submitPassword(Redacted.make(inputRef.current?.value ?? ""));
       }}
     >
       <span className="zpr:text-muted">

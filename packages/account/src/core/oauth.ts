@@ -13,6 +13,7 @@ import type {
 import {
   DEVICE_CODE_GRANT_TYPE,
   OAUTH_CLIENT_ID,
+  OAUTH_POST_LOGOUT_REDIRECT_URI,
   OAUTH_REDIRECT_URI,
   OAUTH_SCOPES,
   OAuthApi,
@@ -90,7 +91,7 @@ export const Transaction = Schema.Struct({
   issuer: Schema.String,
   clientId: Schema.String,
   state: Schema.String,
-  codeVerifier: Schema.String,
+  codeVerifier: Schema.RedactedFromValue(Schema.String),
   redirectUri: Schema.String,
   requestedAt: Schema.Finite,
 });
@@ -123,10 +124,13 @@ export interface OAuthClient {
   checkCallback(
     transaction: Transaction,
     params: CallbackParams,
-  ): Effect.Effect<string, CallbackRejected | AuthorizationRefused>;
+  ): Effect.Effect<
+    Redacted.Redacted<string>,
+    CallbackRejected | AuthorizationRefused
+  >;
   exchangeCode(options: {
-    readonly code: string;
-    readonly codeVerifier: string;
+    readonly code: Redacted.Redacted<string>;
+    readonly codeVerifier: Redacted.Redacted<string>;
     readonly redirectUri: string;
   }): Effect.Effect<Tokens, TokenRequestFailed>;
   refresh(
@@ -141,6 +145,21 @@ export interface OAuthClient {
     options: { readonly tokenTypeHint: "refresh_token" },
   ): Effect.Effect<void, TokenRequestFailed>;
 }
+
+export const endSessionUrl = (
+  { issuer }: CloudConfig,
+  idToken: Option.Option<Redacted.Redacted>,
+  state: string,
+) =>
+  `${issuer}/oauth2/end-session?${new URLSearchParams({
+    ...Option.match(idToken, {
+      onNone: () => ({}),
+      onSome: (token) => ({ id_token_hint: Redacted.value(token) }),
+    }),
+    client_id: OAUTH_CLIENT_ID,
+    post_logout_redirect_uri: OAUTH_POST_LOGOUT_REDIRECT_URI,
+    state,
+  })}`;
 
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -353,7 +372,7 @@ export const oauthClient = Effect.gen(function* () {
     }: Transaction) {
       const challenge = yield* digest.digest(
         Digest.sha256,
-        new TextEncoder().encode(codeVerifier),
+        new TextEncoder().encode(Redacted.value(codeVerifier)),
       );
       return new URL(
         HttpApiClient.urlBuilder(OAuthApi, {
@@ -380,7 +399,9 @@ export const oauthClient = Effect.gen(function* () {
           issuer: config.issuer,
           clientId: OAUTH_CLIENT_ID,
           state: yield* randomText,
-          codeVerifier: yield* randomText,
+          codeVerifier: yield* Effect.map(randomText, (text) =>
+            Redacted.make(text),
+          ),
           redirectUri: OAUTH_REDIRECT_URI,
           requestedAt: yield* Clock.currentTimeMillis,
         };
@@ -404,16 +425,16 @@ export const oauthClient = Effect.gen(function* () {
           return yield* CallbackRejected.make({ reason: "issuerMismatch" });
         if (params.error !== undefined)
           return yield* AuthorizationRefused.make({});
-        if (!params.code)
+        if (params.code === undefined || !isFilled(params.code))
           return yield* CallbackRejected.make({ reason: "missingCode" });
         return params.code;
       }),
-      exchangeCode: ({ code, codeVerifier, redirectUri }) =>
+      exchangeCode: (grant) =>
         tokenRequest({
           grant_type: "authorization_code",
-          code: Redacted.make(code),
-          redirect_uri: redirectUri,
-          code_verifier: Redacted.make(codeVerifier),
+          code: grant.code,
+          redirect_uri: grant.redirectUri,
+          code_verifier: grant.codeVerifier,
         }),
       refresh: (refreshToken) =>
         tokenRequest({

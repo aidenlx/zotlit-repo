@@ -19,6 +19,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Fiber from "effect/Fiber";
+import * as Redacted from "effect/Redacted";
 import * as Scope from "effect/Scope";
 
 import { holdDocument } from "#/core/document/document.ts";
@@ -111,7 +112,7 @@ export class DocumentLifetime<K> {
   #settleWaiter: Deferred.Deferred<void, DOMException> | null = null;
   #session: Fiber.Fiber<void> | null = null;
   #current: Held | null = null;
-  #password: string | undefined = undefined;
+  #password: Redacted.Redacted<string> | undefined = undefined;
   #queued: Queued | null = null;
   #hadReady = false;
   #disposed = false;
@@ -140,7 +141,7 @@ export class DocumentLifetime<K> {
     this.#start(this.#open(kept, { deferred: this.#deferred() }));
   }
 
-  submitPassword(password: string): void {
+  submitPassword(password: Redacted.Redacted<string>): void {
     if (this.#disposed || this.#status() !== "password") return;
     this.#password = password;
     this.#options.atoms.update(loading);
@@ -289,7 +290,9 @@ export class DocumentLifetime<K> {
             engine.load(source, {
               signal,
               ownerDocument: root.ownerDocument,
-              ...(password === undefined ? {} : { password }),
+              ...(password === undefined
+                ? {}
+                : { password: Redacted.value(password) }),
             }),
           {
             disposeFailed: (error) => host.report(error, { phase: "dispose" }),

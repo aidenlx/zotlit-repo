@@ -1,6 +1,7 @@
 import type { ReaderDocument } from "#/core/document/document.ts";
 import type { LegacyText, ReaderHost } from "#/core/host.ts";
 import type { PageView } from "#/core/viewer/viewer.ts";
+import type * as Redacted from "effect/Redacted";
 
 export type TextRange = readonly [number, number, number, number];
 
@@ -103,7 +104,7 @@ function forkItems(view: PageView): readonly string[] {
 export class SelectionLinks implements Disposable {
   readonly #host: ReaderHost;
   readonly #document: ReaderDocument;
-  readonly #password: string | undefined;
+  readonly #password: Redacted.Redacted<string> | undefined;
   readonly #loaded = new Map<number, readonly string[] | null>();
   #source: LegacyText | null = null;
   #disposed = false;
@@ -111,7 +112,7 @@ export class SelectionLinks implements Disposable {
   constructor(
     host: ReaderHost,
     document: ReaderDocument,
-    password: string | undefined,
+    password: Redacted.Redacted<string> | undefined,
   ) {
     this.#host = host;
     this.#document = document;

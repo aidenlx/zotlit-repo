@@ -240,6 +240,7 @@ function lineStartOf(position: Pos): number {
 
 export interface ContextParts {
   before: string;
+  // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- the cited text of a context line, not a secret
   token: string;
   after: string;
   ellipsisBefore: boolean;

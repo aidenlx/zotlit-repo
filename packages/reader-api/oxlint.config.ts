@@ -5,6 +5,7 @@ import {
   nonEffectConfig,
   parentImportPattern,
 } from "@zotlit/config/oxlint";
+import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 
 const contractOnly =
   "The reader contract crosses between two plugins: it takes Obsidian types only, so no Effect, Node, Zotero or ZotLit value reaches the other side.";
@@ -27,6 +28,7 @@ export default defineConfig({
     ],
   },
   overrides: [
+    secretAtSource,
     {
       // Tests and configs do not cross to the other plugin.
       files: ["src/**/*.test.ts", "*.config.ts"],

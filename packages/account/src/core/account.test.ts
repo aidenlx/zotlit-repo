@@ -9,6 +9,7 @@ import {
   Exit,
   Layer,
   Option,
+  Redacted,
   Scope,
   Stream,
 } from "effect";
@@ -206,7 +207,15 @@ const vaultOver = Effect.fnUntraced(function* (
         password: PASSWORD,
         consent,
       });
-      return Object.fromEntries(callback.searchParams);
+      const { code, state, error, iss } = Object.fromEntries(
+        callback.searchParams,
+      );
+      return {
+        state,
+        error,
+        iss,
+        code: code === undefined ? undefined : Redacted.make(code),
+      };
     });
   const tokenRequests = () =>
     requests.filter(({ path }) => path.endsWith("/oauth2/token")).length;
@@ -515,7 +524,7 @@ describe("the account core against the cloud stand-in", () => {
 
         const outcome = yield* service.receiveCallback({
           state: route.state,
-          code: "a-code",
+          code: Redacted.make("a-code"),
           iss: issuer,
         });
 

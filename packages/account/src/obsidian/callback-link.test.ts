@@ -1,6 +1,15 @@
 import type { CallbackParams } from "#core/state.ts";
 import { it } from "@effect/vitest";
-import { Deferred, Duration, Effect, Exit, Fiber, Layer, Option } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+} from "effect";
 import { TestClock } from "effect/testing";
 import type { App, PluginManifest, SettingsModal, SettingTab } from "obsidian";
 import { describe, expect } from "vitest";
@@ -93,7 +102,12 @@ it.effect.each([
         );
 
       expect(answer).toEqual(outcome);
-      expect(received).toEqual([
+      expect(
+        received.map(({ code, ...params }) => ({
+          ...params,
+          code: code === undefined ? undefined : Redacted.value(code),
+        })),
+      ).toEqual([
         {
           state: "state-1",
           code: "code-1",

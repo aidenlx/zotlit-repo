@@ -1,4 +1,4 @@
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Redacted } from "effect";
 import type { App } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -71,7 +71,7 @@ export const authCallbackLink = protocolHandler(authCallbackAction, (data) =>
     }
     const outcome = yield* account.receiveCallback({
       state: data.state,
-      code: data.code,
+      code: data.code === undefined ? undefined : Redacted.make(data.code),
       error: data.error,
       iss: data.iss,
     });
