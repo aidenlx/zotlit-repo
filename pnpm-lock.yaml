@@ -3033,9 +3033,6 @@ importers:
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       oxlint:
         specifier: 'catalog:'
         version: 1.94.0(oxlint-tsgolint@7.0.2008)

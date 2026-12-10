@@ -14,7 +14,7 @@ description: |
 import { regex } from "@zotlit/config/regex";
 
 const semver = regex("^(\\d*)\\.(\\d*)\\.(\\d*)$");
-// captures: [`${number}`, `${number}`, `${number}`]
+// semver.exec(text)?.[1]: `${number}`
 
 const email = regex("^(?<name>\\w+)@(?<domain>\\w+\\.\\w+)$");
 const m = email.exec(input);
@@ -25,12 +25,12 @@ A group that the pattern does not have is a type error.
 
 ## Type errors that the message does not explain
 
-- **The parameter type is `never`.** arkregex cannot parse a hole directly after a character class (`[...]`, `[...]*?`): wrap the hole in `(?:...)`. It also cannot parse a hole whose type is a union of templates: build one `regex(...)` for each member.
-- **Type is excessively deep.** First ask whether a regular expression is the right tool: a parser, string methods, or Effect's `Schema.TemplateLiteralParser` for a fixed-shape string. When a regular expression is still right and no code reads a group, write a regex literal. Otherwise give the types by hand with `regex.as<Pattern, { captures: [...] } | { names: {...} }>("…")`.
+- **The parameter type is `never`.** arkregex cannot parse a hole directly after a character class (`[ab]${hole}`, `[ab]*?${hole}`): wrap the hole in `(?:...)`. It also gives `never` for a pattern whose type is a union of a template and a plain literal: build one `regex(...)` for each member.
+- **Type is excessively deep.** First ask whether a regular expression is the right tool: a parser, string methods, or Effect's `Schema.TemplateLiteralParser` for a fixed-shape string. When a regular expression is still right:
+  - code reads a group: give the types by hand with `regex.as<Pattern, { captures: [...] } | { names: {...} }>("…")`;
+  - no code reads a group and the pattern is one literal: write a regex literal;
+  - no code reads a group and the pattern joins const fragments: ``regex.as(`…`)`` with no type arguments.
 
 ## Imprecise types
 
-- With the `i` flag, the groups after a hole type as `string`.
-- A character range such as `[a-Z]` infers as `string`, not a union of letters.
-
-Inferred types are imprecise but correct. For the full API and its FAQ, read `node_modules/arkregex/README.md` in `packages/config`.
+A character class such as `[a-z]` infers as `string`, not a union of letters. Inferred types are imprecise but correct. For the full API and its FAQ, read `node_modules/arkregex/README.md` in `packages/config`.

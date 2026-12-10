@@ -27,7 +27,7 @@ type HasWideHole<S extends string> = S extends `${infer Head}${infer Tail}`
   : IsWide<S>;
 
 type WideHole =
-  "Put a const fragment or RegExp.escape(text) in each hole of the pattern; for a pattern that is dynamic on purpose, call dynamicRegExp(reason, source, flags).";
+  "Put a const fragment or RegExp.escape(text) in each hole of the pattern. Only a pattern that is dynamic on purpose (one that a user wrote, or constant data that must stay unescaped) goes through dynamicRegExp(reason, source, flags), with its reason.";
 
 export type SafeSource<S extends string, F extends Flags> =
   HasWideHole<S> extends true ? WideHole : arkRegex.validate<S, F>;

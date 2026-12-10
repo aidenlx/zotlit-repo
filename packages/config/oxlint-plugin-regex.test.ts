@@ -37,6 +37,7 @@ tester.run("capture-group", captureGroup, {
     'const typed = regex("(?<key>[a-z]+)=(?<value>.*)");',
     'const positional = regex("^#?(\\\\d+)$");',
     'const words = "(?<name>x)".split("");',
+    'class RegExp { constructor(_: string) {} } const local = new RegExp("(a)");',
   ],
   invalid: [
     { code: "const pair = /(?<key>[^=]+)=(?<value>.*)/u;", errors: captured },
@@ -66,6 +67,8 @@ tester.run("dynamic-pattern", dynamicPattern, {
     "const copy = new RegExp(/a/g);",
     'const built = regex(`^${RegExp.escape(text)}$`, "i");',
     'const user = dynamicRegExp("a pattern that the user wrote", source);',
+    "class RegExp { constructor(_: string) {} } const local = new RegExp(source);",
+    "function build(RegExp: new (s: string) => object) { return new RegExp(source); }",
   ],
   invalid: [
     { code: "const user = new RegExp(source);", errors: dynamic },

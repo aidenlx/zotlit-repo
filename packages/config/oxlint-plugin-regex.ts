@@ -1,4 +1,5 @@
-import type { Rule } from "./oxlint-ast.ts";
+import type { Context, Rule } from "./oxlint-ast.ts";
+import { definitionOf } from "./oxlint-ast.ts";
 import { dynamicRegExp } from "./src/worker/regex.ts";
 
 interface PatternNode {
@@ -65,8 +66,12 @@ function isNamedOrEscaped(node: unknown): boolean {
   );
 }
 
-function isRegExpConstructor(node: PatternNode): boolean {
-  return node.callee?.type === "Identifier" && node.callee.name === "RegExp";
+function isRegExpConstructor(context: Context, node: PatternNode): boolean {
+  return (
+    node.callee?.type === "Identifier" &&
+    node.callee.name === "RegExp" &&
+    definitionOf(context, node.callee) === undefined
+  );
 }
 
 export const captureGroup: Rule = {
@@ -84,7 +89,7 @@ export const captureGroup: Rule = {
   create(context) {
     const constructed = (node: unknown) => {
       const call = node as PatternNode;
-      if (!isRegExpConstructor(call)) return;
+      if (!isRegExpConstructor(context, call)) return;
       const [patternNode, flagsNode] = call.arguments ?? [];
       // the Literal visitor reports a regex literal argument
       if (patternNode?.regex) return;
@@ -114,14 +119,14 @@ export const dynamicPattern: Rule = {
         "Disallow a RegExp constructor whose pattern or flags are not a literal.",
     },
     messages: {
-      dynamicPattern: `This RegExp takes a pattern or flags that are not a literal. Build the pattern with regex(...) from ${WRAPPER}, with a const fragment or RegExp.escape(text) in each hole of its template. For a pattern that is dynamic on purpose, such as one that a user wrote, call dynamicRegExp(reason, source, flags) from the same module.`,
+      dynamicPattern: `This RegExp takes a pattern or flags that are not a literal. Build the pattern with regex(...) from ${WRAPPER}, and put a const fragment or RegExp.escape(text) in each hole of its template. Only a pattern that is dynamic on purpose (one that a user wrote, or constant data that must stay unescaped) goes through dynamicRegExp(reason, source, flags), with its reason.`,
     },
     schema: [],
   },
   create(context) {
     const constructed = (node: unknown) => {
       const call = node as PatternNode;
-      if (!isRegExpConstructor(call)) return;
+      if (!isRegExpConstructor(context, call)) return;
       if ((call.arguments ?? []).some((arg) => literalText(arg) === null))
         context.report({ node: node as never, messageId: "dynamicPattern" });
     };
@@ -137,7 +142,7 @@ export const asSource: Rule = {
         "Require a literal source, with named fragments or RegExp.escape(text) in its holes, in regex.as(...).",
     },
     messages: {
-      asSource: `Give regex.as(...) a string literal, or a template with a named const fragment or RegExp.escape(text) in each hole. For a pattern that is dynamic on purpose, call dynamicRegExp(reason, source, flags) from ${WRAPPER}.`,
+      asSource: `Give regex.as(...) a string literal, or a template with a named const fragment or RegExp.escape(text) in each hole. Only a pattern that is dynamic on purpose (one that a user wrote, or constant data that must stay unescaped) goes through dynamicRegExp(reason, source, flags) from ${WRAPPER}, with its reason.`,
     },
     schema: [],
   },
