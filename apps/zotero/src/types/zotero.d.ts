@@ -1,5 +1,6 @@
 declare global {
   const __DEV__: boolean;
+  const __CLOUD_LINE__: "production" | "beta" | "development" | null;
 
   namespace Zotero {
     namespace Profile {

@@ -35,17 +35,37 @@ export interface ZoteroBuildEnv {
   mode: string;
   isProd: boolean;
   isDev: boolean;
+  cloudLine: string | null;
   addonStaging: string;
   xpiOutDir: string;
 }
 
-export function resolveEnv(mode: string): ZoteroBuildEnv {
+const CLOUD_LINES = ["production", "beta", "development"];
+
+function parseCloudLine(
+  mode: string,
+  value: string | undefined,
+): string | null {
+  if (!value) return mode === "development" ? "beta" : null;
+  if (!CLOUD_LINES.includes(value)) {
+    throw new Error(
+      `ZOTLIT_CLOUD_LINE must be one of ${CLOUD_LINES.join(", ")}, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
+
+export function resolveEnv(
+  mode: string,
+  cloudLine: string | undefined = process.env.ZOTLIT_CLOUD_LINE,
+): ZoteroBuildEnv {
   const isProd = mode === "production";
   const isDev = mode === "development";
   return {
     mode,
     isProd,
     isDev,
+    cloudLine: parseCloudLine(mode, cloudLine),
     addonStaging: isProd ? "dist/addon" : "dist-dev/addon",
     xpiOutDir: isProd ? "dist" : "dist-dev",
   };
@@ -70,6 +90,7 @@ export function zoteroSandboxConfig(
     mode: env.mode,
     define: {
       __DEV__: JSON.stringify(env.isDev),
+      __CLOUD_LINE__: JSON.stringify(env.cloudLine),
       "process.env.NODE_ENV": JSON.stringify(env.mode),
     },
     build: {
