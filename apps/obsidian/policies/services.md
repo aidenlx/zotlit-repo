@@ -24,3 +24,14 @@ Check in particular:
 - **Time** and dates: `@zotlit/db` rows keep `Temporal.Instant`, the template contract, and Effect code passes them on as is; an Effect value reaches plain code as `Temporal` through `packages/plugin-kernel/src/worker/effect-clock.ts` (`toInstant` in `packages/template-workbench/src/desktop/view/preview/render.ts`). Plain code that only measures an instant against its own clock reads it by `epochMilliseconds`, which `Temporal.Instant` and `DateTime.Utc` both carry (`CopyInstant` in `packages/annotations/src/obsidian/annotation-repository/capability-copy.ts`), so Effect and plain callers share it without a conversion. A plain file that imports `effect-clock` counts as Effect code.
 - **Cancellation**: an API that returns an Effect cancels by interruption and takes no `AbortSignal`. Where a native or Promise API inside it needs a signal, `Effect.tryPromise((signal) => …)` or `Effect.abortSignal` (aborted when its Scope closes) gives it one. A plain caller that holds a signal — a modal's cancel, the plugin's unload, a CLI run — turns it into an interrupt at the edge with `runPromiseExit(effect, { signal })` and rejects with `signal.reason` where the signal ended the run. A test cancels by interrupting the fiber (`Fiber.interrupt`, or `interruptUnsafe` from inside the run) and expects an interrupt exit; a test of a plain API models the signal's holder with a plain helper. A modal that an Effect waits on opens through `awaitModal` (`packages/obsidian-kit/src/effect-modal.ts`) or `awaitConfirm` (`packages/obsidian-kit/src/confirm.ts`), so an interrupt closes it.
 - **Interruption**: a step that must finish once started — applying a configuration, a write with its own cleanup — is `Effect.uninterruptible`, and its test proves a scope close waits for it.
+
+## Logging
+
+Log through Effect, with the category set by `withLogCategory` from `@zotlit/plugin-kernel/effect-log.ts` (under parent `["zotlit", "obsidian"]`) and fields as annotations ([Logging](../../../policies/logging.md)):
+
+```ts
+Effect.logWarning("Could not read the saved Uses; starting empty").pipe(
+  Effect.annotateLogs({ error }),
+  withLogCategory("use-ledger"),
+);
+```

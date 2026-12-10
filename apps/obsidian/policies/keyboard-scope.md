@@ -8,7 +8,7 @@ An Obsidian `Menu` pushes its Scope as it loads, a `setTimeout(0)` after it show
 
 ## Tests
 
-The order Scopes go on in the running app, and how a key reaches CodeMirror and the browser, is proved by extending the E2E path that already reaches the surface (`packages/e2e`), with trusted input.
+A unit test presses keys through the Scope stack as Obsidian dispatches them, with `keymapApp`, `pressTop` and `dispatchKey` from `packages/obsidian-kit/src/__fixtures__/keymap.ts`. The order Scopes go on in the running app, and how a key reaches CodeMirror and the browser, is proved by extending the E2E path that already reaches the surface (`packages/e2e`), with trusted input.
 
 ## CodeMirror editors
 
