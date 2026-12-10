@@ -46,7 +46,7 @@ The normal single-line width caps at 300 points.
 
 ## Host font and text draft styles
 
-The draft textarea uses its fitted box and font through CSS properties. Its selectors cover the interactive states where Obsidian applies unlayered textarea styles, so the draft looks like page text throughout editing.
+`render.ts` measures the Obsidian document's interface font for the saved mark, the Text Draft, and the fit calculation, so all three wrap the text using the same widths. Zotero's reader uses its interface font the same way. The draft textarea uses its fitted box and font through CSS properties. Its selectors cover the interactive states where Obsidian applies unlayered textarea styles, so the draft looks like page text throughout editing.
 
 Retain the Text Draft's document structure and start its page and Page Label reads when the draft opens, since the Reader can release the document before disposing its surfaces. Run placement and submission to completion during disposal because the typed text has no other copy.
 

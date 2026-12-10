@@ -11,7 +11,9 @@ A row of the Library View answers the same keys as a quick switcher result, so o
 
 ## Consequences
 
+- Each key acts on the selected row; arrow keys move the selection, and single click only selects.
 - The quick switcher gains "Show in Library", which opens the Library View on the Item's first Collection.
+- The row menu is the one place that lists every action; the Reading Card ([#1552](https://github.com/aidenlx/zotlit/issues/1552)) reuses its operations.
 - One module opens notes and PDFs for both the quick switcher and the rows, so the two keep the same keys and Profile selection.
 - The row menu raises `zotlit:item-menu` (`{source: "library-view", indexedKey}`, sections `open`, `insert`, `clipboard`, `zotero`) after its own entries, so other plugins can add theirs.
 - Insert citation goes to the note that was active last, because Obsidian names no active editor while the Library View tab is active.
@@ -22,12 +24,16 @@ A row of the Library View answers the same keys as a quick switcher result, so o
 
 Use the active insertion editor when available. Otherwise find the most recently active note that still has an open editor in Source mode or Live Preview. Consult the workspace's file history and current open views because a tab can become active before it loads a file. A drag uses a request token for its Item payload and inserts at the nearest editor coordinate. Exact coordinate lookup can fail over an empty line.
 
+A key gesture supplies no pointer anchor, so a choice of PDFs opens the Suggest modal. In the Reading Card, PDF is the primary action for an Item with a PDF. For other Items the Literature Note is primary.
+
 Register each exact modifier chord in the quick switcher because Obsidian's unmodified Enter binding does not receive those chords. The template's `zt.librarylink` protocol URL carries the Indexed Key without a device source ID so the link can work from a synced note on another device.
 
 Mount Item actions for the plugin lifetime so a gesture can finish after its Library tab closes. Keep Escape in the view to prevent the host from switching to its last navigable tab.
 
-A missing Item or Library leaves the current list intact. Restart its highlight animation with a style read between removal and restoration of the attribute.
+A missing Item or Library leaves the current list intact. After revealing a listed Item, wait for its row to mount and focus it through the layout. Restart its highlight animation with a style read between removal and restoration of the attribute.
 
 Leave an Escape key used to cancel input composition with the input method.
+
+An Items Layout exposes the complete ordered key list to its host so keyboard selection works across virtualized rows.
 
 Name focusable Papers rows with their title element through `aria-labelledby` so the row does not gain an Obsidian tooltip from its accessible name.

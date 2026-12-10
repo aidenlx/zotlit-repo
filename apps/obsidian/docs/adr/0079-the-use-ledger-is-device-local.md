@@ -26,4 +26,4 @@ Record opens only after layout-ready and consume native file-open events without
 
 Write back only the live read, and only when its resolved Zotero Server ID matches both the authorized Local API and the current database snapshot. Skip group Attachments. Log a failed write-back without failing the local Read Use.
 
-Run the work on the session Scope with a deadline, so a caller leaving still lets the write-back settle. Drop a queue when no operation uses it and do not replay completed or failed Uses. Background refusals update session state without showing edit notices.
+Serialize read write-backs for the same database and Attachment. Run the work on the session Scope with a deadline, so a caller leaving still lets the write-back settle. Drop a queue when no operation uses it and do not replay completed or failed Uses. Background refusals update session state without showing edit notices.

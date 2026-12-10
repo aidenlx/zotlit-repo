@@ -18,7 +18,7 @@ Keep secondary action styles separate from the MDX module so the player can use 
 
 Only the active step mounts its lazy player.
 
-All recordings and the landing table demo share one playback turn, which one coordinator owns.
+All recordings and the landing table demo share one playback turn, which one coordinator owns. Each player hands it a loop that can rest and, when the coordinator may resume it, start; a start reports whether playback began. A new start rests the old holder, and the coordinator queues the rested loop when it can start again. A manually paused recording holds the turn until it leaves the viewport, while another deliberate play can take the turn immediately. Resume the first eligible waiter when the holder ends.
 
 Count pending programmatic plays and pauses separately so their later browser events do not look like reader actions. A pause from reaching the natural end leads into the ended handler and does not claim a manual hold. On a refused play, correct the pending event count when no play event will arrive, and report the start as refused. A refused start ends that player's turn, so the first waiter starts, and the refused loop leaves the queue until its player asks again. [Playback turn follow-up](https://github.com/aidenlx/zotlit-repo/issues/108)
 

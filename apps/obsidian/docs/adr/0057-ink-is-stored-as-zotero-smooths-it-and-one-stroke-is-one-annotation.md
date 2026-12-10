@@ -20,4 +20,6 @@ Zotero's reader, its canvas renderer, its Excerpt Image renderer, and its PDF ex
 
 A sent stroke can finish when the view closes, while queued strokes cancel with the view. Remove a refused pending stroke.
 
+Match a read-back stroke by key or by the stored points, pen width, and color when the read arrives before the create returns its key. One record can replace the preview for two identical strokes while they overlap. The second stroke has its own record when its create lands.
+
 Disable touch panning over pages while ink is armed, because the browser decides touch handling at contact.

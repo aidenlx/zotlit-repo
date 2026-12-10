@@ -107,6 +107,12 @@ that field. [Local API session](../../../../packages/plugin-services/src/obsidia
 
 ## Local API fixture provenance
 
+The fake transport replays recorded and contract-derived fields through
+the real client. A Paired Zotero 10.0 run on 2026-09-16 supplied the
+common reply headers, item and Library envelope, authorization replies,
+conflict and write-token replies, and result-count and pagination
+headers.
+
 Recorded replies distinguish a missing item on DELETE or single-item GET
 from an empty children list. A PATCH of a missing object can return
 HTTP 400 because Zotero treats it as a create without an item type.

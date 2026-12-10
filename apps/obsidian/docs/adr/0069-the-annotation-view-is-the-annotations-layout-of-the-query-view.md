@@ -32,6 +32,8 @@ Keep the followed Attachment filter outside the dialog's editable Match tree. Th
 
 ## Suggester search and insertion
 
+Use database-only search so it works with Zotero closed.
+
 Cancel the previous search on a new keystroke. A superseded request returns null, which Obsidian skips. An empty list would instead close the popup.
 
 ## Staging the next Item
@@ -48,15 +50,21 @@ Align task checkboxes with the card's list indentation because Obsidian's checkb
 
 Read stable slices from the store and derive header and body with memoized values. The external store compares snapshot references, so a selector that constructs each result at read time cannot settle.
 
-Give it a hidden label and use a text input so the browser does not consume Escape to clear a native search field.
+Focus a revealed search field in a layout effect, at mount. Give it a hidden label and use a text input so the browser does not consume Escape to clear a native search field.
 
-Leave bottom padding and scroll padding so the last or newly focused card can clear Obsidian's fixed status bar.
+Use a row-major grid so widening the pane preserves reading order. Leave bottom padding and scroll padding so the last or newly focused card can clear Obsidian's fixed status bar.
+
+## Annotation Card presentation
+
+The overflow control remains visible while the edit controls at rest use the opacity selected by the card contrast check. That check measured 3.26:1 at 70% and 1.84:1 at 40% in the tested theme.
+
+The Annotation Card sends Zotero's stored comment HTML through the same Markdown conversion as the Annotation template. The preview and Literature Note then agree on Markdown syntax entered in Zotero.
 
 ## Insertion placement and lifetime
 
 Capture the editor and destination before asynchronous preparation. Track the range as unrelated edits move it. Remove the range tracker before the commit so the edit cannot cancel itself. Use CodeMirror's nearest drop position, which can locate a drop over an empty line.
 
-Other citation forms leave a trailing space so a bare key cannot reopen the Citation Suggester.
+Bracketed citations end at their closer so punctuation can follow immediately. Other citation forms leave a trailing space so a bare key cannot reopen the Citation Suggester.
 
 ## Annotation Filter and header presentation
 
@@ -65,3 +73,7 @@ Key Tags by name because the Local API provides no numeric Tag identifier. Prune
 ## View model lifetime
 
 Mount each leaf's writable atoms from construction to close because a registry can release unread atom state on a later task. Keep the Query View's store exports available over this model for existing consumers.
+
+### Group, filter, and export proof
+
+In the side dock, use the Annotation header's More options because Obsidian hides the view header.

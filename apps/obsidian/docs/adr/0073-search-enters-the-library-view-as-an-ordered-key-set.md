@@ -26,4 +26,6 @@ Export keeps the tree node's Library restriction as a filter because a Query Fil
 
 ## Search controls and results
 
+Publish the newest search result and keep its ranked order. Mount the screen-reader status before the first count and use it to announce search summaries. Offer a wider search in the heading when a scoped search finds matches. Put the widening or clear action in the empty list when it finds none, with readable contrast.
+
 Skip unavailable groups in a saved scope when some Libraries remain. If all are unavailable, keep the saved scope so the query can name the missing Library.

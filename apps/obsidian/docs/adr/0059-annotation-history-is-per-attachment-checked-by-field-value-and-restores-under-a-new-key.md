@@ -34,10 +34,10 @@ An intervening value discards the step. A lock refuses the entire step before an
 
 Take a completed step out of its stack by identity so work recorded while it ran stays in the stack.
 
-A pending Attachment write or armed autosave can prevent a history key from acting. The missed key is not queued for later execution.
+A text editing session groups saves across surfaces and keeps the original baseline. A session that returns to its starting text leaves no step. A pending Attachment write or armed autosave can prevent a history key from acting. The missed key is not queued for later execution.
 
 Check all group members against their expected values before sending any history write. A grouped undo or redo writes its members in order and stops at the first write that fails (such as a 400, 404, 412, or 429 reply or a lost connection). The members that Zotero acknowledged go onto the opposite stack as one History Step, while the failed member and the members after it leave the history. The notice reads "Undid {done} of {total} annotations." or "Redid …", followed by the failure, in both the PDF reader and the Annotation View ([#174](https://github.com/aidenlx/zotlit-repo/issues/174), [PR 224](https://github.com/aidenlx/zotlit-repo/pull/224)). Accepted limit: the researcher cannot retry the members that left the history and repeats that edit by hand; the count in the notice tells how many members changed. Remove an existence step before sending its writes because a restore rewrites the key in both stacks, which would replace the identity needed to remove the step later.
 
-Compare all modifiers and let native text controls keep their own history.
+The Reader Keymap uses Command+Z and Command+Shift+Z on macOS. On Windows and Linux it uses Ctrl+Z, Ctrl+Shift+Z, and Ctrl+Y. Compare all modifiers and let native text controls keep their own history.
 
 A view may close and the plugin may unload while a History Step awaits Zotero. Let the step settle and update the stacks.

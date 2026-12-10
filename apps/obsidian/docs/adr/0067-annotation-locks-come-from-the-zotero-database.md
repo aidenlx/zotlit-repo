@@ -22,7 +22,7 @@ Apply the Attachment's Editing Capability before checking individual Lock Reason
 
 When a lock appears during editing, keep the existing draft and stop new input and automatic or explicit saves. The read-only editor shows the reason and a held draft can be discarded. A blocked group action leaves the other drafts and records alone.
 
-A generation change leaves the prior locks in place until the new read can refresh them.
+A database lock read may finish after a Local API list query is cancelled. It can keep the lock facts if its database generation still stands. A generation change leaves the prior locks in place until the new read can refresh them.
 
 Read the lock before sending a write. The lock can disappear from the database as soon as Zotero deletes the Annotation. A lock refusal preserves any standing conflict and publishes no Pending Proposal. A single refusal prevents every request and preserves every draft.
 

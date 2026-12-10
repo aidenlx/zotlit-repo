@@ -40,9 +40,15 @@ Accepted limits:
 - Live Preview was checked at the data level only, through the wikilink citation parser, with no desktop run.
 - The editor and the note scanner trim and NFC-normalize a raw link target before the parser receives it. A raw edge space and an encoded edge space can therefore give different results at those entry points.
 
+A resolved Literature Note uses the native Zotero citation key from the Citation Index. If the key is absent or empty, Live Preview derives one from the note's filename without the extension.
+
 ## Lua citation and Markdown conversion
 
 Locator labels enter the Citation suffix because citeproc interprets
 them there. The filter's label table follows citeproc's parsed terms.
 Additional CSL labels that citeproc would pass through as literal text
 stay outside that table.
+
+## Preview inputs and language tags
+
+A filename-derived citekey is display text and may repeat for two works. Indexed Keys identify the rendered works, even when their displayed keys match.

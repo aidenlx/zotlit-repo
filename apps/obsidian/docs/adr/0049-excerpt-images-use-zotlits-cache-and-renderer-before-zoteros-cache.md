@@ -38,4 +38,4 @@ Hold one publication gate per destination. Write complete bytes to a hidden temp
 
 Read the loaded note's text or the vault copy when finding links to an existing Excerpt Image. The asynchronous metadata cache can still describe the old note.
 
-The local Annotation Image command retains its own envelope and uses Item Query diagnostic codes. Its caller receives PNG even when the shared cache uses WebP. Wait for a native write to finish before removing the stage because the write can outlast its caller's wait.
+The local Annotation Image command retains its own envelope and uses Item Query diagnostic codes. Treat an unreadable path as absent and propagate interruption to the command's Promise ports. Its caller receives PNG even when the shared cache uses WebP. Publish to a content-addressed temporary path by linking complete staged bytes. Wait for a native write to finish before removing the stage because the write can outlast its caller's wait.

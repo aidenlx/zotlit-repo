@@ -14,6 +14,7 @@ An earlier design gave each field an explicit control — a pencil in a gutter b
 ## Consequences
 
 - While editing is blocked, the comment stays rendered text with no hover fill, and a click shows the notice that says why. A held draft's text follows the same rule.
+- The open field has an accent hairline at its start edge. The tint is also the resting field's hover, and it is too faint to mark the focus alone.
 - The creation Mark Popup keeps one primary button, named for what it creates (**Highlight** or **Underline**), because creation is a commit the user must see.
 - A held draft continues with a click on its text, the same gesture as a comment with no draft.
 

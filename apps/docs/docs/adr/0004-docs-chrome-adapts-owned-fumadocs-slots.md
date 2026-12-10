@@ -14,7 +14,7 @@ Key the sidebar folder on active state because the base component opens a newly 
 
 Use the narrow Learn shell for the course and lessons so they fit beside Obsidian. Carry the redirect notice because old permalinks can land there. The course prerenders without progress because the saved checklist lives in the browser.
 
-Emit a static CORS header on `/giscus/*` from `apps/docs/src/lib/headers.ts` because the discussion iframe loads those styles cross-origin.
+Use giscus' base themes for syntax highlighting and loader assets. Override their surface and button colors with matching Journal tones. Emit a static CORS header on `/giscus/*` from `apps/docs/src/lib/headers.ts` because the discussion iframe loads those styles cross-origin.
 
 The [site design](../../DESIGN.md) records the current type roles and layout styles.
 
@@ -22,6 +22,6 @@ The [site design](../../DESIGN.md) records the current type roles and layout sty
 
 The banner adapts `@fumadocs/base-ui`'s `components/banner` at 16.14.0, including its base32 id encoding and rainbow branch. Compare it on dependency upgrades. The configured height is a minimum so it can wrap instead of overflowing.
 
-Use the page path without its leading slash as the stable discussion term. Its iframe needs an absolute theme URL, so derive that URL from the current host in the browser after mount.
+Use the page path without its leading slash as the stable discussion term. Leave the count heading to giscus. Its iframe needs an absolute theme URL, so derive that URL from the current host in the browser after mount.
 
 The owned layouts also copy the small ref-merging helper because Fumadocs does not export it on a package entry point. Compare that copy when updating the owned slots.

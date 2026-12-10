@@ -30,19 +30,23 @@ When a blur starts a text save and Escape closes the editor, keep the typed text
 
 Submit an editor's closing write on the plugin-lifetime command so closing the editor or its view leaves the write running until completion or plugin unload.
 
-Retrying starts from the value Zotero holds. Discard keeps that value and drops the draft.
+A field-specific retry or discard acts on that field's conflict. Retrying starts from the value Zotero holds. Discard keeps that value and drops the draft.
 
 ## Shared editor and conflict presentation
 
 Use the text draft in an open editor even during a save because later typing can be newer.
 
-Preserve the panel DOM for equal content, reasons and actions so an update cannot remove a button between pointer press and release.
+A held panel gives an action the researcher can use. Preserve the panel DOM for equal content, reasons and actions so an update cannot remove a button between pointer press and release.
 
-Resolve a rejected write silently when the fresh value already equals what the edit asked for.
+A delete shows an explicit prompt against the refreshed card.
+
+A new write takes over existing failures and its own field's conflict. Conflicts on other fields can still stand.
+
+Resolve a rejected write silently when the fresh value already equals what the edit asked for. A refused delete has no value to compare, so ask against the fresh record.
 
 A queued command sends nothing if the repository closes before the command starts. Keep the Annotation visible until Zotero acknowledges its deletion. Leave high-frequency card state accessors untraced because the Annotation View calls them per Annotation or per field.
 
-Run Annotation mutations with Query Core's network mode set to always because the Local API is on the same device.
+Run Annotation mutations with Query Core's network mode set to always because the Local API is on the same device. All callers of a write and its joiners wait on its mutation promise. Notify surfaces of the settled state before releasing those callers.
 
 Keep the Pending Proposal on a refresh that returns the old value while the write is in flight. The proposal expires on refusal and the read-back value supplies both the card and the conflict.
 
