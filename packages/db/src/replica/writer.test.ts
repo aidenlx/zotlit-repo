@@ -2100,7 +2100,7 @@ describe("applying records", () => {
             key: "FUTR2LNK",
             version: 1,
             itemType: "attachment",
-            linkMode: "hologram" as never,
+            linkMode: "hologram",
           },
         },
         {
@@ -2110,7 +2110,7 @@ describe("applying records", () => {
             key: "FUTR2ANN",
             version: 1,
             itemType: "annotation",
-            annotationType: "hologram" as never,
+            annotationType: "hologram",
           },
         },
       ],

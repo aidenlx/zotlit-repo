@@ -24,7 +24,7 @@ import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import type { FakeZoteroServer } from "./fake-zotero-server.ts";
 import { openScenarioApi } from "./scenario.ts";
 
-import type { WebApiAnswer, WebApiRequest } from "#api-client.ts";
+import type { WebApiRead } from "#api-client.ts";
 import {
   closeSteps,
   deltaSteps,
@@ -59,7 +59,7 @@ export interface SyncHarnessOptions {
   readonly waveSize?: number;
   readonly access?: WebApiKey["access"];
   readonly openReplica?: () => ReplicaClient;
-  readonly onAnswer?: (request: WebApiRequest, answer: WebApiAnswer) => void;
+  readonly onAnswer?: (path: string, answer: unknown) => void;
 }
 
 export function expectReplicaInvariants(
@@ -241,9 +241,9 @@ export function syncHarness({
                     ...verified,
                     client: {
                       ...verified.client,
-                      get: (request: WebApiRequest) =>
-                        Effect.tap(verified.client.get(request), (answer) =>
-                          Effect.sync(() => onAnswer(request, answer)),
+                      read: <A, E>(request: WebApiRead<A, E>) =>
+                        Effect.tap(verified.client.read(request), (answer) =>
+                          Effect.sync(() => onAnswer(request.path, answer)),
                         ),
                     },
                   },

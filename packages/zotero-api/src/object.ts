@@ -59,15 +59,7 @@ export const ItemData = withRest({
   deleted: optional(Deleted),
   inPublications: optional(Schema.Boolean),
   note: optional(Schema.String),
-  linkMode: optional(
-    Schema.Literals([
-      "imported_file",
-      "imported_url",
-      "linked_file",
-      "linked_url",
-      "embedded_image",
-    ]),
-  ),
+  linkMode: optional(Schema.String),
   contentType: optional(Schema.String),
   charset: optional(Schema.String),
   filename: optional(Schema.String),
@@ -75,9 +67,7 @@ export const ItemData = withRest({
   md5: optional(Schema.NullOr(Schema.String)),
   mtime: optional(Schema.NullOr(Schema.Finite)),
   lastRead: optional(Schema.NullOr(Schema.Finite)),
-  annotationType: optional(
-    Schema.Literals(["highlight", "underline", "note", "image", "ink", "text"]),
-  ),
+  annotationType: optional(Schema.String),
   annotationAuthorName: optional(Schema.String),
   annotationText: optional(Schema.String),
   annotationComment: optional(Schema.String),

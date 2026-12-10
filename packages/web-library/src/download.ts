@@ -43,6 +43,7 @@ import type {
   ListedLibrary,
   ManifestPosition,
   RemoteLibrary,
+  ReplicaRecords,
   WaveReport,
   WriterOptions,
 } from "@zotlit/db/replica";
@@ -55,20 +56,14 @@ import type {
   KeyDescription as WebApiKey,
 } from "@zotlit/zotero-api";
 
-import {
-  DeletionList,
-  GroupRecord,
-  KeyDescription,
-  ObjectList,
-  SettingList,
-  VersionMap,
-} from "./answers.ts";
 import type {
-  WebApiAnswer,
   WebApiClient,
   WebApiClientOptions,
+  WebApiDecode,
+  WebApiSend,
 } from "./api-client.ts";
 import {
+  decodeAnswer,
   isHeaderSafeKey,
   makeWebApiClient,
   MAX_CONCURRENT_REQUESTS,
@@ -219,17 +214,6 @@ function readsGroup(key: WebApiKey, groupID: number): boolean {
   return !!(groups.all?.library || groups[String(groupID)]?.library);
 }
 
-function decoded<S extends Schema.Top>(
-  schema: S,
-  { body, path, what }: { body: unknown; path: string; what: string },
-): Effect.Effect<S["Type"], WebApiProtocolError> {
-  return Schema.is(schema)(body)
-    ? Effect.succeed(body)
-    : Effect.fail(
-        protocol(path, "body", `The answer to ${path} is not ${what}`),
-      );
-}
-
 function protocol(
   path: string,
   reason: WebApiProtocolError["reason"],
@@ -244,22 +228,19 @@ class VersionChanged extends Schema.TaggedError<
 >()("VersionChanged", {}) {}
 
 function atAnchor(
-  answer: WebApiAnswer,
-  path: string,
+  version: number,
   anchor: number,
-): Effect.Effect<WebApiAnswer, WebApiProtocolError | VersionChanged> {
-  if (answer.libraryVersion === null) {
-    return Effect.fail(
-      protocol(
-        path,
-        "missingVersion",
-        `The answer to ${path} has no library version`,
-      ),
-    );
-  }
-  return answer.libraryVersion === anchor
-    ? Effect.succeed(answer)
-    : Effect.fail(VersionChanged.make());
+): Effect.Effect<void, VersionChanged> {
+  return version === anchor ? Effect.void : Effect.fail(VersionChanged.make());
+}
+
+type LibraryParams = ReturnType<typeof libraryParams>;
+
+function libraryParams(library: RemoteLibrary) {
+  return {
+    libraryType: library.type === "user" ? "users" : "groups",
+    libraryID: library.id,
+  } as const;
 }
 
 interface BuildTarget {
@@ -283,20 +264,109 @@ interface LibraryRun {
   readonly notesAccess: boolean;
 }
 
-const VERSION_LISTS: Record<
-  SyncObjectType,
-  readonly {
-    readonly target: string;
-    readonly query: Readonly<Record<string, string | number>>;
-  }[]
-> = {
-  collection: [{ target: "collections", query: {} }],
-  item: [
-    { target: "items/top", query: { includeTrashed: 1 } },
-    { target: "items", query: { itemType: "note", includeTrashed: 1 } },
-    { target: "items", query: { itemType: "attachment", includeTrashed: 1 } },
-    { target: "items", query: { itemType: "annotation", includeTrashed: 1 } },
+interface VersionList {
+  readonly target: string;
+  readonly send: (params: LibraryParams, since: number) => WebApiSend;
+  readonly decode: WebApiDecode<
+    Effect.Success<ReturnType<typeof decodeAnswer.itemVersions>>,
+    Effect.Error<ReturnType<typeof decodeAnswer.itemVersions>>
+  >;
+}
+
+const VERSION_LISTS: Record<SyncObjectType, readonly VersionList[]> = {
+  collection: [
+    {
+      target: "collections",
+      send: (params, since) => (api) =>
+        api.collectionVersions({
+          params,
+          query: { format: "versions", since },
+          responseMode: "response-only",
+        }),
+      decode: decodeAnswer.collectionVersions,
+    },
   ],
+  item: [
+    {
+      target: "items/top",
+      send: (params, since) => (api) =>
+        api.topItemVersions({
+          params,
+          query: { format: "versions", since, includeTrashed: 1 },
+          responseMode: "response-only",
+        }),
+      decode: decodeAnswer.topItemVersions,
+    },
+    ...(["note", "attachment", "annotation"] as const).map(
+      (itemType): VersionList => ({
+        target: "items",
+        send: (params, since) => (api) =>
+          api.itemVersions({
+            params,
+            query: { format: "versions", since, itemType, includeTrashed: 1 },
+            responseMode: "response-only",
+          }),
+        decode: decodeAnswer.itemVersions,
+      }),
+    ),
+  ],
+};
+
+interface ObjectKind<R extends { readonly key: string }> {
+  readonly objectType: SyncObjectType;
+  readonly plural: "items" | "collections";
+  readonly read: (
+    client: WebApiClient,
+    request: { path: string; params: LibraryParams; keys: readonly string[] },
+  ) => Effect.Effect<
+    {
+      readonly headers: {
+        readonly "last-modified-version": number;
+        readonly "total-results"?: number;
+      };
+      readonly body: readonly R[];
+    },
+    WebApiError | ReplicaStorageError
+  >;
+  readonly records: (wave: readonly R[]) => ReplicaRecords;
+}
+
+const ITEMS: ObjectKind<WebApiItem> = {
+  objectType: "item",
+  plural: "items",
+  read: (client, { path, params, keys }) =>
+    client.read({
+      path,
+      send: (api) =>
+        api.items({
+          params,
+          query: {
+            itemKey: keys.join(","),
+            limit: keys.length,
+            includeTrashed: 1,
+          },
+          responseMode: "response-only",
+        }),
+      decode: decodeAnswer.items,
+    }),
+  records: (items) => ({ items }),
+};
+
+const COLLECTIONS: ObjectKind<WebApiCollection> = {
+  objectType: "collection",
+  plural: "collections",
+  read: (client, { path, params, keys }) =>
+    client.read({
+      path,
+      send: (api) =>
+        api.collections({
+          params,
+          query: { collectionKey: keys.join(","), limit: keys.length },
+          responseMode: "response-only",
+        }),
+      decode: decodeAnswer.collections,
+    }),
+  records: (collections) => ({ collections }),
 };
 
 const fetchVersions = Effect.fnUntraced(function* (
@@ -316,11 +386,14 @@ const fetchVersions = Effect.fnUntraced(function* (
       );
     }
   };
-  for (const [rank, { target, query }] of VERSION_LISTS[objectType].entries()) {
-    const path = `${libraryPath(run.library)}/${target}`;
-    const answer = yield* run.client.getVersions(
-      { path, query: { format: "versions", since, ...query } },
-      {
+  const params = libraryParams(run.library);
+  for (const [rank, list] of VERSION_LISTS[objectType].entries()) {
+    const path = `${libraryPath(run.library)}/${list.target}`;
+    const version = yield* run.client.readVersions({
+      path,
+      send: list.send(params, since),
+      decode: list.decode,
+      pages: {
         pageBytes: run.budgetBytes / 256,
         begin: () =>
           write((db) =>
@@ -331,44 +404,38 @@ const fetchVersions = Effect.fnUntraced(function* (
             appendVersionPage(db, run.library, { objectType, rank, page }),
           ),
       },
-    );
-    yield* atAnchor(answer, path, anchor);
+    });
+    yield* atAnchor(version, anchor);
   }
   return yield* storage(run.stage, (db) =>
     versionManifest(db, run.library, { objectType }).counts(),
   );
 });
 
-const fetchBatch = Effect.fnUntraced(function* (
+const fetchBatch = Effect.fnUntraced(function* <
+  R extends { readonly key: string },
+>(
   run: LibraryRun,
-  objectType: SyncObjectType,
+  kind: ObjectKind<R>,
   { keys, anchor }: { keys: readonly string[]; anchor: number },
 ) {
-  const plural = objectType === "item" ? "items" : "collections";
-  const path = `${libraryPath(run.library)}/${plural}`;
-  const found = new Map<string, WebApiItem | WebApiCollection>();
+  const path = `${libraryPath(run.library)}/${kind.plural}`;
+  const params = libraryParams(run.library);
+  const found = new Map<string, R>();
   let missing = [...keys];
   while (missing.length > 0) {
-    const answer = yield* run.client.get({
+    const { headers, body: list } = yield* kind.read(run.client, {
       path,
-      query: {
-        [`${objectType}Key`]: missing.join(","),
-        limit: missing.length,
-        ...(objectType === "item" ? { includeTrashed: 1 } : {}),
-      },
+      params,
+      keys: missing,
     });
-    yield* atAnchor(answer, path, anchor);
-    const list = (yield* decoded(ObjectList, {
-      body: answer.body,
-      path,
-      what: "a list of objects",
-    })) as readonly (WebApiItem | WebApiCollection)[];
+    yield* atAnchor(headers["last-modified-version"], anchor);
     const requested = new Set(missing);
     const objects = list.filter((object) => requested.has(object.key));
-    const total = Number(answer.headers.get("Total-Results"));
+    const total = headers["total-results"];
     const before = found.size;
     for (const object of objects) found.set(object.key, object);
-    if (!Number.isInteger(total) || total <= list.length) break;
+    if (total === undefined || total <= list.length) break;
     if (found.size === before) {
       return yield* protocol(
         path,
@@ -381,9 +448,11 @@ const fetchBatch = Effect.fnUntraced(function* (
   return [...found.values()];
 });
 
-const downloadObjects = Effect.fnUntraced(function* (
+const downloadObjects = Effect.fnUntraced(function* <
+  R extends { readonly key: string },
+>(
   run: LibraryRun,
-  objectType: SyncObjectType,
+  kind: ObjectKind<R>,
   {
     versions,
     anchor,
@@ -391,9 +460,8 @@ const downloadObjects = Effect.fnUntraced(function* (
 ) {
   const { total, wanted } = versions;
   let done = total - wanted;
-  const phase = objectType === "item" ? "items" : "collections";
   const report = () =>
-    run.onProgress?.({ library: run.library, phase, done, total });
+    run.onProgress?.({ library: run.library, phase: kind.plural, done, total });
   report();
   const width = Math.min(
     OBJECTS_PER_REQUEST,
@@ -402,23 +470,22 @@ const downloadObjects = Effect.fnUntraced(function* (
   let after: ManifestPosition | null = null;
   while (done < total) {
     const listed: ManifestPosition[] = yield* storage(run.stage, (db) =>
-      versionManifest(db, run.library, { objectType }).keysAfter(
-        after,
-        width * MAX_CONCURRENT_REQUESTS,
-      ),
+      versionManifest(db, run.library, {
+        objectType: kind.objectType,
+      }).keysAfter(after, width * MAX_CONCURRENT_REQUESTS),
     );
     if (listed.length === 0) break;
     after = listed.at(-1)!;
     const keys = listed.map((entry) => entry.key);
     yield* Effect.forEach(
       [...waves(keys, width)],
-      (keys) => fetchBatch(run, objectType, { keys, anchor }),
+      (keys) => fetchBatch(run, kind, { keys, anchor }),
       { concurrency: MAX_CONCURRENT_REQUESTS },
     ).pipe(
       Effect.flatMap((fetched) =>
         Effect.forEach(
           waves(fetched.flat(), run.waveSize),
-          (wave) => hold(run, objectType, wave),
+          (wave) => hold(run, kind, wave),
           { concurrency: 1, discard: true },
         ),
       ),
@@ -429,25 +496,18 @@ const downloadObjects = Effect.fnUntraced(function* (
   return wanted;
 });
 
-function hold(
+function hold<R extends { readonly key: string }>(
   run: LibraryRun,
-  objectType: SyncObjectType,
-  wave: readonly (WebApiItem | WebApiCollection)[],
+  kind: ObjectKind<R>,
+  wave: readonly R[],
 ) {
-  const records =
-    objectType === "item"
-      ? { items: wave as WebApiItem[] }
-      : { collections: wave as WebApiCollection[] };
   const { build } = run;
   if (build === null)
     return Effect.andThen(
-      stageInbox(run, {
-        list: objectType === "item" ? "items" : "collections",
-        values: wave,
-      }),
+      stageInbox(run, { list: kind.plural, values: wave }),
       storage(run.stage, (db) =>
         markFetched(db, run.library, {
-          objectType,
+          objectType: kind.objectType,
           keys: wave.map((record) => record.key),
         }),
       ),
@@ -456,7 +516,7 @@ function hold(
     drain(
       build.writer.wave(
         db,
-        { libraryID: build.libraryID, ...records },
+        { libraryID: build.libraryID, ...kind.records(wave) },
         { report: build.report },
       ),
     ),
@@ -503,17 +563,18 @@ const fetchDeleted = Effect.fnUntraced(function* (
   { since, anchor }: { since: number; anchor: number },
 ) {
   const path = `${libraryPath(run.library)}/deleted`;
-  const answer = yield* run.client.get({ path, query: { since } });
-  yield* atAnchor(answer, path, anchor);
-  const {
-    collections,
-    items,
-    settings = [],
-  } = yield* decoded(DeletionList, {
-    body: answer.body,
+  const { headers, body } = yield* run.client.read({
     path,
-    what: "a deletion list",
+    send: (api) =>
+      api.deleted({
+        params: libraryParams(run.library),
+        query: { since },
+        responseMode: "response-only",
+      }),
+    decode: decodeAnswer.deleted,
   });
+  yield* atAnchor(headers["last-modified-version"], anchor);
+  const { collections, items, settings = [] } = body;
   return { collections, items, settings };
 });
 
@@ -540,17 +601,25 @@ const reconcile = Effect.fnUntraced(function* (
   ).pipe(Effect.annotateLogs({ library: libraryKey(run.library) }));
   if (run.library.type === "user") {
     const path = `${libraryPath(run.library)}/settings`;
-    yield* run.client.get({ path }).pipe(
-      Effect.tap((answer) => atAnchor(answer, path, anchor)),
-      Effect.flatMap((answer) =>
-        decoded(SettingList, {
-          body: answer.body,
-          path,
-          what: "a list of settings",
+    const settings = yield* run.client.read({
+      path,
+      send: (api) =>
+        api.settings({
+          params: libraryParams(run.library),
+          query: {},
+          headers: {},
+          responseMode: "response-only",
         }),
-      ),
-      Effect.flatMap((settings) => stageAllSettings(run, settings)),
-    );
+      decode: decodeAnswer.settings,
+    });
+    if (settings === undefined)
+      return yield* protocol(
+        path,
+        "body",
+        `The answer to ${path} holds no settings`,
+      );
+    yield* atAnchor(settings.headers["last-modified-version"], anchor);
+    yield* stageAllSettings(run, settings.body);
   }
   yield* compareInFull(run, anchor);
   return null;
@@ -580,10 +649,14 @@ const compareInFull = Effect.fnUntraced(function* (
     item: yield* fetchVersions(run, "item", window),
   };
   countLibrary(run, maps.collection, maps.item);
-  for (const objectType of ["collection", "item"] as const) {
-    const versions = maps[objectType];
-    fetched += yield* downloadObjects(run, objectType, { versions, anchor });
-  }
+  fetched += yield* downloadObjects(run, COLLECTIONS, {
+    versions: maps.collection,
+    anchor,
+  });
+  fetched += yield* downloadObjects(run, ITEMS, {
+    versions: maps.item,
+    anchor,
+  });
   return fetched;
 });
 
@@ -591,19 +664,17 @@ const beginPass = Effect.fnUntraced(function* (
   run: LibraryRun,
   {
     since,
-    path,
     settings,
-  }: { since: number; path: string; settings: WebApiAnswer },
+  }: {
+    since: number;
+    settings: {
+      readonly headers: { readonly "last-modified-version": number };
+      readonly body: Readonly<Record<string, { readonly value: unknown }>>;
+    };
+  },
 ) {
   const { stage, library } = run;
-  if (settings.libraryVersion === null) {
-    return yield* protocol(
-      path,
-      "missingVersion",
-      `The answer to ${path} has no library version`,
-    );
-  }
-  const anchor = settings.libraryVersion;
+  const anchor = settings.headers["last-modified-version"];
   yield* storage(stage, (db) =>
     beginLibraryPass(db, {
       library,
@@ -613,19 +684,11 @@ const beginPass = Effect.fnUntraced(function* (
     }),
   );
   if (library.type === "user") {
-    yield* decoded(SettingList, {
-      body: settings.body,
-      path,
-      what: "a list of settings",
-    }).pipe(
-      Effect.flatMap((changed) =>
-        run.mode === "incremental"
-          ? storage(stage, (db) =>
-              replaceStagedSettings(db, library, groupReadTimes(changed)),
-            )
-          : stageAllSettings(run, changed),
-      ),
-    );
+    yield* run.mode === "incremental"
+      ? storage(stage, (db) =>
+          replaceStagedSettings(db, library, groupReadTimes(settings.body)),
+        )
+      : stageAllSettings(run, settings.body);
   }
   return anchor;
 });
@@ -647,21 +710,31 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
       ? ((yield* storage(stage, (db) => committedVersion(db, library))) ?? 0)
       : 0;
   const settingsPath = `${libraryPath(library)}/settings`;
+  const params = libraryParams(library);
   const anchor = yield* client
-    .get(
-      since > 0
-        ? {
-            path: settingsPath,
-            query: { since },
-            ifModifiedSinceVersion: since,
-          }
-        : { path: settingsPath },
-    )
+    .read({
+      path: settingsPath,
+      send: (api) =>
+        since > 0
+          ? api.settings({
+              params,
+              query: { since },
+              headers: { "if-modified-since-version": since },
+              responseMode: "response-only",
+            })
+          : api.settings({
+              params,
+              query: {},
+              headers: {},
+              responseMode: "response-only",
+            }),
+      decode: decodeAnswer.settings,
+    })
     .pipe(
       Effect.flatMap((settings) =>
-        settings.status === 304
+        settings === undefined
           ? Effect.succeed(null)
-          : beginPass(run, { since, path: settingsPath, settings }),
+          : beginPass(run, { since, settings }),
       ),
     );
   if (anchor === null) {
@@ -716,11 +789,11 @@ const runPass = Effect.fnUntraced(function* (run: LibraryRun) {
     const collectionVersions = yield* fetchVersions(run, "collection", window);
     const itemVersions = yield* fetchVersions(run, "item", window);
     countLibrary(run, collectionVersions, itemVersions);
-    const collections = yield* downloadObjects(run, "collection", {
+    const collections = yield* downloadObjects(run, COLLECTIONS, {
       versions: collectionVersions,
       anchor,
     });
-    const items = yield* downloadObjects(run, "item", {
+    const items = yield* downloadObjects(run, ITEMS, {
       versions: itemVersions,
       anchor,
     });
@@ -829,21 +902,22 @@ const syncLibrary = Effect.fnUntraced(function* (
 });
 
 const checkKey = Effect.fnUntraced(function* (client: WebApiClient) {
-  const path = "/keys/current";
-  const answer = yield* client.get({ path }).pipe(
-    Effect.catchTag("WebApiNoAccess", () =>
-      Effect.fail(
-        WebApiKeyInvalid.make({
-          message: "The Zotero Web API does not accept this API key",
-        }),
+  const { body } = yield* client
+    .read({
+      path: "/keys/current",
+      send: (api) => api.currentKey({ responseMode: "response-only" }),
+      decode: decodeAnswer.currentKey,
+    })
+    .pipe(
+      Effect.catchTag("WebApiNoAccess", () =>
+        Effect.fail(
+          WebApiKeyInvalid.make({
+            message: "The Zotero Web API does not accept this API key",
+          }),
+        ),
       ),
-    ),
-  );
-  return yield* decoded(KeyDescription, {
-    body: answer.body,
-    path,
-    what: "a key description",
-  });
+    );
+  return body;
 });
 
 const listGroups = Effect.fnUntraced(function* (
@@ -855,19 +929,23 @@ const listGroups = Effect.fnUntraced(function* (
     return new Map<number, number>();
   }
   const path = `/users/${key.userID}/groups`;
-  const answer = yield* client.get({ path, query: { format: "versions" } });
-  const versions = yield* decoded(VersionMap, {
-    body: answer.body,
+  const { headers, body: versions } = yield* client.read({
     path,
-    what: "a version map",
+    send: (api) =>
+      api.groupVersions({
+        params: { userID: key.userID },
+        query: { format: "versions" },
+        responseMode: "response-only",
+      }),
+    decode: decodeAnswer.groupVersions,
   });
   const listed = Object.keys(versions).length;
-  const total = answer.headers.get("Total-Results");
-  if (total === null || Number(total) !== listed) {
+  const total = headers["total-results"];
+  if (total !== listed) {
     return yield* protocol(
       path,
       "truncated",
-      `The answer to ${path} held ${listed} groups and gave Total-Results ${total ?? "none"}`,
+      `The answer to ${path} held ${listed} groups and gave Total-Results ${total}`,
     );
   }
   return new Map(
@@ -882,11 +960,11 @@ const fetchGroup = Effect.fnUntraced(function* (
   groupID: number,
 ) {
   const path = `/groups/${groupID}`;
-  const answer = yield* client.get({ path });
-  const group = yield* decoded(GroupRecord, {
-    body: answer.body,
+  const { body: group } = yield* client.read({
     path,
-    what: "a group",
+    send: (api) =>
+      api.group({ params: { groupID }, responseMode: "response-only" }),
+    decode: decodeAnswer.group,
   });
   if (group.id !== groupID) {
     return yield* protocol(

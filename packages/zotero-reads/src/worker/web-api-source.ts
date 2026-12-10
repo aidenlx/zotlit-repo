@@ -38,7 +38,6 @@ import {
   listKeyLibraries,
   makeRequestPause,
   verifyKey,
-  ZOTERO_API_BASE_URL,
 } from "@zotlit/web-library";
 import type {
   AppliedLibrary as AppliedLibraryResult,
@@ -47,6 +46,7 @@ import type {
   WebApiFetch,
   WebLibrarySyncError,
 } from "@zotlit/web-library";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
 
 import { Connection, webApiSourceIdentity } from "./connection.ts";
 import { makeKeyPauses } from "./key-pauses.ts";
@@ -207,7 +207,7 @@ export function layerWebApiSource(
         });
       const pausesOf = (settings: WebApiReadsConfig) =>
         Effect.gen(function* () {
-          const baseUrl = settings.baseUrl ?? ZOTERO_API_BASE_URL;
+          const baseUrl = settings.baseUrl ?? WEB_API_ORIGIN;
           return {
             endpoint: yield* kept(endpointPauses, baseUrl),
             credential: keyPauses.of(baseUrl, settings.apiKey),

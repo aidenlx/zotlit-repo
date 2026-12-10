@@ -1393,7 +1393,10 @@ describe("downloadReplica", () => {
           );
           const sentAt: number[] = [];
           const fetch: WebApiFetch = (url, init) => {
-            if (url.includes(`${USER}/items?`) && url.includes("itemKey="))
+            if (
+              url.href.includes(`${USER}/items?`) &&
+              url.href.includes("itemKey=")
+            )
               sentAt.push(clock.currentTimeMillisUnsafe());
             return globalThis.fetch(url, init);
           };
@@ -2628,7 +2631,7 @@ describe("downloadReplica at the edges of a pass", () => {
           let dropped = 0;
           const report = yield* driven(
             harness.download(harness.key, (url, init) =>
-              url.includes("/collections") && dropped++ === 0
+              url.href.includes("/collections") && dropped++ === 0
                 ? Promise.reject(new TypeError("fetch failed"))
                 : globalThis.fetch(url, init),
             ),

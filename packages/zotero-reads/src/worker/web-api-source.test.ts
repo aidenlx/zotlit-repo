@@ -3161,10 +3161,10 @@ describe("the request pause of the Web API source", () => {
         const { connection, sync, eventually } = yield* source({
           ...api,
           fetch: async (url, init) => {
-            if (url.includes("/keys/current"))
+            if (url.href.includes("/keys/current"))
               keysSent.push(clock.currentTimeMillisUnsafe());
             const response = await api.fetch(url, init);
-            if (!backoff || !url.includes("/groups/900/settings"))
+            if (!backoff || !url.href.includes("/groups/900/settings"))
               return response;
             answeredAt = clock.currentTimeMillisUnsafe();
             const headers = new Headers(response.headers);
@@ -3208,7 +3208,7 @@ describe("the request pause of the Web API source", () => {
 
   const keyOf = (init: {
     readonly headers: Readonly<Record<string, string>>;
-  }) => init.headers["Zotero-API-Key"];
+  }) => init.headers["zotero-api-key"];
 
   it.effect(
     "keeps a 429 wait of one key for that key only, so another key of the same address checks itself at once",
@@ -3225,9 +3225,9 @@ describe("the request pause of the Web API source", () => {
         const { connection } = yield* source({
           ...api,
           fetch: (url, init) => {
-            if (url.includes("/keys/current") && keyOf(init) === other)
+            if (url.href.includes("/keys/current") && keyOf(init) === other)
               otherSent.push(clock.currentTimeMillisUnsafe());
-            if (url.includes("/keys/current") && keyOf(init) === api.key) {
+            if (url.href.includes("/keys/current") && keyOf(init) === api.key) {
               Deferred.doneUnsafe(refused, Exit.void);
               return Promise.resolve(
                 new Response("", {
@@ -3259,7 +3259,8 @@ describe("the request pause of the Web API source", () => {
         const { connection, sync, events, until } = yield* source({
           ...api,
           fetch: (url, init) => {
-            if (!url.includes("/keys/current")) return api.fetch(url, init);
+            if (!url.href.includes("/keys/current"))
+              return api.fetch(url, init);
             keysSent.push(clock.currentTimeMillisUnsafe());
             if (refusals >= 5) return api.fetch(url, init);
             refusals += 1;
@@ -3375,7 +3376,7 @@ describe("the sync status of the Web API source", () => {
         const { sync, eventually } = yield* source({
           ...api,
           fetch: (url, init) => {
-            if (!refused && url.includes("/keys/current")) {
+            if (!refused && url.href.includes("/keys/current")) {
               refused = true;
               return Promise.resolve(
                 new Response("", {
@@ -3410,7 +3411,7 @@ describe("the sync status of the Web API source", () => {
         const { sync, events, until } = yield* source({
           ...api,
           fetch: (url, init) =>
-            url.includes("/keys/current")
+            url.href.includes("/keys/current")
               ? Promise.resolve(
                   new Response("", {
                     status: 403,

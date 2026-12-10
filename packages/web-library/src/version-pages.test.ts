@@ -1,20 +1,20 @@
+import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 
+import type { VersionPages } from "./version-pages.ts";
 import { readVersionPages } from "./version-pages.ts";
 
 function fragments(text: string, width: number) {
   const bytes = new TextEncoder().encode(text);
-  let pos = 0;
-  return new Response(
-    new ReadableStream<Uint8Array>({
-      pull(controller) {
-        if (pos >= bytes.length) return controller.close();
-        controller.enqueue(bytes.subarray(pos, pos + width));
-        pos += width;
-      },
-    }),
+  return Stream.fromIterable(
+    Array.from({ length: Math.ceil(bytes.length / width) }, (_, i) =>
+      bytes.subarray(i * width, (i + 1) * width),
+    ),
   );
 }
+
+const read = (body: Stream.Stream<Uint8Array>, pages: VersionPages) =>
+  Effect.runPromise(readVersionPages(body, pages));
 
 describe("streamed version manifest", () => {
   it("decodes an escaped key and split UTF-8 into bounded pages", async () => {
@@ -23,7 +23,7 @@ describe("streamed version manifest", () => {
     );
     const pages: Readonly<Record<string, number>>[] = [];
     let starts = 0;
-    await readVersionPages(fragments(JSON.stringify(expected), 1), {
+    await read(fragments(JSON.stringify(expected), 1), {
       pageBytes: 256,
       begin: () => {
         starts++;
@@ -49,7 +49,7 @@ describe("streamed version manifest", () => {
         ]),
       );
       const pages: Readonly<Record<string, number>>[] = [];
-      await readVersionPages(fragments(JSON.stringify(expected), 16_384), {
+      await read(fragments(JSON.stringify(expected), 16_384), {
         pageBytes: (mib * 1024 ** 2) / 256,
         begin() {},
         append: (page) => pages.push(page),
@@ -67,27 +67,27 @@ describe("streamed version manifest", () => {
     "{\u00a0}",
   ])("rejects malformed manifest %s", async (text) => {
     await expect(
-      readVersionPages(fragments(text, 2), {
+      read(fragments(text, 2), {
         pageBytes: 128,
         begin() {},
         append() {},
       }),
-    ).rejects.toThrow(SyntaxError);
+    ).rejects.toMatchObject({ _tag: "VersionMapInvalid" });
   });
 
   it.each([32, 64, 128])(
     "rejects the same oversized entry at %i MiB",
     async (mib) => {
       await expect(
-        readVersionPages(
-          fragments(JSON.stringify({ ["k".repeat(65536)]: 1 }), 1024),
-          {
-            pageBytes: (mib * 1024 ** 2) / 256,
-            begin() {},
-            append() {},
-          },
-        ),
-      ).rejects.toThrow(RangeError);
+        read(fragments(JSON.stringify({ ["k".repeat(65536)]: 1 }), 1024), {
+          pageBytes: (mib * 1024 ** 2) / 256,
+          begin() {},
+          append() {},
+        }),
+      ).rejects.toMatchObject({
+        _tag: "VersionMapInvalid",
+        message: "A version entry exceeds the Worker memory budget",
+      });
     },
   );
 });
