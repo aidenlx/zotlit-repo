@@ -1,4 +1,3 @@
-import { regex } from "@zotlit/config/regex";
 export const TRY_HEADING = "试用";
 
 const UI_FILE = /\.(?:tsx|css)$/;
@@ -41,9 +40,10 @@ export function interactionFiles(files: readonly ChangedFile[]): string[] {
 
 export function trySection(body: string): string | undefined {
   const lines = body.replaceAll(/<!--[\s\S]*?-->/g, "").split(/\r?\n/);
-  const start = lines.findIndex((line) =>
-    regex(`^##\\s+${TRY_HEADING}\\s*$`).test(line.trim()),
-  );
+  const start = lines.findIndex((line) => {
+    const text = line.trim();
+    return /^##\s/.test(text) && text.slice(2).trim() === TRY_HEADING;
+  });
   if (start === -1) return undefined;
   const rest = lines.slice(start + 1);
   const end = rest.findIndex((line) => /^#{1,2}\s/.test(line.trim()));

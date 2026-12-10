@@ -1,4 +1,3 @@
-import { regex } from "@zotlit/config/regex";
 export interface ManifestRow {
   readonly config: string;
   readonly model: string;
@@ -54,12 +53,10 @@ export function parseManifest(text: string): ManifestRow[] {
 }
 
 export function readVerdict(report: string): Verdict {
-  const broken = [...report.matchAll(regex("^## (\\S+) breaks$", "gm"))].map(
-    (match) => match[1]!,
+  const broken = [...report.matchAll(/(?<=^## )\S+(?= breaks$)/gm)].map(
+    (match) => match[0],
   );
-  const unchecked = (
-    regex("^## Rules not checked\n(.*)$", "m").exec(report)?.[1] ?? ""
-  )
+  const unchecked = (/(?<=^## Rules not checked\n).*$/m.exec(report)?.[0] ?? "")
     .split(/,\s*/)
     .filter(Boolean);
   return { broken, unchecked, held: /^## Rules that hold$/m.test(report) };
