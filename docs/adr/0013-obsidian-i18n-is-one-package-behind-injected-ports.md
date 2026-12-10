@@ -45,15 +45,22 @@ ZotLit or package-global locale state.
 - The package stays free of any `obsidian` dependency: each host reads
   Obsidian's language and device storage itself.
 
+The plugin locale resolver maps Obsidian's `zh` code to the `zh-CN` catalog. Creator summaries join two names with the list pattern of the locale in which messages are rendering. Use the native list formatter for the pair so the summary does not insert bidi isolate characters.
+
 ## Obsidian startup, consent, and installation
 
 Set the message runtime's locale and apply a validated cached pack before
 the service graph builds because early notices already use the message
-facade. Resource Releases supply
+facade. A storage read failure propagates from startup. Resource Releases supply
 the pack for the running plugin version, so its Messages match that build.
 
+Respect stored consent across starts. An accepted locale without a cached
+pack starts a background refresh. A decline dismisses the offer and leaves
+Settings available for later installation. Give one download
+the layer's Scope and let callers join it.
 A reset interrupts the download and its waiters. The active pack stays
-applied until restart. Reset Language Packs deletes every key
+applied until restart. A pack cached this session but never applied loses
+its pending restart when cleared. Reset Language Packs deletes every key
 under `<namespace>:i18n:pack:` and `<namespace>:i18n:consent:` in the vault's
 device storage, so it removes the packs and consents of each plugin version,
 not only of the running build; a reset and a downgrade then offer the pack

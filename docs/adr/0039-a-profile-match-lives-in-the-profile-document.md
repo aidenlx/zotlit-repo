@@ -19,3 +19,28 @@ An earlier design put automatic selection in a vault-owned ordered list of rules
 - **A `priority` number per manifest**: explicit, but reordering means opening several files, and equal numbers need a tie-break anyway.
 - **Unevaluable match stops creation**: rejected because an imported Profile with foreign names would block every new note; a visible row diagnostic serves the same need.
 - **Standalone settings modal for editing `match`**: originally planned and retired in favor of the Match tab in the Template Workbench View.
+
+## Consequences
+
+- `profile.selection-rules` leaves the settings schema without a migration; the rule list page, rule IDs, reordering, and per-rule diagnostics go with it.
+- Profile deletion no longer warns about rule references; the match dies with the file.
+
+## In-memory Match preview
+
+Store one live top-level Item as a JSON seed validated with `queryItemSeedSchema`. The seed holds no Attachments, Annotations, or Child Notes. Report a filter that needs them as unavailable instead of returning a result from incomplete data.
+
+Evaluate each Match as a Formula using filter truth, so null and an Error Value are false. Preserve an invalid Match's diagnostic and continue evaluating the others.
+
+An empty All group or a true expression matches every Item, while an absent Match makes no claim. A query that cannot read the Item is a failed selection. A Match that cannot evaluate for a returned Item does not hold.
+
+Keep the prepared Profile choice fixed for one creation. If its preview becomes unavailable, ask the user to choose instead of silently substituting a different Profile. A failed Item Match requires a choice. Missing installed CSL styles leave the picker available.
+
+A Companion selection applies to new rows and leaves existing Profile stamps intact. Only an explicit all-new override changes that selection. A manual choice applies to its operation only. Leave the retired `note.last-used-profile` setting unread and unwritten. Execution uses the confirmed path and verifies that the Profile still exists. A deleted Profile or an unresolved choice produces a row failure.
+
+The contextual New Profile dialog returns the Profile and any prepared note write to the current caller. The caller owns the write and uses the previewed path.
+
+Put an unmatched problem between the input and results because the native suggester clears the modal content. Defer dismissal until after the native suggestion callback can deliver its selection. Give the focused Import button its own Enter binding above the modal's binding. Release the button's binding on redraw and close because a replaced button may receive no blur.
+
+### Match controls and ordering
+
+During a pointer reorder, resolve the element under the coordinates if Chromium omits the related target. Capture the drag image before dimming the row.

@@ -25,4 +25,16 @@ ZotLit v2.1 stored a Literature Note's template as two files — `note` (whole b
 
 ## Verification during conversion and editing
 
-Compile the body, Managed Block, annotation section, and filename before save. Compilation validates source without evaluation.
+Compare the legacy and synthesized output before persisting a converted Profile. Carry legacy field expressions across without rewriting them. Keep an indented legacy insertion inline so a line-owning tag does not remove the author's whitespace.
+
+Offer the migration from the Welcome View when any legacy file remains, including a Citation Template slot or a bare partial. Verify each fold before writing. Keep the Eta source of a mixed-language citation pair. If creating the new documents fails, roll back only documents created in that pass and preserve the legacy files. After the documents are active, record legacy files that resisted trash so the researcher can retry cleanup.
+
+Unload stops the waiting caller, while conversion finishes the writes, cleanup, and final settings flush. Test late vault inventory without create events because Obsidian can populate the initial files that way.
+
+Compile the body, Managed Block, annotation section, and filename before save. Compilation validates source without evaluation. Its intended contract preserves the registry. [Registry collision follow-up](https://github.com/aidenlx/zotlit-repo/issues/79)
+
+## Template context assembly
+
+Keep Zotero's canonical field names alongside CSL-inspired aliases.
+
+A generated relative note path drops suffix markers for its first candidate. Only retry a collision when the template supplied a suffix marker, and fill it with a fresh alphanumeric ID. A flat filename sanitizes a slash as part of one segment instead of creating a folder. Surface a localized failure if sanitizing leaves no usable name.

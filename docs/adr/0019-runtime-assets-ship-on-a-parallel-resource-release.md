@@ -58,3 +58,7 @@ so a retry after a partial run may re-upload assets over it (`gh release upload
 - A source build at an untagged version cannot download a pack or a schema. The
   plugin surfaces the pack failure as a notice; the dev-server override covers
   Language Packs in development, and schemas have no such override.
+
+## Obsidian resource packaging
+
+Stage non-English Language Packs, the Template Data schemas, and the Item Query schema in the desktop bundle package's Resource Release directory. The base pack stays in the bundle.

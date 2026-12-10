@@ -22,4 +22,24 @@ Spec [#865](https://github.com/aidenlx/zotlit/issues/865) shipped a Literature N
 
 ## Manifest ranges and pack operations
 
-Include the reserved Citation Template when the Profile calls it, because a document that carries partials renders with those partials alone. [ADR 0136](0136-a-document-that-carries-partials-renders-over-the-vault-partials.md) changes this rule: such a document renders over the vault's Shared Partials and Citation Template. Import uses the recipient's Citation Template.
+Keep unrelated source bytes during manifest edits and validate related key changes together so removed fields cannot leave an orphaned alias.
+
+Plan writes by comparing the language and exact source of each stored partial. Leave matching files alone, ask before replacing different content, and treat unreadable known content as a conflict. Exact-name resolution and case-insensitive filesystems can disagree. The vault detects case-only conflicts and keeps the transport copy when a new file is refused.
+
+Compare a Profile save with the exact source revision the caller loaded. Check the revision inside the live editor or vault rewrite and refuse if the file changed or disappeared. Create the Default document only when the caller expected it to be absent. When ejecting or duplicating Default, include the Managed Frontmatter currently in settings so it preserves the user's fields.
+
+Include the reserved Citation Template when the Profile calls it, because a document that carries partials renders with those partials alone. [ADR 0136](0136-a-document-that-carries-partials-renders-over-the-vault-partials.md) changes this rule: such a document renders over the vault's Shared Partials and Citation Template. Import uses the recipient's Citation Template. Drop a transport entry once it is answered by the unpacked or existing Shared Partial. Keep entries that cannot become a Shared Partial file so the Workbench can report them.
+
+Subscribe to the note's stamp by path, since it can change independently of the Profile registry and Obsidian file objects are cyclic.
+
+A Profile write already owned by the service can finish while the dialog stops waiting.
+
+Defer source-picker dismissal by one microtask because the native suggester closes before it delivers the selected source.
+
+Leave a differing existing partial in place until the researcher consents to replace it.
+
+A destination dialog keeps its user close action disabled during the Profile write. Scope teardown can dismiss the dialog while the admitted write finishes.
+
+Keep the target revision fixed while the researcher changes their Match or conflicting partial choices. Use those same choices for the preview and the write. Keep the Profile ID length in the localized validation message aligned with the ID rule.
+
+The editor locates Managed Blocks, Annotation calls, and Shared Partial calls directly in the source. Those regions stay available while the draft is invalid, so the editor can still show the boxes where the reader is working.

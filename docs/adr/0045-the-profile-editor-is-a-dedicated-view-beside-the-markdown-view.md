@@ -33,8 +33,18 @@ document when another attempt creates it first, preserving that document's
 contents. Default retains its identity, fallback role, and bindings in plugin
 settings. Restore built-in remains an explicit action with confirmation.
 
-One Template Document has one live text value across editors. An older file read cannot replace a
+One Template Document has one live text value across editors. The Template
+Workbench View publishes and consumes native `quick-preview(file, data)`
+alongside Markdown views; incoming source updates preserve each editor's own
+history and selection, and each workbench keeps its own Item context even
+when another editor edits the same file. Vault events reconcile
+saved content, external edits, renames, and deletion, while metadata-cache
+events refresh metadata-dependent output. An older file read cannot replace a
 newer live input.
+
+A fresh opening without an explicit launch Item starts without an Item. A
+saved selection restores by identity, and an unavailable Item shows a
+selection action; the Item picker opens only from an explicit user action.
 
 ## Considered options
 
@@ -51,3 +61,20 @@ newer live input.
 - The JavaScript Templates gate governs rendering only; the Template Workbench View edits an Eta or `js` document at any time.
 - Built-in inspection is read-only. Customize creates `zotlit-profile.default.md` before editing, which is the Eject; an existing customization opens its current document.
 - Run/Stop in the Preview panel pauses live rendering; a render in flight completes, because the pipeline runs on the calling thread.
+
+## Template Data reads
+
+Read under a scoped Snapshot. For a key that names an Attachment, Child Note, or Annotation, resolve its owning Item within that Snapshot. Keep the missing-attachment and missing-parent outcomes distinct.
+
+Resolve preview links without writing.
+
+### File lifecycle in the Workbench view
+
+Let Obsidian's TextFileView own the native save path and three-way merge, including unsaved input from peer edits. Serializing writes prevents the native save from returning early while another write is active. On close, interrupt reads and other leaf work, and wait for writes that have started. Keep native methods bound to the real view so their private fields still work.
+
+Update uses the note that opened the leaf. Use the Default Profile's bindings
+for Name and folder when the current Profile supplies none.
+
+Starting
+from a note does not establish an update target when that editor cannot
+update the originating note.

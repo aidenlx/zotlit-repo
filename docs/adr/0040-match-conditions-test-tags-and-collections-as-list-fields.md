@@ -14,3 +14,39 @@ An earlier draft gave the condition contract three global predicates — `hasTag
 - **Two Collection condition kinds** ("Collection, including subcollections" / "Collection, excluding subcollections"): keeps the global functions, but the pair reads as a sentence badly with any operator and doubles the kind list. Rejected for scope-as-operator.
 - **`collections.contains` over Library-qualified keys**: keeps rename stability, but a key is not a name and does not read the same in another vault, which ADR 0039 requires.
 - **Unknown path as a broken match**: rejected because portability is the point of paths; an absent path in one Library is a normal state.
+
+## Match and creation checks
+
+The Note Feature and the Template Workbench integration tests read Item facts through real ZoteroReads and ZotLit Query over a fixture database. Keep `setImmediate` on real time because the in-process ZoteroReads runtime schedules work through it.
+
+## Dataset fields in the condition editor
+
+Host-provided fields such as vault properties retain their names. Search
+aliases help in the picker without being written into the query.
+
+### Match editor round trips
+
+Read known filter leaves as labeled rows, and preserve other leaves
+as authored expressions. Blank or valueless rows remain visible while
+editing and store no condition.
+
+At commit, recognize the editor's own filter coming back from the
+host. Apply a different external filter before the next keystroke so
+a delayed echo cannot rebuild the current row. Keep the last valid Match
+while the draft is invalid.
+
+Route undo to the document history except when a field or a host
+popup has already handled it. An expression field's own undo updates
+the Match, so stepping document history again would reverse that edit.
+Commit a chip on comma or Enter and retain typed values that have no suggestion.
+
+### Filter editor proof
+
+Leave the expression row populated during typing because
+clearing its value removes it.
+
+A None group serializes as `not` with disjunction between rows. Removing
+its last condition removes the group, and removing the last top-level
+condition clears the view filter.
+
+Use wrapping chips for list-condition values. Keep free text available alongside any suggestions the host can supply.

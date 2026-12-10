@@ -69,3 +69,40 @@ tag still gives the completion engine a body range, so suggestions work
 as the author types before entering the closing delimiter. The parser
 and range functions run without editor state or DOM dependencies. This
 lets editor input and other template tools use the same ranges.
+
+## Document controller and slice ownership
+
+The last valid engine and language stay available during repair. Changing
+language edits the manifest and leaves the source for the author to rewrite.
+
+Preserve the document's CRLF or LF convention on save
+and render. Split inserted text into lines so LF from an editor
+does not become a literal character in a CRLF line. Reconcile disk text
+as an undoable edit without writing the same change back. Replace the
+changed span only and keep matching text in place.
+
+Place a new key at the end without
+moving existing keys. The Match field can read authored YAML
+as well as the JSON form it writes.
+
+### YAML edits and slice text
+
+The JSON scanner's token constants mirror ambient
+const enums that verbatim module syntax cannot import.
+
+In a standalone Preview, Update uses a synthesized note and assumes a
+free filename. The vault resolves collisions when it saves.
+
+### Name and Properties forms
+
+The Default Profile's vault bindings are read-only
+here because the host owns their settings. Keep a stored style visible
+even when it is absent from the installed list.
+
+Remove an
+optional string key when cleared. Restore inherited values by removing
+the override key.
+
+Read drag state
+through refs because consecutive drag events can arrive before a render.
+Use the pointer position when Chromium omits the related target.

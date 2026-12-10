@@ -49,12 +49,15 @@ explicitly. Technical details start collapsed, with Copy error report
 available beside the disclosure.
 
 The copied report preserves the original engine message and available error
-name, stack, causes, source excerpt, and reported location. The report's own
+name, stack, causes, source excerpt, and reported location. Unavailable
+fields are marked explicitly. The report's own
 labels and its `unavailable` marker stay English whatever language the
 explanation above them is read in, keeping pasted reports comparable alongside
 untranslated engine output, while the explanation, disclosure label, and
 reporting controls stay localized. The report remains tied to that attempt
-while the reader edits or changes the selection. This gives issue investigation the original evidence while researchers can work from the plain explanation.
+while the reader edits or changes the selection. Technical details shows the
+exact report text, and Copy error report remains available while that
+disclosure is collapsed. This gives issue investigation the original evidence while researchers can work from the plain explanation.
 The copied report remains suitable for the existing debug-log collection
 workflow; full logs and template-data exports remain separate, explicit
 collection steps. The report is a bounded local record for inspection and
@@ -66,7 +69,12 @@ the note name renders first in its own guarded step ahead of the note body, so
 a mistake in the Filename Template leaves the body, Managed Frontmatter, and
 Managed Region on screen, while a mistake elsewhere leaves the last working
 note name standing, and a note that failed beside a working annotation keeps
-the last working note while the annotation updates. Preview failures retain the last successful output for the
+the last working note while the annotation updates. The render diagnostic's
+`part` names the failed surface and outranks the captured rendering root when
+the explanation names the object (the part is evidence from the renderer,
+while the root only records which data the reader had open); a surface that
+produced nothing plus a diagnostic naming it is what a preview reads as that
+surface's failure. Preview failures retain the last successful output for the
 same Template Document and preview selection, labeled Showing the last
 successful preview; a change to the Template Document, Item, Annotation,
 example, root, caller Profile, mode, or variant shows Preview unavailable when
@@ -99,7 +107,8 @@ through content changes, switching problems, checks, and reopening without
 shifting source. Expand — or a pane with no room for the split — gives the
 explanation the whole pane while source keeps a flexible height; navigating to
 the source leaves Expand behind and returns the area to its settled share
-first so it never sends the reader to hidden source.
+first so it never sends the reader to hidden source. Reporting controls stay
+outside the scrolling explanation, and long labels wrap to keep them reachable.
 
 Edits await the next automatic check, or Run in on-demand mode. Only a
 successful applicable check clears the failure and publishes new output;
@@ -138,7 +147,11 @@ area clears its warning and stays collapsed after success.
 ## Consequences
 
 The Problems area uses editor space when expanded. Its space limits need to
-preserve useful editing room. The
+preserve useful editing room. Diagnostics need structured causes and repair
+targets for specific guidance, and captured technical context for reporting.
+A source hash identifies content, not a unique attempt.
+Selection matching uses the preview's rendering root;
+moving focus within the field explorer leaves that identity intact. The
 detected-problem selector extends the first-only validation presentation in
 [ADR 0032](0032-the-template-workbench-edits-one-source-document.md); parsers can still
 stop at their first error. Draft saving and note-operation retry behavior
@@ -149,3 +162,28 @@ This extends the local Annotation-format diagnosis in
 [ADR 0041](0041-annotation-format-has-its-own-workbench-tab.md) and follows the
 Workbench UI boundary in
 [ADR 0044](0044-workbench-ui-is-headless-and-hosts-own-the-look.md).
+
+A missing Shared Partial found during a Profile render carries that Profile document's path so the recovery action opens the call site. Keep it a subtype of the missing-template error so existing preview, notice, and CLI readers can handle it.
+
+Use structured template names when attributing an engine error. Lazy template data can throw an application error whose message mentions a path, so a path in the message cannot identify the failing template.
+
+## Attribution and retained repair marks
+
+When two attempts report a failure, deduplicate by structured cause, never
+by equal message text.
+
+### Report capture and preview retention
+
+Give attempt sequence its own identity because two attempts can read
+identical bytes. A successful empty string is output.
+
+When a host explains diagnostics in its own status line, use the shared
+underline-only extension. CodeMirror suppresses the hover tooltip when
+the filter returns no list. An empty list still creates the tooltip.
+
+If Copy error report fails, open Technical details so the existing
+report can be selected and copied manually.
+
+### Problems layout and navigation
+
+Keep the explanation scroll surface keyboard-focusable and draw its focus ring inside because Obsidian suppresses outlines. If a parser check runs before Temporal is available, capture its report on the next eligible render.

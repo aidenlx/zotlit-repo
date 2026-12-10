@@ -20,3 +20,7 @@ The Pandoc Citation Source Module lives under `@zotlit/templates` and exposes on
 
 - **Reproduce the existing default loops**: preserves their output, but keeps Citation Prefix and Citation Suffix data-only and creates a weaker serializer beside ZotLit's complete Pandoc source builder.
 - **Add citation formatting to the Template Contract**: gives the operation one `zt` surface, but couples this focused template-ergonomics change to the larger citation-root design.
+
+Set the WASM Content-Type explicitly for streaming instantiation from
+bytes or a Blob without a MIME type. A note whose own presentation property is empty
+cannot export via a vault fallback.

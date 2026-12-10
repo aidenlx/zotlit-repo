@@ -15,3 +15,9 @@ After ADR 0031 the settings tab had eight page rows and no inline setting: the P
 - **Name the default Profile on the main page once a second Profile exists**: makes the page change shape under the user; the Profiles page already has the row format to explain inheritance.
 - **A one-time "settings moved" reminder for upgraders**: dropped for simplicity; stable names plus search plus the docs table cover the same need.
 - **A Properties list editor in settings while the default Profile is built-in**: two editors for one thing, a dual-mode row, and [#903](https://github.com/aidenlx/zotlit/issues/903)'s read-only window; dropped for one extra Customize step.
+
+## Consequences
+
+- `apps/obsidian/src/setting-tab/` loses `templates.ts` as a page and `frontmatter.ts` with its field modal, and the merged Zotero and Advanced pages live in `packages/plugin-shell/src/obsidian/setting-pages/`; deep links resolve by row ID and keep working, the Welcome quick-start link retargets to the Zotero page.
+- `Profile.ejectDefault` builds the document from the current `note.frontmatter-fields`, not the built-in defaults; `note.frontmatter-fields` survives in the schema as conversion and eject input and as the Managed Frontmatter of a note rendered without a Profile document.
+- Message keys for moved rows keep their English text.

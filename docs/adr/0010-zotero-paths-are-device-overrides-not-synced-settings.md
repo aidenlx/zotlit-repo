@@ -14,3 +14,52 @@ The Zotero profile directory and data directory are absolute machine-specific pa
 - A beta tester who had set a custom Zotero path before this change re-selects it once after updating (its old synced value is ignored). The fresh-device notice guides that: when the resolved database file is absent, the database layer emits a `db-file-missing` signal that a subscriber in `library-view` renders as a notice whose action opens the Library View.
 - Reversing to synced storage would require reintroducing the two keys to the schema; the per-device values do not sync.
 - Zotero connection health is a per-device condition, so the fresh-device condition is detected and signalled by the database layer — not the synced-state-driven release service — while a subscriber in `library-view` renders the notice.
+
+Store a sparse record in Obsidian's vault-local storage on each device.
+Null selects auto-detection, and clearing both paths removes the record.
+The row explains that the value stays on this device.
+
+## Profile discovery and preference lifetime
+
+The desktop host reads `prefs.js` at startup and after a profile override
+changes. The startup bound covers external reads, including the Linux
+directory lookup. Consumers see the settled profile when it loads within
+that bound. After the bound, consumers can start with fallback paths and
+receive the completed read later. An unreadable profile publishes degraded
+state with empty preferences. Only the current read can publish a result.
+Closing the service cancels its reads and ends the state stream, while a
+consumer that still holds the service can read its last snapshot.
+
+Persist and publish a Device Override as one uninterruptible operation.
+Resolve the
+data directory from the override, the enabled profile preference, or
+the user's `Zotero` directory in that order. Use the profile and data
+directory file URLs to derive the same source identity as the Companion.
+Read `extensions.json` afresh for each Companion installation check so a new
+installation is visible. A missing or malformed list reports no active
+Companion.
+
+Use the platform's Gecko layout to locate `profiles.ini`. Electron supplies
+the application-data base. Use both vendor and application names on
+Windows, and only the application name on macOS. On Linux, use lowercase
+names and give an existing legacy directory priority. Determine whether
+that directory exists through asynchronous filesystem I/O.
+[Gecko directory provider](https://github.com/mozilla-firefox/firefox/blob/FIREFOX_153_1_0esr_RELEASE/toolkit/xre/nsXREDirProvider.cpp)
+
+Read INI sections with a `Path` in file order and use the first one marked
+`Default=1`, or the last profile when none is marked. This skips the
+trailing `[General]` section Zotero writes. Resolve relative paths against
+the profiles root. Use Zotero's default HTTP port for missing or
+invalid settings. A value of `-1` selects automatic allocation, whose
+runtime port is absent from the profile.
+[Zotero profile selection](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/xpcom/profile.js#L45-L70)
+
+## Location settings rows
+
+Restore the selected
+value before opening the dialog and update the override only after a
+folder is selected.
+
+A queued profile read can finish before the renderer handles it. Observe
+changes to the preferences and read the current service snapshot when the
+row handles each change, so a newer override remains selected.

@@ -46,6 +46,30 @@ does, and own the node's removal on disposal.
   `.pin-wrapper` layout and `render()`'s selector passes, and would then be
   testing the fake.
 
+## Bootstrap and per-window localization
+
+Zotero passes lifecycle data and a numeric reason to the bootstrap hooks. The window hooks also receive the affected window. The reason table mirrors Zotero's loader, including the uninstall-cancel path that reuses the install reason. Both upgrade and downgrade pass their reason through teardown of the old version and startup of the new version. Zotero 9.0.3 calls the window-unload hook with the window-load reason. The Companion dispatches by hook name and window instead of inspecting that reason. [Zotero plugin loader](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/xpcom/plugins.js)
+
+The global Fluent registration does not attach translation resources to a window's `document.l10n`. Link the plugin's Fluent resource once per window. Process existing windows at startup because install and enable can happen with a main window already open. The window-load hook covers windows that open later. Required messages fail when their resource is missing, and menu arguments are serialized because Zotero assigns them to a dataset field.
+
+The bootstrap error path and the main logger share the browser-console adapter. It uses Gecko's script-error service to preserve severity and source label while supported Zotero builds still need the compatibility path. [Upstream fix](https://github.com/zotero/zotero/pull/5920) · [Adapter removal](https://github.com/aidenlx/zotlit-repo/issues/93)
+
+## Companion menu and preference boundaries
+
+Collection actions accept one Library or Collection row. The Zotero 10 context carries selected rows in `collectionTreeRows` and its old singular getter throws. Check for the plural shape before reading a row. The singular path supports Zotero 9. Multi-row selections and virtual rows have no batch scope. My Library uses group id zero and bypasses the group-id lookup, which accepts only a group Library. [Zotero 9 menu context](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/zoteroPane.js#L3713) · [Zotero 10 menu context](https://github.com/zotero/zotero/blob/10.0.0/chrome/content/zotero/zoteroPane.js#L4113)
+
+Keep PDF eligibility synchronous so the item menu can display immediately. It accepts a PDF attachment or one selected Item with a PDF child. Obsidian checks the file itself.
+
+Format labels for UI registries that use Zotero's synchronous core-only Fluent lookup. The test must install its Localization stand-in before importing menu modules. Preference keys use ZotLit’s complete branch, so the wrapper passes Zotero's global flag to prevent Zotero from adding its own extension prefix.
+
 ## Literature Note column
 
 The item list holds an in-memory set of Indexed Keys. On successful status fetch, replace the set and repaint the registered column. A focus-triggered fetch has a five-second minimum interval and avoids overlapping background fetches. A manual refresh bypasses the throttle and reports its outcome in a progress window. Each successful reply replaces the key set in arrival order: although a background reply that started before a manual refresh and arrives after it could replace the manual result, the receiver reads keys at answer time (after `whenIndexed`), so a stale replacement would need an index change between two answers plus reversed completion order over loopback, which no normal workflow causes. Rejected: a request counter that applies only the newest request, because an older success would be lost whenever a newer refresh fails. [Note status response order](https://github.com/aidenlx/zotlit-repo/issues/94)
+
+## Database Status repaint
+
+Visibility follows the Checkpoint independently of Live Updates. Hide the control for an expected no-WAL result. Keep it visible after a probe failure so the tooltip can report the failure.
+
+## Sandbox types
+
+The runtime and its type package expose different surfaces. Local declarations cover the sandbox's profile directory, script loader, focus and window mediator, and per-window Fluent attachment. A null mediator type means any window. The collection context uses an optional plural field so both Zotero versions type-check. The dynamic menu method takes serialized strings because it writes directly to `dataset.l10nArgs`, whereas the static field can take structured arguments. The reader type also exposes the internal selection reducer used by ADR 0106. [Zotero menu manager](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/xpcom/pluginAPI/menuManager.js) · [Window mediator interface](https://searchfox.org/mozilla-esr140/source/xpcom/ds/nsIWindowMediator.idl)

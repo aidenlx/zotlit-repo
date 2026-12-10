@@ -17,3 +17,27 @@ Suggestions are not a part. The consumer attaches its own suggester to the input
 
 - The Workbench's `ChipInput` is rebuilt on `TagsInput`. It passes `commitKeys: ["Enter", ","]` and its own classes (`zt:` and Obsidian's `multi-select-pill`) to each part alongside its `data-part` attributes, so its behaviour stays the same.
 - A later shared part joins `@zotlit/ui` only when two consumers need it.
+
+## TagsInput contract across React and Preact
+
+The consumer chooses the order, appearance, and accessible name of the remove
+button.
+
+Pending text also
+commits on blur. A consumer can pass the exact item index when the controlled
+list contains duplicate names. Without an index, removal uses the first
+matching name.
+
+The consumer's key and blur handlers run first and can skip the built-in
+action by calling `preventDefault`. Preact passes the native focus event,
+whose `defaultPrevented` remains false for non-cancelable focusout. The
+component observes the call itself. The consumer's change handler runs first
+and the component always records the new draft text. Enter and Escape during
+IME composition belong to the input method. Use the native event to recognize
+composition, including Chromium's key code 229 before `isComposing` turns true.
+
+The UI suite runs against both runtimes, with the same React-to-Preact aliases
+as the Obsidian build. Each Vitest project owns its include pattern because
+Vite merges the root pattern into each project.
+
+[Cancellation-tracking follow-up](https://github.com/aidenlx/zotlit-repo/issues/52)

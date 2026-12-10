@@ -48,3 +48,15 @@ serves both the template harvest and the Paired Zotero.
 Fork reserves a new path exclusively, snapshots SQLite with its
 committed WAL data, and copies owned assets. A fork can be changed
 or removed independently.
+
+Keep deterministic Stress Build keys scattered across Item
+ID order. This exercises the seek cost that ascending keys hid, while
+tests verify valid and unique keys and stable seeds.
+
+### Fixture Spec coverage
+
+Select a
+Library by My Library or stable group ID. Group IDs, local Library IDs,
+and their order deliberately differ. On the build
+connection, pin CURRENT_TIMESTAMP for any unstamped column. Close that
+connection so a real Zotero later uses its live clock.

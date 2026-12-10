@@ -39,15 +39,35 @@ a known matching install. The Companion can put diagnostic directory paths in
 the notification JSON body when debug logging is on. JSON preserves non-ASCII
 paths.
 
+The Literature Note status response lists Indexed Keys with at least one
+note. An absent key means the vault has no Literature Note for that item.
+
 ## Note and library actions
 
+Builders emit
+optional parameters when the caller supplies a non-default choice:
+
+- Full update is the default. It refreshes managed frontmatter and managed
+  body content. Metadata update changes managed frontmatter only.
+- Library-wide updates and imports name exactly one library, regardless of
+  the receiver's configured discovery scope. Zero or an absent library
+  parameter names the personal library. An optional collection limits the
+  action to that collection and its descendants. A collection key uses the
+  same Zotero key format as an item key. Library-wide imports collect both
+  child and standalone notes.
 - `show-in-library` uses the Indexed Key, which follows the Item across
   synced devices. It omits the install-specific Source Id so a link in a
   note can work on each device.
 
+## Shared Zotero keys and Zotero links
+
+`packages/zotero-types/src/keys.ts` validates the upstream eight-character
+item alphabet in one place. This also protects queries that reach Zotero's
+Local API, where a malformed parent key can give unrelated results.
+
 ## Launch from Zotero
 
-The Companion uses Zotero's external launcher for Obsidian links so Zotero checks the registered OS handler and clears its Mozilla environment variables.
+The Companion uses Zotero's external launcher for Obsidian links so Zotero checks the registered OS handler and clears its Mozilla environment variables. Gecko 140.15 requires the triggering principal that older Zotero calls omit. Affected builds can raise `NS_ERROR_ILLEGAL_VALUE` before reaching the OS handler. The Companion preserves Zotero's default path, propagates other error results, and uses the host's external protocol service for that compatibility case. The host supplies the relevant Services members even though the sandbox types omit them. [Zotero launcher](https://github.com/zotero/zotero/blob/10.0.2/chrome/content/zotero/xpcom/zotero.js) · [Gecko external protocol launcher](https://hg.mozilla.org/releases/mozilla-esr140/file/FIREFOX_140_15_0esr_RELEASE/uriloader/exthandler/nsExternalHelperAppService.cpp#l1012)
 
 The Companion sends a batch by URI up to 2,000 characters to avoid OS-handler truncation on some platforms. Larger batches use a PUT to the Obsidian listener. A PUT cannot bring Obsidian forward, so the Companion uses a progress window to tell the user to continue there. A batch PUT discarded at the Source Id gate returns an HTTP 409 (`SOURCE_MISMATCH_STATUS` in `@zotlit/protocol`), and the Companion tells the user about the mismatch. Request bodies and headers stay the same, so `PROTOCOL_VERSION` stays 9. Accepted limit: an older Companion reads the 409 as a failed response and shows its generic failure message, with no mismatch reason; in all four pairings of old and new versions, an accepted batch returns 204 and shows the handoff. Rejected: a `PROTOCOL_VERSION` bump, because no request body or header changes, no pairing loses a prior result, and a bump would answer HTTP 426 to every request from an older Companion.
 
@@ -59,3 +79,6 @@ Wait for the Note Index's first full scan before returning Literature Note
 keys. If the wait ends because the service stopped, return HTTP 404 so the
 Companion keeps its prior status. Returning a partial set as HTTP 200 would
 tell the Companion that unscanned notes do not exist.
+
+Keep action constants independent of body imports so the entry can
+register them early. Follow Obsidian's one-handler-per-verb convention.

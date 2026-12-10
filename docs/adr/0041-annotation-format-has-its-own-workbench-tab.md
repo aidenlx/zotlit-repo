@@ -34,7 +34,9 @@ examples and annotations from the selected Item Snapshot. Image targets identify
 where a placeholder belongs; device image contents remain unread. The rendered
 Markdown retains its image references.
 
-Inserting annotations into a note stays with the Annotation Card menu action Insert into
+The Annotation tab shows format errors beside its editor. A document
+missing the Annotation Section offers the existing repair action there, which
+adds the section header and opens the empty format for editing. Inserting annotations into a note stays with the Annotation Card menu action Insert into
 note.
 
 Both tabs edit the same Profile document through targeted source edits and
@@ -42,6 +44,10 @@ share its undo history and invalid-draft rules from
 [ADR 0032](0032-the-template-workbench-edits-one-source-document.md). The Annotation
 Section and its rendering scope remain as defined in
 [ADR 0035](0035-profile-annotation-section.md).
+
+In Advanced, use the parser
+finding to choose the section or missing-section action because a
+broken draft can retain old section ranges.
 
 ## Considered options
 

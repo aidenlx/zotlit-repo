@@ -54,6 +54,14 @@ Data discovery parses accessors without evaluating arbitrary expressions.
 
 ### Check Attempt and source evidence
 
-Apply output and evidence selectors
+Retain the latest finished attempts and evict the oldest at the limit. Apply output and evidence selectors
 after the attempt finishes, to a separate response copy. A subsequent lookup
-can disclose evidence omitted from the original response.
+can disclose evidence omitted from the original response. Always include the
+top-level Diagnostic Report when represented as lines.
+
+### Inspect the requested revision
+
+Verify the complete installed Shared Partial registry and the Citation
+Template because a dynamic Eta include can select a dependency at render time.
+Inspection can report a registry diagnostic, a Profile scan problem, a manifest
+error, or a compile error. A compile error can lack a diagnostic code.

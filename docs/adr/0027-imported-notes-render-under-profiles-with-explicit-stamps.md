@@ -9,3 +9,21 @@ Spec [#865](https://github.com/aidenlx/zotlit/issues/865) kept Imported Notes ou
 **The annotation template lives in the Profile document.** Each Profile document carries a required final Annotation Section that replaces the global `annotation` slot and supplies all annotation rendering under its Profile (drag-insert resolves the annotation's parent item's stamped Profile; Annotation Paragraph subsuming uses the Imported Note's Profile); see [ADR 0035](0035-profile-annotation-section.md). The annotation template became required in the [#880](https://github.com/aidenlx/zotlit/issues/880) grilling. A Profile without a document exists only as the un-ejected default (`zotlit-profile.default.md`, [ADR 0031](0031-a-literature-note-profile-is-its-document.md)).
 
 ADR 0001 stands: Imported Notes are mirrors with whole-body overwrite — the Profile parameterizes the conversion, not the update contract. Decided in [#876](https://github.com/aidenlx/zotlit/issues/876) on map #835.
+
+## Child Note conversion
+
+Use schema 6 or later for linked Zotero marks. Use Plain HTML conversion when the marker is missing or invalid. Report a known version below the minimum with a legacy-format callout.
+
+Leave nested paragraphs in their original lists, quotes, or table cells so a callout does not break their structure. Link an unavailable excerpt with its Durable Annotation Link so it works across devices.
+
+Pass pre-rendered callout Markdown as an encoded attribute because Turndown collapses whitespace in DOM text.
+
+Replace accepted paragraphs before the image rule runs, so it cannot copy a storage image that the callout replaces. Use a zero-width placeholder in the detached document's sentinel to pass Turndown's blank-node check. Keep declined or blank callouts on the inline path so their original content survives. Limit blank-run normalization to the rendered callout so the source body's code and math blocks retain significant whitespace.
+
+A malformed Annotation payload keeps the converted text. A valid mark with a missing attachment reference keeps its formatting without a backlink.
+
+Keep the Profile's own citation style separate from its effective binding so the note's style stamp records only an override. When a note moves between Profile folders, preserve the part of its path under the source folder. Use the filename alone when the source Profile is unknown or the note is outside its folder.
+
+Ask for consent before moving or stamping the note family, including the option to apply the Profile to Imported Notes. A Profile made in the picker joins the plan. A switch changes the stamp for the next update. Removing the stamp selects Default. Finish the move, stamping, and rollback even if the caller is interrupted. On failure, restore stamps in reverse write order, including the failed write because it may have reached the vault, then restore the path.
+
+When a Companion request omits a Profile, accept an existing note with its current stamp. An explicit Default is a real selection and conflicts with a different stamp.

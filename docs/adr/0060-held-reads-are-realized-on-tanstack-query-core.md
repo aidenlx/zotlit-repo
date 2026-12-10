@@ -20,14 +20,26 @@ Held Reads ([ADR 0054](0054-held-reads-serve-the-old-answer-until-a-fresh-read-r
 - Semantic equality is expressed as structural sharing. Render results use the default deep comparison, so an equal re-render keeps its identity and emits only `settled`.
 - Surfaces do not hold query observers. An owner pins a query by observing it for as long as what the query serves is open: Citation Text pins each open document, and the Citation Lookup observes each view's request.
 
-Include the complete resolved style, Item content, and ordered citations in a render key. Reusing IDs alone can let cancelled work answer for newer inputs under those IDs.
+Start a bibliography refresh on the render layer's Scope before peeking at the held value. Return the held answer immediately when it exists. The layer keeps the shared refresh alive when a caller stops waiting.
+
+Include the complete resolved style, Item content, and ordered citations in a render key. Reusing IDs alone can let cancelled work answer for newer inputs under those IDs. Query Core's stable hash ignores object property order and preserves array order.
 
 ## Shared read and settlement behavior
 
-A composed dependency read propagates the original failure, even during
+Keep local mutations running while the window is hidden. Local
+reads never wait on network state.
+
+Join the same in-flight read for the same key. An interrupted caller stops
+waiting while the shared read continues. A display read can keep its old
+value after replacement failure. An ask can reuse the held value during a
+failure cooldown and otherwise reports no replacement on failure. A
+composed dependency read propagates the original failure, even during
 cooldown, so the parent does not commit fresh output calculated from stale
-input.
+input. Stamp both ends of the cooldown using the layer's Clock, including a
+test clock starting at zero. Query Core's error timestamp uses wall time.
 
 Retry once after non-silent invalidation cancellation, for the initiating
 reader and all joiners. A stale flag distinguishes a reverted value from a
-new commit.
+new commit. Cancelled work cannot retry after disposal or removal, even if
+a later query reuses that key. A fresh dependency read reports AbortError
+when no result remains because of release or cancellation.

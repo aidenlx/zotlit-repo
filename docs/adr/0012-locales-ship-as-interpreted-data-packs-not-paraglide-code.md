@@ -50,11 +50,23 @@ can omit a Message or use fewer inputs. Missing translations fall back
 per Message. A translation using an undeclared input is dropped and
 reported, and a Message absent from the base has no wrapper.
 
+An Included Message overrides prefix selection. Its dotted ID can use a
+safe local binding and a literal export name. The generator checks identifier
+names, and the runtime imports must also have distinct bindings.
+[Renderer binding follow-up](https://github.com/aidenlx/zotlit-repo/issues/69)
+
 Packs use compact JSON
 because they have a byte cap. The runtime rejects schema mismatches
 and validates the message grammar within the pack limits. It
 distinguishes a newer schema, which needs a plugin update, from an
 artifact this build cannot read.
+
+Cleanup should remove old artifacts that the compiler owns.
+[Namespace cleanup follow-up](https://github.com/aidenlx/zotlit-repo/issues/70)
+
+## Obsidian build checks
+
+The runtime refuses packs above its size cap. When another host adds a group of messages, exclude that prefix from the Obsidian pack if Obsidian never reads it.
 
 ## Documentation links
 

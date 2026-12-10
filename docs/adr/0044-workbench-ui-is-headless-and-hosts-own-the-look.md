@@ -32,3 +32,53 @@ editor popups, input suggestions, the Fields popover and details, and the Markdo
 - The Workbench UI lives in `packages/template-workbench/src/obsidian/workbench-ui/`
   and draws directly with `zt:` classes and Obsidian primitives; `src/core/`
   stays free of React and Obsidian.
+
+## Editor views and chrome
+
+ZotLit
+ephemeral fields are namespaced by view so slice coordinates cannot be mistaken
+for native Markdown cursor or scroll coordinates. Native ephemeral state
+supports Back/Forward, duplicate tab, and reopening a closed tab within the
+session; workspace restart uses persisted state.
+
+The host supplies an Effect runner tied to its owner. Observers distinguish
+normal completion, interruption, and failure while preserving the host's
+original cause. When joining a host fiber, install the interrupt
+finalizer before the caller can be interrupted so an immediate cancel
+still stops that work. The child fiber stays interruptible.
+[Workbench host effects](../../packages/template-workbench/src/core/language/host-effects.ts)
+
+Read the active messages at
+use time so a language change reaches hover and completion.
+
+Keep visited panels mounted and hide
+inactive ones so their editor views survive. Keep current callbacks in a ref so
+changing host props does not rebuild the editor. Keep the user's caret
+placement across an editor rebuild for a language change.
+
+### Host data and preference boundaries
+
+Keep device and vault
+preference scopes separate. Use the editor's mount for overlays so they open
+in the correct window.
+
+A caret report records whether the reader focused the pane, so a pane
+that merely became visible cannot claim the insertion target.
+
+Use a hidden label for container names in Obsidian because its
+`aria-label` also opens a tooltip.
+
+Retain a visited pane only while the same occupant remains at its key.
+Keep the occupant map stable across unchanged renders so a vacated
+row cannot transfer its editor state to a different entry.
+
+### Obsidian editor styles
+
+Draw Show problem as a focusable link-style control inside the diagnostic
+sentence. Override the native unlayered button rules so the control can wrap
+with the sentence, including on hover. Restore a focus ring because the
+native ring uses the box shadow removed by the inline style.
+
+Style the pinned Fields control from its data state in the
+unlayered stylesheet because Obsidian's native icon color takes precedence
+over layered utilities.

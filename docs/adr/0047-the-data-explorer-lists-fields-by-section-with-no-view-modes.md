@@ -47,12 +47,67 @@ as stubs that are empty for every item.
 - **Liquid and Eta submenus when only Liquid is permitted**: a submenu with
   one entry adds a click for every Liquid-only author.
 
+## Consequences
+
+- `@zotlit/zotero-types` exports `field-labels`, generated from the schema for
+  the bundled locales, so a Zotero field needs no ZotLit message.
+- The Obsidian view persists `collapsedSections` where it previously persisted
+  `variant`; a saved `variant` is ignored.
+
 ## Data tree, search, and snippets
 
+An Annotation anchor uses its current key
+and can disappear after a refresh.
+
+Use one rule for list row previews, details, and snippets.
+
 Liquid can invoke a link helper through its accessor. Eta inserts
-the explicit call.
+the explicit call. Show a snippet's result through the same value
+rules without running its generated template.
+
+Search collapse state stays separate from
+the unfiltered expansion set.
+
+### Field labels and insertion
+
+Nested Citation fields stay
+under their top-level lists.
+
+The field details preview, Insert, Copy, shortcut, and row menu share
+the insertion formatter.
 
 ### Explorer presentation and scrolling
 
+Keep filtering and expansion under host control.
+
+Keep
+row actions out of its accessible name. Its visible key or label
+names it and its displayed value describes it.
+
 Offer only engines the host currently permits in template
 source.
+
+### Native pane and export
+
+Each Explorer leaf owns its
+JSON export so closing one leaf interrupts only its export.
+
+### Standalone Explorer state
+
+Keep the standalone Explorer independent of any editor. Older leaves saved as
+an editor's Fields pane restore as standalone Explorers with their own Item.
+Ignore the old file and leaf group, and offer copy actions without an editor
+insertion target.
+
+Mount the Explorer model from leaf construction because Obsidian can restore
+layout state before opening the view.
+
+Show a sample annotation immediately
+while the library Item's annotation choices load. Keep the sample visible if
+that read fails.
+
+Sample Items and unparseable library
+annotation keys have no export target.
+
+Later Item and annotation choices cancel earlier work,
+while a search result cannot overwrite a more recent selection.
