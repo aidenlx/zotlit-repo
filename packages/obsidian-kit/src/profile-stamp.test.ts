@@ -26,6 +26,8 @@ describe("parseProfileStamp", () => {
 
 it.each([
   ["  Reading notes ", "Reading notes"],
+  [" Reading  notes ", "Reading  notes"],
+  [" Reading\tnotes ", "Reading\tnotes"],
   [" Notes: draft, v2 (old)! ", "Notes: draft, v2 (old)!"],
   [" 阅读笔记 · Gödel–Escher ", "阅读笔记 · Gödel–Escher"],
 ])(
