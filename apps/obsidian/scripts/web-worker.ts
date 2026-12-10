@@ -107,6 +107,7 @@ export function attachmentStoreRoot(mode: string): EmbeddedWorkerOptions {
       new URL("../src/worker/attachment-store-root.ts", import.meta.url),
     ),
     runtime: RUNTIMES.webWorker,
+    floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
     config: {
       mode,
       define: { "process.env.NODE_ENV": JSON.stringify(mode) },
