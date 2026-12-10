@@ -708,6 +708,9 @@ importers:
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../../packages/templates
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../../packages/zotero-api
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../../packages/zotero-reads

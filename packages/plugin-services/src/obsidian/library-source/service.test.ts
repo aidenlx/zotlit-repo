@@ -28,16 +28,14 @@ import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import { makeChangeFeed } from "@zotlit/zotero-reads/contract/change-feed.ts";
 import type {
   ChangeEvent,
   WebApiReadsConfig,
   ZoteroReadsClient,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
-import {
-  DbUnavailable,
-  ZOTERO_WEB_API_URL,
-} from "@zotlit/zotero-reads/contract/rpc.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type {
   WebSyncProgress,
   WebSyncStatus,
@@ -1131,7 +1129,7 @@ it.effect(
         urlOverride: false,
       });
       yield* serviceOf(built);
-      expect(built.workers[0]!.configs[0]!.baseUrl).toBe(ZOTERO_WEB_API_URL);
+      expect(built.workers[0]!.configs[0]!.baseUrl).toBe(WEB_API_ORIGIN);
     }).pipe(Effect.scoped),
 );
 

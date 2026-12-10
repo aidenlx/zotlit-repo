@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
 
-import { fileConfigOf, ReadsConfigSchema, ZOTERO_WEB_API_URL } from "./rpc.ts";
+import { fileConfigOf, ReadsConfigSchema } from "./rpc.ts";
 
 const KEY = "testkey0123456789abcdef";
 
@@ -40,8 +40,7 @@ describe("ReadsConfigSchema", () => {
     if (config.source !== "web-api") throw new Error("not the Web API source");
     expect(Redacted.isRedacted(config.apiKey)).toBe(true);
     expect(Redacted.value(config.apiKey)).toBe(KEY);
-    expect(config.baseUrl).toBe(ZOTERO_WEB_API_URL);
-    expect(ZOTERO_WEB_API_URL).toBe(WEB_API_ORIGIN);
+    expect(config.baseUrl).toBe(WEB_API_ORIGIN);
   });
 
   it("prints no key in the decoded value, its JSON or a failed decode", () => {

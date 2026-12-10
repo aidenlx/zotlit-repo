@@ -109,8 +109,9 @@ if (fetchPort) {
     pending.delete(id);
     resolve({
       status,
-      headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+      headers: new Headers(headers),
       text: async () => body,
+      arrayBuffer: async () => new TextEncoder().encode(body).buffer,
       body: streamOf(new TextEncoder().encode(body)),
     });
   });

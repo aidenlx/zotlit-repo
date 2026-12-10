@@ -52,6 +52,7 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/templates": "workspace:*",
+    "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "effect": "catalog:",
