@@ -1,6 +1,8 @@
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Logger, Stream } from "effect";
+import { Effect, Fiber, Stream } from "effect";
 import { expect } from "vitest";
+
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import type { BrowserPage } from "./browser.ts";
 import {
@@ -195,26 +197,19 @@ it.effect(
       const mobile = page("answers");
       const refusing = page("refuses");
       const desktop = page();
-      const logs: string[] = [];
-      const recorded = Logger.layer([
-        Logger.make(({ logLevel, message }) => {
-          logs.push(`${logLevel} ${String(message)}`);
-        }),
-      ]);
-      yield* openSessionEndPage(mobile.value, END_SESSION).pipe(
-        Effect.provide(recorded),
-      );
+      using logs = captureLogRecords();
+      yield* openSessionEndPage(mobile.value, END_SESSION);
       const refused = yield* openSessionEndPage(
         refusing.value,
         END_SESSION,
-      ).pipe(Effect.provide(recorded), Effect.flip);
-      yield* openSessionEndPage(desktop.value, END_SESSION).pipe(
-        Effect.provide(recorded),
+      ).pipe(Effect.flip);
+      yield* openSessionEndPage(desktop.value, END_SESSION);
+      expect(logs.records.map(({ level, text }) => `${level} ${text}`)).toEqual(
+        [
+          "warning Could not open the sign-out page of the cloud",
+          "info Opened no sign-out page of the cloud, because this page has no in-app browser",
+        ],
       );
-      expect(logs).toEqual([
-        "Warn Could not open the sign-out page of the cloud",
-        "Info Opened no sign-out page of the cloud, because this page has no in-app browser",
-      ]);
       expect(mobile.calls).toEqual([`in-app open ${END_SESSION}`]);
       expect(refusing.calls).toEqual([`in-app open ${END_SESSION}`]);
       expect(refused._tag).toBe("BrowserOpenFailed");

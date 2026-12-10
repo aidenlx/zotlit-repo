@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Logger } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import type { App } from "obsidian";
 import { beforeEach, expect, vi } from "vitest";
 
@@ -18,6 +18,7 @@ import {
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -32,7 +33,7 @@ it.effect.each(["interrupt", "failure"] as const)(
   (reason) =>
     Effect.gen(function* () {
       const notifier = testNotifier();
-      const errors: unknown[] = [];
+      using logs = captureLogRecords("error");
       const app = stubService<App>("App", {});
       const flow = createSharedPartialEffect(app, {
         name: "authors",
@@ -50,11 +51,6 @@ it.effect.each(["interrupt", "failure"] as const)(
           Layer.mock(Vault, {}),
           Layer.mock(Profile, {}),
           Layer.succeed(Notifier, notifier.service),
-          Logger.layer([
-            Logger.make(({ logLevel, message }) => {
-              if (logLevel === "Error") errors.push(message);
-            }),
-          ]),
         ]),
       );
       const opened = yield* Deferred.make<Modal>();
@@ -83,7 +79,7 @@ it.effect.each(["interrupt", "failure"] as const)(
       expect(Exit.isSuccess(exit) ? exit.value : "released").toBe(
         reason === "interrupt" ? "released" : null,
       );
-      expect(errors).toHaveLength(reason === "failure" ? 1 : 0);
+      expect(logs.records).toHaveLength(reason === "failure" ? 1 : 0);
       expect(notifier.notices.map((notice) => notice.messages)).toEqual(
         reason === "failure" ? [[m.notice_partial_create_failed()]] : [],
       );

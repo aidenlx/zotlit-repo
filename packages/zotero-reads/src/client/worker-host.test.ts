@@ -11,10 +11,8 @@ import {
   Fiber,
   FileSystem,
   Layer,
-  Logger,
   Option,
   Queue,
-  References,
   Scope,
   Stream,
 } from "effect";
@@ -24,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { createFixtureSchema } from "@zotlit/db-testing";
 import { createClient } from "@zotlit/db/client/node";
-import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import {
   objectContaining,
@@ -964,25 +962,11 @@ const openConnection = Effect.fnUntraced(function* (
 });
 
 describe("connectWorker close", () => {
-  const warnings: Array<{
-    readonly message: unknown;
-    readonly category: readonly string[];
-    readonly annotations: Readonly<Record<string, unknown>>;
-  }> = [];
-  const captureWarnings = Logger.make(({ logLevel, message, fiber }) => {
-    if (logLevel !== "Warn") return;
-    warnings.push({
-      message,
-      category: fiber.getRef(LogCategory),
-      annotations: fiber.getRef(References.CurrentLogAnnotations),
-    });
-  });
   beforeEach(() => {
     StandInWorker.spawned = [];
     StandInWorker.initialized = [];
     StandInWorker.answersClose = true;
     vi.stubGlobal("Worker", StandInWorker);
-    warnings.length = 0;
   });
   afterEach(() => {
     StandInWorker.answersClose = true;
@@ -1061,23 +1045,18 @@ describe("connectWorker close", () => {
     "terminates the worker and revokes its URL when it answers close",
     () =>
       Effect.gen(function* () {
+        using logs = captureLogRecords("warning");
         using createUrl = vi.spyOn(URL, "createObjectURL");
         using revokeUrl = vi.spyOn(URL, "revokeObjectURL");
-        const result = yield* Effect.gen(function* () {
-          const { closing, worker } = yield* closeOnStillClock();
-          const closingResult = yield* Fiber.await(closing);
-          return {
-            closed: Exit.isSuccess(closingResult),
-            worker,
-          };
-        }).pipe(Effect.provide(Logger.layer([captureWarnings])));
-        expect(result.closed).toBe(true);
-        expect(result.worker.terminated).toBe(true);
+        const { closing, worker } = yield* closeOnStillClock();
+        const closingResult = yield* Fiber.await(closing);
+        expect(Exit.isSuccess(closingResult)).toBe(true);
+        expect(worker.terminated).toBe(true);
         expect(createUrl).toHaveBeenCalledOnce();
         expect(revokeUrl).toHaveBeenCalledExactlyOnceWith(
           createUrl.mock.results[0]!.value,
         );
-        expect(warnings).toEqual([]);
+        expect(logs.records).toEqual([]);
       }),
   );
 
@@ -1086,21 +1065,20 @@ describe("connectWorker close", () => {
     () =>
       Effect.gen(function* () {
         StandInWorker.answersClose = false;
-        const result = yield* Effect.gen(function* () {
-          const { closing, worker } = yield* closeOnStillClock();
-          const terminatedBefore = worker.terminated;
-          yield* TestClock.adjust("5 seconds");
-          yield* Fiber.join(closing);
-          return { terminatedBefore, terminated: worker.terminated };
-        }).pipe(Effect.provide(Logger.layer([captureWarnings])));
-        expect(result).toEqual({ terminatedBefore: false, terminated: true });
-        expect(warnings).toEqual([
+        using logs = captureLogRecords("warning");
+        const { closing, worker } = yield* closeOnStillClock();
+        const terminatedBefore = worker.terminated;
+        yield* TestClock.adjust("5 seconds");
+        yield* Fiber.join(closing);
+        expect(terminatedBefore).toBe(false);
+        expect(worker.terminated).toBe(true);
+        expect(logs.records).toEqual([
           expect.objectContaining({
-            message: [
+            level: "warning",
+            rawMessage:
               "Database worker did not confirm its close in time; terminating it",
-            ],
-            category: ["zotero-reads"],
-            annotations: { timeout: "5s" },
+            category: ["zotlit", "obsidian", "zotero-reads"],
+            properties: { timeout: "5s" },
           }),
         ]);
       }),

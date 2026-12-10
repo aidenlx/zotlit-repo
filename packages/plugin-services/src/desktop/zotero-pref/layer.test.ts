@@ -4,7 +4,6 @@ import {
   Effect,
   Exit,
   Fiber,
-  Logger,
   PlatformError,
   Queue,
   Stream,
@@ -13,6 +12,8 @@ import { TestClock } from "effect/testing";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
+
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { zoteroPrefFixture } from "./__fixtures__.ts";
 import { PREFS_FILENAME } from "./prefs-file.ts";
@@ -277,15 +278,10 @@ it.effect("passes an interrupted profile list through without a warning", () =>
         ? Effect.interrupt
         : Effect.fail(unreadable(path)),
     );
-    const logged: unknown[] = [];
-    const exit = yield* f.pref.listProfiles.pipe(
-      Effect.provide(
-        Logger.layer([Logger.make(({ message }) => void logged.push(message))]),
-      ),
-      Effect.exit,
-    );
+    using logs = captureLogRecords();
+    const exit = yield* f.pref.listProfiles.pipe(Effect.exit);
     expect(Exit.hasInterrupts(exit)).toBe(true);
-    expect(logged).toEqual([]);
+    expect(logs.records).toEqual([]);
   }),
 );
 

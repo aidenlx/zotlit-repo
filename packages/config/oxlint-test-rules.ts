@@ -63,6 +63,10 @@ export const testRules = {
   pluginCode: [
     on(["src/**/*.test.{ts,tsx}"], "zotlit-effect-tests/no-notice-mock"),
     on(
+      ["**/*.{test,browser-test}.{ts,tsx}", ...FIXTURES],
+      "zotlit-effect-tests/no-local-logger",
+    ),
+    on(
       [
         "src/**/*.test.{ts,tsx}",
         "src/**/__fixtures__.ts",

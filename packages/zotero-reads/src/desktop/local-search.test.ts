@@ -12,7 +12,6 @@ import {
   Effect,
   Fiber,
   Layer,
-  Logger,
   PlatformError,
   Stream,
   SubscriptionRef,
@@ -48,9 +47,9 @@ import {
   writePendingSearchRecords,
 } from "@zotlit/db/search";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { ZOTERO_DB_READ_TEMP_PREFIX } from "@zotlit/plugin-kernel/constants.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
-import { LogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -609,17 +608,9 @@ describe.skipIf(LIBRARY === null)(
 
     it.effect(
       "tries the local index again at the next refresh after an update fails, and logs the failure under the category of the local index",
-      () => {
-        const warnings: { message: string; category: readonly string[] }[] = [];
-        const logger = Logger.make(({ message, fiber }) => {
-          const text = [message].flat().map(String).join(" ");
-          if (text.startsWith("The index of the local Zotero database"))
-            warnings.push({
-              message: text,
-              category: fiber.getRef(LogCategory),
-            });
-        });
-        return Effect.gen(function* () {
+      () =>
+        Effect.gen(function* () {
+          using logs = captureLogRecords();
           const databasePath = seededDatabase();
           const path = join(databasePath, "..", "search.sqlite");
           const reads = yield* openReads(
@@ -659,15 +650,17 @@ describe.skipIf(LIBRARY === null)(
           expect(
             indexState(reader).records.find((record) => record.itemID === 1),
           ).toMatchObject({ title: "Slow Thinking Revisited" });
-          expect(warnings).toEqual([
+          expect(
+            logs.records.filter(({ text }) =>
+              text.startsWith("The index of the local Zotero database"),
+            ),
+          ).toMatchObject([
             {
-              message:
-                "The index of the local Zotero database could not be updated",
-              category: ["zotero-reads", "local-search"],
+              text: "The index of the local Zotero database could not be updated",
+              category: ["zotlit", "obsidian", "zotero-reads", "local-search"],
             },
           ]);
-        }).pipe(Effect.scoped, Effect.provide(Logger.layer([logger])));
-      },
+        }).pipe(Effect.scoped),
     );
 
     it.effect(

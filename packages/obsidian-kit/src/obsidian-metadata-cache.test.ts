@@ -10,7 +10,6 @@ import {
   Exit,
   Fiber,
   Layer,
-  Logger,
   Queue,
   Schema,
   Scope,
@@ -23,6 +22,7 @@ import type {
 import { TFile } from "obsidian";
 import { expect } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { filterTag, forkEach } from "@zotlit/plugin-kernel/effect-stream.ts";
 
@@ -222,20 +222,16 @@ it.effect("logs a failed handler and keeps the subscription", () =>
     const cache = new MemoryMetadataCache();
     const { metadata } = yield* open(layerMetadataCacheFrom(cache));
     const received = yield* Queue.unbounded<string>();
-    const logs: unknown[] = [];
+    using logs = captureLogRecords();
     yield* forkEach(filterTag(metadata.changes, "changed"), (event) =>
       event.file.path === "bad.md"
         ? Effect.fail(HandlerFailed.make({ message: "handler failed" }))
         : Queue.offer(received, event.file.path),
-    ).pipe(
-      Effect.provide(
-        Logger.layer([Logger.make(({ message }) => logs.push(message))]),
-      ),
     );
     cache.change(file("bad.md"), {});
     cache.change(file("good.md"), {});
     const item = yield* Queue.take(received);
     expect(item).toBe("good.md");
-    expect(logs).toHaveLength(1);
+    expect(logs.records).toHaveLength(1);
   }),
 );

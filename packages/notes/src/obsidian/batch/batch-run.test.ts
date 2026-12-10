@@ -1,22 +1,12 @@
 import { it } from "@effect/vitest";
-import {
-  Cause,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Logger,
-  References,
-  Schema,
-  Stream,
-} from "effect";
+import { Cause, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
 import type { Mock } from "vitest";
 import { describe, expect, vi } from "vitest";
 
 import type { Library } from "@zotlit/db";
 import { unknownProfileDiagnostic } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import {
@@ -904,25 +894,13 @@ describe("planBatchScope", () => {
 
   it.effect("logs scope misses with fields and the batch-scope category", () =>
     Effect.gen(function* () {
-      const logs: {
-        level: string;
-        category: readonly string[];
-        annotations: Record<string, unknown>;
-      }[] = [];
-      const capture = Logger.make(({ logLevel, fiber }) => {
-        logs.push({
-          level: logLevel,
-          category: fiber.getRef(LogCategory),
-          annotations: fiber.getRef(References.CurrentLogAnnotations),
-        });
-      });
-      const logger = Logger.layer([capture]);
+      using logs = captureLogRecords();
       const missingTargetReads = clientOf({ ScopeItemIDs: vi.fn() });
 
       yield* resolveBatchScope(missingTargetReads, "notes", {
         target: { groupID: 99 },
         libraries: [PERSONAL_LIBRARY, GROUP_LIBRARY],
-      }).pipe(Effect.provide(logger));
+      });
 
       const collectionReads = clientOf({
         ScopeItemIDs: vi.fn(() => Effect.succeed(null)),
@@ -930,44 +908,41 @@ describe("planBatchScope", () => {
       yield* resolveBatchScope(collectionReads, "notes", {
         target: { groupID: 7, collectionKey: "MISSING" },
         libraries: [PERSONAL_LIBRARY, GROUP_LIBRARY],
-      }).pipe(Effect.provide(logger));
+      });
 
       const { zoteroReads } = planningReads();
       yield* planBatchScope("notes", {}).pipe(
         Effect.provide(
-          Layer.merge(
-            planningServices(zoteroReads, () =>
-              Effect.succeed({
-                mode: "selected",
-                invalid: false,
-                available: [],
-                unavailable: [{ type: "group", groupID: 99 }],
-              }),
-            ),
-            logger,
+          planningServices(zoteroReads, () =>
+            Effect.succeed({
+              mode: "selected",
+              invalid: false,
+              available: [],
+              unavailable: [{ type: "group", groupID: 99 }],
+            }),
           ),
         ),
       );
 
-      expect(logs).toHaveLength(3);
-      expect(logs[0]).toMatchObject({
-        level: "Debug",
-        category: ["batch-scope"],
-        annotations: { kind: "notes", groupID: 99 },
+      expect(logs.records).toHaveLength(3);
+      expect(logs.records[0]).toMatchObject({
+        level: "debug",
+        category: ["zotlit", "obsidian", "batch-scope"],
+        properties: { kind: "notes", groupID: 99 },
       });
-      expect(logs[1]).toMatchObject({
-        level: "Debug",
-        category: ["batch-scope"],
-        annotations: {
+      expect(logs.records[1]).toMatchObject({
+        level: "debug",
+        category: ["zotlit", "obsidian", "batch-scope"],
+        properties: {
           kind: "notes",
           libraryID: GROUP_LIBRARY.libraryID,
           collectionKey: "MISSING",
         },
       });
-      expect(logs[2]).toMatchObject({
-        level: "Debug",
-        category: ["batch-scope"],
-        annotations: { kind: "notes" },
+      expect(logs.records[2]).toMatchObject({
+        level: "debug",
+        category: ["zotlit", "obsidian", "batch-scope"],
+        properties: { kind: "notes" },
       });
     }),
   );

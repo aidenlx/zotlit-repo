@@ -1,11 +1,9 @@
 import { it } from "@effect/vitest";
 import {
   Cause,
-  Context,
   Deferred,
   Effect,
   Layer,
-  Logger,
   ManagedRuntime,
   PubSub,
   Queue,
@@ -14,7 +12,7 @@ import {
 } from "effect";
 import { expect } from "vitest";
 
-import { LogCategory } from "#effect-log.ts";
+import { captureLogRecords } from "#__fixtures__/log-capture.ts";
 import { filterTag, forkEach, subscribe } from "#effect-stream.ts";
 
 type Tagged =
@@ -46,20 +44,8 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const error = new Error("listener failed");
-      const logs: {
-        cause: Cause.Cause<unknown>;
-        category: readonly string[];
-      }[] = [];
-      const context = (yield* Effect.context<never>()).pipe(
-        Context.add(
-          Logger.CurrentLoggers,
-          new Set([
-            Logger.make(({ cause, fiber }) => {
-              logs.push({ cause, category: fiber.getRef(LogCategory) });
-            }),
-          ]),
-        ),
-      );
+      using logs = captureLogRecords();
+      const context = yield* Effect.context<never>();
       const runtime = yield* Effect.acquireRelease(
         Effect.sync(() => ManagedRuntime.make(Layer.succeedContext(context))),
         (runtime) => runtime.disposeEffect,
@@ -78,9 +64,13 @@ it.effect(
       );
       yield* Queue.take(finished);
       expect(received).toEqual([1, 2]);
-      expect(logs).toHaveLength(1);
-      expect(Cause.squash(logs[0]!.cause)).toBe(error);
-      expect(logs[0]!.category).toEqual(["effect-stream"]);
+      expect(logs.records).toHaveLength(1);
+      expect(Cause.squash(logs.records[0]!.cause)).toBe(error);
+      expect(logs.records[0]!.category).toEqual([
+        "zotlit",
+        "obsidian",
+        "effect-stream",
+      ]);
     }),
 );
 
@@ -179,23 +169,18 @@ it.effect("runtime interruption closes an active subscription", () =>
 
 it.effect("forkEach attaches before returning and isolates failures", () =>
   Effect.gen(function* () {
-    const logs: Cause.Cause<unknown>[] = [];
+    using logs = captureLogRecords();
     const bus = yield* PubSub.unbounded<number>();
     const delivered = yield* Queue.unbounded<number>();
     yield* forkEach(Stream.fromPubSub(bus), (value) => {
       if (value === 1) throw new Error("consumer failed");
       return Queue.offer(delivered, value);
-    }).pipe(
-      Effect.provideService(
-        Logger.CurrentLoggers,
-        new Set([Logger.make(({ cause }) => logs.push(cause))]),
-      ),
-    );
+    });
     yield* PubSub.publish(bus, 1);
     yield* PubSub.publish(bus, 2);
     const item = yield* Queue.take(delivered);
     expect(item).toBe(2);
-    expect(logs.some((cause) => Cause.hasDies(cause))).toBe(true);
+    expect(logs.records.some(({ cause }) => Cause.hasDies(cause))).toBe(true);
   }),
 );
 

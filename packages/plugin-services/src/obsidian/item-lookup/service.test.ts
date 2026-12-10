@@ -11,11 +11,9 @@ import {
   Exit,
   Fiber,
   Layer,
-  Logger,
   Option,
   Queue,
   Ref,
-  References,
   Scope,
   Stream,
   SubscriptionRef,
@@ -26,6 +24,7 @@ import { describe, expect } from "vitest";
 import { USER_LIBRARY_ID } from "@zotlit/db";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import {
@@ -615,7 +614,7 @@ describe("ItemLookup", () => {
       Effect.gen(function* () {
         const prewarmed = yield* Deferred.make<void>();
         const attempts: { query: string; foreground: boolean }[] = [];
-        const logs: { level: string; message: string }[] = [];
+        using logs = captureLogRecords();
         const raw = yield* readsOver(() => seed(perLibraryRows()));
         const observed = {
           ...raw,
@@ -629,35 +628,24 @@ describe("ItemLookup", () => {
               })) as ZoteroReadsClient["SearchItems"],
           })),
         };
-        yield* Effect.gen(function* () {
-          const { lookup } = yield* lookupOver(observed);
-          yield* Deferred.await(prewarmed);
-          expect(attempts).toContainEqual({ query: "", foreground: false });
-          const searchResult = yield* lookup.search("alpha");
-          expect(searchResult).toEqual([]);
-          const session = yield* lookup.openSession;
-          const sessionHits = yield* session.search("beta");
-          expect(sessionHits).toEqual([]);
-        }).pipe(
-          Effect.provide(
-            Logger.layer([
-              Logger.make(({ logLevel, message }) => {
-                logs.push({
-                  level: logLevel,
-                  message: [message].flat().join(" "),
-                });
-              }),
-            ]),
-          ),
-          Effect.provideService(References.MinimumLogLevel, "Debug"),
-        );
+        const { lookup } = yield* lookupOver(observed);
+        yield* Deferred.await(prewarmed);
+        expect(attempts).toContainEqual({ query: "", foreground: false });
+        const searchResult = yield* lookup.search("alpha");
+        expect(searchResult).toEqual([]);
+        const session = yield* lookup.openSession;
+        const sessionHits = yield* session.search("beta");
+        expect(sessionHits).toEqual([]);
         expect(attempts).toContainEqual({ query: "alpha", foreground: true });
         expect(attempts).toContainEqual({ query: "beta", foreground: true });
-        expect(logs).toContainEqual({
-          level: "Debug",
-          message: "Online library search refused",
-        });
-        expect(logs.some((log) => log.level === "Error")).toBe(false);
+        expect(logs.records).toContainEqual(
+          expect.objectContaining({
+            level: "debug",
+            rawMessage: "Online library search refused",
+            properties: { reason: "queue" },
+          }),
+        );
+        expect(logs.records.some(({ level }) => level === "error")).toBe(false);
       }),
   );
 
