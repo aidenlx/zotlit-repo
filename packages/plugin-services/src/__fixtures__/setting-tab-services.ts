@@ -63,7 +63,7 @@ export const unimplementedPlatformTabServices = Layer.mergeAll(
   Layer.mock(NoteIndex)({}),
   Layer.mock(Vault)({}),
   Layer.mock(VaultDisk)({ basePath: "/vault" }),
-  Layer.mock(Workspace)({}),
+  Layer.mock(Workspace)({ onZotLitMenu: () => Effect.void }),
   Layer.mock(FileManager)({}),
   Layer.succeed(
     PluginHost,
