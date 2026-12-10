@@ -12,7 +12,7 @@ Review-only policy index for apps/zotero. Load these during standards review. Ap
 
 ## Logging
 
-Import `getLogger` directly from `@logtape/logtape` with a category rooted at `["zotlit", "zotero", ...]`. Never call `console.*` or `Zotero.debug` directly from feature code.
+Import `getLogger` directly from `@logtape/logtape` with a category rooted at `["zotlit", "zotero", ...]`.
 
 ```ts
 import { getLogger } from "@logtape/logtape";
