@@ -36,5 +36,3 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   stylesheet in `components/` named after it — `packages/obsidian-kit/src/components/chooser.css` for
   `packages/obsidian-kit/src/components/chooser.tsx`. `packages/obsidian-kit/src/theme.css` holds the Tailwind theme and the styles that
   belong to no single owner; the host's `src/zt-main.css` imports it and lists the `@source` folders. The theme stylesheet turns off automatic source detection (`source(none)`) and leaves tests, fixtures and Markdown out with `@source not`, so only shipped code adds rules to the sheet; `pnpm check:bundle` fails a sheet whose sources reach those files.
-
-Mark each plugin UI root (`ItemView.contentEl`, modal `contentEl`, settings pane) with `zt-root` so the scoped Tailwind preflight applies. See `/obsidian-css` → Scoped preflight.
