@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 
-import { spawn } from "node:child_process";
-import { setTimeout as delay } from "node:timers/promises";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 
@@ -15,9 +13,9 @@ import { DESKTOP_PAINT_ENV } from "#desktop-paint";
 import {
   acquireDesktopSlotOrExit,
   ADMISSION_DEADLINE_MS,
+  DESKTOP_ADMISSION,
   DESKTOP_SLOT_ENV,
   DESKTOP_WAIT_ENV,
-  describeLeaseEnd,
   describeStatus,
   EVICTION_GRACE_MS,
   evictDesktopSlot,
@@ -29,13 +27,11 @@ import {
   NOTICE_MS,
   parseDuration,
   readDesktopSlotStatus,
-  recordDesktopSlotGroup,
   removedExtend,
   removedLeaseFlag,
-  runExitCode,
   SILENCE_LIMIT_MS,
 } from "#desktop-slot";
-import { isErrnoException } from "#errno";
+import { runHeld } from "#slot-run";
 
 const EXIT_USAGE = 2;
 
@@ -78,74 +74,16 @@ function duration(text: string): number {
 
 async function run(command: string[], wait?: string) {
   if (command.length === 0) usage("name the command after --.");
-  let leaseOver = false;
-  const slot = await acquireDesktopSlotOrExit({
-    command: command.join(" "),
-    manual: true,
-    waitMs: wait === undefined ? undefined : duration(wait),
-    signals: false,
-    onLeaseEnd: (owner) => {
-      leaseOver = true;
-      console.error(
-        `Desktop Slot: ${describeLeaseEnd(owner, Temporal.Now.instant().epochMilliseconds)}; ending the command's process group (exit ${EXIT_LEASE_ENDED}).`,
-      );
-      signalGroup("SIGTERM");
-      setTimeout(() => signalGroup("SIGKILL"), KILL_AFTER_MS).unref();
-    },
+  await runHeld({
+    command,
+    slotName: DESKTOP_ADMISSION.slotName,
+    acquire: (hold) =>
+      acquireDesktopSlotOrExit({
+        ...hold,
+        manual: true,
+        waitMs: wait === undefined ? undefined : duration(wait),
+      }),
   });
-
-  const posix = process.platform !== "win32";
-  const child = spawn(command[0]!, command.slice(1), {
-    stdio: "inherit",
-    detached: posix,
-  });
-  function signalGroup(signal: NodeJS.Signals) {
-    try {
-      if (posix && child.pid !== undefined) process.kill(-child.pid, signal);
-      else child.kill(signal);
-    } catch {
-      // The group is gone.
-    }
-  }
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, () => signalGroup(signal));
-  }
-  child.on("error", (error) => {
-    console.error(error.message);
-    slot.release();
-    process.exit(127);
-  });
-  child.on("exit", (code, signal) => {
-    void (async () => {
-      if (leaseOver) {
-        const until = Temporal.Now.instant().add({
-          milliseconds: KILL_AFTER_MS,
-        });
-        while (
-          posix &&
-          groupAlive(child.pid!) &&
-          Temporal.Instant.compare(Temporal.Now.instant(), until) < 0
-        ) {
-          await delay(100);
-        }
-        signalGroup("SIGKILL");
-      }
-      slot.release();
-      process.exit(runExitCode({ code, signal, leaseOver }));
-    })();
-  });
-  if (posix && child.pid !== undefined) {
-    await recordDesktopSlotGroup(slot.owner.token, child.pid);
-  }
-}
-
-function groupAlive(pgid: number): boolean {
-  try {
-    process.kill(-pgid, 0);
-    return true;
-  } catch (error) {
-    return isErrnoException(error, "EPERM");
-  }
 }
 
 async function status(json: boolean) {
