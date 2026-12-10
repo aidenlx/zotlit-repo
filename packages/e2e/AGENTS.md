@@ -55,6 +55,6 @@ For a lesson walkthrough, capture, recording, or recut, use the [docs-walk guide
 
 ## Host measurements
 
-Enable Obsidian’s CLI on the host. See [ADR 0127](../../docs/adr/0127-host-desktop-admission-combines-fifo-queue-memory-gate-leases-and-paint-check.md) for the Paint Check, Memory Gate, and leases.
+Enable Obsidian’s CLI on the host. The Paint Check, Memory Gate and leases are in [desktop-slot.ts](../scripts/lib/desktop-slot.ts), [desktop-paint.ts](../scripts/lib/desktop-paint.ts) and [memory-gate.ts](../scripts/scripts/memory-gate.ts).
 
 - **Query planner.** Run `pnpm --filter @zotlit/e2e measure:query` before release and after planner changes. Keep the vault window visible. Read the invocation in [query-measure.ts](src/query-measure.ts) and its report under `.scratch/query-measure/`.

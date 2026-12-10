@@ -17,7 +17,7 @@ transaction that keeps the undo history.
 Fields and Preview are side panels of the Template Workbench View, and the
 Template Data Explorer is a standalone view with no editor link; see
 [ADR 0081](0081-fields-and-preview-are-side-panels-of-the-template-workbench-view.md)
-for the panel layout, window routing, and single-model rules. The Preview
+for the reason. The Preview
 panel renders on the calling thread with no deadline through the plugin's
 real template pipeline with inert resolvers and displays through
 `MarkdownRenderer`; in update mode it shows the real Literature Note with its

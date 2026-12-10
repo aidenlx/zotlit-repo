@@ -1,37 +1,12 @@
 # Upstream copies are committed files
 
-## Context
+The repository vendored the Zotero schema and the type definitions of Zotero's pdf.js fork as git submodules. A plain clone then failed typecheck, each worktree cloned them again, a worktree removal needed a deinit, and CI and the docs deploy needed extra checkouts. Upstream copies are now committed files with a `provenance.json` that records the repository, the commit and the copied paths, and `packages/scripts/scripts/vendor-upstream.ts` refreshes them as a reviewed diff.
 
-The repository vendored upstream files as git submodules:
+## Considered Options
 
-- `packages/zotero-types/zotero-schema` (`zotero/zotero-schema`). The package reads only `schema.json`, and its generated `src/*.ts` is committed.
-- `packages/pdfjs-dist` (`zotero-plugin-dev/zotero-pdfjs-types`). These are the type definitions of Zotero's pdf.js fork. The npm package `zotero-types` declares them as a GitHub dependency, and pnpm's `blockExoticSubdeps` refuses that for a transitive dependency. The override `zotero-types>pdfjs-dist: link:packages/pdfjs-dist` points it at the folder. Only `apps/zotero` reads them.
-
-A plain clone did not give a working tree: `@zotlit/zotero-types` failed typecheck without `schema.json`. Each linked worktree cloned the submodules again, and the bootstrap had a local-clone redirect only to make that fast. Removal had to deinit them first, or `git worktree remove` asked for `--force`. CI needed `submodules: recursive`. The docs deploy needed a separate checkout of the schema.
-
-Commit `fbce37433` committed `packages/pdfjs-dist` once, and commit `676074aaf` made it a submodule again. The community directory scanner runs ESLint with type information over the whole repository. Without a `tsconfig.json`, each of the 105 declaration files gives the error "was not found by the project service".
-
-## Decision
-
-- **Upstream copies are committed files.** `packages/zotero-types/zotero-schema/schema.json` and `packages/pdfjs-dist/types/` are byte-identical to their pinned upstream commits. A `provenance.json` next to each copy records the repository, the commit and the copied paths.
-- **One script refreshes them.** `node packages/scripts/scripts/vendor-upstream.ts <zotero-schema|zotero-client|pdfjs-dist|cloud-contract> [ref]` resolves the ref to a commit through the GitHub API, downloads that commit's archive, replaces the copied paths and writes `provenance.json`. `cloud-contract` resolves the ref and reads the files in a local checkout (`--checkout <path>`) in place of the GitHub API and archive. A refresh is a reviewed diff.
-- **`packages/pdfjs-dist/tsconfig.json` covers `types/`.** The scanner parses the files, and its error-level rules report 0 errors there. oxlint, oxfmt and knip skip the folder.
+- **Override `pdfjs-dist` with an upstream tarball**: pnpm accepts that source only for a direct dependency. For the transitive dependency of `zotero-types`, `blockExoticSubdeps` refuses it.
+- **Move the pdf.js types to a path that the scanner ignores**: no ignore pattern of the community directory scanner fits a type package, and `.d.mts` names break the relative imports of the files.
 
 ## Consequences
 
-- `git clone` plus `pnpm install` gives a complete workspace. A worktree needs no submodule step on creation or removal.
-- The scanner, if it lints this tree, reports about 2,500 warnings and 0 errors for `packages/pdfjs-dist`. Warnings do not block a release.
-- An upstream update is a manual refresh, not a gitlink bump.
-
-## Considered options
-
-- **Keep the submodules.** This keeps the costs in the context.
-- **Override `pdfjs-dist` with an upstream tarball.** pnpm accepts that source only for a direct dependency. For a transitive dependency, `blockExoticSubdeps` refuses it.
-- **Move the pdf.js types to a path that the scanner ignores.** No ignore pattern of the scanner fits a type package. Renaming the files to `.d.mts` would break their relative imports.
-
-Use `node packages/scripts/scripts/vendor-upstream.ts <source> [ref]`
-to refresh a named source. Resolve the optional commit, branch, or tag
-to one commit, with the upstream default branch as the fallback.
-Replace the vendored paths and record that commit in provenance.json
-so Git shows the complete upstream diff. Run the source's post-refresh
-step for its consumers.
+- `packages/pdfjs-dist/tsconfig.json` covers `types/`, because the scanner lints the whole repository with type information and reports an error for each declaration file outside a TypeScript project.

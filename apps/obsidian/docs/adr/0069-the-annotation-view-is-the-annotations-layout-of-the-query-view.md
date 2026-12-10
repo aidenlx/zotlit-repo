@@ -21,7 +21,7 @@ The Annotation Suggester reserves triggers that overlap the Citation Suggester o
 Search the readable content of Zotero annotation text and comments. Paired inline formatting contributes its contents, and ordinary angle brackets remain searchable. Each surface reads Zotero's stored formatting by its own rule ([#149](https://github.com/aidenlx/zotlit-repo/issues/149)):
 
 - **Display.** The resting card converts the comment through Turndown with an HTML DOM, and the Quoted Text goes through `sanitizeHTMLToDom`. An unmatched tag becomes formatting.
-- **Editor and comment copy.** They use Zotero's paired-tag rule ([ADR 0066](0066-the-comment-is-an-editable-field-on-a-card-selected-alone-and-in-the-mark-popup.md)). An unmatched or crossing tag stays literal text.
+- **Editor and comment copy.** They use Zotero's paired-tag rule ([comment format](../../../../packages/annotations/src/core/annot-view/comment-format.ts)). An unmatched or crossing tag stays literal text.
 - **Search.** The sidebar search and the Annotation Suggester remove each recognized `b`, `i`, `sub` and `sup` tag on its own ([visible text](../../../../packages/query-views/src/core/item-query/visible-text.ts)). A search for a literal unmatched tag, such as `<sub>`, finds nothing.
 
 Accepted limit: the three surfaces disagree on a literal unmatched formatting tag, and a change to search alone cannot make them agree. Literal formatting tags in comments and Quoted Text are rare.
