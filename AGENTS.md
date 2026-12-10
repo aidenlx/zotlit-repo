@@ -4,8 +4,7 @@
 
 ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the behavior.
 
-- **Plugin features.** `apps/obsidian` composes features from `packages/annotations`, `citations`, `notes`, `template-workbench`, `query-views`, `library-view`, and `account`. The package guides describe their host-free, Obsidian, and desktop layers.
-- **Shared plugin code.** `plugin-shell` owns composition and lifecycle. `plugin-services` owns shared platform services. Put lower-level code in `plugin-kernel`, `obsidian-kit`, or `obsidian-desktop` according to the host capabilities it needs.
+- **Plugin features.** `apps/obsidian` composes features from `packages/annotations`, `citations`, `notes`, `template-workbench`, `query-views`, `library-view`, and `account`.- **Shared plugin code.** `plugin-shell` owns composition and lifecycle. `plugin-services` owns shared platform services. Put lower-level code in `plugin-kernel`, `obsidian-kit`, or `obsidian-desktop` according to the host capabilities it needs.
 - **Reader and resources.** `apps/reader` opens vault PDFs independently. ZotLit integrates through `packages/reader-api`. `apps/resources` builds the Resource Pack that hosts read through `packages/resource-pack`.
 - **Data.** `packages/db` owns SQL, including Item Query statements. `item-query` consumes it. `zotero-reads` connects the renderer and the database worker. `web-library` syncs the Web Library Replica from the Zotero Web API. `zotero-compat` reproduces the values that the Zotero client computes from a record. `cloud-contract` holds the vendored api contract of ZotLit Cloud, and `cloud-testing` starts a local stand-in of ZotLit Cloud for tests. `search-tokenizer` builds the full-text tokenizer of citation search into a native SQLite library and the SQLite Engine. Engine code must also run in a mobile Web Worker. See the [database guide](packages/db/AGENTS.md) for the Node adapter.
 - **Companion and docs.** `apps/zotero` owns the Zotero plugin, `packages/protocol` the wire format, and `apps/docs` the public site. For domain terms and their owners, use the [glossary map](GLOSSARY-MAP.md).
@@ -13,9 +12,7 @@ ZotLit integrates Obsidian and Zotero. Start in the workspace that owns the beha
 
 ## Bootstrap & toolchain
 
-Run `mise run init` after cloning to install dependencies and generate editor types. Use Mise’s Node and pnpm, and `pnpm exec` for workspace binaries. Shared dependency versions and install settings belong in `pnpm-workspace.yaml`. Keep the minimum release age when updating dependencies.
-
-Workspace packages export TypeScript source. Use relative imports and the owning package’s `#` subpath imports. Keep workspace dependencies out of the root manifest because Turbo includes their source in every task hash.
+Run `mise run init` after cloning. Use Mise’s Node and pnpm, and `pnpm exec` for workspace binaries. Shared dependency versions and install settings belong in `pnpm-workspace.yaml`. Keep the minimum release age when updating dependencies.
 
 To refresh a vendored Zotero schema or pdf.js type definition, use `node packages/scripts/scripts/vendor-upstream.ts <source> [ref]` so its provenance changes with the files. For CDP browser automation, read the [agent-browser guide](docs/agents/agent-browser.md) and run `agent-browser skills get core` for the installed version.
 
@@ -23,15 +20,15 @@ To refresh a vendored Zotero schema or pdf.js type definition, use `node package
 
 Run commands from the repository root.
 
-- **Iterate.** Run a package’s single test file with its own Vitest config. Check types and lint with `pnpm lint:files <paths>`: Turbo runs the generators the files read, then type-aware oxlint checks the paths. Use `pnpm exec turbo run <task> --filter=<package>` for package builds and tests so prerequisite generators run. `pnpm lint` covers the whole repository.
-- **Verify.** `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. PR CI runs `mise run lint` and `mise run test`. `pnpm quality:fix` applies lint and formatting fixes.
-- **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix); CI and the Release Check run the release checks, and `release.yml` publishes after the merge. The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
+- **Iterate.** Run a package’s single test file with its own Vitest config. Check types and lint with `pnpm lint:files <paths>`. Use `pnpm exec turbo run <task> --filter=<package>` for package builds and tests so prerequisite generators run. `pnpm lint` covers the whole repository.
+- **Verify.** `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. `pnpm quality:fix` applies lint and formatting fixes.
+- **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix). The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
 
 ### Testing
 
-Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). The CI of a pull request runs its suite and its consumers. Run a test that touches the file system, a child process, Electron or a display on Linux with `pnpm test:linux` before you open the pull request. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
+Prove behavior below the UI in the package that owns it. Keep UI views humble: test presentation decisions and view-atom transitions in Node, and prove view wiring and host behavior in `@zotlit/e2e` ([UI testing](policies/ui-testing.md)). Run a test that touches the file system, a child process, Electron or a display on Linux with `pnpm test:linux` before you open the pull request. Give each spec one journey for its user workflow, extending an existing one when it covers that workflow.
 
-The nightly workflows run the full End-to-end Run and the Nightly Test Run on `next`: the tests of every package on Linux and of the shipped code on macOS and Windows, the Obsidian guideline review and the Publish shell check. When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
+When a change updates a user workflow, edit or create its journey and run only that journey with a focused Run Container run ([Edit a journey](packages/e2e/AGENTS.md#edit-a-journey)). Run the full suite yourself for a shared start-up or lifecycle change, or when the user asks for it.
 
 ## Truth-first
 
@@ -63,7 +60,7 @@ Spend complexity on failures that happen. Before you add a guard, retry, lock or
 
 ## User-facing content
 
-Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, the message format and generated language facades. Companion messages compile to Fluent. Public docs live in `apps/docs/content/` and the Workbench CLI guide in `packages/template-workbench/src/desktop/cli/guide.ts`. For brand assets, follow [the brand specification](docs/brand.md).
+Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, the message format and generated language facades. Public docs live in `apps/docs/content/` and the Workbench CLI guide in `packages/template-workbench/src/desktop/cli/guide.ts`. For brand assets, follow [the brand specification](docs/brand.md).
 
 ## Working files
 

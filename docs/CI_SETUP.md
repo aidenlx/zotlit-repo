@@ -1,21 +1,6 @@
 # CI setup
 
-GitHub Actions uses the toolchain pinned in `mise.toml` and the pnpm version in
-the root `package.json`. Repository workflows call the local
-`.github/actions/setup-workspace` action, which restores both caches and then
-runs `mise run init`. A call that passes `bootstrap: "false"`
-keeps the toolchain and the caches and stops before the initializer.
-
-1. The pnpm store cache is keyed from `pnpm-lock.yaml` by
-   `pnpm/action-setup`.
-2. The local Turborepo cache is restored from `.turbo` by `actions/cache`.
-
-Each job writes a distinct Turbo cache entry. Restore prefixes first prefer the
-same workflow and job, then allow compatible entries from other workflows on
-the same runner operating system. Turbo task hashes remain the authority for
-whether an individual result is reusable.
-
-The effective Node version is in `ZOTLIT_TOOLCHAIN` (`node-v26.9.0`): the
+The effective Node version is in `ZOTLIT_TOOLCHAIN` (`node-v26.13.1`): the
 `[env]` of `mise.toml` sets it on the Mac, and the setup action writes the same
 value in CI. The root `turbo.json` puts it in the global hash (`globalEnv`),
 with `mise.toml` (`globalDependencies`); the root `package.json`, which pins
@@ -25,11 +10,6 @@ that mise did not activate in the repository has no `ZOTLIT_TOOLCHAIN`, so its
 turbo runs hash apart from the others; run them under `mise exec --`.
 
 ## Turborepo cache for CI
-
-The test shards of CI restore and save their local `.turbo` cache through
-GitHub Actions. `remoteCache.enabled` is `false` in `turbo.json`, so every
-machine and job uses only its local cache. Only CI jobs write the caches that CI
-restores; a task result from a developer machine never reaches a CI job.
 
 The test shards of `CI` run the Electron renderer tests (`it.skipIf(!testElectron)`):
 `mise run test` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
@@ -41,36 +21,24 @@ workflow holds the SHA-256 of that archive, the same value as
 
 ## Release workflow
 
-A change reaches `next` through a pull request. `.github/workflows/ci.yml`
-runs `mise run lint` and `mise run test` (in shards) on each pull request into
-`next` or `stable`, and the change merges after that check passes
-(`AGENTS.md` "Branches and pull requests"). `pnpm release` opens the
-Release PR of a version commit; `.github/workflows/release-check.yml` runs the
-release-only checks on each pull request that changes an app version.
-
 `.github/workflows/release.yml` runs on every push to `next` and `stable`, and on
 manual dispatch on either branch. Keep its file name: npm trusted publishing
 names it. It publishes ZotLit and the Companion to the publish
-repository `aidenlx/zotlit` (`RELEASE_REPOSITORY`) and ZotLit Reader to
-`aidenlx/zotlit-reader` (`PUBLISHED_PLUGINS.reader`), and keeps its steps in
+repository `aidenlx/zotlit` (`RELEASE_REPOSITORY`), ZotLit Reader to
+`aidenlx/zotlit-reader` (`PUBLISHED_PLUGINS.reader`) and the Resource Pack to
+`aidenlx/zotlit-resources` (`PUBLISHED_PLUGINS.resources`), and keeps its steps in
 `packages/scripts/lib/release/`:
 
-| Job        | Runs                                                | Credential                                                                                                         |
-| ---------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `plan`     | `release-plan.ts`: which products the push ships    | none (reads the tags of `origin`)                                                                                  |
-| `verify`   | `pnpm verify --release`, the desktop checks skipped | none                                                                                                               |
-| `obsidian` | `pnpm release:publish obsidian`                     | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
-| `zotero`   | `pnpm release:publish zotero`, then the attestation | `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, attestations)                                             |
-| `reader`   | `pnpm release:publish reader`                       | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
-
-The `plan` job installs no dependencies. A product publishes when
-`aidenlx/zotlit-repo` has no release tag for its version; the version picks the
-line, a pre-release for the beta line and any other version for the stable
-line. That tag is the
-last step of each publish, so a run that failed half way publishes again, and
-each earlier step skips what is done. Workflow permissions are read-only; each
-publish job grants itself the write permissions it needs. A release deploys
-no docs site: a push to `stable` deploys the production site (see Docs deployment).
+| Job               | Runs                                                                 | Credential                                                                                                         |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `tokenizer`       | `tokenizer-build.yml`: the Tokenizer Build of the source digest      | none                                                                                                               |
+| `tokenizer-store` | `tokenizer-store.yml` on `next`, when no stored build has the digest | `GITHUB_TOKEN` (`contents: write`, `id-token: write`, attestations)                                                |
+| `plan`            | `release-plan.ts`: which products the push ships                     | none (reads the tags of `origin`)                                                                                  |
+| `verify`          | `pnpm verify --release`, the desktop checks skipped                  | `GITHUB_TOKEN` (`attestations: read`)                                                                              |
+| `obsidian`        | `pnpm release:publish obsidian`                                      | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
+| `zotero`          | `pnpm release:publish zotero`, then the attestation                  | `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, attestations)                                             |
+| `reader`          | `pnpm release:publish reader`                                        | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
+| `resources`       | `pnpm release:publish resources`                                     | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
 
 The `obsidian` job pushes the shell commit and the version tag to
 `aidenlx/zotlit` with `RELEASE_REPO_TOKEN`, and the `reader` job pushes them
@@ -80,74 +48,11 @@ which runs with its own `GITHUB_TOKEN`: the official Obsidian action
 (`mode: release`, `strict: true`), the Resource Release `res-<version>`, an
 anonymous download check, the attestation of the resources, and the release.
 
-### The steps and a second run
-
-| Step (obsidian) | Does                                                                | On a second run                                                 |
-| --------------- | ------------------------------------------------------------------- | --------------------------------------------------------------- |
-| build           | `turbo run build --filter=@zotlit/obsidian` with `DOCS_SITE_URL`    | builds again                                                    |
-| pack            | `pnpm pack` of `apps/obsidian/dist/package/`                        | packs again                                                     |
-| npm             | `npm publish <tgz> --access public --tag beta\|latest --provenance` | the version on npm with the same files: skip; other files: stop |
-| registry        | waits until the registry serves the version (10 min)                | returns at once                                                 |
-| shell           | generates the shell; `pnpm install --lockfile-only` (3 attempts)    | the same tree                                                   |
-| check           | frozen install and build in a clean folder; byte compare            | checks again                                                    |
-| commit          | the shell commit on `beta` (beta) or `main` (stable)                | the tag on the same tree: skip the push; on another tree: stop  |
-| push            | `git push --atomic` of the branch and the tag                       | skipped when the tag exists                                     |
-| source tag      | `git push origin <sha>:refs/tags/<version>`                         | the tag on this commit: skip; on another commit: stop           |
-
-The first beta, and a beta after a stable release that `beta` lacks, takes the
-tip of `main` as a second parent, so `beta` always moves as a fast-forward and
-no push needs force. `main` of `aidenlx/zotlit` changes only at a stable
-release, so the community directory reads the stable `manifest.json` there.
-
-| Step (zotero)    | Does                                                                  | On a second run                                                |
-| ---------------- | --------------------------------------------------------------------- | -------------------------------------------------------------- |
-| build            | `turbo run build --filter=@zotlit/zotero`                             | builds again                                                   |
-| release          | `gh release create zt-<v>` with the XPI                               | the release has the XPI: download it, so the manifests hash it |
-| update manifests | download `update*.json` from `zotero-release`, `build-update-json.ts` | the same version is not newer: the manifests stay              |
-| update channel   | `gh release edit`, then `upload --clobber` of each changed manifest   | no manifest changed: no upload; a newer channel version: stop  |
-| source tag       | `git push origin <sha>:refs/tags/zt-<v>`                              | as for the plugin                                              |
-
 `pnpm release:publish <product>` runs the same steps on a machine, with the npm
 login and the Git and `gh` login (or `RELEASE_REPO_TOKEN`). Its `--dry-run`
 packs into a local registry, commits into the bare clone
-`.scratch/publish-remote.git` of `aidenlx/zotlit`, pushes no tag, and prints
+`.scratch/publish-remote/<plugin>.git` of the plugin's publish repository, pushes no tag, and prints
 the commands a real run executes.
-
-## Docs deployment
-
-`docs-deploy.yml` deploys both sites, each from its own branch:
-
-| Site        | `cf` mode    | Branch   | Deploys                                                                       |
-| ----------- | ------------ | -------- | ----------------------------------------------------------------------------- |
-| pre-release | `beta`       | `next`   | each push to `next` that changes the docs; a dispatch, with an optional `ref` |
-| production  | `production` | `stable` | each push to `stable` that changes the docs; a dispatch builds its head       |
-
-A merge into `stable` is a deploy to users, so it waits for the maintainer.
-`docs-preview.yml` deploys each pull request that changes the docs as a
-Cloudflare Preview, in the mode of its base branch.
-
-```sh
-gh workflow run docs-deploy.yml                    # Pre-release Docs from next
-gh workflow run docs-deploy.yml -f ref=<commit>
-```
-
-A dispatch always deploys. For a push, the gate job asks Turbo whether the push changed `@zotlit/docs` or its dependency
-closure. An unavailable base commit, a force push, a change to the deploy
-workflow or to the setup action, or a failed Turbo query deploys instead of
-skipping.
-
-The gate job checks out the full history, which the base-commit comparison
-needs, and stops before dependency installation. The deploy job runs only when the gate reports a deployment, and
-starts from its own checkout of the ref the gate picked.
-
-The deploy job installs
-`@zotlit/docs` and its dependency closure with a pnpm filter, then runs
-`turbo run build --filter=@zotlit/docs -- --mode <mode>`, with the mode of its branch. The workspace packages export their
-source, so only the generate tasks the docs build reads run before it.
-
-The docs build reads `GITHUB_SHA`, which GitHub Actions sets for every step and
-which the build declares in its Turbo task hash. This keeps commit-pinned
-generated URLs correct when an earlier `.turbo` directory is restored.
 
 ## Cloudflare configuration
 
@@ -211,7 +116,7 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
 
 - [ ] **`RELEASE_REPO_TOKEN`**: the fine-grained token needs **Contents: read
       and write** and **Workflows: read and write** on each publish
-      repository (`aidenlx/zotlit`, `aidenlx/zotlit-reader`). Git
+      repository (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`). Git
       refuses a push of a commit that adds or changes
       `.github/workflows/*.yml` without the Workflows permission, and every
       shell commit carries the shell's `plugin-release.yml`. It also needs Metadata:
@@ -240,22 +145,3 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       commit. Reader: not done.
 - [ ] **Directory listing**: submit the plugin to
       `obsidianmd/obsidian-releases` and answer the review. Reader: not done.
-
-## Verification
-
-For a CI cache change:
-
-1. Run a clean docs build.
-2. Run the same build again and confirm Turbo reports cache hits.
-3. Confirm a changed `GITHUB_SHA` gives `@zotlit/docs#build` a different hash.
-4. Record the GitHub Actions durations for checkout, setup, install, build, and
-   the complete job before and after the change.
-
-Hosted-runner durations are diagnostic data. They are not a fixed CI pass or
-fail threshold.
-
-## Cache inputs and CI checkouts
-
-The setup action exports the effective runtime in `ZOTLIT_TOOLCHAIN` with the same value format as Mise. Turbo includes that value in its global hash, so changing Node invalidates cache entries even if package source is unchanged. The root package uses path-based task inputs for scripts shared across workspaces. A root workspace dependency would instead hash that package's source for every task and widen the affected set.
-
-The test shards of CI check out the head of the pull request. It uses the full commit history for the merge base and a blob filter to fetch the files needed by the checkout. The docs deployment seeds the Git LFS cache from its complete download. The object list supplies the shared cache key. PRs can restore the cache from `next`, and `git lfs pull` fetches the remaining objects. The job restores the pnpm and local Turborepo caches before initialization.

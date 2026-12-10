@@ -1,5 +1,7 @@
 # An isolated environment for each End-to-end Run
 
+Status: implemented by [ADR 0115](../adr/0115-the-end-to-end-run-runs-in-a-container-of-its-own.md) and `packages/e2e/container`.
+
 Research note, 2026-11-22. Question: how can each End-to-end Run get its own Obsidian, its own Zotero, its own display and its own filesystem, without the macOS desktop?
 
 Scope (from the maintainer): the isolation layer is a container or a small VM, and a light solution is preferred. The isolation must work in both directions:
@@ -43,32 +45,6 @@ How to read the sources:
   - Linux fonts can move the coordinates and pixels that the tests check.
   - Memory per run (Obsidian + Zotero + Vitest) on a 24 GB Mac.
   - Apple `container`'s default of 1 GB RAM per VM, and memory that the VM does not give back to the host.
-
-## Current setup (what the suite depends on today)
-
-| Part             | How it works now                                                                                                                                                        | Host-desktop bound?                        | Source                                                                                                                                                                               |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Obsidian         | One user-launched desktop Obsidian. The suite attaches through the CLI socket and never starts Obsidian.                                                                | Yes (the developer's app)                  | Repo: `packages/e2e/src/vault-script.ts` (`isObsidianReachable`), `packages/e2e/AGENTS.md` "Requirements"                                                                            |
-| Version pin      | Exact `"1.15.1 (installer 1.15.1)"`; a mismatch fails before Fixture setup                                                                                              | No                                         | Repo: `packages/e2e/src/vault-script.ts:16`                                                                                                                                          |
-| CLI socket       | Windows `\\.\pipe\obsidian-cli-<user>`; else `$XDG_RUNTIME_DIR/.obsidian-cli.sock` (not on darwin) or `~/.obsidian-cli.sock`                                            | Path by OS                                 | Repo: `packages/scripts/lib/obsidian-cli.ts:117-124`; same rule in Obsidian, local probe `node_modules/.ob-rev-1.15.1/main.js:4816,5109-5112`                                        |
-| Sharing          | Pool of 2 Desktop Slots, one vault each; vault-registry mutex; in-memory clipboard; app-wide `pdfjs.sidebarView` pin                                                    | Works around the one shared app            | Repo: `docs/adr/0078-desktop-slots-are-a-pool-of-n-vaults.md`, `packages/e2e/AGENTS.md` "Desktop Slot"                                                                               |
-| Paint Check      | `system_profiler SPDisplaysDataType`, `ioreg IOConsoleUsers`; no probe on other OSes                                                                                    | Yes                                        | Repo: `packages/scripts/lib/desktop-paint.ts:140`                                                                                                                                    |
-| Display awake    | `caffeinate -d -i -w <pid>`, darwin only                                                                                                                                | Yes                                        | Repo: `packages/scripts/lib/desktop-paint.ts:202-209`                                                                                                                                |
-| Memory Gate      | macOS pressure; Linux/Windows commit ratio from `/proc/meminfo`                                                                                                         | Reads host state                           | Repo: `packages/config/memory-gate.ts:132,176,195`                                                                                                                                   |
-| Paired Zotero    | Managed Zotero 10.0, started per run with `--purgecaches --new-instance --profile --dataDir --start-debugger-server=<port>`, `MOZ_NO_REMOTE=1`; ports allocated per run | Layout macOS/Windows only; throws on Linux | Repo: `packages/scripts/lib/fixture/paired-zotero.ts:36,98-162`, `apps/zotero/scripts/dev-server/runner.ts:67-72,238-247`, `packages/scripts/lib/fixture/paired-run-node.ts:123-129` |
-| Window placement | `showBehind` has a darwin branch (runs in Obsidian)                                                                                                                     | Yes                                        | Repo: `packages/e2e/src/page-helpers.ts:683-700`                                                                                                                                     |
-| Shortcuts        | Runner-side code picks `meta`/`control` from `process.platform`                                                                                                         | Only if runner and app differ in OS        | Repo: `packages/e2e/src/paired-reader-session.ts:304`, `packages/e2e/src/paired-mark-handles.e2e.ts:1592,1757`, `packages/e2e/src/reader.e2e.ts:1952,2115`                           |
-| Links            | `zotero://` / `obsidian://` appear as strings and as staged launch links (a test plugin reads them from `localStorage`); no OS URL handler is used                      | No                                         | Local probe: `rg 'obsidian://                                                                                                                                                        | zotero://' packages/e2e/src`; Repo: `packages/e2e/src/launch-link.ts`                        |
-| Dialogs          | No `showOpenDialog`/`showSaveDialog`; Zotero `commonDialog` is driven over RDP                                                                                          | No                                         | Local probe: `rg 'showOpenDialog                                                                                                                                                     | showSaveDialog' packages/e2e/src`(no hits); Repo:`packages/e2e/src/paired-zotero.ts:300-374` |
-| Docs walks       | `osascript` / System Events, `screencapture`                                                                                                                            | Yes                                        | Repo: `packages/e2e/src/docs-walks/macos-desktop.ts`, `packages/e2e/src/docs-walks/docs-walk.ts`                                                                                     |
-
-Files with a `process.platform`/`darwin` branch that a Linux port must read (local probe, `rg -l`, tests excluded):
-
-- `apps/zotero/scripts/dev-server/runner.ts`
-- `packages/e2e/src/{literature-notes.e2e,page-helpers,paired-card-selection.e2e,paired-mark-handles.e2e,paired-query.e2e,paired-reader-session,query-measure,query-view-table.e2e,reader.e2e,template-workbench.e2e,walkthrough.e2e}.ts`
-- `packages/scripts/lib/{desktop-paint,obsidian-cdp,obsidian-cli,land}.ts`
-- `packages/scripts/lib/fixture/{paired-run-node,paired-zotero}.ts`
-- `packages/scripts/scripts/{desktop-slot,init,land-e2e,memory-gate,obsidian-vault}.ts`
 
 ## Existing solutions (the apps under test)
 
@@ -221,53 +197,6 @@ Suite features that exist only because of the host desktop, and what happens to 
 | Tart Linux VM                              | Not measured                                             | Not measured                                                    | VM disk, not measured                                                                  | Same                                                 | Yes: `--suspendable` + `tart suspend`                                                              | Yes                                 | No: VM disk, not the CI container    | Strong H1; same H2 leaks                                                |
 | Firecracker / Cloud Hypervisor             | `<= 125 ms` to init (Firecracker spec, minimal guest)    | `<= 5 MiB` VMM overhead (Firecracker spec) + guest RAM          | Not measured                                                                           | Same (no GPU device)                                 | Yes (Firecracker full snapshots; Cloud Hypervisor snapshot/restore)                                | Linux/KVM hosts only, not macOS     | Needs KVM on the runner (unverified) | Strongest on a Linux host; not usable on the Mac                        |
 | krunvm / libkrun direct                    | Not measured                                             | Not measured                                                    | Not measured                                                                           | Same; virtio-gpu (venus) is possible                 | Not mentioned                                                                                      | Yes (HVF)                           | Yes, as plain OCI on Linux           | Same as a VM per run; small project                                     |
-
-## What must change in the suite
-
-### For every candidate: the suite starts its own Obsidian
-
-1. **Launch Obsidian per run.** Today the suite only attaches (Repo: `packages/e2e/src/vault-script.ts:23-58`). Add a launcher that:
-   - installs the pinned installer and asar into a cache;
-   - makes a per-run user data dir with `obsidian.json` (`cli: true`, `updateDisabled: true`, the run vault `open: true`);
-   - seeds `localStorage` the way `setupConfigDir` does;
-   - spawns with `--user-data-dir`, with a per-run `XDG_RUNTIME_DIR` (Linux) or `HOME` (macOS), and with `--no-sandbox` on Linux.
-   - Reuse `obsidian-launcher` or copy its approach.
-2. **CLI socket override.** Give `obsidianCliSocketPath()` an explicit path for the run, so the test process keeps its own `HOME` (Repo: `packages/scripts/lib/obsidian-cli.ts:117-124`).
-3. **Admission.** The Desktop Slot becomes a capacity limit. Write a new ADR that supersedes the exclusion parts of ADR 0077/0078 (Repo: `packages/scripts/lib/desktop-slot.ts`, `packages/scripts/scripts/desktop-slot.ts`).
-4. **Version check.** It stays as it is (Repo: `packages/e2e/src/vault-script.ts:16`).
-
-### For the recommended container
-
-5. **Zotero on Linux.**
-   - `getManagedZoteroLayout` throws on `linux` (Repo: `packages/scripts/lib/fixture/paired-zotero.ts:153-155`).
-   - `getZoteroBinary` returns the macOS path for every non-Windows OS (`:158-162`).
-   - `extractApplication` uses `hdiutil`/`ditto` (`:317-334`).
-   - Add the `Zotero-10.0_linux-<x86_64|arm64>.tar.xz` layout, `tar -xJf`, and the binary `Zotero_linux-<arch>/zotero`. The Linux args in `apps/zotero/scripts/dev-server/runner.ts:238-247` already fit.
-   - Better: bake Zotero into the image and point `ZOTERO_APP` at it.
-6. **Whole run in the guest.** `esbuild`, `workerd` and `lefthook` have native builds (Repo: `pnpm-workspace.yaml` `allowBuilds`), so the darwin `node_modules` cannot run in Linux. A unix socket on a macOS bind mount is unverified. So Vitest, the Fixture build, the CLI socket and the Zotero ports stay in the guest, with its own `pnpm install` and a named volume for the pnpm store.
-   - The source tree comes in through a mount or a copy.
-   - Only the results come out (Repo: `packages/e2e/src/results-dir.ts`).
-7. **Vault on the guest filesystem.** Put the `.scratch/e2e-*` vaults on the guest filesystem, not on a virtiofs mount, so that file events stay native (see the leak table).
-8. **Paint Check.** Replace it with an in-guest readiness check (Repo: `packages/scripts/lib/desktop-paint.ts:140-141` returns `unknown` on Linux today).
-9. **Memory Gate.**
-   - In the guest, `/proc/meminfo` shows the VM's memory, not the container's limit (unverified). Read `/sys/fs/cgroup/memory.max` and `memory.current` (Repo: `packages/config/memory-gate.ts:132,195`).
-   - On the Mac host, keep the pressure gate before each container starts, because host pressure leaks into every candidate.
-10. **Window manager and window code.** Start herbstluftwm after Xvfb. `showBehind` takes the non-darwin branch (Repo: `packages/e2e/src/page-helpers.ts:683-686`).
-11. **Platform branches.**
-    - Runner-side `meta`/`control` choices stay right, because the runner and the app share the guest OS.
-    - Check the hard-coded `metaKey: true` events (Repo: `packages/e2e/src/reader.e2e.ts:873,1228,3337`). Some of them also set `ctrlKey`.
-    - Read the other files in the platform list above.
-12. **Image.**
-    - Pin a Debian trixie or Ubuntu 24.04 base with a Node 26 layer (the repo pins Node 26 in `mise.toml`).
-    - Add Xvfb and herbstluftwm, the Obsidian and Zotero libs listed above, and a fixed font set.
-    - Bake the pinned Obsidian and Zotero by sha256.
-    - Run with `--init --ipc=host` (or a large `--shm-size`) and no host mounts of X, Wayland, fonts or the clipboard. Publish no ports.
-13. **Gaps against macOS results.**
-    - Fonts: San Francisco and Helvetica do not exist on Linux, so UI text metrics change. Non-embedded PDF fonts fall back to the image's fonts.
-    - Mod is Ctrl on Linux.
-    - GTK replaces the macOS chrome.
-    - Chromium runs with `--no-sandbox`.
-    - The suite uses no OS dialog and no OS URL handler (see the current-setup table), so neither needs a port.
 
 ## Open questions and probes
 

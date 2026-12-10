@@ -8,10 +8,6 @@ The Fixture is one disposable test environment. It contains a Zotero data direct
 
 The Fixture Spec is the committed source of truth for the semantic content of the Fixture. It is in `packages/scripts/lib/fixture/spec.ts`. Each build removes the old generated tree and reproduces the environment from this spec.
 
-The Annotation View filter reads three annotated PDFs. `attachments/rougier-2014.pdf` is a linked file in the Fixture Vault, and its Annotations carry the Zotero tags `figure`, `methodology`, and `visualization`, which overlap across the Annotations. The "Research interfaces conference paper" carries one untagged Annotation in two forms: a PDF in Zotero storage, and the linked `attachments/research-interfaces.pdf` in the vault. The filter therefore has a tag vocabulary on the first PDF, and an empty tag vocabulary on the other two.
-
-`attachments/external-annotation.pdf` is a linked file in the Fixture Vault, on the preprint "A preprint whose Venue is its repository". The Fixture seeds no Annotation on it. Its PDF embeds one highlight that another PDF reader saved. When a Paired Zotero opens the PDF, Zotero imports that highlight as an External Annotation with a Quoted Text. Zotero and ZotLit keep an External Annotation read-only. The generator and its notes are in `packages/scripts/lib/fixture/assets/external-annotation/`.
-
 The [Fixture context glossary](../packages/scripts/GLOSSARY.md) defines the required terms for code and documentation.
 
 ## Build the Fixture
@@ -22,33 +18,11 @@ Run the build from the workspace root:
 pnpm fixture
 ```
 
-This command builds the required workspace packages and development plugin bundles. It then builds the default `all` Scope Case. The command installs and enables the ZotLit development bundle in the Fixture Vault. It also installs the pinned Better BibTeX add-on in the Fixture profile.
-
-The generated tree is under `.scratch/acceptance-fixture`:
-
-| Path                                                                    | Content                                                              |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `.scratch/acceptance-fixture/zotero-data`                               | Zotero data directory                                                |
-| `.scratch/acceptance-fixture/zotero-data/zotero.sqlite`                 | Generated Zotero database                                            |
-| `.scratch/acceptance-fixture/zotero-data/styles`                        | Bundled CSL styles, plus the Fixture Spec's user-installed styles    |
-| `.scratch/acceptance-fixture/linked-files`                              | Host-native files for linked-file attachments                        |
-| `.scratch/acceptance-fixture/zotero-profile`                            | Zotero profile whose preferences select the generated data directory |
-| `.scratch/acceptance-fixture/zt-fixture-vault`                          | Fixture Vault                                                        |
-| `.scratch/acceptance-fixture/zt-fixture-vault/.obsidian/plugins/zotlit` | Installed ZotLit development bundle and Fixture settings             |
-
-`.scratch/acceptance-fixture` is a path only. The generated artifact is the Fixture.
-
-Print the three main runtime paths at any time:
-
-```sh
-pnpm fixture paths
-```
+Run `pnpm fixture --help` for each command and its options, and for the Paired Run, Scope Case, Vault Case, Stress Build and pristine template details. `packages/scripts/lib/fixture/guide.ts` writes that help.
 
 ## Mobile Fixture
 
-The Mobile Fixture uses the same generated library and Fixture Vault pages as the desktop Fixture. The Fixture Web API exports the built Zotero database, with its Items, group Libraries, Collections, Notes, Annotations, Attachment records, Citation Keys, and stable dates. It serves these records in place of zotero.org, with Fixture accounts and keys. Attachment files in Zotero storage stay on desktop.
-
-The tests, the replica benchmark, the workload server, and the online-library journeys use the same fake Zotero Web API. Its behavior tests in `packages/web-library/src/__fixtures__/fake-zotero-api.test.ts` cite the Zotero data server, with reference commit `f1df956a7abf48fd6447ad3814a5249b8376afe7`, and state the differences from the real server.
+The Mobile Fixture uses the same generated library and Fixture Vault pages as the desktop Fixture.
 
 ### Start and connect
 
@@ -76,23 +50,9 @@ The tunnel is a separate service that you start. The command accepts an HTTPS or
 
 Copy the complete phone vault, including `.obsidian`, to a fresh destination and open it in Obsidian. Use a separate copy on desktop, a shared folder or device storage on iPhone, or `adb push` into an Obsidian vault on Android. Follow the printed transfer steps and the [Android](../.agents/skills/obsidian-debug/android.md) and [iOS](../.agents/skills/obsidian-debug/ios.md) device guides. Enable community plugins. Each start of `pnpm fixture mobile` replaces the generated phone vault, so keep a separate copy for changes that must persist.
 
-On first start, the development build reads `.obsidian/plugins/zotlit/mobile-fixture-setup.json`, selects **Zotero online library**, sets the device's address override, stores the Fixture key in Obsidian's keychain as the `zotlit-mobile-fixture` secret, selects that secret, and removes the setup file. In **Settings → ZotLit → Zotero**, the first build completes with "Up to date" for `fixture-reader`. Later starts keep your manual device settings. A release build uses zotero.org and leaves the setup file untouched.
-
-The phone checks completed a first build over plain HTTP on the LAN on a Pixel 7a (Android 16, WebView 158), an Android 16 emulator, and an iPhone SE (iOS 18.6), all with Obsidian 1.15.1. This is the evidence for the default LAN bind ([phone results](https://github.com/aidenlx/zotlit-repo/issues/532)).
-
 ### Change the library and sync state
 
-Open the printed desktop control page in a desktop browser. Use its origin as `<address>` for the commands below. Select a user or group Library and the object key. The control page adds, edits, trashes, restores, and deletes Items, adds, edits, and deletes child Notes and Annotations, and adds, edits, and deletes Collections. Each successful library operation increases that library's version once. Select **Sync now** on the phone to see the change. The controls change the served library; the original Fixture database stays intact.
-
-The command uses the same controls:
-
-```sh
-pnpm fixture change <address> <library-type> <library-id> <operation> <key> [fields]
-pnpm fixture api <address> <operation>
-pnpm fixture change <address> user 7700001 add-item NEWBK222 '{"itemType":"book","title":"New research book"}'
-```
-
-For `change`, select `user` or `group` and its ID; `fields` is a JSON object for an add or edit. For `api`, `state` lists accounts and active keys. The other operations are `backoff`, `rate-limit` (429 for one key), `unavailable` (503 for the address), `hold`, `release`, `revoke-key`, and `add-key`. Use `--seconds` for a pause, `--key` to select a key, and `--user-id` for `add-key`. The first three pauses apply to the next matching answer; held answers wait for release. The second fixed account, `fixture-other-reader`, has only its personal library and can show the **Replace data** workflow. Both commands and the control page use the same HTTP control routes under `/__fixture`; the Web API for the phone is read-only.
+Open the printed desktop control page in a desktop browser.
 
 The [online-library Fixture Vault page](../packages/scripts/lib/fixture/vault-pages/online-library.md) has the exact change commands, fields, pause and key cases, and expected sync results. Use the page for a manual check or a recording with the Fixture's generated library.
 
@@ -115,8 +75,6 @@ pnpm fixture mobile stop
 Select **Sync now** on the phone to check the connection failure notice. The last good library remains readable. To start a new session, run `pnpm fixture mobile` again.
 
 ## Use the Fixture Vault
-
-The Fixture Vault contains generated Literature Notes, imported-note mirrors, committed test pages, and Profile import examples. Its Literature Notes reference only Items in the generated Zotero data.
 
 `pandoc-export.md` checks **Export note with citations**. Rebuild with `pnpm fixture`, open the page in the Fixture Vault, and follow **Check the export**. The Pandoc engine comes from the ZotLit Resource Pack, which `obsidian-vault.ts open` builds and installs; `--install=` leaves it out. Export as HTML with the default citation style: the progress notice ends with the file and style, and the file preserves bold text and the callout body while removing the Obsidian callout marker. The page's separator lines stay separators: the text between them, including text that looks like a Property, stays in the body, and only the opening block is read as Properties. Run the command again and dismiss its dialog: no new output is written. The focused desktop check is `pnpm e2e --project=desktop src/walkthrough.e2e.ts -t 'exports a draft as HTML'`; it stages this committed page in the demo vault and reads the HTML after the completion notice.
 
@@ -164,31 +122,6 @@ ZotLit Reader alone runs these PDF reader pages in a vault of its own, with no Z
 
 ### Excerpt-rendering acceptance inputs
 
-Each build copies three generated inputs to
-`attachments/excerpt-acceptance/` in the Fixture Vault:
-
-| File                    | Required outcome                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `excerpt-rendering.pdf` | Render image and ink excerpts from the display intent. Its six pages cover rotations 0, 90, 180, and 270; a nonzero CropBox; UserUnit 2; small-point and large multi-path ink geometry; embedded Type3 CJK glyphs; explicit native Text and AcroForm Widget appearance streams; optional content; the maximum pixel budget; and the maximum dimension. |
-| `corrupt.pdf`           | Return the explicit unavailable outcome.                                                                                                                                                                                                                                                                                                               |
-| `encrypted.pdf`         | Request a password in a PDF reader and return the explicit unavailable excerpt outcome.                                                                                                                                                                                                                                                                |
-
-The PDFs contain generated shapes only. Their source, declared SHA-256 values,
-and independent excerpt geometry are in
-`packages/scripts/lib/fixture/assets/excerpt-rendering/` and
-`packages/scripts/lib/fixture/spec.ts`. Regenerate the committed bytes with:
-
-```sh
-node packages/scripts/lib/fixture/assets/excerpt-rendering/generate.ts
-```
-
-The End-to-end Run and Paired Run use these files directly. The acceptance
-helper clears the derived excerpt cache, records cold rendering time, reads the
-same cases from the warm cache, clears the cache again, and proves that a new
-render succeeds. It also checks the corrupt and encrypted outcomes. The files
-stay outside the Zotero database, so they do not change Item, Attachment, or
-Annotation count assertions.
-
 Use a disposable Fixture for manual host checks. Keep every PDF reader closed,
 run `pnpm e2e`, then repeat with a PDF reader open. On each supported host,
 record the Obsidian version, Zotero version, PDF.js version, foreground or
@@ -227,100 +160,11 @@ The configured Fixture keeps these source documents in `profile-examples/`, outs
 | `profile-import-unavailable-style.md` | Profile import example that declares an unavailable citation style.                                                                                                                                          |
 | `profile-import-partials.md`          | Profile import example that bundles two Shared Partials. `book-details` is the name the vault already holds under different text, so import asks keep or replace. `reading-log` is new, so import writes it. |
 
-Each build writes a minimal saved layout. The first open shows the file explorer and search on the left. The right sidebar shows the Annotations, References, and Cited by tabs, then the Obsidian backlinks and outgoing links tabs. The ZotLit tabs are in this layout only when the build installs the plugin bundle. Obsidian writes its own layout to `workspace.json` while a session runs, so a rebuild is necessary to restore this preset.
-
-For plugin development, use the per-worktree Development Vault:
-
-```sh
-pnpm --filter @zotlit/obsidian dev:vault
-```
-
-This command builds the development plugin, creates or synchronizes the vault, and starts the watch build. An ordinary worktree uses `tests/fixture-vault-<worktree-folder-name>`. A Codex worktree under `.codex/worktrees/<id>/<repo>` uses `tests/fixture-vault-<repo>-<id>`. These names keep Development Vaults distinct across worktrees.
-
-Name that vault in each Obsidian CLI command, as the first argument. A command without a leading `vault=` option reaches the window that answers first, so a machine with more than one open vault can answer from another worktree's Development Vault or from the repository's own. A probe that reports code you already replaced is the usual symptom, and `restart` or `plugin:reload` then acts on that other vault:
-
-```sh
-packages/scripts/scripts/obsidian-cli.ts --code 'app.vault.adapter.basePath' vault=fixture-vault-<worktree-folder-name>
-```
-
-The open and sync operations rebuild the Fixture Vault before they copy it. A normal sync keeps files that exist only in the Development Vault. Use a purge sync to restore the complete generated seed:
-
-```sh
-packages/scripts/scripts/obsidian-vault.ts open --purge
-```
-
-A purge deletes the Development Vault folder, the plugin's vault-scoped local storage, and its stored excerpt images. Obsidian keeps the storage and the images outside that folder. Run `pnpm fixture --help` for the state each purge clears.
-
 Vault creation needs Obsidian 1.13.4 or later. Enable **Settings → General → Advanced → Command line interface**, and keep one Obsidian vault window open to host the registration calls.
-
-Verify that Obsidian answers CLI calls:
-
-```sh
-packages/scripts/scripts/obsidian-cli.ts version
-```
-
-ZotLit scripts use this in-house client, not the registered `obsidian` command. It sends the same arguments over Obsidian's CLI socket, so the `obsidian` command need not be registered. Run `packages/scripts/scripts/obsidian-cli.ts --help` for its arguments and exit codes.
-
-Check the host vault before you create, open, or synchronize a Development Vault:
-
-```sh
-packages/scripts/scripts/obsidian-vault.ts check
-```
-
-A successful check confirms host readiness. When it fails, open the host vault that you select and follow the exact recovery instructions in the error.
-
-Set `ZT_HOST_VAULT` to select a Host Vault when the focused window does not answer:
-
-```sh
-ZT_HOST_VAULT=<vault-id-or-folder-name> packages/scripts/scripts/obsidian-vault.ts check
-```
-
-Use the same variable with `open`, `create`, `sync`, or a Paired Run. A nonempty value selects that host directly. An unset or empty value uses the focused window. An explicit selection failure stops the command.
-
-An exact registered vault ID takes priority. Otherwise, the folder name must match exactly one registered vault, including closed vaults. Use the ID from the error's registry listing to resolve duplicate folder names. If another vault's folder name matches that ID, ignoring case, select another Host Vault or remove the conflicting registration from Obsidian.
-
-The selected vault must have an existing path and be recorded as open. The check then verifies its response and live vault entry. The saved open state can be stale, so this check cannot guarantee that Obsidian keeps every closed window closed. Each CLI probe has a five-second limit; the complete check can take longer.
 
 ## Run a Paired Run
 
 A Paired Run opens Paired Zotero and a Development Vault on the same Fixture. Use it to prepare both applications for a manual smoke test on macOS or Windows.
-
-Before you start, install Obsidian 1.13.4 or later. Start Obsidian, enable **Settings → General → Advanced → Command line interface**, and complete the host-vault check above.
-
-1. Open a finite Paired Run:
-
-   ```sh
-   pnpm fixture open [scope-case] [--purge]
-   ```
-
-   The command builds the Obsidian and Zotero extensions in parallel. It then rebuilds the Fixture, synchronizes and opens the Development Vault, and starts Paired Zotero. This order puts the selected HTTP port in the profile before Zotero starts. For an existing Development Vault, it copies the generated `data.json` and reloads ZotLit. It stores the Fixture profile and data-directory Device Overrides in vault-scoped local storage, then verifies that ZotLit opened the Fixture database. It also verifies that the companion loaded in Zotero before it reports readiness. A successful command then exits and leaves both applications open.
-
-2. For a live development session, start a supervised Paired Run:
-
-   ```sh
-   pnpm fixture dev [scope-case] [--purge]
-   ```
-
-   This command keeps the Obsidian and Zotero watchers running after readiness. Press `Ctrl-C` to stop both watchers and Paired Zotero. The Development Vault stays open in Obsidian. If a watcher or Paired Zotero stops unexpectedly, the command stops the remaining processes and exits with an error.
-
-3. When the check is done, close Paired Zotero and remove the Development Vault:
-
-   ```sh
-   pnpm fixture stop
-   packages/scripts/scripts/obsidian-vault.ts remove --purge
-   ```
-
-   `pnpm fixture open` exits and leaves Paired Zotero running, so close it yourself. The stop command closes the Zotero that holds this Fixture's database open, with or without a Paired Run report. It waits for that instance to release the database, clears the Paired Run report, and names the process it closed, or says that none held the Fixture.
-
-Each Paired Run takes two free TCP ports. It writes the Live Updates port into the Development Vault as `server.port`, and into the Fixture profile as `extensions.zotlit.notify-url`. It writes the Zotero HTTP port into the Fixture profile as `extensions.zotero.httpServer.port`. Zotero uses that HTTP server for Better BibTeX and for the Zotero Local API, which `--local-api` opens. The ready report names both ports. A Paired Run therefore stays clear of the default Live Updates port `9091` and Zotero HTTP port `23119` used by other profiles.
-
-The Scope Case defaults to `all`. You can use `available`, `partial`, or `unavailable` instead. Each command uses the per-worktree Development Vault and keeps files that exist only there. Add `--purge` to restore the exact generated seed. Add `--vault-case <id>` to open the Development Vault of a different [Vault Case](#vault-cases).
-
-The open and dev commands close an existing Paired Zotero on this Fixture before they rebuild it, then start a fresh instance. Each waits for the old instance to release the database and reports the process it closed. Both commands also support `ZOTERO_APP` as described in [Run the Paired Zotero](#run-the-paired-zotero).
-
-Both commands hold a Desktop Slot while they run, as a manual hold with no duration. They wait while another End-to-end Run or manual session from this worktree holds one, or while every slot is taken; runs in other worktrees take their own slots. When another run waits for the slot, the hold gets 5 min of notice: the command prints who waits and when the hold ends. At the end of the notice, `dev` stops both watchers and Paired Zotero and exits 76. Exit 75 means the holders kept the slots past the Admission Deadline; `pnpm desktop-slot status` names them.
-
-These commands prepare the environment and report readiness. Run the manual smoke-test checklist separately.
 
 ### Trial the Citation Index scan cases
 
@@ -373,25 +217,7 @@ Keep Obsidian and Paired Zotero open during this trial. Save the outputs and fai
 
 ### Trial the Zotero Local API
 
-The Zotero Local API stays shut until a command asks for it. Pass `--local-api` to `build`, `open`, or `dev`:
-
-```sh
-pnpm fixture open --local-api
-```
-
-That build sets `extensions.zotero.httpServer.localAPI.enabled` to `true` and gives the Fixture profile a free Zotero HTTP port. Paired Zotero serves the API on that port, and ZotLit reads the same number back from the profile through its Device Override, so both applications name one port and the shipped `23119` stays free for the machine's own Zotero. The build and the ready report print the base URL.
-
-Reads need no key. By default, a Paired Run with `--local-api` seeds one remembered Write Authorization in Zotero's Fixture profile and the matching record in the Development Vault's Obsidian SecretStorage. ZotLit can write without an authorization dialog.
-
-Use the opt-out when the dialog is part of the test:
-
-```sh
-pnpm fixture open --local-api --no-grant-local-api-writes
-```
-
-This form leaves Zotero without the Fixture key and invalidates the Development Vault's held record. The next user-initiated authorization opens Zotero's dialog.
-
-Zotero refuses each request that it reads as browser traffic. A request is browser traffic when its `User-Agent` starts with `Mozilla/`, or when it carries an `Origin` header. Zotero closes the connection, so the caller sees a network failure and no status code. The `Zotero-Allowed-Request` header lifts this refusal. Zotero sends `Access-Control-Allow-Origin` for the bookmarklet origin only, so a renderer `fetch()` from Obsidian's `app://obsidian.md` origin fails the browser's CORS check even when the request reaches the endpoint. Obsidian's `requestUrl()` runs out of the renderer, so the CORS check does not apply to it. ZotLit sends `Zotero-Allowed-Request: 1` on each call, from the `ZoteroHttp` client in `apps/obsidian/src/lib/zotero-http.ts`. In production ZotLit calls the Zotero Local API over the Node HTTP transport in `packages/obsidian-desktop/src/zotero-http-node.ts`, which sends no `Origin` and no user agent and reads no proxy variable, so `requestUrl()` appears in step 4 below as a console-level trial only.
+Zotero refuses each request that it reads as browser traffic. A request is browser traffic when its `User-Agent` starts with `Mozilla/`, or when it carries an `Origin` header. Zotero closes the connection, so the caller sees a network failure and no status code. The `Zotero-Allowed-Request` header lifts this refusal. Zotero sends `Access-Control-Allow-Origin` for the bookmarklet origin only, so a renderer `fetch()` from Obsidian's `app://obsidian.md` origin fails the browser's CORS check even when the request reaches the endpoint. Obsidian's `requestUrl()` runs out of the renderer, so the CORS check does not apply to it. In production ZotLit calls the Zotero Local API over the Node HTTP transport in `packages/obsidian-desktop/src/zotero-http-node.ts`, which sends no `Origin` and no user agent and reads no proxy variable, so `requestUrl()` appears in step 4 below as a console-level trial only.
 
 Use this trial to measure both effects on one Fixture:
 
@@ -458,103 +284,6 @@ Use this trial to measure both effects on one Fixture:
 
 Zotero keeps remembered keys in `zotero-profile/localAPIKeys.json`. Clear them from **Settings → Advanced → Clear Write Authorizations**, or restart the Paired Run with `--no-grant-local-api-writes` to prepare the authorization test state again.
 
-## Scope Cases
-
-A Scope Case is a named, saved Library Scope state.
-
-| Scope Case    | Saved state                                                        |
-| ------------- | ------------------------------------------------------------------ |
-| `all`         | All Fixture Libraries take part in discovery. This is the default. |
-| `available`   | Every selected Library is available.                               |
-| `partial`     | One selected Library is unavailable.                               |
-| `unavailable` | No selected Library is available.                                  |
-
-Select a Scope Case in an existing Fixture Vault without rebuilding the database:
-
-```sh
-pnpm fixture select partial
-```
-
-Build the complete Fixture directly in a Scope Case:
-
-```sh
-pnpm fixture build partial
-```
-
-The short build form is also valid:
-
-```sh
-pnpm fixture partial
-```
-
-Use `all`, `available`, `partial`, or `unavailable` in each command.
-
-## Vault Cases
-
-A Vault Case is a named, saved Fixture Vault state. The Scope Case selects the saved Library Scope. The Vault Case selects everything else the vault holds: the settings file, the notes, the Profiles, and the template files. The `demo`, `graph`, and `docs` cases also hold only their own Items in the Zotero data.
-
-| Vault Case   | Saved state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `configured` | Current settings, the Books Profile, generated Literature Notes, and Imported Notes. This is the default. One Literature Note sits in the Books Profile folder and carries the Profile stamp `zotlit-profile: Books (V1StGXR8Z5jd)`; every other note is unstamped and belongs to the default Profile. It also seeds the graph's citation cases. The Fixture writes a Literature Note for My Library Items only, so `cited-work-node-test.md` cites three works without one — one key the `partial` Scope Case keeps, two it drops — and a fourth key that two Items hold, which stays ambiguous. `citation-only-test.md` carries its citation as its only link, and the `rougierTenSimpleRules2014` Literature Note cites a second Literature Note. The graph showcase adds a second citation web for screenshots and demonstrations: ten information-science Items — Bush, Nelson, Garfield, Small, Luhmann, Ahrens, Berners-Lee, Forte, Matuschak, and Engelbart — form three thematic clusters (personal knowledge management, citation analysis, and hypertext) linked by cross-citations and by three research-note vault pages (`knowledge-management-survey.md`, `citation-networks-notes.md`, `tools-for-thought.md`). Engelbart sits in the Shared Reading group and has no Literature Note, so it appears as a Cited Work Node. The vault cells showcase sets a vault property of every type a Bases table shows — text, a resolved, unresolved, and external link, checkbox, number, date, date and time, list, tags, and aliases, with empty and missing values — on seven of these Literature Notes, and records the types in `.obsidian/types.json`; `query-files/Vault cells.base` and `query-files/Vault cells.zotquery` show the same values in a Base and in a Query File's Table, to compare their cells side by side. The template folder also holds `zotlit-citation.md` and `zotlit-partial.book-details.md`. |
-| `fresh`      | A vault with no notes, ZotLit installed, and no settings file. This is the new-user path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `upgrader`   | A ZotLit v2.1 vault: version-9 settings, ejected Legacy Template Files with visible edits, and an edited Managed Frontmatter list.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `demo`       | A researcher's vault for screenshots and walkthroughs. `Papers/` holds the linked PDFs of two demo Items, Rougier et al. 2014 (`rougier2014`) and Ioannidis 2005 (`ioannidis2005`), and `Thesis/` holds a chapter draft that cites them. The vault has no test page, and notes render through the shipped templates. Its template folder holds one Profile document, `zotlit-profile.reading.md` ("Reading notes"), with no match: it adds a `year` property from one JSON-e `$eval`, and one rule that chooses which properties a note gets: a book gets `publisher`, any other item gets `journal`. The demo case also changes the Zotero data: it leaves out every test Item whose title a demo Item repeats (`RUGIER24` and `IANNP5A2`), with the notes, Attachments, and Annotations of those Items, so a title search finds each demo paper once. The demo Annotations are Zotero 10 reader output: a Paired Zotero drew each one with its own highlight, underline, note, and image tools, and the Spec keeps the rows it saved. One Ioannidis highlight, `XTPPV7Q3`, is an External Annotation, so its card in the annotation view shows the lock for screenshots of read-only Annotations. Its PDF does not hold that highlight, so when a Paired Zotero opens the Ioannidis PDF in its reader, Zotero imports the file again and erases the row; the next build restores it. The pages come from `packages/scripts/lib/fixture/demo-pages/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `graph`      | A researcher's vault for graph view screenshots. Its Zotero data holds only 29 real works on hypertext, citation analysis, and memory and note taking: the ten Items of the `configured` graph showcase, without their test collection and vault properties, and 19 more, such as Licklider 1960, Price 1965, Kleinberg 1999, Clark and Chalmers 1998, and Roediger and Karpicke 2006. Seven research notes in `Projects/`, `Topics/`, and `Reading log/` cite these works and link to one another. `literatures/` holds a Literature Note for each of the 26 works in My Library, in the shape the shipped templates render, with a reading note above the Annotations section; many of these reading notes cite other works, so the graph has edges from one paper to another. Engelbart 1962, Kessler 1963, and Ebbinghaus 1885 sit in the Shared Reading group and have no Literature Note, so each one appears as a Cited Work Node. The vault has no test page and no template folder. `.obsidian/graph.json` saves the global graph as a Citation Graph with author and title labels on, Literature Notes in the ZotLit accent color, and research notes in blue. Sync is disabled. The pages come from `packages/scripts/lib/fixture/graph-pages/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `docs`       | The shared vault of the docs lessons: a researcher who has just installed ZotLit. It writes no settings file and no Profile document, so ZotLit runs on its defaults and the Default Profile alone, and creating a note asks no Profile question. It holds no Literature Note and no `literatures/` folder, so the Library View shows the welcome banner's setup steps until the first note. The vault carries the demo case's `Papers/` and `Thesis/` pages, and its library is the demo papers plus three papers on reproducible research: Sandve et al. 2013 (`sandve2013`), a PDF in Zotero storage with five annotations in five colours (highlights, one underline, comments, tags); Wilson et al. 2014 (`wilson2014`), a PDF in storage with no annotation; and Munafò et al. 2017 (`munafo2017`), with no PDF. With the demo papers that gives three annotated PDFs, Rougier's image and ink annotations, and the collections "Reproducibility" and "Data visualization". The library holds four notes the reader wrote in Zotero, with no copy in the vault: the child note "Reading summary" on Ioannidis 2005; "Ten rules: what to change in my lab" on Sandve et al., with headings, a list, and Sandve's yellow highlight dragged in from the PDF with its citation; "Practices for our group" on Wilson et al., which cites Sandve; and the standalone note "Chapter 3 plan: reproducible analysis", filed in "Reproducibility", which cites Ioannidis and Munafò. Sandve's annotations are not reader output: each rectangle is the PDF's own line box for the quoted text, so the marks sit on the words. It has no group Library. Sync is disabled and Zotero's UI is English, as in `demo`. Live Updates stay off, as in `fresh`: a lesson that teaches them turns them on in its walk.                                                                                                                            |
-
-The Configured vault's template folder carries the two Template Documents the Template Workbench opens beside a Profile:
-
-| File                             | Content                                                                                                                                                                                                                                       |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `zotlit-citation.md`             | The shipped Citation Template with one visible edit: the alternate branch inserts `cf. ` before the citation, so Shift+Enter and Enter read apart.                                                                                            |
-| `zotlit-partial.book-details.md` | The Fixture's Shared Partial. The Books Profile note body calls it with `{% render "book-details" with zt as zt %}`. Delete the file, then create a Literature Note for a book: the create refuses and names the partial, and writes nothing. |
-
-The Upgrader vault's template folder carries the 2.1.x shapes the one-pass conversion folds:
-
-| File                                                                                                            | Converts to                                                                                                                                                                                   |
-| --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `zotlit-filename.liquid.md`, `zotlit-note.liquid.md`, `zotlit-content.liquid.md`, `zotlit-annotation.liquid.md` | The default Profile document.                                                                                                                                                                 |
-| `zotlit-cite.liquid.md`                                                                                         | The main branch of `zotlit-citation.md`.                                                                                                                                                      |
-| `zotlit-cite2.eta.md`                                                                                           | Nothing. The pair is mixed-language, so the fold takes the Liquid side, the alternate branch keeps the built-in text, and this file stays in the vault and is named in the conversion notice. |
-| `zotlit-annotation-callout.liquid.md`                                                                           | `zotlit-partial.annotation-callout.md`.                                                                                                                                                       |
-
-Build the complete Fixture directly in a Vault Case:
-
-```sh
-pnpm fixture build --vault-case fresh
-```
-
-Name a Vault Case on a Paired Run:
-
-```sh
-pnpm fixture open --vault-case upgrader
-```
-
-A Paired Run loads ZotLit once in the `docs` vault to point it at the Fixture, and that load saves a settings file. A walk that teaches the first launch disables ZotLit, deletes `.obsidian/plugins/zotlit/data.json`, and enables ZotLit again, as `connect-zotero-to-obsidian.walk.ts` does; the Device Overrides stay set. Open the case with:
-
-```sh
-pnpm fixture open --vault-case docs --local-api
-```
-
-Each Vault Case other than the default opens its own Development Vault, `tests/fixture-vault-<worktree-folder-name>-<case>`, so the cases never overwrite one another. Every open seeds the case vault with the bundle from `apps/obsidian/dist-dev`, so a new dev build always reaches the vault. The `select` command changes only the Scope Case; rebuild to change the Vault Case.
-
-`pnpm fixture dev --vault-case <id>` sets `ZT_VAULT_CASE` for the Obsidian watcher, so the Vite build copies each bundle into that case's vault and hot reload reaches it. Set `ZT_VAULT_CASE` yourself to point `dev:vault` or a plain `obsidian-vault.ts open` at a case vault:
-
-```sh
-ZT_VAULT_CASE=fresh pnpm --filter @zotlit/obsidian dev:vault
-```
-
-The `fresh` case writes no settings file. It accepts only the default `all` Scope Case, and Live Updates stay off. The Paired Run still points ZotLit at the Fixture database through the Device Overrides, so the first Literature Note needs no Zotero setup.
-
-The `upgrader` case writes the ZotLit 2.1.0 shape:
-
-- Settings version 9, with the note bindings vault-global and no Profiles.
-- `release.previous-version` set to `2.1.0`, so the release check sees a real upgrade.
-- A `note.frontmatter-fields` list of the four shipped defaults plus a visible `year` field.
-- The four legacy slot files `zotlit-filename.liquid.md`, `zotlit-note.liquid.md`, `zotlit-content.liquid.md`, and `zotlit-annotation.liquid.md` in the template folder. Each starts from the shipped Liquid default and carries one visible edit.
-
-On load, ZotLit migrates the settings to the current version, sets `note.template-conversion-pending`, and opens the conversion prompt. Run `pnpm fixture --help` for the exact field list and edits, which come from the Fixture Spec.
-
 ## Run the Paired Zotero
 
 Paired Zotero is a real Zotero 10 instance that opens the Fixture profile and data directory. Build the Fixture first, then launch it:
@@ -564,57 +293,9 @@ pnpm fixture
 pnpm fixture zotero
 ```
 
-The launcher uses the pinned Zotero version in `packages/scripts/lib/fixture/paired-zotero.ts`. On first use, it downloads the official macOS DMG or the Windows portable archive for the host architecture. It installs the application in a per-user, per-version cache:
-
-| Platform | Managed application                                               |
-| -------- | ----------------------------------------------------------------- |
-| macOS    | `~/Library/Caches/zotlit/zotero/<version>/Zotero.app`             |
-| Windows  | `%LOCALAPPDATA%\zotlit\zotero\<version>\<target>\Zotero_<target>` |
-
-All worktrees reuse the cache. Windows selects the `win-arm64`, `win-x64`, or `win32` target from the Node.js host architecture. The Fixture profile disables automatic application updates, first-run prompts, sync, and backups so the managed application stays on the pinned version.
-
-The Fixture profile also grants `obsidian://` standing permission through `network.protocol-handler.external.obsidian`. A ZotLit backlink in Paired Zotero therefore opens the vault directly, without the confirmation dialog the [how-to](../apps/docs/content/docs/how-to/suppress-zotero-security-prompt.mdx) tells a reader to suppress by hand.
-
-Before launch, the command writes a Gecko extension proxy into the Fixture profile. The proxy maps the ZotLit companion add-on ID to the absolute `apps/zotero/dist-dev/addon` path in the current worktree.
-
-The build and launcher install pinned Better BibTeX 9.0.64 from an official release XPI. They verify the XPI checksum and reuse the verified download from the per-user ZotLit cache. The Fixture Spec supplies native Citation Keys. The profile disables Better BibTeX key generation and regeneration, so these keys stay stable and intentionally unkeyed Items stay unkeyed.
-
-Set `ZOTERO_APP` to run a different application through the same profile and companion setup.
-
-On macOS:
-
-```sh
-ZOTERO_APP=/Applications/Zotero.app pnpm fixture zotero
-```
-
-On Windows PowerShell:
-
-```powershell
-$env:ZOTERO_APP = "C:\Program Files\Zotero"
-pnpm fixture zotero
-```
-
-The override must contain `Contents/MacOS/zotero` on macOS or `zotero.exe` on Windows. Unset `ZOTERO_APP` to use the managed application.
-
 A Paired Zotero session can change the generated database. Close Paired Zotero with `pnpm fixture stop` and run `pnpm fixture` to reset the complete Fixture to the Fixture Spec. This reset behavior is part of [ADR 0022](adr/0022-fixture-database-copies-a-committed-pristine-template.md).
 
 ## Regenerate the pristine Zotero template
-
-Each build copies `packages/scripts/lib/fixture/pristine-zotero.sqlite.gz`, then inserts the Fixture Spec rows. Zotero itself creates this committed pristine database.
-
-Each build also lays down `packages/scripts/lib/fixture/pristine-styles.json.gz` under `zotero-data/styles`. It holds the CSL styles the same first run unpacked, so the Citation and References Style picker lists them immediately after a build.
-
-Beside that bundled set, each build copies the styles the Fixture Spec declares in `INSTALLED_STYLES`, from `packages/scripts/lib/fixture/assets/styles/`. These stand for the styles a user installs in Zotero. Add a style by placing the `.csl` file in that folder and declaring its file, ID, and title in the Spec.
-
-Before regeneration, align these version declarations with the target Zotero release:
-
-| Declaration                 | File                                            |
-| --------------------------- | ----------------------------------------------- |
-| `PINNED_ZOTERO_VERSION`     | `packages/scripts/lib/fixture/paired-zotero.ts` |
-| `PRISTINE_SCHEMA_VERSIONS`  | `packages/scripts/lib/fixture/pristine.ts`      |
-| `SUPPORTED_SCHEMA_VERSIONS` | `packages/db/src/queries/schema-version.ts`     |
-
-Raise the pinned application version and the pristine schema values together. Widen the supported schema ranges when the target release writes versions outside the current ranges.
 
 Regenerate the template with one command on macOS or Windows:
 
@@ -622,29 +303,7 @@ Regenerate the template with one command on macOS or Windows:
 pnpm fixture harvest
 ```
 
-The command first-runs the resolved Zotero application on an empty data directory. It waits for initialization, stops Zotero, checkpoints the write-ahead log, switches to the delete journal, and vacuums the database. It then checks database integrity, foreign keys, and schema versions before it writes the compressed template. It writes the compressed style archive from the same run, and reports the style count.
-
-Rebuild and run the generator tests:
-
-```sh
-pnpm fixture && pnpm exec turbo run test --filter=@zotlit/scripts
-```
-
-Commit the regenerated template and style archive with all related version changes.
-
-## Run the End-to-end Run suite
-
-An End-to-end Run starts the plugin in a real desktop Obsidian window. The plugin reads the Fixture Zotero data directory from disk.
-
-Run the suite from the workspace root:
-
-```sh
-pnpm e2e
-```
-
-Start Docker before running the suite. The Run Container builds the development plugin and disposable Fixture vaults from the current worktree. Desktop journeys read the database from disk. Paired journeys also start Zotero with its Local API open. Each container owns its app instances and registry.
-
-For a focused run and its evidence, see [Edit a journey](../packages/e2e/AGENTS.md#edit-a-journey). The nightly workflow and local release gate run both projects. The package’s unit tests run separately through `pnpm test`.
+`pnpm fixture --help` lists the version declarations to raise before the harvest and the steps after it.
 
 ## Create a Stress Build
 
@@ -660,39 +319,6 @@ Pass a non-negative safe integer to set the synthetic Item count:
 pnpm fixture stress 100000
 ```
 
-One synthetic Item in ten (by position) has a long subtitle, a long Venue and twelve creators, so a long list of them draws rows of unlike heights. Each title starts with `Synthetic stress item <n>`.
-
-For Item Query performance work, fill My Library to an exact Item count. The measured tiers are 10,000, 50,000, and 100,000 Items:
-
-```sh
-pnpm fixture stress --library-items 10000
-```
-
-The count includes the Fixture Spec Items of My Library, so it must be at least that number. Synthetic Items fill the rest. `--library-items` and an Item count are alternatives: give one of them.
-
-For Item Query over two large Libraries, add `--group-library-items` to fill one group Library to an exact Item count too. `pnpm fixture --help` names that Library, its group ID, and the Item counts it takes:
-
-```sh
-pnpm fixture stress --library-items 100000 --group-library-items 100000
-```
-
-This count includes the Fixture Spec Items of the group Library. Its synthetic Items follow the rules of My Library, with Collections, Zotero Keys (a second fixed seed), and Citation Keys (`stressg…`) of their own. An Item of the group Library has the title of the My Library Item at the same position, as a copy has. Each group Library without an Item count keeps its Fixture Spec content.
-
-Each query target in the synthetic Items has a rare value (0.1% of the Items), a common value (10%), and a dominant value (60% or more). A query on a rare or common value is selective; a query on a dominant value reads most of the Library:
-
-| Target             | Rare                       | Common                  | Dominant                  |
-| ------------------ | -------------------------- | ----------------------- | ------------------------- |
-| Tag                | `stress-rare`              | `stress-common`         | `stress-dominant`         |
-| Collection         | `Stress Build/Common/Rare` | `Stress Build/Common`   | `Stress Build/Dominant`   |
-| Item type          | `thesis`                   | `book`                  | `journalArticle`          |
-| `publicationTitle` | `Stress Rare Journal`      | `Stress Common Journal` | `Stress Dominant Journal` |
-
-The `Stress Build` Collection holds the other three Collections and no Items of its own. One Item of each filled Library has the title `Stress Build unique title`, and every other title is also unique in its Library. Modification times are spread across the Items. `STRESS_LIBRARY_VALUES` in `packages/scripts/lib/fixture/spec.ts` states the exact rule for each value.
-
-The first synthetic paper of each filled Library has one PDF Attachment. Its Annotations share the `stress-many-marks` Tag. The mark count is three per 100 Items: 300, 1,500, and 3,000 at the measured tiers. This heavy book supplies the concentrated Relation List case. Its parent paper carries `stress-dominant`, which also supplies the dominant Parent Record case.
-
-Stress Build content uses fixed seeds. Synthetic Zotero Keys use a multiplicative permutation, so key order differs from Item ID order as it does in a real Library. Keys stay unique across the generated input ranges, and the same seed gives the same keys. Rebuild an existing Stress Build to use this key order; earlier builds used ascending keys and could understate the cost of a scan in key order. An ordinary `pnpm fixture` build returns to the committed Fixture Spec size.
-
 ## Inspect, discard, or change the Fixture
 
 Use the CLI help as the current reference for data-derived Library, Collection, Item, Note, and collision details. Run the script directly to print help without starting Turbo or rebuilding workspace packages:
@@ -701,19 +327,9 @@ Use the CLI help as the current reference for data-derived Library, Collection, 
 node packages/scripts/scripts/fixture.ts --help
 ```
 
-Discard the complete generated tree:
-
-```sh
-pnpm fixture discard
-```
-
-The discard command first closes the Paired Zotero that holds this Fixture, as `pnpm fixture stop` does, so no Zotero stays open on a deleted profile.
-
-To change semantic content, edit `packages/scripts/lib/fixture/spec.ts` and rebuild. The generator tests in `packages/scripts/lib/fixture/build.test.ts` guard the Fixture Spec properties. A build stops when a Citation Key listed in the Spec's `SEEDED_CITATION_KEYS` resolves differently from its declaration, so declare the new resolution with the Item edit, and list a key there as you seed a page that cites it.
-
 ## Write to a data fork
 
-For a check that needs database writes, use a named copy of the built Zotero data. The fork contains the data directory's assets and a consistent SQLite snapshot, including committed WAL data. The built data and the committed pristine template stay intact ([ADR 0022](adr/0022-fixture-database-copies-a-committed-pristine-template.md)). Linked files outside the data directory keep their original paths; use the fork for database and copied-asset writes.
+For a check that needs database writes, use a named copy of the built Zotero data. Linked files outside the data directory keep their original paths; use the fork for database and copied-asset writes.
 
 1. Build the Fixture if needed with `pnpm fixture`, then create the fork:
 
@@ -721,7 +337,7 @@ For a check that needs database writes, use a named copy of the built Zotero dat
    node packages/scripts/scripts/fixture.ts fork scan-check
    ```
 
-   The command prints the absolute `.scratch/acceptance-fixture/forks/scan-check` path. An existing name fails and keeps its contents. `pnpm fixture fork scan-check` runs the same command through Turbo.
+   The command prints the absolute `.scratch/acceptance-fixture/forks/scan-check` path.
 
 2. Hold a Desktop Slot for the app check as `/obsidian-debug` describes. `zoteroPref` is an Effect service, so read it through the plugin's bridge. Read and save the current Device Override (`packages/scripts/scripts/obsidian-vault.ts check` reports whether ZotLit reads the Fixture):
 
