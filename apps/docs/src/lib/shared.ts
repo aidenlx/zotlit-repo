@@ -96,10 +96,6 @@ export const publishedOn = Schema.Union([
     }),
   );
 
-export function currentYear() {
-  return Temporal.Now.plainDateISO().year;
-}
-
 function utcMidnight(isoDay: string) {
   return Temporal.PlainDate.from(isoDay).toZonedDateTime("UTC")
     .epochMilliseconds;
