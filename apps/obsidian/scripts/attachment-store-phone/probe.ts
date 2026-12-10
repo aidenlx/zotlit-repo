@@ -86,7 +86,10 @@ export async function run(): Promise<unknown> {
     Effect.runPromise(
       Effect.scoped(
         Effect.flatMap(
-          connectAttachmentStore(__ATTACHMENT_STORE_WORKER__, FOLDER),
+          connectAttachmentStore(
+            Effect.succeed(__ATTACHMENT_STORE_WORKER__),
+            FOLDER,
+          ),
           (store) => run(store),
         ),
       ),

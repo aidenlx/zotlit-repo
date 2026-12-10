@@ -54,8 +54,9 @@ const withStore = <A, E>(
 ) =>
   Effect.runPromise(
     Effect.scoped(
-      Effect.flatMap(connectAttachmentStore(source, FOLDER), (store) =>
-        run(store),
+      Effect.flatMap(
+        connectAttachmentStore(Effect.succeed(source), FOLDER),
+        (store) => run(store),
       ),
     ),
   );
