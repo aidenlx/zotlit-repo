@@ -1,16 +1,66 @@
+import type { SchemaAST } from "effect";
 import { Exit, Schema, SchemaParser } from "effect";
 
+// The path of the first transformation (an encoding link) in a schema, at any
+// depth, or undefined.
+const transformation = (
+  ast: SchemaAST.AST,
+  path = "",
+  seen = new Set<SchemaAST.AST>(),
+): string | undefined => {
+  if (seen.has(ast)) return undefined;
+  seen.add(ast);
+  if (ast.encoding !== undefined) return path || "(root)";
+  const first = (entries: ReadonlyArray<readonly [string, SchemaAST.AST]>) => {
+    for (const [step, inner] of entries) {
+      const found = transformation(inner, `${path}${step}`, seen);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  switch (ast._tag) {
+    case "Declaration":
+      return first(ast.typeParameters.map((inner) => ["", inner] as const));
+    case "Objects":
+      return first([
+        ...ast.propertySignatures.map(
+          ({ name, type }) => [`.${String(name)}`, type] as const,
+        ),
+        ...ast.indexSignatures.flatMap(({ parameter, type }) => [
+          ["[key]", parameter] as const,
+          ["[*]", type] as const,
+        ]),
+      ]);
+    case "Arrays":
+      return first(
+        [...ast.elements, ...ast.rest].map((inner) => ["[]", inner] as const),
+      );
+    case "Union":
+      return first(ast.types.map((inner) => ["|", inner] as const));
+    case "Suspend":
+      return first([["", ast.thunk()]]);
+    default:
+      return undefined;
+  }
+};
+
 // A Web API record: the decode checks the named fields and keeps the record
-// whole, so every other field stays in it unread. No named field has a
-// transformation, so the record is its own decoded value.
+// whole, so every other field stays in it unread.
 const withRest = <const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ) => {
   type Kept = Schema.Struct.Type<Fields> & {
     readonly [key: string]: unknown;
   };
+  const named = Schema.Struct(fields);
+  const transformed = transformation(named.ast);
+  if (transformed !== undefined) {
+    throw new Error(
+      `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
+    );
+  }
   return Schema.declareConstructor<Kept>()(
-    [Schema.Struct(fields)],
+    [named],
     ([named]) => {
       const decode = SchemaParser.decodeUnknownExit(named);
       return (input, _ast, options) => {
