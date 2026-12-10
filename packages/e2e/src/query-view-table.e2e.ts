@@ -849,7 +849,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       expect(
         await obRun(
           run.vaultId,
-          ({ app }, { target: { key, name, part, menuLabel }, button }) => {
+          async (
+            { app, page },
+            { target: { key, name, part, menuLabel }, button },
+          ) => {
             const cell = (
               app.workspace.getLeavesOfType("zotlit-query-file")[0]!
                 .view as import("obsidian").ItemView
@@ -857,11 +860,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               `[data-query-key="${key}"] [data-query-vault-cell][data-query-vault-name="${name}"]`,
             )!;
             const target = menuLabel
-              ? [
-                  ...activeDocument.querySelectorAll<HTMLElement>(
-                    "body > .menu .menu-item",
-                  ),
-                ].find((entry) => entry.textContent === menuLabel)
+              ? (await page.menu("the vault value menu")).rows.find(
+                  (row) => row.label === menuLabel,
+                )?.el
               : part === "td"
                 ? cell?.closest<HTMLElement>("td")
                 : part
@@ -1195,25 +1196,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     await key("F10", ["shift"]);
 
-    await obRunUntil(
-      run.vaultId,
-      async (_context) => {
-        return (
-          activeDocument.querySelector<HTMLElement>("body > .menu") != null
-        );
-      },
-      undefined,
-      { what: "the vault value menu to open in the document body" },
-    );
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ page: pageHelpers }) => {
-          return await pageHelpers.menuReady();
-        },
-        undefined,
-      ),
-    ).toBe("ready");
+    await obRun(run.vaultId, async ({ page }) => {
+      await page.menu("the vault value menu");
+    });
     await key("Delete");
     expect(
       await obRun(
@@ -1298,27 +1283,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       "right",
     );
 
-    await obRunUntil(
-      run.vaultId,
-      async (_context, { chipLabel }) => {
-        return !![
-          ...activeDocument.querySelectorAll<HTMLElement>(
-            "body > .menu .menu-item",
-          ),
-        ].find((entry) => entry.textContent === chipLabel);
-      },
-      { chipLabel: run.m.query_view_vault_chip_edit() },
-      { what: "the vault value menu to offer the chip label as an item" },
-    );
-    expect(
-      await obRun(
-        run.vaultId,
-        async ({ page: pageHelpers }) => {
-          return await pageHelpers.menuReady();
-        },
-        undefined,
-      ),
-    ).toBe("ready");
     await click({ menuLabel: run.m.query_view_vault_chip_edit() });
     await obRunUntil(
       run.vaultId,

@@ -353,17 +353,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const otherBefore = await readFile(join(freshPath, other.path), "utf-8");
     await obRun(
       freshId,
-      async ({ app }, { otherPath }) => {
+      async ({ app, page }, { otherPath }) => {
         await app.workspace
           .getLeaf("tab")
           .openFile(app.vault.getFileByPath(otherPath)!);
-        app.workspace.rootSplit.focus();
+        await page.activateMainWindow();
       },
       { otherPath: other.path },
     );
     await obRun(
       freshId,
-      async ({ app }, { notePath }) => {
+      async ({ app, page }, { notePath }) => {
         const view = (function () {
           const leaves = app.workspace.getLeavesOfType(
             "zotlit-template-workbench",
@@ -377,7 +377,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )?.view;
         })()!;
         await app.workspace.revealLeaf(view.leaf);
-        view.contentEl.ownerDocument.defaultView!.focus();
+        await page.activateLeafWindow(view.leaf);
         app.workspace.setActiveLeaf(view.leaf, { focus: true });
       },
       { notePath: note.path! },
@@ -2119,21 +2119,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "the Books Profile row's More actions button to be found and pressed",
       },
     );
-    await obRunUntil(
+    await obRun(
       run.vaultId,
-      async ({ app, page }, { deleteTitleText }) => {
-        const { press } = page;
-        const doc = app.setting.containerEl.ownerDocument;
-        const title = Array.from(
-          doc.querySelectorAll<HTMLElement>(".menu-item-title"),
-        ).find((title) => title.textContent.trim() === deleteTitleText);
-        const item = title?.closest<HTMLElement>(".menu-item");
-        if (!item) return false;
-        press(item, "Delete");
-        return true;
+      async ({ page }, { deleteLabel }) => {
+        (await page.menu("More actions")).press(deleteLabel);
       },
-      { deleteTitleText: run.m.settings_profile_delete() },
-      { what: "the Delete entry in the open More actions menu to be pressed" },
+      { deleteLabel: run.m.settings_profile_delete() },
     );
     await obRunUntil(
       run.vaultId,

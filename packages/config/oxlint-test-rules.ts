@@ -81,6 +81,8 @@ export const testRules = {
       "zotlit-tests/no-poll-wrapper",
       "zotlit-tests/no-generated-poll-label",
       "zotlit-tests/no-string-transport",
+      "zotlit-tests/no-raw-menu-item",
+      "zotlit-tests/no-raw-window-focus",
     ),
   ],
 };

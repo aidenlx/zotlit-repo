@@ -1056,23 +1056,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       preview: { ...panels.preview, height: 40 },
     });
 
-    const pickFromMenu = (title: string) =>
-      obRunUntil(
-        run.vaultId,
-        ({ page }, { title }) => {
-          const item = Array.from(
-            document.querySelectorAll<HTMLElement>("body > .menu .menu-item"),
-          ).find(
-            (element) =>
-              element.querySelector(".menu-item-title")?.textContent === title,
-          );
-          if (!item) return false;
-          page.press(item, title);
-          return true;
-        },
-        { title },
-        { what: `the ${title} menu entry` },
-      );
     await obRunUntil(
       run.vaultId,
       ({ page }, { path }) => {
@@ -1088,8 +1071,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       { path },
       { what: "the View's More options" },
     );
-    await pickFromMenu(run.m.workbench_preview_resize());
-    await pickFromMenu(run.m.workbench_panel_narrower());
+    await obRun(
+      run.vaultId,
+      async ({ page }, { resize, narrower }) => {
+        const menu = await page.menu("the View's More options");
+        (await menu.submenu(resize)).press(narrower);
+      },
+      {
+        resize: run.m.workbench_preview_resize(),
+        narrower: run.m.workbench_panel_narrower(),
+      },
+    );
     const narrower = preview.drawn - 64;
     const sized = JSON.parse(
       (await obRunUntil(
@@ -1564,19 +1556,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const menu = await obRunUntil(
       run.vaultId,
-      ({ page }, { path }) => {
+      async ({ page }, { path }) => {
+        const { rows } = await page.menu("the Help menu");
         const trigger = page
           .workbench({ path })
           ?.containerEl.querySelector<HTMLElement>(
             ".view-action.has-active-menu",
           );
-        const titles = Array.from(
-          document.querySelectorAll<HTMLElement>(
-            "body > .menu .menu-item-title",
-          ),
-          (title) => title.textContent,
-        );
-        return trigger && titles.length > 0 ? titles : null;
+        return trigger ? rows.map((row) => row.label) : null;
       },
       { path },
       {
@@ -3762,31 +3749,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           ready: (shown) => shown === mode,
         },
       );
-    const menu = async () => {
-      const titles = await obRunUntil(
-        run.vaultId,
-        () => {
-          const titles = Array.from(
-            activeDocument.querySelectorAll<HTMLElement>(
-              "body > .menu .menu-item-title",
-            ),
-            (title) => title.textContent,
-          );
-          return titles.length > 0 ? titles : null;
-        },
-        undefined,
-        { what: "the pane's More options menu", ready: (t) => t !== null },
-      );
-      await obRun(
-        run.vaultId,
-        () => {
-          for (const open of activeDocument.body.querySelectorAll(".menu"))
-            open.remove();
-        },
-        undefined,
-      );
-      return titles;
-    };
+    const menu = () =>
+      obRun(run.vaultId, async ({ page }) => {
+        const open = await page.menu("the pane's More options menu");
+        await open.close();
+        return open.rows.map((row) => row.label);
+      });
 
     await body("reading");
     await press("preview", m.workbench_show_markdown());

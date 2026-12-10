@@ -15,6 +15,8 @@ import {
   noPollWrapper,
   noGeneratedPollLabel,
   noStringTransport,
+  noRawMenuItem,
+  noRawWindowFocus,
   noTestOutput,
 } from "./oxlint-plugin-tests.ts";
 
@@ -529,6 +531,49 @@ tester.run("no-generated-poll-label", noGeneratedPollLabel, {
       errors: [{ messageId: "label" }],
     },
   ],
+});
+
+tester.run("no-raw-menu-item", noRawMenuItem, {
+  valid: [
+    "(await page.menu('More options')).press(label)",
+    "document.querySelectorAll('.menu').length",
+    'document.querySelector(\'[role="menu"] [data-chooser-page-menu-item="default"]\')',
+    'document.querySelector(`[data-chooser-page-menu-item="${hook}"]`)',
+  ],
+  invalid: [
+    "document.querySelectorAll('.menu .menu-item')",
+    "title.closest('.menu-item')",
+    "el.matches('.menu-item.is-disabled')",
+    "const ROW = '.menu-item-title'; document.querySelector(ROW)",
+    "document.querySelector(`${menu} .menu-item`)",
+    "document.querySelector(menu + ' > .menu-item')",
+    "document.querySelector('[class~=menu-item]')",
+    "document.getElementsByClassName('menu-item')",
+    "el.classList.contains('menu-item')",
+  ].map((code) => ({ code, errors: [{ messageId: "menuItem" }] })),
+});
+
+tester.run("no-raw-window-focus", noRawWindowFocus, {
+  valid: [
+    "await page.activateLeafWindow(leaf)",
+    "await page.activateMainWindow()",
+    "editor.focus()",
+    "const input = win.document.querySelector('input'); input.focus()",
+    "view.contentEl.focus()",
+  ],
+  invalid: [
+    "window.focus()",
+    "activeWindow.focus()",
+    "view.contentEl.win.focus()",
+    "(leaf.view as ItemView).contentEl.win!.focus()",
+    "el.ownerDocument.defaultView?.focus()",
+    "leaf.getContainer().focus()",
+    "app.workspace.rootSplit.focus()",
+    "app.setting.getPopoutWindow()?.focus()",
+    "const { win } = view.containerEl; win.focus()",
+    "const target = view.containerEl.win; target.focus()",
+    "const container = leaf.getContainer(); container['focus']()",
+  ].map((code) => ({ code, errors: [{ messageId: "windowFocus" }] })),
 });
 
 tester.run("no-string-transport", noStringTransport, {

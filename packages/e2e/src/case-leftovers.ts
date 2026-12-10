@@ -38,9 +38,8 @@ export async function leftOpen(vaultId: string): Promise<string[]> {
       for (const doc of docs()) page.closePopovers(doc);
       await until(
         "menus and dialogs close",
-        async () => {
+        () => {
           if (open().length === 0) return true;
-          await page.menuReady();
           activeDocument.body.dispatchEvent(
             new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
           );

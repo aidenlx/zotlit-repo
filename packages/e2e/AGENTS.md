@@ -20,7 +20,7 @@ To find selectors, read state, or see why a case fails, hold the run and inspect
 
 `pnpm e2e --help` has the hold contract. To try a code edit, start a new run: the guest builds from the files of its start.
 
-To enforce a hardware-sensitive limit, run the optional `pnpm e2e:performance` alone on the [reference MacBook](../../docs/adr/0116-e2e-timing-limits-use-a-reference-machine.md#reference-baseline).
+To enforce the hardware-sensitive limits, run the optional `pnpm e2e:performance` with builds and other heavy work stopped. It gives a verdict only on the [reference MacBook](../../docs/adr/0116-e2e-timing-limits-use-a-reference-machine.md#reference-baseline).
 
 ### Walk a workflow
 
@@ -40,7 +40,7 @@ Use `obRun` from [obsidian-cli.ts](src/obsidian-cli.ts) for page code.
 
 Read a saved note from disk when testing its contents. Wait for indexing when the next action depends on the index.
 
-Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWindow(leaf)` represents the user switching windows. An Obsidian `Menu` binds its keys a timer after it shows, so await `page.menuReady()` between seeing a menu and pressing one of its items. Read the active document when locating a modal. In a host run, attach the Electron debugger before sending debugger input. In the Run Container, herbstluftwm gives each new window the focus except Zotero's, so a journey works in Obsidian with Zotero in the background. Use `page.reader` for the Reader and `page.scratch` for state shared by callbacks. For embedded Query Views, use [note-query-view.ts](src/note-query-view.ts). For startup-order bugs, use [reloadWindow](src/window-reload.ts) to reload the whole vault window.
+Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWindow(leaf)` represents the user switching windows. In a host run, attach the Electron debugger before sending debugger input. In the Run Container, herbstluftwm gives each new window the focus except Zotero's, so a journey works in Obsidian with Zotero in the background. Use `page.reader` for the Reader and `page.scratch` for state shared by callbacks. For embedded Query Views, use [note-query-view.ts](src/note-query-view.ts). For startup-order bugs, use [reloadWindow](src/window-reload.ts) to reload the whole vault window.
 
 ## Run Container
 

@@ -308,20 +308,13 @@ describe.skipIf(!reachable)(
               "sidebar header",
             );
             await pointer?.point(header);
-            page.press(header, "sidebar header");
-            const item = await page.until(
-              "Allow editing",
-              () =>
-                [
-                  ...document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-                ].find((i) => i.innerText === enable),
-              5000,
+            const open = await page.menu("the sidebar header menu", () =>
+              page.press(header, "sidebar header"),
             );
-            const menu = [
-              ...document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-            ].map((i) => i.innerText);
-            await pointer?.point(item);
-            page.press(item, "Allow editing");
+            const menu = open.rows.map((row) => row.label);
+            const item = open.rows.find((row) => row.label === enable);
+            if (item) await pointer?.point(item.el);
+            open.press(enable);
             const pdf = (
               app.workspace.getLeavesOfType(page.reader.viewType) as PdfLeaf[]
             ).find((l) => decodeURI(l.view.file?.path ?? "").endsWith(file))!;

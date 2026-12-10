@@ -328,14 +328,10 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
         const chip = list.querySelector<HTMLElement>(
           '[data-query-vault-chip="Doe, J"]',
         )!;
-        key(chip, "ContextMenu");
-        await page.menuReady();
-        const entry = await page.until("Edit chip action", () =>
-          [...activeDocument.querySelectorAll<HTMLElement>(".menu-item")].find(
-            (x) => x.textContent === edit,
-          ),
+        const menu = await page.menu("the chip menu", () =>
+          key(chip, "ContextMenu"),
         );
-        page.press(entry, edit);
+        menu.press(edit);
         const chipInput = await page.until("Chip input", () =>
           list.querySelector<HTMLInputElement>("[data-query-vault-chip-input]"),
         );
@@ -422,66 +418,45 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           el.querySelector<HTMLElement>(
             '[data-query-vault-name="review-list"]',
           )!;
-        const open = async (value: string, keyboard: boolean) => {
+        const open = (value: string, keyboard: boolean) => {
           const chip = list().querySelector<HTMLElement>(
             `[data-query-vault-chip="${value}"]`,
           )!;
           chip.focus();
           const rect = chip.getBoundingClientRect();
-          if (keyboard)
+          return page.menu("the chip menu", () =>
             chip.dispatchEvent(
-              new KeyboardEvent("keydown", {
-                key: "ContextMenu",
-                bubbles: true,
-              }),
-            );
-          else
-            chip.dispatchEvent(
-              new MouseEvent("contextmenu", {
-                bubbles: true,
-                cancelable: true,
-                clientX: rect.left + 2,
-                clientY: rect.top + 2,
-              }),
-            );
-          await page.menuReady();
-          return await page.until("the chip menu", () =>
-            [...activeDocument.querySelectorAll<HTMLElement>(".menu")].find(
-              (m) =>
-                [...m.querySelectorAll(".menu-item-title")].some(
-                  (t) => t.textContent === actions.remove,
-                ),
+              keyboard
+                ? new KeyboardEvent("keydown", {
+                    key: "ContextMenu",
+                    bubbles: true,
+                  })
+                : new MouseEvent("contextmenu", {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: rect.left + 2,
+                    clientY: rect.top + 2,
+                  }),
             ),
           );
         };
-        const titles = (menu: HTMLElement) =>
-          [...menu.querySelectorAll(".menu-item-title")].map(
-            (x) => x.textContent,
-          );
-        const pick = (m: HTMLElement, label: string) =>
-          page.press(
-            [...m.querySelectorAll<HTMLElement>(".menu-item")].find(
-              (item) => item.textContent === label,
-            ),
-            label,
-          );
         const first = await open("Poe", false);
-        const pointer = titles(first);
+        const pointer = first.rows.map((row) => row.label);
         const pointerOffset =
-          first.getBoundingClientRect().top -
+          first.el.getBoundingClientRect().top -
           list()
             .querySelector('[data-query-vault-chip="Poe"]')!
             .getBoundingClientRect().top;
-        const icons = [...first.querySelectorAll(".menu-item")].map((e) =>
-          e.querySelector("svg")?.getAttribute("class"),
+        const icons = first.rows.map(({ el }) =>
+          el.querySelector("svg")?.getAttribute("class"),
         );
-        pick(first, actions.copy);
+        first.press(actions.copy);
         const clipboard = require("electron").clipboard;
         await page.until(
           "the copied chip on the clipboard",
           () => clipboard.readText() === "Poe",
         );
-        pick(await open("Poe", false), actions.remove);
+        (await open("Poe", false)).press(actions.remove);
         const fm = (): unknown =>
           app.metadataCache.getCache(notePath)?.frontmatter?.["review-list"];
         await page.until(
@@ -493,13 +468,13 @@ describe.skipIf(!reachable)("Query Table vault cells", () => {
           list().querySelector<HTMLInputElement>("[data-query-vault-input]"),
         );
         const second = await open("Doe, J", true);
-        const keyboard = titles(second);
+        const keyboard = second.rows.map((row) => row.label);
         const keyboardOffset =
-          second.getBoundingClientRect().top -
+          second.el.getBoundingClientRect().top -
           list()
             .querySelector('[data-query-vault-chip="Doe, J"]')!
             .getBoundingClientRect().bottom;
-        pick(second, actions.remove);
+        second.press(actions.remove);
         await page.until(
           "the pending removal is visible",
           () => !list().querySelector('[data-query-vault-chip="Doe, J"]'),

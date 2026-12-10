@@ -267,26 +267,7 @@ async function openMatchEditor(): Promise<void> {
 }
 
 async function mainSettings() {
-  await obRun(
-    run.vaultId,
-    async (_context) => {
-      window.focus();
-    },
-    undefined,
-  );
-  await expect
-    .poll(
-      () =>
-        obRun(
-          run.vaultId,
-          async (_context) => {
-            return String(activeWindow === window && document.hasFocus());
-          },
-          undefined,
-        ),
-      { timeout: 5000 },
-    )
-    .toBe("true");
+  await obRun(run.vaultId, ({ page }) => page.activateMainWindow());
   await obRun(
     run.vaultId,
     async ({ app }) => {
@@ -391,7 +372,7 @@ async function quickSwitchCreate(
   expect(
     await obRun(
       targetVaultId,
-      async ({ app }) => {
+      async ({ app, page }) => {
         if (
           app.workspace.getLeavesOfType("zotlit-template-workbench").length > 0
         ) {
@@ -420,7 +401,7 @@ async function quickSwitchCreate(
             app.workspace.detachLeavesOfType("zotlit-template-workbench");
           });
         }
-        window.focus();
+        await page.activateMainWindow();
         return true;
       },
       undefined,
