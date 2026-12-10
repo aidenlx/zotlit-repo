@@ -69,6 +69,7 @@ import type { MenuItem } from "./row-menu.ts";
 import type { TreeModel } from "./tree-model.ts";
 
 import { FILTER_CHIP_LINE_CLASS, TAG_CHIP_CLASS } from "#core/library/chip.ts";
+import { TOUCH_TARGET_CLASS } from "#core/library/touch.ts";
 import { waitForReads } from "#obsidian/library/model.ts";
 
 function readingCardQueryText(): string {
@@ -410,6 +411,7 @@ function CardBody({ card }: { card: ReadingCard }) {
     <span className="zt:absolute zt:end-(--size-4-4) zt:top-(--size-4-4) zt:z-(--layer-cover) zt:flex zt:rounded-(--radius-s) zt:bg-(--background-primary)">
       <IconButton
         icon="x"
+        className={TOUCH_TARGET_CLASS}
         data-library-card-close=""
         {...tooltipAttrs(m.library_view_card_close())}
         onClick={card.host.close}
@@ -551,6 +553,7 @@ function CardBody({ card }: { card: ReadingCard }) {
             )}
             <IconButton
               icon="more-horizontal"
+              className={TOUCH_TARGET_CLASS}
               {...tooltipAttrs(m.library_view_card_more())}
               data-library-card-action="more"
               onClick={(event: ReactMouseEvent<HTMLElement>) =>
