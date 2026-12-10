@@ -28,6 +28,7 @@ import { attachmentLink } from "@zotlit/annotations/desktop/attachment-open/link
 import type { AttachmentLinkPorts } from "@zotlit/annotations/desktop/attachment-open/link.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type { Attachment, getItemDisplayRefByID, Library } from "@zotlit/db";
+import { rowInstant } from "@zotlit/db-testing";
 import { showInLibraryLink } from "@zotlit/library-view/obsidian/library/show-in-library-link.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { NoteImporter } from "@zotlit/notes/desktop/note-import/service.ts";
@@ -123,12 +124,18 @@ const reads = {
   ScopeItemIDs: vi.fn((_input: Parameters<ZoteroReadsApi["ScopeItemIDs"]>[0]) =>
     Effect.succeed<number[] | null>([5, 6]),
   ),
+  NoteRefs: vi.fn(
+    (
+      _input: Parameters<ZoteroReadsApi["NoteRefs"]>[0],
+    ): ReturnType<ZoteroReadsApi["NoteRefs"]> => Stream.empty,
+  ),
 };
 const readsApi = readsAnswering({
   DisplayRefs: (input) => reads.DisplayRefs(input),
   AttachmentsAt: (input) => reads.AttachmentsAt(input),
   Libraries: (input) => reads.Libraries(input),
   ScopeItemIDs: (input) => reads.ScopeItemIDs(input),
+  NoteRefs: (input) => reads.NoteRefs(input),
 });
 
 function refOf(ref: ItemDisplayRef): void {
@@ -213,6 +220,7 @@ interface Setup {
   readonly workspace?: MemoryWorkspace;
   readonly getFileByPath?: (path: string) => Effect.Effect<TFile | null>;
   readonly whenIndexed?: Effect.Effect<void>;
+  readonly importedNotes?: readonly TFile[];
   readonly source?: LibrarySourceKind;
 }
 
@@ -271,7 +279,11 @@ function servicesFor(setup: Setup = {}) {
           shownInLibrary.push(indexedKey);
         }),
     }),
-    Layer.mock(NoteIndex, { whenIndexed: setup.whenIndexed ?? Effect.void }),
+    Layer.mock(NoteIndex, {
+      whenIndexed: setup.whenIndexed ?? Effect.void,
+      getImportedNoteByNoteKey: () =>
+        Effect.succeed([...(setup.importedNotes ?? [])]),
+    }),
     Layer.mock(LibraryScope, {}),
     Layer.mock(MetadataCache, {}),
     Layer.mock(NoteFeature, { resolveCompanionNote, updateNote }),
@@ -1060,6 +1072,58 @@ describe("requests pushed over the Local Server", () => {
         }),
       );
     }),
+  );
+
+  it.effect(
+    "asks before a pushed import replaces an Imported Note, because the request comes from outside Obsidian",
+    () =>
+      Effect.gen(function* () {
+        reads.NoteRefs.mockReturnValueOnce(
+          Stream.make([
+            {
+              itemID: 7,
+              note: {
+                itemID: 7,
+                libraryID: 1,
+                groupID: null,
+                parentItemID: 900,
+                key: "NOTE2345",
+                indexedKey: "NOTE2345",
+                title: "Methods",
+                dateModified: rowInstant("2024-02-03T08:30:00Z"),
+              },
+              trashed: false,
+            },
+          ]),
+        );
+        const confirm = vi.fn<NoteImportView["confirm"]>(() =>
+          Effect.succeed(false),
+        );
+        const registration = yield* register({
+          deps: {
+            noteImportView: stubService<NoteImportView>("NoteImportView", {
+              openBatchModal: (options) => openBatchModal(options),
+              confirm,
+            }),
+          },
+          importNotesRequests: Stream.make<[ImportNotesRequest]>({
+            items: [7],
+            mode: "note",
+          }),
+          importedNotes: [
+            Object.assign(new TFile(), { path: "Imported/Methods.md" }),
+          ],
+        });
+
+        yield* registration.idle;
+
+        expect(
+          confirm,
+          "a pushed import must ask before it replaces an Imported Note",
+        ).toHaveBeenCalledExactlyOnceWith(
+          objectContaining({ destructive: true }),
+        );
+      }),
   );
 
   it.effect("starts no run for a request pushed after the Scope closes", () =>

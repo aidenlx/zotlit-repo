@@ -4177,6 +4177,33 @@ describe("updateNote", () => {
     ).toEqual([{ itemKey: "ABC23456", fields: ["broken"] }]);
   });
 
+  it("emits no frontmatter-eval-failed when every field expression succeeds", async () => {
+    const harness = makeUpdateHarness({
+      content: formatManagedRegion("OLD"),
+      frontmatterFields: compileFrontmatterFields(
+        [
+          {
+            key: "title",
+            expr: "zt.title",
+            merge: "replace",
+            language: "liquid",
+          },
+        ],
+        { liquid: createLiquidEngine(), javascript: true },
+      ).compiled,
+    });
+    const feature = createNoteFeature(harness.deps);
+    const events: { itemKey: string; fields: string[] }[] = [];
+    feature.on("frontmatter-eval-failed", (payload) => events.push(payload));
+
+    await feature.updateNote(harness.file("Literature/Root.md"), {
+      indexedKey: "ABC23456",
+    });
+
+    expect(harness.frontmatter()).toMatchObject({ title: "A Study" });
+    expect(events).toEqual([]);
+  });
+
   it("defers the content render and reports no update when the note has no managed region", async () => {
     const original = "# Just user content\n\nNo managed region here.";
     const harness = makeUpdateHarness({ content: original });

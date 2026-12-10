@@ -6,7 +6,7 @@ import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
 import { layerMetadataCacheFrom } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { layerVaultFrom, Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
@@ -16,6 +16,7 @@ import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts
 import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { scanFolder } from "./scan.ts";
+import { linkNote } from "./write.ts";
 
 const LIBRARY = new Set(["JONS2345", "SMTH2345", "GRUP2345g42"]);
 
@@ -167,5 +168,35 @@ describe("scanFolder", () => {
         ).toEqual([]);
         expect(plan.linked).toEqual(["literatures/smith2020.md"]);
       }),
+  );
+  it.effect(
+    "writes no zotero-key to an Imported Note that the metadata cache has not read yet",
+    () =>
+      Effect.gen(function* () {
+        const before =
+          "---\nzotero-note-key: NOTE2345\n---\n[Smith](zotero://select/library/items/SMTH2345)";
+        const { plan } = yield* scanFolder("literatures/");
+        expect(plan.ready.map(({ path }) => path)).toEqual([
+          "literatures/smith2020.md",
+        ]);
+        const vault = yield* Vault;
+        const file = yield* vault.getFileByPath("literatures/smith2020.md");
+        const linked = yield* linkNote(file!, plan.ready[0]!.indexedKey);
+        const after = yield* vault.read(file!);
+        expect(
+          after,
+          "zotero-key and zotero-note-key must not appear on the same file",
+        ).toBe(before);
+        expect(linked).toBe(false);
+      }).pipe(
+        Effect.provide(
+          vaultWith([
+            {
+              path: "literatures/smith2020.md",
+              text: "---\nzotero-note-key: NOTE2345\n---\n[Smith](zotero://select/library/items/SMTH2345)",
+            },
+          ]),
+        ),
+      ),
   );
 });

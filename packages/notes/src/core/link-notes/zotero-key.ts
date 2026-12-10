@@ -1,7 +1,10 @@
 import { regex } from "arkregex";
 import { parseDocument, stringify } from "yaml";
 
-import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
+import {
+  FIELD_ZOTERO_KEY,
+  FIELD_ZOTERO_NOTE_KEY,
+} from "@zotlit/plugin-kernel/constants.ts";
 
 const OPENING = regex("^---(\r?\n)");
 
@@ -16,7 +19,12 @@ export function withZoteroKey(text: string, indexedKey: string): string {
       const end = newline === -1 ? text.length : newline;
       if (text.slice(start, end).replace(/\r$/, "") === "---") {
         const properties = text.slice(opening[0].length, start);
-        if (parseDocument(properties).has(FIELD_ZOTERO_KEY)) return text;
+        const document = parseDocument(properties);
+        if (
+          document.has(FIELD_ZOTERO_KEY) ||
+          document.has(FIELD_ZOTERO_NOTE_KEY)
+        )
+          return text;
         return text.slice(0, start) + property + eol + text.slice(start);
       }
       if (newline === -1) break;
