@@ -1,0 +1,279 @@
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Predicate, Schema } from "effect";
+import { HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
+import { readdirSync, readFileSync } from "node:fs";
+
+import {
+  Collection,
+  Group,
+  Item,
+  localOrigin,
+  ZoteroLocalApi,
+} from "./index.ts";
+
+const fixtures = new URL("../fixtures/", import.meta.url);
+const read = (path: string): unknown =>
+  JSON.parse(readFileSync(new URL(path, fixtures), "utf8"));
+
+const Recorded = Schema.Struct({
+  request: Schema.Struct({
+    method: Schema.Literals(["GET", "POST", "PATCH", "DELETE"]),
+    path: Schema.String,
+  }),
+  status: Schema.Int,
+  headers: Schema.Record(Schema.String, Schema.String),
+  body: Schema.String,
+});
+
+const recorded = new Map(
+  readdirSync(new URL("live/", fixtures)).map((name) => [
+    name.replace(/\.json$/, ""),
+    Schema.decodeUnknownSync(Recorded)(read(`live/${name}`)),
+  ]),
+);
+
+function response(name: string) {
+  const answer = recorded.get(name)!;
+  const request = HttpClientRequest.make(answer.request.method)(
+    localOrigin(23119) + answer.request.path,
+  );
+  const empty = answer.status === 204 || answer.body === "";
+  return HttpClientResponse.fromWeb(
+    request,
+    new Response(empty ? null : answer.body, {
+      status: answer.status,
+      headers: answer.headers,
+    }),
+  );
+}
+
+const decoder = HttpApiClient.decodeResponse;
+const decoders = {
+  "localRead.root": decoder(ZoteroLocalApi, {
+    group: "localRead",
+    endpoint: "root",
+  }),
+  "localRead.item": decoder(ZoteroLocalApi, {
+    group: "localRead",
+    endpoint: "item",
+  }),
+  "localRead.children": decoder(ZoteroLocalApi, {
+    group: "localRead",
+    endpoint: "children",
+  }),
+  "localRead.cslItems": decoder(ZoteroLocalApi, {
+    group: "localRead",
+    endpoint: "cslItems",
+  }),
+  "localWrite.authorize": decoder(ZoteroLocalApi, {
+    group: "localWrite",
+    endpoint: "authorize",
+  }),
+  "localWrite.createItems": decoder(ZoteroLocalApi, {
+    group: "localWrite",
+    endpoint: "createItems",
+  }),
+  "localWrite.updateItem": decoder(ZoteroLocalApi, {
+    group: "localWrite",
+    endpoint: "updateItem",
+  }),
+  "localWrite.deleteItem": decoder(ZoteroLocalApi, {
+    group: "localWrite",
+    endpoint: "deleteItem",
+  }),
+  "betterBibtex.ready": decoder(ZoteroLocalApi, {
+    group: "betterBibtex",
+    endpoint: "ready",
+  }),
+  "betterBibtex.citationKey": decoder(ZoteroLocalApi, {
+    group: "betterBibtex",
+    endpoint: "citationKey",
+  }),
+  "betterBibtex.export": decoder(ZoteroLocalApi, {
+    group: "betterBibtex",
+    endpoint: "export",
+  }),
+};
+
+const settle =
+  <A, E>(
+    decode: (
+      answer: HttpClientResponse.HttpClientResponse,
+    ) => Effect.Effect<A, E>,
+  ) =>
+  (name: string) =>
+    Effect.match(decode(response(name)), {
+      onSuccess: () => "decoded",
+      onFailure: (error) =>
+        Predicate.isTagged(error, "HttpClientError") ||
+        Predicate.isTagged(error, "SchemaError")
+          ? "undeclared"
+          : "refused",
+    });
+
+const outcomes: Record<string, (name: string) => Effect.Effect<string>> = {
+  "localRead.root": settle(decoders["localRead.root"]),
+  "localRead.item": settle(decoders["localRead.item"]),
+  "localRead.children": settle(decoders["localRead.children"]),
+  "localRead.cslItems": settle(decoders["localRead.cslItems"]),
+  "localWrite.authorize": settle(decoders["localWrite.authorize"]),
+  "localWrite.createItems": settle(decoders["localWrite.createItems"]),
+  "localWrite.updateItem": settle(decoders["localWrite.updateItem"]),
+  "localWrite.deleteItem": settle(decoders["localWrite.deleteItem"]),
+  "betterBibtex.ready": settle(decoders["betterBibtex.ready"]),
+  "betterBibtex.citationKey": settle(decoders["betterBibtex.citationKey"]),
+  "betterBibtex.export": settle(decoders["betterBibtex.export"]),
+};
+
+describe("the Web API captures", () => {
+  it("decode as items, collections and a group", () => {
+    const user = Schema.decodeUnknownSync(
+      Schema.Struct({ items: Schema.Array(Item) }),
+    )(read("web-api-sandbox-user.json"));
+    const group = Schema.decodeUnknownSync(
+      Schema.Struct({
+        group: Group,
+        collections: Schema.Array(Collection),
+        items: Schema.Array(Item),
+      }),
+    )(read("web-api-public-group.json"));
+    expect(user.items).toHaveLength(9);
+    expect(group.items).toHaveLength(2);
+    expect(group.collections).toHaveLength(1);
+    expect(group.group.data.name).toBeTypeOf("string");
+  });
+});
+
+describe("the answers of a Paired Zotero 10.0.8 with Better BibTeX 9.0.64", () => {
+  for (const [name, { status }] of recorded) {
+    const [group = "", endpoint = ""] = name.split(".");
+    it.effect(`${name} (${status}) decodes as its endpoint declares`, () =>
+      Effect.map(outcomes[`${group}.${endpoint}`]!(name), (outcome) =>
+        expect(outcome).toBe(status < 400 ? "decoded" : "refused"),
+      ),
+    );
+  }
+
+  it.effect("reads the server identity from the root", () =>
+    Effect.map(
+      decoders["localRead.root"](response("localRead.root")),
+      (root) => {
+        expect(root.headers["zotero-server-id"]).toBe("zotlitserver");
+        expect(root.headers["zotero-api-version"]).toBe("3");
+      },
+    ),
+  );
+
+  it.effect("reads the annotations of an attachment and their total", () =>
+    Effect.map(
+      decoders["localRead.children"](response("localRead.children")),
+      (page) => {
+        expect(page.headers["total-results"]).toBe(8);
+        expect(page.body).toHaveLength(8);
+        expect(page.body[0]?.data).toMatchObject({
+          itemType: "annotation",
+          parentItem: "RGRPDF24",
+        });
+      },
+    ),
+  );
+
+  it.effect("reads an attachment", () =>
+    Effect.map(
+      decoders["localRead.item"](response("localRead.item.attachment")),
+      (item) => {
+        expect(item.body.data.itemType).toBe("attachment");
+        expect(item.body.library).toMatchObject({ type: "user", id: 0 });
+      },
+    ),
+  );
+
+  it.effect("reads the CSL JSON of each item from its JSON text", () =>
+    Effect.map(
+      decoders["localRead.cslItems"](response("localRead.cslItems")),
+      (entries) => {
+        const paper = entries.find((entry) => entry.key === "RUGIER24");
+        expect(paper?.csljson[0]?.id).toBe("rougierTenSimpleRules2014");
+      },
+    ),
+  );
+
+  it.effect("refuses a read for another server with its text", () =>
+    Effect.map(
+      Effect.flip(
+        decoders["localRead.item"](response("localRead.item.server-changed")),
+      ),
+      (refusal) =>
+        expect(refusal).toEqual({
+          _tag: "PreconditionFailed",
+          text: "Zotero-Server-ID does not match this server",
+        }),
+    ),
+  );
+
+  it.effect("grants a key, or refuses it as denied", () =>
+    Effect.gen(function* () {
+      const authorize = decoders["localWrite.authorize"];
+      const grant = yield* authorize(response("localWrite.authorize"));
+      const denied = yield* Effect.flip(
+        authorize(response("localWrite.authorize.denied")),
+      );
+      expect(grant.body.remember).toBe(true);
+      expect(denied).toEqual({ _tag: "Denied" });
+    }),
+  );
+
+  it.effect("reads the created item and the library version", () =>
+    Effect.gen(function* () {
+      const create = decoders["localWrite.createItems"];
+      const created = yield* create(response("localWrite.createItems"));
+      const reused = yield* Effect.flip(
+        create(response("localWrite.createItems.write-token-used")),
+      );
+      expect(created.body.successful["0"]?.key).toBe(created.body.success["0"]);
+      expect(created.headers["last-modified-version"]).toBe(2);
+      expect(reused).toEqual({
+        _tag: "PreconditionFailed",
+        text: "Write token already used",
+      });
+    }),
+  );
+
+  it.effect("reads the library version after an update and a delete", () =>
+    Effect.gen(function* () {
+      const update = decoders["localWrite.updateItem"];
+      const remove = decoders["localWrite.deleteItem"];
+      const updated = yield* update(response("localWrite.updateItem"));
+      const deleted = yield* remove(response("localWrite.deleteItem"));
+      const conflict = yield* Effect.flip(
+        update(response("localWrite.updateItem.conflict")),
+      );
+      const missing = yield* Effect.flip(
+        remove(response("localWrite.deleteItem.not-found")),
+      );
+      expect(updated.headers["last-modified-version"]).toBe(3);
+      expect(deleted.headers["last-modified-version"]).toBe(4);
+      expect(conflict).toMatchObject({ _tag: "PreconditionFailed" });
+      expect(missing).toMatchObject({ _tag: "NotFound" });
+    }),
+  );
+
+  it.effect("reads the results and the error envelope of Better BibTeX", () =>
+    Effect.gen(function* () {
+      const exportItems = decoders["betterBibtex.export"];
+      const keys = yield* decoders["betterBibtex.citationKey"](
+        response("betterBibtex.citationKey"),
+      );
+      const exported = yield* exportItems(response("betterBibtex.export"));
+      const refused = yield* exportItems(response("betterBibtex.export.error"));
+      expect(keys).toMatchObject({
+        result: { "1:RUGIER24": "rougierTenSimpleRules2014" },
+      });
+      expect(exported).toMatchObject({
+        result: [{ id: "rougierTenSimpleRules2014" }],
+      });
+      expect(refused).toMatchObject({ error: { code: -32602 }, id: null });
+    }),
+  );
+});

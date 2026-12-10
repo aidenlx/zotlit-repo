@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/users/0/items/RGRPDF24",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "aaaaaaaaaaaa"
+    },
+    "body": null
+  },
+  "status": 412,
+  "headers": {
+    "content-type": "text/plain",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "44",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": "Zotero-Server-ID does not match this server"
+}

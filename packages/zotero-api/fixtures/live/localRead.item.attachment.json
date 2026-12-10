@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/users/0/items/RGRPDF24",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "zotlitserver"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "last-modified-version": "0",
+    "link": "",
+    "total-results": "1",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "44",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": "{\n    \"key\": \"RGRPDF24\",\n    \"version\": 0,\n    \"library\": {\n        \"type\": \"user\",\n        \"id\": 0,\n        \"name\": \"My Library\",\n        \"links\": {\n            \"self\": {\n                \"href\": \"http://localhost:40143/api/users/0\",\n                \"type\": \"application/json\"\n            }\n        }\n    },\n    \"links\": {\n        \"self\": {\n            \"href\": \"http://localhost:40143/api/users/0/items/RGRPDF24\",\n            \"type\": \"application/json\"\n        },\n        \"up\": {\n            \"href\": \"http://localhost:40143/api/users/0/items/RUGIER24\",\n            \"type\": \"application/json\"\n        }\n    },\n    \"meta\": {\n        \"numChildren\": 0\n    },\n    \"data\": {\n        \"key\": \"RGRPDF24\",\n        \"version\": 0,\n        \"itemType\": \"attachment\",\n        \"title\": \"Rougier et al. 2014 PDF\",\n        \"parentItem\": \"RUGIER24\",\n        \"linkMode\": \"linked_file\",\n        \"contentType\": \"application/pdf\",\n        \"charset\": \"\",\n        \"path\": \"/workspace/worktree/.scratch/e2e-paired-vault-worktree/attachments/rougier-2014.pdf\",\n        \"tags\": [],\n        \"relations\": {},\n        \"dateAdded\": \"2025-02-04T12:00:00Z\",\n        \"dateModified\": \"2025-02-04T12:00:00Z\"\n    }\n}"
+}

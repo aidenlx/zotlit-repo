@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/users/0/items",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "zotlitserver",
+      "Content-Type": "application/json",
+      "Zotero-Write-Token": "a38f182f2032459fb70f7686b053ede9"
+    },
+    "body": "[{\"annotationType\":\"highlight\",\"itemType\":\"annotation\",\"parentItem\":\"RGRPDF24\",\"annotationText\":\"contract probe\",\"annotationComment\":\"\",\"annotationColor\":\"#ffd400\",\"annotationPageLabel\":\"1\",\"annotationSortIndex\":\"00000|000000|00000\",\"annotationPosition\":\"{\\\"pageIndex\\\":0,\\\"rects\\\":[[100,700,200,712]]}\"}]"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "last-modified-version": "2",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "44",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": "{\n    \"successful\": {\n        \"0\": {\n            \"key\": \"K8UU7HWY\",\n            \"version\": 2,\n            \"library\": {\n                \"type\": \"user\",\n                \"id\": 0,\n                \"name\": \"My Library\",\n                \"links\": {\n                    \"self\": {\n                        \"href\": \"http://localhost:40143/api/users/0\",\n                        \"type\": \"application/json\"\n                    }\n                }\n            },\n            \"links\": {\n                \"self\": {\n                    \"href\": \"http://localhost:40143/api/users/0/items/K8UU7HWY\",\n                    \"type\": \"application/json\"\n                },\n                \"up\": {\n                    \"href\": \"http://localhost:40143/api/users/0/items/RGRPDF24\",\n                    \"type\": \"application/json\"\n                }\n            },\n            \"meta\": {\n                \"numChildren\": 0\n            },\n            \"data\": {\n                \"key\": \"K8UU7HWY\",\n                \"version\": 2,\n                \"itemType\": \"annotation\",\n                \"parentItem\": \"RGRPDF24\",\n                \"annotationType\": \"highlight\",\n                \"annotationAuthorName\": \"\",\n                \"annotationText\": \"contract probe\",\n                \"annotationComment\": \"\",\n                \"annotationColor\": \"#ffd400\",\n                \"annotationPageLabel\": \"1\",\n                \"annotationSortIndex\": \"00000|000000|00000\",\n                \"annotationPosition\": \"{\\\"pageIndex\\\":0,\\\"rects\\\":[[100,700,200,712]]}\",\n                \"tags\": [],\n                \"relations\": {},\n                \"dateAdded\": \"2026-12-10T12:07:42Z\",\n                \"dateModified\": \"2026-12-10T12:07:42Z\"\n            }\n        }\n    },\n    \"success\": {\n        \"0\": \"K8UU7HWY\"\n    },\n    \"unchanged\": {},\n    \"failed\": {}\n}"
+}
