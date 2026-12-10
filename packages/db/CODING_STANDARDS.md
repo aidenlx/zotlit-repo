@@ -6,4 +6,4 @@ Review-only policy index for packages/db. Load these during standards review. Ap
 
 - [Zotero integer domains](policies/integer-domains.md)
 - [Query authoring](policies/query-authoring.md)
-- [Logging](../../policies/logging.md)
+- [Logging](../../policies/logging.md) — this package uses categories rooted at `["zotlit", "db", ...]`; the consuming app installs the sink.

@@ -1,6 +1,6 @@
 # Coding standards
 
-Review-only policy index for apps/obsidian. Load these during standards review. Apply the root standards too.
+Review-only policy index for apps/obsidian. Load these during standards review. Apply the root standards too. Keep implementation context in `AGENTS.md`.
 
 ## Policies
 

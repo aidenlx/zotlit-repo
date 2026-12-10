@@ -1,5 +1,7 @@
 # Coding standards
 
+Review-only policy index for repository. Load these during standards review. Keep implementation context in `AGENTS.md`.
+
 Record each meaningful agent mistake in the relevant policy on its first occurrence, through a direct edit.
 State the expected behavior and what the reviewer must check.
 
