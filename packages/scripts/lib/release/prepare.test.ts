@@ -5,6 +5,7 @@ import {
   changeSubjects,
   nightlyLine,
   packBump,
+  recoverySteps,
   releasePrBody,
 } from "./prepare.ts";
 
@@ -36,6 +37,34 @@ describe("packBump", () => {
     },
   ] as const)("gives $name", ({ current, line, next }) => {
     expect(packBump(current, line)).toBe(next);
+  });
+});
+
+describe("recoverySteps", () => {
+  const steps = (pushed: boolean) =>
+    recoverySteps({
+      base: "stable",
+      branch: "release/obsidian-2.3.1",
+      createPullRequest: "gh pr create --base stable",
+      pushed,
+    })
+      .split("\n")
+      .filter((line) => line.startsWith("  "));
+
+  it("pushes the branch and opens the pull request, or deletes the local branch, after a failed push", () => {
+    expect(steps(false)).toEqual([
+      "  git push -u origin release/obsidian-2.3.1",
+      "  gh pr create --base stable",
+      "  git switch stable && git branch -D release/obsidian-2.3.1",
+    ]);
+  });
+
+  it("opens the pull request, or deletes the branch here and on origin, after a push that passed", () => {
+    expect(steps(true)).toEqual([
+      "  gh pr create --base stable",
+      "  git switch stable && git branch -D release/obsidian-2.3.1",
+      "  git push origin --delete release/obsidian-2.3.1",
+    ]);
   });
 });
 

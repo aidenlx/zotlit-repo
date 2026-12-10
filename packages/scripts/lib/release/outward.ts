@@ -1,11 +1,14 @@
 import { $ } from "zx";
 
+import type { CommandEnv } from "./credentials.ts";
+import { processEnv } from "./credentials.ts";
+
 export type Command = readonly [string, ...string[]];
 
 export interface OutwardStep {
   command: Command;
   cwd?: string;
-  env?: Readonly<Record<string, string>>;
+  env?: CommandEnv;
   standIn?: () => Promise<void>;
   run?: () => Promise<void>;
 }
@@ -51,7 +54,7 @@ export function makeOutward(options: {
       await $({
         stdio: "inherit",
         ...(step.cwd ? { cwd: step.cwd } : {}),
-        env: { ...process.env, ...step.env },
+        env: processEnv(step.env),
       })`${command} ${args}`;
     },
   };

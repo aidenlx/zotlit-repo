@@ -2,6 +2,8 @@ import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { $ } from "zx";
 
+import type { CommandEnv, Credential } from "./credentials.ts";
+import { processEnv } from "./credentials.ts";
 import type { ReleaseLine } from "./lines.ts";
 import { PUBLISH_BRANCH } from "./lines.ts";
 
@@ -23,41 +25,35 @@ export interface ShellCommit {
 export interface PublishRepoOptions {
   gitDir: string;
   remote: string;
-  remoteConfig?: Readonly<Record<string, string>>;
+  remoteConfig?: Readonly<Record<string, Credential>>;
 }
 
 export function gitConfigEnv(
-  config: Readonly<Record<string, string>> = {},
-): Record<string, string> {
+  config: Readonly<Record<string, Credential>> = {},
+): CommandEnv {
   const entries = Object.entries(config);
-  return Object.fromEntries<string>([
+  return Object.fromEntries<string | Credential>([
     ["GIT_CONFIG_COUNT", String(entries.length)],
-    ...entries.flatMap(([key, value], index): [string, string][] => [
-      [`GIT_CONFIG_KEY_${index}`, key],
-      [`GIT_CONFIG_VALUE_${index}`, value],
-    ]),
+    ...entries.flatMap(
+      ([key, value], index): [string, string | Credential][] => [
+        [`GIT_CONFIG_KEY_${index}`, key],
+        [`GIT_CONFIG_VALUE_${index}`, value],
+      ],
+    ),
   ]);
 }
 
-export function githubTokenConfig(token: string): Record<string, string> {
-  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-  return {
-    "http.https://github.com/.extraheader": `AUTHORIZATION: basic ${basic}`,
-  };
-}
-
-function gitIn(options: PublishRepoOptions, env: NodeJS.ProcessEnv = {}) {
+function gitIn(options: PublishRepoOptions, env: CommandEnv = {}) {
   const sh = $({
     quiet: true,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
+    env: processEnv({ GIT_TERMINAL_PROMPT: "0", ...env }),
   });
   const remoteSh = sh({
-    env: {
-      ...process.env,
+    env: processEnv({
       GIT_TERMINAL_PROMPT: "0",
       ...env,
       ...gitConfigEnv(options.remoteConfig),
-    },
+    }),
   });
   return {
     local: async (...args: string[]) =>

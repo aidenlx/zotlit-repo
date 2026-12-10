@@ -1,5 +1,6 @@
 import { defineConfig } from "oxlint";
 
+import { secretAtSource } from "./packages/config/oxlint-secrets.ts";
 import baseConfig, {
   baseImports,
   fileSystemAdapterPath,
@@ -100,6 +101,17 @@ export default defineConfig({
       rules: {
         "effecttsgo/new-promise": "off",
         "effecttsgo/schema-sync": "off",
+      },
+    },
+    {
+      // The scripts that release hold its credentials. The `token` of desktop-slot.ts is a lock owner, not a secret.
+      ...secretAtSource,
+      files: ["packages/scripts/{scripts,lib/release,lib/shell}/**/*.ts"],
+      rules: {
+        "zotlit-boundaries/secret-at-source": [
+          "error",
+          { use: ["packages/scripts/lib/release/credentials.ts"] },
+        ],
       },
     },
     {
