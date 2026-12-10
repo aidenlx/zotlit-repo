@@ -106,6 +106,12 @@ export default defineConfig({
       // The scripts that release hold its credentials. The `token` of desktop-slot.ts is a lock owner, not a secret.
       ...secretAtSource,
       files: ["packages/scripts/{scripts,lib/release,lib/shell}/**/*.ts"],
+      rules: {
+        "zotlit-boundaries/secret-at-source": [
+          "error",
+          { use: ["packages/scripts/lib/release/credentials.ts"] },
+        ],
+      },
     },
     {
       // The skill scripts are Node CLIs and eval runners, not Effect programs; they wrap callback APIs in Promises.
