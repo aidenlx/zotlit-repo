@@ -44,9 +44,8 @@ Store Approved Attachment Roots per vault and device, deduplicated in grant
 order. Ignore invalid entries and treat malformed records as empty. Remove
 the record when the last grant is revoked. Accept grants only from the
 Approved Attachment Roots action. Keep that page reachable when import is
-disabled so the user can review or revoke grants. Its title names the list.
-Use Obsidian's configured attachment location when the import destination
-setting is blank. [Approval storage](../../../../packages/plugin-services/src/obsidian/attachment-import/approved-folders.ts) · [Approval page](../../../../packages/plugin-services/src/desktop/attachment-import/approved-folders.ts)
+disabled so the user can review or revoke grants.
+[Approval storage](../../../../packages/plugin-services/src/obsidian/attachment-import/approved-folders.ts) · [Approval page](../../../../packages/plugin-services/src/desktop/attachment-import/approved-folders.ts)
 
 ## Copy and skip reporting
 
@@ -63,13 +62,9 @@ sources from the start, and close the destination descriptor before rename.
 [Attachment copy](../../../../packages/plugin-services/src/desktop/attachment-import/copy-attachments.ts)
 
 Show one notice when an operation settles with blocked or refused sources.
-Its Settings action hides the notice and takes the user to the approval
-page for a future import. Keep support diagnostics to the source origin
-and refusal reason. Tests exercise the real filesystem and verify that
-failure cleans up temporary output. The decision tests use a constructed
-snapshot to check host-independent comparison, and a shared device store
-models a restart while a fresh store models another vault.
-[Skip notice](../../../../packages/plugin-services/src/desktop/attachment-import/notices.ts) · [Attachment Import fixture](../../../../packages/plugin-services/src/desktop/attachment-import/__fixtures__.ts)
+Keep support diagnostics to the source origin
+and refusal reason.
+[Skip notice](../../../../packages/plugin-services/src/desktop/attachment-import/notices.ts)
 
 ## Batch lifetime and refresh
 
@@ -83,12 +78,9 @@ summary is discarded at shutdown.
 
 Resolve a link during rendering and queue its copy only on the first
 invocation of the link helper. An excerpt that the template does not use
-therefore imports nothing. Let Obsidian choose the link format and fill in
-its default display text from the filename. Discard the queue after a
+therefore imports nothing. Discard the queue after a
 render that only evaluates the managed frontmatter keys of a note,
-because that render writes no note. Cache the
-destination folder by the note's parent directory for the duration of a
-batch update. Normalize the imported basename to one path segment using the
+because that render writes no note. Normalize the imported basename to one path segment using the
 note filename normalizer, then check the resolved destination against the
 attachment folder before copying.
 
@@ -101,10 +93,3 @@ them. Deduplicate the parent folders of blocked absolute linked files for
 the summary. Each flush that reports a skip restarts the idle window, so a
 batch update that flushes per note gives the user one notice when it settles.
 [Attachment Import service](../../../../packages/plugin-services/src/desktop/attachment-import/service.ts)
-
-The filesystem tests canonicalize the temporary root before comparing the
-declared and confirmed paths because macOS can supply an alias. They also
-exercise preference refresh with no change notification and with a
-previously prepared batch. The permission case makes the source's parent
-unsearchable to exercise an unreadable location.
-[Attachment Import service tests](../../../../packages/plugin-services/src/desktop/attachment-import/service.test.ts)

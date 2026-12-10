@@ -19,4 +19,3 @@ Each bound PDF view draws all of its ZotLit surfaces (vanilla-DOM Creation Toolb
 
 - A cooldown timer runs only while capability is in cooldown and re-reads capability on each tick (since cooldowns lapse without an event).
 - Pending Strokes leave the store in the same update that ingests the created Annotation record, preventing double-drawn or missing frames.
-- Implementation and paired tests live in [reader-surface-state.ts](../../../../packages/annotations/src/obsidian/pdf-annotation-editor/reader-surface-state.ts), [reader-surface-model.ts](../../../../packages/annotations/src/obsidian/pdf-annotation-editor/reader-surface-model.ts), and [paired-annotation-tools.e2e.ts](../../../../packages/e2e/src/paired-annotation-tools.e2e.ts).

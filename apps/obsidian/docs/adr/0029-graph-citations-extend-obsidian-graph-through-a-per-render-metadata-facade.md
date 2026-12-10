@@ -30,7 +30,7 @@ Both choices persist with the global or local graph view. Reopening a saved view
 
 Literature Note colors belong to ordinary graph color groups. The Citation Graph shortcuts enable link coloring and citation popovers and add the Literature Notes Group. They retain the citation-focused preset: citation-connected nodes, admitted citation sources enabled, arrows on, tags and attachments hidden, orphans hidden, and Cited Work Nodes visible.
 
-The public `--zt-graph-literature-note-color` theme variable sets the initial color of a new Literature Notes Group. Its low-specificity defaults use ZotLit orange from the brand palette referenced by `apps/docs/DESIGN.md`: `#E8622C` in light mode and `#F0793F` in dark mode. The group takes the current theme's starting color at creation, then keeps its saved color across theme changes. Native controls own its color, order, and removal.
+The public `--zt-graph-literature-note-color` theme variable sets the initial color of a new Literature Notes Group. The group takes the current theme's starting color at creation, then keeps its saved color across theme changes. Native controls own its color, order, and removal.
 
 An existing matching group keeps its color and position. A new group is appended after existing groups. Removing it returns color control to the remaining native groups and native node styles. Running the shortcut again adds the group if it is absent. The separate "Add literature notes group" action uses the same rules.
 
@@ -82,21 +82,11 @@ Use the native per-leaf state for a local graph. For a global graph, write a cop
 
 Apply the Citation Graph preset through the native set-options path so existing listeners own each change, render, and save. A section handles only its registered keys. Omit the Wikilink Citation option when the vault excludes the syntax. Obsidian 1.14.1 has no local Orphans toggle, so a local graph ignores that preset key. Leave forces and other options outside the preset so the view can keep those settings. [Preset](../../../../packages/citations/src/obsidian/graph-citations/preset.ts)
 
-Model the native option listener and default reset rules in the graph fixtures. The Groups double rebuilds the section body on `setColorQueries` so a test can exercise the button being detached and reattached. The theme fixture sets properties on `body` to reproduce inheritance into the probe. [Controls fixtures](../../../../packages/citations/src/__fixtures__/graph-citations/test-double.ts) · [Theme fixture](../../../../packages/citations/src/__fixtures__/graph-citations/test-stub.ts)
-
 ## Graph commands and node actions
 
 Use Obsidian's modifier-to-pane mapping for the global command. Offer the local command when a note is active and open its graph in a vertical split. Capture the most recent leaf before splitting because the new leaf must follow the original pane's file. Apply the preset after the graph view loads. If the Graph core plugin or Graph Citations is off, show the reason and leave the workspace as it is. [Commands](../../../../packages/citations/src/obsidian/graph-citations/actions.ts)
 
-Route a Cited Work Node click through Citekey Navigation because the native action would use the virtual ID as link text and could create an empty note. The native right-click menu expects a file, so give Cited Work Nodes their own menu. Offer Create literature note for unique, ambiguous, and pending keys, with the shared open action resolving or asking the reader to choose. Offer the Zotero and Library View actions for a unique Item, and offer Copy citation key for every node. Read the group from the canonical Indexed Key. Raise the workspace menu event so listeners can add entries. [Click](../../../../packages/citations/src/obsidian/graph-citations/click.ts) · [Context menu](../../../../packages/citations/src/obsidian/graph-citations/right-click.ts)
-
-## Verification required for implementation
-
-Verify independent global and local views, view restoration, and native global graph bookmark restoration into both new and existing global views. Include bookmarks with opposite toggle values, restoration after restart, native hover with popovers off, and group removal followed by shortcut reuse.
-
-In service tests, use the real Note Index and capture its warnings through the logger. Let ordinary tests start from the first answered frame. Test pending lookup and request changes before settling that frame. Model native render as one read of the engine's app followed by a renderer hand-off. Model deferred views with a state-bearing placeholder, and remove a closed leaf from the workspace list before invoking its unload callbacks.
-
-Advance the hover timer in the graph container's window separately from Effect's clock. Simulate native pointer sweep and delayed preview when testing the hold, and close a leaf without sending unhover to exercise disposal. For edge-color tests, give fake sprites a prototype tint setter, allow edges to have no sprite until graphics creation, and paint only when the renderer requests a frame. Read the actual sprite tint after painting. This exercises color changes while both the graph topology and pointer remain still. [Service tests](../../../../packages/citations/src/obsidian/graph-citations/service.test.ts)
+Route a Cited Work Node click through Citekey Navigation because the native action would use the virtual ID as link text and could create an empty note. The native right-click menu expects a file, so give Cited Work Nodes their own menu. Raise the workspace menu event so listeners can add entries. [Click](../../../../packages/citations/src/obsidian/graph-citations/click.ts) · [Context menu](../../../../packages/citations/src/obsidian/graph-citations/right-click.ts)
 
 ## Graph engine and renderer declarations
 

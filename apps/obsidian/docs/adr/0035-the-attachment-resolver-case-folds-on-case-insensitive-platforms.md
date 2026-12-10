@@ -48,11 +48,4 @@ share the result. When there is a content type, require PDF. Otherwise fall
 back to the PDF extension without regard to case. A stored web snapshot can
 resolve to a file without becoming an Obsidian-Openable Attachment.
 
-Use the desktop Fixture's rows as the starting oracle for tests, with
-explicit differences for base-directory and standalone cases. Build the
-real resolver over an in-process database. Leave database reads controllable
-so tests can hold or fail a build and verify recovery. Give each preference
-update a fresh record, since the change stream uses its identity. Test
-collisions with personal and group rows that make input order and lowest ID
-alone give different answers.
-[Attachment Resolver](../../../../packages/plugin-services/src/obsidian/attachment-resolver/service.ts) · [Resolver fixture](../../../../packages/plugin-services/src/obsidian/attachment-resolver/__fixtures__.ts) · [Resolver tests](../../../../packages/plugin-services/src/obsidian/attachment-resolver/service.test.ts) · [PDF eligibility](../../../../packages/plugin-services/src/core/attachment-resolver/pdf-attachment.ts)
+[Attachment Resolver](../../../../packages/plugin-services/src/obsidian/attachment-resolver/service.ts) · [PDF eligibility](../../../../packages/plugin-services/src/core/attachment-resolver/pdf-attachment.ts)

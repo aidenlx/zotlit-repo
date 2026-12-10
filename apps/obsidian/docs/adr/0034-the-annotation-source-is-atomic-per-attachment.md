@@ -16,8 +16,6 @@ The annotation repository reads an Attachment's Annotations from one Annotation 
 
 The Annotations Layout reads the repository's list per Attachment. Cards use that list's Annotation Source and records, which are also the source and records the PDF overlay uses. Capability changes propagate per Attachment without switching the layout's other lists. [Layout](../../../../packages/annotations/src/obsidian/annot-view/layout.tsx)
 
-Store each visible Attachment's Annotation Source with the data directory used for the read. A card uses its own Attachment's entry when resolving an Excerpt Image. [Card state](../../../../packages/annotations/src/obsidian/annot-view/state.ts)
-
 When a failed Local API list read stands the session down, deliver its source-change notification to the repository before returning the failed read to the caller. The repository announces the affected held Attachments. If the database copy does not yet contain a confirmed Local API edit, the held Local API list can stay visible while a current database read still updates its lock facts. [Source ordering test](../../../../packages/annotations/src/core/annotation-repository/source-order.test.ts) · [Lock integration tests](../../../../packages/annotations/src/obsidian/annotation-repository/service.locks.test.ts)
 
 Announce a database change only after a capability probe adopts the new database. A quarantined read or a write with a server-change response starts that probe. Key the notice to the latest adopted database so later requests and unrelated capability refreshes cannot repeat it. A switch back to a former database is a new change. [Notice decisions](../../../../packages/annotations/src/obsidian/annotation-repository/capability-notices.ts)
@@ -38,11 +36,7 @@ Keep the Local API list while a write is in flight against the same database. Te
 
 The normalized record carries an object version when its source can supply one. The database adapter remains read-only. A direct read-back can confirm a newer object version, which an older collection read must preserve. [Record model](../../../../packages/annotations/src/obsidian/annotation-repository/core/model.ts)
 
-Read the current time through the repository layer's Clock so reads use the same clock from every calling fiber. A failure during core dependency construction is a defect. [Repository service](../../../../packages/annotations/src/obsidian/annotation-repository/service.ts)
-
 After the last write settles, refresh from the database when no Local API source stands. If the database changes during a send, check the binding against the new database before publishing. Layer closure waits for a started binding check to release its snapshot. [Write execution](../../../../packages/annotations/src/obsidian/annotation-repository/core/writes.ts) · [Integration tests](../../../../packages/annotations/src/obsidian/annotation-repository/service.writes.test.ts)
-
-The repository harness exercises a real query client and Local API client through a fake transport. Reuse it in Reader tests so pending state, failures, and conflicts come from the same source. Seed the Rougier Fixture's six Annotation types and shorten the ink paths for transport tests. Add an EPUB Attachment to exercise content-type narrowing. A database lease can represent the snapshot opened before a refresh. Subscribe before triggering an operation when a test needs the complete set of list notifications it emits. [Repository harness](../../../../packages/annotations/src/__fixtures__/annotation-repository.ts)
 
 ## Local API replies and Annotation validation
 
@@ -117,20 +111,7 @@ The fake transport replays recorded and contract-derived fields through
 the real client. A Paired Zotero 10.0 run on 2026-09-16 supplied the
 common reply headers, item and Library envelope, authorization replies,
 conflict and write-token replies, and result-count and pagination
-headers. A list read on the same date supplied the Fixture Attachment’s seven
-creation timestamps at UTC second precision. The test uses those
-timestamps for uncertain-create comparisons. Its Annotation-specific
-fields come from the Fixture Spec so the database and wire sources
-describe the same records. Object versions in the fixture are synthetic.
-
-The root probe combines the recorded headers with Zotero's documented
-root body. The page fixture combines recorded pagination headers with
-synthetic page contents. The single-item builder uses the recorded item
-and Library envelope but omits unused links and metadata. The create
-fixture derives the indexed result envelope from the upstream
-multi-object handler. Disabled API, incompatible version, read-only
-Library, and foreign server scenarios use contract-derived replies.
-[Fixture guide](../../../../docs/fixture.md#trial-the-zotero-local-api) · [Wire fixtures](../../../../packages/plugin-services/src/obsidian/zotero-local-api/__fixtures__.ts)
+headers.
 
 Recorded replies distinguish a missing item on DELETE or single-item GET
 from an empty children list. A PATCH of a missing object can return
@@ -138,64 +119,3 @@ HTTP 400 because Zotero treats it as a create without an item type.
 Object-version conflicts use different wording for DELETE and PATCH
 but both map to a conflict. A revoked or spent key returns HTTP 401
 without the challenge header carried by the missing-key reply.
-
-The fake transport can hold a list reply until the caller completes
-or cancels it. Its shared TestClock controls the probe deadline, and its
-profile override can move the port while a probe is pending. Tests cover
-a profile move after a probe publishes but before its waiters settle.
-They also exercise a repeat focus probe that must leave the reader
-control in place.
-[Session tests](../../../../packages/plugin-services/src/obsidian/zotero-local-api/service.test.ts)
-
-### Shared PDF proof
-
-Use a Fixture where two Attachments share a file. A link that names
-the Attachment not indexed by path binds and selects that Attachment
-in Obsidian. Sample the Attachment identity at each ledger read.
-The first read must already name the linked Attachment. Also start
-with a tab loaded before ZotLit starts. Plugin startup alone does not
-record an open. An explicit open can end that tab's previous read
-and begin the named Attachment's read. Open another tab on the same
-file to check that each tab and its following Annotation View use
-their own Attachment. Restore ledger state with the other test data.
-
-[Shared PDF cases](../../../../packages/e2e/src/annotation-links.e2e.ts)
-
-### Zotero Reader write settlement
-
-After a position write, wait for the Zotero Reader to report the
-stored position and modification time with no pending save. Image
-and ink writes can invalidate and regenerate the excerpt after
-the database write. Require its cache image and two agreeing
-Local API versions across consecutive Reader-ready polls. Wait
-past the last modification second for image and ink because
-Zotero only renders again for a later timestamp. Keep Reader
-window and tab evidence on timeout. Record every fresh key for
-cleanup before asserting that exactly one Annotation was made.
-
-[Paired Reader setup and observations](../../../../packages/e2e/src/paired-zotero.ts)
-
-### Paired surface proof
-
-Check that the linked PDF resolves to the Fixture Attachment
-inside the run vault. First lookup can return pending while the
-Held Read builds its path index. Check the Companion freshness
-connection and Local API Annotation Source before writes so a
-setup failure cannot appear as a later rendering timeout.
-
-Open Zotero's Reader before writing. Read the Local API and
-the Annotation held by that Reader separately. Hold the
-ZotLit Query worker after creation to prove the Annotation
-View can show the repository's live row before a query reruns.
-
-[Paired surface cases](../../../../packages/e2e/src/paired-annotation-sync.e2e.ts)
-
-Confirm the Local API source before testing a saved edit
-through a Query File tab, Query Block, or embedded card.
-A test can write through Zotero's own data layer over RDP
-to exercise the same database change as a Reader save,
-without claiming a Reader gesture. For child-list evidence,
-request Annotation children and use date-added order to
-keep page boundaries stable.
-
-[Paired freshness and surface cases](../../../../packages/e2e/src/paired-annotation-sync.e2e.ts)
