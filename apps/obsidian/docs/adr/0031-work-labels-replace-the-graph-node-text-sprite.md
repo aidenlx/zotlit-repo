@@ -4,15 +4,7 @@ A node in Obsidian's graph is labelled by `GraphNode.getDisplayText()`, which re
 
 ZotLit draws a **Work Label** instead: an Author Summary with the year on the first line, and the work's short title on a dimmed second line. A Literature Note and a Cited Work Node for the same work carry the same label, so node colour alone carries whether a note exists. The label is a per-view Display choice, off by default, turned on by the Citation Graph commands with the rest of their preset.
 
-One `PIXI.Text` holds one style, so a label with two typographic levels needs two sprites. ZotLit therefore replaces the node's `text` member with a container it owns, holding one sprite per line.
-
-`initGraphics` builds a node's graphics lazily — the render loop serves the fifty nodes nearest the viewport centre each frame — so most nodes hold no text sprite when `setData` returns, and a single pass after `setData` reaches almost none of them. ZotLit wraps `initGraphics` on each node instance instead, from the `setData` wrapper the service already owns for node colours. Native `initGraphics` runs first and builds its own sprite; the wrapper then replaces it. Nodes are constructed only inside `setData`, so every node passes through this path, and scoping to one renderer follows from where the wrapper is installed rather than from a guard.
-
-The container owns its own `updateTransform`, which PIXI calls each frame on visible objects. That is where the second line's zoom behaviour lives: its alpha ramps over the octave after the first line reaches full opacity, expressed against the renderer's own text-fade term, so a user who has moved Obsidian's **Text fade threshold** slider moves both lines together. The highlighted node shows its second line at full strength at any zoom, which keeps the title reachable while zoomed out.
-
 Label text is resident before render, not read during it. The render path is synchronous inside `requestAnimationFrame`, the Note Index holds paths and Zotero keys with no metadata, and reading an Item costs one prepared statement per Item. A cache inside the Graph Citations service holds the drawn works only — the Literature Note paths and Cited Work Nodes the adapter already computes — and fills during the existing render debounce.
-
-Measure each candidate line with PIXI in the active font so truncation follows the rendered glyph widths, including CJK text. Apply the title alpha before PIXI visits the children. Follow native assignments to `text.style` when the font or theme changes. If a style refresh fails during a native render, defer restoration until the render returns because it still holds the replacement text object. [Work Label graphics](../../../../packages/citations/src/obsidian/graph-citations/work-labels.ts)
 
 ## Considered options
 
@@ -25,6 +17,3 @@ Measure each candidate line with PIXI in the active font so truncation follows t
 ## Consequences
 
 - A node's label and Obsidian's graph search no longer agree. The search box matches the file; the label is canvas text. ZotLit writes no creator name into a Literature Note, so a name read off a node finds nothing when typed into the search box. The how-to page states this.
-- Work Labels default to off for older bookmarks. Each view owns its options, so a saved view keeps the options it saved. Running a Citation Graph command again applies them. An older bookmark restored into an existing global view takes the Work Labels default for the key it omits ([PR 234](https://github.com/aidenlx/zotlit-repo/pull/234)). [Issue 169](https://github.com/aidenlx/zotlit-repo/issues/169)
-- A work ZotLit cannot read keeps Obsidian's own file name. A missing or ambiguous Citation Key keeps its Citation Key, which is the string the reader has to correct.
-- Two more internal members join ADR 0029's re-verification list for each minimum-version bump: the node text sprite lifecycle, where `initGraphics` builds the sprite, `clearGraphics` destroys it, and `setData` reuses it; and the renderer's text-fade term, read with a guard and treated as zero when absent.
