@@ -10,11 +10,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { regex } from "@zotlit/config/regex";
 
 import {
-  ACCOUNT_ORIGIN,
   adb,
   androidEnv,
   androidHome,
-  API_ORIGIN,
   EMULATOR_PORT,
   inObsidian,
   OBSIDIAN_PACKAGE,
@@ -29,25 +27,12 @@ import { e2eResultsDir } from "#results-dir.ts";
 const AVD = "ZotLitE2E36";
 const IMAGE = `system-images;android-36;google_apis;${process.arch === "arm64" ? "arm64-v8a" : "x86_64"}`;
 const root = resolve(import.meta.dirname, "../../../..");
-const pluginDir = join(root, "apps/obsidian/dist-dev");
+const pluginDirs: Record<string, string> = {
+  zotlit: join(root, "apps/obsidian/dist-dev"),
+  "zotlit-reader": join(root, "apps/reader/dist-dev"),
+};
 const apkCache = join(root, ".scratch/android-e2e");
 const LOCK_MESSAGE = "another Mobile run holds the emulator";
-
-async function assertCloudRunning() {
-  for (const origin of [ACCOUNT_ORIGIN, API_ORIGIN]) {
-    try {
-      await fetch(origin, { signal: AbortSignal.timeout(10_000) });
-    } catch {
-      throw new Error(
-        `No zotlit-cloud development server answers at ${origin}. Start both servers as the Local development section of the zotlit-cloud guide says.`,
-      );
-    }
-  }
-  if (!process.env.ZOTLIT_E2E_CLOUD_PASSWORD)
-    throw new Error(
-      "Set ZOTLIT_E2E_CLOUD_PASSWORD to the password of the zotlit-cloud development seed.",
-    );
-}
 
 async function obsidianApk(): Promise<string> {
   const path = join(apkCache, `Obsidian-${OBSIDIAN_VERSION}.apk`);
@@ -188,13 +173,17 @@ async function recordVersions(evidence: string) {
 
 async function servePlugin() {
   const server = createServer((request, response) => {
-    const name = new URL(request.url ?? "/", "http://host").pathname.slice(1);
+    const [, id = "", name = ""] = new URL(
+      request.url ?? "/",
+      "http://host",
+    ).pathname.split("/");
     response.setHeader("Access-Control-Allow-Origin", "*");
-    if (!["main.js", "manifest.json", "styles.css"].includes(name)) {
+    const dir = Object.hasOwn(pluginDirs, id) ? pluginDirs[id] : undefined;
+    if (!dir || !["main.js", "manifest.json", "styles.css"].includes(name)) {
       response.writeHead(404).end();
       return;
     }
-    readFile(join(pluginDir, name)).then(
+    readFile(join(dir, name)).then(
       (body) => response.writeHead(200).end(body),
       () => response.writeHead(500).end(),
     );
@@ -204,7 +193,6 @@ async function servePlugin() {
 }
 
 export default async function setup() {
-  await assertCloudRunning();
   const evidence = e2eResultsDir();
   await mkdir(evidence, { recursive: true });
   const server = await servePlugin();
@@ -298,16 +286,18 @@ export default async function setup() {
     for (const reversed of [8898, 8897, port])
       await adb(["reverse", `tcp:${reversed}`, `tcp:${reversed}`]);
     await inObsidian(
-      async ({ app }, { origin }) => {
-        const dir = ".obsidian/plugins/zotlit";
-        await app.vault.adapter.mkdir(dir);
-        for (const name of ["main.js", "manifest.json", "styles.css"]) {
-          const answer = await fetch(`${origin}/${name}`);
-          if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
-          await app.vault.adapter.writeBinary(
-            `${dir}/${name}`,
-            await answer.arrayBuffer(),
-          );
+      async ({ app }, { origin, ids }) => {
+        for (const id of ids) {
+          const dir = `.obsidian/plugins/${id}`;
+          await app.vault.adapter.mkdir(dir);
+          for (const name of ["main.js", "manifest.json", "styles.css"]) {
+            const answer = await fetch(`${origin}/${id}/${name}`);
+            if (!answer.ok) throw new Error(`${id}/${name}: ${answer.status}`);
+            await app.vault.adapter.writeBinary(
+              `${dir}/${name}`,
+              await answer.arrayBuffer(),
+            );
+          }
         }
         const plugins = app.plugins as typeof app.plugins & {
           setEnable(enabled: boolean): Promise<void>;
@@ -315,17 +305,29 @@ export default async function setup() {
         };
         await plugins.loadManifests();
         await plugins.setEnable(true);
-        await plugins.enablePluginAndSave("zotlit");
+        for (const id of ids) await plugins.enablePluginAndSave(id);
       },
-      { origin: `http://127.0.0.1:${port}` },
+      { origin: `http://127.0.0.1:${port}`, ids: Object.keys(pluginDirs) },
     );
     await waitForDevice(
       () =>
         inObsidian(
-          ({ app }) => app.plugins.plugins.zotlit?._loaded === true,
-          undefined,
+          ({ app }, { ids }) =>
+            ids.every(
+              (id) =>
+                (
+                  app.plugins.plugins as Record<
+                    string,
+                    { _loaded?: boolean } | undefined
+                  >
+                )[id]?._loaded === true,
+            ),
+          { ids: Object.keys(pluginDirs) },
         ),
-      { ready: (loaded) => loaded, what: "ZotLit to finish loading" },
+      {
+        ready: (loaded) => loaded,
+        what: "ZotLit and ZotLit Reader to finish loading",
+      },
     );
   } catch (error) {
     await writeFile(
