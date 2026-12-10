@@ -43,6 +43,7 @@
         "$TURBO_ROOT$/apps/zotero/scripts/release-constants.ts",
         "$TURBO_ROOT$/apps/zotero/scripts/release-host-notes.eta",
         "$TURBO_ROOT$/apps/*/turbo.json",
+        "$TURBO_ROOT$/pnpm-workspace.yaml",
         "$TURBO_ROOT$/packages/*/turbo.json"
       ]
     }

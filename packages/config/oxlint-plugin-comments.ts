@@ -66,7 +66,35 @@ export const noTrackerReference: Rule = {
   },
 };
 
+const disableDirective = /^\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?\b/;
+const description = /\s--\s*\S/;
+
+export const requireDescription: Rule = {
+  meta: {
+    type: "suggestion",
+    messages: {
+      missing:
+        "Give the reason the rule is wrong here after ` -- `: `oxlint-disable-next-line <rule> -- <reason>`. The release scanner rejects a directive with no reason.",
+    },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments())
+          if (
+            disableDirective.test(comment.value) &&
+            !description.test(comment.value)
+          )
+            context.report({ loc: comment.loc, messageId: "missing" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-comments" },
-  rules: { "no-tracker-reference": noTrackerReference },
+  rules: {
+    "no-tracker-reference": noTrackerReference,
+    "require-description": requireDescription,
+  },
 };

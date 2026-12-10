@@ -2,20 +2,13 @@ import { defineConfig } from "oxlint";
 
 import {
   baseImports,
+  jsPlugin,
   nodeGlobalNames,
   nonEffectConfig,
 } from "@zotlit/config/oxlint";
 
 const companionNodeFix =
   "The Companion runs in Zotero, where Node is absent. Take the value from the Zotero API or a parameter.";
-
-const companionNodeGlobals = {
-  globals: nodeGlobalNames.map((name) => ({
-    name,
-    message: companionNodeFix,
-  })),
-  checkGlobalObject: true,
-};
 
 const zoteroPrefs = {
   object: "Zotero",
@@ -29,6 +22,14 @@ const zoteroDebug = {
   property: "debug",
   message:
     'Log through getLogger from @logtape/logtape with a category under ["zotlit", "zotero", ...] (apps/zotero/CODING_STANDARDS.md). The sink in src/lib/logger.ts writes the records to Zotero.debug.',
+};
+
+const companionGlobals = {
+  globals: [
+    ...nodeGlobalNames.map((name) => ({ name, message: companionNodeFix })),
+    { name: "console", message: zoteroDebug.message },
+  ],
+  checkGlobalObject: true,
 };
 
 const zoteroHttp = {
@@ -46,7 +47,9 @@ const monkeyAround = {
 
 export default defineConfig({
   extends: [nonEffectConfig],
+  jsPlugins: [jsPlugin("oxlint-plugin-zotero.ts")],
   rules: {
+    "zotlit-zotero/l10n-args-string": "error",
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
     "no-restricted-properties": ["error", zoteroPrefs, zoteroDebug, zoteroHttp],
     "no-restricted-imports": [
@@ -61,7 +64,7 @@ export default defineConfig({
       rules: {
         "effecttsgo/global-date": "off",
         "effecttsgo/global-date-in-effect": "off",
-        "no-restricted-globals": ["error", companionNodeGlobals],
+        "no-restricted-globals": ["error", companionGlobals],
         "typescript/no-restricted-types": "off",
       },
     },

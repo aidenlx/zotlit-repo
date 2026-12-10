@@ -442,6 +442,7 @@ const baseConfig = defineConfig({
     "zotlit-build/no-app-path": "error",
     "zotlit-classes/no-ts-private": "error",
     "zotlit-comments/no-tracker-reference": "error",
+    "zotlit-comments/require-description": "error",
     "zotlit-errors/no-effect-die": "error",
     "zotlit-errors/no-effect-or-die": "error",
     "zotlit-errors/no-throw-in-effect": "error",
@@ -625,6 +626,11 @@ const baseConfig = defineConfig({
         "typescript/no-unsafe-return": "off",
         "typescript/no-unsafe-argument": "off",
       },
+    },
+    {
+      // the publish-shell build; apps/obsidian and apps/reader turn the rule on for their own builds
+      files: ["**/shell/templates/scripts/build.mjs"],
+      rules: { "zotlit-build/strict-execution-order": "error" },
     },
     {
       // vendored and generated sources stay byte-identical to their upstream or generator output

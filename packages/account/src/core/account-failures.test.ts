@@ -2234,6 +2234,40 @@ describe("a revocation that the cloud has not confirmed", () => {
   );
 
   it.effect(
+    "sends the queued tokens at the start one at a time, because concurrent revocations revoke the other vaults of the account",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* gate();
+        const { cloud, service } = yield* vaultWith([], {
+          revocations: JSON.stringify({
+            version: 1,
+            revocations: [
+              ...parsedList(waiting),
+              { refreshToken: "SecondMarker", issuer: SCRIPTED_CLOUD.issuer },
+            ],
+          }),
+          revoke: Effect.andThen(first.held, answers.json(200, {})),
+        });
+        yield* first.reached;
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        const whileHeld = revokedTokens(cloud);
+        cloud.script.revoke = answers.json(200, {});
+        yield* Deferred.succeed(first.release, undefined);
+        yield* pendingEnds(service);
+
+        assert.deepStrictEqual(
+          whileHeld,
+          ["WaitingMarker"],
+          "the second revocation left before the first one had an answer",
+        );
+        assert.deepStrictEqual(revokedTokens(cloud), [
+          "WaitingMarker",
+          "SecondMarker",
+        ]);
+      }),
+  );
+
+  it.effect(
     "stays for the next start when the start-up send fails at the cloud",
     () =>
       Effect.gen(function* () {
