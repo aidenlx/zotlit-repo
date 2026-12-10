@@ -1,10 +1,10 @@
 import type {
-  FieldHistoryStep,
   HistoryChange,
   HistoryDirection,
   HistoryFields,
   HistoryOutcome,
-  HistoryStep,
+  PendingExistenceStep,
+  PendingStep,
   TagHistoryStep,
 } from "#obsidian/annotation-repository/history.ts";
 import type {
@@ -153,7 +153,7 @@ const stepStands = Effect.fnUntraced(function* (
 
 const beingEdited = Effect.fnUntraced(function* (
   core: CoreState,
-  step: HistoryStep,
+  step: PendingStep,
 ) {
   for (const { annotationKey } of step.changes) {
     for (const field of DRAFT_FIELDS) {
@@ -165,7 +165,7 @@ const beingEdited = Effect.fnUntraced(function* (
 
 const takeStep = Effect.fnUntraced(function* (
   core: CoreState,
-  step: HistoryStep,
+  step: PendingStep,
   {
     attachmentKey,
     direction,
@@ -383,7 +383,7 @@ const takeTagStep = Effect.fnUntraced(function* (
 
 const takeExistenceStep = Effect.fnUntraced(function* (
   core: CoreState,
-  step: FieldHistoryStep,
+  pending: PendingExistenceStep,
   {
     attachmentKey,
     direction,
@@ -394,7 +394,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
     history: AnnotationHistory;
   },
 ): Effect.fn.Return<HistoryOutcome, StepError> {
-  for (const change of step.changes) {
+  for (const change of pending.changes) {
     const record = (yield* heldRecord(core, change.annotationKey)) ?? null;
     if (sameContent(change.after.content ?? null, record)) continue;
     yield* Effect.logDebug(
@@ -403,15 +403,15 @@ const takeExistenceStep = Effect.fnUntraced(function* (
       Effect.annotateLogs({
         attachmentKey,
         annotationKey: change.annotationKey,
-        kind: step.kind,
+        kind: pending.kind,
         missing: !record,
       }),
     );
-    history.drop(direction, step);
+    history.take(direction, pending);
     return { kind: "changed", annotationKey: change.annotationKey };
   }
 
-  history.drop(direction, step);
+  const { step, rename } = history.take(direction, pending);
 
   const left: HistoryChange[] = [];
   let stopped: HistoryOutcome | undefined;
@@ -455,7 +455,7 @@ const takeExistenceStep = Effect.fnUntraced(function* (
       });
       break;
     }
-    history.rename(change.annotationKey, made.annotationKey);
+    rename(change.annotationKey, made.annotationKey);
     const settled = (yield* holding(core, made.annotationKey))?.record ?? null;
     left.push({
       annotationKey: made.annotationKey,

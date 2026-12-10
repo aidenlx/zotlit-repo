@@ -96,6 +96,40 @@ export interface TagHistoryStep {
 
 export type HistoryStep = FieldHistoryStep | TagHistoryStep;
 
+export interface ExistenceHistoryStep extends FieldHistoryStep {
+  kind: "existence";
+}
+
+export interface EditFieldHistoryStep extends FieldHistoryStep {
+  kind: Exclude<HistoryEditKind, "existence" | "tags">;
+}
+
+/** A step whose writes run while it stays in its stack. */
+export type EditHistoryStep = EditFieldHistoryStep | TagHistoryStep;
+
+/**
+ * An existence step as `peek` shows it: its keys and the content each
+ * Annotation holds now, and none of the content a write sends. That
+ * content comes only from `take`, which takes the step out of its stack
+ * first, because a restore renames its key in both stacks and the step then
+ * has another identity.
+ */
+export interface PendingExistenceStep {
+  readonly kind: "existence";
+  readonly changes: readonly Pick<HistoryChange, "annotationKey" | "after">[];
+}
+
+export type PendingStep = EditHistoryStep | PendingExistenceStep;
+
+export interface TakenExistenceStep {
+  readonly step: ExistenceHistoryStep;
+  readonly rename: (from: string, to: string) => void;
+}
+
+function isExistence(step: HistoryStep): step is ExistenceHistoryStep {
+  return step.kind === "existence";
+}
+
 export function contentOf(record: HistoryRestorable): HistoryContent | null {
   const position = writablePosition(record.position);
   if (!position) return null;
@@ -296,6 +330,7 @@ export class AnnotationHistory {
     undo: [],
     redo: [],
   };
+  readonly #pending = new WeakMap<PendingExistenceStep, ExistenceHistoryStep>();
 
   hold(): void {
     this.#holders += 1;
@@ -312,7 +347,7 @@ export class AnnotationHistory {
 
   record(step: HistoryStep): boolean {
     this.#stacks.redo.length = 0;
-    const standing = this.peek("undo");
+    const standing = this.#top("undo");
     const stack = this.#stacks.undo;
     if (standing && standing.kind !== "tags" && step.kind !== "tags") {
       if (joinsGroup(standing, step)) {
@@ -331,7 +366,60 @@ export class AnnotationHistory {
     return false;
   }
 
-  rename(from: string, to: string): void {
+  peek(direction: HistoryDirection): PendingStep | null {
+    const step = this.#top(direction);
+    if (!step || !isExistence(step)) return step;
+    const pending: PendingExistenceStep = {
+      kind: "existence",
+      changes: step.changes.map(({ annotationKey, after }) => ({
+        annotationKey,
+        after,
+      })),
+    };
+    this.#pending.set(pending, step);
+    return pending;
+  }
+
+  drop(direction: HistoryDirection, step: EditHistoryStep): void {
+    this.#drop(direction, step);
+  }
+
+  take(
+    direction: HistoryDirection,
+    pending: PendingExistenceStep,
+  ): TakenExistenceStep {
+    const step = this.#pending.get(pending);
+    if (!step) throw new Error("This existence step was not peeked here");
+    this.#pending.delete(pending);
+    this.#drop(direction, step);
+    return { step, rename: (from, to) => this.#rename(from, to) };
+  }
+
+  reshape(step: EditHistoryStep, next: HistoryStep | null): void {
+    const stack = this.#stacks.undo;
+    const at = stack.indexOf(step);
+    if (at < 0) return;
+    stack.splice(at, 1, ...(next ? [next] : []));
+    this.#stacks.redo.length = 0;
+  }
+
+  push(direction: HistoryDirection, step: HistoryStep): void {
+    const stack = this.#stacks[direction];
+    stack.push(step);
+    if (stack.length > MAX_HISTORY_STEPS) stack.shift();
+  }
+
+  #top(direction: HistoryDirection): HistoryStep | null {
+    return this.#stacks[direction].at(-1) ?? null;
+  }
+
+  #drop(direction: HistoryDirection, step: HistoryStep): void {
+    const stack = this.#stacks[direction];
+    const at = stack.lastIndexOf(step);
+    if (at >= 0) stack.splice(at, 1);
+  }
+
+  #rename(from: string, to: string): void {
     for (const stack of [this.#stacks.undo, this.#stacks.redo]) {
       for (const [index, step] of stack.entries()) {
         if (!step.changes.some(({ annotationKey }) => annotationKey === from))
@@ -346,29 +434,5 @@ export class AnnotationHistory {
             : { ...step, changes: step.changes.map(renamed) };
       }
     }
-  }
-
-  peek(direction: HistoryDirection): HistoryStep | null {
-    return this.#stacks[direction].at(-1) ?? null;
-  }
-
-  drop(direction: HistoryDirection, step: HistoryStep): void {
-    const stack = this.#stacks[direction];
-    const at = stack.lastIndexOf(step);
-    if (at >= 0) stack.splice(at, 1);
-  }
-
-  reshape(step: HistoryStep, next: HistoryStep | null): void {
-    const stack = this.#stacks.undo;
-    const at = stack.indexOf(step);
-    if (at < 0) return;
-    stack.splice(at, 1, ...(next ? [next] : []));
-    this.#stacks.redo.length = 0;
-  }
-
-  push(direction: HistoryDirection, step: HistoryStep): void {
-    const stack = this.#stacks[direction];
-    stack.push(step);
-    if (stack.length > MAX_HISTORY_STEPS) stack.shift();
   }
 }

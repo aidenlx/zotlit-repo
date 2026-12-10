@@ -382,6 +382,48 @@ it.effect("refuses a corrupt occupied target without overwriting it", () =>
   }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "refuses an occupied target of the same length and other bytes without overwriting it",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const firstSave = yield* f.save();
+      const path = savedPath(firstSave);
+      const other = Buffer.from(png);
+      other.writeUInt8(
+        other.readUInt8(other.length - 1) ^ 0xff,
+        other.length - 1,
+      );
+      yield* read(() => writeFile(`${f.root}/${path}`, other));
+      const refusedSave = yield* f.save();
+      expect(refusedSave).toEqual({ kind: "unavailable", reason: "write" });
+      const file = yield* read(() => readFile(`${f.root}/${path}`));
+      expect(file).toEqual(other);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "leaves an asset it found at its destination when it is interrupted",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const firstSave = yield* f.save();
+      const path = savedPath(firstSave);
+      const started = Promise.withResolvers<void>();
+      f.reconcileInternalFile.mockImplementationOnce(async () => {
+        started.resolve();
+        await new Promise<never>(() => {});
+      });
+      const second = yield* f
+        .save()
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* read(() => started.promise);
+      yield* Fiber.interrupt(second);
+      const file = yield* read(() => readFile(`${f.root}/${path}`));
+      expect(file).toEqual(png);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("creates no folder or file with attachment import disabled", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
