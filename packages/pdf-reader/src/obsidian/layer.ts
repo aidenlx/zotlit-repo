@@ -11,7 +11,11 @@ import type {
 import type { PdfReaderView, PdfSourceView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
-import type { KeptValues, ReaderSourceContext } from "@zotlit/reader-api";
+import type {
+  KeptValues,
+  ReaderSourceContext,
+  SourceResolver,
+} from "@zotlit/reader-api";
 
 import { mountExtensible } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
@@ -62,6 +66,8 @@ export interface ReaderLayer {
   unloading(): boolean;
   claimRestored(leaf: WorkspaceLeaf): boolean;
   claimSource(leaf: WorkspaceLeaf): DocumentSource | null;
+  resolverOf(owner: string): SourceResolver | null;
+  onResolvers(listener: () => void): () => void;
   mount(request: MountRequest): Mounted | null;
   mountSource(
     element: HTMLElement,
@@ -86,6 +92,7 @@ export interface OwnedLayer extends ReaderLayer, Disposable {
   addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   offerSource(leaf: WorkspaceLeaf, source: DocumentSource): () => void;
+  addSourceResolver(resolver: SourceResolver): () => void;
 }
 
 interface LiveReader<H> {
@@ -130,6 +137,8 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     if (side) sourceSides.set(extension, side);
   }
   const closeListeners = new Set<() => void>();
+  const resolvers = new Map<string, SourceResolver>();
+  const resolverListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
   let unloading = false;
   const layer: OwnedLayer = {
@@ -146,6 +155,13 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       const source = offers.get(leaf) ?? null;
       offers.delete(leaf);
       return source;
+    },
+    resolverOf: (owner) => resolvers.get(owner) ?? null,
+    onResolvers: (listener) => {
+      resolverListeners.add(listener);
+      return () => {
+        resolverListeners.delete(listener);
+      };
     },
     mount: (request) => {
       if (unloading) return null;
@@ -220,6 +236,14 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       offers.set(leaf, source);
       return () => {
         if (offers.get(leaf) === source) offers.delete(leaf);
+      };
+    },
+    addSourceResolver: (resolver) => {
+      resolvers.set(resolver.owner, resolver);
+      for (const listener of resolverListeners) listener();
+      return () => {
+        if (resolvers.get(resolver.owner) === resolver)
+          resolvers.delete(resolver.owner);
       };
     },
     addExtension: (extension) => {

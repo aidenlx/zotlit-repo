@@ -29,5 +29,6 @@ export function makeReaderApi(
       registration.engine.load(source, options),
     onClose: (listener) => registration.onClose(listener),
     routeEmbeds: (route) => registration.routeEmbeds(route),
+    addSourceResolver: (resolver) => registration.addSourceResolver(resolver),
   };
 }
