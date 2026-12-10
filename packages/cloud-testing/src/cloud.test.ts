@@ -1141,6 +1141,48 @@ describe("the file route of the cloud stand-in", () => {
   );
 
   it.effect(
+    "clamps a range that runs past the end, and answers 416 to one that starts past it, as R2 does",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, accessToken } = yield* withFile;
+        const url = String((yield* located(cloud, accessToken)).body.url);
+
+        const { headers: _tailHeaders, ...tail } = yield* readRange(url, {
+          headers: { range: "bytes=4000-5000" },
+        });
+        const past = yield* readRange(url, {
+          headers: { range: "bytes=4096-4105" },
+        });
+
+        assert.deepStrictEqual(tail, {
+          status: 206,
+          contentRange: `bytes 4000-4095/${PDF.byteLength}`,
+          bytes: PDF.slice(4000),
+        });
+        assert.strictEqual(past.status, 416);
+      }),
+  );
+
+  it.effect(
+    "answers 404 at the address of a removed file, and resource_missing at the route",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, accessToken } = yield* withFile;
+        const url = String((yield* located(cloud, accessToken)).body.url);
+
+        cloud.removeFile(account.id, KEY);
+        const read = yield* readRange(url, { headers: { range: "bytes=0-9" } });
+        const route = yield* located(cloud, accessToken);
+
+        assert.strictEqual(read.status, 404);
+        assert.deepInclude(route.body, {
+          code: "resource_missing",
+          status: 404,
+        });
+      }),
+  );
+
+  it.effect(
     "refuses a ZIP of several files with 409, an unknown key with 404 and an account with no plan with 402",
     () =>
       Effect.gen(function* () {

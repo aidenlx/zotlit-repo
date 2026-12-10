@@ -68,6 +68,7 @@ export interface Cloud extends AsyncDisposable {
   readonly createAccount: (account: NewAccount & PlanState) => Promise<Account>;
   readonly setPlan: (accountId: string, plan: PlanState) => void;
   readonly putFile: (accountId: string, file: NewFile) => FakeFile;
+  readonly removeFile: (accountId: string, key: string) => void;
   readonly endRefreshReuse: () => Promise<void>;
   readonly expireRotatedRefresh: () => Promise<void>;
   readonly endSignIns: (accountId: string) => Promise<number>;
@@ -185,6 +186,10 @@ export async function startCloud({
         { ...file, bytes },
       ];
       return file;
+    },
+    removeFile: (accountId, key) => {
+      const entry = entryOf(accountId);
+      entry.files = entry.files.filter((stored) => stored.key !== key);
     },
     endRefreshReuse: auth.endRefreshReuse,
     expireRotatedRefresh: auth.expireRotatedRefresh,
