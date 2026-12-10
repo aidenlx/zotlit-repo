@@ -10,6 +10,8 @@ export const LIMITS = {
   pickerKeyMs: 50,
 } as const;
 
+export const CONTROL_SURFACE = "Control: a note with no Query View";
+
 export interface SurfaceRun {
   readonly readyMs: number | null;
   readonly firstRowMs: number | null;
@@ -22,6 +24,9 @@ export interface SurfaceRun {
   readonly webContentMiB: number | null;
   readonly worker: WorkerSample | null;
   readonly load: number;
+  readonly query?: string;
+  readonly matched?: number | null;
+  readonly settledMs?: number;
 }
 
 export interface QueryCell {
@@ -326,6 +331,75 @@ const keySpread = (keys: readonly (number | null)[]) => {
 const row = (cells: readonly unknown[]) =>
   `| ${cells.map(String).join(" | ")} |`;
 
+const against = (values: readonly (number | null)[], limit: number) => {
+  const known = values.filter((value) => value !== null);
+  if (known.length === 0) return "not measured";
+  const above = known.filter((value) => value > limit).length;
+  return `${spread(values)} ${above > 0 ? `**BREACH** in ${above} of ${known.length}` : "inside"}`;
+};
+
+const blocksOf = (cell: QueryCell) =>
+  cell.runs.map(({ longestBlockMs }) => longestBlockMs);
+const stopsOf = (cell: QueryCell) =>
+  cell.runs.map(({ worker }) => worker?.longestStopMs ?? null);
+
+function limitRows(cells: readonly QueryCell[]): string[] {
+  if (cells.length === 0) return [];
+  return [
+    "",
+    row([
+      "Against the limits",
+      "Items",
+      `Worker peak MiB (floor ${LIMITS.workerFloorMiB})`,
+      `SQLite wasm MiB (ceiling ${LIMITS.sqliteCeilingMiB})`,
+      `Longest Worker stop ms (limit ${LIMITS.workerStopMs})`,
+      `Longest interface block ms (limit ${LIMITS.interfaceBlockMs})`,
+      "Control: longest interface block ms",
+      "Control: longest Worker stop ms",
+    ]),
+    row(Array.from({ length: 8 }, () => "---")),
+    ...cells.map((cell) => {
+      const control = cells.find(
+        ({ surface, items }) =>
+          surface === CONTROL_SURFACE && items === cell.items,
+      );
+      return row([
+        cell.surface,
+        cell.items,
+        against(
+          cell.runs.map(({ worker }) => workerPeakMiB(worker)),
+          LIMITS.workerFloorMiB,
+        ),
+        against(
+          cell.runs.map(({ worker }) => worker?.wasmMiB ?? null),
+          LIMITS.sqliteCeilingMiB,
+        ),
+        against(stopsOf(cell), LIMITS.workerStopMs),
+        against(blocksOf(cell), LIMITS.interfaceBlockMs),
+        control ? spread(blocksOf(control)) : "-",
+        control ? spread(stopsOf(control)) : "-",
+      ]);
+    }),
+  ];
+}
+
+const searchLines = (cells: readonly QueryCell[]) =>
+  cells.flatMap((cell) => {
+    const searches = new Set(
+      cell.runs.flatMap(({ query, matched }) =>
+        query === undefined
+          ? []
+          : [`"${query}" with ${matched ?? "no"} matches`],
+      ),
+    );
+    const settled = spread(cell.runs.map(({ settledMs }) => settledMs ?? null));
+    return searches.size > 0
+      ? [
+          `${cell.surface} at ${cell.items} items: ${[...searches].join(", ")}. Before the search, the reads of Recent ended by ${settled} ms after the command.`,
+        ]
+      : [];
+  });
+
 const KEY_PARTS = [
   "waitMs",
   "triggerMs",
@@ -399,6 +473,7 @@ export function queryMarkdown(
         load(cell.runs),
       ]),
     ),
+    ...limitRows(report.cells),
     ...(report.ime.length > 0
       ? [
           "",
@@ -508,6 +583,7 @@ export function queryMarkdown(
     `First sync ms: ${Object.entries(report.firstSyncMs)
       .map(([items, ms]) => `${items} items ${ms ?? "-"}`)
       .join(", ")}`,
+    ...searchLines(report.cells),
     "",
     ...(problems.length > 0
       ? problems.map((problem) => `- ${problem}`)

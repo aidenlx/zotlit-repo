@@ -59,7 +59,6 @@ import type { PluginStep, PluginStepArgs } from "./plugin-steps.ts";
 import { pluginExpression, POLL_EXPRESSION, SERVED } from "./plugin-steps.ts";
 import { phoneQueries } from "./queries.ts";
 import type {
-  FrameTask,
   ImeCell,
   ImeRun,
   PickerCell,
@@ -71,7 +70,11 @@ import type {
   ScopedRun,
   SurfaceRun,
 } from "./query-report.ts";
-import { queryMarkdown, queryProblems } from "./query-report.ts";
+import {
+  CONTROL_SURFACE,
+  queryMarkdown,
+  queryProblems,
+} from "./query-report.ts";
 import type { PhoneReport } from "./report.ts";
 import {
   footprintOf,
@@ -787,6 +790,15 @@ describe.runIf(MODE === "plugin")("the plugin steps of the phone pass", () => {
 const QUERY_PROFILE = (process.env.PHONE_PROFILE ?? "collector") as ProfileName;
 const QUERY_SAMPLES = Number(process.env.PHONE_SAMPLES ?? "3");
 const SUGGESTER_ONLY = process.env.PHONE_CELLS === "suggester";
+const LIBRARY_ONLY = process.env.PHONE_CELLS === "library";
+const WINDOW = { seconds: 60, settleMs: 2000 } as const;
+interface Surface {
+  readonly surface: string;
+  readonly detail: string;
+  readonly reset?: PluginStep;
+  readonly prepare?: PluginStep;
+  readonly measured: PluginStep;
+}
 const SCOPED_LIBRARY =
   process.env.PHONE_SCOPED_LIBRARY === undefined
     ? null
@@ -941,7 +953,7 @@ interface TableVariant {
 const TABLES: readonly TableVariant[] | null = process.env.PHONE_TABLES
   ? (JSON.parse(process.env.PHONE_TABLES) as TableVariant[])
   : null;
-const OTHER_SAMPLES = TABLES ? 0 : QUERY_SAMPLES;
+const OTHER_SAMPLES = TABLES || LIBRARY_ONLY ? 0 : QUERY_SAMPLES;
 const tablePath = (name: string) => `zotlit-phone-pass/T ${name}.zotquery`;
 const tableFile = ({ sort, limit, filters }: TableVariant) =>
   [
@@ -975,7 +987,7 @@ const STAGED_PATHS = [
 describe.runIf(MODE === "query")(
   "the Query View cells of the phone pass",
   () => {
-    it(`opens a Query Block and a Query File and types in the Citation Suggester at ${SIZES.join(", ")} items`, async () => {
+    it(`opens a Query Block, a Query File and the Library View and types in the Citation Suggester at ${SIZES.join(", ")} items`, async () => {
       if (!VAULT)
         throw new Error("Set PHONE_VAULT to the name of the test vault");
       mkdirSync(OUT, { recursive: true });
@@ -1056,14 +1068,21 @@ describe.runIf(MODE === "query")(
               },
               60,
             );
-            const fresh = async () => {
+            const fresh = async (prepare?: PluginStep) => {
               const launchedAt = Temporal.Now.instant().epochMilliseconds;
               await freshProcess();
               const ready = await untilReady(args, launchedAt, []);
+              const prepared = prepare
+                ? await onPage<Pick<SurfaceRun, "settledMs">>(
+                    args,
+                    prepare,
+                    180,
+                  )
+                : {};
               const probe = transport.worker
                 ? await transport.worker(WEB_WORKER_NAME).catch(() => null)
                 : null;
-              return { launchedAt, ready: ready.ms, probe };
+              return { launchedAt, ready: ready.ms, prepared, probe };
             };
             const footprint = (
               launchedAt: number,
@@ -1078,106 +1097,111 @@ describe.runIf(MODE === "query")(
                 ],
                 launchedAt,
               ).byPhase.open ?? null;
-            const tableSurfaces = (TABLES ?? []).map(
-              (table) =>
-                [
-                  `Table ${table.name}`,
-                  tablePath(table.name),
+            const opens = (
+              path: string,
+              selector: string,
+              preview: boolean,
+            ): PluginStep => ({
+              step: "open",
+              path,
+              selector,
+              preview,
+              ...WINDOW,
+            });
+            const control: Surface = {
+              surface: CONTROL_SURFACE,
+              detail:
+                "an empty note in reading view, the open cost of Obsidian alone",
+              measured: opens(STAGED.picker, ".markdown-reading-view", true),
+            };
+            const library: readonly Surface[] = [
+              {
+                surface: "Library View, Recent",
+                detail:
+                  "the view in its first state, from the command that opens it",
+                reset: { step: "libraryReset" },
+                measured: { step: "library", keep: false, ...WINDOW },
+              },
+              {
+                surface: "Library View, search",
+                detail:
+                  "the view open on Recent and settled, from the word put in the search box at once",
+                reset: { step: "libraryReset" },
+                prepare: { step: "library", keep: true, ...WINDOW },
+                measured: {
+                  step: "librarySearch",
+                  queries: state.picks.filter((pick) => /^\p{L}+$/u.test(pick)),
+                  ...WINDOW,
+                },
+              },
+            ];
+            const query: readonly Surface[] = [
+              {
+                surface: "Query Block, Annotations Layout",
+                detail: `one item with ${state.annotationCount} annotations, the median annotated item`,
+                measured: opens(STAGED.block, ".zt-annot-card", true),
+              },
+              {
+                surface: "Query File, Table",
+                detail: "all items by title, limit 100",
+                measured: opens(
+                  STAGED.table,
                   '[data-query-table-row="item"]',
                   false,
-                  `sort ${JSON.stringify(table.sort)}, limit ${table.limit}`,
-                ] as const,
-            );
-            for (const [surface, path, selector, preview, detail] of TABLES
+                ),
+              },
+            ];
+            const surfaces: readonly Surface[] = TABLES
               ? [
-                  ...tableSurfaces,
-                  [
-                    "Control: a note with no Query View",
-                    STAGED.picker,
-                    ".markdown-reading-view",
-                    true,
-                    "an empty note in reading view, the open cost of Obsidian alone",
-                  ] as const,
+                  ...TABLES.map((table) => ({
+                    surface: `Table ${table.name}`,
+                    detail: `sort ${JSON.stringify(table.sort)}, limit ${table.limit}`,
+                    measured: opens(
+                      tablePath(table.name),
+                      '[data-query-table-row="item"]',
+                      false,
+                    ),
+                  })),
+                  control,
                 ]
-              : ([
-                  [
-                    "Query Block, Annotations Layout",
-                    STAGED.block,
-                    ".zt-annot-card",
-                    true,
-                    `one item with ${state.annotationCount} annotations, the median annotated item`,
-                  ],
-                  [
-                    "Query File, Table",
-                    STAGED.table,
-                    '[data-query-table-row="item"]',
-                    false,
-                    "all items by title, limit 100",
-                  ],
-                  [
-                    "Control: a note with no Query View",
-                    STAGED.picker,
-                    ".markdown-reading-view",
-                    true,
-                    "an empty note in reading view, the open cost of Obsidian alone",
-                  ],
-                ] as const)) {
-              if (SUGGESTER_ONLY) break;
-              const runs: SurfaceRun[] = [];
-              for (let sample = 0; sample < QUERY_SAMPLES; sample++) {
-                const { launchedAt, ready, probe } = await fresh();
-                const load = loadavg()[0]!;
-                const opened = await onPage<{
-                  readonly firstRowMs: number | null;
-                  readonly rows: number;
-                  readonly longestBlockMs: number;
-                  readonly blocksOver50: number;
-                  readonly refused: readonly string[];
-                  readonly attribution: boolean;
-                  readonly tasks: readonly FrameTask[];
-                  readonly startedAt: number;
-                  readonly endedAt: number;
-                }>(
-                  args,
-                  {
-                    step: "open",
-                    path,
-                    selector,
-                    preview,
-                    seconds: 60,
-                    settleMs: 2000,
-                  },
-                  180,
+              : SUGGESTER_ONLY
+                ? []
+                : [...(LIBRARY_ONLY ? [] : query), ...library, control];
+            const measured = surfaces.map((surface) => ({
+              ...surface,
+              runs: [] as SurfaceRun[],
+            }));
+            for (const { surface, detail, runs } of measured)
+              cells.push({ surface, items: state.parents, detail, runs });
+            for (let sample = 0; sample < QUERY_SAMPLES; sample++)
+              for (const surface of measured) {
+                if (surface.reset) await onPage(args, surface.reset, 60);
+                const { launchedAt, ready, prepared, probe } = await fresh(
+                  surface.prepare,
                 );
+                const load = loadavg()[0]!;
+                const { startedAt, endedAt, ...opened } = await onPage<
+                  Omit<
+                    SurfaceRun,
+                    "readyMs" | "webContentMiB" | "worker" | "load"
+                  > & { readonly startedAt: number; readonly endedAt: number }
+                >(args, surface.measured, 180);
                 const worker = probe
                   ? await probe.stop().catch(() => null)
                   : null;
                 await new Promise((resolve) => setTimeout(resolve, 3000));
-                runs.push({
+                surface.runs.push({
+                  ...prepared,
+                  ...opened,
                   readyMs: ready,
-                  firstRowMs: opened.firstRowMs,
-                  rows: opened.rows,
-                  longestBlockMs: opened.longestBlockMs,
-                  blocksOver50: opened.blocksOver50,
-                  refused: opened.refused,
-                  attribution: opened.attribution,
-                  tasks: opened.tasks,
-                  webContentMiB: footprint(
-                    launchedAt,
-                    opened.startedAt,
-                    opened.endedAt,
-                  ),
+                  webContentMiB: footprint(launchedAt, startedAt, endedAt),
                   worker,
                   load,
                 });
+                process.stdout.write(
+                  `${surface.surface} at ${state.parents} items, run ${sample + 1}: ${JSON.stringify(surface.runs.at(-1))}\n`,
+                );
               }
-              cells.push({
-                surface,
-                items: state.parents,
-                detail,
-                runs,
-              });
-            }
             const pickerRuns: PickerRun[] = [];
             for (let sample = 0; sample < OTHER_SAMPLES; sample++) {
               const { launchedAt, ready, probe } = await fresh();
