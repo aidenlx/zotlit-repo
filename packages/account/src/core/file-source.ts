@@ -22,7 +22,7 @@ export const layerFileHttpClient = Layer.provide(FetchHttpClient.layer, [
 const failed = (reason: SourceReadFailed["reason"], message: string) =>
   Effect.fail(SourceReadFailed.make({ reason, message }));
 
-const EXPIRED = "expired";
+const RENEW = "renew";
 
 const readFailure = ({ reason }: HttpClientError.HttpClientError) =>
   SourceReadFailed.make({
@@ -64,8 +64,8 @@ export const openCloudFile = Effect.fnUntraced(function* (
             next.reason.kind === "offline" ? "offline" : "refused",
             `ZotLit Cloud gave no new address: ${next.reason.kind}`,
           );
-        if (next.file.md5 !== md5)
-          return yield* failed("refused", "The file changed in ZotLit Cloud.");
+        if (next.file.md5 !== md5 || next.file.size !== size)
+          return yield* failed("changed", "The file changed in ZotLit Cloud.");
         current = next.file;
         return current;
       }),
@@ -80,7 +80,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
     offset: number,
     length: number,
   ): Effect.fn.Return<
-    Uint8Array<ArrayBuffer> | typeof EXPIRED,
+    Uint8Array<ArrayBuffer> | typeof RENEW,
     SourceReadFailed
   > {
     const response = yield* http
@@ -93,7 +93,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
         ),
       )
       .pipe(Effect.mapError((error) => readFailure(error)));
-    if (response.status === 403) return EXPIRED;
+    if (response.status === 403 || response.status === 404) return RENEW;
     const end = Math.min(offset + length, size) - 1;
     const contentRange = response.headers["content-range"];
     if (contentRange !== `bytes ${offset}-${end}/${size}`)
@@ -117,10 +117,10 @@ export const openCloudFile = Effect.fnUntraced(function* (
       Effect.gen(function* () {
         const address = yield* fresh;
         const bytes = yield* fetchRange(address, offset, length);
-        if (bytes !== EXPIRED) return bytes;
+        if (bytes !== RENEW) return bytes;
         const renewed = yield* renew(address);
         const again = yield* fetchRange(renewed, offset, length);
-        if (again !== EXPIRED) return again;
+        if (again !== RENEW) return again;
         return yield* failed("refused", "R2 refused a new address.");
       }),
   };

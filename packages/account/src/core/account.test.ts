@@ -1585,7 +1585,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
-    "fails a read as refused when R2 refuses the new address too, when the plan ended, or when the file changed, and as offline when R2 cannot be reached",
+    "fails a read as refused when R2 refuses the new address too or when the plan ended, and as offline when R2 cannot be reached",
     () =>
       Effect.gen(function* () {
         const { cloud, account, source, r2Reaches } = yield* sourceOf;
@@ -1596,26 +1596,87 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         r2Reaches.now = false;
         const offline = yield* failureOf(source.read(0, 10));
         r2Reaches.now = true;
-        cloud.putFile(account.id, {
-          key: KEY,
-          name: "Paper.pdf",
-          bytes: PDF.slice(1),
-        });
-        cloud.refuseNext("file", { status: 403 });
-        const changed = yield* failureOf(source.read(0, 10));
         cloud.setPlan(account.id, { planUntil: null });
         yield* TestClock.adjust(Duration.seconds(FILE_ADDRESS_SECONDS + 1));
         const planEnded = yield* failureOf(source.read(0, 10));
 
         assert.deepStrictEqual(
-          { refusedTwice, offline, changed, planEnded },
-          {
-            refusedTwice: "refused",
-            offline: "offline",
-            changed: "refused",
-            planEnded: "refused",
-          },
+          { refusedTwice, offline, planEnded },
+          { refusedTwice: "refused", offline: "offline", planEnded: "refused" },
         );
+      }),
+  );
+
+  it.effect(
+    "fails a read as changed when R2 no longer holds the address and ZotLit Cloud answers a file with another md5, with one request for a new address",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, source, locates } = yield* sourceOf;
+
+        cloud.putFile(account.id, {
+          key: KEY,
+          name: "Paper.pdf",
+          bytes: PDF.slice(1),
+        });
+        const changed = yield* failureOf(source.read(0, 10));
+
+        assert.deepStrictEqual(
+          { changed, locates: locates() },
+          { changed: "changed", locates: 2 },
+        );
+      }),
+  );
+
+  it.effect(
+    "fails a read as refused when R2 no longer holds the address and ZotLit Cloud no longer holds the file, with one request for a new address",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, source, locates } = yield* sourceOf;
+
+        cloud.removeFile(account.id, KEY);
+        const removed = yield* failureOf(source.read(0, 10));
+
+        assert.deepStrictEqual(
+          { removed, locates: locates() },
+          { removed: "refused", locates: 2 },
+        );
+      }),
+  );
+
+  it.effect(
+    "fails a read as changed when a new address names another size of the file",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        const account = yield* Effect.promise(() =>
+          cloud.createAccount({ ...ADA, ...PRO }),
+        );
+        cloud.putFile(account.id, { key: KEY, name: "Paper.pdf", bytes: PDF });
+        const vault = yield* vaultOver(cloud);
+        yield* vault.signedIn;
+        yield* vault.settled;
+        let located = 0;
+        const files = {
+          locate: (key: string) =>
+            Effect.map(vault.service.api.files.locate(key), (location) =>
+              location.kind === "located" && located++ > 0
+                ? {
+                    ...location,
+                    file: { ...location.file, size: location.file.size + 1 },
+                  }
+                : location,
+            ),
+        };
+        const answer = yield* openCloudFile(files, KEY).pipe(
+          Effect.provide(layerFileHttpClient),
+        );
+        if (answer.kind !== "file" || answer.source.kind !== "ranged")
+          return assert.fail("ZotLit Cloud gave no ranged source");
+
+        yield* TestClock.adjust(Duration.seconds(FILE_ADDRESS_SECONDS + 1));
+        const resized = yield* failureOf(answer.source.read(0, 10));
+
+        assert.strictEqual(resized, "changed");
       }),
   );
 
