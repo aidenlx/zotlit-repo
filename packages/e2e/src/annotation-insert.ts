@@ -164,7 +164,7 @@ export async function verifyAnnotationInsert(
           s.editor.setSelection({ line: 0, ch: 7 }, { line: 0, ch: 13 });
           await app.workspace.revealLeaf(s.viewLeaf);
           await app.workspace.revealLeaf(s.leaf);
-          s.leaf.getContainer().focus();
+          await page.activateLeafWindow(s.leaf);
           app.workspace.setActiveLeaf(s.leaf, { focus: true });
           page.resetAnnotationPreparation(s);
           s.services.bridge.runSync(
@@ -215,13 +215,13 @@ export async function verifyAnnotationInsert(
               s.view.contentEl.querySelector<HTMLButtonElement>("button")!;
             s.view.gestures!.onMoreOptions(page.menuEvent(button), annotation);
           }
-          const menu = Array.from(
-            s.view.contentEl.doc.querySelectorAll<HTMLElement>(".menu-item"),
-          ).find((el) => el.textContent.trim() === "Insert into note");
-          if (!menu || menu.classList.contains("is-disabled"))
+          const menu = await page.menu("the card menu");
+          if (
+            menu.rows.find((row) => row.label === "Insert into note")?.disabled
+          )
             throw new Error("Insert menu unavailable");
           if (host === "popout") await page.activateLeafWindow(s.viewLeaf);
-          page.press(menu, "Insert into note");
+          menu.press("Insert into note");
         },
         { mode, host },
       );
@@ -235,27 +235,22 @@ export async function verifyAnnotationInsert(
       );
       await obRun(
         vaultId,
-        ({ app, page }, { mode }) => {
+        async ({ app, page }, { mode }) => {
           const s = page.scratch.__zotlitInsertTrial!;
           if (mode === "edit") {
             s.editor.cm.dispatch({ changes: { from: 0, insert: "user " } });
             s.editor.setCursor({ line: 0, ch: 0 });
           }
           if (mode === "supersede") {
-            s.view.gestures!.onMoreOptions(
-              page.menuEvent(
-                s.view.contentEl.querySelector<HTMLButtonElement>("button")!,
-              ),
-              s.view.snapshot.annotations!.find((a) => a.key === "FDRFQ7C2")!,
-            );
-            page.press(
-              Array.from(
-                s.view.contentEl.doc.querySelectorAll<HTMLElement>(
-                  ".menu-item",
+            const menu = await page.menu("the card menu", () =>
+              s.view.gestures!.onMoreOptions(
+                page.menuEvent(
+                  s.view.contentEl.querySelector<HTMLButtonElement>("button")!,
                 ),
-              ).find((el) => el.textContent.trim() === "Insert into note"),
-              "Insert into note",
+                s.view.snapshot.annotations!.find((a) => a.key === "FDRFQ7C2")!,
+              ),
             );
+            menu.press("Insert into note");
           }
           if (mode === "escape") {
             const win = s.editor.cm.dom.ownerDocument.defaultView!;
@@ -267,6 +262,8 @@ export async function verifyAnnotationInsert(
             );
           }
           if (mode === "switch") {
+            await page.activateLeafWindow(s.leaf);
+            app.workspace.setActiveLeaf(s.leaf, { focus: true });
             s.other = app.workspace.getLeaf("tab");
             void s.other.openFile(s.otherFile).then(() => {
               app.workspace.setActiveLeaf(s.other!, { focus: true });

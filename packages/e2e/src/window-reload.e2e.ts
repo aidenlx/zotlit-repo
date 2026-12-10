@@ -308,12 +308,7 @@ describe.skipIf(!reachable)("Window reload", () => {
         },
         10000,
       );
-      popout.focus();
-      await page.until(
-        "popout focused",
-        () => popout.document.hasFocus() && activeWindow === popout,
-        5000,
-      );
+      await page.activateLeafWindow(leaf);
       const button = popout.document.createElement("button");
       button.textContent = "Test page helper";
       button.style.cssText = "position:fixed;top:40px;left:40px;z-index:10000";

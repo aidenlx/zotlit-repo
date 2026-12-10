@@ -139,64 +139,17 @@ language: liquid
           const more = view().containerEl.querySelector<HTMLElement>(
             '.view-header .view-action[aria-label="More options"]',
           )!;
-          page.press(more, "More options");
-          const menu = await page.until("the pane menu", () =>
-            Array.from(
-              activeDocument.body.querySelectorAll<HTMLElement>(
-                ":scope > .menu",
-              ),
-            ).at(-1),
+          const menu = await page.menu("the pane menu", () =>
+            page.press(more, "More options"),
           );
-          const items = Array.from(
-            menu.querySelectorAll<HTMLElement>(".menu-item-title"),
-            (item) => item.textContent,
-          );
-          let submenu: string[] | null = null;
-          let submenuMenu: HTMLElement | null = null;
-          if (submenuLabel) {
-            const item = Array.from(
-              menu.querySelectorAll<HTMLElement>(".menu-item"),
-            ).find(
-              (candidate) =>
-                candidate.querySelector<HTMLElement>(".menu-item-title")
-                  ?.textContent === submenuLabel,
-            )!;
-            item.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-            page.press(item, submenuLabel);
-            submenuMenu = await page.until("the pane submenu", () =>
-              Array.from(
-                activeDocument.body.querySelectorAll<HTMLElement>(
-                  ":scope > .menu",
-                ),
-              ).find((candidate) => candidate !== menu),
-            );
-            submenu = Array.from(
-              submenuMenu.querySelectorAll<HTMLElement>(".menu-item-title"),
-              (candidate) => candidate.textContent,
-            );
-          }
-          const openMenus = [menu, submenuMenu].filter(
-            (candidate): candidate is HTMLElement => candidate !== null,
-          );
-          while (openMenus.some((candidate) => candidate.isConnected)) {
-            const open = openMenus.filter(
-              (candidate) => candidate.isConnected,
-            ).length;
-            await page.menuReady();
-            activeDocument.body.dispatchEvent(
-              new KeyboardEvent("keydown", {
-                key: "Escape",
-                bubbles: true,
-              }),
-            );
-            await page.until(
-              "a pane menu layer to close",
-              () =>
-                openMenus.filter((candidate) => candidate.isConnected).length <
-                open,
-            );
-          }
-          return { items, submenu };
+          const submenu = submenuLabel
+            ? await menu.submenu(submenuLabel)
+            : null;
+          await menu.close();
+          return {
+            items: menu.rows.map((row) => row.label),
+            submenu: submenu?.rows.map((row) => row.label) ?? null,
+          };
         };
         const profile = {
           title: view().getDisplayText(),

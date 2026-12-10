@@ -1386,29 +1386,19 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             ).then((value) => {
               expect(value).toBe("clicked");
             });
-            await obRunUntil(
+            await obRun(
               vaultId!,
               async (
                 { page: pageHelpers },
                 { menuItemLabel }: { menuItemLabel: string },
               ) => {
-                const { press } = pageHelpers;
-                const item =
-                  document.querySelector<HTMLElement>(".menu .menu-item");
-                if (!item) return "no menu";
-                if (
-                  item.textContent.trim() !== menuItemLabel ||
-                  item.classList.contains("is-disabled")
-                )
-                  return "not offered";
-                press(item, "Edit text");
-                return "chosen";
+                const menu = await pageHelpers.menu("the text mark menu");
+                const [first] = menu.rows;
+                if (first?.label !== menuItemLabel || first.disabled)
+                  throw new Error("Edit text is not offered first");
+                menu.press(menuItemLabel);
               },
               { menuItemLabel: m.annot_view_menu_edit_text() },
-              {
-                ready: (value) => value === "chosen",
-                what: "the Edit text menu item to be offered and clicked",
-              },
             );
           }
 
@@ -3668,14 +3658,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                       `[aria-label=${JSON.stringify(buttonLabel)}]`,
                     );
                   if (!button) return "no button";
-                  press(button, "Change color");
-                  const green = [
-                    ...document.querySelectorAll<HTMLElement>(
-                      ".menu .menu-item",
-                    ),
-                  ].find((item) => item.textContent.trim() === "Green");
-                  if (!green) return "no menu";
-                  press(green, "Green");
+                  const menu = await pageHelpers.menu("Change color", () =>
+                    press(button, "Change color"),
+                  );
+                  menu.press("Green");
                   return "picked";
                 },
                 { annotationKey: made[1], buttonLabel: "Change color" },

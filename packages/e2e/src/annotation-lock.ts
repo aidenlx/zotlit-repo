@@ -329,26 +329,10 @@ export async function verifyExternalAnnotationLock({
     { annotationKey },
   );
 
-  await obRunUntil(
-    vaultId,
-    async (_context, { menuItemLabel }) => {
-      return !![
-        ...document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-      ].find((node) => node.textContent.trim() === menuItemLabel);
-    },
-    { menuItemLabel: m.annot_view_menu_delete() },
-    { what: "the lock menu item to appear in the open menu" },
-  );
   await obRun(
     vaultId,
     async ({ page }, { menuItemLabel }) => {
-      const { press } = page;
-      press(
-        [...document.querySelectorAll<HTMLElement>(".menu .menu-item")].find(
-          (node) => node.textContent.trim() === menuItemLabel,
-        ),
-        "delete entry",
-      );
+      (await page.menu("the card menu")).press(menuItemLabel);
     },
     { menuItemLabel: m.annot_view_menu_delete() },
   );

@@ -151,16 +151,8 @@ async function insertFromCard(
             ).contentEl.querySelector<HTMLElement>(cardSelector),
           () => "The Annotation card did not render",
         );
-        more.click();
-        const item = await until(
-          () =>
-            [
-              ...activeDocument.querySelectorAll<HTMLElement>(".menu-item"),
-            ].find((el) => el.textContent.trim() === "Insert into note"),
-          () => 'The card menu offers no "Insert into note"',
-        );
-        await page.menuReady();
-        item.click();
+        const menu = await page.menu("the card menu", () => more.click());
+        menu.press("Insert into note");
         await until(
           () => editor.getValue().includes(annotationKey),
           () => `Nothing was inserted: ${JSON.stringify(editor.getValue())}`,
