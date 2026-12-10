@@ -1,6 +1,8 @@
 import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
 import { Redacted } from "effect";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Fetch } from "./cloud-api.ts";
@@ -51,8 +53,10 @@ interface Sent {
   body: string;
 }
 
+type Answer = { status: number; body: unknown } | "network-error";
+
 function server(
-  tokenAnswers: { status: number; body: unknown }[],
+  tokenAnswers: Answer[],
   mint: { status: number; body: unknown },
   code: unknown = codeAnswer,
 ) {
@@ -68,6 +72,9 @@ function server(
       : url.endsWith("/oauth2/token")
         ? (tokenAnswers.shift() ?? oauthError("authorization_pending"))
         : mint;
+    if (answer === "network-error") {
+      throw new TypeError("NetworkError when attempting to fetch resource.");
+    }
     return new Response(JSON.stringify(answer.body), { status: answer.status });
   };
   return { sent, fetchFn };
@@ -160,6 +167,28 @@ describe("signing in with the device flow", () => {
       "x-zotlit-client-version": "2.3.0",
     });
     expect(JSON.parse(mint?.body ?? "")).toEqual({ name: "Zotero on lab-mac" });
+  });
+
+  it("refuses a redirect, so the address it names gets no request", async () => {
+    const stolen: string[] = [];
+    const local = createServer((request, response) => {
+      if (request.url === "/stolen") {
+        stolen.push(request.method ?? "");
+        response.writeHead(200).end("{}");
+        return;
+      }
+      response.writeHead(307, { location: "/stolen" }).end();
+    });
+    await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
+    const { port } = local.address() as AddressInfo;
+    const flow = run((url, init) =>
+      fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, init),
+    );
+
+    expect(await flow.result).toBeUndefined();
+    local.close();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "offline" });
+    expect(stolen).toEqual([]);
   });
 
   it.each([

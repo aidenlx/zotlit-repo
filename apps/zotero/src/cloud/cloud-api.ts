@@ -29,6 +29,7 @@ export interface PostInit {
   readonly method: "POST";
   readonly body: string | URLSearchParams;
   readonly headers?: Record<string, string>;
+  readonly redirect: "error";
   readonly signal: AbortSignal;
 }
 
@@ -122,6 +123,8 @@ async function post(
   const response = await http.fetch(url, {
     ...init,
     method: "POST",
+    // ADR 0006 of ZotLit Home: a redirect would carry the grant elsewhere.
+    redirect: "error",
     signal: http.signal,
   });
   const body: unknown = await response.json().catch(() => undefined);
