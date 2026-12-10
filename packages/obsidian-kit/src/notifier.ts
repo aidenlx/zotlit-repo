@@ -20,6 +20,7 @@ import { BaseNotice, LazyNotice, loadingNotice, noticeText } from "#notice.ts";
 export type { NoticeMessage } from "#notice.ts";
 
 export interface NoticeOptions {
+  /** In milliseconds. Without it, Obsidian's default applies; with `0`, the notice stays until it is hidden. */
   readonly duration?: number;
 }
 
@@ -40,6 +41,7 @@ export class Notifier extends Context.Service<
       options?: NoticeOptions,
     ): Effect.Effect<NoticeHandle>;
     readonly progress: Effect.Effect<ProgressNotice, never, Scope.Scope>;
+    /** Runs on the layer, so that a task can settle while its notice stays visible and unload still stops the notice. */
     track(notice: Effect.Effect<void>): Effect.Effect<void>;
   }
 >()("zotlit/obsidian/Notifier") {}
@@ -84,6 +86,11 @@ export interface ProgressCopy<A = unknown> {
   readonly successDuration?: Duration.Input;
 }
 
+/**
+ * Reads `outcome` before and after the delay: give the await of a Deferred or a
+ * Fiber, not the task, which the notice would start twice. The delay of 200 ms
+ * avoids a flash for a fast task.
+ */
 export const reportProgress = Effect.fn("Notifier.reportProgress")(function* <
   A,
   E,
@@ -174,6 +181,10 @@ export const reportOutcome = Effect.fn("Notifier.reportOutcome")(function* <
     yield* notifier.show(message, { duration: 4000 });
 });
 
+/**
+ * Use this outcome-only notice for work that can wait on a dialog, so that no
+ * loading text shows while the user decides.
+ */
 export const withOutcome = <A, E, R>(
   task: Effect.Effect<A, E, R>,
   copy: OutcomeCopy<A>,

@@ -91,6 +91,8 @@ function createSettingsModal(items = settingItems) {
   };
 }
 
+// Transcribes Obsidian's private path resolution. Verify a change to that
+// behavior in the running app.
 function resolvePage(
   items: SettingDefinitionItem[],
   pagePath: readonly string[],

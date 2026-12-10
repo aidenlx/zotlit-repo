@@ -4,6 +4,8 @@
 
 A member of the Obsidian API that exists only on desktop is a service tag here, which only a desktop Layer supplies: `VaultDisk` (`obsidian-vault-disk.ts`) holds the vault's folder on disk, the full path of a vault file and the reconcile of a file written to disk, and the plugin shell's `desktopPlatform` supplies it. Obsidian-zone code reads `VaultDiskOption`, the disk as an `Option` that a Node-free host gives as `None`, so each reader handles a vault with no folder on disk.
 
+DOM handlers, component lifetimes and direct leaf edges stay on the Obsidian object itself; a capability tag holds its readiness, events, reads and calls.
+
 ## Live text
 
 `live-text.ts` writes Properties YAML between the note's existing delimiters, as Obsidian's frontmatter operation does.

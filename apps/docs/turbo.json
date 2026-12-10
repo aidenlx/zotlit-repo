@@ -10,15 +10,18 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        // The build packs the skills into archives that a reader downloads.
         "$TURBO_ROOT$/skills/**",
         "$TURBO_ROOT$/project.inlang/settings.json",
         "$TURBO_ROOT$/messages/**"
       ],
       "outputs": [
+        // `cf deploy --prebuilt` deploys this folder, so a cache hit restores it.
         ".cloudflare/output/**",
         ".cloudflare/types/**",
         ".tanstack/**"
       ],
+      // Each value changes the output, so each output has a cache entry of its own.
       "env": [
         "VITE_CF_BEACON_TOKEN",
         "VITE_UMAMI_WEBSITE_ID",

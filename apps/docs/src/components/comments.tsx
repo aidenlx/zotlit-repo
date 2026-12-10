@@ -6,6 +6,7 @@ import { cn } from "#lib/cn.ts";
 import { repoSlug } from "#lib/shared.ts";
 import { getLocale } from "#paraglide/runtime.js";
 
+/** `term` is the path of the page without its locale, so that a title change cannot detach its thread. */
 export function Comments({
   term,
   className,

@@ -45,6 +45,10 @@ export function zoteroPage(
   };
 }
 
+/**
+ * In the order in which a researcher meets the choices. Device-specific location
+ * details go one page deeper.
+ */
 function zoteroPageItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {
@@ -57,6 +61,7 @@ function zoteroPageItems(
       heading: m.settings_zotero_libraries_heading(),
       items: [libraryScopeRow(ctx)],
     },
+    // Outside the group above, because an Obsidian group cannot contain a list.
     selectedLibrariesList(ctx),
     ...ctx.slot(zoteroPageSlots.sync),
     ...ctx.slot(zoteroPageSlots.editing),

@@ -2,6 +2,7 @@ import * as Context from "effect/Context";
 import * as NativeEffect from "effect/Effect";
 
 export const makeRunSurface = (services: Context.Context<never>) => {
+  // A reference that the caller provides takes precedence.
   const withRuntime = <R>(context: Context.Context<R>) =>
     Context.merge(services, context);
 
@@ -26,6 +27,8 @@ export const makeRunSurface = (services: Context.Context<never>) => {
     context,
   ) => NativeEffect.runPromiseExitWith(withRuntime(context));
 
+  // The services are provided inside the synchronous Effect, so that a factory
+  // for asynchronous work captures the browser scheduler.
   const provideRuntime = <A, E, R>(
     effect: NativeEffect.Effect<A, E, R>,
     context?: Context.Context<R>,

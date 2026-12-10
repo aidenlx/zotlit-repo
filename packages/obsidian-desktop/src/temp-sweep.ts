@@ -1,3 +1,5 @@
+// A Worker and the renderer both run this module: import Effect through its
+// package specifier, so that the Worker build selects its own logger.
 import type { PlatformError } from "effect";
 import { Cause, Clock, Duration, Effect, FileSystem, Option } from "effect";
 import { join } from "node:path";

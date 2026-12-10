@@ -3,6 +3,7 @@ import type { Component } from "obsidian";
 
 import { logAndContinue } from "@zotlit/plugin-kernel/effect-log.ts";
 
+/** The caller can close the Scope first; the unload of the component closes it otherwise. */
 export function componentScope(
   component: Pick<Component, "register">,
 ): Effect.Effect<Scope.Closeable> {

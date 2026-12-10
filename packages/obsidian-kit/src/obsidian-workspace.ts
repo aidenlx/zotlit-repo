@@ -155,6 +155,7 @@ export interface WorkspaceShape {
   >;
   readonly lastOpenFiles: Effect.Effect<readonly string[]>;
   readonly requestSaveLayout: Effect.Effect<void>;
+  /** Obsidian supplies no unregister: an interrupted wait leaves an inert callback. */
   readonly layoutReady: Effect.Effect<void>;
   readonly changes: Stream.Stream<WorkspaceEvent>;
   readonly windows: Effect.Effect<readonly Window[]>;
@@ -166,8 +167,11 @@ export interface WorkspaceShape {
     file: TFile,
     exclude?: TextFileView,
   ): Effect.Effect<TextFileView | null>;
+  /** The saved layout. `null` when Obsidian has no such private member. */
   readonly readWorkspaceFile: Effect.Effect<unknown, WorkspaceFileReadFailed>;
+  /** Applies the registered editor extensions again in the open editors. */
   readonly updateOptions: Effect.Effect<void>;
+  /** Delivers the `file-open` and `active-leaf-change` events that Obsidian defers. */
   readonly requestActiveLeafEvents: Effect.Effect<void>;
   openLinkText(
     linktext: string,
@@ -199,6 +203,10 @@ export interface WorkspaceShape {
     options?: { readonly focus?: boolean },
   ): Effect.Effect<void>;
   trigger(name: string, ...data: unknown[]): Effect.Effect<void>;
+  /**
+   * A scoped hook. The plugin's own file menu stays in one place: a feature gives
+   * its entries as menu segments, which `registerFileMenu` adds.
+   */
   onFileMenu<R = never>(
     handler: (
       menu: Menu,

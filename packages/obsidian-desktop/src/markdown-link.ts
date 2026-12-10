@@ -13,6 +13,10 @@ export function fileUrlLink(
     `[${alias}](${href}${subpath})`;
 }
 
+/**
+ * A path-only file, to generate a link to an attachment before the vault indexes
+ * it. Use it only for link generation.
+ */
 export function syntheticFile(filePath: string): TFile {
   const slash = filePath.lastIndexOf("/");
   const name = slash === -1 ? filePath : filePath.slice(slash + 1);

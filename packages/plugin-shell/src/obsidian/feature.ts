@@ -46,6 +46,7 @@ export interface ServiceGroup<in P = never, out R = unknown> {
   readonly "~requires"?: () => R;
 }
 
+/** One tuple for each member, so that TypeScript displays each missing service separately. */
 export type Listed<T> = T extends unknown ? [T] : never;
 
 type ListedReads<Reads, R> = [Exclude<Reads, R | ShellBase>] extends [never]
@@ -166,6 +167,12 @@ export interface SettingTabContribution<out R = never> {
   readonly slots?: Partial<
     Readonly<Record<keyof SettingTabSlots, SettingRows>>
   >;
+  /**
+   * Changes of row membership, such as a new effective listener port, approved
+   * folder or Library Scope: a rebuild renders every render row again. Normal
+   * scalar setting edits follow Obsidian's render cycle, so that inputs keep focus.
+   * Drop the initial replay of each stream.
+   */
   readonly rebuild?: readonly Effect.Effect<Stream.Stream<unknown>, never, R>[];
   readonly controls?: readonly ControlCodec[];
 }

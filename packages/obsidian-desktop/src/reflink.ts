@@ -16,6 +16,12 @@ export class ReflinkUnsupportedError extends Schema.TaggedError<
   }
 }
 
+/**
+ * `newTargetPath` is a path that does not exist yet. On macOS, `cp -c -n` leaves
+ * an existing file intact, but it clones into an existing directory. No caller
+ * can reach that case, so there is no guard: a staging folder with a hard link
+ * adds three file operations to each snapshot, and an `lstat` check is a race.
+ */
 export async function reflink(
   sourcePath: string,
   newTargetPath: string,
@@ -40,6 +46,7 @@ async function reflinkMac(
   newTargetPath: string,
 ): Promise<void> {
   try {
+    // Node's clone flags are not a dependable clone primitive on macOS.
     await execFileAsync("cp", ["-c", "-n", sourcePath, newTargetPath]);
   } catch (error) {
     if (isClonefileUnsupported(error))

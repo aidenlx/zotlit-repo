@@ -17,5 +17,6 @@ export const ensureVaultFolder = Effect.fnUntraced(function* (path: string) {
   yield* vault.createFolder(path);
 });
 
+/** Call this before `Vault.create`, which needs the parent to exist. */
 export const ensureVaultParentFolder = (filePath: string) =>
   ensureVaultFolder(normalizeFolderPath(dirname(filePath)));

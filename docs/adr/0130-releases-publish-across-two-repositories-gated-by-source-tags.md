@@ -1,44 +1,19 @@
 # Releases publish across two repositories, gated by source tags
 
-Every release is a version commit on `main` landed through a record pull request like every other change (ADR 0102), where the SemVer version selects the beta or stable line. The source repository `aidenlx/zotlit-repo` owns the code, verification, and release tags; publish repositories (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`) hold thin generated shells ([ADR 0095](0095-the-publish-repository-is-a-thin-generated-shell.md)) and user-facing GitHub releases.
-
-```text
-person               pnpm release ─▶ version commit on main ─▶ Land Turn (pnpm verify --release, record PR CI)
-                     (stable hotfix: local branch cut from latest stable tag ─▶ pnpm release:publish)
-
-aidenlx/zotlit-repo  release.yml on push to main
-                       plan      publish each product whose version has no source tag yet
-                       verify    pnpm verify --release (desktop checks skip)
-                       obsidian  pnpm release:publish obsidian
-                                   build ─▶ pack ─▶ npm (OIDC, beta|latest) ─▶ shell lockfile & byte check
-                                   ─▶ atomic push of branch + tag (RELEASE_REPO_TOKEN) ─▶ source tag (GITHUB_TOKEN)
-                       reader    pnpm release:publish reader ─▶ aidenlx/zotlit-reader ─▶ reader-<v> tag
-                       resources pnpm release:publish resources ─▶ aidenlx/zotlit-resources ─▶ resources-<v> tag
-                       zotero    pnpm release:publish zotero
-                                   build ─▶ zt-<v> ─▶ changed-only rolling manifests ─▶ zotero-release ─▶ source tag
-
-aidenlx/zotlit       plugin-release.yml on tag (own GITHUB_TOKEN) ─▶ official action ─▶ res-<v> ─▶ publish release
-```
-
-## Decision
-
-- **Source release tag is the completion gate.** Each product writes its tag in `aidenlx/zotlit-repo` as its final step. Every earlier step is idempotent on retry (verifying identical archive bytes on npm, identical tree on publish branches/tags, and resolving annotated tags to commits) and stops if an existing version or tag holds different content.
-- **Publish repository history stays linear without force-pushes.** Stable shell commits go on `main` of `aidenlx/zotlit`, pre-release commits on `beta` (taking `main` as a second parent after a stable release `beta` lacks so `main` retains the stable `manifest.json`).
-- **One injectable publisher for CI, local recovery, and dry runs.** Publish logic lives in `packages/scripts/lib/release/` behind injected outward operations. `--dry-run` runs against a local npm registry and a refreshed bare stand-in of the publish repository with no tag writes and restores overridden package manifests on exit or signal.
-- **The maintainer approves each publish, not the merge.** The publish jobs run in the GitHub environment `release`, which holds their credentials. A Release PR looks like other pull requests to path and label rules, and the maintainer cannot approve a pull request of their own, so a required review on `next` cannot hold this.
-- **Credentials.** npm trusted publishing (`id-token: write`) publishes bundle packages; `RELEASE_REPO_TOKEN` pushes shells and Companion releases (so pushed tags trigger `plugin-release.yml`); `GITHUB_TOKEN` writes source tags. The release scripts give `RELEASE_REPO_TOKEN` to a command only in its environment. Keep each release credential out of CLI arguments and logs, also in the shell text of a `run` step.
-- **Companion manifests write changed channels only with a version guard.** The rolling release holds `update.json` (stable) and `update-beta.json` (stable + prerelease), preserving prerelease suffixes for Zotero's comparator. Before each channel upload, the publisher re-downloads that file and stops if the host already holds a higher version; unchanged channel files are not uploaded, and CI attests the XPI and rewritten channel files.
+`aidenlx/zotlit-repo` holds the code, the verification and the release tags, and a publish repository for each plugin holds a thin generated shell ([ADR 0095](0095-the-publish-repository-is-a-thin-generated-shell.md)) and the GitHub releases that users reach. A push publishes each product whose version has no source tag yet, and the SemVer version selects the beta or the stable line. The source tag is the last step of a publish, so a missing tag means an incomplete release: a retry accepts the steps that hold the same content and stops at a version or tag that holds other content.
 
 ## Considered Options
 
-- **Dual-branch `next`/`main` releases with graduation and `--hotfix` lands**: dropped in ADR 0131 because `aidenlx/zotlit` already holds the stable/beta branch state and the SemVer version alone selects the line.
-- **Release pull requests**: added merge overhead after local gating; version commits land through the Land Turn, and the land opens and merges their record pull request like a feature land (ADR 0102).
-- **Publish triggered by pushing a source tag**: a failed publish would leave a tag claiming a completed release, breaking tag-based retry gating.
-- **Force-pushing `beta` after each stable release**: avoided via a second parent commit.
-- **Locking Companion channel publishes with a Git ref or routing every hotfix through the hosted `release` concurrency group**: higher complexity and crash-cleanup risk than the per-channel changed-only upload plus pre-upload version guard (accepting the narrow race between check and upload).
+- **Publish on the push of a source tag**: a failed publish would leave a tag that claims a complete release, and a retry could not read the tags.
+- **Force-push `beta` of the publish repository after a stable release**: the next beta takes `main` as a second parent instead, so the history stays, and `main` keeps the stable `manifest.json`.
+- **A required review on `next` as the approval of a release**: a Release PR looks like other pull requests to path and label rules, and the maintainer cannot approve a pull request of their own. The publish jobs wait for approval in the GitHub environment `release`, which holds their credentials.
+- **A Git ref as a lock on the Companion update channels, or every hotfix through the `release` concurrency group**: more complex, and a crash leaves a lock to clean up. The publisher uploads only a changed channel file and first stops if the host holds a higher version. A narrow race between that check and the upload is accepted.
 
 ## Consequences
 
-- Published npm bundle versions are immutable; a post-npm bundle fix requires a new version.
-- The setup action activates the pinned Mise Node/pnpm versions and includes them in Turborepo hashes; release builds check out full history to verify `main` ancestry.
-- `aidenlx/zotlit` runs `plugin-release.yml` on tags (not `release.yml`, which stays disabled by file path).
+- Published npm versions are immutable: a fix to a published bundle needs a new version.
+- Keep each release credential out of CLI arguments and logs, also in the shell text of a `run` step.
+- The shell commits and tags are pushed with `RELEASE_REPO_TOKEN`, because a tag that the `GITHUB_TOKEN` of the publish repository pushes starts no workflow there.
+- The workflow of a publish repository is `plugin-release.yml`, not `release.yml`: GitHub keeps the disabled state of the old `release.yml` of `aidenlx/zotlit` by its file path.
+- Keep the prerelease suffix in the Companion update manifests, because Zotero's comparator reads it.
+- Release jobs check out the full history, because the publisher reads the ancestry of the release commit.

@@ -1,5 +1,10 @@
 import { MixedScheduler } from "effect/Scheduler";
 
+/**
+ * Electron exposes Node's `setImmediate`, which Effect can select and which can
+ * starve browser messages and timers during indexing, so the renderer and the
+ * Worker both run on this task.
+ */
 export function scheduleBrowserTask(task: () => void): () => void {
   const { port1, port2 } = new MessageChannel();
   const close = () => {

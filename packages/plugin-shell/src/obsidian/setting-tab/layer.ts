@@ -12,6 +12,7 @@ import type {
 import type { SettingTabOrder } from "./tab.ts";
 import { ShellSettingTab } from "./tab.ts";
 
+// Joins changes that come together, because a rebuild renders every render row again.
 const REBUILD_SETTLE = Duration.millis(50);
 
 export function layerSettingTab(

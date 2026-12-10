@@ -61,6 +61,7 @@ export function buildOrder<G extends GroupNode>(
   return order;
 }
 
+/** Each group releases before the services that it uses. */
 export function stackGroups<B, G extends NamedLayer>(
   base: Layer.Layer<B>,
   groups: readonly G[],

@@ -14,6 +14,7 @@ export function isNotFound(error: unknown): boolean {
   );
 }
 
+/** For an errno that has no reason of its own in `PlatformError`. */
 export function isPlatformErrno(error: unknown, code: string): boolean {
   return PlatformError.isPlatformError(error) && isErrno(error.cause, code);
 }
@@ -33,6 +34,10 @@ function errnoReason(cause: unknown): PlatformError.SystemErrorTag {
   return "Unknown";
 }
 
+/**
+ * For a file system operation outside Effect's Node adapter: it fails with the
+ * `PlatformError` of the operation, path, errno reason and original cause.
+ */
 export const nodeFileSystemCall = <A>(
   method: string,
   path: string,

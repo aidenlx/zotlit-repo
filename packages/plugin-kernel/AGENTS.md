@@ -12,7 +12,7 @@ Code that needs the Obsidian API goes to `@zotlit/obsidian-kit`. Take a host cap
 
 ## Effect entry
 
-`scripts/effect-entry.ts` (`@zotlit/plugin-kernel/vite`) is the `effectEntry` Vite plugin: for plugin code, it resolves `effect`, `effect/Effect` and `@effect/vitest` to the wrappers in `src/`. A consumer passes the source folders it scopes (`scopes`); code outside them gets the real package.
+`scripts/effect-entry.ts` (`@zotlit/plugin-kernel/vite`) is the `effectEntry` Vite plugin: for plugin code, it resolves `effect`, `effect/Effect` and `@effect/vitest` to the wrappers in `src/`. A consumer passes the source folders it scopes (`scopes`); code outside them gets the real package. Plugin modules import Effect through its public specifiers. The files of the `NATIVE` list get the upstream modules, so that the resolution does not recurse. A bundle can compile with the redirect missing, so `effectEntryCheck` looks for the wrapper in each built entry, and keeps the renderer logger out of a Worker.
 
 ## Tests
 

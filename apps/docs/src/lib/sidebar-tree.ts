@@ -9,6 +9,10 @@ import type {
 import { Book } from "lucide-react";
 import { createElement } from "react";
 
+// The server function serializes the tree, so it carries icon names and not React
+// elements. Add a new icon to this map. `lucide-react/dynamic` takes any name, but
+// the prerendered HTML then has no icon, and the icon appears late. A label that
+// is a React element is dropped: no loader produces one.
 const sidebarIcons = { Book };
 type SidebarIconName = keyof typeof sidebarIcons;
 

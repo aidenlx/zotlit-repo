@@ -104,6 +104,8 @@ export function layerShellBase(
     layerPluginHost(plugin),
     options.built,
   ).pipe(Layer.provideMerge(Layer.succeed(ObsidianApp, plugin.app)));
+  // Settings acquire before logging, so that logging starts at the stored level.
+  // Logging acquires before the rest, so that each service start is recorded.
   return layerLanguagePack(options.languagePack).pipe(
     Layer.provide(layerRequestUrlHttpClient),
     startingAs("LanguagePack"),

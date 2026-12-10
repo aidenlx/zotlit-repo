@@ -4,6 +4,7 @@ import { Effect, Stream } from "effect";
 import { logAndContinue } from "#effect-log.ts";
 import { isScopeClosed } from "#effect-scope.ts";
 
+/** One pass for all tags, so that values keep their order across tags. */
 export function filterTag<
   A extends { readonly _tag: string },
   T extends A["_tag"],
@@ -24,6 +25,7 @@ export type SubscriptionRuntime = Pick<
   "runFork" | "scope"
 >;
 
+/** Starts at once, so that the caller can publish after it acquires the consumer. */
 export function forkEach<A, R, E = never, R2 = never>(
   stream: Stream.Stream<A, never, R>,
   handle: (value: A) => Effect.Effect<unknown, E, R2> | void,
@@ -51,6 +53,9 @@ export function subscribe<A, R>(
       }).pipe(logAndContinue("Stream subscriber failed", "effect-stream")),
     ),
   );
+  // Upstream fibers that operators such as `interruptWhen` start attach before
+  // the caller publishes. A latest-value stream can otherwise lose
+  // intermediate edits.
   fiber.currentDispatcher.flush();
   return () => {
     active = false;

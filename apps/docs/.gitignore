@@ -11,4 +11,6 @@ dist-ssr
 __unconfig*
 todos.json
 
+# Generated, so that Git status and the Turbo input hashes agree on fresh and
+# built worktrees.
 src/paraglide/

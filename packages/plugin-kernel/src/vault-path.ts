@@ -1,3 +1,7 @@
+// Obsidian vault paths use forward slashes on every platform. These functions
+// transcribe Node's POSIX `basename`, `dirname` and `join`, so that mobile code
+// keeps the same paths without a Node import.
+
 const SLASH = 0x2f;
 const DOT = 0x2e;
 

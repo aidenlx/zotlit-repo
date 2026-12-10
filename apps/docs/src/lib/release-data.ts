@@ -23,6 +23,7 @@ const githubFreshness: Freshness = {
   timeoutMs: 5_000,
 };
 
+// The comparison of the channels needs valid SemVer.
 const versionSchema = Schema.String.check(
   Schema.makeFilter((version: string) => valid(version) !== null),
 );
@@ -69,10 +70,18 @@ const pluginStatsSchema = Schema.Struct({
   ),
 });
 
+// Only the API host gets the GitHub token: raw files, and assets that redirect to
+// storage, use unauthenticated requests.
 function isApiRequest(url: string) {
   return new URL(url).host === API_HOST;
 }
 
+/**
+ * `null` when the lookup fails or the shape does not match, so that only the facts
+ * of that response are left out. Accepted limit: the check is for a whole
+ * response, so one malformed entry drops the whole release list, and with it the
+ * release dates and the Obsidian pre-release ledger.
+ */
 function fetchJson<S extends Schema.Decoder<unknown>>(
   url: string,
   schema: S,
@@ -101,6 +110,8 @@ function getReleases() {
   );
 }
 
+// The highest version, not the first release that GitHub lists: a tag that is cut
+// again changes the creation order.
 function newestRelease(releases: GhReleases, channel: ReleaseChannel) {
   return (
     releases
@@ -272,6 +283,7 @@ export interface RepoStats {
   downloads: number | null;
 }
 
+/** Two lookups, so that a missing count cannot take the repository link away. */
 export async function getRepoStats(): Promise<RepoStats> {
   const [repo, plugins] = await Promise.all([
     fetchJson(`https://api.github.com/repos/${repoSlug}`, repoSchema),

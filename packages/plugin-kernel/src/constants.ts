@@ -4,6 +4,7 @@ export const DOCS_SITE_URL = __DOCS_SITE_URL__;
 export const COMPANION_ADDON_ID = "zotlit@aidenlx.site";
 export const ANNOTATION_SUGGESTER_ENABLED = __ANNOTATION_SUGGESTER_ENABLED__;
 
+/** Obsidian names a file outside the vault by this prefix and the absolute path. */
 export const EXTERNAL_FILE_PREFIX = "file:";
 
 export const FIELD_ZOTERO_KEY = "zotero-key";
