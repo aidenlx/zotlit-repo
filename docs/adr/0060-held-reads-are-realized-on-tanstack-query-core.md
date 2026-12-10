@@ -14,6 +14,20 @@ Held Reads ([ADR 0054](0054-held-reads-serve-the-old-answer-until-a-fresh-read-r
 
 ## Consequences
 
+- One `QueryClient` for the plugin, registered before every consumer, with `staleTime: Infinity`, `retry: false`, `networkMode: "always"`, and no focus or online tracking. Owners namespace their keys and set per-prefix defaults such as retention and semantic equality.
 - The `changed`, `settled`, and `invalidated` contract from [ADR 0054](0054-held-reads-serve-the-old-answer-until-a-fresh-read-replaces-it.md) stays, and all owners emit `settled` with the resulting Held Read or `null`. An owner emits `changed` and `invalidated` at its own invalidation sites and derives `changed` and `settled` from the query cache's success and error events filtered by its prefix.
 - A Held Read is an immutable snapshot. A consumer that awaits `settled` asks again for the next snapshot instead of watching a status flip in place.
+- Semantic equality is expressed as structural sharing. Render results use the default deep comparison, so an equal re-render keeps its identity and emits only `settled`.
 - Surfaces do not hold query observers. An owner pins a query by observing it for as long as what the query serves is open: Citation Text pins each open document, and the Citation Lookup observes each view's request.
+
+Include the complete resolved style, Item content, and ordered citations in a render key. Reusing IDs alone can let cancelled work answer for newer inputs under those IDs.
+
+## Shared read and settlement behavior
+
+A composed dependency read propagates the original failure, even during
+cooldown, so the parent does not commit fresh output calculated from stale
+input.
+
+Retry once after non-silent invalidation cancellation, for the initiating
+reader and all joiners. A stale flag distinguishes a reverted value from a
+new commit.

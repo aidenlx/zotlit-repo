@@ -32,12 +32,23 @@ a block mapping or plain text; the Workbench reports a rule only when the
 manifest cannot read it. The property editor displays the rule as JSON with
 two-space indentation of the value its text reads as, and on edit stores that
 value as compact JSON (so comments inside that one rule do not survive its
-first edit, while other entries keep their bytes).
+first edit, while other entries keep their bytes). Draft snapshots,
+including formatting-only changes, belong to the same document undo history.
 
-The JSON authoring syntax from the
+A manifest scalar that a pane edits — the note name and a Liquid property
+rule — shows the text YAML reads, without its quotes or escapes. Every edit
+stores a YAML spelling that reads back as the typed text: the scalar keeps
+its quoting while that quoting holds the text, and otherwise takes the first
+of plain, single-quoted, and double-quoted that does. A note name written as
+a one-line block scalar is edited as its line, which YAML holds as written.
+The controller chooses this rule for each slice, so typed text cannot make
+the manifest invalid
+([discussion #1197](https://github.com/aidenlx/zotlit/discussions/1197)). The
+JSON authoring syntax from the
 [#938 ruling](https://github.com/aidenlx/zotlit/issues/938#issuecomment-5468828547)
 retains the shared source as authority, with JSON-e as the evaluation
-language.
+language. Fixtures and starter rules change with implementation; migration is
+outside scope because this beta has not shipped.
 
 The Workbench core owns document edit rules, history, source mapping, and
 structural editor extensions, while the Obsidian host supplies layout, popup
@@ -47,3 +58,14 @@ interactions from [#932](https://github.com/aidenlx/zotlit/issues/932), and
 the Annotation tab from
 [ADR 0041](0041-annotation-format-has-its-own-workbench-tab.md) are the
 shell's settled inputs. The Workbench work is under [#863](https://github.com/aidenlx/zotlit/issues/863).
+
+## Eta tag boundaries in the shared editor
+
+The Workbench uses a Lezer grammar for Eta tag boundaries. It keeps the
+tag body as tokens for range detection and lets the Eta engine interpret
+the body. Strings and block comments consume embedded closing delimiters
+so an embedded delimiter cannot end the editor's tag range. An unfinished
+tag still gives the completion engine a body range, so suggestions work
+as the author types before entering the closing delimiter. The parser
+and range functions run without editor state or DOM dependencies. This
+lets editor input and other template tools use the same ranges.

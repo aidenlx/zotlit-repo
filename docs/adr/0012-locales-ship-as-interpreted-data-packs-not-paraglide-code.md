@@ -34,6 +34,28 @@ and applied after restart.
   the pack cache is keyed by plugin version, so an update triggers one refetch
   per device.
 
+## Compiling the Obsidian plugin's Language Packs
+
+The site's, Companion's, and Reader's namespaces normally go to their own
+hosts. The main plugin includes Workbench Messages, exposes those Messages as
+a scoped object where the Workbench needs one, and includes the Companion
+labels quoted by the live-updates descriptions. It bundles the Language Pack
+lifecycle copy because it has to display that copy before a Language Pack
+exists.
+
+## Compiler and runtime contract
+
+The base locale alone defines the wrapper's input contract. A translation
+can omit a Message or use fewer inputs. Missing translations fall back
+per Message. A translation using an undeclared input is dropped and
+reported, and a Message absent from the base has no wrapper.
+
+Packs use compact JSON
+because they have a byte cap. The runtime rejects schema mismatches
+and validates the message grammar within the pack limits. It
+distinguishes a newer schema, which needs a plugin update, from an
+artifact this build cannot read.
+
 ## Documentation links
 
 Choose the docs edition from Obsidian's current language. Obsidian's `zh`

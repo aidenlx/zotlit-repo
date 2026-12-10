@@ -8,4 +8,16 @@ On 2026-12-03 we removed the Freshness Signal. The Companion's freshness pipelin
 
 ## Consequences
 
+- The `wal-checkpoint` preference gates the Checkpoint, and the Database Status control follows it. The `notify` preference gates the reader events only.
 - The plugin answers a `db/updated` event of an older Companion with `204` and takes no action, so `db/updated` stays in the notify schema and the protocol version stays at its value. A newer Companion with an older plugin works too: the older plugin refreshes from its watch.
+- A manual **Write Changes to Database File Now** reaches Obsidian through the same watch.
+- The Zotero Local API probes again on an edit gesture, the settings action and a resolved-paths change. A database change leaves the "local API disabled" reading as it is.
+- Obsidian refreshes automatically only while **Watch for changes** (`zotero.auto-refresh`) is on and the watch runs. With the setting off, or after a watch failure, the researcher refreshes by hand. In Immutable Source with the Checkpoint off, the cards that come from the Zotero Local API refresh with the next database change that the watch sees.
+
+## Companion checkpoint scheduling
+
+Probe the journal mode at startup so WAL checkpoints run on Zotero 10 and on a Zotero 9 database that inherited WAL. A rollback-journal database and a failed probe leave the checkpoint inactive. The automatic path uses PASSIVE to move available committed frames without waiting for readers or writers. Immutable Source depends on the main database file, while WAL-aware snapshots can already replay committed frames.
+
+Watch item and collection activity, trash and group changes. Include both tag and item-tag because Zotero's bulk tag changes can bypass item saves. A 500 ms trailing debounce coalesces a burst and a 10 s ceiling bounds the delay of the Checkpoint during a continuous import.
+
+Application Blur can flush a pending run sooner. A native modal can delay the window timer. Modals opened from readers, the modal-open race, and some multiple-main-window configurations can miss the early flush. The trailing timer remains the fallback.

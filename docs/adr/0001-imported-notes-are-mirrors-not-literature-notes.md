@@ -16,3 +16,7 @@ The trade-off: two parallel identity paths through the Note Index, two sets of f
 
 - `zt.notes` in the Literature Note template context is link-only (`{ key, title, noteLink() }`), not inline content — the imported note is a separate file, not embedded text.
 - Both import and re-import are explicit (protocol action or command: import child notes, import all notes, batch import). Rendering a Literature Note never imports a Child Note: `noteLink` links an existing Imported Note, or else opens the Child Note in Zotero ([ADR 0079](0079-the-literature-note-body-is-the-users-and-rendering-has-no-side-effects.md)).
+
+## Import routing and execution
+
+A single note takes the same direct path from either a scope or an explicit ID. Ask for overwrite confirmation before that path replaces a mirror, since the request can arrive from outside Obsidian.

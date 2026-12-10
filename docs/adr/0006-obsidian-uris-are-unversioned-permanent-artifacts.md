@@ -6,8 +6,15 @@ An `obsidian://zotlit/*` link is a public artifact users can embed in notes, web
 
 - **URL wire format is additive-only.** Existing action ids and their required fields are a frozen contract; future changes may only add optional fields with safe defaults (as `scope` already does). A genuine breaking change requires a **new** action id, with the old handler preserved indefinitely. There is no runtime gate to catch a violation — the discipline is the only guardrail.
 - **Structural validation is the sole URL gate** (alongside the version-independent `source-id` install check). A link that no longer parses degrades to the existing "invalid link" notice rather than a "please update" one.
+- **A new-Zotero + not-yet-updated-Obsidian pairing briefly rejects v-less links** as "missing version" until the plugin updates. This self-heals and already broke on any prior version bump, so it is an accepted transient, not a regression.
 
 ## Source Id and HTTP notification bodies
+
+`packages/protocol/src/source-id.ts` derives the Source Id independently on
+both sides from Zotero's profile and data directory file URIs. The sender uses
+Gecko's file URI serializer and the receiver uses Node's. The normalizer
+removes trailing slashes because Gecko can append one to a directory, folds
+the Windows drive letter to uppercase, and normalizes literal Unicode to NFC.
 
 Because a file URI escapes each UTF-8 byte, NFC on the URI string cannot join
 a composed folder name (`Caf%C3%A9`) and a decomposed one (`Cafe%CC%81`) when
@@ -17,13 +24,38 @@ when one side gets the home folder from the platform and the other from
 link keeps its value; the Obsidian receiver accepts a set of Source Ids
 computed over its profile and data paths as given, over both paths in NFC, and
 over both paths in NFD (`acceptedSourceIds` in
-`packages/protocol/src/source-id.ts`). Changing the writer was
+`packages/protocol/src/source-id.ts`). The Zotero preference snapshot holds the
+set, and both the link gate and the Live Update HTTP gate match against it. The first entry is the Id the writer
+computes, and settings and CLI output display that Id. Changing the writer was
 rejected because it would change the Id of an install whose two runtimes
 already agree on a decomposed path, breaking saved links. Accepted limit: a
 path that mixes both forms in one string, or a profile path and a data path in
 different forms, matches only when one of the three spellings equals the
 sender's.
 
+HTTP sends the id in `X-Zotlit-Source-Id` and the receiver checks it at the
+transport edge. Install-specific public links carry `source-id` and require
+a known matching install. The Companion can put diagnostic directory paths in
+the notification JSON body when debug logging is on. JSON preserves non-ASCII
+paths.
+
+## Note and library actions
+
+- `show-in-library` uses the Indexed Key, which follows the Item across
+  synced devices. It omits the install-specific Source Id so a link in a
+  note can work on each device.
+
 ## Launch from Zotero
 
-A batch PUT discarded at the Source Id gate returns an HTTP 409 (`SOURCE_MISMATCH_STATUS` in `@zotlit/protocol`), and the Companion tells the user about the mismatch. Request bodies and headers stay the same, so `PROTOCOL_VERSION` stays 9. Accepted limit: an older Companion reads the 409 as a failed response and shows its generic failure message, with no mismatch reason; in all four pairings of old and new versions, an accepted batch returns 204 and shows the handoff. Rejected: a `PROTOCOL_VERSION` bump, because no request body or header changes, no pairing loses a prior result, and a bump would answer HTTP 426 to every request from an older Companion.
+The Companion uses Zotero's external launcher for Obsidian links so Zotero checks the registered OS handler and clears its Mozilla environment variables.
+
+The Companion sends a batch by URI up to 2,000 characters to avoid OS-handler truncation on some platforms. Larger batches use a PUT to the Obsidian listener. A PUT cannot bring Obsidian forward, so the Companion uses a progress window to tell the user to continue there. A batch PUT discarded at the Source Id gate returns an HTTP 409 (`SOURCE_MISMATCH_STATUS` in `@zotlit/protocol`), and the Companion tells the user about the mismatch. Request bodies and headers stay the same, so `PROTOCOL_VERSION` stays 9. Accepted limit: an older Companion reads the 409 as a failed response and shows its generic failure message, with no mismatch reason; in all four pairings of old and new versions, an accepted batch returns 204 and shows the handoff. Rejected: a `PROTOCOL_VERSION` bump, because no request body or header changes, no pairing loses a prior result, and a bump would answer HTTP 426 to every request from an older Companion.
+
+## Run and notice boundary
+
+Refuse an invalid Profile selector at the boundary so an explicit choice cannot become Default.
+
+Wait for the Note Index's first full scan before returning Literature Note
+keys. If the wait ends because the service stopped, return HTTP 404 so the
+Companion keeps its prior status. Returning a partial set as HTTP 200 would
+tell the Companion that unscanned notes do not exist.

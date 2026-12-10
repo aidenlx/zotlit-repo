@@ -21,6 +21,22 @@ a particular call receives. The active tab determines the field
 context and result, so the reader can edit one task with its relevant data
 and output together.
 
+The literature Item Snapshot and annotation example are independent selections.
+Choosing a built-in annotation changes the annotation preview and field values
+while the note result continues to use its selected Item Snapshot. Each example
+retains its own parent Item and attachment data, so fields and citations describe
+that example consistently. A selected example is preview data; annotation calls
+in the note continue to render with the data their source supplies.
+
+Both the note and annotation reading previews
+display image output with bundled placeholder images. This applies to built-in
+examples and annotations from the selected Item Snapshot. Image targets identify
+where a placeholder belongs; device image contents remain unread. The rendered
+Markdown retains its image references.
+
+Inserting annotations into a note stays with the Annotation Card menu action Insert into
+note.
+
 Both tabs edit the same Profile document through targeted source edits and
 share its undo history and invalid-draft rules from
 [ADR 0032](0032-the-template-workbench-edits-one-source-document.md). The Annotation

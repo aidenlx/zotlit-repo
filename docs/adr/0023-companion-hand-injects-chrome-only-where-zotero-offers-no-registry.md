@@ -31,10 +31,16 @@ does, and own the node's removal on disposal.
   pin, drag, reorder and persist loop is scoped to `_buttonContainer`, so none
   of them enumerate it. Injecting inside that container would silently occupy
   a slot in the reorder index.
+- `onMainWindowUnload` stops being a no-op, and `main.ts` now models
+  per-window state. Disposal removes the node from every still-open window and
+  looks up rather than touches closed ones, the rule `active-reader.ts` and
+  `application-blur.ts` already follow.
 - The button styles itself with `class="btn"`, `custom="true"` and two inline
   CSS custom properties, so the Companion still ships no stylesheet. This
   depends on core SCSS that is not plugin API; a Zotero redesign of the
   sidenav would break the look before it breaks the function.
+- `itemPaneSidenav.js` is identical in Zotero 9.0.3 and 10.0, so this needs no
+  version branch today. That is a fact about two releases, not a guarantee.
 - Injection is verified live over RDP rather than in Vitest. A fake faithful
   enough to prove placement would have to reproduce `connectedCallback`,
   `.pin-wrapper` layout and `render()`'s selector passes, and would then be
@@ -42,4 +48,4 @@ does, and own the node's removal on disposal.
 
 ## Literature Note column
 
-The item list holds an in-memory set of Indexed Keys. On successful status fetch, replace the set and repaint the registered column. Each successful reply replaces the key set in arrival order: although a background reply that started before a manual refresh and arrives after it could replace the manual result, the receiver reads keys at answer time (after `whenIndexed`), so a stale replacement would need an index change between two answers plus reversed completion order over loopback, which no normal workflow causes. Rejected: a request counter that applies only the newest request, because an older success would be lost whenever a newer refresh fails. [Note status response order](https://github.com/aidenlx/zotlit-repo/issues/94)
+The item list holds an in-memory set of Indexed Keys. On successful status fetch, replace the set and repaint the registered column. A focus-triggered fetch has a five-second minimum interval and avoids overlapping background fetches. A manual refresh bypasses the throttle and reports its outcome in a progress window. Each successful reply replaces the key set in arrival order: although a background reply that started before a manual refresh and arrives after it could replace the manual result, the receiver reads keys at answer time (after `whenIndexed`), so a stale replacement would need an index change between two answers plus reversed completion order over loopback, which no normal workflow causes. Rejected: a request counter that applies only the newest request, because an older success would be lost whenever a newer refresh fails. [Note status response order](https://github.com/aidenlx/zotlit-repo/issues/94)

@@ -8,6 +8,10 @@ An earlier design put automatic selection in a vault-owned ordered list of rules
 
 **An unevaluable match is a nonmatch with a diagnostic.** A leaf that names an unknown Collection or group, a leaf outside the contract, or a syntax error makes the Profile's match unevaluable: the Profile is skipped for every Item and its settings row shows the problem. A document that is excluded from the registry — a failed manifest, a colliding ID — is not a Profile and its match is inert; the existing excluded-documents banner is the signal. Configuration errors are visible where the configuration is, and never block new notes.
 
+**The Match tab is the editor.** The settings Profile row shows the match state (Manual only, Automatic, All items, Needs attention) and an Edit profile button that opens the Template Workbench View ([ADR 0044](0044-workbench-ui-is-headless-and-hosts-own-the-look.md), [ADR 0045](0045-the-profile-editor-is-a-dedicated-view-beside-the-markdown-view.md)). Its Match tab edits or removes the `match` key through targeted YAML edits, leaving the rest of the document untouched. The Match tab stays visible and disabled for Default (which carries no Match), and enabled for named Profiles.
+
+**The match travels with the Profile behind a toggle.** Share offers "Include match conditions", ticked by default; the import consent sheet shows the match in words behind an "Import match conditions" checkbox, also ticked. Omitting removes the key from the written file. Whether the names in a shared match mean anything in the recipient's Zotero is the user's concern; ZotLit does not repair references.
+
 ## Considered options
 
 - **Keep the ordered list in settings**: one place to inspect, and vault-bound references stay out of the document. Rejected because it is the one Profile fact outside the document, and the boundary it protected dissolves once references are names and sharing is opt-in.

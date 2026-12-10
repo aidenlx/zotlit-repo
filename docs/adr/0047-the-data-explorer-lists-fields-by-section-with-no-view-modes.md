@@ -22,7 +22,13 @@ tooltip and in Copy path, and search matches name, key, and value.
 
 Rows share one density. Each row carries two actions, Insert and a menu,
 revealed on hover or focus and always visible on touch; Copy value and the
-snippets live in the menu, which a right click also opens.
+snippets live in the menu, which a right click also opens. A section's closed
+state replaces the view mode in persisted view state. In Obsidian the pane
+menu and a view action collapse or expand every section, and the in-content
+heading appears only in a sidebar, where the native title is hidden.
+
+The note-name root hides `notePath` and `noteLink`, which the contract keeps
+as stubs that are empty for every item.
 
 ## Considered options
 
@@ -40,3 +46,13 @@ snippets live in the menu, which a right click also opens.
   `<%= zt.fileLink() %>`, so one form is wrong in the other engine.
 - **Liquid and Eta submenus when only Liquid is permitted**: a submenu with
   one entry adds a click for every Liquid-only author.
+
+## Data tree, search, and snippets
+
+Liquid can invoke a link helper through its accessor. Eta inserts
+the explicit call.
+
+### Explorer presentation and scrolling
+
+Offer only engines the host currently permits in template
+source.

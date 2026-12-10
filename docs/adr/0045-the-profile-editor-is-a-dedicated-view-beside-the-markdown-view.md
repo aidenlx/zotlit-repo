@@ -14,6 +14,28 @@ on disk with its diagnostics in Problems and on the settings row, which
 for a hand-edited file. External changes to the file arrive as one controller
 transaction that keeps the undo history.
 
+Fields and Preview are side panels of the Template Workbench View, and the
+Template Data Explorer is a standalone view with no editor link; see
+[ADR 0081](0081-fields-and-preview-are-side-panels-of-the-template-workbench-view.md)
+for the panel layout, window routing, and single-model rules. The Preview
+panel renders on the calling thread with no deadline through the plugin's
+real template pipeline with inert resolvers and displays through
+`MarkdownRenderer`; in update mode it shows the real Literature Note with its
+managed parts replaced when one exists.
+
+Customize creates or opens the Default document (`zotlit-profile.default.md`)
+before editing is enabled. A creation failure stays at that action with
+readable built-in source and an explicit retry. Closing without edits keeps
+the created customization. Existing files retain native autosave, merge, and
+File Recovery behavior; Preview and Run still use the current draft before
+save and during save failure. Concurrent customization opens the existing
+document when another attempt creates it first, preserving that document's
+contents. Default retains its identity, fallback role, and bindings in plugin
+settings. Restore built-in remains an explicit action with confirmation.
+
+One Template Document has one live text value across editors. An older file read cannot replace a
+newer live input.
+
 ## Considered options
 
 - **Augment the Markdown view with the shared extensions**: keeps one editor, but the master/slice model cannot run inside Obsidian's single editor, so Properties rows and the Annotation tab would need a second implementation.
@@ -26,3 +48,6 @@ transaction that keeps the undo history.
 ## Consequences
 
 - The Markdown view remains a full editor for the same file; the two views are one click apart.
+- The JavaScript Templates gate governs rendering only; the Template Workbench View edits an Eta or `js` document at any time.
+- Built-in inspection is read-only. Customize creates `zotlit-profile.default.md` before editing, which is the Eject; an existing customization opens its current document.
+- Run/Stop in the Preview panel pauses live rendering; a render in flight completes, because the pipeline runs on the calling thread.

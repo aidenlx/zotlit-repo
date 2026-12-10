@@ -82,3 +82,11 @@ combined memory use exceeds the default Node heap. The
 ## Scanner config synchronization
 
 Keep the rule blocks, severity translation, and ignore list aligned with the type-aware branch of `buildScannerEslintConfig` in `obsidianmd/obsidian-workflows`. The copy used `src/lint.ts` at revision `8167caed39664214d82c86fdfa32e06d8d55f61d`. The inherited scanner blocks lower other errors to advisory warnings and keep the `eslint-comments/*` severities. Use Oxlint directives for Obsidian rules because the scanner rejects their ESLint suppression.
+
+Read the selected app's minimum version from its package metadata for the unsupported-API rule. The root store manifest reflects stable ZotLit releases only.
+
+The review checks the code that ships. It skips test support (`__fixtures__`, `*.browser-test.*`, `*.bench.*`) and the development-only replica benchmark, which `__DEV__` gates and the bundle gate (`developmentOnly` in `packages/scripts/lib/shell/plugins.ts`) keeps out of `main.js`.
+
+The copied bibliography keeps an inline `font-variant` because clipboard HTML carries no stylesheet. The review turns `obsidianmd/no-static-styles-assignment` off for that file, as `packages/citations/oxlint.config.ts` does.
+
+Validate the manifest derived from each published plugin's package metadata because the checked-in manifest can still describe the last stable release.

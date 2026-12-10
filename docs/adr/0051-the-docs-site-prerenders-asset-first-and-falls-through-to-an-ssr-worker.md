@@ -12,3 +12,21 @@ Markdown negotiation is the one place where asset-first costs something. An agen
 - The worst case is a degradation, not an outage: with the quota exhausted, worker-first HTML paths fall back to their prerendered assets — losing negotiation, keeping the pages — and the SSR routes stay unavailable until the UTC reset.
 - Adding a request-time feature means dropping one route out of the prerender list, not moving the site to another platform. Cloudflare bindings stay available to every server route.
 - Authored Markdown stays a build output of the content pipeline rather than a runtime conversion, so the Markdown edition of a page is reviewable in the repo and identical for every consumer.
+
+## Machine routes and page metadata
+
+The docs loader has no icon plugin: `apps/docs/src/lib/sidebar-tree.ts` projects the page tree to a typed shape that the server function can serialize, with icon names in place of React elements, and the layout route resolves those names through one closed map (and the content schemas accept only names in that map) so icons prerender at build time. Rejected: loading any Lucide icon name in the browser through `lucide-react/dynamic`, because the prerendered HTML then has no icon and the icon appears late. Accepted limit: the icon map holds only `Book` (add new icons to the map when needed) and the projection keeps only text labels (no loader produces React-element labels). [Sidebar serialization](https://github.com/aidenlx/zotlit-repo/issues/104) · [PR 247](https://github.com/aidenlx/zotlit-repo/pull/247)
+
+## Shared page components
+
+The legacy notice uses the redirect's `from=v1` and `src` query values. Treat a locale hint alone as insufficient to show it. Validate the source as a path before appending it to the fixed archive origin. Because the prerender has no arrival query, the notice reads the router location in the browser after hydration, so prerendered HTML shows no notice and a client navigation removes it; dismissal applies to the arrival URL's path and query. Accepted limit: dismissal is kept in memory only (returning to the same arrival URL in the same session keeps the notice dismissed, while a reload shows it again). [Redirect notice](https://github.com/aidenlx/zotlit-repo/issues/105) · [PR 247](https://github.com/aidenlx/zotlit-repo/pull/247)
+
+## Markdown assets and links
+
+Rewrite localized Markdown link destinations by source offset to preserve code, image destinations, labels, titles, and unrelated URLs. A Markdown destination that starts with `\/` is localized as one that starts with `/`, and the English direction decodes backslash escapes to find the `/zh-CN` prefix before removing it. Accepted limit: a character reference such as `&#47;` or `&sol;` at the start of a destination stays as written. [Link rewriting](https://github.com/aidenlx/zotlit-repo/issues/113) · [PR 243](https://github.com/aidenlx/zotlit-repo/pull/243)
+
+## Release-data boundary
+
+Release API calls run in the Worker and use its GitHub token only for the API host. Raw files and GitHub assets that redirect to storage use unauthenticated requests. An unavailable lookup omits its affected facts. Each fetch checks its response against an Effect schema — releases, plugin manifests, Companion manifests, repository stars, and plugin statistics — and returns null when the shape does not match, so a malformed Companion manifest removes only the Companion facts. Accepted limit: validation is per response, so one malformed entry in the GitHub release list drops the whole list (leaving release dates and the Obsidian pre-release ledger unavailable until corrected), and a manifest `version` must be valid SemVer for channel comparison. [Release snapshot validation](https://github.com/aidenlx/zotlit-repo/issues/117) · [PR 247](https://github.com/aidenlx/zotlit-repo/pull/247)
+
+The stable plugin ledger follows the publish repository's manifest. Choose the highest semver pre-release rather than relying on GitHub creation order, which a re-cut tag can change.

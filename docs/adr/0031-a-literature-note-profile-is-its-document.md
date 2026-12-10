@@ -6,7 +6,7 @@ Spec [#865](https://github.com/aidenlx/zotlit/issues/865) shipped a Literature N
 
 **The default Profile is the one settings record.** Its total bindings stay in `data.json` as the settings a new user expects to find in the settings tab; its look is the built-in template until the user ejects `zotlit-profile.default.md`, whose manifest carries the reserved `id: default` and no bindings (bindings there are a validation error). Existence of that file _is_ the ejected state — `data.json` keeps no document pointer at all. ADR 0027's sparse-over-total-root inheritance is unchanged; only the root's home is named. A sender is expected to leave folder keys unset so a shared file lands notes in the recipient's default folders, and the import preview shows folder and style as editable before anything is written.
 
-**The file is the editor.** The settings tab keeps the Profile list, the default Profile's binding rows, and Open / Duplicate / Delete actions; editing any other Profile means editing its file, in keeping with [Obsidian ADR 0017](../../apps/obsidian/docs/adr/0017-workbench-mutates-frontmatter-config-vault-files-stay-agent-edited.md)'s line that vault files stay user- and agent-edited.
+**The file is the editor.** The settings tab keeps the Profile list, the default Profile's binding rows, and Open / Duplicate / Delete actions; editing any other Profile means editing its file, in keeping with [Obsidian ADR 0017](../../apps/obsidian/docs/adr/0017-workbench-mutates-frontmatter-config-vault-files-stay-agent-edited.md)'s line that vault files stay user- and agent-edited. A new `ProfileService` is the registry — fed by `TemplateService`'s document events filtered on the prefix, owning Profile resolution, create, duplicate, and delete-as-move, and refusing every resolution until the folder scan completes, so a note operation that runs earlier cannot misreport a Profile as unknown. The Pack install/revert service and its `note.template-pack-installs` records are deleted; the partial-bundling export survives as a pure function for the sharing prototype to reuse or drop.
 
 ## Considered options
 
@@ -16,5 +16,10 @@ Spec [#865](https://github.com/aidenlx/zotlit/issues/865) shipped a Literature N
 
 ## Consequences
 
+- The v9→v10 settings migration and the legacy converter ([#903](https://github.com/aidenlx/zotlit/issues/903)'s read-only window and prompted one-shot conversion are untouched) target the file format directly; the converter writes `zotlit-profile.default.md`. `note.profiles`, `note.template-pack-installs`, and the default's `document` pointer are removed rather than migrated; dev and Fixture vaults are rebuilt.
 - In-vault overwrites bypass the refuse-on-user-edit gate the Pack service had; the second-edition consequences dialog at the import seam is the remaining guard, and [#913](https://github.com/aidenlx/zotlit/issues/913) decides what that seam is.
 - [#914](https://github.com/aidenlx/zotlit/issues/914)'s create dialog writes a file; duplicate is a file copy; "duplicating Default is where a document first hits disk" dissolves — every non-default Profile is a file from birth. The Workbench keeps inspect commands for Profiles; an agent edits the file directly.
+
+## Manifest ranges and pack operations
+
+Include the reserved Citation Template when the Profile calls it, because a document that carries partials renders with those partials alone. [ADR 0136](0136-a-document-that-carries-partials-renders-over-the-vault-partials.md) changes this rule: such a document renders over the vault's Shared Partials and Citation Template. Import uses the recipient's Citation Template.

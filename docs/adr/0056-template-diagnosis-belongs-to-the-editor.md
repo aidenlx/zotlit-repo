@@ -25,13 +25,89 @@ Diagnosis leads with a plain explanation and a text suggestion for what to
 check or change. The Problems area performs no repair at all — every diagnosis
 keeps text suggestions alone, and readers make repairs through the normal
 editor and settings; diagnostic controls serve navigation, disclosure, and
-reporting. This keeps the Problems area simple and avoids a second set of
+reporting. Unpack partials lives in the editor's Partials menu (beside the
+vault's partials and New partial, offered only while the open document carries
+bundled partials), and the `bundled-partial` problem names that route in its
+suggestion. This keeps the Problems area simple and avoids a second set of
 editing workflows.
 
+The repair location is separate from the engine's reported location and is
+verified by one rule: the source this render read holds a call naming the
+template the engine blamed, or the partial it could not resolve. That call is
+the repair target and outranks the part the failure was reported under,
+because a failure inside a called template (such as the walkthrough's Citation
+text error caused by data from its calling note) is repaired where it was
+called. A template the engine never resolved gets no reported location at all, since nothing was read there,
+and a caller is recorded only when the failure names a document path rather
+than a placeholder reference. Everything else leaves the repair location
+absent and says so. A source that spells the blamed template at
+several calls leaves the location absent (the exception is an unresolved
+partial, where every call naming it is broken by the same missing document so
+the first call is the target). Unknown failures get a plain fallback
+explanation with their original evidence; unavailable locations are stated
+explicitly. Technical details start collapsed, with Copy error report
+available beside the disclosure.
+
+The copied report preserves the original engine message and available error
+name, stack, causes, source excerpt, and reported location. The report's own
+labels and its `unavailable` marker stay English whatever language the
+explanation above them is read in, keeping pasted reports comparable alongside
+untranslated engine output, while the explanation, disclosure label, and
+reporting controls stay localized. The report remains tied to that attempt
+while the reader edits or changes the selection. This gives issue investigation the original evidence while researchers can work from the plain explanation.
 The copied report remains suitable for the existing debug-log collection
 workflow; full logs and template-data exports remain separate, explicit
 collection steps. The report is a bounded local record for inspection and
 manual sharing.
+
+Preview retention is per preview surface. One attempt renders the note name,
+the note body, the annotation, the Citation text, and a Shared Partial apart:
+the note name renders first in its own guarded step ahead of the note body, so
+a mistake in the Filename Template leaves the body, Managed Frontmatter, and
+Managed Region on screen, while a mistake elsewhere leaves the last working
+note name standing, and a note that failed beside a working annotation keeps
+the last working note while the annotation updates. Preview failures retain the last successful output for the
+same Template Document and preview selection, labeled Showing the last
+successful preview; a change to the Template Document, Item, Annotation,
+example, root, caller Profile, mode, or variant shows Preview unavailable when
+the retained output no longer matches. This gives the researcher a useful comparison while repairing source and keeps output from another preview selection out of that comparison. A document that fails to parse is a
+separate failure input from a paused or not-yet-ready hold: it takes the
+retained-preview sentence and offers Show problem like a render failure, while
+other holds, on-demand waits, and pending live checks keep their own wording. One sentence over both causes was the wrong-cause failure the design guide names.
+
+The area shows one full explanation at a time with a selector for detected
+problems. A problem's identity holds no offset — typing above a failed call
+shifts offsets without repairing it, and an identity that moved with them
+read as a repair the reader never made — so what distinguishes two problems is
+the code, the named object, and the reported section; a failure with no
+verified object or repair call is its own problem each time (equal message
+text alone establishes nothing). Occurrences group when their cause and repair
+target match. Counts name the problems found, including when a parser can only
+report its first error. A compact area follows the first problem found; an
+open area holds the selected problem from the moment it opens (whether chosen
+or first) so checks do not change the explanation under the reader, and lets
+go once a check finds nothing at all or the reader reclaims the area. If the
+held problem resolves while others remain, its resolved state offers Next
+problem so the reader controls the change of explanation; a check that finds
+nothing ends the reading so the next failure arrives as itself rather than as
+a resolved state with Next problem.
+
+Source and Problems share the editor. An open Problems area takes a settled
+CSS share of the editor pane (rather than measuring content height in
+JavaScript), set by a draggable, keyboard-accessible divider and retained
+through content changes, switching problems, checks, and reopening without
+shifting source. Expand — or a pane with no room for the split — gives the
+explanation the whole pane while source keeps a flexible height; navigating to
+the source leaves Expand behind and returns the area to its settled share
+first so it never sends the reader to hidden source.
+
+Edits await the next automatic check, or Run in on-demand mode. Only a
+successful applicable check clears the failure and publishes new output;
+superseded or abandoned attempts cannot replace the current result or report.
+An open Problems area keeps its share and shows No problems found in this
+preview until the reader returns to the template or collapses it. The
+inspected failure remains available as Copy last error report. A collapsed
+area clears its warning and stays collapsed after success.
 
 ## Considered options
 
@@ -62,7 +138,12 @@ manual sharing.
 ## Consequences
 
 The Problems area uses editor space when expanded. Its space limits need to
-preserve useful editing room.
+preserve useful editing room. The
+detected-problem selector extends the first-only validation presentation in
+[ADR 0032](0032-the-template-workbench-edits-one-source-document.md); parsers can still
+stop at their first error. Draft saving and note-operation retry behavior
+remain independent of preview success. Diagnostic suggestions require no
+repair-command registry or mutation handlers.
 
 This extends the local Annotation-format diagnosis in
 [ADR 0041](0041-annotation-format-has-its-own-workbench-tab.md) and follows the

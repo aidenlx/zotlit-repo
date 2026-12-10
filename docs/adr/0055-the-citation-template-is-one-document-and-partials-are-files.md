@@ -6,4 +6,10 @@ After the Literature Note Template moved into one Profile document per Profile (
 
 **Shared Partials are files; the manifest copy is a transport.** A partial is `zotlit-partial.<name>.md`, vault-global in one flat namespace, per [ADR 0025](0025-literature-note-template-is-one-document-per-profile.md)'s ruling. The Profile manifest's `partials` list exists only so a Profile shares as one pasteable file: import unpacks each entry to a file, and a document opened for editing that still carries one reports a `bundled-partial` problem directing the reader to Unpack partials in the Partials menu ([ADR 0056](0056-template-diagnosis-belongs-to-the-editor.md)). A partial has no root data of its own; the Workbench previews it under a context the user chooses — Note, Annotation, or Citation — and remembers per file. Inference from callers was rejected: it fails on an unused partial and on one called from two roots.
 
+**Plain documents, prefix classification.** A citation or partial document is an optional YAML manifest carrying `language`, then one source; no frontmatter means Liquid. The template folder classifies by prefix — `zotlit-profile.`, `zotlit-citation`, `zotlit-partial.` — and reports any other `zotlit-` file once in settings. A one-shot converter, the same prompted and byte-verified pass that folds the note slots, folds `cite` plus `cite2` into the if/else form and renames each bare partial. Only the 2.1.x shipped shapes convert.
+
 **Dependencies stay a recommendation.** The textual dependency scan preselects the Share checklist and does nothing else: no reverse index, no "used by" cue, no scan-based problems. A missing partial is the engine's own render failure, surfaced as a diagnostic that names the partial with Create and Pick actions in the Workbench, and as a refused Literature Note render with an Open template workbench action in the vault. A note with a silent hole was rejected in favour of a refused write.
+
+A Shared Partial cannot take a registered template slot name because the facade has one namespace.
+
+An inert file with readable source can travel because the recipient's JavaScript Templates setting controls its execution.

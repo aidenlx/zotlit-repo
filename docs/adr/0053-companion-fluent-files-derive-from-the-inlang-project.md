@@ -20,6 +20,9 @@ compiler produces.
 
 ## Consequences
 
+- `@zotlit/obsidian-i18n/compiler` exposes its message-data step (project load,
+  bundle compilation, reports) apart from facade and pack emission; the
+  Obsidian build excludes `zotero.`, the Companion build selects it.
 - The Obsidian compiler takes `includeMessages`, a list of bundle IDs that
   enter the facade and every Language Pack despite the `zotero.` exclusion,
   exported under their literal string name (`m["zotero.prefs_notify_enable.label"]()`)

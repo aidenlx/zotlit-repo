@@ -11,5 +11,6 @@ The Zotero profile directory and data directory are absolute machine-specific pa
 ## Consequences
 
 - The settings service stays purely about synced settings — no device partition, no `app`/localStorage dependency.
+- A beta tester who had set a custom Zotero path before this change re-selects it once after updating (its old synced value is ignored). The fresh-device notice guides that: when the resolved database file is absent, the database layer emits a `db-file-missing` signal that a subscriber in `library-view` renders as a notice whose action opens the Library View.
 - Reversing to synced storage would require reintroducing the two keys to the schema; the per-device values do not sync.
 - Zotero connection health is a per-device condition, so the fresh-device condition is detected and signalled by the database layer — not the synced-state-driven release service — while a subscriber in `library-view` renders the notice.

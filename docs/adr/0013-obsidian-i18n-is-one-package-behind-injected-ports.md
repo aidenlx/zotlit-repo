@@ -47,7 +47,13 @@ ZotLit or package-global locale state.
 
 ## Obsidian startup, consent, and installation
 
-Reset Language Packs deletes every key
+Set the message runtime's locale and apply a validated cached pack before
+the service graph builds because early notices already use the message
+facade. Resource Releases supply
+the pack for the running plugin version, so its Messages match that build.
+
+A reset interrupts the download and its waiters. The active pack stays
+applied until restart. Reset Language Packs deletes every key
 under `<namespace>:i18n:pack:` and `<namespace>:i18n:consent:` in the vault's
 device storage, so it removes the packs and consents of each plugin version,
 not only of the running build; a reset and a downgrade then offer the pack

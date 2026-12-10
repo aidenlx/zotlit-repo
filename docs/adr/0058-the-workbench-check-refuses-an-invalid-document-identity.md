@@ -41,7 +41,19 @@ shapes stand and the `check` guide topic states the rule.
 - The Note Preview keeps rendering a draft whose ID fails the rule, with the
   draft's own bindings. It is a human surface, so ADR 0031 and ADR 0039 apply
   there: an invalid document is diagnosed where it lives and blocks nothing.
+  `bindDraftProfile` therefore exposes a validated entry point and a separately
+  named unvalidated one, rather than one entry point with a cast inside it.
 - Both refusals were added while Template Workbench CLI Contract 7 was
   unreleased, so the version does not move for them. A refusal added to a
   published contract would move it, because a call that used to succeed now
   fails.
+
+### CLI request and fault boundaries
+
+Data discovery parses accessors without evaluating arbitrary expressions.
+
+### Check Attempt and source evidence
+
+Apply output and evidence selectors
+after the attempt finishes, to a separate response copy. A subsequent lookup
+can disclose evidence omitted from the original response.

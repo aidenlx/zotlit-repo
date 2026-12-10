@@ -42,3 +42,9 @@ serves both the template harvest and the Paired Zotero.
 - After a Paired Zotero session the database drifts from the Fixture Spec; rebuilding
   the Fixture is the reset. The Fixture is disposable by design, so this is
   accepted.
+
+### Fixture archive, layout, and forks
+
+Fork reserves a new path exclusively, snapshots SQLite with its
+committed WAL data, and copies owned assets. A fork can be changed
+or removed independently.
