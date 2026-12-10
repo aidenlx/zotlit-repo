@@ -61,6 +61,8 @@ const domError = (cause: unknown, ...names: string[]) =>
 
 const absent = (cause: unknown) => domError(cause, "NotFoundError");
 
+const SAH_POOL_SLOTS = ".opaque";
+
 export type PoolRemoval = "removed" | "gone" | "outside" | "not-folder";
 
 /**
@@ -75,10 +77,12 @@ export function poolPath(directory: string): readonly string[] | null {
 }
 
 /**
- * Removes the pool directory of this vault from the origin private file
- * system. The directory comes from the same place that the store opens it
- * from (`ReplicaRoot.poolDirectory`), so the removal takes no guess about the
- * form of the vault ID; it removes only a folder strictly inside `zotlit`.
+ * Removes the replica of this vault from the origin private file system: the
+ * slot files of its pool, then the vault folder once nothing else is in it.
+ * Other entries of the vault folder, such as attachment files, stay. The
+ * directory comes from the same place that the store opens it from
+ * (`ReplicaRoot.poolDirectory`), so the removal takes no guess about the form
+ * of the vault ID; it touches only a folder strictly inside `zotlit`.
  */
 export async function deleteVaultPool(
   open: () => Promise<OriginDirectory>,
@@ -95,11 +99,18 @@ export async function deleteVaultPool(
     folder = next;
   }
   if (await absentIn(folder, name)) return "gone";
-  if (!(await folderIn(folder, name))) return "not-folder";
+  const pool = await folderIn(folder, name);
+  if (!pool) return "not-folder";
   try {
-    await folder.removeEntry(name, { recursive: true });
+    await pool.removeEntry(SAH_POOL_SLOTS, { recursive: true });
   } catch (cause) {
     if (!absent(cause)) throw cause;
+  }
+  try {
+    await folder.removeEntry(name, { recursive: false });
+  } catch (cause) {
+    if (!domError(cause, "NotFoundError", "InvalidModificationError"))
+      throw cause;
   }
   return "removed";
 }
@@ -159,8 +170,6 @@ export interface OriginDirectory {
   removeEntry(name: string, options: { recursive: boolean }): Promise<void>;
   values(): AsyncIterable<OriginEntry>;
 }
-
-const SAH_POOL_SLOTS = ".opaque";
 
 function originDirectory(handle: FileSystemDirectoryHandle): OriginDirectory {
   return {
