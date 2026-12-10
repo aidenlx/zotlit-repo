@@ -15,7 +15,7 @@ To compare papers from a Zotero collection, start with <LessonLink slug="literat
 
 The Library View is a tab that lists your Zotero library inside Obsidian. Use it to find a paper and open its PDF, write its literature note, or cite it. Browsing and searching only read your library. Editing an annotation in the [Reading Card](#reading-card) changes it in Zotero. Reading a PDF can also update its read time, as described in [Open an item's PDF in Obsidian](/docs/how-to/open-pdf-in-obsidian#recently-read).
 
-The Library View reads the Zotero database directly. Zotero does not need to be open, and you do not need ZotLit Companion, the Zotero add-on, to browse, search, or open a PDF.
+On a computer with Zotero, the Library View reads the Zotero database directly. Zotero does not need to be open, and you do not need ZotLit Companion, the Zotero add-on, to browse, search, or open a PDF.
 
 ## Open the Library View [#open]
 
@@ -40,6 +40,17 @@ ZotLit looks for your library in the default Zotero profile. When it finds no da
 When ZotLit cannot find Zotero, it also shows the notice <UiLabel name={m.notice_db_not_found_on_device()} /> The notice has a <UiLabel name={m.notice_db_not_found_action()} /> button that opens the Library View. Only one such notice shows at a time. It does not show while a Library View is open, and it goes away once ZotLit reads your database again.
 
 If the database was readable and a later read fails, the view keeps the papers it read last. A note above the list says: <UiLabel name={m.library_view_refresh_failed()} /> Its <UiLabel name={m.library_view_locate()} /> button lets you choose the folder again in case it has moved.
+
+## On a phone or a tablet [#phone]
+
+On a phone or a tablet, the Library View lists your [Zotero online library](/docs/how-to/use-zotero-online-library). Browsing, search, filters, the Reading Card, and citations work from the copy of the library on the device. These parts differ from the rest of this page:
+
+- The view opens with no setup banner and no cursor in the search box, so the keyboard stays closed until you select the box.
+- Until your library can be read, the list says <UiLabel name={m.library_view_online_unavailable()} /> with the reason, such as a missing API key or a missing ZotLit Resource Pack. Select <UiLabel name={m.welcome_action_open_settings()} /> to fix it.
+- The <UiLabel name={m.library_view_card_more()} /> button of the [Reading Card](#reading-card) opens the row menu.
+- A paper with a literature note has <UiLabel name={m.library_view_menu_open_note()} />. To write a new note, use ZotLit on a computer.
+- A PDF or another file does not open in Obsidian. ZotLit shows <UiLabel name={m.notice_open_mobile_unsupported()} /> Select <UiLabel name={m.notice_open_mobile_web_action()} /> to go to the file in your library on zotero.org.
+- The Reading Card shows the paper's annotations, with no <UiLabel name={m.library_view_card_open_in_annot_view()} /> icon. Edit annotations on a computer.
 
 ## Pick what the list shows [#tree]
 

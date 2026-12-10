@@ -15,7 +15,7 @@ import { m } from "#paraglide/messages.js";
 
 文库视图是一个在 Obsidian 内列出你的 Zotero 文库的标签页。你可以用它来查找文献并打开其 PDF、撰写其文献笔记或插入引用。浏览和搜索仅会读取你的文库。在[阅读卡片](#reading-card)中编辑标注会同步修改 Zotero 中的内容。阅读 PDF 还可以更新其阅读时间，详见[在 Obsidian 中打开条目的 PDF](/docs/how-to/open-pdf-in-obsidian#recently-read)。
 
-文库视图直接读取 Zotero 数据库。浏览、搜索或打开 PDF 时，Zotero 无需保持运行，也不需要安装 ZotLit Companion（Zotero 插件）。
+在装有 Zotero 的电脑上，文库视图直接读取 Zotero 数据库。浏览、搜索或打开 PDF 时，Zotero 无需保持运行，也不需要安装 ZotLit Companion（Zotero 插件）。
 
 ## 打开文库视图 [#open]
 
@@ -40,6 +40,17 @@ ZotLit 会在默认的 Zotero 配置文件中查找文库。如果未在那里�
 当 ZotLit 找不到 Zotero 时，还会显示提示 <UiLabel name={m.notice_db_not_found_on_device()} />。该提示包含一个打开文库视图的 <UiLabel name={m.notice_db_not_found_action()} /> 按钮。此类通知一次仅显示一条。文库视图处于打开状态时不会弹出该通知，而在 ZotLit 重新读取到数据库后通知会自动消失。
 
 如果数据库原先可读但后续读取失败，视图会保留上次读取到的文献。列表上方会显示提示：<UiLabel name={m.library_view_refresh_failed()} />。其附带的 <UiLabel name={m.library_view_locate()} /> 按钮允许你在文件夹移动后重新选择它。
+
+## 在手机或平板上 [#phone]
+
+在手机或平板上，文库视图列出你的 [Zotero 在线文库](/docs/how-to/use-zotero-online-library)。浏览、搜索、筛选、阅读卡片和引用都使用设备上的文库副本。以下几点与本页其他部分不同：
+
+- 视图打开时没有设置横幅，光标也不在搜索框中，因此点击搜索框之前不会弹出键盘。
+- 在文库可以读取之前，列表会显示 <UiLabel name={m.library_view_online_unavailable()} /> 和原因，例如缺少 API 密钥或未安装 ZotLit Resource Pack。点击 <UiLabel name={m.welcome_action_open_settings()} /> 进行处理。
+- [阅读卡片](#reading-card)上的 <UiLabel name={m.library_view_card_more()} /> 按钮可打开行菜单。
+- 已有文献笔记的文献会显示 <UiLabel name={m.library_view_menu_open_note()} />。若要撰写新笔记，请在电脑上使用 ZotLit。
+- PDF 和其他文件无法在 Obsidian 中打开。ZotLit 会显示 <UiLabel name={m.notice_open_mobile_unsupported()} /> 点击 <UiLabel name={m.notice_open_mobile_web_action()} /> 可在 zotero.org 上的文库中找到该文件。
+- 阅读卡片会显示文献的标注，但没有 <UiLabel name={m.library_view_card_open_in_annot_view()} /> 图标。请在电脑上编辑标注。
 
 ## 选择列表显示的内容 [#tree]
 
