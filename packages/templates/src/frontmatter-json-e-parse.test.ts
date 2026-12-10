@@ -1,10 +1,10 @@
-import jsonE from "json-e";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderJsonEFrontmatterValue } from "./frontmatter.ts";
 import { templateParseFailure } from "./template-parse.ts";
 
 import { Parser } from "#json-e/parser";
+import jsonE from "#json-e/render";
 
 const OPERATION_TIMESTAMP = Temporal.Instant.from("2026-08-28T01:02:03Z");
 

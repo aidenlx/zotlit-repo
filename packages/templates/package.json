@@ -6,6 +6,10 @@
   "sideEffects": false,
   "imports": {
     "#defaults/*": "./defaults/*",
+    "#json-e/render": {
+      "types": "./src/json-e-render.d.ts",
+      "default": "json-e/src/index.js"
+    },
     "#json-e/error": {
       "types": "./src/json-e-error.d.ts",
       "default": "json-e/src/error.js"

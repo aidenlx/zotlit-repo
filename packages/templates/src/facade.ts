@@ -237,7 +237,10 @@ export class TemplateFacade {
 
   define(name: string, source: string, language: TemplateLanguage): void {
     if (language === "eta") {
-      const { engine } = this.#requireEta(name);
+      // The refusal is ZotLit's fixed text: record it like a failed parse.
+      const { engine } = parseTemplateSource({ source, name }, () =>
+        this.#requireEta(name),
+      );
       parseTemplateSource(
         { source, name },
         () => engine.define(name, source),
@@ -627,7 +630,9 @@ export class TemplateFacade {
       return this.#transform(name, out);
     }
 
-    const eta = this.#requireEta(name);
+    const eta = parseTemplateSource({ source, name }, () =>
+      this.#requireEta(name),
+    );
     const template = parseTemplateSource(
       { source, name },
       () => eta.engine.compile(source),

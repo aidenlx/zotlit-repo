@@ -1,5 +1,3 @@
-import jsonE from "json-e";
-
 import { basename } from "./basename.ts";
 import { RESERVED_FRONTMATTER_KEYS } from "./constants.ts";
 import { sameJsonESyntaxError } from "./frontmatter-json-e-parse.ts";
@@ -7,6 +5,8 @@ import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
 import { parseTemplateSource } from "./template-parse.ts";
 
 import { SyntaxError as JsonESyntaxError } from "#json-e/error";
+// json-e's source modules, so its error classes are the ones that the re-parse and errorClassName import.
+import jsonE from "#json-e/render";
 
 const ENVELOPE_KEY = "value";
 const MAX_OUTPUT_DEPTH = 32;

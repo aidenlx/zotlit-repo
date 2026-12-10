@@ -99,7 +99,7 @@ function reports(source: string, data: Data): string[] {
     javascript: grantJavaScriptTemplates(),
   });
   expect(result.diagnostics).not.toHaveLength(0);
-  return result.diagnostics.map((diagnostic) =>
+  const texts = result.diagnostics.map((diagnostic) =>
     formatRenderReport(
       captureRenderReport({
         diagnostic,
@@ -116,6 +116,18 @@ function reports(source: string, data: Data): string[] {
       }),
     ),
   );
+  // An Eta case proves that Eta ran: each failure names an Eta error class.
+  const eta = source.includes("\nlanguage: eta\n");
+  expect(
+    result.diagnostics.filter(
+      ({ evidence }) =>
+        eta &&
+        !evidence?.public?.classes.some((name) =>
+          ["Eta RuntimeError", "Eta ParseError"].includes(name),
+        ),
+    ),
+  ).toEqual([]);
+  return texts;
 }
 
 /** Reports of one failure with two sets of data, from one call site so both stacks name the same frame. */
@@ -342,6 +354,29 @@ ${failing}
 ${failing}
 `;
     expect(reports(twice, other)[0]).toContain("Source excerpt: unavailable");
+  });
+});
+
+describe("an Eta Profile while JavaScript Templates are off", () => {
+  it("names the reason, which is ZotLit's own fixed text", () => {
+    const result = renderProfile(eta("<%= zt.title %>"), other.snapshot, {
+      annotation: other.annotation,
+    });
+    const [text] = result.diagnostics.map((diagnostic) =>
+      formatRenderReport(
+        captureRenderReport({
+          diagnostic,
+          identity: result,
+          trigger: "explicit",
+          sequence: 1,
+          capturedAt: "2026-12-10T00:00:00Z",
+          context: {},
+        }),
+      ),
+    );
+    expect(text).toContain(
+      "Eta templates need JavaScript Templates, which are off on this device",
+    );
   });
 });
 
