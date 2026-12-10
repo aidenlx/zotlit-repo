@@ -1,16 +1,13 @@
-import { Layer, ManagedRuntime } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
+import type { HttpClientError, HttpMethod } from "effect/http";
+import { HttpBody, HttpClientRequest } from "effect/http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import { AbortError } from "@zotlit/plugin-kernel/abort-error.ts";
 import { runtimeServices } from "@zotlit/plugin-kernel/effect-services.ts";
-import { sendToZotero, ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
-import type {
-  ZoteroAnswer,
-  ZoteroRequest,
-} from "@zotlit/plugin-kernel/zotero-http.ts";
+import { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 
 import { layerZoteroHttpNode } from "./zotero-http-node.ts";
 
@@ -21,19 +18,51 @@ const runtime = ManagedRuntime.make(
 );
 afterAll(() => runtime.dispose());
 
-async function send(
+interface Answer {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly text: string;
+}
+
+function exchange(
   origin: string,
-  init: Omit<ZoteroRequest, "port" | "path"> & {
+  {
+    path = "/",
+    method = "GET",
+    headers = {},
+    body,
+    signal,
+  }: {
     path?: string;
+    method?: HttpMethod.HttpMethod;
+    headers?: Record<string, string>;
+    body?: string;
     signal?: AbortSignal;
   } = {},
-): Promise<ZoteroAnswer> {
-  const http = await runtime.runPromise(ZoteroHttp);
-  return sendToZotero(runtime, http, {
-    port: Number(new URL(origin).port),
-    path: "/",
-    ...init,
-  });
+): Promise<Exit.Exit<Answer, HttpClientError.HttpClientError>> {
+  const request = HttpClientRequest.make(method)(`${origin}${path}`, {
+    body: body === undefined ? undefined : HttpBody.text(body),
+  }).pipe(HttpClientRequest.setHeaders(headers));
+  return runtime.runPromiseExit(
+    Effect.gen(function* () {
+      const response = yield* (yield* ZoteroHttp).execute(request);
+      return {
+        status: response.status,
+        headers: new Headers(response.headers),
+        text: yield* response.text,
+      };
+    }),
+    { signal },
+  );
+}
+
+async function send(
+  origin: string,
+  init?: Parameters<typeof exchange>[1],
+): Promise<Answer> {
+  const exit = await exchange(origin, init);
+  if (Exit.isFailure(exit)) throw new Error("the exchange failed");
+  return exit.value;
 }
 
 type Handler = (
@@ -212,31 +241,34 @@ describe("ZoteroHttp over node:http", () => {
     expect(response.headers.get("link")).toBe("<a>; rel=next, <b>; rel=last");
   });
 
-  it("rejects with a TypeError when nothing holds the port", async () => {
+  it("fails with a transport error when nothing holds the port", async () => {
     const closed = await serve((_, response) => {
       response.end();
     });
     const { origin } = closed;
     await closed[Symbol.asyncDispose]();
 
-    await expect(send(origin)).rejects.toThrow(TypeError);
+    const exit = await exchange(origin);
+
+    const error = Exit.findErrorOption(exit);
+    expect(Option.isSome(error) && error.value.reason._tag).toBe(
+      "TransportError",
+    );
   });
 
-  it("rejects with an AbortError when the signal aborts before the answer", async () => {
+  it("interrupts the exchange when the signal aborts before the answer", async () => {
     const arrived = Promise.withResolvers<void>();
     await using server = await serve(() => arrived.resolve());
     const controller = new AbortController();
 
-    const pending = send(server.origin, { signal: controller.signal });
+    const pending = exchange(server.origin, { signal: controller.signal });
     await arrived.promise;
     controller.abort();
 
-    await expect(pending).rejects.toSatisfy((error: unknown) =>
-      AbortError.test(error),
-    );
+    expect(Exit.hasInterrupts(await pending)).toBe(true);
   });
 
-  it("rejects with an AbortError when the signal aborts mid-body", async () => {
+  it("interrupts the exchange when the signal aborts mid-body", async () => {
     const started = Promise.withResolvers<void>();
     await using server = await serve((_, response) => {
       response.writeHead(200, { "Content-Length": "10" }).write("half");
@@ -244,16 +276,14 @@ describe("ZoteroHttp over node:http", () => {
     });
     const controller = new AbortController();
 
-    const pending = send(server.origin, { signal: controller.signal });
+    const pending = exchange(server.origin, { signal: controller.signal });
     await started.promise;
     controller.abort();
 
-    await expect(pending).rejects.toSatisfy((error: unknown) =>
-      AbortError.test(error),
-    );
+    expect(Exit.hasInterrupts(await pending)).toBe(true);
   });
 
-  it("rejects an already-aborted signal without reaching the server", async () => {
+  it("interrupts an already-aborted signal without reaching the server", async () => {
     const arrived = Promise.withResolvers<void>();
     await using server = await serve((_, response) => {
       arrived.resolve();
@@ -262,9 +292,9 @@ describe("ZoteroHttp over node:http", () => {
     let reached = false;
     void arrived.promise.then(() => (reached = true));
 
-    await expect(
-      send(server.origin, { signal: AbortSignal.abort() }),
-    ).rejects.toSatisfy((error: unknown) => AbortError.test(error));
+    const exit = await exchange(server.origin, { signal: AbortSignal.abort() });
+
+    expect(Exit.hasInterrupts(exit)).toBe(true);
     expect(reached).toBe(false);
   });
 });

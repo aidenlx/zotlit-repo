@@ -16,6 +16,7 @@ import {
   digestAttachmentPdf,
   environment,
   isZoteroReaderOpen,
+  m,
   openZoteroReader,
   prepareAuthorizationFixture,
   readAnnotationState,
@@ -25,6 +26,7 @@ import {
   serverID,
   vaultId,
   restorePairedFixture,
+  setLocalApi,
 } from "./paired-run-fixture.ts";
 import type { ZoteroRdp } from "./paired-zotero.ts";
 import {
@@ -716,7 +718,209 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
       });
     }, 120000);
   });
+
+  describe("Tier 5 — the Pandoc bibliography's two sources", () => {
+    const CITED = [
+      { citekey: "bushAsWeMayThink1945", entry: ["Bush", "As We May Think"] },
+      {
+        citekey: "garfieldCitationIndexes1955",
+        entry: ["Garfield", "Citation Indexes for Science"],
+      },
+    ];
+    let rdp: ZoteroRdp;
+
+    beforeAll(async () => {
+      rdp = await openZoteroRdp(debuggerPort!);
+    });
+
+    afterEach(async () => {
+      await restoreBetterBibtex(rdp);
+      await setLocalApi(rdp, true);
+      expect((await betterBibtexReady()).status).toBe(200);
+    });
+
+    afterAll(() => {
+      rdp[Symbol.dispose]();
+    });
+
+    it("builds the bibliography through Better BibTeX while the Local API refuses", async () => {
+      await setLocalApi(rdp, false);
+      expect(
+        (
+          await zoteroFetch(api, "users/0/items?limit=1", {
+            headers: { "Zotero-Server-ID": serverID },
+          })
+        ).status,
+      ).toBe(403);
+      expect((await betterBibtexReady()).status).toBe(200);
+
+      const exported = await exportCitations(
+        "Bibliography through Better BibTeX",
+        CITED.map(({ citekey }) => citekey),
+      );
+
+      expect(exported.failed).toEqual([]);
+      expect(exported.entries).toHaveLength(CITED.length);
+      for (const { entry } of CITED) {
+        expect(
+          exported.entries.some((text) =>
+            entry.every((part) => text.includes(part)),
+          ),
+        ).toBe(true);
+      }
+    }, 120000);
+
+    it("builds the bibliography through the Local API when Better BibTeX is gone", async () => {
+      await removeBetterBibtex(rdp);
+      const probe = await betterBibtexReady();
+      expect(probe.status).toBe(404);
+      expect(await probe.text()).toBe("No endpoint found\n");
+
+      const exported = await exportCitations(
+        "Bibliography through the Local API",
+        CITED.map(({ citekey }) => citekey),
+      );
+
+      expect(exported.failed).toEqual([]);
+      expect(exported.entries).toHaveLength(CITED.length);
+      for (const { entry } of CITED) {
+        expect(
+          exported.entries.some((text) =>
+            entry.every((part) => text.includes(part)),
+          ),
+        ).toBe(true);
+      }
+    }, 120000);
+  });
 });
+
+const BETTER_BIBTEX_RPC = "/better-bibtex/json-rpc";
+
+function betterBibtexReady(): Promise<Response> {
+  return zoteroFetch(api, BETTER_BIBTEX_RPC, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "api.ready",
+      params: [],
+      id: 1,
+    }),
+  });
+}
+
+// Zotero answers 404 for a path with no endpoint, as when Better BibTeX is
+// not installed. Better BibTeX's Server.startup puts its handler in
+// Zotero.Server.Endpoints; the case takes it out and puts the same one back.
+function removeBetterBibtex(rdp: ZoteroRdp): Promise<string> {
+  return rdp.json(`(() => {
+    const path = ${JSON.stringify(BETTER_BIBTEX_RPC)};
+    const handler = Zotero.Server.Endpoints[path];
+    if (!handler) throw new Error("Better BibTeX serves no JSON-RPC endpoint");
+    Zotero.Server.__zlBetterBibtex = handler;
+    delete Zotero.Server.Endpoints[path];
+    return "removed";
+  })()`);
+}
+
+function restoreBetterBibtex(rdp: ZoteroRdp): Promise<string> {
+  return rdp.json(`(() => {
+    const handler = Zotero.Server.__zlBetterBibtex;
+    if (!handler) return "clean";
+    Zotero.Server.Endpoints[${JSON.stringify(BETTER_BIBTEX_RPC)}] = handler;
+    delete Zotero.Server.__zlBetterBibtex;
+    return "restored";
+  })()`);
+}
+
+async function exportCitations(
+  title: string,
+  citekeys: readonly string[],
+): Promise<{ failed: string[]; entries: string[] }> {
+  const note = `${title}.md`;
+  const output = `${title}.html`;
+  return await obRun(
+    vaultId!,
+    async (
+      { app, page },
+      { note, output, source, confirm, title, done, failed },
+    ) => {
+      await using cleanup = new AsyncDisposableStack();
+      const file = cleanup.adopt(await app.vault.create(note, source), (file) =>
+        app.vault.delete(file),
+      );
+      cleanup.defer(async () => {
+        if (await app.vault.adapter.exists(output))
+          await app.vault.adapter.remove(output);
+      });
+      const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (leaf) =>
+        leaf.detach(),
+      );
+      await leaf.openFile(file);
+      app.workspace.setActiveLeaf(leaf, { focus: true });
+      const notices = () =>
+        [...activeDocument.querySelectorAll<HTMLElement>(".notice")].map(
+          (notice) => notice.textContent,
+        );
+      const before = new Set(notices());
+      app.commands.executeCommandById("zotlit:pandoc-export");
+      const modal = await page.until(
+        "the export dialog",
+        () =>
+          [...activeDocument.querySelectorAll<HTMLElement>(".modal")].find(
+            (el) => el.querySelector(".modal-title")?.textContent === title,
+          ),
+        10000,
+      );
+      const format = modal.querySelector<HTMLSelectElement>("select")!;
+      format.value = "html";
+      format.dispatchEvent(
+        new format.ownerDocument.defaultView!.Event("change", {
+          bubbles: true,
+        }),
+      );
+      [...modal.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent === confirm)!
+        .click();
+      const ended = await page.until(
+        "the export to end",
+        () => {
+          const fresh = notices().filter((text) => !before.has(text));
+          return fresh.some(
+            (text) => text.startsWith(done) || text.startsWith(failed),
+          )
+            ? fresh
+            : null;
+        },
+        60000,
+      );
+      const html = ended.some((text) => text.startsWith(done))
+        ? await app.vault.adapter.read(output)
+        : "";
+      const refs = new DOMParser()
+        .parseFromString(html, "text/html")
+        .querySelectorAll<HTMLElement>("#refs .csl-entry");
+      return {
+        failed: ended.filter((text) => text.startsWith(failed)),
+        entries: [...refs].map((entry) =>
+          entry.textContent.replaceAll(/\s+/g, " ").trim(),
+        ),
+      };
+    },
+    {
+      note,
+      output,
+      source: `# ${title}\n\n${citekeys.map((key) => `A claim [@${key}].`).join("\n\n")}\n`,
+      confirm: m.pandoc_export_confirm(),
+      title: m.pandoc_export_title(),
+      done: m
+        .notice_pandoc_export_done({ file: output, style: "" })
+        .split(" with ")[0]!,
+      failed: m.notice_pandoc_export_failed(),
+    },
+    { timeoutMs: 90000 },
+  );
+}
 
 async function annotationRecords(
   api: string,

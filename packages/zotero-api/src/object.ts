@@ -129,4 +129,4 @@ export const KeyDescription = withRest({
   }),
 });
 
-export const CslItem = withRest({ id: Schema.String });
+export const CslItem = withRest({ id: Schema.String, type: Schema.String });

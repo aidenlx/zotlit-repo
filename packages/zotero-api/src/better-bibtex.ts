@@ -98,10 +98,12 @@ export const BetterBibtex = HttpApiGroup.make("betterBibtex").add(
     "zotero-better-bibtex@v9.0.28:content/json-rpc.ts:561",
     "zotero-better-bibtex@v9.0.28:content/translators.ts:140",
     "zotero-better-bibtex@v9.0.28:translators/Better CSL JSON.json:2",
+    "zotero-better-bibtex@v9.0.28:translators/csl/csl.ts:74",
     "zotero-better-bibtex@v9.0.77:content/json-rpc.ts:540",
     "zotero-better-bibtex@v9.0.77:content/json-rpc.ts:571",
     "zotero-better-bibtex@v9.0.77:content/json-rpc.ts:574",
     "zotero-better-bibtex@v9.0.77:content/translators.ts:161",
     "zotero-better-bibtex@v9.0.77:translators/Better CSL JSON.json:2",
+    "zotero-better-bibtex@v9.0.77:translators/csl/csl.ts:80",
   ]),
 );
