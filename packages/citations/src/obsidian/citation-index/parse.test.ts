@@ -616,7 +616,7 @@ it.effect(
             put: (record) => store.put(record),
             drop: (path) => store.drop(path),
             clear: () => store.clear(),
-            [Symbol.dispose]() {},
+            close() {},
           }),
           parseClient: {
             parse: effectTestParse(async (request, signal) => {

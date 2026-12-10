@@ -1,9 +1,17 @@
+import { parse as parseJsonc } from "jsonc-parser";
 import { createHash, randomUUID } from "node:crypto";
-import { cpSync, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { treeDigest } from "./source-digest.ts";
+import { REPOSITORY_ROOT, treeDigest } from "./source-digest.ts";
 
 export const LIBRARIES_DIR = resolve(import.meta.dirname, "../libraries");
 
@@ -186,6 +194,59 @@ export function placeCopy(
 const refusal = (detail: string): Error =>
   new Error(`${detail}. Get the Tokenizer Build of this tree with: ${COMMAND}`);
 
+const LIBRARIES_TASK = "@zotlit/search-tokenizer#libraries";
+const LIBRARIES_INPUT = {
+  mode: "jit",
+  globs: ["$TURBO_ROOT$/packages/search-tokenizer/libraries/**"],
+};
+
+interface TurboTask {
+  readonly dependsOn?: readonly string[];
+  readonly inputs?: readonly (
+    | string
+    | { readonly mode?: string; readonly globs?: readonly string[] }
+  )[];
+}
+
+export function undeclaredRead(
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  const {
+    TURBO_HASH: hash,
+    npm_lifecycle_event: name,
+    npm_package_json: manifest,
+  } = env;
+  if (!hash || !name || !manifest) return undefined;
+  const workspace = dirname(manifest);
+  // A root lint loads the Vitest configs of the apps for their file lists, and its result holds nothing of the binaries.
+  if (workspace === REPOSITORY_ROOT) return undefined;
+  const config = join(workspace, "turbo.json");
+  const { tasks = {} } = (
+    existsSync(config) ? parseJsonc(readFileSync(config, "utf8")) : {}
+  ) as { tasks?: Record<string, TurboTask> };
+  const { dependsOn = [], inputs = [] } = tasks[name] ?? {};
+  const missing = [
+    ...(dependsOn.includes(LIBRARIES_TASK)
+      ? []
+      : [`"${LIBRARIES_TASK}" to its dependsOn`]),
+    ...(inputs.some(
+      (input) =>
+        typeof input === "object" &&
+        input.mode === LIBRARIES_INPUT.mode &&
+        input.globs?.includes(LIBRARIES_INPUT.globs[0]!),
+    )
+      ? []
+      : [`${JSON.stringify(LIBRARIES_INPUT)} to its inputs`]),
+  ];
+  return missing.length === 0
+    ? undefined
+    : `The Turbo task "${name}" reads the Tokenizer Build and does not declare it, so Turbo can give a cached result of other binaries. In ${config}, add ${missing.join(" and ")}`;
+}
+
+const isTreeFolder = (directory: string): boolean =>
+  existsSync(dirname(directory)) &&
+  realpathSync(dirname(directory)) === dirname(LIBRARIES_DIR);
+
 export interface TreeBuild {
   readonly directory: string;
   readonly build: TokenizerBuild | null;
@@ -200,6 +261,8 @@ export function treeBuild({
   readonly directory?: string;
   readonly copies?: string;
 } = {}): TreeBuild {
+  const undeclared = isTreeFolder(directory) ? undeclaredRead() : undefined;
+  if (undeclared !== undefined) throw new Error(undeclared);
   const digest = treeDigest();
   const places = { folder: directory, copies };
   const held = readBuild(directory);

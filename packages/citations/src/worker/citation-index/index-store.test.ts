@@ -27,7 +27,7 @@ function memoryStore(): CitekeyStore {
       records.clear();
       return Promise.resolve();
     },
-    [Symbol.dispose]() {},
+    close() {},
   };
 }
 

@@ -130,8 +130,9 @@ function workspaceFixture() {
 
 async function setup(
   before: (fixture: ReturnType<typeof workspaceFixture>) => void = () => {},
-  renderCitation: ItemActionsDeps["noteFeature"]["renderCitation"] = (cites) =>
-    cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
+  renderCitation: ItemActionsDeps["citationTemplate"]["renderCitation"] = (
+    cites,
+  ) => cites.map(({ citationKey }) => `[@${citationKey}]`).join(""),
 ) {
   const fixture = workspaceFixture();
   before(fixture);
@@ -197,10 +198,7 @@ async function setup(
     stubService<ItemActionsDeps>("ItemActionsDeps", {
       app,
       registry: host.registry,
-      noteFeature: stubService<ItemActionsDeps["noteFeature"]>(
-        "NoteFeatureHandle",
-        { renderCitation },
-      ),
+      citationTemplate: { renderCitation },
     }),
   );
   const settle =
@@ -289,6 +287,23 @@ it("inserts into a new tab that became active before it opened its note", async 
   await env.actions.insertCitation(KEY);
   expect(fresh.text()).toBe("[@vaswani2017]LEFT RIGHT");
   expect(earlier.text()).toBe("LEFT RIGHT");
+});
+
+it("shows the message of an inert Citation Template and inserts nothing", async () => {
+  const env = await setup(undefined, () => ({
+    inert: "The Citation Template is inert",
+  }));
+  const draft = env.note("Draft.md");
+  env.activate(draft);
+  env.activate(env.library);
+
+  await env.actions.insertCitation(KEY);
+
+  expect(draft.text()).toBe("LEFT RIGHT");
+  expect(env.record).not.toHaveBeenCalled();
+  expect(env.notifier.notices.map((notice) => notice.messages)).toEqual([
+    ["The Citation Template is inert"],
+  ]);
 });
 
 it("logs a Citation Template failure as a failed Item action and inserts nothing", async () => {

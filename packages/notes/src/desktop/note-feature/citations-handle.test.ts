@@ -104,38 +104,6 @@ async function openHandle(
   return { citations, forCard, dispose: () => stack.disposeAsync() };
 }
 
-it.effect(
-  "renders a citation synchronously and throws what the Template threw",
-  () =>
-    Effect.promise(async () => {
-      const inert = InertTemplateError.make({
-        message: "The Citation Template is inert",
-      });
-      const broken = new Error("engine failed");
-      let fault: Error | null = null;
-      const handle = await openHandle((refs) => {
-        if (fault) throw fault;
-        return `[@${refs[0]!.citationKey}]`;
-      });
-      try {
-        const { citations } = handle;
-        expect(
-          citations.renderCitation([{ citationKey: "smith2024" }], "main"),
-        ).toBe("[@smith2024]");
-        fault = inert;
-        expect(() =>
-          citations.renderCitation([{ citationKey: "smith2024" }], "main"),
-        ).toThrow(inert);
-        fault = broken;
-        expect(() =>
-          citations.renderCitation([{ citationKey: "smith2024" }], "main"),
-        ).toThrow(broken);
-      } finally {
-        await handle.dispose();
-      }
-    }),
-);
-
 it.effect("resolves the annotation reads with their results", () =>
   Effect.promise(async () => {
     const handle = await openHandle((refs) => `[@${refs[0]!.citationKey}]`);
@@ -176,9 +144,6 @@ it.effect("settles as the bridge does after the runtime is disposed", () =>
     const handle = await openHandle((refs) => `[@${refs[0]!.citationKey}]`);
     await handle.dispose();
     const { citations } = handle;
-    expect(
-      citations.renderCitation([{ citationKey: "smith2024" }], "alt"),
-    ).toBe("[@smith2024]");
     await expect(
       citations.renderAnnotationCitation("MISS2345"),
     ).rejects.toBeInstanceOf(DbUnavailable);

@@ -7,6 +7,7 @@ import {
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
 
+import { READER_FLOOR } from "#floor.ts";
 import packageJson from "#package-manifest" with { type: "json" };
 
 export const MOBILE_FLOOR_TARGETS = mobileFloorTargets(
@@ -17,7 +18,7 @@ export function floorPieceRoot(mode: string): EmbeddedWorkerOptions {
   const isProd = mode === "production";
   return {
     id: "virtual:floor-piece",
-    entry: fileURLToPath(new URL("../src/floor-piece.ts", import.meta.url)),
+    entry: { fills: READER_FLOOR, from: import.meta.filename },
     runtime: RUNTIMES.webWorker,
     form: "deflated",
     notices: {

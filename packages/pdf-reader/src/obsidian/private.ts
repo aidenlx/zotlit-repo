@@ -1,4 +1,4 @@
-import type { App, Component, TFile } from "obsidian";
+import type { App, Component, TFile, ViewStateResult } from "obsidian";
 
 export interface EmbedContext {
   readonly app: App;
@@ -29,6 +29,10 @@ export interface EmbedRegistry {
   readonly embedByExtension: Readonly<Record<string, EmbedCreator>>;
   registerExtension(extension: string, creator: EmbedCreator): void;
   unregisterExtension(extension: string): void;
+}
+
+export interface ClosingViewStateResult extends ViewStateResult {
+  close?: boolean;
 }
 
 export interface ElectronWindow extends Window {

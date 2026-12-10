@@ -1,21 +1,15 @@
-import { fillMissing } from "@zotlit/plugin-kernel/worker/fills.ts";
-import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
-
 import type { PassJob } from "./pass.ts";
+import { runPass } from "./pass.ts";
 
 interface PassScope {
-  importScripts(...urls: string[]): void;
   postMessage(message: unknown): void;
   addEventListener(
     type: "message",
     listener: (event: { data: PassJob }) => void,
   ): void;
-  readonly zotlitFloorPiece: string;
 }
 
 const isPassScope = (value: object): value is PassScope =>
-  "importScripts" in value &&
-  typeof value.importScripts === "function" &&
   "postMessage" in value &&
   typeof value.postMessage === "function" &&
   "addEventListener" in value &&
@@ -49,20 +43,16 @@ const heapPeakMiB = () => {
 const wasmMiB = () =>
   Math.round(((memory?.buffer.byteLength ?? 0) / 1048576) * 10) / 10;
 
-scope.addEventListener("message", ({ data }) => {
-  void fillMissing(self, ZOTLIT_FLOOR, {
-    floor: () => scope.importScripts(scope.zotlitFloorPiece),
-  })
-    .then(() => import("./pass.ts"))
-    .then(({ runPass }) => runPass(data, { wasmMiB, heapPeakMiB }))
-    .then(
-      (result) => scope.postMessage({ result }),
-      (error: unknown) =>
-        scope.postMessage({
-          error:
-            error instanceof Error
-              ? `${error.name}: ${error.message}\n${error.stack ?? ""}`
-              : String(error),
-        }),
-    );
+scope.addEventListener("message", ({ data }: { data: PassJob }) => {
+  void runPass(data, { wasmMiB, heapPeakMiB }).then(
+    (result) => scope.postMessage({ result }),
+    (error: unknown) =>
+      scope.postMessage({
+        error:
+          error instanceof Error
+            ? `${error.name}: ${error.message}\n${error.stack ?? ""}`
+            : String(error),
+      }),
+  );
 });
+scope.postMessage({ listening: true });

@@ -150,8 +150,8 @@ Use Obsidian's request stack for Effect HTTP calls that need to avoid the render
 
 Each host imports the shared theme, lists its own bundled source paths, and
 lets package stylesheets reference the `zt:` utilities. The bundler gathers
-side-effect CSS imports into the host's stylesheet. Use an explicit layer
-order so spacing and border utilities win over the scoped base reset.
+side-effect CSS imports into the host's stylesheet. The layer order lets
+spacing and border utilities win over the scoped base reset.
 Apply Tailwind preflight only under `zt-root`. Obsidian's unlayered controls
 keep their native styles. Revert the base layer for native Markdown output
 while leaving the surrounding plugin surface and its utilities active.

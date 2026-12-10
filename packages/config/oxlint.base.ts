@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
+import { testRules } from "./oxlint-test-rules.ts";
 import { restrictImports } from "./restrict-imports.ts";
 import { FOLDER_ZONES, ZONES } from "./runtime-zones.ts";
 
@@ -725,54 +726,7 @@ const baseConfig = defineConfig({
         "zotlit-services/no-legacy-service": "error",
       },
     },
-    {
-      files: ["**/*.test.{ts,tsx}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
-      rules: {
-        "zotlit-effect-tests/no-effect-run-in-test": "error",
-        "zotlit-effect-tests/no-real-timer-in-effect-test": "error",
-      },
-    },
-    {
-      files: ["**/*.{ts,tsx,mts}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
-      rules: { "zotlit-effect-tests/service-stub": "error" },
-    },
-    {
-      files: ["**/*.test.{ts,tsx}", "**/__fixtures__.ts", "**/__fixtures__/**"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
-      rules: { "zotlit-effect-tests/typed-fake": "error" },
-    },
-    {
-      files: ["**/*.test.{ts,tsx,mts,mjs,js}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: {
-        "zotlit-tests/no-mounted-view-test": "error",
-        "zotlit-tests/no-mutation-observer": "error",
-        "zotlit-tests/no-source-text": "error",
-        "zotlit-tests/no-internal-mock": "error",
-        "zotlit-tests/no-test-output": "error",
-      },
-    },
-    {
-      files: ["**/__fixtures__/**", "**/__fixtures__.ts"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: {
-        "zotlit-tests/no-internal-mock": "error",
-        "zotlit-tests/no-mounted-view-test": "error",
-        "zotlit-tests/no-mutation-observer": "error",
-      },
-    },
-    {
-      files: ["**/*.{test,spec}.{ts,tsx}", "**/*.e2e.ts"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: { "zotlit-tests/no-class-assertion": "error" },
-    },
-    {
-      files: ["**/*.test.{ts,tsx}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: { "zotlit-tests/no-markup-assertion": "error" },
-    },
+    ...testRules.base,
     {
       // Tests, configs and scripts can import the build-only schema.
       files: [

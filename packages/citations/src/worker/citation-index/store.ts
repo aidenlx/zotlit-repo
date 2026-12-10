@@ -34,7 +34,7 @@ export interface AnchoredRecord extends CitekeyRecord {
 export interface CitationDocumentRecord
   extends AnchoredRecord, Pick<NoteScanRecord, "citations"> {}
 
-export interface CitekeyStore extends Disposable {
+export interface CitekeyStore {
   readonly rebuilt?: boolean;
   load(): Promise<StoredRecord[]>;
   get(path: string): Promise<StoredRecord | undefined>;
@@ -42,6 +42,7 @@ export interface CitekeyStore extends Disposable {
   put(record: StoredRecord): Promise<void>;
   drop(path: string): Promise<void>;
   clear(): Promise<void>;
+  close(): void;
 }
 
 const SCANS = "scans";
@@ -84,6 +85,6 @@ export async function openCitekeyStore(appId: string): Promise<CitekeyStore> {
     },
     drop: (path) => db.delete(SCANS, path),
     clear: () => db.clear(SCANS),
-    [Symbol.dispose]: () => db.close(),
+    close: () => db.close(),
   };
 }

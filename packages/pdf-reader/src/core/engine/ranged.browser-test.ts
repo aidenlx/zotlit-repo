@@ -1,0 +1,162 @@
+import type { HeadlessDocument, RangedDocumentSource } from "#/core/index.ts";
+import { Schema } from "effect";
+
+import { PDFDataRangeTransport } from "@zotlit/pdfjs/lib";
+
+import { createPdfEngine, PdfLoadError } from "#/core/index.ts";
+import { testFetchData } from "#test/data.ts";
+import { bookPdf } from "#test/pdf.ts";
+
+const isPdfLoadError = Schema.is(PdfLoadError);
+
+const PAGES = 1000;
+const PADDING = 20 * 1024 * 1024;
+
+export interface Traffic {
+  readonly reads: number;
+  readonly bytes: number;
+}
+
+export interface RangedReport {
+  readonly size: number;
+  readonly pages: number;
+  readonly firstPage: Traffic;
+  readonly idle: Traffic;
+  readonly lastPage: Traffic;
+  readonly unreadable: string;
+  readonly disposedDuringRead: {
+    readonly outcome: string;
+    readonly delivered: number;
+    readonly errors: readonly string[];
+  };
+}
+
+interface Stub extends RangedDocumentSource {
+  readonly reads: (readonly [offset: number, length: number])[];
+}
+
+function rangedStub(
+  bytes: Uint8Array,
+  read: (offset: number, length: number) => Promise<Uint8Array> = async (
+    offset,
+    length,
+  ) => bytes.slice(offset, offset + length),
+): Stub {
+  const reads: (readonly [number, number])[] = [];
+  return {
+    kind: "ranged",
+    key: "padded.pdf",
+    name: "padded.pdf",
+    size: bytes.length,
+    reads,
+    read: (offset, length) => {
+      reads.push([offset, length]);
+      return read(offset, length);
+    },
+  };
+}
+
+function traffic(stub: Stub): Traffic {
+  return {
+    reads: stub.reads.length,
+    bytes: stub.reads.reduce((sum, [, length]) => sum + length, 0),
+  };
+}
+
+function since(after: Traffic, before: Traffic): Traffic {
+  return {
+    reads: after.reads - before.reads,
+    bytes: after.bytes - before.bytes,
+  };
+}
+
+async function touch(document: HeadlessDocument, pageIndex: number) {
+  const page = await document.page(pageIndex);
+  if (!page) throw new Error(`page ${pageIndex} is missing`);
+  await page.getOperatorList();
+  await page.getTextContent();
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function outcome(load: Promise<HeadlessDocument>): Promise<string> {
+  return load.then(
+    async (document) => {
+      await document[Symbol.asyncDispose]();
+      return "loaded";
+    },
+    (error: unknown) => (isPdfLoadError(error) ? error.reason : String(error)),
+  );
+}
+
+async function disposedDuringRead(bytes: Uint8Array) {
+  const engine = createPdfEngine({ idPrefix: "x", fetchData: testFetchData });
+  const errors: string[] = [];
+  const onError = (event: ErrorEvent) => errors.push(String(event.error));
+  const onRejection = (event: PromiseRejectionEvent) =>
+    errors.push(String(event.reason));
+  window.addEventListener("error", onError);
+  window.addEventListener("unhandledrejection", onRejection);
+  let delivered = 0;
+  const { prototype } = PDFDataRangeTransport;
+  const deliver = Object.getOwnPropertyDescriptor(prototype, "onDataRange")!;
+  Object.defineProperty(prototype, "onDataRange", {
+    ...deliver,
+    value(this: PDFDataRangeTransport, begin: number, chunk: Uint8Array) {
+      delivered++;
+      Reflect.apply(deliver.value as (...args: unknown[]) => void, this, [
+        begin,
+        chunk,
+      ]);
+    },
+  });
+  try {
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const load = engine.load(
+      rangedStub(bytes, async (offset, length) => {
+        reading.resolve();
+        await release.promise;
+        return bytes.slice(offset, offset + length);
+      }),
+    );
+    await reading.promise;
+    engine[Symbol.dispose]();
+    release.resolve();
+    const settled = await outcome(load);
+    await wait(100);
+    return { outcome: settled, delivered, errors };
+  } finally {
+    Object.defineProperty(prototype, "onDataRange", deliver);
+    window.removeEventListener("error", onError);
+    window.removeEventListener("unhandledrejection", onRejection);
+  }
+}
+
+export async function run(): Promise<RangedReport> {
+  const bytes = bookPdf(PAGES, PADDING);
+  using engine = createPdfEngine({ idPrefix: "r", fetchData: testFetchData });
+  const stub = rangedStub(bytes);
+  await using document = await engine.load(stub);
+  await touch(document, 0);
+  const firstPage = traffic(stub);
+  await wait(300);
+  const idle = since(traffic(stub), firstPage);
+  await touch(document, document.proxy.numPages - 1);
+  const lastPage = traffic(stub);
+  return {
+    size: bytes.length,
+    pages: document.proxy.numPages,
+    firstPage,
+    idle,
+    lastPage,
+    unreadable: await outcome(
+      engine.load(
+        rangedStub(bytes, () => Promise.reject(new Error("offline"))),
+      ),
+    ),
+    disposedDuringRead: await disposedDuringRead(bytes),
+  };
+}

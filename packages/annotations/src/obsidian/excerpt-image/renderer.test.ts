@@ -6,7 +6,7 @@ import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
 
-import type { DocumentSource } from "@zotlit/pdf-reader";
+import type { WholeDocumentSource } from "@zotlit/pdf-reader";
 import type { HeadlessDocument } from "@zotlit/reader-api";
 import { anyOf } from "@zotlit/shared/__fixtures__/matchers";
 
@@ -151,7 +151,7 @@ function fixture() {
   const signals: AbortSignal[] = [];
   const load = vi.fn(
     async (
-      source: DocumentSource,
+      source: WholeDocumentSource,
       options?: { readonly signal?: AbortSignal },
     ): Promise<HeadlessDocument> => {
       const signal = options!.signal!;

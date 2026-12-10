@@ -7,6 +7,8 @@ import { regex } from "@zotlit/config/regex";
 export interface FormatVersion {
   name: string;
   file: string;
+  /** The path in a release from before the file moved, where git no longer sees the rename. */
+  movedFrom?: string;
   constant: string;
 }
 
@@ -14,11 +16,13 @@ export const formatVersions: readonly FormatVersion[] = [
   {
     name: "Citation store",
     file: "packages/citations/src/worker/citation-index/store.ts",
+    movedFrom: "packages/citations/src/core/citation-index/store.ts",
     constant: "SCHEMA_VERSION",
   },
   {
     name: "Citation scanner",
     file: "packages/citations/src/worker/citation-index/store.ts",
+    movedFrom: "packages/citations/src/core/citation-index/store.ts",
     constant: "SCANNER_REVISION",
   },
   {

@@ -1477,6 +1477,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
+      jsonc-parser:
+        specifier: 'catalog:'
+        version: 3.3.1
       oxc-parser:
         specifier: 'catalog:'
         version: 0.158.0
@@ -2979,6 +2982,9 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      '@zotlit/plugin-kernel':
+        specifier: workspace:*
+        version: link:../plugin-kernel
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
@@ -3051,6 +3057,9 @@ importers:
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
+      jsonc-parser:
+        specifier: 'catalog:'
+        version: 3.3.1
       oxlint:
         specifier: 'catalog:'
         version: 1.94.0(oxlint-tsgolint@7.0.2008)

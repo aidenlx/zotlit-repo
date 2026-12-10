@@ -166,7 +166,6 @@ export async function obRunUntil<A = undefined, R = boolean>(
   let last: unknown;
   for (let attempt = 0; attempt < tries; attempt++) {
     try {
-      // oxlint-disable-next-line zotlit-tests/no-eval-capture -- Forward the caller-checked callback through the transport.
       const value = await obRun<A, R>(vaultId, callback, args);
       last = value;
       if (ready(value)) return value;

@@ -701,6 +701,9 @@ export const noInternalMock: Rule = {
   },
 };
 
+/** The functions that send their second argument to the page; no-eval-capture checks that argument at each call. */
+const pageTransports = new Set(["obRun", "obRunUntil", "readQueryViewUntil"]);
+
 export const noEvalCapture: Rule = {
   meta: {
     type: "problem",
@@ -713,7 +716,7 @@ export const noEvalCapture: Rule = {
       capture:
         "Pass '{{name}}' through args; a serialized page callback cannot capture host bindings.",
       callback:
-        "Use an arrow or function expression for a serialized page callback.",
+        "Use an arrow or function expression for a serialized page callback. In place of a helper that only forwards a callback, call obRun at each place; a new transport is a function declaration that takes the callback as its second parameter and has its name in pageTransports (packages/config/oxlint-plugin-tests.ts).",
       thisValue:
         "Use the callback context instead of this in serialized page code.",
     },
@@ -721,22 +724,40 @@ export const noEvalCapture: Rule = {
   create(context) {
     const callbacks = new Set<AnyNode>();
     const thisNodes: AnyNode[] = [];
-    function resolve(node: AnyNode, seen = new Set<AnyNode>()): AnyNode {
-      if (node.type !== "Identifier" || seen.has(node)) return node;
-      seen.add(node);
+    function variableOf(node: AnyNode) {
+      if (node.type !== "Identifier") return undefined;
       for (
         let scope = context.sourceCode.getScope(node);
         scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
-        if (!variable) continue;
-        const declaration = variable.defs[0]?.node;
-        if (declaration?.type === "VariableDeclarator" && declaration.init)
-          return resolve(declaration.init, seen);
-        return declaration ?? node;
+        if (variable) return variable;
       }
-      return node;
+      return undefined;
+    }
+    function resolve(node: AnyNode, seen = new Set<AnyNode>()): AnyNode {
+      if (seen.has(node)) return node;
+      seen.add(node);
+      const definition = variableOf(node)?.defs[0];
+      // The node of a parameter is the function that takes it, which is not its value.
+      if (!definition || definition.type === "Parameter") return node;
+      const declaration = definition.node;
+      return declaration.type === "VariableDeclarator" && declaration.init
+        ? resolve(declaration.init, seen)
+        : declaration;
+    }
+    /** Whether a transport passes on its own callback, which this rule checks where the transport is called. */
+    function isForwarded(argument: AnyNode): boolean {
+      const variable = variableOf(argument);
+      const definition = variable?.defs[0];
+      return (
+        definition?.type === "Parameter" &&
+        definition.node.type === "FunctionDeclaration" &&
+        pageTransports.has(definition.node.id?.name ?? "") &&
+        definition.node.params[1] === definition.name &&
+        variable!.references.every((reference) => !reference.isWrite())
+      );
     }
     return {
       CallExpression(node) {
@@ -746,14 +767,9 @@ export const noEvalCapture: Rule = {
             : node.callee.type === "MemberExpression"
               ? staticName(node.callee)
               : undefined;
-        if (
-          name !== "obRun" &&
-          name !== "obRunUntil" &&
-          name !== "readQueryViewUntil"
-        )
-          return;
+        if (!pageTransports.has(name ?? "")) return;
         const argument = node.arguments[1];
-        if (!argument) return;
+        if (!argument || isForwarded(argument)) return;
         const callback = resolve(argument);
         if (
           callback.type !== "ArrowFunctionExpression" &&

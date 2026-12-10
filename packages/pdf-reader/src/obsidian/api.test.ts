@@ -17,7 +17,7 @@ import {
 const entry = resolve(import.meta.dirname, "api.browser-test.ts");
 
 it.skipIf(!testElectron)(
-  "gives the registration's ReaderApi: live extensions on mounted embeds, documents with a reason on failure, and close listeners before the layer goes, past one that throws",
+  "gives the registration's ReaderApi: live extensions on mounted embeds, documents with a reason on failure, a source with no vault file in a view of its own, and close listeners before the layer goes, past one that throws",
   async () => {
     const provenance = JSON.parse(
       await readFile(
@@ -41,7 +41,7 @@ it.skipIf(!testElectron)(
     });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 4 },
+      api: { major: 1, minor: 5 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",
@@ -64,6 +64,14 @@ it.skipIf(!testElectron)(
     });
     expect(report.loaded).toEqual({ pages: 8 });
     expect(report.rejected).toEqual({ reason: "invalid" });
+    expect(report.openedSource).toMatchObject({
+      status: "ready",
+      pages: 8,
+      title: "navigation.pdf",
+      returned: true,
+    });
+    expect(report.openedSource.reads).toBeGreaterThan(0);
+    expect(report.sourceAfterUnload).toEqual({ connected: false });
     expect(report.unload).toEqual([
       "close:throws",
       "close",

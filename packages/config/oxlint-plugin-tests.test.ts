@@ -398,8 +398,21 @@ tester.run("no-eval-capture", noEvalCapture, {
     "obRun(id, () => { const listener = function () { return this.value; }; return listener.call({value: 1}); })",
     "obRun(id, () => { class Counter { #value = 1; read() { return this.#value; } } return new Counter().read(); })",
     "obRun(id, function recur(_, n) { return n > 0 ? recur(_, n - 1) : n; }, 2)",
+    "async function obRunUntil(id, callback, args) { for (;;) if (await obRun(id, callback, args)) return; }",
+    "function readQueryViewUntil(id, callback, args) { return readUntil(async () => obRun(id, callback, args)); }",
   ],
   invalid: [
+    ...[
+      // no rule checks the callers of these helpers
+      "function runTwice(id, callback) { return obRun(id, callback); } const x = 1; runTwice(id, () => x)",
+      "const runTwice = (id, callback) => obRun(id, callback)",
+      "function obRunUntil(id, callback) { return [1].map((callback) => obRun(id, callback)); }",
+      // the callers of a transport are checked on its second argument only
+      "function obRunUntil(id, callback, args, ready) { return obRun(id, ready, args); }",
+      "function obRunUntil(id, { callback }) { return obRun(id, callback); }",
+      "function obRunUntil(id, callback = () => id) { return obRun(id, callback); }",
+      "function obRunUntil(id, callback) { callback = () => id; return obRun(id, callback); }",
+    ].map((code) => ({ code, errors: [{ messageId: "callback" }] })),
     {
       code: "readQueryViewUntil(id, 'JSON.stringify(1)', {ready: Boolean})",
       errors: [{ messageId: "callback" }],

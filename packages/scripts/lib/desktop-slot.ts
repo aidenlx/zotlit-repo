@@ -558,13 +558,16 @@ export function describeStatus(status: DesktopSlotStatus, now: number): string {
 
 export async function evictDesktopSlot(options: {
   target: string;
+  admission?: Admission;
   dir?: string;
   killAfterMs?: number;
   log?: (message: string) => void;
   host?: SlotHost;
 }): Promise<SlotOwner> {
+  const admission = options.admission ?? DESKTOP_ADMISSION;
+  const { slotName } = admission;
   const host = options.host ?? SLOT_HOST;
-  const dir = options.dir ?? desktopStateDir();
+  const dir = options.dir ?? admission.dir();
   const log = options.log ?? ((message: string) => console.error(message));
   const killAfterMs = options.killAfterMs ?? KILL_AFTER_MS;
   const { holders } = await readSlots(dir);
@@ -574,14 +577,14 @@ export async function evictDesktopSlot(options: {
   );
   if (!owner) {
     throw new Error(
-      `Desktop Slot: ${options.target} names no holder${holders.length > 0 ? ` (${holders.map((holder) => `pid ${holder.pid}, token ${holder.token}`).join("; ")})` : "; the slot is free"}.`,
+      `${slotName}: ${options.target} names no holder${holders.length > 0 ? ` (${holders.map((holder) => `pid ${holder.pid}, token ${holder.token}`).join("; ")})` : "; the slot is free"}.`,
     );
   }
   const self = await host.processInfo(host.pid);
   const holds = async () =>
     Boolean(await findHolder(dir, owner.token)) &&
     (await isHolderAlive(owner, host));
-  log(`Desktop Slot: evicting ${describeHolder(owner, host.now())}.`);
+  log(`${slotName}: evicting ${describeHolder(owner, host.now())}.`);
   for (const [signal, waitMs] of [
     ["SIGTERM", killAfterMs],
     ["SIGKILL", 5 * SECOND],

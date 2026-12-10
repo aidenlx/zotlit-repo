@@ -7,6 +7,7 @@
   "type": "module",
   "imports": {
     "#obsidian/*": "./src/obsidian/*",
+    "#package-manifest": "./package.json",
     "#scripts/*": "./scripts/*",
     "#*": "./src/*"
   },

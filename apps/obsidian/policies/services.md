@@ -14,8 +14,6 @@ Review Effect code against the docs of the installed `effect` package, the versi
 
 Review the lifecycle, failure handling, interruption, and behavioral proof that mechanical rules cannot establish.
 
-A fake carries only the members its test reads, and a fake that several tests share is one double in its service's `__fixtures__.ts` (root `policies/testing-strategy.md` → Service fakes).
-
 Check in particular:
 
 - **Service methods** return Effects, and callers outside Effect go through the plugin runtime's `bridge` ([Services](#services) → Bridge). Every service method with arguments is traced `Effect.fn("<Tag>.<method>")` (`01_effect/01_basics/02_effect-fn.ts`, `01_effect/03_services/01_service.ts`), a generator or a body that returns an Effect. A member with no arguments is an `Effect` value, not a method (`readonly refresh: Effect.Effect<…>`), traced with `Effect.withSpan("<Tag>.<member>")`: `Effect.gen(function* () {…}).pipe(Effect.withSpan(…))`, or the Effect itself when it is already lazy (`Effect.sync(…)`, `Ref.get(ref)`). It runs again on each `yield*`, as an `Effect.fn` body does; a body that reads mutable state while it builds the Effect goes in `Effect.suspend`. A method on a per-frame or per-message hot path (per worker message, per stream chunk, per item in a loop that runs many times) is `Effect.fnUntraced` instead, with a comment that names the path. In tests and fixtures (`*.test.*`, `*.bench.ts`, `*.browser-test.ts`, `__fixtures__`), a test double of a method stays a plain function, and a double of a zero-argument member is an Effect value (`Effect.suspend(spy)` when a test counts its runs). `Effect.fn` runs its body when the Effect runs, not when the method is called, so work that must happen at call time stays outside the body.

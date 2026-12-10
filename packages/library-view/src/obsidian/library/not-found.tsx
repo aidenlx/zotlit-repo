@@ -1,4 +1,3 @@
-import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
 import { Component } from "obsidian";
 import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
@@ -13,11 +12,16 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
 
-import { refreshFailed, unavailable } from "#desktop/welcome/connection.ts";
+import { refreshFailed, unavailable } from "#core/welcome/connection-state.ts";
+
+export interface ZoteroSetupActions {
+  locateZotero: () => void;
+  openSettings: () => void;
+}
 
 export interface ZoteroNotFoundDeps {
   registry: ViewRegistryHandle;
-  setupActions: Pick<SetupActions, "locateZotero" | "openSettings">;
+  setupActions: ZoteroSetupActions;
 }
 
 export interface ZoteroNotFoundSlots {
@@ -81,8 +85,6 @@ export class ZoteroNotFound extends Component {
   }
 }
 
-type Actions = ZoteroNotFoundDeps["setupActions"];
-
 function TreeNotFound() {
   return (
     <div
@@ -95,7 +97,7 @@ function TreeNotFound() {
   );
 }
 
-function RefreshFailedNote({ actions }: { actions: Actions }) {
+function RefreshFailedNote({ actions }: { actions: ZoteroSetupActions }) {
   return (
     <Notice
       variant="outline"
@@ -116,7 +118,7 @@ function RefreshFailedNote({ actions }: { actions: Actions }) {
   );
 }
 
-function ListNotFound({ actions }: { actions: Actions }) {
+function ListNotFound({ actions }: { actions: ZoteroSetupActions }) {
   return (
     <PaneState
       className="zt:max-w-120"

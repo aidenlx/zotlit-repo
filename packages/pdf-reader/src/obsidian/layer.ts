@@ -1,4 +1,5 @@
 import type {
+  DocumentSource,
   LiveExtensions,
   PdfEngine,
   PdfReader,
@@ -11,7 +12,7 @@ import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
 import type { KeptValues } from "@zotlit/reader-api";
 
-import { mountExtensible } from "#/core/index.ts";
+import { mountExtensible, mountReader } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
 import { vaultSource } from "#/obsidian/source.ts";
 
@@ -53,7 +54,9 @@ export interface ReaderLayer {
   readonly report: ReaderHost["report"];
   unloading(): boolean;
   claimRestored(leaf: WorkspaceLeaf): boolean;
+  claimSource(leaf: WorkspaceLeaf): DocumentSource | null;
   mount(request: MountRequest): Mounted | null;
+  mountSource(element: HTMLElement, source: DocumentSource): Mounted | null;
 }
 
 export interface LayerOptions {
@@ -71,6 +74,7 @@ export interface LayerOptions {
 export interface OwnedLayer extends ReaderLayer, Disposable {
   addExtension(extension: ReaderExtension<ObsidianHostContext>): () => void;
   onClose(listener: () => void): () => void;
+  offerSource(leaf: WorkspaceLeaf, source: DocumentSource): () => void;
 }
 
 interface LiveReader {
@@ -80,6 +84,8 @@ interface LiveReader {
 
 export function makeLayer(options: LayerOptions): OwnedLayer {
   const readers = new Map<PdfReader, LiveReader>();
+  const sourceReaders = new Set<PdfReader>();
+  const offers = new Map<WorkspaceLeaf, DocumentSource>();
   const extensions = new Set(options.extensions);
   const closeListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
@@ -94,6 +100,11 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     report: options.report,
     unloading: () => unloading,
     claimRestored: (leaf) => foundOpen.delete(leaf),
+    claimSource: (leaf) => {
+      const source = offers.get(leaf) ?? null;
+      offers.delete(leaf);
+      return source;
+    },
     mount: (request) => {
       if (unloading) return null;
       const { app } = options;
@@ -132,6 +143,31 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         },
       };
     },
+    mountSource: (element, source) => {
+      if (unloading) return null;
+      const reader = mountReader(element, {
+        engine: options.engine,
+        source,
+        host: obsidianHost(layer, { file: null, sourcePath: null, element }),
+        hostContext: null,
+        kind: "view",
+        deferUntilVisible: true,
+      });
+      sourceReaders.add(reader);
+      return {
+        reader,
+        [Symbol.dispose]: () => {
+          sourceReaders.delete(reader);
+          reader[Symbol.dispose]();
+        },
+      };
+    },
+    offerSource: (leaf, source) => {
+      offers.set(leaf, source);
+      return () => {
+        if (offers.get(leaf) === source) offers.delete(leaf);
+      };
+    },
     addExtension: (extension) => {
       if (extensions.has(extension)) return () => {};
       extensions.add(extension);
@@ -164,7 +200,9 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       closeListeners.clear();
       using stack = new DisposableStack();
       for (const reader of readers.keys()) stack.use(reader);
+      for (const reader of sourceReaders) stack.use(reader);
       readers.clear();
+      sourceReaders.clear();
     },
   };
   return layer;

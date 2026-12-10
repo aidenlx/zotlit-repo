@@ -21,10 +21,14 @@ const tester = new RuleTester({
 });
 tester.run(
   "no-undeclared-env",
-  undeclaredEnvRule({
-    files: new Set([filename]),
-    tasks: { "build:dev": ["DECLARED", "DEV_*"], dev: ["DECLARED"] },
-  }),
+  undeclaredEnvRule([
+    {
+      files: new Set([filename]),
+      tasks: { "build:dev": ["DECLARED", "DEV_*"] },
+    },
+    { files: new Set([filename]), tasks: { dev: ["DECLARED"] } },
+    { files: new Set(["/other/config.ts"]), tasks: { build: [] } },
+  ]),
   {
     valid: [
       { filename, code: "process.env.DECLARED" },

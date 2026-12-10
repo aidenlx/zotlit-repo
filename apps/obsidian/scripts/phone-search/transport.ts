@@ -13,7 +13,6 @@ export interface WorkerSample {
 
 export interface PhoneTransport {
   readonly memory: string;
-  readonly lock: string;
   readonly host: (port: number) => Promise<string>;
   readonly evaluate: (file: string, seconds: number) => Promise<EvalAnswer>;
   readonly relaunch: () => Promise<void>;
