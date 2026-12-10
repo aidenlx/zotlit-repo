@@ -2432,7 +2432,7 @@
     "database_write_in_use_message": "Wait a moment, then try again.",
     "database_write_failed_title": "Couldn't write changes to the database file",
     "database_write_failed_message": "Collect <a href=\"{debugLogsUrl}\" tooltiptext=\"{debugLogsUrl}\">Zotero debug logs</a>, then report the problem.",
-    "prefs_cloud_section": "ZotLit Cloud file sync",
+    "prefs_cloud_section": "Zotero file sync",
     "prefs_cloud_description": "Zotero keeps the files of My Library in ZotLit Cloud, where Zotero on a phone can open them. Zotero syncs files when it syncs the library with your zotero.org account.",
     "prefs_cloud_use": {
       "label": "Use ZotLit Cloud for file sync"
@@ -2474,7 +2474,7 @@
     "prefs_cloud_stop": {
       "label": "Stop using ZotLit Cloud for file sync"
     },
-    "prefs_cloud_stop_note": "The connection stays on your ZotLit Cloud account page. Remove it there. Until then, a phone that uses it keeps syncing files.",
+    "prefs_cloud_stop_note": "The connection stays on your ZotLit account page. Remove it there. Until then, a phone that uses it keeps syncing files.",
     "cloud_credential_name": "Zotero on {host}",
     "cloud_credential_name_fallback": "Zotero on this computer"
   },

@@ -1568,7 +1568,7 @@
     "database_write_in_use_message": "请稍候片刻，然后重试。",
     "database_write_failed_title": "无法将更改写入数据库文件",
     "database_write_failed_message": "请收集 <a href=\"{debugLogsUrl}\" tooltiptext=\"{debugLogsUrl}\">Zotero 调试日志</a>，然后报告此问题。",
-    "prefs_cloud_section": "ZotLit Cloud 文件同步",
+    "prefs_cloud_section": "Zotero 文件同步",
     "prefs_cloud_description": "Zotero 把“我的文库”中的文件保存在 ZotLit Cloud，手机上的 Zotero 也能打开这些文件。Zotero 与您的 zotero.org 账户同步文库时，会同时同步文件。",
     "prefs_cloud_use": {
       "label": "使用 ZotLit Cloud 同步文件"
@@ -1610,7 +1610,7 @@
     "prefs_cloud_stop": {
       "label": "停止使用 ZotLit Cloud 同步文件"
     },
-    "prefs_cloud_stop_note": "这个连接仍保留在您的 ZotLit Cloud 账户页面上，请在那里移除它。在此之前，使用它的手机仍会继续同步文件。",
+    "prefs_cloud_stop_note": "这个连接仍保留在您的 ZotLit 账户页面上，请在那里移除它。在此之前，使用它的手机仍会继续同步文件。",
     "cloud_credential_name": "{host} 上的 Zotero",
     "cloud_credential_name_fallback": "这台电脑上的 Zotero"
   },
