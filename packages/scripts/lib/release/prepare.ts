@@ -2,6 +2,8 @@ import { inc, prerelease } from "semver";
 
 import { regex } from "@zotlit/config/regex";
 
+import type { NextVersion } from "./bump.ts";
+import { nextVersion } from "./bump.ts";
 import type { ReleaseLine } from "./lines.ts";
 import { releaseLine } from "./lines.ts";
 
@@ -12,17 +14,36 @@ export function isReleaseBase(value: string): value is ReleaseBase {
   return (RELEASE_BASES as readonly string[]).includes(value);
 }
 
-export function packBump(current: string, line: ReleaseLine): string {
-  const next =
+export function packBump(current: string, line: ReleaseLine): NextVersion {
+  const next = nextVersion(
+    current,
     line === "beta"
       ? inc(
           current,
           prerelease(current) === null ? "prepatch" : "prerelease",
           "beta",
         )
-      : inc(current, prerelease(current) === null ? "patch" : "minor");
+      : inc(current, prerelease(current) === null ? "patch" : "minor"),
+  );
   if (next === null) throw new Error(`No ${line} version follows ${current}.`);
   return next;
+}
+
+export function recoverySteps(options: {
+  base: ReleaseBase;
+  branch: string;
+  createPullRequest: string;
+  pushed: boolean;
+}): string {
+  const { base, branch, createPullRequest, pushed } = options;
+  return [
+    `The version commit is on the local branch ${branch}${pushed ? " and on origin" : ""}, and you are on that branch. Fix the cause, then go on:`,
+    ...(pushed ? [] : [`  git push -u origin ${branch}`]),
+    `  ${createPullRequest}`,
+    "Or start again: delete the branch, then run pnpm release.",
+    `  git switch ${base} && git branch -D ${branch}`,
+    ...(pushed ? [`  git push origin --delete ${branch}`] : []),
+  ].join("\n");
 }
 
 export interface PlannedBump {

@@ -11,6 +11,7 @@ import { $ } from "zx";
 import { RELEASE_REPOSITORY, SOURCE_BRANCH } from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
+import { githubTokenConfig, releaseRepoToken } from "#release/credentials";
 import { ghReleaseHost, gitSourceTags } from "#release/github";
 import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
 import { startLocalRegistry } from "#release/local-registry";
@@ -19,13 +20,12 @@ import { makeOutward } from "#release/outward";
 import { parseRemoteTags } from "#release/plan";
 import { RELEASE_BASES } from "#release/prepare";
 import {
-  githubTokenConfig,
   gitConfigEnv,
   pushShellCommit,
   releaseRefspecs,
 } from "#release/publish-repo";
 import { NPM_REGISTRY, Registry } from "#release/registry";
-import { offBranchRelease } from "#release/source";
+import { offBranchRelease, onBranchRelease } from "#release/source";
 import { publishZotero } from "#release/zotero";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
@@ -95,6 +95,7 @@ const version = argv.version ?? committed;
 const line = releaseLine(version);
 const sourceCommit = (await git`git rev-parse HEAD`).stdout.trim();
 const outward = makeOutward({ dryRun, say });
+const token = releaseRepoToken();
 
 if ((await git`git status --porcelain`).stdout.trim()) {
   if (!dryRun) {
@@ -157,7 +158,10 @@ async function checkSource(): Promise<
       (await git({ nothrow: true })`git merge-base --is-ancestor HEAD ${ref}`)
         .exitCode === 0
     ) {
-      return { ok: true, hotfix: false };
+      await git`git fetch -q --tags origin`;
+      const tags = (await git`git tag --merged HEAD`).stdout.split("\n");
+      const onBranch = onBranchRelease({ product, version, tags });
+      return onBranch.ok ? { ok: true, hotfix: false } : onBranch;
     }
   }
   const tags = parseRemoteTags((await git`git ls-remote --tags origin`).stdout);
@@ -175,7 +179,6 @@ async function checkSource(): Promise<
 }
 
 async function obsidianPlugin(plugin: PublishedPluginName) {
-  const token = process.env.RELEASE_REPO_TOKEN;
   const workDir = join(root, ".scratch/release-publish", product);
   const gitDir = join(workDir, "..", `${product}-publish-work.git`);
   const remoteUrl = publishUrl(plugin);
@@ -271,9 +274,7 @@ async function zotero() {
     host: ghReleaseHost({
       repo: RELEASE_REPOSITORY,
       outward,
-      ...(process.env.RELEASE_REPO_TOKEN
-        ? { token: process.env.RELEASE_REPO_TOKEN }
-        : {}),
+      ...(token ? { token } : {}),
     }),
     sourceTags: gitSourceTags({ cwd: root, outward }),
     say,

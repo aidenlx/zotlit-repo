@@ -3,7 +3,8 @@ import type { OxlintOverride } from "oxlint";
 
 /**
  * The modules that hand a secret to the party that consumes it: a request
- * header, the PDF engine, a secret-storage record or a token codec.
+ * header, the PDF engine, a secret-storage record, a token codec or the
+ * environment of a release command.
  */
 const secretAdapters = [
   "packages/web-library/src/api-client.ts",
@@ -16,6 +17,7 @@ const secretAdapters = [
   "packages/account/src/core/api.ts",
   "packages/pdf-reader/src/core/document/lifetime.ts",
   "packages/pdf-reader/src/obsidian/legacy-text.ts",
+  "packages/scripts/lib/release/credentials.ts",
 ];
 
 export const secretAtSource: OxlintOverride = {

@@ -124,6 +124,15 @@
       ],
       "outputLogs": "errors-only"
     },
+    "//#lint:release-workflow": {
+      "dependsOn": ["@zotlit/scripts#transit"],
+      "inputs": [
+        ".github/**",
+        "packages/scripts/lib/**",
+        "packages/scripts/scripts/check-release-workflow.ts"
+      ],
+      "outputLogs": "errors-only"
+    },
     "//#lint:messages": {
       "outputLogs": "errors-only"
     },

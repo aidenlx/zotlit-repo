@@ -1,5 +1,6 @@
 import { defineConfig } from "oxlint";
 
+import { secretAtSource } from "./packages/config/oxlint-secrets.ts";
 import baseConfig, {
   baseImports,
   datePattern,
@@ -100,6 +101,11 @@ export default defineConfig({
         "effecttsgo/new-promise": "off",
         "effecttsgo/schema-sync": "off",
       },
+    },
+    {
+      // The scripts that release hold its credentials. The `token` of desktop-slot.ts is a lock owner, not a secret.
+      ...secretAtSource,
+      files: ["packages/scripts/{scripts,lib/release,lib/shell}/**/*.ts"],
     },
     {
       // The skill scripts are Node CLIs and eval runners, not Effect programs; they wrap callback APIs in Promises.

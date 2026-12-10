@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { bumpOptions, lineConflict, resolveVersionSpec } from "./bump.ts";
+import {
+  bumpOptions,
+  lineConflict,
+  nextVersion,
+  resolveVersionSpec,
+} from "./bump.ts";
 
 const kinds = (current: string) => bumpOptions(current).map(({ kind }) => kind);
 
@@ -37,8 +42,27 @@ describe("resolveVersionSpec", () => {
     expect(resolveVersionSpec("2.2.4", "v2.3.0-beta.0")).toBe("2.3.0-beta.0");
   });
 
+  it.each(["2.3.0-beta.1", "2.3.0-beta.0", "2.2.9", "2.3.0-beta.1+build"])(
+    "refuses %s after 2.3.0-beta.1, because it is not greater",
+    (spec) => {
+      expect(resolveVersionSpec("2.3.0-beta.1", spec)).toBeNull();
+    },
+  );
+
+  it("takes the patch of a stable hotfix, also when next is at a higher version", () => {
+    expect(resolveVersionSpec("2.3.0", "patch")).toBe("2.3.1");
+    expect(resolveVersionSpec("2.3.0", "2.3.1")).toBe("2.3.1");
+  });
+
   it("refuses a bump that the current version does not offer", () => {
     expect(resolveVersionSpec("2.3.0-beta.1", "patch")).toBeNull();
+  });
+});
+
+describe("nextVersion", () => {
+  it("refuses text that is not a version", () => {
+    expect(nextVersion("2.3.0", "soon")).toBeNull();
+    expect(nextVersion("2.3.0", null)).toBeNull();
   });
 });
 
