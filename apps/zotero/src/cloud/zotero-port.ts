@@ -6,7 +6,10 @@ import type { ZoteroFileSyncPort } from "./file-sync.ts";
 import { prefs, zoteroStoragePrefs } from "#prefs/index.ts";
 
 const LOGIN_ORIGIN = "chrome://zotero";
+// Zotero 10 keeps the password in the encrypted realm and copies a password
+// of the plaintext realm of Zotero 9 into it, so a removal covers both.
 const LOGIN_REALM = "Zotero Storage Server";
+const ENCRYPTED_REALM = "Zotero Storage Server (encrypted)";
 const RECORD_PREF = "extensions.zotlit.cloud-file-sync";
 
 const PATCH_KEYS = [
@@ -20,16 +23,18 @@ const PATCH_KEYS = [
 
 const sync = (): ZoteroSync => Zotero.Sync as ZoteroSync;
 
-async function realmLogins(): Promise<nsILoginInfo[]> {
+async function realmLogins(realm: string): Promise<nsILoginInfo[]> {
   return (await Services.logins.searchLoginsAsync({
     origin: LOGIN_ORIGIN,
-    httpRealm: LOGIN_REALM,
+    httpRealm: realm,
   })) as nsILoginInfo[];
 }
 
 async function removeLogin(username: string): Promise<void> {
-  for (const login of await realmLogins()) {
-    if (login.username === username) Services.logins.removeLogin(login);
+  for (const realm of [LOGIN_REALM, ENCRYPTED_REALM]) {
+    for (const login of await realmLogins(realm)) {
+      if (login.username === username) Services.logins.removeLogin(login);
+    }
   }
 }
 
@@ -57,6 +62,8 @@ export const zoteroFileSyncPort: ZoteroFileSyncPort = {
   saveRecord: (json) => prefs.set(RECORD_PREF, json),
   async addLogin(login) {
     await removeLogin(login.username);
+    const store = Zotero.OSKeyStore;
+    const password = Redacted.value(login.password);
     const LoginInfo = Components.Constructor(
       "@mozilla.org/login-manager/loginInfo;1",
       Ci.nsILoginInfo,
@@ -66,9 +73,9 @@ export const zoteroFileSyncPort: ZoteroFileSyncPort = {
       new LoginInfo(
         LOGIN_ORIGIN,
         null,
-        LOGIN_REALM,
+        store ? ENCRYPTED_REALM : LOGIN_REALM,
         login.username,
-        Redacted.value(login.password),
+        store ? await store.encrypt(password) : password,
         "",
         "",
       ),
@@ -76,8 +83,12 @@ export const zoteroFileSyncPort: ZoteroFileSyncPort = {
   },
   removeLogin,
   async readPassword(username) {
-    const login = (await realmLogins()).find((l) => l.username === username);
-    return login ? Redacted.make(login.password) : undefined;
+    if (zoteroStoragePrefs.get("sync.storage.username") !== username)
+      return undefined;
+    const password = await sync()
+      .Runner.getStorageController("webdav")
+      .getPassword();
+    return password ? Redacted.make(password) : undefined;
   },
   resetSyncStates: () =>
     sync().Storage.Local.resetAllSyncStates(Zotero.Libraries.userLibraryID),

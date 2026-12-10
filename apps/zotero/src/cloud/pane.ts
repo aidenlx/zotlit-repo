@@ -122,7 +122,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   const doc = root.ownerDocument;
   const view = doc.defaultView;
   if (!view) throw new Error("the ZotLit pane has no window");
-  const window: Window = view;
+  const window = view;
   const ui = paneElements(doc);
   let flow: Flow = { _tag: "Idle" };
   let made: Redacted.Redacted<string> | undefined;
@@ -146,6 +146,12 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     showPassword(justMade ? made : undefined);
   }
 
+  function clearInUse(): void {
+    ui.url.value = "";
+    ui.username.value = "";
+    showPassword(undefined);
+  }
+
   function render(): void {
     const tag = flow._tag;
     ui.idle.hidden = tag !== "Idle" && tag !== "Failed";
@@ -161,6 +167,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     }
     if (flow._tag === "Code") ui.userCode.value = flow.userCode;
     if (flow._tag === "InUse") renderInUse(flow.justMade);
+    else clearInUse();
   }
 
   function dispatch(event: FlowEvent): Flow {
@@ -203,7 +210,8 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       dispatch({ _tag: "Confirmed" });
     }
     if (flow._tag !== "Requesting") return;
-    const aborter = new AbortController();
+    // The add-on scope has no AbortController; the pane window has one.
+    const aborter = new window.AbortController();
     running = aborter;
     const login = await signInAndMint(
       {

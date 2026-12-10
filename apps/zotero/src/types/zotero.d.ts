@@ -6,6 +6,7 @@ declare global {
     namespace Profile {
       const dir: string;
     }
+    const OSKeyStore: ZoteroOSKeyStore | undefined;
   }
 
   // zotero-types gives Zotero.Sync the type any.
@@ -20,9 +21,15 @@ declare global {
   }
 
   interface WebdavStorageController {
+    getPassword(): Promise<string>;
     checkServer(): Promise<void>;
     handleVerificationError(error: unknown, window: Window): Promise<boolean>;
     clearCachedCredentials(): void;
+  }
+
+  // Zotero 10 encrypts the WebDAV password with the OS key store; Zotero 9 has none.
+  interface ZoteroOSKeyStore {
+    encrypt(text: string): Promise<string>;
   }
 
   namespace _ZoteroTypes {
