@@ -318,9 +318,56 @@ export const noUndeclaredEnv = undeclaredEnvRule({
   ),
 });
 
+type ObjectNode = Extract<
+  Parameters<NonNullable<Visitor["Property"]>>[0]["value"],
+  { type: "ObjectExpression" }
+>;
+
+function propertyValue(object: ObjectNode, name: string) {
+  for (const property of object.properties)
+    if (
+      property.type === "Property" &&
+      property.key.type === "Identifier" &&
+      property.key.name === name
+    )
+      return property.value;
+  return undefined;
+}
+
+export const strictExecutionOrder: Rule = {
+  meta: {
+    type: "problem",
+    messages: {
+      missing:
+        "Set output: { strictExecutionOrder: true } in rolldownOptions. Without it, Effect's re-export paths can load before their initialization, and the plugin fails to load.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      Property(node) {
+        if (
+          node.key.type !== "Identifier" ||
+          node.key.name !== "rolldownOptions" ||
+          node.value.type !== "ObjectExpression"
+        )
+          return;
+        const output = propertyValue(node.value, "output");
+        const strict =
+          output?.type === "ObjectExpression"
+            ? propertyValue(output, "strictExecutionOrder")
+            : undefined;
+        if (strict?.type !== "Literal" || strict.value !== true)
+          context.report({ node: node.key, messageId: "missing" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-build" },
   rules: {
+    "strict-execution-order": strictExecutionOrder,
     "no-undeclared-env": noUndeclaredEnv,
     "no-app-path": appPathRule({ root }),
   },

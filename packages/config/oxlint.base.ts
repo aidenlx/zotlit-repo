@@ -627,6 +627,16 @@ const baseConfig = defineConfig({
       },
     },
     {
+      // the plugin, reader, worker and publish-shell builds
+      files: [
+        "**/vite.config.ts",
+        "**/vite.mobile.config.ts",
+        "**/scripts/embedded-worker.ts",
+        "**/shell/templates/scripts/build.mjs",
+      ],
+      rules: { "zotlit-build/strict-execution-order": "error" },
+    },
+    {
       // vendored and generated sources stay byte-identical to their upstream or generator output
       files: ["packages/pdf-structure/src/vendor/**", "**/src/generated/**"],
       rules: {
