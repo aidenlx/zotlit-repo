@@ -83,7 +83,10 @@ function ports(
       url,
       method: init?.method ?? "GET",
       headers: new Headers(init?.headers),
-      body: typeof init?.body === "string" ? init.body : undefined,
+      body:
+        init?.body === undefined || init.body === null
+          ? undefined
+          : await new Response(init.body).text(),
     };
     if (url === rpcUrl) {
       const { method, params } = JSON.parse(call.body ?? "{}") as {
@@ -92,19 +95,23 @@ function ports(
       };
       calls.push({ ...call, rpcMethod: method });
       if (fixture.rpcError?.method === method) {
-        return rpcBody({
+        return Response.json({
+          jsonrpc: "2.0",
           error: { code: -32602, message: fixture.rpcError.message },
+          id: null,
         });
       }
       if (!fixture.rpc || !(method in fixture.rpc)) {
         return new Response("Endpoint does not exist", { status: 404 });
       }
       const answer = fixture.rpc[method];
-      return rpcBody({
+      return Response.json({
+        jsonrpc: "2.0",
         result:
           typeof answer === "function"
             ? (answer as (params: unknown[]) => unknown)(params)
             : answer,
+        id: 1,
       });
     }
     calls.push(call);
@@ -131,6 +138,9 @@ function ports(
         .map((entry) => ({
           key: entry.key,
           version: 1,
+          library: library.startsWith("groups/")
+            ? { type: "group", id: Number(library.slice("groups/".length)) }
+            : { type: "user", id: 0 },
           csljson: JSON.stringify(entry.csljson),
         })),
     );
@@ -141,10 +151,6 @@ function ports(
     httpPort,
     localApiEnabled: fixture.localApiEnabled ?? true,
   };
-}
-
-function rpcBody(payload: object) {
-  return Response.json({ jsonrpc: "2.0", ...payload, id: 1 });
 }
 
 function entries(result: BibliographyResult): [string, string][] {

@@ -138,4 +138,4 @@ export const KeyDescription = withRest({
 
 export type KeyDescription = typeof KeyDescription.Type;
 
-export const CslItem = withRest({ id: Schema.String });
+export const CslItem = withRest({ id: Schema.String, type: Schema.String });

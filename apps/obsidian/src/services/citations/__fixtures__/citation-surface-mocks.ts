@@ -43,7 +43,18 @@ export const answerZotero: typeof globalThis.fetch = (input) => {
     .split(",")
     .flatMap((key) => {
       const cited = citedWorks.get(formatIndexedKey(key, groupID));
-      return cited ? [{ key, csljson: JSON.stringify([cited.csl]) }] : [];
+      return cited
+        ? [
+            {
+              key,
+              library:
+                groupID === null
+                  ? { type: "user", id: 0 }
+                  : { type: "group", id: groupID },
+              csljson: JSON.stringify([cited.csl]),
+            },
+          ]
+        : [];
     });
   return Promise.resolve(Response.json(held));
 };

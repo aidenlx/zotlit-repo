@@ -1312,6 +1312,9 @@ importers:
       '@zotlit/ui':
         specifier: workspace:*
         version: link:../ui
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../zotero-reads

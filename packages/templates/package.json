@@ -5,7 +5,23 @@
   "type": "module",
   "sideEffects": false,
   "imports": {
-    "#defaults/*": "./defaults/*"
+    "#defaults/*": "./defaults/*",
+    "#json-e/render": {
+      "types": "./src/json-e-render.d.ts",
+      "default": "json-e/src/index.js"
+    },
+    "#json-e/error": {
+      "types": "./src/json-e-error.d.ts",
+      "default": "json-e/src/error.js"
+    },
+    "#json-e/parser": {
+      "types": "./src/json-e-parser.d.ts",
+      "default": "json-e/src/parser.js"
+    },
+    "#json-e/tokenizer": {
+      "types": "./src/json-e-tokenizer.d.ts",
+      "default": "json-e/src/tokenizer.js"
+    }
   },
   "exports": {
     ".": "./src/index.ts",
@@ -18,6 +34,8 @@
     "./literature-note-pack": "./src/literature-note-pack.ts",
     "./obsidian": "./src/obsidian.ts",
     "./pandoc-citation": "./src/pandoc-citation.ts",
+    "./template-errors": "./src/template-errors.ts",
+    "./template-parse": "./src/template-parse.ts",
     "./defaults/*.eta": "./defaults/*.eta",
     "./defaults/*.liquid": "./defaults/*.liquid",
     "./package.json": "./package.json"
