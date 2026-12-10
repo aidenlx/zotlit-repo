@@ -66,6 +66,7 @@ const EXPECTED_WARNINGS: Record<ErrorCode, Warning> = {
   insufficient_scope: Warning.Refused(),
   resource_missing: Warning.Other(),
   route_missing: Warning.Other(),
+  file_not_readable: Warning.Other(),
   client_update_required: Warning.UpdateRequired(),
   rate_limited: Warning.TooMany({ retryAt: 60_000, wait: "running" }),
   internal_error: Warning.ServerFailed({ requestId: "req_code" }),

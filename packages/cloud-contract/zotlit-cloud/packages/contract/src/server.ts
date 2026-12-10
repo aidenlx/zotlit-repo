@@ -7,7 +7,11 @@ import { HttpApiBuilder } from "effect/http-api";
 import { ZotlitApi } from "./api.ts";
 import type { ServiceUnavailable, Unauthorized } from "./errors.ts";
 import { ClientUpdateRequired, InsufficientScope } from "./errors.ts";
-import { accountHandlers } from "./handlers.ts";
+import {
+  accountHandlers,
+  fileHandlers,
+  webdavCredentialHandlers,
+} from "./handlers.ts";
 import { httpConventions, layerRequestProblems } from "./http-conventions.ts";
 import {
   BearerAuth,
@@ -18,7 +22,17 @@ import {
 } from "./middleware.ts";
 import { meetsMinimumVersion } from "./version.ts";
 import { logEvent, withStep } from "./worker-log.ts";
-export { AccountDirectory } from "./handlers.ts";
+export {
+  AccountDirectory,
+  AttachmentFiles,
+  WebdavCredentials,
+} from "./handlers.ts";
+export type {
+  FileRefusal,
+  LocatedFile,
+  MintedWebdavCredential,
+  WebdavMintRefusal,
+} from "./handlers.ts";
 export { requestIdOf } from "./http-conventions.ts";
 
 export class TokenVerifier extends Context.Service<
@@ -128,6 +142,10 @@ export const layerServedApi = <
 export const layerZotlitApi = <E, R>(options: ServeOptions<E, R>) =>
   layerServedApi(
     ZotlitApi,
-    accountHandlers.pipe(Layer.provideMerge(layerBearerAuth)),
+    Layer.mergeAll(
+      accountHandlers,
+      webdavCredentialHandlers,
+      fileHandlers,
+    ).pipe(Layer.provideMerge(layerBearerAuth)),
     options,
   );

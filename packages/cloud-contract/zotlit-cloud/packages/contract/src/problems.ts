@@ -20,6 +20,7 @@ export const ERROR_CODES = {
   insufficient_scope: 403,
   resource_missing: 404,
   route_missing: 404,
+  file_not_readable: 409,
   client_update_required: 426,
   rate_limited: 429,
   internal_error: 500,
@@ -33,6 +34,7 @@ export const problemType = <const Code extends ErrorCode>(code: Code) =>
 
 export type ProblemFields = HttpApiError.ProblemExtensionFields & {
   readonly code?: never;
+  readonly request_id?: never;
 };
 
 export interface ProblemDeclaration<Code extends ErrorCode> {
@@ -54,7 +56,11 @@ export const problem =
     HttpApiError.Problem<Self>()(
       tag,
       { type: problemType(code), status: ERROR_CODES[code], title },
-      { ...(fields ?? ({} as Fields)), code: Schema.tag(code) },
+      {
+        ...(fields ?? ({} as Fields)),
+        code: Schema.tag(code),
+        request_id: Schema.optionalKey(Schema.String),
+      },
     );
 
 export class InvalidRequest extends problem<InvalidRequest>()(

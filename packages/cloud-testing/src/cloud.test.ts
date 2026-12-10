@@ -404,7 +404,8 @@ describe("the cloud stand-in", () => {
                   ...rules,
                   minimumClientVersion: "0.0.0",
                   keySet: () => keySetOf(cloud),
-                  find: () => ({ account, plan: {} }),
+                  filesUrl: "http://127.0.0.1:1/",
+                  find: () => ({ account, plan: {}, files: [] }),
                   endedAt: () => undefined,
                 }),
               ),
@@ -1061,6 +1062,172 @@ describe("the refusals that the cloud stand-in is given", () => {
         assert.strictEqual(read.status, 200);
         assert.deepStrictEqual(refused, { status: 429, retryAfter: "20" });
         assert.strictEqual(renewed.status, 200);
+      }),
+  );
+});
+
+async function fileAnswer(url: string, init: RequestInit) {
+  const response = await fetch(url, init);
+  return {
+    status: response.status,
+    headers: response.headers,
+    contentRange: response.headers.get("content-range"),
+    bytes: new Uint8Array(await response.arrayBuffer()),
+  };
+}
+
+describe("the file route of the cloud stand-in", () => {
+  const KEY = "ABCD2345";
+  const PDF = new Uint8Array(randomBytes(4096));
+  const OBSIDIAN = "app://obsidian.md";
+
+  const withFile = Effect.gen(function* () {
+    const cloud = yield* cloudStandIn;
+    const account = yield* Effect.promise(() =>
+      cloud.createAccount({ ...ADA, ...PRO }),
+    );
+    const stored = cloud.putFile(account.id, {
+      key: KEY,
+      name: "storage/../Paper.pdf",
+      bytes: PDF,
+    });
+    const { accessToken } = yield* signIn(cloud);
+    return { cloud, account, stored, accessToken };
+  });
+
+  const located = (cloud: Cloud, token: string, key = KEY) =>
+    Effect.promise(() => apiRead(cloud, `/v1/files/${key}`, token));
+
+  const readRange = (url: string, init: RequestInit = {}) =>
+    Effect.promise(() => fileAnswer(url, init));
+
+  it.effect(
+    "answers a signed address of a stored PDF that reads a range with 206 and the exact bytes, and refuses HEAD and a second credential as R2 does",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, stored, accessToken } = yield* withFile;
+
+        const answer = yield* located(cloud, accessToken);
+        const url = String(answer.body.url);
+        const { headers: _rangeHeaders, ...range } = yield* readRange(url, {
+          headers: { range: "bytes=10-19" },
+        });
+        const head = yield* readRange(url, { method: "HEAD" });
+        const withToken = yield* readRange(url, {
+          headers: {
+            range: "bytes=0-9",
+            authorization: `Bearer ${accessToken}`,
+          },
+        });
+
+        assert.strictEqual(answer.status, 200);
+        assert.deepInclude(answer.body, {
+          object: "file",
+          id: KEY,
+          size: PDF.byteLength,
+          md5: createHash("md5").update(PDF).digest("hex"),
+          name: "storage/../Paper.pdf",
+        });
+        assert.deepStrictEqual(stored.md5, answer.body.md5);
+        assert.isTrue(url.startsWith(`${cloud.filesOrigin}/raw/`));
+        assert.deepStrictEqual(range, {
+          status: 206,
+          contentRange: `bytes 10-19/${PDF.byteLength}`,
+          bytes: PDF.slice(10, 20),
+        });
+        assert.strictEqual(head.status, 403);
+        assert.strictEqual(withToken.status, 400);
+      }),
+  );
+
+  it.effect(
+    "refuses a ZIP of several files with 409, an unknown key with 404 and an account with no plan with 402",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, accessToken } = yield* withFile;
+        cloud.putFile(account.id, {
+          key: "ZZZZ2345",
+          name: "Paper.zip",
+          bytes: PDF,
+          kind: "zip",
+        });
+
+        const zip = yield* located(cloud, accessToken, "ZZZZ2345");
+        const missing = yield* located(cloud, accessToken, "MMMM2345");
+        cloud.setPlan(account.id, { planUntil: null });
+        const noPlan = yield* located(cloud, accessToken);
+
+        assert.deepInclude(zip, { status: 409 });
+        assert.deepInclude(zip.body, { code: "file_not_readable" });
+        assert.deepInclude(missing.body, {
+          code: "resource_missing",
+          status: 404,
+        });
+        assert.deepInclude(noPlan.body, { code: "plan_required", status: 402 });
+      }),
+  );
+
+  it.effect(
+    "refuses an address past its expiry, and a read that the test refused, with 403",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, accessToken } = yield* withFile;
+        const url = new URL(
+          String((yield* located(cloud, accessToken)).body.url),
+        );
+        const expired = new URL(url);
+        expired.searchParams.set("expires", "1");
+
+        const old = yield* readRange(expired.href);
+        cloud.refuseNext("file", { status: 403 });
+        const refused = yield* readRange(url.href);
+        const read = yield* readRange(url.href);
+
+        assert.strictEqual(old.status, 403);
+        assert.strictEqual(refused.status, 403);
+        assert.deepStrictEqual(read.bytes, PDF);
+      }),
+  );
+
+  it.effect(
+    "answers the preflight of Obsidian for the file route and for a range read, and exposes Content-Range",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, accessToken } = yield* withFile;
+        const url = String((yield* located(cloud, accessToken)).body.url);
+        const preflight = (target: string, headers: string) =>
+          readRange(target, {
+            method: "OPTIONS",
+            headers: {
+              origin: OBSIDIAN,
+              "access-control-request-method": "GET",
+              "access-control-request-headers": headers,
+            },
+          });
+
+        const route = yield* preflight(
+          `${cloud.apiOrigin}/v1/files/${KEY}`,
+          "authorization",
+        );
+        const file = yield* preflight(url, "range");
+        const read = yield* readRange(url, {
+          headers: { origin: OBSIDIAN, range: "bytes=0-0" },
+        });
+
+        assert.strictEqual(route.status, 204);
+        assert.strictEqual(file.status, 204);
+        assert.strictEqual(
+          file.headers.get("access-control-allow-headers"),
+          "range",
+        );
+        assert.strictEqual(
+          read.headers.get("access-control-allow-origin"),
+          OBSIDIAN,
+        );
+        assert.include(
+          read.headers.get("access-control-expose-headers") ?? "",
+          "Content-Range",
+        );
       }),
   );
 });
