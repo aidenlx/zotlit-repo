@@ -663,6 +663,9 @@ importers:
       '@zotlit/citations':
         specifier: workspace:*
         version: link:../../packages/citations
+      '@zotlit/cloud-contract':
+        specifier: workspace:*
+        version: link:../../packages/cloud-contract
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db

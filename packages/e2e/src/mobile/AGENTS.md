@@ -1,13 +1,14 @@
 # Android journey
 
-`pnpm e2e:mobile` runs the Account journey in Obsidian for Android on an emulator of this Mac. The command builds the development plugin, starts its own AVD `ZotLitE2E36` as `emulator-5570` with wiped data, installs the Obsidian APK of `OBSIDIAN_VERSION` after a check of its sha256, and drives Obsidian and Chrome through their DevTools sockets. The journey runs on the Mac only, outside `pnpm e2e` and the nightly runs, because its backend comes from the private zotlit-cloud repository.
+`pnpm e2e:mobile` runs the Android journeys in Obsidian for Android on an emulator of this Mac: the Account journey against the zotlit-cloud development servers, and the Open journey (`open-attachment.mobile.ts`) against the stand-in of `@zotlit/cloud-testing` and a fake Zotero Web API, both started in the Vitest process and reached through `adb reverse`. The command builds the development builds of ZotLit and ZotLit Reader, starts its own AVD `ZotLitE2E36` as `emulator-5570` with wiped data, installs the Obsidian APK of `OBSIDIAN_VERSION` after a check of its sha256, and drives Obsidian and Chrome through their DevTools sockets. The journey runs on the Mac only, outside `pnpm e2e` and the nightly runs, because its backend comes from the private zotlit-cloud repository.
 
 ## Before a run
 
 1. Install the Android SDK and the `android-36` image as the [Android guide](../../../../.claude/skills/obsidian-debug/android.md) says. The setup reads `ANDROID_HOME` and `JAVA_HOME` and uses the Homebrew paths when they are not set.
-2. Start the zotlit-cloud development servers on ports 8898 and 8897 as the Local development section of the zotlit-cloud guide says. For a database of the journey only, give both servers the address of that database.
-3. Seed the development line and set `ZOTLIT_E2E_CLOUD_PASSWORD` to the password of its test account. The journey signs in as `oauth-suite@zotlit.test`.
+2. For the Account journey, start the zotlit-cloud development servers on ports 8898 and 8897 as the Local development section of the zotlit-cloud guide says. For a database of the journey only, give both servers the address of that database.
+3. For the Account journey, seed the development line and set `ZOTLIT_E2E_CLOUD_PASSWORD` to the password of its test account. The journey signs in as `oauth-suite@zotlit.test`.
 4. The cloud limits code sign-ins. Give the servers a local Redis of their own, and empty your local Redis between repeated runs.
+5. The Open journey needs no server of its own. Run it alone with `pnpm --filter @zotlit/e2e mobile src/mobile/open-attachment.mobile.ts` after the build step of `pnpm e2e:mobile`.
 
 A second run while the emulator runs stops with "another Mobile run holds the emulator". Every adb call names `emulator-5570`, and the teardown removes only the forwards and reverses of that emulator. The evidence directory holds `android.json` with the Android, WebView, Chrome and Obsidian versions, the screenshots and `emulator.log`, and `logcat.txt` after a failure. The journey removes the query of each link from `logcat.txt`. The setup fails when the WebView major is not the Mobile floor.
 

@@ -1,5 +1,10 @@
 import { Effect, Layer } from "effect";
 
+import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
+import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
@@ -23,6 +28,7 @@ import {
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { mobileLibrarySourcePorts } from "./library-source.ts";
+import { layerMobileTargetOpener } from "./open-attachment.ts";
 import { mobileStandIns } from "./stand-ins.ts";
 
 import { onlineLibraryCapabilities } from "#obsidian/online-library.ts";
@@ -71,6 +77,20 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
           }),
         ),
       ),
+    ),
+    serviceGroup(
+      "TargetOpener",
+      {
+        provides: [TargetOpener],
+        requires: [
+          LibrarySource,
+          ReaderConnection,
+          AccountPlan,
+          AccountEntry,
+          CloudFiles,
+        ],
+      },
+      layerMobileTargetOpener,
     ),
     ...mobileStandIns,
   ],

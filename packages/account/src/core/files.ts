@@ -55,12 +55,31 @@ function refusalOf(error: AccountApiError): Option.Option<CloudFileReason> {
 }
 
 const SANE_EXTENSION = /^\.[\dA-Za-z]{1,10}$/u;
+const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+const NAME_BYTES = 255;
+const utf8 = new TextEncoder();
+
+function withinBytes(name: string): string {
+  if (utf8.encode(name).byteLength <= NAME_BYTES) return name;
+  const dot = name.lastIndexOf(".");
+  const extension =
+    dot > 0 && SANE_EXTENSION.test(name.slice(dot)) ? name.slice(dot) : "";
+  let stem = "";
+  let bytes = extension.length;
+  for (const char of name.slice(0, name.length - extension.length)) {
+    bytes += utf8.encode(char).byteLength;
+    if (bytes > NAME_BYTES) break;
+    stem += char;
+  }
+  return stem + extension;
+}
 
 function baseName(name: string, key: string) {
-  const base = name.slice(
-    Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1,
-  );
-  if (!base.startsWith(".")) return base || key;
+  const base = name
+    .slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1)
+    .replaceAll(CONTROL, " ")
+    .trim();
+  if (!base.startsWith(".")) return base === "" ? key : withinBytes(base);
   const extension = base.slice(base.lastIndexOf("."));
   return SANE_EXTENSION.test(extension) ? key + extension : key;
 }

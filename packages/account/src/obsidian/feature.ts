@@ -18,6 +18,11 @@ import {
   authCallbackLink,
   signedOutLink,
 } from "./callback-link.ts";
+import {
+  CloudFiles,
+  layerCloudFiles,
+  layerNoCloudFiles,
+} from "./cloud-files.ts";
 import { layerAccountEntry, layerNoAccountEntry } from "./entry.ts";
 import { layerAccountPlan, layerNoAccountPlan } from "./plan.ts";
 import { accountGroup } from "./settings-page.ts";
@@ -41,8 +46,12 @@ export const accountOff = defineFeature({
   services: [
     serviceGroup(
       "AccountEntry",
-      { provides: [AccountEntry, AccountPlan] },
-      Layer.merge(layerNoAccountEntry, layerNoAccountPlan),
+      { provides: [AccountEntry, AccountPlan, CloudFiles] },
+      Layer.mergeAll(
+        layerNoAccountEntry,
+        layerNoAccountPlan,
+        layerNoCloudFiles,
+      ),
     ),
   ],
   settingTab: { entries: { account: () => [] } },
@@ -57,7 +66,15 @@ export function accountOn(
     services: [
       serviceGroup(
         "Account",
-        { provides: [Account, SignInSurface, AccountEntry, AccountPlan] },
+        {
+          provides: [
+            Account,
+            SignInSurface,
+            AccountEntry,
+            AccountPlan,
+            CloudFiles,
+          ],
+        },
         Layer.unwrap(
           Effect.gen(function* () {
             const { app, manifest } = yield* PluginHost;
@@ -91,7 +108,11 @@ export function accountOn(
                 layerCloudHttpClient,
               ]),
             );
-            return Layer.merge(layerAccountEntry, layerAccountPlan).pipe(
+            return Layer.mergeAll(
+              layerAccountEntry,
+              layerAccountPlan,
+              layerCloudFiles,
+            ).pipe(
               Layer.provideMerge(layerSignInSurface),
               Layer.provideMerge(layer),
             );
