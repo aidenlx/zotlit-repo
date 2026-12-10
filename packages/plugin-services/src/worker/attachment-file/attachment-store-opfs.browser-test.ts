@@ -106,8 +106,10 @@ export async function run(): Promise<unknown> {
         if (read._tag === "Some" && read.value.byteLength === MIB) answered++;
       }
       times.sort((a, b) => a - b);
+      const unkept = yield* Effect.exit(store.keep(owner.itemKey, false));
       return {
         presence,
+        unkept: unkept._tag,
         equal: whole._tag === "Some" && equal(whole.value, bytes),
         answered,
         medianMs: (times[4]! + times[5]!) / 2,
@@ -133,6 +135,7 @@ export async function run(): Promise<unknown> {
     presence: reopened.presence,
     equal: reopened.equal,
     answered: reopened.answered,
+    unkept: reopened.unkept,
     removed,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,

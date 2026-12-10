@@ -10,7 +10,7 @@ import { attachmentStoreRoot } from "./web-worker.ts";
 const SIZE = 8 * 1024 * 1024;
 
 it.skipIf(!testElectron)(
-  "reads ranges written out of order to OPFS back as the file after the store closes, and reads a removed folder as empty",
+  "reads ranges written out of order to OPFS back as the file after the store closes, unkeeps an item that was never kept, and reads a removed folder as empty",
   async () => {
     const source = exported(
       await builtModule(attachmentStoreRoot("production")),
@@ -38,6 +38,7 @@ it.skipIf(!testElectron)(
       presence: [{ start: 0, end: SIZE }],
       equal: true,
       answered: 10,
+      unkept: "Success",
       removed: { found: "None", presence: [], read: "None" },
       dead: "StoreFailed",
       readRoundTripMs: anyNumber,
