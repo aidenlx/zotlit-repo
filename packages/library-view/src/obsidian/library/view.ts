@@ -3,7 +3,7 @@ import { Effect, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { Component, Modifier, WorkspaceLeaf } from "obsidian";
-import { debounce, ItemView, Keymap, Scope } from "obsidian";
+import { debounce, ItemView, Keymap, Platform, Scope } from "obsidian";
 
 import { inTextEntry } from "@zotlit/annotations/obsidian/pdf-annotation-editor/capability-affordance.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
@@ -85,6 +85,7 @@ import {
   withTreeWidth,
 } from "./document.ts";
 import { renderHeading } from "./heading.tsx";
+import type { LibraryWelcome, OpenLibraryWelcome } from "./host-port.ts";
 import type { ItemActions } from "./item-actions.ts";
 import { createItemDrag, refuseItemDrop } from "./item-drag.ts";
 import { FACET_LABELS, LibraryTree } from "./library-tree.tsx";
@@ -99,7 +100,6 @@ import type { SearchFound } from "./search-box.tsx";
 import { LibrarySearch } from "./search-box.tsx";
 import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
-import type { LibraryWelcome, OpenLibraryWelcome } from "./welcome-port.ts";
 
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
@@ -213,6 +213,7 @@ export class LibraryView extends ItemView {
     this.welcome = Option.getOrNull(
       Option.map(deps.welcome, (open) =>
         open({
+          registry: deps.registry,
           run: runner.run,
           el: this.contentEl.createDiv({ cls: cn("zt:shrink-0") }),
           searchLibrary: () => this.search.focus(),
@@ -315,10 +316,7 @@ export class LibraryView extends ItemView {
     const parts = { ...deps, run: runner.run };
     this.card = new ReadingCard(parts, {
       menu: (item, button) => showMenuAtButton(menuOf(item), button),
-      openInSidebar: (key) => {
-        if (Option.isSome(deps.annotationView.showItem))
-          deps.annotationView.showItem.value(key);
-      },
+      openInSidebar: deps.annotationView.showItem,
       close: () => this.#setDetails(false),
       keepDisclosure: (name, open) => {
         this.#saveDocument(
@@ -364,7 +362,8 @@ export class LibraryView extends ItemView {
     this.#arrived = answerOf(
       this.#arrivals.run(
         Effect.map(decided, (shown) => {
-          if (shown) return;
+          // A focused box opens the on-screen keyboard over the list.
+          if (shown || Platform.isMobile) return;
           if (
             !known &&
             (!this.contentEl.isConnected || doc.activeElement !== before)
@@ -466,7 +465,7 @@ export class LibraryView extends ItemView {
     });
     const treePane = top.createDiv({
       cls: cn(
-        "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
+        "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:in-[.is-mobile]:@max-xl:w-72 zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
       ),
       attr: { "data-library-tree": "" },
     });

@@ -12,6 +12,7 @@ import { vaultPresentation } from "@zotlit/citations/obsidian/pandoc/document-pr
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
 import { itemWebUrl } from "@zotlit/db";
+import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port.ts";
 import {
   layerRelease,
   Release,
@@ -32,7 +33,6 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { layerVaultFileSystem } from "@zotlit/obsidian-kit/vault-file-system.ts";
 import {
   layerZoteroHttp,
@@ -44,6 +44,10 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { layerLibrarySourceSearchComponent } from "@zotlit/plugin-services/obsidian/library-source/search-component.ts";
+import {
+  formatSyncTime,
+  statusText,
+} from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -403,17 +407,19 @@ export const mobileStandIns = [
     ),
   ),
   serviceGroup(
-    "ShowInLibrary",
-    { provides: [ShowInLibrary] },
+    "LibraryViewHost",
+    { provides: [LibraryViewHost], requires: [LibrarySource] },
     Layer.effect(
-      ShowInLibrary,
-      Effect.map(Notifier, (notifier) =>
-        ShowInLibrary.of({
-          show: Effect.fn("ShowInLibrary.show")(() =>
-            notifier
-              .show(m.notice_library_view_desktop_only())
-              .pipe(Effect.asVoid),
-          ),
+      LibraryViewHost,
+      Effect.map(LibrarySource, (source) =>
+        LibraryViewHost.of({
+          welcome: Option.none(),
+          recovery: {
+            kind: "online-library",
+            status: Stream.map(source.viewChanges, ({ status }) =>
+              statusText(status, formatSyncTime),
+            ),
+          },
         }),
       ),
     ),

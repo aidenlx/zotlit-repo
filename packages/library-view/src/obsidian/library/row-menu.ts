@@ -7,6 +7,7 @@ import {
   raiseMenu,
 } from "@zotlit/obsidian-kit/menu-events.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { noteCellState } from "@zotlit/query-views/obsidian/query-view/table-layout.tsx";
 import type { LiteratureNotes } from "@zotlit/query-views/obsidian/query-view/table-notes.ts";
 
 import type { ItemActions } from "./item-actions.ts";
@@ -23,7 +24,7 @@ const SECTION = menuSections(itemMenu);
 
 export interface RowMenuDeps {
   actions: ItemActions;
-  literatureNotes: Pick<LiteratureNotes, "find">;
+  literatureNotes: Pick<LiteratureNotes, "find" | "canCreate">;
   workspace: Pick<Workspace, "trigger">;
 }
 
@@ -54,18 +55,19 @@ export function rowMenu(
         .onClick(() => actions.openPdf(indexedKey, "split")),
     );
   }
-  const note = deps.literatureNotes.find(indexedKey);
-  menu.addItem((item) =>
-    item
-      .setSection(SECTION.open)
-      .setTitle(
-        note
-          ? m.library_view_menu_open_note()
-          : m.library_view_menu_write_note(),
-      )
-      .setIcon(note ? "notebook-pen" : "file-plus")
-      .onClick(() => actions.openNote(indexedKey, false)),
-  );
+  const note = noteCellState(deps.literatureNotes, indexedKey);
+  if (note !== "no-note")
+    menu.addItem((item) =>
+      item
+        .setSection(SECTION.open)
+        .setTitle(
+          note === "note"
+            ? m.library_view_menu_open_note()
+            : m.library_view_menu_write_note(),
+        )
+        .setIcon(note === "note" ? "notebook-pen" : "file-plus")
+        .onClick(() => actions.openNote(indexedKey, false)),
+    );
   menu.addItem((item) =>
     item
       .setSection(SECTION.insert)
