@@ -4,7 +4,10 @@ import type {
   RenderReport,
   WorkbenchReportContext,
 } from "@zotlit/notes/core/template/render-report.ts";
-import { engineEvidence } from "@zotlit/notes/core/template/render-report.ts";
+import {
+  engineEvidence,
+  reportOffset,
+} from "@zotlit/notes/core/template/render-report.ts";
 
 import { templateSourceRevision } from "#core/render/result.ts";
 
@@ -36,6 +39,16 @@ export function captureProblemReport({
         ? { reportedLocation }
         : {}),
     },
+    ...(evidence.public === undefined
+      ? {}
+      : {
+          public: {
+            ...evidence.public,
+            ...(evidence.public.location === undefined && range !== undefined
+              ? { location: reportOffset(range) }
+              : {}),
+          },
+        }),
     section: problem.slice,
     capturedAt,
     trigger: "automatic",

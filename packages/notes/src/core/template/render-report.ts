@@ -43,6 +43,14 @@ function fromVaultPath(path: string | undefined): ReportText | undefined {
     : (path.slice(path.lastIndexOf("/") + 1) as ReportText);
 }
 
+/** An offset range in the template source, which the host computes. */
+export function reportOffset(range: {
+  readonly from: number;
+  readonly to: number;
+}): ReportText {
+  return `offset ${range.from}-${range.to}` as ReportText;
+}
+
 /** The text of a template, cut from the template source itself. */
 function fromTemplateText(text: string): ReportText {
   return text as ReportText;
