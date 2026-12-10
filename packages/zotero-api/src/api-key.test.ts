@@ -7,6 +7,7 @@ import {
   HttpClient as Client,
   HttpClientRequest,
 } from "effect/http";
+import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 
 import {
@@ -28,8 +29,10 @@ const withKey = (client: HttpClient.HttpClient) =>
 
 function zoteroWith(answer: (signal: AbortSignal) => Promise<Response>) {
   const sentKeys: (string | null)[] = [];
+  const request = Promise.withResolvers<void>();
   const fetch: typeof globalThis.fetch = async (input, init) => {
     sentKeys.push(new Request(input, init).headers.get("zotero-api-key"));
+    request.resolve();
     return answer(init!.signal!);
   };
   const run = <A, E, R>(program: Effect.Effect<A, E, R>) =>
@@ -37,7 +40,7 @@ function zoteroWith(answer: (signal: AbortSignal) => Promise<Response>) {
       Effect.provide(FetchHttpClient.layer),
       Effect.provideService(FetchHttpClient.Fetch, fetch),
     );
-  return { sentKeys, run };
+  return { sentKeys, sent: Effect.promise(() => request.promise), run };
 }
 
 const localItem = Effect.gen(function* () {
@@ -200,7 +203,7 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>) =>
   Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
 
 describe("a failed call through makeClient keeps the API key out of its failure", () => {
-  it.live("a network error, which stays a TransportError", () => {
+  it.effect("a network error, which stays a TransportError", () => {
     const zotero = zoteroWith(() =>
       Promise.reject(
         new TypeError("fetch failed", {
@@ -221,7 +224,7 @@ describe("a failed call through makeClient keeps the API key out of its failure"
     );
   });
 
-  it.live("a body that fails to decode, which keeps its status", () => {
+  it.effect("a body that fails to decode, which keeps its status", () => {
     const zotero = zoteroWith(() => Promise.resolve(failingBody()));
     return zotero.run(exchange(localItem)).pipe(
       Effect.map((exit) => {
@@ -237,24 +240,37 @@ describe("a failed call through makeClient keeps the API key out of its failure"
     );
   });
 
-  it.live("a timeout", () => {
+  it.effect("a timeout", () => {
     const zotero = zoteroWith(never);
-    return zotero.run(exchange(Effect.timeout(localItem, "20 millis"))).pipe(
-      Effect.map((exit) => {
-        expect(zotero.sentKeys).toEqual([KEY]);
-        expect(Exit.isFailure(exit)).toBe(true);
-      }),
-    );
+    return zotero
+      .run(
+        exchange(
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkChild(
+              Effect.timeout(localItem, "20 millis"),
+            );
+            yield* zotero.sent;
+            yield* TestClock.adjust("20 millis");
+            return yield* Fiber.join(fiber);
+          }),
+        ),
+      )
+      .pipe(
+        Effect.map((exit) => {
+          expect(zotero.sentKeys).toEqual([KEY]);
+          expect(Cause.isTimeoutError(failureOf(exit))).toBe(true);
+        }),
+      );
   });
 
-  it.live("an interrupt", () => {
+  it.effect("an interrupt", () => {
     const zotero = zoteroWith(never);
     return zotero
       .run(
         exchange(
           Effect.gen(function* () {
             const fiber = yield* Effect.forkChild(localItem);
-            yield* Effect.sleep("20 millis");
+            yield* zotero.sent;
             yield* Fiber.interrupt(fiber);
             return yield* Fiber.join(fiber);
           }),
@@ -268,7 +284,7 @@ describe("a failed call through makeClient keeps the API key out of its failure"
       );
   });
 
-  it.live("a status the contract declares, which stays its refusal", () => {
+  it.effect("a status the contract declares, which stays its refusal", () => {
     const zotero = zoteroWith(() =>
       Promise.resolve(new Response("Not found", { status: 404 })),
     );
@@ -283,7 +299,7 @@ describe("a failed call through makeClient keeps the API key out of its failure"
     );
   });
 
-  it.live(
+  it.effect(
     "a status the contract does not declare, which keeps its status",
     () => {
       const zotero = zoteroWith(() =>
@@ -304,7 +320,7 @@ describe("a failed call through makeClient keeps the API key out of its failure"
     },
   );
 
-  it.live("an abort of the transport, which still reads as an abort", () => {
+  it.effect("an abort of the transport, which still reads as an abort", () => {
     const zotero = zoteroWith(() =>
       Promise.reject(new DOMException("aborted", "AbortError")),
     );
@@ -320,7 +336,7 @@ describe("a failed call through makeClient keeps the API key out of its failure"
     );
   });
 
-  it.live("a streamed Web API body that fails part way", () => {
+  it.effect("a streamed Web API body that fails part way", () => {
     const zotero = zoteroWith(() =>
       Promise.resolve(failingBody({ "last-modified-version": "7" })),
     );

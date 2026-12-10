@@ -74,7 +74,7 @@ const skipped = WEBKIT_REQUIRED
 describe.skipIf(skipped !== "")(
   `the full-text index on the SQLite Engine in WebKit${skipped}`,
   () => {
-    it.live(
+    it.effect(
       "gives the result lists and title highlights of node:sqlite for each query",
       () =>
         Effect.gen(function* () {

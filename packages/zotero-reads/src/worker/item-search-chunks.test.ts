@@ -21,7 +21,7 @@ const hasItem = (rows: unknown): rows is readonly SearchHit[] =>
   rows[0] !== null &&
   "item" in rows[0];
 
-it.live.each([
+it.effect.each([
   { name: "no text", query: "" },
   { name: "a ranked word", query: "kahneman" },
   { name: "a short prefix", query: "ka" },
@@ -47,8 +47,8 @@ it.live.each([
         budgetMs: Number.POSITIVE_INFINITY,
         pause: (resume) => {
           events.push("pause");
-          const timer = setTimeout(resume, 0);
-          return () => clearTimeout(timer);
+          queueMicrotask(resume);
+          return () => undefined;
         },
       });
 

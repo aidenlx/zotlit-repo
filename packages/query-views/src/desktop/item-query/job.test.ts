@@ -217,7 +217,7 @@ describe("Query Job", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "reports only each job's work when two measured jobs overlap",
     ({ annotate }) =>
       Effect.gen(function* () {
@@ -273,16 +273,9 @@ describe("Query Job", () => {
         yield* Deferred.await(first.waiting);
         yield* Deferred.await(second.waiting);
 
-        yield* Effect.promise(
-          () =>
-            new Promise<void>((resolve) => {
-              setImmediate(() => {
-                now += 70;
-                release.resolve();
-                resolve();
-              });
-            }),
-        );
+        yield* Effect.yieldNow;
+        now += 70;
+        release.resolve();
         const answerA = yield* Fiber.join(first.fiber);
         const answerB = yield* Fiber.join(second.fiber);
 
@@ -307,7 +300,7 @@ describe("Query Job", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "gives another effect a turn at a pause of a bulk query on the job fiber",
     () =>
       Effect.gen(function* () {
@@ -328,7 +321,7 @@ describe("Query Job", () => {
           ),
         );
         yield* Deferred.await(firstPause);
-        yield* Effect.sleep("1 millis");
+        yield* Effect.yieldNow;
         events.push("other");
         const answer = yield* Fiber.join(job);
 

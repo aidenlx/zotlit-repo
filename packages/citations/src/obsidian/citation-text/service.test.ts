@@ -1610,75 +1610,63 @@ describe("CitationText staleness", () => {
       };
     }
 
-    it.live("keeps an open document's text past the collection time", () =>
-      Effect.promise(async () => {
-        const h = await retained((docs) => docs.open(NOTE.path));
+    it("keeps an open document's text past the collection time", async () => {
+      const h = await retained((docs) => docs.open(NOTE.path));
 
-        vi.advanceTimersByTime(GC_MS * 2);
+      vi.advanceTimersByTime(GC_MS * 2);
 
-        expect(held(h)).toBeDefined();
-        expect(
-          h.service.bridge.runSync(h.service.peek(NOTE.path)),
-        ).not.toBeNull();
-        await h.dispose();
-      }),
-    );
+      expect(held(h)).toBeDefined();
+      expect(
+        h.service.bridge.runSync(h.service.peek(NOTE.path)),
+      ).not.toBeNull();
+      await h.dispose();
+    });
 
-    it.live("lets the text of a document never opened expire", () =>
-      Effect.promise(async () => {
-        const h = await retained(() => undefined);
+    it("lets the text of a document never opened expire", async () => {
+      const h = await retained(() => undefined);
 
-        vi.advanceTimersByTime(GC_MS);
+      vi.advanceTimersByTime(GC_MS);
 
-        expect(held(h)).toBeUndefined();
-        await h.dispose();
-      }),
-    );
+      expect(held(h)).toBeUndefined();
+      await h.dispose();
+    });
 
-    it.live("lets the text expire once the last leaf showing it closes", () =>
-      Effect.promise(async () => {
-        const h = await retained((docs) => {
-          docs.open(NOTE.path);
-          docs.open(NOTE.path);
-        });
+    it("lets the text expire once the last leaf showing it closes", async () => {
+      const h = await retained((docs) => {
+        docs.open(NOTE.path);
+        docs.open(NOTE.path);
+      });
 
-        h.openDocuments.close(NOTE.path);
-        vi.advanceTimersByTime(GC_MS);
-        expect(held(h)).toBeDefined();
+      h.openDocuments.close(NOTE.path);
+      vi.advanceTimersByTime(GC_MS);
+      expect(held(h)).toBeDefined();
 
-        h.openDocuments.close(NOTE.path);
-        vi.advanceTimersByTime(GC_MS - 1);
-        expect(held(h)).toBeDefined();
-        vi.advanceTimersByTime(1);
-        expect(held(h)).toBeUndefined();
-        await h.dispose();
-      }),
-    );
+      h.openDocuments.close(NOTE.path);
+      vi.advanceTimersByTime(GC_MS - 1);
+      expect(held(h)).toBeDefined();
+      vi.advanceTimersByTime(1);
+      expect(held(h)).toBeUndefined();
+      await h.dispose();
+    });
 
-    it.live("releases the old path when an open document is renamed", () =>
-      Effect.promise(async () => {
-        const h = await retained((docs) => docs.open(NOTE.path));
+    it("releases the old path when an open document is renamed", async () => {
+      const h = await retained((docs) => docs.open(NOTE.path));
 
-        h.openDocuments.rename(NOTE.path, "renamed.md");
-        vi.advanceTimersByTime(GC_MS);
+      h.openDocuments.rename(NOTE.path, "renamed.md");
+      vi.advanceTimersByTime(GC_MS);
 
-        expect(held(h)).toBeUndefined();
-        await h.dispose();
-      }),
-    );
+      expect(held(h)).toBeUndefined();
+      await h.dispose();
+    });
 
-    it.live(
-      "drops an open document's text at once when the file is deleted",
-      () =>
-        Effect.promise(async () => {
-          const h = await retained((docs) => docs.open(NOTE.path));
+    it("drops an open document's text at once when the file is deleted", async () => {
+      const h = await retained((docs) => docs.open(NOTE.path));
 
-          h.deleteNote();
+      h.deleteNote();
 
-          expect(held(h)).toBeUndefined();
-          await h.dispose();
-        }),
-    );
+      expect(held(h)).toBeUndefined();
+      await h.dispose();
+    });
 
     it.effect("pins an open document without reading it", () =>
       Effect.promise(async () => {

@@ -62,7 +62,7 @@ const reportOf = (trace: ReturnType<typeof createTrace>, startedAt = 0) =>
   });
 
 describe("Item Query execution slices", () => {
-  it.live.each([60, 600])(
+  it.effect.each([60, 600])(
     "keeps a %i ms asynchronous wait out of execution slices",
     (waitMs) =>
       Effect.gen(function* () {
@@ -83,7 +83,7 @@ describe("Item Query execution slices", () => {
       }),
   );
 
-  it.live("keeps a synchronous stall in its execution slice", () =>
+  it.effect("keeps a synchronous stall in its execution slice", () =>
     Effect.gen(function* () {
       const time = yield* Effect.acquireDisposable(Effect.sync(clock));
       const trace = createTrace(nodeQueryMeter, false, time.now);
@@ -94,7 +94,7 @@ describe("Item Query execution slices", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "measures synchronous work in a Promise continuation before Effect resumes",
     () =>
       Effect.gen(function* () {
@@ -114,7 +114,7 @@ describe("Item Query execution slices", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "measures each overlapping job's work and statements",
     ({ annotate }) =>
       Effect.gen(function* () {
@@ -173,18 +173,11 @@ describe("Item Query execution slices", () => {
           afterWait: 4,
         });
 
-        yield* Effect.promise(
-          () =>
-            new Promise<void>((resolve) => {
-              setImmediate(() => {
-                time.work(70);
-                gateA.resolve();
-                queueMicrotask(() => time.work(40));
-                gateB.resolve();
-                resolve();
-              });
-            }),
-        );
+        yield* Effect.yieldNow;
+        time.work(70);
+        gateA.resolve();
+        queueMicrotask(() => time.work(40));
+        gateB.resolve();
         yield* Fiber.join(jobA);
         yield* Fiber.join(jobB);
 
@@ -212,7 +205,7 @@ describe("Item Query execution slices", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "keeps promise microtasks in one slice until the scheduler releases the host",
     () =>
       Effect.gen(function* () {
@@ -232,7 +225,7 @@ describe("Item Query execution slices", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "ends a slice at a scheduler pause that async_hooks does not report",
     () =>
       Effect.gen(function* () {
@@ -261,7 +254,7 @@ describe("Item Query execution slices", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "ends a cancelled wait without counting the wait as synchronous work",
     () =>
       Effect.gen(function* () {
@@ -290,7 +283,7 @@ describe("Item Query execution slices", () => {
 });
 
 describe("Item Query traces of two meters", () => {
-  it.live(
+  it.effect(
     "turns off the async context of a meter when its last job ends, while a job of another meter runs",
     () =>
       Effect.gen(function* () {

@@ -1,9 +1,7 @@
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
 import {
-  Clock,
   Deferred,
-  Duration,
   Effect,
   Exit,
   Fiber,
@@ -11,15 +9,8 @@ import {
   Layer,
   PlatformError,
 } from "effect";
-import {
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  stat,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import { TestClock } from "effect/testing";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, expect } from "vitest";
@@ -63,7 +54,7 @@ effectIt.effect(
     }).pipe(Effect.provide(NodeFileSystem.layer)),
 );
 
-effectIt.live(
+effectIt.effect(
   "keeps a reused PNG and reaps one unused for more than seven days",
   () =>
     Effect.gen(function* () {
@@ -72,16 +63,9 @@ effectIt.live(
       const publish = (fingerprint: string) =>
         publishExcerptPng(fingerprint, redPng, directory);
       const recent = yield* publish("a".repeat(64));
-      const old = yield* publish("b".repeat(64));
-      const now = yield* Clock.currentTimeMillis;
-      const time = (now - Duration.toMillis(Duration.days(8))) / 1000;
-      yield* Effect.promise(() =>
-        Promise.all([utimes(recent, time, time), utimes(old, time, time)]),
-      );
+      yield* publish("b".repeat(64));
+      yield* TestClock.adjust("8 days");
       yield* publish("a".repeat(64));
-      expect(
-        (yield* Effect.promise(() => stat(recent))).mtimeMs,
-      ).toBeGreaterThan(time * 1000);
       yield* reapExcerptTemps({ parent });
       const readdirResult = yield* Effect.promise(() => readdir(directory));
       expect(readdirResult).toEqual([basename(recent)]);
