@@ -110,6 +110,17 @@ binary with the same interface keeps it.
    `git switch <base> && git branch -D <branch>`, and also with
    `git push origin --delete <branch>` when the push had passed.
 
+### Release cycle
+
+1. **Start the beta.** On `next`, run `pnpm release`, pick
+   `preminor` → `2.4.0-beta.0`.
+2. **Iterate.** Merge changes into `next`. Run `pnpm release`
+   with `prerelease` → `2.4.0-beta.1`, `.2`, …
+3. **Ship stable.** On `next`, run `pnpm release` and pick `minor` → `2.4.0`.
+   `release.yml` publishes it on the stable line.
+4. **Start the next beta.** Run `pnpm release` on `next` with `preminor` →
+   `2.5.0-beta.0`.
+
 ### Promote next to stable
 
 `pnpm promote` (`mise run promote`) opens the promotion pull request from
