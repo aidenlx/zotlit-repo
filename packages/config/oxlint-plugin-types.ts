@@ -76,7 +76,45 @@ export const noChainedTypeAssertions: Rule = {
   },
 };
 
+const REPORT_BUILDER = "packages/notes/src/core/template/render-report.ts";
+
+function isReportTextAssertion(node: AssertionNode): boolean {
+  const { typeAnnotation } = node;
+  return (
+    typeAnnotation.type === "TSTypeReference" &&
+    typeAnnotation.typeName?.type === "Identifier" &&
+    typeAnnotation.typeName.name === "ReportText"
+  );
+}
+
+export const noReportTextCast: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Allow a cast to ReportText only in the report builder, render-report.ts.",
+    },
+    messages: {
+      cast: "Make ReportText with a mint of render-report.ts, which names where its text comes from. A cast lets template data into the copied error report.",
+    },
+    schema: [],
+  },
+  create(context) {
+    if (context.filename.split("\\").join("/").endsWith(REPORT_BUILDER))
+      return {};
+    const check = (node: unknown) => {
+      const assertion = node as AssertionNode;
+      if (isReportTextAssertion(assertion))
+        context.report({ node: assertion as never, messageId: "cast" });
+    };
+    return { TSAsExpression: check, TSTypeAssertion: check };
+  },
+};
+
 export default {
   meta: { name: "zotlit-types" },
-  rules: { "no-chained-type-assertions": noChainedTypeAssertions },
+  rules: {
+    "no-chained-type-assertions": noChainedTypeAssertions,
+    "no-report-text-cast": noReportTextCast,
+  },
 };

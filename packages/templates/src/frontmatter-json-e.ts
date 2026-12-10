@@ -1,8 +1,12 @@
-import jsonE from "json-e";
-
 import { basename } from "./basename.ts";
 import { RESERVED_FRONTMATTER_KEYS } from "./constants.ts";
+import { sameJsonESyntaxError } from "./frontmatter-json-e-parse.ts";
 import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
+import { parseTemplateSource } from "./template-parse.ts";
+
+import { SyntaxError as JsonESyntaxError } from "#json-e/error";
+// json-e's source modules, so its error classes are the ones that the re-parse and errorClassName import.
+import jsonE from "#json-e/render";
 
 const ENVELOPE_KEY = "value";
 const MAX_OUTPUT_DEPTH = 32;
@@ -114,11 +118,22 @@ export function renderJsonEFrontmatterValue(
       },
     );
   } catch (cause) {
-    throw new ManagedFrontmatterError(
-      options,
-      `failed JSON-e evaluation: ${errorMessage(cause)}`,
-      { cause },
-    );
+    const failure = () =>
+      new ManagedFrontmatterError(
+        options,
+        `failed JSON-e evaluation: ${errorMessage(cause)}`,
+        { cause },
+      );
+    // A syntax error: parse the template's expressions again, with no data in
+    // scope. When a parse gives the message json-e threw, the error that leaves
+    // here is recorded with that expression as its source.
+    const same =
+      cause instanceof JsonESyntaxError
+        ? sameJsonESyntaxError(template, cause)
+        : [];
+    if (same.length > 0)
+      parseTemplateSource({ source: same[0]!.source }, same[0]!.parse, failure);
+    throw failure();
   }
 
   if (!isPlainMapping(envelope) || !Object.hasOwn(envelope, ENVELOPE_KEY)) {
