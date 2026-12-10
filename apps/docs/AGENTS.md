@@ -26,7 +26,7 @@ The block above is vendor-generated. This repo's own skills come first — load 
 ## Content pipeline
 
 - **Collections:** Read [`content.config.ts`](content.config.ts) for schemas and Markdown editions, and [`source.config.ts`](source.config.ts) for global MDX and syntax-highlighting options. Keep compile-time imports inside macro arguments so the transform removes them from app modules.
-- **Dates:** Safari ships no Temporal, so code that runs in the reader's browser (components and the helpers they call) formats dates through [`src/lib/browser-dates.ts`](src/lib/browser-dates.ts). Server functions, server routes and build code use Temporal, and [`src/lib/date-adapter.ts`](src/lib/date-adapter.ts) converts the `Date` that fumadocs gives and the feed library takes.
+- **Dates:** [`src/client.tsx`](src/client.tsx) loads `temporal-polyfill` before hydration in a browser without Temporal, such as Safari, so browser code calls Temporal inside functions and components, which run after it loads. Format a Temporal value with `Intl.DateTimeFormat` through its `epochMilliseconds`: engines format a Temporal object differently, and the server and the browser must give the same string.
 
 ## Routing
 

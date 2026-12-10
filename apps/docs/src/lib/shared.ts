@@ -95,3 +95,42 @@ export const publishedOn = Schema.Union([
       encode: SchemaGetter.transform((day: string) => day),
     }),
   );
+
+export function currentYear() {
+  return Temporal.Now.plainDateISO().year;
+}
+
+function utcMidnight(isoDay: string) {
+  return Temporal.PlainDate.from(isoDay).toZonedDateTime("UTC")
+    .epochMilliseconds;
+}
+
+export function formatReleaseDate(
+  isoDay: string,
+  { locale = "en" }: { locale?: string } = {},
+) {
+  return new Intl.DateTimeFormat(locale === "zh-CN" ? "zh-CN" : "en-US", {
+    timeZone: "UTC",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  }).format(utcMidnight(isoDay));
+}
+
+export function formatReleaseInstant(
+  iso: string,
+  { locale = "en" }: { locale?: string } = {},
+) {
+  return new Intl.DateTimeFormat(locale === "zh-CN" ? "zh-CN" : "en-US", {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(Temporal.Instant.from(iso).epochMilliseconds);
+}
+
+export function formatDayInReaderLocale(isoDay: string) {
+  return new Intl.DateTimeFormat(undefined, { timeZone: "UTC" }).format(
+    utcMidnight(isoDay),
+  );
+}

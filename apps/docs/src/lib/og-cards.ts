@@ -3,14 +3,19 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 type Messages = typeof import("#paraglide/messages.js");
-import { formatReleaseDate } from "./browser-dates.ts";
 import type { ContentEntry } from "./content-scan.ts";
 import { scanContent } from "./content-scan.ts";
 import type { SiteLocale } from "./i18n.ts";
 import { chineseCatalogPages } from "./i18n.ts";
 import type { CardProps } from "./og-card.tsx";
 import type { OgType } from "./shared.ts";
-import { baseURL, docsPageTitle, ogImageUrl, publishedOn } from "./shared.ts";
+import {
+  baseURL,
+  docsPageTitle,
+  formatReleaseDate,
+  ogImageUrl,
+  publishedOn,
+} from "./shared.ts";
 
 const docsCard = Schema.Struct({
   title: Schema.String,

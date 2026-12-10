@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { useReleaseSnapshot } from "#components/release-snapshot.tsx";
 import { TextLink } from "#components/ui/link.tsx";
-import { formatReleaseInstant } from "#lib/browser-dates.ts";
+import { formatReleaseInstant } from "#lib/shared.ts";
 import * as m from "#paraglide/messages.js";
 import { getLocale } from "#paraglide/runtime.js";
 

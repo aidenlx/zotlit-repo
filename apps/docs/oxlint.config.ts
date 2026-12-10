@@ -153,18 +153,6 @@ export default defineConfig({
       },
     },
     {
-      // Safari ships no Temporal, and these date helpers also run in the reader's browser.
-      files: [
-        "src/lib/browser-dates.ts",
-        "src/components/docs-last-updated.tsx",
-      ],
-      rules: {
-        "effecttsgo/global-date": "off",
-        "no-restricted-globals": "off",
-        "typescript/no-restricted-types": "off",
-      },
-    },
-    {
       // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {

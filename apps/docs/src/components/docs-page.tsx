@@ -22,7 +22,7 @@ import {
   releaseSnapshotQuery,
 } from "#components/release-snapshot.tsx";
 import { docs } from "#lib/collections.ts";
-import { lastCommitDay } from "#lib/date-adapter.ts";
+import { lastCommitDay, utcDay } from "#lib/date-adapter.ts";
 import { installPageSlugs } from "#lib/github-releases.ts";
 import { localeInput } from "#lib/i18n.ts";
 import { getPageLocaleState } from "#lib/locale-state.ts";
@@ -106,7 +106,7 @@ function DocsPageContent({
       <DocsBody className={ztProse}>
         <MDX components={getMDXComponents()} />
       </DocsBody>
-      <DocsLastUpdated date={lastModified} />
+      <DocsLastUpdated day={lastModified && utcDay(lastModified)} />
     </DocsPage>
   );
 }

@@ -542,6 +542,9 @@ importers:
       semver:
         specifier: 'catalog:'
         version: 7.8.5
+      temporal-polyfill:
+        specifier: 'catalog:'
+        version: 1.0.8
       unified:
         specifier: 11.0.5
         version: 11.0.5
