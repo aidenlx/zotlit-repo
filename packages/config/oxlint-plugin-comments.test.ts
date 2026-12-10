@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noTrackerReference } from "./oxlint-plugin-comments.ts";
+import {
+  noTrackerReference,
+  requireDescription,
+} from "./oxlint-plugin-comments.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -51,6 +54,24 @@ tester.run("no-tracker-reference", noTrackerReference, {
     {
       code: "describe.each(rows)(`issue 1695: %s`, () => {});",
       errors: [{ messageId: "name" }],
+    },
+  ],
+});
+tester.run("require-description", requireDescription, {
+  valid: [
+    "// oxlint-disable-next-line no-console -- the CLI prints its report",
+    "/* eslint-disable no-var -- the vendored file keeps its upstream text */",
+    "// A note on why eslint-disable stays out of this file.",
+  ],
+  invalid: [
+    {
+      code: "// oxlint-disable-next-line no-console\nconsole.log(1);",
+      errors: [{ messageId: "missing" }],
+    },
+    { code: "/* eslint-disable */", errors: [{ messageId: "missing" }] },
+    {
+      code: "// oxlint-disable-line no-console --",
+      errors: [{ messageId: "missing" }],
     },
   ],
 });

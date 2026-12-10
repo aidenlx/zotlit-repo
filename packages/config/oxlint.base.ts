@@ -442,6 +442,7 @@ const baseConfig = defineConfig({
     "zotlit-build/no-app-path": "error",
     "zotlit-classes/no-ts-private": "error",
     "zotlit-comments/no-tracker-reference": "error",
+    "zotlit-comments/require-description": "error",
     "zotlit-errors/no-effect-die": "error",
     "zotlit-errors/no-effect-or-die": "error",
     "zotlit-errors/no-throw-in-effect": "error",
