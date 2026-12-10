@@ -1,0 +1,337 @@
+import type { MemoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
+import type {
+  FileIdentity,
+  RangedSource,
+} from "#worker/attachment-file/source.ts";
+import type { AttachmentStore } from "#worker/attachment-file/store.ts";
+import { describe, expect, it } from "@effect/vitest";
+import { Deferred, Effect, Fiber, Option, Schema } from "effect";
+
+import { storeBackedSource } from "./stored-source.ts";
+
+import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
+import { makeFileStore } from "#worker/attachment-file/file-store.ts";
+import { Md5, SourceReadFailed } from "#worker/attachment-file/source.ts";
+import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
+
+type Store = AttachmentStore["Service"];
+
+const SIZE = 256;
+const file: FileIdentity = {
+  md5: Schema.decodeSync(Md5)("a".repeat(32)),
+  size: SIZE,
+};
+const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789", name: "A.pdf" };
+const OTHER_MD5 = Schema.decodeSync(Md5)("b".repeat(32));
+const BYTES = Uint8Array.from({ length: SIZE }, (_, i) => (i * 7 + 3) & 255);
+
+interface Network {
+  /** Each range the network was asked for, as [start, end). */
+  readonly reads: (readonly [number, number])[];
+  connects: number;
+  failWith: SourceReadFailed["reason"] | null;
+  gate: Deferred.Deferred<void> | null;
+  readonly source: Effect.Effect<RangedSource, SourceReadFailed>;
+}
+
+function network(identity: FileIdentity = file): Network {
+  const state: Network = {
+    reads: [],
+    connects: 0,
+    failWith: null,
+    gate: null,
+    source: Effect.sync(() => {
+      state.connects++;
+      return {
+        kind: "ranged",
+        ...identity,
+        read: (offset, length) =>
+          Effect.gen(function* () {
+            state.reads.push([offset, offset + length]);
+            if (state.gate) yield* Deferred.await(state.gate);
+            if (state.failWith)
+              return yield* SourceReadFailed.make({
+                reason: state.failWith,
+                message: "the stand-in refused",
+              });
+            return BYTES.slice(offset, offset + length);
+          }),
+      };
+    }),
+  };
+  return state;
+}
+
+const storeIn = (folder: MemoryStoreFolder) => makeFileStore(folder);
+
+const sourceOver = (store: Store, net: Network) =>
+  Effect.gen(function* () {
+    const presence = yield* store.open(file, owner);
+    return yield* storeBackedSource({
+      store,
+      file,
+      presence,
+      network: net.source,
+    });
+  });
+
+const write = (store: Store, start: number, end: number) =>
+  store.write(file, start, BYTES.slice(start, end));
+
+const reasonOf = <A>(read: Effect.Effect<A, SourceReadFailed>) =>
+  Effect.map(Effect.flip(read), ({ reason }) => reason);
+
+describe("a source that reads through the attachment store", () => {
+  it.effect(
+    "asks the network for the parts the store lacks only, keeps them, and asks for nothing on the next read",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        yield* write(store, 0, 64);
+        yield* write(store, 128, 192);
+        const net = network();
+        const source = yield* sourceOver(store, net);
+
+        const first = yield* source.read(32, 192);
+        const asked = [...net.reads];
+        const again = yield* source.read(0, SIZE);
+        const whole = yield* store.read(file, 0, SIZE);
+
+        expect({
+          first: first,
+          asked,
+          again: again,
+          after: net.reads.length,
+          stored: Option.isSome(whole),
+        }).toEqual({
+          first: BYTES.slice(32, 224),
+          asked: [
+            [64, 128],
+            [192, 224],
+          ],
+          again: BYTES,
+          after: 3,
+          stored: false,
+        });
+        expect(net.reads.at(-1)).toEqual([224, 256]);
+      }),
+  );
+
+  it.effect(
+    "opens a file that the store holds whole with no network at all",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        yield* write(store, 0, SIZE);
+        const net = network();
+        const source = yield* sourceOver(store, net);
+
+        const bytes = yield* source.read(10, 200);
+
+        expect({ bytes: bytes, connects: net.connects }).toEqual({
+          bytes: BYTES.slice(10, 210),
+          connects: 0,
+        });
+      }),
+  );
+
+  it.effect(
+    "sends one request for a part that two reads ask for while it is in flight",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        const net = network();
+        net.gate = yield* Deferred.make<void>();
+        const source = yield* sourceOver(store, net);
+
+        const one = yield* Effect.forkChild(source.read(0, 64));
+        yield* Effect.yieldNow;
+        const two = yield* Effect.forkChild(source.read(0, 64));
+        const wider = yield* Effect.forkChild(source.read(32, 96));
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(net.gate, undefined);
+        const results = yield* Fiber.joinAll([one, two, wider]);
+
+        expect({ reads: net.reads, results }).toEqual({
+          reads: [
+            [0, 64],
+            [64, 128],
+          ],
+          results: [
+            BYTES.slice(0, 64),
+            BYTES.slice(0, 64),
+            BYTES.slice(32, 128),
+          ],
+        });
+      }),
+  );
+
+  it.effect("returns a new buffer for each read", () =>
+    Effect.gen(function* () {
+      const store = yield* storeIn(memoryStoreFolder());
+      yield* write(store, 0, 64);
+      const source = yield* sourceOver(store, network());
+
+      const [stored, again, fetched, refetched] = yield* Effect.all(
+        [
+          source.read(0, 64),
+          source.read(0, 64),
+          source.read(64, 64),
+          source.read(64, 64),
+        ],
+        { concurrency: 1 },
+      );
+
+      expect(stored.buffer).not.toBe(again.buffer);
+      expect(fetched.buffer).not.toBe(refetched.buffer);
+    }),
+  );
+
+  it.effect(
+    "hands the fetched bytes to the read when the store fails to keep them, and asks again next time",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        const failing: Store = {
+          ...store,
+          write: () => Effect.fail(StoreFailed.make({ message: "full" })),
+        };
+        const net = network();
+        const source = yield* sourceOver(failing, net);
+
+        const first = yield* source.read(0, 64);
+        yield* Effect.yieldNow;
+        const second = yield* source.read(0, 64);
+
+        expect({ first: first, second: second, reads: net.reads }).toEqual({
+          first: BYTES.slice(0, 64),
+          second: BYTES.slice(0, 64),
+          reads: [
+            [0, 64],
+            [0, 64],
+          ],
+        });
+      }),
+  );
+
+  it.effect(
+    "reads a range from the network when the store fails to read it or lost it",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        yield* write(store, 0, SIZE);
+        const net = network();
+        const failingRead: Store = {
+          ...store,
+          read: () => Effect.fail(StoreFailed.make({ message: "dead" })),
+        };
+        const unreadable = yield* sourceOver(failingRead, net);
+        const throughFailure = yield* unreadable.read(0, 64);
+        const cleared = yield* storeBackedSource({
+          store: yield* storeIn(memoryStoreFolder()),
+          file,
+          presence: presenceOf([{ start: 0, end: SIZE }]),
+          network: net.source,
+        });
+        const afterClear = yield* cleared.read(64, 64);
+        yield* Effect.yieldNow;
+        const refilled = yield* cleared.read(64, 64);
+
+        expect({
+          throughFailure: throughFailure,
+          afterClear: afterClear,
+          refilled: refilled,
+          reads: net.reads,
+        }).toEqual({
+          throughFailure: BYTES.slice(0, 64),
+          afterClear: BYTES.slice(64, 128),
+          refilled: BYTES.slice(64, 128),
+          reads: [
+            [0, 64],
+            [64, 128],
+          ],
+        });
+      }),
+  );
+
+  it.effect(
+    "fails a read of a missing range with the reason of the network, and still reads what the store holds",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        yield* write(store, 0, 64);
+        const net = network();
+        net.failWith = "offline";
+        const source = yield* sourceOver(store, net);
+
+        const missing = yield* reasonOf(source.read(64, 64));
+        const spanning = yield* reasonOf(source.read(0, 128));
+        const present = yield* source.read(0, 64);
+        net.failWith = null;
+        const online = yield* source.read(64, 64);
+
+        expect({
+          missing,
+          spanning,
+          present: present,
+          online: online,
+        }).toEqual({
+          missing: "offline",
+          spanning: "offline",
+          present: BYTES.slice(0, 64),
+          online: BYTES.slice(64, 128),
+        });
+      }),
+  );
+
+  it.effect(
+    "drops the stored bytes when the network holds another file, at its first answer or later",
+    () =>
+      Effect.gen(function* () {
+        for (const late of [false, true]) {
+          const store = yield* storeIn(memoryStoreFolder());
+          yield* write(store, 0, 64);
+          const net = late ? network() : network({ ...file, md5: OTHER_MD5 });
+          if (late) net.failWith = "changed";
+          const source = yield* sourceOver(store, net);
+
+          const reason = yield* reasonOf(source.read(0, 128));
+          const found = yield* store.find(owner.attachmentKey);
+          const stored = yield* store.read(file, 0, 64);
+
+          expect({ late, reason, found: Option.isSome(found), stored }).toEqual(
+            {
+              late,
+              reason: "changed",
+              found: false,
+              stored: Option.none(),
+            },
+          );
+        }
+      }),
+  );
+
+  it.effect(
+    "keeps the stored bytes when the file is gone from the network or the plan ended",
+    () =>
+      Effect.gen(function* () {
+        for (const reason of ["gone", "refused"] as const) {
+          const store = yield* storeIn(memoryStoreFolder());
+          yield* write(store, 0, 64);
+          const net = network();
+          net.failWith = reason;
+          const source = yield* sourceOver(store, net);
+
+          const failed = yield* reasonOf(source.read(0, 128));
+          const found = yield* store.find(owner.attachmentKey);
+          const stored = yield* store.read(file, 0, 64);
+
+          expect({
+            failed,
+            found: Option.isSome(found),
+            stored: Option.isSome(stored),
+          }).toEqual({ failed: reason, found: true, stored: true });
+        }
+      }),
+  );
+});
