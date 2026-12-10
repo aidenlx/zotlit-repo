@@ -36,6 +36,19 @@ export type PluginStep =
       readonly seconds: number;
       readonly settleMs: number;
     }
+  | { readonly step: "libraryReset" }
+  | {
+      readonly step: "library";
+      readonly keep: boolean;
+      readonly seconds: number;
+      readonly settleMs: number;
+    }
+  | {
+      readonly step: "librarySearch";
+      readonly queries: readonly string[];
+      readonly seconds: number;
+      readonly settleMs: number;
+    }
   | {
       readonly step: "suggest";
       readonly path: string;
@@ -77,6 +90,21 @@ export function blocksSince(
 ): number[] {
   return gaps.filter(([start, gap]) => start + gap > at).map(([, gap]) => gap);
 }
+
+export function showsAnswer(
+  visible: readonly string[],
+  earlier: readonly string[],
+): boolean {
+  return visible.length > 0 && visible.every((key) => !earlier.includes(key));
+}
+
+export const unlisted = (
+  queries: readonly string[],
+  texts: readonly string[],
+): string | undefined =>
+  queries.find((query) =>
+    texts.every((text) => !text.toLowerCase().includes(query.toLowerCase())),
+  );
 
 const PRELUDE = String.raw`
   const a = app.vault.adapter;
@@ -160,6 +188,44 @@ const PRELUDE = String.raw`
     };
     setTimeout(tick, 0);
     return beat;
+  };
+  const timed = async ({ start, root, visible }) => {
+    const beat = heartbeat();
+    const frames = frameTasks();
+    await sleep(300);
+    const before = new Set(document.querySelectorAll(".notice"));
+    const at = performance.now();
+    await start();
+    const refusedText = () => ARGS.names.refusals.filter((text) => root()?.textContent.includes(text) || [...document.querySelectorAll(".notice")].some((el) => !before.has(el) && el.textContent === text));
+    let first = null;
+    while (performance.now() < at + STEP.seconds * 1000) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      if (visible().length > 0) { first = performance.now() - at; break; }
+      if (refusedText().length > 0) break;
+    }
+    await sleep(STEP.settleMs);
+    beat.on = false;
+    const end = performance.now();
+    const gaps = blocksSince(beat.gaps, at);
+    return {
+      firstRowMs: first === null ? null : Math.round(first),
+      rows: visible().length,
+      longestBlockMs: Math.round(Math.max(0, ...gaps)),
+      blocksOver50: gaps.filter((gap) => gap > 50).length,
+      refused: refusedText(),
+      attribution: frames.attribution,
+      tasks: frames.stop(at),
+      startedAt: Math.round(performance.timeOrigin + at),
+      endedAt: Math.round(performance.timeOrigin + end),
+    };
+  };
+  const libraryLeaf = () => app.workspace.getLeavesOfType("zotlit-library")[0];
+  const paperRows = () => [...(libraryLeaf()?.view.containerEl.querySelectorAll("[data-query-papers-row]") ?? [])];
+  const paperKey = (el) => el.getAttribute("data-query-papers-row");
+  const visiblePapers = () => paperRows().filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight && el.textContent.trim() !== ""; });
+  const libraryDocument = () => {
+    const { settings, bridge } = app.plugins.plugins.zotlit.services;
+    return bridge.runSync(settings.current)["library.document"] ?? null;
   };
 `;
 
@@ -319,39 +385,74 @@ const BODIES: Record<PluginStep["step"], string> = {
     if (!file) throw new Error("Missing: the test file " + STEP.path);
     for (const leaf of leavesOf(STEP.path)) leaf.detach();
     await sleep(500);
-    const beat = heartbeat();
-    const frames = frameTasks();
-    await sleep(300);
-    const before = new Set(document.querySelectorAll(".notice"));
-    const at = performance.now();
-    const leaf = app.workspace.getLeaf("tab");
-    await leaf.openFile(file, STEP.preview ? { state: { mode: "preview" } } : undefined);
-    app.workspace.setActiveLeaf(leaf, { focus: true });
-    const visible = () => [...leaf.view.containerEl.querySelectorAll(STEP.selector)].filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; });
-    const refusedText = () => ARGS.names.refusals.filter((text) => leaf.view.containerEl.textContent.includes(text) || [...document.querySelectorAll(".notice")].some((el) => !before.has(el) && el.textContent === text));
-    let first = null;
-    while (performance.now() < at + STEP.seconds * 1000) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      if (visible().length > 0) { first = performance.now() - at; break; }
-      if (refusedText().length > 0) break;
-    }
-    await sleep(STEP.settleMs);
-    beat.on = false;
-    const end = performance.now();
-    const gaps = blocksSince(beat.gaps, at);
-    const result = {
-      firstRowMs: first === null ? null : Math.round(first),
-      rows: visible().length,
-      longestBlockMs: Math.round(Math.max(0, ...gaps)),
-      blocksOver50: gaps.filter((gap) => gap > 50).length,
-      refused: refusedText(),
-      attribution: frames.attribution,
-      tasks: frames.stop(at),
-      startedAt: Math.round(performance.timeOrigin + at),
-      endedAt: Math.round(performance.timeOrigin + end),
-    };
+    let leaf = null;
+    const result = await timed({
+      start: async () => {
+        leaf = app.workspace.getLeaf("tab");
+        await leaf.openFile(file, STEP.preview ? { state: { mode: "preview" } } : undefined);
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+      },
+      root: () => leaf.view.containerEl,
+      visible: () => [...leaf.view.containerEl.querySelectorAll(STEP.selector)].filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; }),
+    });
     leaf.detach();
     return result;
+  `,
+  libraryReset: String.raw`
+    for (const leaf of app.workspace.getLeavesOfType("zotlit-library")) leaf.detach();
+    await sleep(1000);
+    const { settings, bridge } = app.plugins.plugins.zotlit.services;
+    bridge.runSync(settings.update({ "library.document": null }));
+    await bridge.runPromise(settings.flush);
+    await app.workspace.saveLayout();
+    return { document: libraryDocument() };
+  `,
+  library: String.raw`
+    app.setting.close();
+    if (libraryLeaf()) throw new Error("The Library View was open before the sample");
+    if (libraryDocument() !== null) throw new Error("The Library View kept an earlier state: " + JSON.stringify(libraryDocument()));
+    await sleep(500);
+    const result = await timed({
+      start: () => { if (!app.commands.executeCommandById("zotlit:open-library-view")) throw new Error("Missing: the command that opens the Library View"); },
+      root: () => libraryLeaf()?.view.containerEl,
+      visible: visiblePapers,
+    });
+    const { view } = libraryLeaf();
+    if (view.tree.state.node.kind !== "recent" || view.search.state.text !== "") throw new Error("The Library View did not open on Recent");
+    const matched = view.query.state.getState().results?.matched ?? null;
+    if (!STEP.keep) libraryLeaf().detach();
+    return { ...result, matched };
+  `,
+  librarySearch: String.raw`
+    const { view } = libraryLeaf();
+    await Promise.all([view.tree.settled, view.searched, view.query.settled]);
+    await sleep(500);
+    const earlier = paperRows().map(paperKey);
+    const query = unlisted(STEP.queries, paperRows().map((el) => el.textContent));
+    if (earlier.length === 0 || !query) throw new Error("No search word is absent from the " + earlier.length + " rows of Recent");
+    const input = view.containerEl.querySelector("[data-library-search] input");
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    let stopped = null;
+    const result = await timed({
+      start: () => {
+        setValue.call(input, query);
+        input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: query }));
+      },
+      root: () => view.containerEl,
+      visible: () => {
+        const rows = visiblePapers();
+        if (!showsAnswer(rows.map(paperKey), earlier)) return [];
+        stopped ??= rows.map(paperKey);
+        return rows;
+      },
+    });
+    const { results } = view.query.state.getState();
+    const answer = new Set((results?.rows ?? []).map((row) => row.indexedKey));
+    if (view.search.state.text !== query) throw new Error("The search box holds " + view.search.state.text + ", not " + query);
+    if (stopped?.some((key) => !answer.has(key))) throw new Error("The clock stopped on a row that is not in the answer to " + query);
+    if (earlier.some((key) => answer.has(key))) throw new Error("The answer to " + query + " holds a row that Recent showed");
+    libraryLeaf().detach();
+    return { ...result, query, matched: results?.matched ?? null };
   `,
   suggest: String.raw`
     app.setting.close();
@@ -580,6 +681,8 @@ function pluginBody(args: PluginStepArgs, step: PluginStep): string {
   const SERVED = ${JSON.stringify(SERVED)};
   const RECORDS = ${JSON.stringify(RECORDS)};
   const blocksSince = ${blocksSince.toString()};
+  const showsAnswer = ${showsAnswer.toString()};
+  const unlisted = ${unlisted.toString()};
   ${PRELUDE}
   ${BODIES[step.step]}
 })`;

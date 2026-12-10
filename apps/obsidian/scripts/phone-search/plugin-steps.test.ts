@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { blocksSince, pluginExpression } from "./plugin-steps.ts";
+import {
+  blocksSince,
+  pluginExpression,
+  showsAnswer,
+  unlisted,
+} from "./plugin-steps.ts";
 
 describe("the interface blocks of a phone step", () => {
   it("counts the gap that an open task holds when the gap began before the open", () => {
@@ -40,6 +45,22 @@ describe("the interface blocks of a phone step", () => {
     );
     expect(expression).toContain("start + gap > at");
     expect(expression).toContain("blocksSince(beat.gaps, at)");
+  });
+});
+
+describe("the search step of the Library View", () => {
+  it("stops the clock on the rows of the answer, and not on a row of the earlier list", () => {
+    const earlier = ["AAAA1111", "BBBB2222"];
+    expect(showsAnswer([], earlier)).toBe(false);
+    expect(showsAnswer(["AAAA1111", "BBBB2222"], earlier)).toBe(false);
+    expect(showsAnswer(["CCCC3333", "BBBB2222"], earlier)).toBe(false);
+    expect(showsAnswer(["CCCC3333"], earlier)).toBe(true);
+  });
+
+  it("takes the first word that no row of the earlier list holds", () => {
+    const rows = ["On Reading, Smith · 2019", "Field notes, Okafor · 2021"];
+    expect(unlisted(["smith", "okaf", "Tanak", "Lopez"], rows)).toBe("Tanak");
+    expect(unlisted(["smith"], rows)).toBeUndefined();
   });
 });
 
