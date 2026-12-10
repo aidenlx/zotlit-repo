@@ -17,6 +17,7 @@ import type { RenderCallerSource } from "@zotlit/notes/core/template/render-fail
 import {
   engineEvidence,
   errorChain,
+  parseEvidence,
 } from "@zotlit/notes/core/template/render-report.ts";
 import {
   inlineCitation,
@@ -129,7 +130,7 @@ export function renderProfile(
     return failedRender(identity, {
       code: "invalid-profile",
       message: errorMessage(error),
-      evidence: engineEvidence(error, "parse", { source }),
+      evidence: parseEvidence(error, { source }),
       part: "profile",
     });
   }
@@ -200,7 +201,7 @@ export function renderProfile(
           renderFailureDiagnosticWithCallSite(error, caller),
           caller,
         ),
-        evidence: engineEvidence(error, "render", caller),
+        evidence: engineEvidence(error, caller),
         part: "annotation",
       };
     }
@@ -261,7 +262,7 @@ export function renderProfile(
         renderFailureDiagnosticWithCallSite(error, caller),
         caller,
       ),
-      evidence: engineEvidence(error, "render", caller),
+      evidence: engineEvidence(error, caller),
       part: isAnnotationError(error) ? "annotation" : "render",
     });
     return {
@@ -292,7 +293,7 @@ export function filenameErrorDiagnostic(
   return {
     ...attributed,
     ...(site === undefined ? {} : { sliceSite: site }),
-    evidence: engineEvidence(error, "render", caller),
+    evidence: engineEvidence(error, caller),
     part: "filename",
   };
 }
@@ -435,7 +436,7 @@ export function propertyErrorDiagnostic(
   return {
     code: "property-error",
     message: errorMessage(error),
-    evidence: engineEvidence(error, "render"),
+    evidence: engineEvidence(error),
     params: { key, detail: engineClause(error) },
     part: "properties",
     position,

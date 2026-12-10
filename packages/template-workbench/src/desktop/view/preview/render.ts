@@ -746,7 +746,7 @@ function renderFault(
   part: RenderDiagnostic["part"],
   caller: RenderCallerSource,
 ): RenderDiagnostic {
-  const evidence = engineEvidence(error, "render", caller);
+  const evidence = engineEvidence(error, caller);
   const diagnostic = renderFailureDiagnosticWithCallSite(error, caller);
   return {
     ...diagnostic,

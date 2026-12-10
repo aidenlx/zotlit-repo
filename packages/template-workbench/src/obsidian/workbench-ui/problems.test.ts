@@ -62,7 +62,7 @@ describe("problemText", () => {
     expect(text).toContain(
       "illegal tag: {% for annotation i zt.annotations %}",
     );
-    expect(text).toContain(failure.evidence!.public!.frames);
+    expect(text).toContain(failure.evidence!.public!.excerpt);
   });
 
   it("shows an unclassified engine error instead of replacing its cause", () => {
@@ -226,7 +226,7 @@ describe("attribution", () => {
     });
     const found = renderDiagnosis({
       ...diagnostic,
-      evidence: engineEvidence(error, "render"),
+      evidence: engineEvidence(error),
       part: "render",
     });
 

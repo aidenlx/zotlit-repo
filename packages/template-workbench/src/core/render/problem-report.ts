@@ -5,7 +5,7 @@ import type {
   WorkbenchReportContext,
 } from "@zotlit/notes/core/template/render-report.ts";
 import {
-  engineEvidence,
+  parseEvidence,
   reportOffset,
 } from "@zotlit/notes/core/template/render-report.ts";
 
@@ -25,8 +25,9 @@ export function captureProblemReport({
   readonly context: WorkbenchReportContext;
 }): RenderReport {
   const { range } = problem;
-  const evidence = engineEvidence(problem.error ?? message, "parse", {
+  const evidence = parseEvidence(problem.error ?? message, {
     source,
+    ...(problem.range === undefined ? {} : { offset: problem.range.from }),
   });
   const reportedLocation =
     range === undefined ? undefined : `offset ${range.from}-${range.to}`;

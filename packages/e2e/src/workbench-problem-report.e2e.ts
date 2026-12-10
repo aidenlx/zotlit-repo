@@ -221,10 +221,19 @@ Annotation.`;
           const text = clipboard.readText();
           return text === "" ? undefined : text;
         });
-        const local =
-          view.contentEl.querySelector('[data-part="problems-local-evidence"]')
-            ?.textContent ?? "";
-        return { copied, local };
+        const localPart = view.contentEl.querySelector(
+          '[data-part="problems-local-evidence"]',
+        );
+        const reportPart = view.contentEl.querySelector(
+          '[data-part="problems-report"]',
+        );
+        const reportFirst =
+          localPart !== null &&
+          reportPart !== null &&
+          (reportPart.compareDocumentPosition(localPart) &
+            Node.DOCUMENT_POSITION_FOLLOWING) !==
+            0;
+        return { copied, local: localPart?.textContent ?? "", reportFirst };
       },
       {
         path,
@@ -237,6 +246,7 @@ Annotation.`;
     expect(shown.copied).toContain("Engine message: left out of this copy");
     expect(shown.copied).not.toContain(annotationItem.title);
     expect(shown.local).toContain(annotationItem.title);
+    expect(shown.reportFirst).toBe(true);
   });
   it("resolves the incoming Annotation error and opens the remaining Property error", async () => {
     const path = "templates/Report with broken property.md";

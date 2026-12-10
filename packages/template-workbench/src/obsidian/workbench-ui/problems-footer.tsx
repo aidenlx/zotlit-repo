@@ -294,11 +294,23 @@ export function ProblemsFooter({
             </p>
           ) : (
             <>
+              <p
+                data-part="problems-report-label"
+                className="zt:mt-1 zt:text-muted-foreground"
+              >
+                {m.workbench_problems_report_label()}
+              </p>
+              <pre
+                data-part="problems-report"
+                className={problemsFooterProblemsReport}
+              >
+                {text}
+              </pre>
               {evidence !== null && (
                 <>
                   <p
                     data-part="problems-local-label"
-                    className="zt:mt-1 zt:text-muted-foreground"
+                    className="zt:mt-2 zt:text-muted-foreground"
                   >
                     {m.workbench_problems_local_message()}
                   </p>
@@ -310,12 +322,6 @@ export function ProblemsFooter({
                   </pre>
                 </>
               )}
-              <pre
-                data-part="problems-report"
-                className={problemsFooterProblemsReport}
-              >
-                {text}
-              </pre>
             </>
           )}
         </details>

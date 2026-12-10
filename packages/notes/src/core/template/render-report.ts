@@ -1,10 +1,9 @@
 import { Array as Arr } from "effect";
 
 import { MissingTemplateError, TemplateError } from "@zotlit/templates/facade";
-import {
-  errorClassName,
-  templateTextMessage,
-} from "@zotlit/templates/template-text-error";
+import { errorClassName } from "@zotlit/templates/template-errors";
+import { templateParseFailure } from "@zotlit/templates/template-parse";
+import type { TemplateParseFailure } from "@zotlit/templates/template-parse";
 
 import type {
   RenderCaller,
@@ -19,7 +18,7 @@ export const REPORT_UNAVAILABLE = "unavailable";
 export const REPORT_MAX_LENGTH = 12_000;
 
 const MESSAGE_LEFT_OUT =
-  "left out of this copy, because it can contain your Zotero data. Open Technical details in the Problems area of the Template Workbench to read it on your computer.";
+  "left out of this copy, because it can contain your Zotero data. In the Template Workbench, open Problems → Technical details to read it on your computer.";
 const NAME_LEFT_OUT = "[a template name from your data]";
 const CUT = "\n[cut to the report limit]";
 
@@ -51,17 +50,6 @@ export function reportOffset(range: {
   return `offset ${range.from}-${range.to}` as ReportText;
 }
 
-/** The text of a template, cut from the template source itself. */
-function fromTemplateText(text: string): ReportText {
-  return text as ReportText;
-}
-
-/**
- * The phase in which a failure was caught. `parse`: the site holds no template
- * data, as when a document is parsed. `render`: the template ran with data.
- */
-export type FailurePhase = "parse" | "render";
-
 /** The template whose source the failed attempt read. */
 export interface FailedTemplate {
   readonly source: string;
@@ -70,18 +58,17 @@ export interface FailedTemplate {
 
 /**
  * What the copied report may print of a failure. It is made where the failure
- * is classified and holds no engine text that can quote template data.
+ * is caught: only a parse of a template source gives the engine's message.
  */
 export interface PublicEvidence {
-  /** The engine's message, only for an error made from template text alone. */
+  /** The engine's message of a failed parse of a template source. */
   readonly message?: ReportText;
   /** The classes of the error chain, from a fixed list. */
   readonly classes: readonly ReportText[];
   readonly location?: ReportText;
   readonly caller?: ReportText;
+  /** Lines that our code cuts from a template source, at the position of the failure. */
   readonly excerpt?: ReportText;
-  /** Stack frame lines only, with the file name of each path. */
-  readonly frames?: ReportText;
 }
 
 const PROFILE_PARTS = new Set(["body", "managed", "annotation", "filename"]);
@@ -106,9 +93,7 @@ function publicName(
   const written = ['"', "'", "`"].some((quote) =>
     source.includes(`${quote}${name}${quote}`),
   );
-  return (
-    written || source.includes(`name: ${name}\n`) ? name : NAME_LEFT_OUT
-  ) as ReportText;
+  return (written ? name : NAME_LEFT_OUT) as ReportText;
 }
 
 interface LiquidToken {
@@ -126,21 +111,21 @@ function liquidToken(error: Error): LiquidToken | undefined {
     : undefined;
 }
 
-function tokenPosition({ input, begin }: LiquidToken): {
-  line: number;
-  column: number;
-} {
-  const before = input.slice(0, begin);
+function position(
+  source: string,
+  offset: number,
+): { line: number; column: number } {
+  const before = source.slice(0, offset);
   return {
     line: before.split("\n").length,
-    column: begin - (before.lastIndexOf("\n") + 1) + 1,
+    column: offset - (before.lastIndexOf("\n") + 1) + 1,
   };
 }
 
-/** Two lines of the template around the failed token, with a caret. */
-function tokenExcerpt(token: LiquidToken): ReportText {
-  const { line, column } = tokenPosition(token);
-  const lines = token.input.split("\n");
+/** Lines of a template source around an offset, with a caret: cut by this code, never taken from engine text. */
+function sourceExcerpt(source: string, offset: number): ReportText {
+  const { line, column } = position(source, offset);
+  const lines = source.split("\n");
   const first = Math.max(line - 2, 1);
   const last = Math.min(line + 2, lines.length);
   const width = String(last).length;
@@ -150,59 +135,7 @@ function tokenExcerpt(token: LiquidToken): ReportText {
     out.push(`${prefix}${lines[at - 1]}`);
     if (at === line) out.push(`${" ".repeat(prefix.length + column - 1)}^`);
   }
-  return fromTemplateText(out.join("\n"));
-}
-
-const FRAME = /^\s+at\s/u;
-const FRAME_FOLDERS =
-  /([(\s])(?:[a-z]+:\/\/\/?)?(?:[a-z]:)?[\\/][^\s():]*[\\/]/giu;
-
-/** The frame lines of a stack name code; the other lines repeat engine messages. */
-function stackFrames(stack: string | undefined): ReportText | undefined {
-  if (stack === undefined) return undefined;
-  const frames = stack
-    .split("\n")
-    .filter((line) => FRAME.test(line))
-    .map((line) => line.replaceAll(FRAME_FOLDERS, "$1"));
-  return frames.length === 0 ? undefined : (frames.join("\n") as ReportText);
-}
-
-function publicMessage(
-  chain: readonly Error[],
-  phase: FailurePhase,
-  template: FailedTemplate | undefined,
-): ReportText | undefined {
-  for (const link of chain) {
-    const text = templateTextMessage(link);
-    if (text !== undefined) return text as ReportText;
-  }
-  const head = chain[0];
-  if (phase === "parse") return head?.message as ReportText | undefined;
-  const missing = chain.find(
-    (link): link is MissingTemplateError =>
-      link instanceof MissingTemplateError,
-  );
-  // ZotLit's own message, built from the one field of the class.
-  return missing === undefined
-    ? undefined
-    : (`Template "${publicName(missing.templateName, template)}" not found` as ReportText);
-}
-
-function publicLocation(
-  chain: readonly Error[],
-  template: FailedTemplate | undefined,
-): ReportText | undefined {
-  for (const link of chain) {
-    if (link instanceof MissingTemplateError) return undefined;
-    const token = liquidToken(link);
-    if (token?.file !== undefined) {
-      const { line, column } = tokenPosition(token);
-      return `${publicName(token.file, template)}:${line}:${column}` as ReportText;
-    }
-    if (link instanceof TemplateError)
-      return publicName(link.templateName, template);
-  }
-  return undefined;
+  return out.join("\n") as ReportText;
 }
 
 function publicCaller(chain: readonly Error[]): ReportText | undefined {
@@ -214,29 +147,79 @@ function publicCaller(chain: readonly Error[]): ReportText | undefined {
   return undefined;
 }
 
-function publicEvidence(
+function classesOf(chain: readonly Error[]): readonly ReportText[] {
+  return chain.map((link) => errorClassName(link) as ReportText);
+}
+
+/**
+ * A failure caught where it was raised while a template ran with data. The
+ * report prints no engine text of it: the error classes, the position the
+ * engine gives, and lines cut from the template source when the failing token
+ * reads a part of that source. Eta runtime and JSON-e failures give no position.
+ */
+function runtimeEvidence(
   error: unknown,
-  phase: FailurePhase,
   template: FailedTemplate | undefined,
 ): PublicEvidence {
+  const parsed = templateParseFailure(error);
+  if (parsed !== undefined) return parsedEvidence(error, parsed, template);
   const chain = errorChain(error);
-  if (chain.length === 0)
-    return {
-      classes: [],
-      ...(phase === "parse" ? { message: String(error) as ReportText } : {}),
-    };
-  const message = publicMessage(chain, phase, template);
-  const location = publicLocation(chain, template);
+  const missing = chain.find(
+    (link): link is MissingTemplateError =>
+      link instanceof MissingTemplateError,
+  );
+  const token = missing
+    ? undefined
+    : chain.map(liquidToken).find((found) => found?.file !== undefined);
+  const at =
+    token === undefined || template === undefined
+      ? -1
+      : template.source.indexOf(token.input);
+  const unique =
+    at >= 0 && template!.source.indexOf(token!.input, at + 1) === -1;
+  const wrapper = chain.find(
+    (link): link is TemplateError =>
+      link instanceof TemplateError && !(link instanceof MissingTemplateError),
+  );
+  const location =
+    token === undefined
+      ? wrapper === undefined
+        ? undefined
+        : publicName(wrapper.templateName, template)
+      : (`${publicName(token.file!, template)}:${position(token.input, token.begin).line}:${position(token.input, token.begin).column}` as ReportText);
   const caller = publicCaller(chain);
-  const token = chain.map(liquidToken).find((found) => found !== undefined);
-  const frames = stackFrames(chain[0]!.stack);
   return {
-    ...(message === undefined ? {} : { message }),
-    classes: chain.map((link) => errorClassName(link) as ReportText),
+    // ZotLit's own message, built from the one field of the class.
+    ...(missing === undefined
+      ? {}
+      : {
+          message:
+            `Template "${publicName(missing.templateName, template)}" not found` as ReportText,
+        }),
+    classes: classesOf(chain),
     ...(location === undefined ? {} : { location }),
     ...(caller === undefined ? {} : { caller }),
-    ...(token === undefined ? {} : { excerpt: tokenExcerpt(token) }),
-    ...(frames === undefined ? {} : { frames }),
+    ...(unique
+      ? { excerpt: sourceExcerpt(template!.source, at + token!.begin) }
+      : {}),
+  };
+}
+
+function parsedEvidence(
+  error: unknown,
+  parsed: TemplateParseFailure,
+  template: FailedTemplate | undefined,
+): PublicEvidence {
+  const { source, offset, name } = parsed;
+  const where =
+    offset === undefined
+      ? publicName(name, template)
+      : (`${publicName(name, template)}:${position(source, offset).line}:${position(source, offset).column}` as ReportText);
+  return {
+    message: parsed.message as ReportText,
+    classes: classesOf(errorChain(error)),
+    location: where,
+    ...(offset === undefined ? {} : { excerpt: sourceExcerpt(source, offset) }),
   };
 }
 
@@ -336,20 +319,10 @@ function engineReportedLocation(error: Error): string | undefined {
   return line === undefined ? where : `${where}:${line}`;
 }
 
-/**
- * The engine's own account of a failure, taken where the failure is caught: the
- * raw text for the researcher's own screen, and the public part for the copied
- * report. The caller names the phase and the template the attempt read.
- */
-export function engineEvidence(
-  error: unknown,
-  phase: FailurePhase,
-  template?: FailedTemplate,
-): EngineEvidence {
+function localEvidence(error: unknown): Omit<EngineEvidence, "public"> {
   const chain = errorChain(error);
   const head = chain[0];
-  const evidence = publicEvidence(error, phase, template);
-  if (head === undefined) return { message: String(error), public: evidence };
+  if (head === undefined) return { message: String(error) };
   const causes = chain
     .slice(1)
     .map(({ message }) => message)
@@ -365,7 +338,41 @@ export function engineEvidence(
     ...(causes.length > 0 ? { causes } : {}),
     ...(context === undefined ? {} : { context }),
     ...(reportedLocation === undefined ? {} : { reportedLocation }),
-    public: evidence,
+  };
+}
+
+/**
+ * The engine's own account of a failure caught while a template renders: the
+ * raw text for the researcher's own screen, and the public part for the copied
+ * report. The public part has the engine's message only when the error itself
+ * comes from a parse of a template source (`parseTemplateSource`).
+ */
+export function engineEvidence(
+  error: unknown,
+  template?: FailedTemplate,
+): EngineEvidence {
+  return { ...localEvidence(error), public: runtimeEvidence(error, template) };
+}
+
+/**
+ * The account of a failure caught at a call that parses a template document,
+ * before any template data is in scope: the copied report keeps its message.
+ * Call it only at such a parse.
+ */
+export function parseEvidence(
+  error: unknown,
+  { source, offset }: { readonly source: string; readonly offset?: number },
+): EngineEvidence {
+  const local = localEvidence(error);
+  return {
+    ...local,
+    public: {
+      message: local.message as ReportText,
+      classes: classesOf(errorChain(error)),
+      ...(offset === undefined
+        ? {}
+        : { excerpt: sourceExcerpt(source, offset) }),
+    },
   };
 }
 
@@ -476,7 +483,6 @@ const LABELS = [
   "Document section",
   "Cause",
   "Source excerpt",
-  "Stack",
   "Captured at",
   "Trigger",
   "Attempt",
@@ -547,11 +553,10 @@ interface FreeText {
   readonly message?: ReportText | undefined;
   readonly cause?: ReportText | undefined;
   readonly excerpt?: ReportText | undefined;
-  readonly stack?: ReportText | undefined;
 }
 
-/** When the report is too long, the stack is cut first and the engine message last. */
-const CUT_ORDER = ["stack", "excerpt", "cause", "message"] as const;
+/** When the report is too long, the excerpt is cut first and the engine message last. */
+const CUT_ORDER = ["excerpt", "cause", "message"] as const;
 
 function cut(text: ReportText, by: number): ReportText {
   return `${text.slice(0, Math.max(0, text.length - by - CUT.length))}${CUT}` as ReportText;
@@ -583,8 +588,6 @@ export function formatRenderReport(report: PublicRenderReport): string {
       BLANK,
       block("Source excerpt", free.excerpt),
       BLANK,
-      block("Stack", free.stack),
-      BLANK,
       field("Captured at", fromHost(report.capturedAt)),
       field("Trigger", fromHost(report.trigger)),
       field("Attempt", fromHost(report.sequence)),
@@ -604,7 +607,6 @@ export function formatRenderReport(report: PublicRenderReport): string {
     ...(evidence?.message === undefined ? {} : { message: evidence.message }),
     ...(causes.length === 0 ? {} : { cause: causes.join("\n") as ReportText }),
     ...(evidence?.excerpt === undefined ? {} : { excerpt: evidence.excerpt }),
-    ...(evidence?.frames === undefined ? {} : { stack: evidence.frames }),
   };
   let text = compose(free);
   for (const part of CUT_ORDER) {

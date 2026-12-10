@@ -11,6 +11,7 @@ import type {
 import { evalToken, Tag } from "liquidjs";
 
 import { withCitationInputProvenance } from "./citation-input.ts";
+import { parseTemplateSource } from "./template-parse.ts";
 export { CitationInputError } from "./citation-input.ts";
 
 import type {
@@ -237,16 +238,19 @@ export class TemplateFacade {
   define(name: string, source: string, language: TemplateLanguage): void {
     if (language === "eta") {
       const { engine } = this.#requireEta(name);
-      try {
-        engine.define(name, source);
-      } catch (error) {
-        throw new TemplateError(`${name}: ${(error as Error).message}`, name, {
-          cause: error,
-        });
-      }
+      parseTemplateSource(
+        { source, name },
+        () => engine.define(name, source),
+        (error) =>
+          new TemplateError(`${name}: ${(error as Error).message}`, name, {
+            cause: error,
+          }),
+      );
       this.#registry.set(name, { ...this.#registry.get(name), eta: true });
     } else {
-      const parsed = this.#liquid.parse(source, name);
+      const parsed = parseTemplateSource({ source, name }, () =>
+        this.#liquid.parse(source, name),
+      );
       const tpls =
         name === "citation"
           ? withCitationInputProvenance(parsed, this.#liquid)
@@ -612,7 +616,9 @@ export class TemplateFacade {
     { source, language }: TemplateSourceOverride,
   ): string {
     if (language === "liquid") {
-      const parsed = this.#liquid.parse(source, name);
+      const parsed = parseTemplateSource({ source, name }, () =>
+        this.#liquid.parse(source, name),
+      );
       const templates =
         name === "citation"
           ? withCitationInputProvenance(parsed, this.#liquid)
@@ -622,14 +628,14 @@ export class TemplateFacade {
     }
 
     const eta = this.#requireEta(name);
-    let template;
-    try {
-      template = eta.engine.compile(source);
-    } catch (error) {
-      throw new TemplateError(`${name}: ${(error as Error).message}`, name, {
-        cause: error,
-      });
-    }
+    const template = parseTemplateSource(
+      { source, name },
+      () => eta.engine.compile(source),
+      (error) =>
+        new TemplateError(`${name}: ${(error as Error).message}`, name, {
+          cause: error,
+        }),
+    );
     const out = eta.baseRender(template, data, { filepath: name });
     return this.#transform(name, out);
   }
@@ -710,7 +716,9 @@ export class TemplateFacade {
         if (!slot && !binding) throw new MissingTemplateError(name);
         const templates = binding
           ? binding.language === "liquid"
-            ? self.#liquid.parse(binding.source, name)
+            ? parseTemplateSource({ source: binding.source, name }, () =>
+                self.#liquid.parse(binding.source, name),
+              )
             : undefined
           : slot?.liquid;
 

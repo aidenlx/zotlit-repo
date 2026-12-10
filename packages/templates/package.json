@@ -22,7 +22,8 @@
     "./literature-note-pack": "./src/literature-note-pack.ts",
     "./obsidian": "./src/obsidian.ts",
     "./pandoc-citation": "./src/pandoc-citation.ts",
-    "./template-text-error": "./src/template-text-error.ts",
+    "./template-errors": "./src/template-errors.ts",
+    "./template-parse": "./src/template-parse.ts",
     "./defaults/*.eta": "./defaults/*.eta",
     "./defaults/*.liquid": "./defaults/*.liquid",
     "./package.json": "./package.json"

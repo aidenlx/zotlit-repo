@@ -18,7 +18,7 @@ function reportOf(error: unknown) {
   return captureRenderReport({
     diagnostic: {
       code: "render-error",
-      evidence: engineEvidence(error, "render"),
+      evidence: engineEvidence(error),
     },
     identity: { sourceRevision: "a", snapshotRevision: "b" },
     trigger: "explicit",
@@ -30,7 +30,7 @@ function reportOf(error: unknown) {
 
 describe("the copied report", () => {
   it("takes no raw engine text by type", () => {
-    const evidence = engineEvidence(new Error(title), "render");
+    const evidence = engineEvidence(new Error(title));
     // @ts-expect-error Template data is a plain string: only a mint of render-report.ts makes ReportText.
     const fromData: ReportText = title;
     // @ts-expect-error A raw engine message is not a line of the report.
@@ -62,5 +62,14 @@ describe("the copied report", () => {
     const report = reportOf(new Error(title));
     const copied = JSON.parse(JSON.stringify(report)) as typeof report;
     expect(formatRenderReport(copied)).toBe(formatRenderReport(report));
+  });
+
+  it("names a calling template by its file name only", () => {
+    const error = Object.assign(new Error(title), {
+      documentPath: "Research/Secret seminar/Partial.md",
+    });
+    const text = formatRenderReport(reportOf(error));
+    expect(text).toContain("Calling template: Partial.md");
+    expect(text).not.toContain("Secret seminar");
   });
 });

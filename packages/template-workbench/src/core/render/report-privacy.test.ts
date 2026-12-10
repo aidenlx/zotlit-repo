@@ -56,6 +56,11 @@ const SHAPES = {
   "a two-character name": "王五",
   "a Chinese tag": "待读",
   "a long value": "evidence ".repeat(2000).trim(),
+  "a value with a Liquid expression mark": "Smith {{ et al.",
+  "a multi-line value with an indented line":
+    "Background: cell growth was measured\n    at 37 °C by 王伟 in Kraków",
+  "a word that the template also writes": "Annotations",
+  "a replacement pattern": "$& and $1",
   "a number": "2024",
 } as const;
 const other = dataOf("Zqxv other value");
@@ -147,6 +152,8 @@ const RUNTIME_FAILURES = {
     '{"$eval":"fromNow(zt.title)"}',
   ),
   "a JSON-e type error": property('{"$eval":"zt.title - 1"}'),
+  "a JSON-e syntax error": property('{"$eval":"zt.title )"}'),
+  "an Eta key read from data": eta("<%= zt.nothing[zt.title] %>"),
 } as const;
 
 describe("a runtime failure", () => {
@@ -219,12 +226,44 @@ const PARSE_FAILURES = {
     profile("{{ zt.title | no_such_filter }}"),
     "undefined filter: no_such_filter",
   ],
-  "an Eta syntax error": [eta("<%= zt.title( %>"), "Bad expression"],
-  "a JSON-e syntax error": [
-    property('{"$eval":"zt.title )"}'),
-    "Found: ) token",
+  "an Eta syntax error": [
+    eta("<%= zt.title( %>"),
+    "Bad expression — Unexpected token ';' at line 1 col 5:",
   ],
 } as const;
+
+const PAIRED_FAILURES = {
+  "a Liquid where_exp filter that parses data": [
+    profile("{{ zt.creators | where_exp: 'c', zt.title }}"),
+    "Smith {{ et al.",
+    "Zqxv {{ other.",
+  ],
+  "a Liquid group_by_exp filter that parses data": [
+    profile("{{ zt.creators | group_by_exp: 'c', zt.title }}"),
+    "Smith {{ et al.",
+    "Zqxv {{ other.",
+  ],
+  "an Eta renderString of data": [
+    eta("<%~ this.renderString(zt.title, zt) %>"),
+    "Smith <% et al.",
+    "Zqxv <% other.",
+  ],
+} as const;
+
+describe("a parse of data while the template runs", () => {
+  it.each(Object.entries(PAIRED_FAILURES))(
+    "gives the same report for two values: %s",
+    (_name, [source, value, otherValue]) => {
+      const [given, others] = [value, otherValue].map((each) =>
+        reports(source, dataOf(each)),
+      );
+      expect(given).toEqual(others);
+      expect(given![0]).toContain(
+        "Engine message: left out of this copy, because it can contain your Zotero data.",
+      );
+    },
+  );
+});
 
 describe("a failure while the template is read", () => {
   it.each(Object.entries(PARSE_FAILURES))(
@@ -232,7 +271,8 @@ describe("a failure while the template is read", () => {
     (_name, [source, words]) => {
       const [given, others] = compared(source, ORDINARY);
       expect(given).toEqual(others);
-      expect(given[0]).toContain(`Engine message:\n${words}`);
+      // The message ends where the engine's own words end: Liquid's `, file:<name>` suffix stays out.
+      expect(given[0]).toContain(`Engine message:\n${words}\n`);
     },
   );
 });

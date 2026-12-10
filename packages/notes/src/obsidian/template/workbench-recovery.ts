@@ -58,7 +58,7 @@ export function missingPartialNotice(
     error instanceof MissingPartialError ? error.documentPath : undefined;
   const classified = {
     ...renderFailureDiagnostic(error, { source: "", language: "liquid" }),
-    evidence: engineEvidence(error, "render"),
+    evidence: engineEvidence(error),
     part: "render" as const,
   };
   const captured = captureRenderReport({
