@@ -1,15 +1,19 @@
 #!/usr/bin/env node
+import type { HttpSurface } from "#format-versions";
 import { execFileSync } from "node:child_process";
 
 import {
   compareFormatVersion,
+  compareHttpSurface,
   compareReleasedEntries,
   formatVersions,
+  HTTP_SURFACE_FILE,
   latestReleaseTag,
   readFormatVersion,
   releasedEntries,
 } from "#format-versions";
 import { getWorkspaceRoot } from "#package-roots";
+import { PRODUCTS } from "#release/lines";
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const git = (...args: string[]) =>
@@ -20,7 +24,8 @@ const git = (...args: string[]) =>
   });
 
 try {
-  const release = latestReleaseTag(git("tag", "--list").trim().split("\n"));
+  const tags = git("tag", "--list").trim().split("\n");
+  const release = latestReleaseTag(tags);
   const releasedFiles = new Set(
     git("ls-tree", "-r", "--name-only", "-z", release).split("\0"),
   );
@@ -73,6 +78,42 @@ try {
     );
     if (error) errors.push(error);
   }
+  const httpSurface = (commit: string) =>
+    JSON.parse(git("show", `${commit}:${HTTP_SURFACE_FILE}`)) as HttpSurface;
+  // The first commit of the file holds the surface of 2.3.0-beta.0 and
+  // zt-2.3.0-beta.0, which are older than the file.
+  const firstHttpSurface = () =>
+    git(
+      "log",
+      "--diff-filter=A",
+      "--format=%H",
+      "HEAD",
+      "--",
+      HTTP_SURFACE_FILE,
+    )
+      .trim()
+      .split("\n")
+      .at(-1)!;
+  // A field that a beta on next added is new there, and not gone on stable.
+  const ownTags = git("tag", "--list", "--merged", "HEAD").trim().split("\n");
+  const httpReleases = [PRODUCTS.obsidian, PRODUCTS.zotero].map(
+    ({ tagPrefix }) => {
+      const tag = latestReleaseTag(ownTags, tagPrefix);
+      const holdsFile = git(
+        "ls-tree",
+        "--name-only",
+        tag,
+        "--",
+        HTTP_SURFACE_FILE,
+      ).trim();
+      return {
+        tag,
+        surface: httpSurface(holdsFile ? tag : firstHttpSurface()),
+      };
+    },
+  );
+  const httpError = compareHttpSurface(httpReleases, httpSurface("HEAD"));
+  if (httpError) errors.push(httpError);
   if (errors.length > 0)
     throw new Error(`Released baseline: ${release}\n${errors.join("\n")}`);
   console.log(

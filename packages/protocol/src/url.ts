@@ -157,9 +157,9 @@ export function parseProtocolBatchQuery(
   return Schema.decodeUnknownSync(protocolBatchQuerySchema)(data);
 }
 
-const dedupedItemIDs = Schema.Array(Schema.Int).pipe(
-  Schema.decodeTo(nonEmptyItemIDs, dedupe),
-);
+const dedupedItemIDs = Schema.Array(Schema.Int)
+  .check(Schema.isMinLength(1))
+  .pipe(Schema.decodeTo(Schema.mutable(Schema.Array(Schema.Finite)), dedupe));
 
 export const batchUpdateRequestSchema = Schema.Struct({
   items: dedupedItemIDs,
