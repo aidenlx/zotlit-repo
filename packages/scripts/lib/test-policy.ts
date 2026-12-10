@@ -1,33 +1,34 @@
-import type { Operand } from "#scope-walk";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
-import { parseSync as parseProgram } from "vite";
+import type { OxlintConfig, OxlintOverride } from "oxlint";
 
+import {
+  loadOxlintConfig,
+  oxlintConfigFiles,
+} from "@zotlit/config/oxlint-configs";
+import { testRules } from "@zotlit/config/oxlint-test-rules";
 import { regex } from "@zotlit/config/regex";
+import { layersOf } from "@zotlit/config/restrict-imports";
 
-import { literalOf, walkScopes } from "#scope-walk";
+import { pluginPackages } from "./plugin-packages.ts";
 
 const sourceFile = regex("\\.[cm]?[jt]sx?$");
-const configFile = regex(
-  "(?:^|/)(?:oxlint\\.config\\.[cm]?[jt]s|\\.oxlintrc\\.json)$",
-);
+/** Oxlint's grammar of a disable comment (match_directive and collect_rule_names in its disable_directives.rs): the directive ends at white space, "--" or a "-" between white space starts the reason, and white space or a comma ends a rule name. */
 const directive = regex(
-  "^\\s*(?:oxlint|eslint)-disable(?:-next-line|-line)?\\b",
+  "^\\p{White_Space}*(?:oxlint|eslint)-disable(?:-next-line|-line)?(?<rules>(?:\\p{White_Space}[\\s\\S]*)?)$",
+  "u",
 );
-const guardedTestRules = new Set([
-  "zotlit-tests/no-source-text",
-  "zotlit-tests/no-internal-mock",
-  "zotlit-tests/no-markup-assertion",
-  "zotlit-tests/no-mounted-view-test",
-  "zotlit-tests/no-mutation-observer",
-  "zotlit-effect-tests/typed-fake",
-]);
-const ruleMention = regex("\\bzotlit-(?:effect-)?tests/[a-z-]+\\b", "g");
+const directiveReason = regex(
+  "--|(?<=\\p{White_Space})-(?=\\p{White_Space})",
+  "u",
+);
+const directiveSeparator = regex("[\\p{White_Space},]+", "u");
+const ruleName = regex("^@?[a-z][\\w-]*(?:/[\\w-]+)*$", "i");
+const generatedSource = regex("\\.gen\\.ts$");
 const testRule = regex("^zotlit-(?:effect-)?tests/");
-const enabledSeverities = new Set<unknown>(["warn", "error", "deny", 1, 2]);
 const environmentDirective = regex(
   "^\\s*\\*?\\s*@vitest-environment\\s+(\\S+)",
 );
@@ -98,33 +99,67 @@ export function domTestErrors({
   return errors;
 }
 
-export function disabledTestRuleErrors(file: string, source: string): string[] {
-  const disabled = new Set<string>();
-  walkScopes(parseProgram(file, source).program, ({ node, resolve }) => {
-    if (node.type !== "Property") return;
-    const follow = (start: Operand | null | undefined) => {
-      const seen = new Set<string>();
-      let operand = start;
-      while (operand?.type === "Identifier" && !seen.has(operand.name)) {
-        seen.add(operand.name);
-        operand = resolve(operand.name)?.init;
-      }
-      return operand ?? undefined;
-    };
-    const name = node.computed
-      ? literalOf(follow(node.key as Operand))
-      : node.key.type === "Identifier"
-        ? node.key.name
-        : literalOf(node.key as Operand);
-    if (name === undefined || !testRule.test(name)) return;
-    const value = follow(node.value as Operand);
-    const severity = follow(
-      value?.type === "ArrayExpression" ? value.elements[0] : value,
+/** The entries of testRules that the config of a folder takes. Oxlint reads only the nearest config of a file. */
+export function testRuleEntries(root: string): Map<string, OxlintOverride[]> {
+  const plugins = ["apps/obsidian", "apps/reader"].flatMap((host) => [
+    host,
+    ...pluginPackages(join(root, host)).map((each) =>
+      relative(realpathSync(root), each.root),
+    ),
+  ]);
+  return new Map([
+    [".", [...testRules.base, ...testRules.journeys]],
+    ...plugins.map((folder): [string, OxlintOverride[]] => [
+      folder,
+      [...testRules.base, ...testRules.pluginCode],
+    ]),
+  ]);
+}
+
+/** Reports each entry for a test rule that is not an entry of testRules, and each entry of `required` that the config does not have. */
+export function testRuleConfigErrors(
+  config: OxlintConfig,
+  required: readonly OxlintOverride[] = testRules.base,
+): string[] {
+  const layers = layersOf(config);
+  const entries = new Set<unknown>(Object.values(testRules).flat());
+  const overrides = layers.flatMap((layer) => layer.overrides ?? []);
+  const errors = [...layers, ...overrides]
+    .filter((part) => !entries.has(part))
+    .flatMap(({ rules }) => Object.keys(rules ?? {}))
+    .filter((rule) => testRule.test(rule))
+    .map(
+      (rule) =>
+        `${rule} has an entry of its own. Fix the findings; the globs and the severity of a test rule are in packages/config/oxlint-test-rules.ts.`,
     );
-    if (severity?.type !== "Literal" || !enabledSeverities.has(severity.value))
-      disabled.add(name);
-  });
-  return [...disabled].map((name) => `${file}: ${name} must stay enabled`);
+  const missing = required
+    .filter((entry) => !overrides.includes(entry))
+    .flatMap(({ rules }) => Object.keys(rules ?? {}));
+  if (missing.length > 0)
+    errors.push(
+      `these test rules are missing: ${[...new Set(missing)].join(", ")}. Extend the config of @zotlit/config/oxlint; a plugin package also takes pluginCodeOverrides of @zotlit/config/oxlint-plugin-code, and the root config takes testRules.journeys.`,
+    );
+  return errors;
+}
+
+/** Reports a disable comment that names a test rule, or that names no rule and so turns off all of them. A generated file can have the second one. */
+export function testRuleDirectiveError(
+  comment: string,
+  { generated = false } = {},
+): string | undefined {
+  const list = directive.exec(comment)?.groups.rules;
+  if (list === undefined) return undefined;
+  const [names = ""] = list.split(directiveReason);
+  const rules = names
+    .split(directiveSeparator)
+    .filter((name) => ruleName.test(name));
+  if (rules.length === 0)
+    return generated
+      ? undefined
+      : "this disable comment names no rule, so it turns off the test rules too. Name the rule.";
+  return rules.some((rule) => testRule.test(rule))
+    ? "this comment turns off a test rule. Fix the finding, or change the rule for every file."
+    : undefined;
 }
 
 export async function checkTestPolicy(
@@ -152,10 +187,8 @@ export async function checkTestPolicy(
   };
   const directives: EnvironmentDirective[] = [];
   for (const file of files) {
-    const config = configFile.test(file);
     const test = testSource.test(file);
-    if (!config && !test && !(tracked.has(file) && sourceFile.test(file)))
-      continue;
+    if (!test && !(tracked.has(file) && sourceFile.test(file))) continue;
     const source = readFileSync(join(root, file), "utf8");
     const comments = parseSync(file, source).comments;
     if (test)
@@ -169,20 +202,35 @@ export async function checkTestPolicy(
           });
       }
     if (tracked.has(file)) {
+      const generated = generatedSource.test(file);
       for (const comment of comments) {
-        const rules = comment.value.split("--")[0] ?? "";
-        if (
-          directive.test(rules) &&
-          [...rules.matchAll(ruleMention)].some(([name]) =>
-            guardedTestRules.has(name),
-          )
-        ) {
+        const error = testRuleDirectiveError(comment.value, { generated });
+        if (error) {
           const line = source.slice(0, comment.start).split("\n").length;
-          errors.push(`${file}:${line}: test-rule disable directive`);
+          errors.push(`${file}:${line}: ${error}`);
         }
       }
     }
-    if (config) errors.push(...disabledTestRuleErrors(file, source));
+  }
+  const entries = testRuleEntries(root);
+  const configs = new Set([
+    ...oxlintConfigFiles,
+    ...[...entries.keys()].map((folder) => join(folder, "oxlint.config.ts")),
+  ]);
+  for (const file of configs) {
+    const folder = dirname(file);
+    const config = existsSync(join(root, file))
+      ? await loadOxlintConfig(file)
+      : {};
+    for (const error of testRuleConfigErrors(config, entries.get(folder)))
+      errors.push(`${file}: ${error}`);
+    if (
+      [...entries.keys()].some((owner) => folder.startsWith(`${owner}/`)) ||
+      `${folder}/`.startsWith("packages/e2e/")
+    )
+      errors.push(
+        `${file}: Oxlint reads only the nearest config of a file, so this one takes test rules away from its folder. Move its entries to the config above it.`,
+      );
   }
   errors.push(...domTestErrors({ projects, directives, files }));
   return errors;

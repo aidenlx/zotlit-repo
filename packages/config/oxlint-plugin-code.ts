@@ -5,6 +5,7 @@ import type { DummyRuleMap, OxlintOverride } from "oxlint";
 import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import { secretAtSource } from "./oxlint-secrets.ts";
+import { testRules } from "./oxlint-test-rules.ts";
 import {
   baseImports,
   etaEngineFix,
@@ -32,7 +33,6 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-obsidian-css.ts"),
   plugin("oxlint-plugin-private-api.ts"),
   plugin("oxlint-plugin-services.ts"),
-  plugin("oxlint-plugin-effect-tests.ts"),
   plugin("oxlint-plugin-logging.ts"),
   plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
@@ -350,20 +350,7 @@ export function pluginCodeOverrides({
       excludeFiles: ["src/**/*.test.{ts,tsx}"],
       rules: { "zotlit-errors/no-message-match": "error" },
     },
-    {
-      files: ["src/**/*.test.{ts,tsx}"],
-      rules: { "zotlit-effect-tests/no-notice-mock": "error" },
-    },
-    {
-      files: [
-        "src/**/*.test.{ts,tsx}",
-        "src/**/__fixtures__.ts",
-        "src/**/__fixtures__/**",
-      ],
-      rules: {
-        "zotlit-effect-tests/typed-fake": ["error", { stubService: true }],
-      },
-    },
+    ...testRules.pluginCode,
     {
       files: ["src/**"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
