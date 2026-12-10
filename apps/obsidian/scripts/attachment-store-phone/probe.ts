@@ -123,7 +123,7 @@ export async function run(): Promise<unknown> {
         }
       : {}),
     readRoundTripMs: {
-      median: (answer.times[9]! + answer.times[10]!) / 2,
+      median: answer.times.slice(9, 11).reduce((a, b) => a + b) / 2,
       max: answer.times.at(-1),
       samples: answer.times.length,
     },
