@@ -4,6 +4,7 @@
 
 - `src/session.ts` — the Drizzle session; it follows the `sql-js` session of Drizzle 1.0.0-rc.6 (`drizzle-orm/src/sql-js`, `node-sqlite`).
 - `src/codecs.ts` — the integer and blob codecs, those of the Drizzle `node-sqlite` driver, so a query reads the same values as the Node client of `@zotlit/db`.
+- `src/errors.ts` — every error that leaves the package, other than a wasm compile or link error at load, is a `SqliteError` or a `StorageError`.
 
 ## Invariants
 

@@ -12,4 +12,6 @@ Raise `VERSION` in `src/lib.rs` when the tokens or the record rules change. An i
 
 ## Build
 
+Linux needs `libgcc_s.so.1` for `_Unwind_Resume` of the prebuilt `alloc`; Electron needs it too.
+
 A build of one commit gives the same bytes each time on one runner image. Another machine's SDK and C compiler can give other bytes: CI gives the bytes that ship.

@@ -5,7 +5,7 @@ The Android journey runs on an emulator of the Mac ([Android journey](src/mobile
 ## Edit a journey
 
 1. Extend the feature’s existing journey in `src/`. Use `registerEndToEndRunHooks()` for the shared Fixture. A file that opens its own vault registers `registerRunVaultGuard` for that vault.
-2. From the repo root, run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Add `-t '<test name>'` to iterate. Use `--project=paired` for Zotero interaction.
+2. From the repo root, run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Add `-t '<test name>'` to iterate. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone.
 3. Read the evidence directory printed by the launcher. For a run started by another tool, give it a dedicated `ZOTLIT_E2E_RESULTS` directory. Concurrent runs can move the `latest` link. When a case fails, run it at most 3 times without a code change (`--repeat=3` does this in one start), then decide from the evidence of a failed run.
 4. Rerun the complete changed file after the focused case passes.
 
@@ -30,7 +30,7 @@ Every text that `fill` or `type` enters is in the step line, the caption, `steps
 
 `mise run walk report <pull request> [<session folder>]` uploads the steps, the screenshots, the `shot` images and the recording to the public R2 bucket `zotlit-pr-evidence` and posts them as a comment. Each file gets a key with a random part and the hash of its bytes: the bucket lists no keys, so only a reader of the comment finds the files.
 
-An agent session whose permissions refuse the upload stops and reports this, with the path of the session folder.
+The machine that reports needs a Cloudflare login of the `cf` CLI of `@zotlit/docs` (`pnpm --filter @zotlit/docs exec cf`), `gh`, and the network for the store of Tokenizer Builds. The report reads only the session folder and the git objects of the head, so any checkout of the repository can report the folder of a walk from another machine: copy the session folder `.scratch/walk/<time>/` there and run `mise run walk report <pull request> <that folder>`. An agent session whose permissions refuse the upload stops and reports this, with the path of the session folder.
 
 In a new journey, import `* as walk from "./walk/walk.ts"`, paste the step lines, and write each assertion with `obRunUntil`. A walk asserts nothing itself: a broken feature passes every step, and the assertion proves the behaviour. Locate by role and name; use `sel` with a `data-*` hook when a control has no name. An accessible name has a space between the texts of its child elements; when a name differs only in spaces, `Missing:` names the element that has it.
 
@@ -38,7 +38,7 @@ In a new journey, import `* as walk from "./walk/walk.ts"`, paste the step lines
 
 Read a saved note from disk when testing its contents. Wait for indexing when the next action depends on the index.
 
-Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWindow(leaf)` represents the user switching windows. An Obsidian `Menu` binds its keys a timer after it shows, so await `page.menuReady()` between seeing a menu and pressing one of its items. Read the active document when locating a modal. In a host run, attach the Electron debugger before sending debugger input. In the Run Container, herbstluftwm gives each new window the focus except Zotero's, so a journey works in Obsidian with Zotero in the background.
+Use the [page helpers](src/page-helpers.ts) for gestures. `page.activateLeafWindow(leaf)` represents the user switching windows. An Obsidian `Menu` binds its keys a timer after it shows, so await `page.menuReady()` between seeing a menu and pressing one of its items. Read the active document when locating a modal. In a host run, attach the Electron debugger before sending debugger input. In the Run Container, herbstluftwm gives each new window the focus except Zotero's, so a journey works in Obsidian with Zotero in the background. Use `page.reader` for the Reader and `page.scratch` for state shared by callbacks. For embedded Query Views, use [note-query-view.ts](src/note-query-view.ts). For startup-order bugs, use [reloadWindow](src/window-reload.ts) to reload the whole vault window.
 
 ## Run Container
 

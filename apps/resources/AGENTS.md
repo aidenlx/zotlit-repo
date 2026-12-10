@@ -1,6 +1,6 @@
 # @zotlit/resources
 
-The Resource Pack (plugin id `zotlit-resources`): the third Obsidian plugin.
+The Resource Pack (plugin id `zotlit-resources`): the third Obsidian plugin. The pack works installed and turned off; turned on, it loads as an empty plugin.
 
 ## Navigation
 

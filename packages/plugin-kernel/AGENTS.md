@@ -1,6 +1,6 @@
 # @zotlit/plugin-kernel
 
-A Worker root and the renderer entry call `fillMissing` before they load the rest. Add an API to the lists of `fills.ts` and its module to `floor-piece.ts` together.
+`src/worker/` is the Worker zone: the clock, log category, log port and in-process RPC helpers, the Resource Release URL (`release-url.ts`), which the ZoteroReads Worker also runs and which use no DOM name, the citation fragment parser (`citation-fragment.ts`), which the citation parse Worker runs, and `fills.ts`: `missingFloorApis` lists the post-floor APIs (#292) that a scope lacks, by feature detection, and `fillMissing` installs a no-op `Error.captureStackTrace` where it is missing (as on Safari before 17.2) and calls the root's `floor` loader only where an API is missing. A Worker root and the renderer entry call `fillMissing` before they load the rest. Add an API to the lists of `fills.ts` and its module to `floor-piece.ts` together.
 
 ## Machines
 

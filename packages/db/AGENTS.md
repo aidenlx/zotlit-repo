@@ -12,6 +12,14 @@ Field naming follows type-specific names — `BookSectionFields.bookTitle`, not 
 
 `item.date` and `item.language` are raw strings — the query layer does not parse them. Consumers call `parseItemDate` at the use site.
 
+## Template data (`zt` variables)
+
+### Generated contract artifacts
+
+The `zt` types plus their doc comments are the single source of truth for the template contract. `scripts/generate-contract.ts` extracts them into a contract IR and emits one JSON Schema per data root, both committed under `src/contract/generated/`.
+
+- The extractor parses with ts-morph's vendored frozen TypeScript 6, not the repo's TypeScript 7. See [ADR 0015](../../docs/adr/0015-template-contract-artifacts-generate-from-ts-types.md).
+
 ## Item Query readers
 
 Define each statement with `defineStatement` in `src/item-query/database.ts` and name its reader: it is the one place where a driver call becomes an Effect, a thrown value becomes `ItemQueryDatabaseError`, and `ItemQueryStatementObserver` (a reference with a no-op default) gets the reader, the parameters, and the rows of each statement.
@@ -22,7 +30,7 @@ Resolve the Target Libraries from `readLibraries` (`src/item-query/libraries.ts`
 
 ## Layout of a copy
 
-A reader that selects a column some copies lack asks `layout.has(table, column)`; the stamps are for logging and `getSchemaVersions` only. A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
+`src/layout/` is the Layout module. `readDatabaseLayout` reads the columns of each table and view and the `userdata` and `compatibility` stamps of a copy once for each client, logs the stamps, and gives the gaps against the manifest. A reader that selects a column some copies lack asks `layout.has(table, column)`; the stamps are for logging and `getSchemaVersions` only. A copy keeps its first layout for the life of its client: a test that changes the layout of a copy reads it again through a new client.
 
 ## Web Library Replica
 

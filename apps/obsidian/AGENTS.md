@@ -5,7 +5,8 @@ ZotLit's desktop and Mobile Obsidian host. Feature code lives in packages; this 
 ## Host wiring
 
 - `src/zt-main.ts` uses `shellEntry` to start once the layout is ready. Keep the static entry free of Effect and feature code.
-- `src/worker/zotero-reads-web-root.ts` is the Web Worker root of ZoteroReads (the Worker zone): it composes `serveZoteroReadsWeb` with the Query Job runner of `@zotlit/query-views`, a Node-free meter and no file writer. The root rethrows a failed start (as a failed load of the floor piece) outside the promise, so the host gets an error event, and then closes the Worker.
+- `src/zt-body.ts` starts the host through `shellStart`, with the Electron preflight and installer notice. The preflight reads `process.versions.electron` before any service exists, in the desktop-only plugin, so the file is exempt from the Node-globals lint rule.
+- `src/worker/zotero-reads-web-root.ts` is the Web Worker root of ZoteroReads (the Worker zone): it composes `serveZoteroReadsWeb` with the Query Job runner of `@zotlit/query-views`, a Node-free meter and no file writer. `scripts/web-worker.ts` gives its build, for the Mobile floor (`chrome133`, `safari18.6`) with the Web Worker row of the runtime table, and the build of the floor piece (`@zotlit/plugin-kernel/worker/floor-piece.ts`). `vite.config.ts` embeds both in `main.js` as functions that return the text deflated (raw deflate, level 9) in base64 (`form: "deflated"` of `scripts/embedded-worker.ts`), so start-up scans about 40 % of the bytes of the text and nothing evaluates them. The root rethrows a failed start (as a failed load of the floor piece) outside the promise, so the host gets an error event, and then closes the Worker.
 - `src/services/citations/`, `notes/`, and `template-workbench/` hold tests across feature packages. Change production behavior in the owning package.
 - `src/obsidian/` holds the app code that loads on Mobile. `mobile/` is the Mobile host; its `stand-ins.ts` gives each missing desktop service as a typed Layer: inert, an Obsidian adapter, or a desktop-only notice. Add one for each new desktop service a feature needs.
 
@@ -14,6 +15,8 @@ Read [Services](policies/services.md) for services/features; use `/obsidian-sett
 ## UI and runtime
 
 For UI changes, run `/obsidian-css`; for rendered behavior, use `/obsidian-debug`.
+
+The PDF Annotation Marks and Creation Toolbar use vanilla DOM; the Mark Popup has one Preact root on Obsidian's popover ([ADR 0085](docs/adr/0085-pdf-annotation-marks-and-creation-toolbar-are-vanilla-dom.md), [ADR 0065](docs/adr/0065-the-mark-popup-is-one-preact-root-on-obsidians-popover.md)).
 
 ## Commands
 
