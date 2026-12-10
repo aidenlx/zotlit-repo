@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter } from "effect";
+import { DateTime, Schema, SchemaGetter } from "effect";
 
 import {
   RELEASE_REPOSITORY,
@@ -82,21 +82,27 @@ export const publishedOn = Schema.Union([
 ])
   .check(
     Schema.makeFilter(
-      (val: string | Date) =>
-        typeof val !== "string" || isoDay.test(val) || isoDayMessage,
+      (val) => typeof val !== "string" || isoDay.test(val) || isoDayMessage,
     ),
   )
   .pipe(
     Schema.decodeTo(Schema.String, {
-      decode: SchemaGetter.transform((val: string | Date) =>
-        typeof val === "string" ? val : val.toISOString().slice(0, 10),
+      decode: SchemaGetter.transform((val) =>
+        typeof val === "string"
+          ? val
+          : DateTime.formatIsoDateUtc(DateTime.fromDateUnsafe(val)),
       ),
       encode: SchemaGetter.transform((day: string) => day),
     }),
   );
 
 export function currentYear() {
-  return new Date().getFullYear();
+  return Temporal.Now.plainDateISO().year;
+}
+
+function utcMidnight(isoDay: string) {
+  return Temporal.PlainDate.from(isoDay).toZonedDateTime("UTC")
+    .epochMilliseconds;
 }
 
 export function formatReleaseDate(
@@ -108,7 +114,7 @@ export function formatReleaseDate(
     year: "numeric",
     month: "long",
     day: "numeric",
-  }).format(new Date(`${isoDay}T00:00:00Z`));
+  }).format(utcMidnight(isoDay));
 }
 
 export function formatReleaseInstant(
@@ -120,5 +126,11 @@ export function formatReleaseInstant(
     month: "short",
     day: "numeric",
     year: "numeric",
-  }).format(new Date(iso));
+  }).format(Temporal.Instant.from(iso).epochMilliseconds);
+}
+
+export function formatDayInReaderLocale(isoDay: string) {
+  return new Intl.DateTimeFormat(undefined, { timeZone: "UTC" }).format(
+    utcMidnight(isoDay),
+  );
 }

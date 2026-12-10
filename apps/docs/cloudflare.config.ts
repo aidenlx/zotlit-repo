@@ -19,7 +19,7 @@ export default defineConfig((ctx) => {
   return {
     worker: {
       name: ctx.isPreview ? docsLines.production.name : name,
-      compatibilityDate: "2026-08-25",
+      compatibilityDate: "2026-12-01",
       compatibilityFlags: ["nodejs_compat"],
       entrypoint: "./src/server.ts",
       workersDev: false,

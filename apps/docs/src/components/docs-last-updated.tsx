@@ -2,21 +2,18 @@ import { useHydrated } from "@tanstack/react-router";
 
 import { Message } from "#components/message.tsx";
 import { cn } from "#lib/cn.ts";
+import { formatDayInReaderLocale } from "#lib/shared.ts";
 import * as m from "#paraglide/messages.js";
 
 export function DocsLastUpdated({
-  date,
+  day,
   className,
 }: {
-  date?: Date;
+  day?: string;
   className?: string;
 }) {
-  const day = date?.toISOString().slice(0, 10);
   const hydrated = useHydrated();
-  const label =
-    hydrated && date
-      ? date.toLocaleDateString(undefined, { timeZone: "UTC" })
-      : day;
+  const label = hydrated && day ? formatDayInReaderLocale(day) : day;
   if (!day) return null;
   return (
     <p className={cn("text-sm text-fd-muted-foreground", className)}>

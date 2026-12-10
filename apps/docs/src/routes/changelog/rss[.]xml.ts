@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Feed } from "feed";
 
+import { feedDate } from "#lib/date-adapter.ts";
 import { baseURL, changelogRoute } from "#lib/shared.ts";
 import { getChangelogPages } from "#lib/source.ts";
 import { m } from "#paraglide/messages.js";
@@ -19,7 +20,7 @@ function renderFeed(): string {
       title: `ZotLit ${page.data.version}`,
       description: page.data.description,
       link: `${baseURL}${page.url}`,
-      date: new Date(`${page.data.date}T00:00:00Z`),
+      date: feedDate(page.data.date),
     });
   }
 

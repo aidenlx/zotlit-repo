@@ -9,6 +9,7 @@ import { getMDXComponents } from "#components/mdx.tsx";
 import { FooterCards } from "#layouts/docs/page/slots/footer.tsx";
 import { cn } from "#lib/cn.ts";
 import { blogs } from "#lib/collections.ts";
+import { lastCommitDay, utcDay } from "#lib/date-adapter.ts";
 import { localeInput, unlocalizedPath } from "#lib/i18n.ts";
 import { getPageLocaleState } from "#lib/locale-state.ts";
 import { ztProse } from "#lib/prose.ts";
@@ -32,9 +33,7 @@ const getPost = createServerFn({ method: "GET" })
   .handler(async ({ data: { slug, locale } }) => {
     const page = blog.getPage([slug], locale);
     if (!page) throw notFound();
-    const modified = (await page.data.load()).lastModified
-      ?.toISOString()
-      .slice(0, 10);
+    const modified = await lastCommitDay(page);
     const pages = getBlogPages({ locale });
     const index = pages.findIndex((entry) => entry.url === page.url);
     const neighbour = (entry: (typeof pages)[number] | undefined) =>
@@ -66,7 +65,10 @@ function PostBody({ path, modified }: { path: string; modified?: string }) {
     <>
       <MDX components={getMDXComponents()} />
       {modified !== undefined && (
-        <DocsLastUpdated date={lastModified} className="mt-8 font-sans" />
+        <DocsLastUpdated
+          day={lastModified && utcDay(lastModified)}
+          className="mt-8 font-sans"
+        />
       )}
     </>
   );

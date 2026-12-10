@@ -144,16 +144,10 @@ export default defineConfig({
       rules: { "typescript/only-throw-error": "off" },
     },
     {
-      // This workerd app uses native Date in these date helpers (AGENTS.md, Dates).
-      files: [
-        "src/lib/shared.ts",
-        "src/routes/changelog/rss\\[.\\]xml.ts",
-        "src/components/docs-last-updated.tsx",
-        "src/lib/sitemap.ts",
-      ],
+      // Date adapter: fumadocs gives each page's last commit as a Date, and the feed library takes a Date.
+      files: ["src/lib/date-adapter.ts", "src/lib/date-adapter.test.ts"],
       rules: {
         "effecttsgo/global-date": "off",
-        "effecttsgo/global-date-in-effect": "off",
         "no-restricted-globals": "off",
         "typescript/no-restricted-types": "off",
       },
