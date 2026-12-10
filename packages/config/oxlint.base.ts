@@ -628,13 +628,8 @@ const baseConfig = defineConfig({
       },
     },
     {
-      // the plugin, reader, worker and publish-shell builds
-      files: [
-        "**/vite.config.ts",
-        "**/vite.mobile.config.ts",
-        "**/scripts/embedded-worker.ts",
-        "**/shell/templates/scripts/build.mjs",
-      ],
+      // the publish-shell build; apps/obsidian and apps/reader turn the rule on for their own builds
+      files: ["**/shell/templates/scripts/build.mjs"],
       rules: { "zotlit-build/strict-execution-order": "error" },
     },
     {

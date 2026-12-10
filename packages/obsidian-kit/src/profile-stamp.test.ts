@@ -24,8 +24,13 @@ describe("parseProfileStamp", () => {
   });
 });
 
-it("formatProfileStamp writes the trimmed label before the ID", () => {
-  expect(formatProfileStamp({ id: ID, label: "  Reading notes " })).toBe(
-    `Reading notes (${ID})`,
-  );
-});
+it.each([
+  ["  Reading notes ", "Reading notes"],
+  [" Notes: draft, v2 (old)! ", "Notes: draft, v2 (old)!"],
+  [" 阅读笔记 · Gödel–Escher ", "阅读笔记 · Gödel–Escher"],
+])(
+  "formatProfileStamp writes the label %j trimmed and otherwise unchanged before the ID",
+  (label, written) => {
+    expect(formatProfileStamp({ id: ID, label })).toBe(`${written} (${ID})`);
+  },
+);

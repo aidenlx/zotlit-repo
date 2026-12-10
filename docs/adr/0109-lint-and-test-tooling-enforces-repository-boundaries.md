@@ -61,7 +61,8 @@ Controlled event fixtures flush runnable deliveries when they publish. Tests wai
 Obsidian and both Workbench hosts need the same CodeMirror class
 identities, so the workspace overrides the shared CodeMirror versions.
 
-Two transitive overrides force
+The workspace holds new registry versions for one day to reduce
+exposure to a compromised release. Two transitive overrides force
 patched fast-uri under ajv and patched nanoid under postcss.
 The Hono exemption allowed an immediate security update. The
 Obsidian scanner exemption lets a release apply new review rules

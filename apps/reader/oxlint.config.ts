@@ -20,6 +20,7 @@ export default defineConfig({
     {
       files: ["vite.config.ts"],
       rules: {
+        "zotlit-build/strict-execution-order": "error",
         "effecttsgo/global-console": "off",
         "effecttsgo/global-console-in-effect": "off",
       },

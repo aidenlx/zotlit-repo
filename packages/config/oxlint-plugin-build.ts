@@ -344,6 +344,7 @@ export const strictExecutionOrder: Rule = {
     schema: [],
   },
   create(context) {
+    let found = false;
     return {
       Property(node) {
         if (
@@ -352,6 +353,7 @@ export const strictExecutionOrder: Rule = {
           node.value.type !== "ObjectExpression"
         )
           return;
+        found = true;
         const output = propertyValue(node.value, "output");
         const strict =
           output?.type === "ObjectExpression"
@@ -359,6 +361,9 @@ export const strictExecutionOrder: Rule = {
             : undefined;
         if (strict?.type !== "Literal" || strict.value !== true)
           context.report({ node: node.key, messageId: "missing" });
+      },
+      "Program:exit"(node) {
+        if (!found) context.report({ node, messageId: "missing" });
       },
     };
   },

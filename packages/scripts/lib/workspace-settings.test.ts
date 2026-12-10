@@ -19,4 +19,10 @@ it("pnpm installs only registry versions published a day ago or earlier", () => 
     1440,
   );
   expect(setting("minimumReleaseAgeStrict"), fix).toBe("true");
+  expect(
+    (JSON.parse(setting("minimumReleaseAgeExclude")) as string[]).filter(
+      (name) => name.includes("*"),
+    ),
+    fix,
+  ).toEqual([]);
 });
