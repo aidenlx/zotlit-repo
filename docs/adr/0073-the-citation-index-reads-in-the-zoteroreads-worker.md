@@ -8,7 +8,9 @@ Each worker prepared its own read copy at every refresh. Every Read Mode makes a
 
 The earlier two-worker isolation experiment removed the production page bound. The production query plan itself caused the long sparse-Library page: it scanned every `itemData` row between two itemIDs across all Libraries and fields, then filtered the rows. A small Library with Items at both ends of the range could block one statement for 64 ms.
 
-The selected window is 1,000 itemIDs: the largest size tested in [#1440](https://github.com/aidenlx/zotlit/issues/1440) with a maximum below 8 ms in both layouts. These measurements included other validation jobs. The smaller window preserves margin under that load.
+[#1440](https://github.com/aidenlx/zotlit/issues/1440) measured three full walks per window size, with 15 fields per Item after adding 11 shared-value fields. The sparse layout kept Library 4's ten lowest and ten highest itemIDs.
+
+The selected window is 1,000 itemIDs: the largest tested size with a maximum below 8 ms in both layouts. These measurements included other validation jobs. The smaller window preserves margin under that load.
 
 ## Decision
 
@@ -28,3 +30,19 @@ The selected window is 1,000 itemIDs: the largest size tested in [#1440](https:/
 A ZoteroReads worker failure also stops citation answers. That failure already stops every other database read. Refresh recovers the worker and both indexes.
 
 The citation maps share the worker heap with the Item Index. Citation answers and Item search use one database state again. The renderer continues to retain only the answers its consumers request.
+
+## Measurements
+
+Each design had three desktop runs. Each run covered three refresh rounds over 100,000 Items.
+
+All six Citation Index measurements passed the renderer limits of p99 ≤ 16 ms and maximum ≤ 32 ms. Item search still has a refresh spike; resolving it remains separate work.
+
+CDP sampled used JavaScript heap every 25 ms. The one-worker design reduced the median sum of sampled worker peaks; before and after values vary with garbage collection. These runs do not measure native SQLite memory or disk-copy throughput.
+
+## Snapshot ownership and resolution
+
+The worker scope owns the shared citation build and its connection borrow. A lookup caller owns only its wait, so interrupting the first caller does not discard a build other callers still need. Publish complete snapshots without mutating them after publication.
+
+Construction and comparison share a 4 ms cooperative work budget. The loops check the deadline every 128 steps so they can yield without creating an Effect per row.
+
+Read native citation keys in ascending Item ID order so duplicate keys resolve consistently across rebuilds.

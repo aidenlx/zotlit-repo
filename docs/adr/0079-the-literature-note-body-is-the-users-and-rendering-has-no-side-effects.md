@@ -20,3 +20,27 @@ The shared reason: **the body is the user's, and rendering has no side effects.*
 - **Keep the implicit import behind a setting.** Rejected. A render that writes other files makes Preview, Update and Overwrite hard to predict, and the explicit commands already cover the need.
 - **Build the Template Data Explorer with the live resolvers.** Rejected. Browsing an Item would import files into the vault without notice. The Explorer uses the [inert resolvers](../../packages/notes/src/core/template/inert-resolvers.ts).
 - **Show the helpers as opaque function nodes in the Explorer.** Rejected. This hides how each link resolves, which is the most useful information the Explorer gives a template author.
+
+## Consequences
+
+- Existing notes are not migrated. A note that has `%%zt-managed%%` markers keeps them: when its Profile has no Literature Note Template document (the built-in default), Update re-renders the region from the `content` slot, now without importing. Removing the two marker lines stops management, and Update then leaves the body alone.
+- A note with markers whose Profile uses the ejected or duplicated built-in document gets the "no Managed Block" notice on Update, because that document has no Managed Block. The template is now the user's, so the user adds a Managed Block if they want one.
+- The commands do not change. For a default note, Update refreshes the Properties, plus any Managed Region that the user's own template has. Overwrite replaces the whole body after confirmation.
+- Previews and the Template Workbench show the same `zotero://` link that a real render writes.
+
+The legacy Managed Region transform wraps only the name supplied by the host, with equivalent output for an include or a direct render. A blank line before the closing marker gives it its own block after a callout, so Live Preview leaves it visible. Render a replacement only after finding the first marker pair and insert the result literally so Markdown dollar sequences keep their meaning.
+
+Preserve existing Query Blocks by ordinal position within that region so toolbar edits survive. Recognize fenced blocks by their marker, length, and info string, and replace matched blocks from the end so earlier line spans stay stable. A new block without an earlier counterpart keeps the rendered source.
+
+Use the same write-free Literature Note composition for Create and Note Preview so both produce the same bytes from the same inputs. Prepare Managed Frontmatter before rendering the body and return a refusal before Create writes anything when an entry fails. Reuse the refused evaluation when a lenient preview needs the other fields and their positions.
+
+Only a vault override of the legacy content slot keeps its Managed Region on creation. The bundled content renders inline.
+
+Look up an Imported Note by the Child Note's Indexed Key so the mirror can move within the vault. Use its current path and the Zotero title as the default alias. A title change can update the displayed link without renaming the mirror. If there is no mirror, link to the Child Note in Zotero. Rendering the link performs no writes.
+
+Keep the originating Literature Note in the Workbench session, independent of the Preview Item or focus changes. A later launch supersedes an unfinished target lookup. Update joins an in-progress update, saves the template, waits for compilation, and checks both the saved source and its revision before writing the note. The note operation checks the Item key in the content being replaced. A changed target or source revision cancels the write. Closing the Workbench interrupts the operation before it writes, and an already started write finishes. Report template-save and note-update outcomes separately. Mark the session's note unavailable if its key changed.
+
+The CLI and Preview compose the same in-memory baseline. Profile checks
+use that write-free composition and execute each contribution on its own,
+including one check per independent Managed Frontmatter contribution.
+Apply result disclosure after all checks finish.

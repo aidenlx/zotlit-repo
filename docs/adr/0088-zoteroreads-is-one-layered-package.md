@@ -16,6 +16,46 @@ Three Obsidian plugins (desktop ZotLit, ZotLit Reader, ZotLit Mobile) will be th
 - **Several packages (contract, worker, client, desktop).** Rejected: the folder overrides of one lint config enforce the same boundaries, and four packages add four sets of tasks, tsconfigs and Vitest configs for no boundary that lint misses.
 - **Move the Item Query adapter into the package.** Rejected: its worker side reads the Template Workbench envelope, the CLI diagnostics of the Obsidian kit and `node:async_hooks`, which are app and desktop concerns.
 
+## Consequences
+
+- A mobile host writes a Worker entry of a few lines: `serveZoteroReads` with its own `Connection` layer over SQLite-WASM.
+- Without a `QueryJobRunner`, an `ItemQuery` request dies. A test that runs Item Query in process passes the app's `queryJobRunner`.
+
 ## Contract codecs
 
-Encode Temporal instants as ISO strings because the worker's structured clone cannot carry a Temporal Instant. The Instant codec gives the wire string to `Temporal.Instant.from` in a synchronous transform, so a malformed string fails the decode as a defect rather than a `SchemaError`: only the ZoteroReads RPC row schemas carry an Instant, and the bundled worker encodes those fields with the same codec, so a malformed value means a broken contract between the worker and the renderer. Rejected: a typed schema issue through `SchemaGetter.transformEffect`, which guards a path that the bundled pair cannot reach. ([Issue 84](https://github.com/aidenlx/zotlit-repo/issues/84))
+The contract checks that decoded row types are mutually assignable with their database types. The codecs pass database-owned JSON shapes through and accept numbers for mapped Zotero integers, so a new upstream value can reach the database layer's unknown-name fallback. Encode Temporal instants as ISO strings because the worker's structured clone cannot carry a Temporal Instant. The Instant codec gives the wire string to `Temporal.Instant.from` in a synchronous transform, so a malformed string fails the decode as a defect rather than a `SchemaError`: only the ZoteroReads RPC row schemas carry an Instant, and the bundled worker encodes those fields with the same codec, so a malformed value means a broken contract between the worker and the renderer. Rejected: a typed schema issue through `SchemaGetter.transformEffect`, which guards a path that the bundled pair cannot reach. ([Issue 84](https://github.com/aidenlx/zotlit-repo/issues/84))
+
+The host supplies full Query Job and answer types through declaration merging. The job envelope keeps ordinary data and encodes the decoded query or values listing through its own codec. Omitted arguments stay absent. A null Library argument uses the current Library Scope. The formula map crosses as a record and becomes a dictionary without a prototype, so names such as `__proto__` remain ordinary formula names. CLI answers are JSON. CSV and TSV apply to file output. The cancellation operation uses the job id, and the Query Context can supply the current item and attachment.
+
+## Library Scope
+
+Persist stable selectors for My Library and Zotero groups. Local library ids can change between databases, and group names can change independently of a selection. A saved selection must be non-empty, unique, and sorted with My Library first and groups in ascending group-id order. The wire codec checks the form. The saved settings validator checks canonical order and membership invariants. A new installation uses All Libraries. A broken saved selection stays on disk and resolves to My Library with an invalid flag until the user repairs it. My Library also supplies the initial selection when switching from All Libraries.
+
+Resolve selectors against one database snapshot and preserve unresolved selectors. Compare both names and local library ids when deciding whether a resolution changed. This updates mounted labels after a rename and rebuilds dependent state when a returning group gets another local id.
+
+## Database status and fallback in Obsidian
+
+Seed the Database file row's status from the current read service snapshot
+because event subscribers can miss the initial transition. Reread the
+active mode from the current connection after a change, degraded result, or
+refresh failure. Show the resolved profile directory, data directory, and
+Source ID together so the user can diagnose a live-update source mismatch.
+
+Offer manual refresh for stale watcher data, including after system sleep
+or on a network-mounted Zotero directory. Report a refresh failure even
+when the old connection remains usable. Let the progress notice own this
+feedback and remain visible within the Notifier's scope. Plugin unload
+interrupts refresh quietly.
+
+Suggest tags from the Annotation's own Library. Read them from the database
+so newly saved tags appear after the next read sees them. On failure, warn
+and return an empty list so the editor can open. Let interruption propagate
+inside Effect. At the Promise bridge, an interrupted or stopped read
+returns an empty list.
+
+Keep serialized Template Data descriptors browser-safe. The Node Item
+Snapshot export owns its SHA-256 revision and reads the Item Query
+seed synchronously in the worker. Reject missing Library or Item
+selections and disallowed vault paths. Report redaction as explicit
+unavailable values, such as attachment paths. Export the web link of a
+personal and of a group Library as the note builds it.

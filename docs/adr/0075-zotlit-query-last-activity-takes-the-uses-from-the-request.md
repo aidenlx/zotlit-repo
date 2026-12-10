@@ -18,3 +18,9 @@ Unlike vault properties ([apps/obsidian ADR 0070](../../apps/obsidian/docs/adr/0
 ## Consequences
 
 - The Use Ledger is per device ([apps/obsidian ADR 0079](../../apps/obsidian/docs/adr/0079-the-use-ledger-is-device-local.md)), so the same Query File sorted by `lastActivity` can order differently on two devices. The field description says so.
+- A new Use invalidates cached results as a database change does.
+- Item `dateModified` is no part of `lastActivity`; it stays a field of its own.
+
+Equal Zotero timestamps keep the signal encountered first. The order is Attachment read, Child Note edit, Annotation edit, then Item addition. An explicit Use wins a tie so the result identifies the Obsidian action. Only Item Query exposes fields that read Uses from the request.
+
+A new recorded Use invalidates open Query Views so a Last Activity sort reflects the current ledger. The subscription emits subsequent changes and skips its initial snapshot.

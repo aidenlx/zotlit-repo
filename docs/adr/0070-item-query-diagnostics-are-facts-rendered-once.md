@@ -2,10 +2,64 @@
 
 An invalid Item Query fails inside the engine, at a validator site, a request check, or the custom-field check of hydration. Each site states a Fault: a typed fact with the kind of mistake, the place, and what was found and expected there, and no sentence. One diagnoser in `@zotlit/item-query` turns a Fault and the argument text into the Diagnostic: every sentence template, the candidates filtered by the static type of the value the name was read on, the near-match ranking, the excerpt, and the corrected argument when a generic rule gives one. The diagnoser lives in the engine package because the Query Job serializes its answer inside the ZoteroReads worker ([ADR 0068](0068-the-zotero-database-runs-in-a-web-worker-behind-zoteroreads.md)), where the registries, the filter text, and the source's custom-field names are; the Obsidian adapter copies fields and adds none. The Filter Expression package reports a Syntax Fault with the token found, the tokens its grammar accepts there, and the unclosed opener, and keeps its parser private ([ADR 0062](0062-zotlit-owns-filter-expression-language.md)).
 
-Compatible diagnostic additions (a new code, field, or suggestion rule) need no contract version bump; a changed meaning of an existing field does.
+In the Item Query CLI Contract ([ADR 0065](0065-item-query-cli-is-versioned-and-self-describing.md)), a Diagnostic carries `code`, `message`, `hint`, `location`, `details`, `severity`, `report` (the Diagnostic Report as an array of lines, one JSON string per line so the pretty-printed envelope shows it as lines), `excerpt` as `before`, `at`, `after`, `found`, `expected`, `suggestions`, and `location.path`. `hint` carries the most specific action available. A successful answer carries `warnings`, always present, before `rows`: a Query Warning for a comparison whose operand types can never be equal, which the evaluator proves (equality coerces nothing, ordering of different types is null, `!=` is the negation of equality). Compatible diagnostic additions (a new code, field, or suggestion rule) need no contract version bump; a changed meaning of an existing field does.
 
 A request can set `onFormulaFault: "leave-out"` ([#1503](https://github.com/aidenlx/zotlit/issues/1503)). The query then leaves out each Formula with a mistake and each Formula that reads one, and gives the Diagnostic of each in `formulaDiagnostics` beside the rows; a Formula that nothing reads gives no warning. The Query View uses this policy, and it shows the engine's sentences for these Diagnostics, `reads-faulted-formula` included, in place of a sentence from its own message catalog. The CLI keeps `"fail"`: the first root Fault fails the request, and its answer does not change. The leave-out policy needs no poison node.
 
 The base diagnostic builder and the rejection adapter that four `zotlit:*` namespaces share live in one shared module of `@zotlit/obsidian-kit`, with no wire change. The rich part stays in the engine with one adapter; it lifts into the shared module when a second CLI reports a fault in caller-written text from a span ZotLit computes, which the Template Workbench is first to need ([#1392](https://github.com/aidenlx/zotlit/issues/1392)).
 
 Considered and rejected: sentences composed at each fault site, which gave sixteen sites their own prose and one generic hint for most argument faults, and which four blinded agents scored between 3.1 and 3.9 of 5 while reporting five of eight never-matching filters to the user as true empty results; rendering in the Obsidian adapter, which would put the renderer and the registries it reads in two packages; a shared diagnostic package upfront, which would be a seam with one adapter; a multi-error accumulator in the validator for the CLI, which needs a poison node and stays deferred, with the wire shape ready for a `diagnostics` list; list element types and closed value sets, which arrive as additions and are out of this decision.
+
+Plan Formulas reached by a projected field, the filter, or a dependency of another reached Formula. Under leave-out, check reached custom fields against the source during Formula planning and carry the omitted Formula diagnostics beside the results. A validation error in an individual fields or sort entry identifies that entry in the submitted argument.
+
+## Formula planning and diagnostics
+
+Find Formula dependencies by walking the parsed expression in source order. Ignore names in strings. If parsing fails, report the Syntax Fault for that text instead of inferring dependencies from it. Treat every valid caller-supplied name as data, including names shared with JavaScript object properties. Reserve `formula.<name>` for projecting Formula columns. Sorting and grouping run before Formula projection, so those operations reject paths in the reserved namespace.
+
+Plan each reached Formula once and keep successful plans in dependency order. Under leave-out, find cycles before calculating individual plans. For each member of a cycle, give the shortest cycle back to that member, breaking ties in expression order. Other readers get a diagnostic at the reference to the faulted Formula, with the root cause as a note. Continue planning remaining reached dependencies, even after a failed reference, so the diagnostics cover every reached Formula. If the filter reads a faulted Formula, the filter still fails, and the error carries the reached Formula diagnostics.
+
+Under fail, invalid names take precedence. Plan filter references before projection columns and follow references depth first in expression order. Report the root Fault for a reached dependency. Discover a cycle when a reference returns to an in-progress Formula. The source check can reject an absent custom field in a planned Formula. Under leave-out, locate that error on its Formula. In the failure policy, the query's source check can fail the request after planning.
+
+Serialize Formula lists element by element. A scalar can flow directly, a calendar date uses the date object shape, and a timestamp uses an instant. An Error Value carries its stable code and rendered message. A record, duration, or regexp is outside the projected value vocabulary.
+
+## Excerpts and regression tests
+
+Use UTF-16 offsets with an exclusive end. Keep excerpts bounded and account for escape characters when placing the caret. Show a visible mark for a zero-width span. An unmatched delimiter gets a second mark. If that opener is outside the fault excerpt, use its own bounded excerpt. Keep Query Context when checking a suggested correction. Offer a correction only when it preserves the comparison and surrounding text and can be validated. A warning marks operands without changing their evaluation. Render adapter rejections from their structured facts through the same report path, independent of the adapter or validation library.
+
+The query reports warnings for the filter and each reached Formula in their own source text order.
+
+## Evaluation faults and Formula values
+
+Keep Error Value facts and their renderer together. Value formatting can render an Error Value directly, and the diagnoser can reuse its operand and type phrases without a circular import through the value modules.
+
+Reuse the hydration needs of a Formula across references. A planned Formula carries offsets into its own text, while the reference node carries offsets into the caller's text. Cache a Formula value on the record by its planned root and Query Clock so filtering, dependent Formulas, and projection can share an evaluation. Evaluate the Formula without the caller's element bindings.
+
+A constant-comparison warning leaves the evaluated result intact, including an Error Value from ordering incompatible types. A pair of nullable expressions can both produce null, and an unknown type can match. A comparison to an explicit null literal can test for missing data, so it does not get that warning.
+
+An Indexed Key outside the Target Libraries produces a warning without widening the read. Report the warning both when the result is empty and when another branch supplies matches.
+
+Check diagnostic selections across all expression branches, including Relation List predicates. Rank Collection suggestions by case-insensitive full-path equality, then by the smaller edit distance to the whole path or leaf. Break ties by whole-path distance and then source order. A bare Indexed Key refers to My Library even in a group-only query. Use a dictionary without a prototype for names supplied in the query so names such as `constructor` and `__proto__` remain ordinary keys.
+
+Keep a CLI list element's index distinct from its UTF-16 character span. A wrong Formula still fails the CLI with its own text span. The typed Query View can leave out that Formula and its readers. Preserve typed query diagnostics through the adapter. The database reader logs unsupported layouts once per copy, so the answer carries the corresponding diagnostic without a duplicate log.
+
+A View Plan sends the file's Formula definitions and lets the engine plan the ones it reads. Display Formula diagnostics from the result snapshot that is on screen, or from a failure that cleared it. A Formula left out by the engine has no cell value.
+
+## Shared CLI diagnostic adapter
+
+The [Obsidian Kit adapter](../../packages/obsidian-kit/src/worker/cli-diagnostic.ts)
+uses the Item Query report renderer and keeps each namespace's diagnostic codes
+and details. A rejected parameter includes its issue path and received value.
+For a source fault, the location uses a one-based line and column, and the
+span uses UTF-16 offsets with an exclusive end. Display the line on which the
+fault starts so the caret stays with the excerpt in multiline input. Preserve
+the full span in the location and use the supplied source name in the report.
+A specific recovery action takes precedence over the code's registered action,
+which stays at the end of the report when both are present.
+
+## Diagnostic presentation in a view
+
+Build the view's sentence, corrections, and excerpt from structured fields
+shared by Query View and the Match editors. Omit a hint that only repeats the
+expected forms, and show a correction list when there is more than the one a
+hint can name. Keep only the line where the fault starts and count code
+points in that displayed line. Mark a zero-width fault with one character.

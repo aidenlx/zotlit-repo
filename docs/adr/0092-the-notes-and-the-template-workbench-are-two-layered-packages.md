@@ -31,3 +31,35 @@ The plugin base (ADR 0087), ZoteroReads (ADR 0088), the platform services (ADR 0
 
 - A host composes the notes' slices into its settings definition, provides `ItemMatchQuery`, `TemplateWorkbenchLauncher` and the Profile revision, and passes both packages' source to `effectEntry` and to Tailwind `@source`.
 - A further cut that moves the Note Feature to `obsidian/` splits the tags of Attachment Import and Excerpt Preparation from their desktop layers.
+
+The Profile revision is the SHA-256 of the exact source bytes represented by
+the document string. The editor sends the revision it loaded. The file writer
+computes the current revision the same way before it replaces the document.
+
+## Liquid editor parser
+
+The CodeMirror dependency patch exports the bare Liquid tag language so the Workbench can parse template syntax without loading the HTML overlay. The Workbench configures the grammar for standalone Liquid expressions and uses it for embedded template ranges. Keep the pure annotations on the default overlaid language factory so a bundle that imports only the tag language can drop the unused overlay.
+
+The database resolves a batch Collection key within its Library so the caller can distinguish a stale link from an empty Collection. Walk descendants with a recursive query that skips trashed Collections at every level. Include live standalone Notes filed in scope and Child Notes of live Items filed there. Filtering trashed Items before the child lookup excludes their Notes as well. A whole-Library Note scope also includes live Notes outside Collections.
+
+Explicit Note import can look up a Note identity and title by its own item ID even when Zotero has trashed it. Put the trash status beside the identity so the batch can classify it before materializing HTML. Deduplicate and sort these references by item ID so the manifest stays stable. Child Note reads return live notes in the requested parent order.
+
+Resolve Zotero's Related panel with forward `dc:relation` rows alone. Zotero writes reciprocal rows, so reading inverse links would add unintended matches. Resolve returned keys in the source Item's Library, and skip URIs that do not identify an Item. [Zotero Related Items lookup](https://github.com/zotero/zotero/blob/9.0.3/chrome/content/zotero/xpcom/data/item.js#L6099)
+
+Profile selection and the Template Workbench's Match tab use the same Item Match port. Query Views fills it through Item Query, which tests the requested filters in one Items query over the Libraries that own the Items and returns per-Item outcomes by Indexed Key.
+
+Enforce inward imports and host capabilities in each Notes layer. The portable Obsidian feature supplies Templates, citation styles, and settings. The desktop feature adds Note Feature writes, Note Import, template migration, Profile dialogs, and Companion links. Wire creation planning after the Item Match Query port. Share the Annotation insertion port between Annotation View and ZotLit Reader. The Library View and Citation Suggester use bound Note Feature calls.
+
+## Template Workbench package boundaries
+
+Lint enforces the direction of imports: desktop can use Node and Electron,
+Obsidian loads on desktop and mobile, and core loads on any host. The base
+Feature carries the host-independent Workbench contributions. Its desktop
+extension adds Customize, the view, the standalone Explorer, Profile settings
+and Workbench links, and fills the launch port from Notes. The Citation
+Template and the Profile dialogs use that port. A refused link reports the
+failure, while an ignored link or a successful open needs no notice.
+
+## Testing editor parsing
+
+The Workbench editor can yield after its initial parse budget, leaving a partial token tree until an idle callback. Tests that assert token classes or hover behavior first finish that parse so their assertions read the final tree under load.
