@@ -3,9 +3,9 @@ import { Effect } from "effect";
 import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {
-  DocumentSource,
   HeadlessDocument,
   LoadOptions,
+  WholeDocumentSource,
 } from "@zotlit/reader-api";
 
 import type { ExcerptRequest } from "./contract.ts";
@@ -40,7 +40,10 @@ export type ExcerptDocument = Pick<HeadlessDocument, "page"> & AsyncDisposable;
 export interface ExcerptEngine {
   readonly id: string;
   readonly borrows: boolean;
-  load(source: DocumentSource, options?: LoadOptions): Promise<ExcerptDocument>;
+  load(
+    source: WholeDocumentSource,
+    options?: LoadOptions,
+  ): Promise<ExcerptDocument>;
 }
 
 interface PdfPage extends ExcerptCropPage {

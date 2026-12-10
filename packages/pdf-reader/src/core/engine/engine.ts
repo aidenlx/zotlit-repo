@@ -3,11 +3,13 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import {
   getDocument,
   PasswordException,
   PasswordResponses,
+  PDFDataRangeTransport,
   PDFWorker,
 } from "@zotlit/pdfjs/lib";
 
@@ -26,12 +28,27 @@ export interface PdfEngineOptions {
   ): Promise<Uint8Array>;
 }
 
-export interface DocumentSource {
+export interface WholeDocumentSource {
+  readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
 }
+
+export interface RangedDocumentSource {
+  readonly kind: "ranged";
+  readonly key: string;
+  readonly name: string;
+  readonly size: number;
+  read(
+    offset: number,
+    length: number,
+    signal: AbortSignal,
+  ): Promise<Uint8Array>;
+}
+
+export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 
 export interface PdfEngine extends Disposable {
   load(
@@ -62,7 +79,45 @@ async function inflate(packed: string): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(inflated).arrayBuffer());
 }
 
+class SourceTransport extends PDFDataRangeTransport {
+  readonly failed: Promise<never>;
+  readonly #source: RangedDocumentSource;
+  readonly #aborted = new AbortController();
+  readonly #signal: AbortSignal;
+  readonly #fail: (error: PdfLoadError) => void;
+
+  constructor(source: RangedDocumentSource, signal: AbortSignal) {
+    super(source.size, null);
+    this.#source = source;
+    this.#signal = AbortSignal.any([signal, this.#aborted.signal]);
+    const failure = Promise.withResolvers<never>();
+    failure.promise.catch(() => undefined);
+    this.failed = failure.promise;
+    this.#fail = failure.reject;
+  }
+
+  override requestDataRange(begin: number, end: number): void {
+    const signal = this.#signal;
+    this.#source.read(begin, end - begin, signal).then(
+      (bytes) => {
+        if (!signal.aborted) this.onDataRange(begin, bytes);
+      },
+      (cause: unknown) => {
+        if (!signal.aborted)
+          this.#fail(PdfLoadError.make({ reason: "unreadable", cause }));
+      },
+    );
+  }
+
+  override abort(): void {
+    this.#aborted.abort();
+  }
+}
+
+const isPdfLoadError = Schema.is(PdfLoadError);
+
 function classify(cause: unknown): PdfLoadError {
+  if (isPdfLoadError(cause)) return cause;
   if (cause instanceof PasswordException) {
     return PdfLoadError.make({
       reason:
@@ -146,27 +201,42 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     const lifetime = new AbortController();
     return Effect.gen(function* () {
       const script = (workerScript ??= inflate(workerSource));
-      const data = yield* Effect.tryPromise({
-        try: (signal) => source.read(signal),
-        catch: (cause) => PdfLoadError.make({ reason: "unreadable", cause }),
-      });
+      const reads = AbortSignal.any([lifetime.signal, disposal.signal]);
+      const transport =
+        source.kind === "ranged" ? new SourceTransport(source, reads) : null;
+      const data =
+        source.kind === "ranged"
+          ? undefined
+          : yield* Effect.tryPromise({
+              try: (signal) => source.read(signal),
+              catch: (cause) =>
+                PdfLoadError.make({ reason: "unreadable", cause }),
+            });
       const scriptResult = yield* Effect.promise(() => script);
       const worker = pdfWorker(scriptResult);
       const task = getDocument({
-        data,
+        ...(transport
+          ? {
+              range: transport,
+              length: transport.length,
+              disableAutoFetch: true,
+              disableStream: true,
+            }
+          : { data }),
         password: access.password,
         ownerDocument: access.ownerDocument,
         worker,
         docBaseId: options.idPrefix,
         useWorkerFetch: false,
-        BinaryDataFactory: binaryDataFactory(
-          AbortSignal.any([lifetime.signal, disposal.signal]),
-        ),
+        BinaryDataFactory: binaryDataFactory(reads),
         wasmUrl: "zpr-wasm/",
         cMapPacked: true,
       });
       const proxy = yield* Effect.tryPromise({
-        try: () => task.promise,
+        try: () =>
+          transport
+            ? Promise.race([task.promise, transport.failed])
+            : task.promise,
         catch: classify,
       }).pipe(
         Effect.onError(() =>

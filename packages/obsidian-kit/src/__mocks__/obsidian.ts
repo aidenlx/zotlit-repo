@@ -514,6 +514,8 @@ export class View extends Component {
     super();
     this.leaf = leaf;
   }
+
+  setEphemeralState(_state: unknown): void {}
 }
 
 export class MarkdownView extends View {

@@ -7,6 +7,7 @@ import type {
   PdfReader,
   ReaderEvents,
   ReaderState,
+  WholeDocumentSource,
 } from "#/core/index.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
@@ -73,7 +74,7 @@ export function forkText(reader: () => PdfReader): LegacyText {
   };
 }
 
-export interface TestSource extends DocumentSource {
+export interface TestSource extends WholeDocumentSource {
   readonly reads: number;
   change(): void;
 }

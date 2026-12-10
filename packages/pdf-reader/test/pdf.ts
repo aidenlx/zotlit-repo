@@ -1,4 +1,4 @@
-import type { DocumentSource } from "#/core/index.ts";
+import type { WholeDocumentSource } from "#/core/index.ts";
 
 export function buildPdf(objects: readonly string[]): Uint8Array {
   let body = "%PDF-1.7\n";
@@ -40,11 +40,49 @@ export function pagesPdf(
   return buildPdf(objects);
 }
 
+export function bookPdf(pages: number, padding: number): Uint8Array {
+  const leaves = 20;
+  const nodes = Math.ceil(pages / leaves);
+  const firstNode = 3;
+  const firstPage = firstNode + nodes;
+  const firstContent = firstPage + pages;
+  const ref = (object: number) => `${object} 0 R`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${Array.from({ length: nodes }, (_, node) => ref(firstNode + node)).join(" ")}] /Count ${pages} >>`,
+  ];
+  for (let node = 0; node < nodes; node++) {
+    const start = node * leaves;
+    const count = Math.min(leaves, pages - start);
+    const kids = Array.from({ length: count }, (_, index) =>
+      ref(firstPage + start + index),
+    );
+    objects.push(
+      `<< /Type /Pages /Parent 2 0 R /Kids [${kids.join(" ")}] /Count ${count} >>`,
+    );
+  }
+  for (let index = 0; index < pages; index++) {
+    objects.push(
+      `<< /Type /Page /Parent ${ref(firstNode + Math.floor(index / leaves))} /MediaBox [0 0 612 792] /Contents ${ref(firstContent + index)} /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>`,
+    );
+  }
+  for (let index = 0; index < pages; index++) {
+    const content = `BT /F1 24 Tf 72 720 Td (Page ${index + 1}) Tj ET`;
+    objects.push(
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    );
+  }
+  objects.push(
+    `<< /Length ${padding} >>\nstream\n${"0".repeat(padding)}\nendstream`,
+  );
+  return buildPdf(objects);
+}
+
 export function bytesSource(
   name: string,
   bytes: Uint8Array,
   onRead?: () => void,
-): DocumentSource {
+): WholeDocumentSource {
   return {
     key: name,
     name,
