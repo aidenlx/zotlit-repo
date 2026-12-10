@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
+import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 import type {
-  WebApiCollection,
-  WebApiGroup,
-  WebApiItem,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+} from "@zotlit/zotero-api";
 
 import { FakeZoteroApi } from "./fake-zotero-api.ts";
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
@@ -38,7 +38,7 @@ function openApi() {
   return { api, key, group, get };
 }
 
-function shape(object: { key: string; version: number; data: unknown; meta?: unknown; library: { type: string; id: number; name: string } }) {
+function shape(object: WebApiItem | WebApiCollection) {
   return {
     key: object.key,
     version: object.version,

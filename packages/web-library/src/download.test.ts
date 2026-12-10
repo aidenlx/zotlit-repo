@@ -1393,7 +1393,10 @@ describe("downloadReplica", () => {
           );
           const sentAt: number[] = [];
           const fetch: WebApiFetch = (url, init) => {
-            if (url.includes(`${USER}/items?`) && url.includes("itemKey="))
+            if (
+              url.href.includes(`${USER}/items?`) &&
+              url.href.includes("itemKey=")
+            )
               sentAt.push(clock.currentTimeMillisUnsafe());
             return globalThis.fetch(url, init);
           };
@@ -2102,6 +2105,49 @@ describe("downloadReplica", () => {
       ),
   );
 
+  it.effect(
+    "fails the sync with a body error on a group list whose key is not a group ID, and keeps the group",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          yield* syncAndApply(harness);
+          harness.api.inject({
+            match: (request) => request.path === `${USER}/groups`,
+            answer: {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                "Total-Results": "1",
+              },
+              body: JSON.stringify({ abc: 5 }),
+            },
+          });
+
+          const exit = yield* Effect.exit(harness.download());
+
+          expect(exit).toMatchObject({
+            _tag: "Failure",
+            cause: {
+              reasons: [
+                {
+                  _tag: "Fail",
+                  error: {
+                    _tag: "WebApiProtocolError",
+                    path: `${USER}/groups`,
+                    reason: "body",
+                  },
+                },
+              ],
+            },
+          });
+          expect(Object.keys(readerView(harness.replica.db))).toContain(
+            `group:${GROUP_ID}`,
+          );
+        }),
+      ),
+  );
+
   it.effect("removes a group library that the key no longer reads", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2628,7 +2674,7 @@ describe("downloadReplica at the edges of a pass", () => {
           let dropped = 0;
           const report = yield* driven(
             harness.download(harness.key, (url, init) =>
-              url.includes("/collections") && dropped++ === 0
+              url.href.includes("/collections") && dropped++ === 0
                 ? Promise.reject(new TypeError("fetch failed"))
                 : globalThis.fetch(url, init),
             ),

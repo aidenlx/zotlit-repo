@@ -19,7 +19,12 @@
       {
         "name": "@effect/language-service",
         "effectFn": ["inferred-span"],
-        "allowedUnstableApis": ["@effect/vitest", "effect/testing"]
+        "allowedUnstableApis": [
+          "@effect/vitest",
+          "effect/http",
+          "effect/http-api",
+          "effect/testing"
+        ]
       }
     ]
   },

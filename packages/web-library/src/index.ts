@@ -15,7 +15,6 @@ export {
 export {
   makeRequestPause,
   MAX_CONCURRENT_REQUESTS,
-  ZOTERO_API_BASE_URL,
   type RequestPause,
   type RequestPauses,
   type WebApiClientOptions,

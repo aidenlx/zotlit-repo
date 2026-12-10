@@ -6,9 +6,11 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import {
   Collection,
+  DeletionList,
   Group,
   Item,
   localOrigin,
+  VersionMap,
   ZoteroLocalApi,
 } from "./index.ts";
 
@@ -142,6 +144,76 @@ describe("the Web API captures", () => {
     expect(group.items).toHaveLength(2);
     expect(group.collections).toHaveLength(1);
     expect(group.group.data.name).toBeTypeOf("string");
+  });
+
+  it("keep each field that the contract does not name, at every level of a record, and check each named field", () => {
+    const [item] = (read("web-api-public-group.json") as { items: unknown[] })
+      .items as Record<string, unknown>[];
+    const data = item!.data as Record<string, unknown>;
+    const record = {
+      ...item,
+      unnamed: { nested: [1] },
+      data: {
+        ...data,
+        unnamed: "kept",
+        creators: [{ creatorType: "author", name: "Name", unnamed: 1 }],
+        tags: [{ tag: "tag", unnamed: true }],
+      },
+    };
+    expect(Schema.decodeSync(Schema.toCodecJson(Item))(record)).toEqual(record);
+    expect(
+      Schema.is(Item)({
+        ...record,
+        data: { ...record.data, creators: [{ creatorType: 5, name: "Name" }] },
+      }),
+    ).toBe(false);
+  });
+
+  it("accept the empty answers of the public group", () => {
+    expect(Schema.is(VersionMap)({})).toBe(true);
+    expect(
+      Schema.is(DeletionList)({
+        collections: [],
+        items: [],
+        searches: [],
+        tags: [],
+        settings: [],
+      }),
+    ).toBe(true);
+  });
+
+  it("refuse an object without its version or with an empty key, and a version that is not a number", () => {
+    const [item] = (read("web-api-public-group.json") as { items: unknown[] })
+      .items as Record<string, unknown>[];
+    const data = item!.data as Record<string, unknown>;
+    expect(Schema.is(Item)({ ...item, version: undefined })).toBe(false);
+    expect(Schema.is(Item)({ ...item, key: "" })).toBe(false);
+    expect(Schema.is(Item)({ ...item, data: { ...data, key: "" } })).toBe(
+      false,
+    );
+    expect(Schema.is(VersionMap)({ KC6WFG78: "12" })).toBe(false);
+  });
+
+  it("refuse a group version map whose key is not a group ID", () => {
+    expect(Schema.is(VersionMap)({ "4815": 12 })).toBe(true);
+    expect(Schema.is(VersionMap)({ abc: 12 })).toBe(false);
+    expect(Schema.is(VersionMap)({ "4815.5": 12 })).toBe(false);
+    expect(Schema.is(VersionMap)({ "99999999999999999999": 12 })).toBe(false);
+  });
+
+  it("keep a link mode and an annotation type that Zotero adds later, which the replica stores as a problem", () => {
+    const [item] = (read("web-api-public-group.json") as { items: unknown[] })
+      .items as Record<string, unknown>[];
+    const data = item!.data as Record<string, unknown>;
+    expect(
+      Schema.is(Item)({ ...item, data: { ...data, linkMode: "hologram" } }),
+    ).toBe(true);
+    expect(
+      Schema.is(Item)({
+        ...item,
+        data: { ...data, annotationType: "hologram" },
+      }),
+    ).toBe(true);
   });
 });
 

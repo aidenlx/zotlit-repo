@@ -1,18 +1,100 @@
-import { Schema } from "effect";
+import type { SchemaAST } from "effect";
+import { Exit, Schema, SchemaParser } from "effect";
 
-const Rest = [Schema.Record(Schema.String, Schema.Unknown)] as const;
+// The path of the first transformation (an encoding link) in a schema, at any
+// depth, or undefined.
+const transformation = (
+  ast: SchemaAST.AST,
+  path = "",
+  seen = new Set<SchemaAST.AST>(),
+): string | undefined => {
+  if (seen.has(ast)) return undefined;
+  seen.add(ast);
+  if (ast.encoding !== undefined) return path || "(root)";
+  const first = (entries: ReadonlyArray<readonly [string, SchemaAST.AST]>) => {
+    for (const [step, inner] of entries) {
+      const found = transformation(inner, `${path}${step}`, seen);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  switch (ast._tag) {
+    case "Declaration":
+      return first(ast.typeParameters.map((inner) => ["", inner] as const));
+    case "Objects":
+      return first([
+        ...ast.propertySignatures.map(
+          ({ name, type }) => [`.${String(name)}`, type] as const,
+        ),
+        ...ast.indexSignatures.flatMap(({ parameter, type }) => [
+          ["[key]", parameter] as const,
+          ["[*]", type] as const,
+        ]),
+      ]);
+    case "Arrays":
+      return first(
+        [...ast.elements, ...ast.rest].map((inner) => ["[]", inner] as const),
+      );
+    case "Union":
+      return first(ast.types.map((inner) => ["|", inner] as const));
+    case "Suspend":
+      return first([["", ast.thunk()]]);
+    default:
+      return undefined;
+  }
+};
 
-const withRest = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), Rest);
+// A Web API record: the decode checks the named fields and keeps the record
+// whole, so every other field stays in it unread.
+const withRest = <const Fields extends Schema.Struct.Fields>(
+  fields: Fields,
+) => {
+  type Kept = Schema.Struct.Type<Fields> & {
+    readonly [key: string]: unknown;
+  };
+  const named = Schema.Struct(fields);
+  const transformed = transformation(named.ast);
+  if (transformed !== undefined) {
+    throw new Error(
+      `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
+    );
+  }
+  return Schema.declareConstructor<Kept>()(
+    [named],
+    ([named]) => {
+      const decode = SchemaParser.decodeUnknownExit(named);
+      return (input, _ast, options) => {
+        const exit = decode(input, options);
+        return Exit.isFailure(exit) ? exit : Exit.succeed(input as Kept);
+      };
+    },
+    { toCodecJson: () => undefined },
+  );
+};
 
 const optional = Schema.optionalKey;
 
-export const VersionMap = Schema.Record(Schema.String, Schema.Int);
+const isGroupID = (key: string) =>
+  Number.isSafeInteger(Number(key)) && String(Number(key)) === key;
+
+// The dataserver writes each key of the group version map as a group ID, an
+// integer (zotero-dataserver@318c442:controllers/GroupsController.php:279).
+export const VersionMap = Schema.Record(Schema.String, Schema.Int).check(
+  Schema.makeFilter((versions) =>
+    Object.keys(versions)
+      .filter((key) => !isGroupID(key))
+      .map((key) => ({
+        path: [key],
+        issue: "Expected a group ID, an integer",
+      })),
+  ),
+);
 
 export const Library = withRest({
   type: Schema.Literals(["user", "group"]),
   id: Schema.Int,
 });
+export type Library = typeof Library.Type;
 
 const User = withRest({
   id: Schema.Int,
@@ -21,6 +103,7 @@ const User = withRest({
 });
 
 const Tag = withRest({ tag: Schema.String, type: optional(Schema.Int) });
+export type Tag = typeof Tag.Type;
 
 const Creator = Schema.Union([
   withRest({
@@ -30,6 +113,11 @@ const Creator = Schema.Union([
   }),
   withRest({ creatorType: Schema.String, name: Schema.String }),
 ]);
+export type Creator = typeof Creator.Type;
+
+export const isSingleFieldCreator = (
+  creator: Creator,
+): creator is Extract<Creator, { readonly name: string }> => "name" in creator;
 
 const Relations = Schema.Record(
   Schema.String,
@@ -52,15 +140,7 @@ export const ItemData = withRest({
   deleted: optional(Deleted),
   inPublications: optional(Schema.Boolean),
   note: optional(Schema.String),
-  linkMode: optional(
-    Schema.Literals([
-      "imported_file",
-      "imported_url",
-      "linked_file",
-      "linked_url",
-      "embedded_image",
-    ]),
-  ),
+  linkMode: optional(Schema.String),
   contentType: optional(Schema.String),
   charset: optional(Schema.String),
   filename: optional(Schema.String),
@@ -68,9 +148,7 @@ export const ItemData = withRest({
   md5: optional(Schema.NullOr(Schema.String)),
   mtime: optional(Schema.NullOr(Schema.Finite)),
   lastRead: optional(Schema.NullOr(Schema.Finite)),
-  annotationType: optional(
-    Schema.Literals(["highlight", "underline", "note", "image", "ink", "text"]),
-  ),
+  annotationType: optional(Schema.String),
   annotationAuthorName: optional(Schema.String),
   annotationText: optional(Schema.String),
   annotationComment: optional(Schema.String),
@@ -79,6 +157,7 @@ export const ItemData = withRest({
   annotationSortIndex: optional(Schema.String),
   annotationPosition: optional(Schema.String),
 });
+export type ItemData = typeof ItemData.Type;
 
 export const CollectionData = withRest({
   key: Schema.NonEmptyString,
@@ -88,6 +167,7 @@ export const CollectionData = withRest({
   relations: optional(Relations),
   deleted: optional(Deleted),
 });
+export type CollectionData = typeof CollectionData.Type;
 
 const object = <Data extends Schema.Top>(data: Data) =>
   withRest({
@@ -104,7 +184,9 @@ const object = <Data extends Schema.Top>(data: Data) =>
   });
 
 export const Item = object(ItemData);
+export type Item = typeof Item.Type;
 export const Collection = object(CollectionData);
+export type Collection = typeof Collection.Type;
 
 export const Group = withRest({
   id: Schema.Int,
@@ -114,12 +196,18 @@ export const Group = withRest({
     description: optional(Schema.String),
   }),
 });
+export type Group = typeof Group.Type;
 
 export const KeyDescription = withRest({
   userID: Schema.Int,
   username: Schema.String,
   access: withRest({
-    user: optional(withRest({ library: optional(Schema.Boolean) })),
+    user: optional(
+      withRest({
+        library: optional(Schema.Boolean),
+        notes: optional(Schema.Boolean),
+      }),
+    ),
     groups: optional(
       Schema.Record(
         Schema.String,
@@ -128,5 +216,7 @@ export const KeyDescription = withRest({
     ),
   }),
 });
+
+export type KeyDescription = typeof KeyDescription.Type;
 
 export const CslItem = withRest({ id: Schema.String, type: Schema.String });

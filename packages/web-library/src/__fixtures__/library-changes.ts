@@ -1,5 +1,5 @@
 import { isItemKey } from "@zotlit/zotero-types/keys";
-import type { WebApiCollectionData } from "@zotlit/zotero-types/web-api";
+import type { CollectionData as WebApiCollectionData } from "@zotlit/zotero-api";
 
 import type {
   FakeLibrary,
@@ -58,7 +58,7 @@ function libraries(apis: readonly FakeZoteroApi[]): FakeLibrary[] {
 function collectionData(
   key: string,
   fields: Readonly<Record<string, unknown>>,
-): Omit<WebApiCollectionData, "version"> {
+): Pick<WebApiCollectionData, "key" | "name" | "parentCollection" | "relations" | "deleted"> {
   const { name, parentCollection } = fields;
   if (
     typeof name !== "string" ||

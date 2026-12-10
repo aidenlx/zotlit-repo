@@ -30,10 +30,10 @@ describe("the values a library pass retains", () => {
           const held: { answer?: WeakRef<object>; settings?: WeakRef<object> } =
             {};
           const harness = yield* syncHarness({
-            onAnswer: (request, answer) => {
-              if (request.path !== `${USER}/settings`) return;
-              held.answer = new WeakRef(answer);
-              held.settings = new WeakRef(answer.body as object);
+            onAnswer: (path, answer) => {
+              if (path !== `${USER}/settings`) return;
+              held.answer = new WeakRef(answer as object);
+              held.settings = new WeakRef((answer as { body: object }).body);
             },
           });
           harness.api.user.putSetting("tagColors", [
@@ -66,9 +66,9 @@ describe("the values a library pass retains", () => {
         const records: WeakRef<object>[] = [];
         const harness = yield* syncHarness({
           budgetBytes: 512 * 1024,
-          onAnswer: (request, answer) => {
-            if (!isItemBatch(request)) return;
-            for (const record of answer.body as object[])
+          onAnswer: (path, answer) => {
+            if (path !== `${USER}/items`) return;
+            for (const record of (answer as { body: object[] }).body)
               records.push(new WeakRef(record));
           },
         });

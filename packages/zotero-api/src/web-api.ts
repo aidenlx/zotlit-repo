@@ -89,6 +89,7 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Key.inc.php:527",
     "zotero-dataserver@318c442:model/Key.inc.php:528",
     "zotero-dataserver@318c442:model/Key.inc.php:554",
+    "zotero-dataserver@318c442:model/Key.inc.php:559",
     "zotero-dataserver@318c442:model/Key.inc.php:565",
     "zotero-dataserver@318c442:model/Key.inc.php:547",
     "zotero-dataserver@318c442:model/Key.inc.php:571",

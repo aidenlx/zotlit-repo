@@ -24,6 +24,7 @@ import {
 import { generateAccount } from "@zotlit/web-library/fake-zotero-api/workload-library";
 import type { ProfileName } from "@zotlit/web-library/fake-zotero-api/workloads";
 import { PROFILES } from "@zotlit/web-library/fake-zotero-api/workloads";
+import { isSingleFieldCreator } from "@zotlit/zotero-api";
 import {
   syntheticApi,
   syntheticLibrary,
@@ -838,9 +839,9 @@ function workload(size: number) {
       parentOf(data) !== null || !data.creators?.[0]
         ? []
         : [
-            ("lastName" in data.creators[0]
-              ? data.creators[0].lastName
-              : data.creators[0].name) ?? "",
+            (isSingleFieldCreator(data.creators[0])
+              ? data.creators[0].name
+              : data.creators[0].lastName) ?? "",
           ],
     )
     .filter((name) => name.length >= 4);

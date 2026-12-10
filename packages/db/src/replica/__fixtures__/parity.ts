@@ -7,7 +7,7 @@ import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import type { WebApiLibraryExport } from "@zotlit/db-testing/web-api";
 
-import type { WebApiItem } from "@zotlit/zotero-types/web-api";
+import type { Item as WebApiItem } from "@zotlit/zotero-api";
 
 import { closeBuild } from "#replica/close.ts";
 import { createReplica, writeReplicaAccount } from "#replica/create.ts";

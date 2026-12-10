@@ -4,6 +4,7 @@ import workerSource from "virtual:zotero-reads-worker";
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { inflateEmbedded } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
 import type { ZoteroReadMode } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -141,8 +142,9 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const configurationResult = yield* configuration;
   const config = yield* Ref.make<FileReadsConfig>(configurationResult);
   const opening = yield* Ref.make<"waiting" | "held" | "ready">("waiting");
+  const source = yield* Effect.promise(() => inflateEmbedded(workerSource()));
   const reads = yield* makeWorkerReads(
-    connectWorker(workerSource, Ref.get(config), {
+    connectWorker(source, Ref.get(config), {
       reapSnapshots: reapWorkerSnapshots,
       deferOpen: Ref.modify(opening, (state) =>
         state === "ready" ? [false, state] : [true, "held" as const],

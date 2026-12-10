@@ -46,7 +46,7 @@ import {
   READ_ALL_ACCESS,
 } from "@zotlit/web-library/fake-zotero-api/scenario";
 import { seedCollectionTree } from "@zotlit/web-library/fake-zotero-api/seed";
-import type { WebApiItem } from "@zotlit/zotero-types/web-api";
+import type { Item as WebApiItem } from "@zotlit/zotero-api";
 
 import {
   FAKE_API_URL,

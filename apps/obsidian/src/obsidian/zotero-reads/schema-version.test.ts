@@ -66,7 +66,7 @@ it.effect("reads no schema version from an answer that is not a success", () =>
       `${BASE}/missing`,
     );
     expect(serverSchemaVersion).toBeNull();
-    expect(api.requests.map((request) => request.status)).toEqual([400]);
+    expect(api.requests.map((request) => request.status)).toEqual([404]);
   }),
 );
 

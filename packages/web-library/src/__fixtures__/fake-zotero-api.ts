@@ -1,14 +1,14 @@
 import { regex } from "@zotlit/config/regex";
 
 import type {
-  WebApiCollection,
-  WebApiCollectionData,
-  WebApiGroup,
-  WebApiItem,
-  WebApiItemData,
-  WebApiKey,
-  WebApiLibrary,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  CollectionData as WebApiCollectionData,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+  ItemData as WebApiItemData,
+  KeyDescription as WebApiKey,
+  Library as WebApiLibrary,
+} from "@zotlit/zotero-api";
 
 import type { WebApiFetch } from "#api-client.ts";
 
@@ -257,7 +257,7 @@ export class FakeLibrary {
     return version;
   }
 
-  putCollection(data: Omit<WebApiCollectionData, "version">): number {
+  putCollection(data: Pick<WebApiCollectionData, "key" | "name" | "parentCollection" | "relations" | "deleted">): number {
     const version = this.#bump();
     this.#forgetDeletion("collection", data.key);
     const previous = this.collections.get(data.key);

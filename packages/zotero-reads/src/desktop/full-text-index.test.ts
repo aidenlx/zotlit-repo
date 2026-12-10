@@ -9,14 +9,14 @@ import { join } from "node:path";
 import { afterAll, describe, expect } from "vitest";
 
 import { getIndexedItemsByID } from "@zotlit/db";
-import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
 import type {
-  WebApiCollection,
-  WebApiGroup,
-  WebApiItem,
-  WebApiLibrary,
-} from "@zotlit/zotero-types/web-api";
+  Collection as WebApiCollection,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+  Library as WebApiLibrary,
+} from "@zotlit/zotero-api";
+import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 

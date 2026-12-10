@@ -1,4 +1,5 @@
-import type { WebApiCreator } from "@zotlit/zotero-types/web-api";
+import { isSingleFieldCreator } from "@zotlit/zotero-api";
+import type { Creator as WebApiCreator } from "@zotlit/zotero-api";
 
 import type { FakeLibrary, FakeZoteroApi } from "./fake-zotero-api.ts";
 import type {
@@ -669,7 +670,7 @@ function tagCounts(library: FakeLibrary): Map<string, number> {
 }
 
 const creatorId = (creator: WebApiCreator) =>
-  "name" in creator
+  isSingleFieldCreator(creator)
     ? creator.name
     : `${creator.lastName}|${creator.firstName ?? ""}`;
 
@@ -970,7 +971,7 @@ export const CHANGE_SETS: Readonly<Record<ChangeSetName, ChangeSet>> = {
           creators: creators.map((creator) =>
             creatorId(creator) !== top[0]
               ? creator
-              : "name" in creator
+              : isSingleFieldCreator(creator)
                 ? { ...creator, name: `${creator.name} (corrected)` }
                 : {
                     ...creator,

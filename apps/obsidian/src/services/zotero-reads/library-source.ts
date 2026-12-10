@@ -44,13 +44,17 @@ const layerNodeReplicaRoot = Layer.effect(
     let startedWithSearch: boolean | null = null;
     return ReplicaRoot.of({
       startWeb: Effect.fn("ReplicaRoot.startReplica")(function* (config) {
-        const [{ startReplicaWorker }, { default: source }] =
-          yield* Effect.promise(() =>
+        const [{ startReplicaWorker }, source] = yield* Effect.promise(() =>
+          Promise.all([
+            import("@zotlit/zotero-reads/client/web-worker.ts"),
             Promise.all([
-              import("@zotlit/zotero-reads/client/web-worker.ts"),
+              import("@zotlit/plugin-kernel/worker/embedded-text.ts"),
               import("virtual:zotero-reads-worker"),
-            ]),
-          );
+            ]).then(([{ inflateEmbedded }, deflated]) =>
+              inflateEmbedded(deflated.default()),
+            ),
+          ]),
+        );
         const searchTokenizer = yield* tokenizer.library;
         startedWithSearch = searchTokenizer !== null;
         const client = yield* startReplicaWorker(source, {

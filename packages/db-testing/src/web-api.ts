@@ -1,18 +1,19 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { regex } from "@zotlit/config/regex";
+import type {
+  Collection as WebApiCollection,
+  Creator as WebApiCreator,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+  ItemData as WebApiItemData,
+  Library as WebApiLibrary,
+  Tag as WebApiTag,
+} from "@zotlit/zotero-api";
 import { isMultipartDate } from "@zotlit/zotero-types/date";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
-import type {
-  WebApiCollection,
-  WebApiCreator,
-  WebApiGroup,
-  WebApiItem,
-  WebApiItemData,
-  WebApiLibrary,
-  WebApiLinkMode,
-  WebApiTag,
-} from "@zotlit/zotero-types/web-api";
+
+type WebApiLinkMode = NonNullable<WebApiItemData["linkMode"]>;
 
 export interface WebApiLibraryExport {
   readonly library: WebApiLibrary;

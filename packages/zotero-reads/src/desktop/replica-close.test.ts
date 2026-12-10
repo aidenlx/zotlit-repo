@@ -21,7 +21,7 @@ import {
 } from "@zotlit/db/replica/invariants";
 import { createReplicaSearchTables } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
-import type { WebApiItem } from "@zotlit/zotero-types/web-api";
+import type { Item as WebApiItem } from "@zotlit/zotero-api";
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 

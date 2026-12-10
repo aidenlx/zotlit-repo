@@ -1,4 +1,15 @@
+import { Effect, Schema, Stream } from "effect";
+
 import { onlineReadLimits } from "@zotlit/shared/worker-memory";
+
+import { messageOf, ReplicaStorageError } from "./errors.ts";
+
+const isReplicaStorageError = Schema.is(ReplicaStorageError);
+
+export class VersionMapInvalid extends Schema.TaggedError<
+  VersionMapInvalid,
+  { readonly brand: unique symbol }
+>()("VersionMapInvalid", { message: Schema.String }) {}
 
 export interface VersionPages {
   readonly pageBytes: number;
@@ -6,9 +17,10 @@ export interface VersionPages {
   readonly append: (page: Readonly<Record<string, number>>) => void;
 }
 
-export async function readVersionPages(response: Response, sink: VersionPages) {
-  if (!response.body) throw new SyntaxError("Missing version map");
-  const reader = response.body.getReader();
+export function readVersionPages<E>(
+  body: Stream.Stream<Uint8Array, E>,
+  sink: VersionPages,
+): Effect.Effect<void, E | ReplicaStorageError | VersionMapInvalid> {
   const decoder = new TextDecoder();
   let opened = false;
   let closed = false;
@@ -55,27 +67,34 @@ export async function readVersionPages(response: Response, sink: VersionPages) {
       }
     }
   }
-  try {
-    sink.begin();
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      for (let i = 0; i < value.length; i += sink.pageBytes) {
-        parse(
-          decoder.decode(value.subarray(i, i + sink.pageBytes), {
-            stream: true,
-          }),
-        );
-      }
-    }
-    parse(decoder.decode());
-    if (!closed) throw bad();
-    flush();
-  } finally {
-    try {
-      await reader.cancel();
-    } finally {
-      reader.releaseLock();
-    }
-  }
+  const step = (run: () => void) =>
+    Effect.try({
+      try: run,
+      catch: (thrown) =>
+        isReplicaStorageError(thrown)
+          ? thrown
+          : VersionMapInvalid.make({ message: messageOf(thrown) }),
+    });
+  return step(() => sink.begin()).pipe(
+    Effect.andThen(
+      Stream.runForEach(body, (value) =>
+        step(() => {
+          for (let i = 0; i < value.length; i += sink.pageBytes) {
+            parse(
+              decoder.decode(value.subarray(i, i + sink.pageBytes), {
+                stream: true,
+              }),
+            );
+          }
+        }),
+      ),
+    ),
+    Effect.andThen(
+      step(() => {
+        parse(decoder.decode());
+        if (!closed) throw bad();
+        flush();
+      }),
+    ),
+  );
 }

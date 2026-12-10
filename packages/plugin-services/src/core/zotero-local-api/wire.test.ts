@@ -158,6 +158,17 @@ it("refuses an answer of another type than the one asked for", async () => {
   });
 });
 
+it("refuses an answer with an Annotation type this client does not know", async () => {
+  const result = await created(createAccepted({ ...MADE, type: "sticker" }));
+
+  expect(result).toMatchObject({
+    failure: {
+      kind: "invalid-response",
+      issue: containing("annotation type sticker"),
+    },
+  });
+});
+
 it("refuses an answer that named no object at all", async () => {
   const empty = json({ successful: {}, success: {}, failed: {} });
 

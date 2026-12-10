@@ -711,6 +711,9 @@ importers:
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../../packages/templates
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../../packages/zotero-api
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../../packages/zotero-reads
@@ -1510,6 +1513,9 @@ importers:
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-compat':
         specifier: workspace:*
         version: link:../zotero-compat
@@ -1562,6 +1568,9 @@ importers:
 
   packages/db-testing:
     dependencies:
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
@@ -3372,6 +3381,9 @@ importers:
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
@@ -3491,6 +3503,9 @@ importers:
       '@zotlit/web-library':
         specifier: workspace:*
         version: link:../web-library
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types

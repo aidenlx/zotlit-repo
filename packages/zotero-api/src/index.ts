@@ -19,17 +19,24 @@ export {
   Collection,
   CslItem,
   Group,
+  isSingleFieldCreator,
   Item,
   KeyDescription,
   VersionMap,
 } from "./object.ts";
+export type {
+  CollectionData,
+  Creator,
+  ItemData,
+  Library,
+  Tag,
+} from "./object.ts";
 export { Source } from "./source.ts";
 export { DeletionList, SettingList, WebApi } from "./web-api.ts";
 
-export const ZoteroWebApi = HttpApi.make("ZoteroWebApi").add(WebApi);
+export const ZoteroWebApi =
+  /* @__PURE__ */ HttpApi.make("ZoteroWebApi").add(WebApi);
 
-export const ZoteroLocalApi = HttpApi.make("ZoteroLocalApi").add(
-  LocalRead,
-  LocalWrite,
-  BetterBibtex,
-);
+export const ZoteroLocalApi = /* @__PURE__ */ HttpApi.make(
+  "ZoteroLocalApi",
+).add(LocalRead, LocalWrite, BetterBibtex);
