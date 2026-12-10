@@ -10,7 +10,6 @@ import zhPack from "@zotlit/plugin-messages/zh-CN.json";
 afterEach(() => runtime.reset());
 
 test("the plugin pack contains its shared labels and fits the runtime cap", () => {
-  expect(basePack.messages).not.toHaveProperty("docs_index_title");
   expect(basePack.messages).toMatchObject({
     workbench_title: "Template workbench",
     workbench_tab_match: "Match",
@@ -18,9 +17,12 @@ test("the plugin pack contains its shared labels and fits the runtime cap", () =
   expect(basePack.messages).not.toHaveProperty(["zotero.menu_file.label"]);
   expect(basePack.messages).toHaveProperty(["zotero.prefs_notify_section"]);
   expect(
-    Object.keys(basePack.messages).filter(
-      (key) => key.startsWith("reader_") || key.startsWith("pdf_reader_"),
+    Object.keys(basePack.messages).filter((key) =>
+      ["docs_", "reader_", "pdf_reader_"].some((prefix) =>
+        key.startsWith(prefix),
+      ),
     ),
+    "Another host's messages are in the Obsidian pack: add their prefix to EXCLUDE_MESSAGE_PREFIXES in packages/plugin-messages/scripts/language-pack-options.ts",
   ).toEqual([]);
   expect(Object.keys(basePack.messages).length).toBeLessThanOrEqual(
     LANGUAGE_PACK_LIMITS.messages,
