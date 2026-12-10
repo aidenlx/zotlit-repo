@@ -311,7 +311,7 @@ export abstract class PdfSourceView extends ItemView {
     const source = layer.claimSource(this.leaf);
     if (source) {
       this.#release();
-      const mounted = layer.mountSource(this.contentEl, source);
+      const mounted = layer.mountSource(this.contentEl, source, this);
       this.#shown = mounted && { source, mounted };
       this.titleEl.setText(this.getDisplayText());
     }

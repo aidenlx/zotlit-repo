@@ -10,6 +10,7 @@ import type {
   WholeDocumentSource,
 } from "#/core/index.ts";
 import type {
+  ObsidianExtension,
   ObsidianHostContext,
   OpenOptions,
   PdfReaderRegistration,
@@ -27,6 +28,7 @@ it("conforms to @zotlit/reader-api v1 in the direction each value crosses", () =
   expectTypeOf<ExtensionContext<ObsidianHostContext>>().toExtend<
     Contract.ExtensionContext<Contract.ReaderHostContext>
   >();
+  expectTypeOf<Contract.ReaderExtension>().toExtend<ObsidianExtension>();
   expectTypeOf<DocumentSource>().toEqualTypeOf<Contract.DocumentSource>();
   expectTypeOf<WholeDocumentSource>().toEqualTypeOf<Contract.WholeDocumentSource>();
   expectTypeOf<RangedDocumentSource>().toEqualTypeOf<Contract.RangedDocumentSource>();

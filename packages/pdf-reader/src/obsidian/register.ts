@@ -3,10 +3,9 @@ import type {
   Observable,
   PdfEngine,
   PdfReader,
-  ReaderExtension,
   ReaderHost,
 } from "#/core/index.ts";
-import type { ObsidianHostContext } from "#/obsidian/layer.ts";
+import type { ObsidianExtension } from "#/obsidian/layer.ts";
 import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
 import type { PaneType, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { View } from "obsidian";
@@ -32,7 +31,7 @@ export interface PdfReaderOptions {
   readonly displayName?: string;
   readonly icon?: string;
   readonly engine?: PdfEngine;
-  readonly extensions?: readonly ReaderExtension<ObsidianHostContext>[];
+  readonly extensions?: readonly ObsidianExtension[];
   readonly t?: ReaderHost["t"];
   readonly report?: ReaderHost["report"];
 }
@@ -55,7 +54,7 @@ export interface PdfReaderRegistration {
   ): Promise<PdfSourceView | null>;
   views(): readonly PdfReaderView[];
   readerOf(view: View | null | undefined): PdfReader | null;
-  addExtension(extension: ReaderExtension<ObsidianHostContext>): () => void;
+  addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   routeEmbeds(route: EmbedRoute): () => void;
   readonly api: ReaderApi;

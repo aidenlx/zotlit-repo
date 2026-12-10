@@ -1,5 +1,8 @@
 export { obsidianFetchData } from "#/obsidian/fetch-data.ts";
-export type { ObsidianHostContext } from "#/obsidian/layer.ts";
+export type {
+  ObsidianExtension,
+  ObsidianHostContext,
+} from "#/obsidian/layer.ts";
 export { registerPdfReader } from "#/obsidian/register.ts";
 export type {
   OpenOptions,
