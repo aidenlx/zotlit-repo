@@ -264,7 +264,7 @@ const send = Effect.fnUntraced(function* (request: ZoteroRequest) {
   const http = yield* ZoteroHttp;
   const url = `${zoteroOrigin(request.port)}${request.path}`;
   const answer = yield* exchangeWithZotero(http, request).pipe(
-    Effect.catchTag("HttpClientError", (error) =>
+    Effect.catchTag("ZoteroHttpError", (error) =>
       Effect.as(
         Effect.logDebug("Zotero's HTTP server did not answer").pipe(
           Effect.annotateLogs({ url, error }),
