@@ -1,7 +1,11 @@
+import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+import { storageOrigins } from "@zotlit/cloud-contract/lines";
+
+const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
 // Zotero's file sync settings of My Library (prefs extensions.zotero.sync.storage.*).
 // The password lives in the login manager, not here.
@@ -58,23 +62,126 @@ export interface ZoteroFileSyncPort {
   verify(window: Window): Promise<boolean>;
 }
 
-export declare function storageAddress(origin: string): StorageAddress;
+export function storageAddress(origin: string): StorageAddress {
+  const { protocol, host, pathname } = new URL(origin);
+  return {
+    scheme: protocol === "http:" ? "http" : "https",
+    url: `${host}${pathname.replace(/\/$/u, "")}`,
+  };
+}
 
-export declare function fileSyncState(
+export function addressText({ scheme, url }: StorageAddress): string {
+  return `${scheme}://${url}`;
+}
+
+export function lineAddress(line: WorkerLine): StorageAddress {
+  return storageAddress(storageOrigins[line]);
+}
+
+const decodeRecordJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(FileSyncRecord),
+);
+
+export function decodeRecord(json: string): FileSyncRecord | undefined {
+  return json === ""
+    ? undefined
+    : Option.getOrUndefined(decodeRecordJson(json));
+}
+
+export function encodeRecord(record: FileSyncRecord): string {
+  return JSON.stringify(record);
+}
+
+// `enabled` is left out: a researcher who pauses file sync in Zotero still
+// uses ZotLit Cloud as the server, and keeps its password.
+function isOurs(record: FileSyncRecord, current: ZoteroFileSync): boolean {
+  const address = lineAddress(record.line);
+  return (
+    current.protocol === "webdav" &&
+    current.scheme === address.scheme &&
+    current.url === address.url &&
+    current.username === record.username
+  );
+}
+
+export function fileSyncState(
   record: FileSyncRecord | undefined,
   current: ZoteroFileSync,
-): FileSyncState;
+): FileSyncState {
+  if (record && isOurs(record, current)) {
+    return { _tag: "InUse", record, address: lineAddress(record.line) };
+  }
+  if (current.enabled && current.protocol === "webdav" && current.url !== "") {
+    return { _tag: "OtherServer", server: addressText(current) };
+  }
+  return { _tag: "Off" };
+}
 
-export declare function readFileSyncState(
+export async function readFileSyncState(
   port: ZoteroFileSyncPort,
-): FileSyncState;
+): Promise<FileSyncState> {
+  const record = decodeRecord(port.readRecord());
+  const state = fileSyncState(record, port.read());
+  if (record && state._tag !== "InUse") {
+    await forget(port, record);
+    logger.info("dropped the file sync record: the settings changed since");
+  }
+  return state;
+}
 
-export declare function useCloudFileSync(
+async function forget(
+  port: ZoteroFileSyncPort,
+  record: FileSyncRecord,
+): Promise<void> {
+  await port.removeLogin(record.username);
+  port.saveRecord("");
+}
+
+function serverChanged(from: ZoteroFileSync, to: ZoteroFileSync): boolean {
+  return from.protocol !== to.protocol || from.url !== to.url;
+}
+
+export async function useCloudFileSync(
   port: ZoteroFileSyncPort,
   line: WorkerLine,
   login: WebdavLogin,
-): Promise<FileSyncRecord>;
+): Promise<FileSyncRecord> {
+  const state = await readFileSyncState(port);
+  const current = port.read();
+  const prior = state._tag === "InUse" ? state.record.prior : current;
+  if (state._tag === "InUse") await port.removeLogin(state.record.username);
+  const record: FileSyncRecord = { line, username: login.username, prior };
+  const next: ZoteroFileSync = {
+    enabled: true,
+    protocol: "webdav",
+    ...lineAddress(line),
+    username: login.username,
+  };
+  port.saveRecord(encodeRecord(record));
+  await port.addLogin(login);
+  port.write({ ...next, verified: false });
+  if (serverChanged(current, next)) await port.resetSyncStates();
+  port.dropController();
+  logger.info("set Zotero file sync to ZotLit Cloud", {
+    line,
+    from: current.protocol,
+  });
+  return record;
+}
 
-export declare function stopCloudFileSync(
+export async function stopCloudFileSync(
   port: ZoteroFileSyncPort,
-): Promise<void>;
+): Promise<void> {
+  const record = decodeRecord(port.readRecord());
+  if (!record) return;
+  const current = port.read();
+  if (isOurs(record, current)) {
+    port.write({ ...record.prior, verified: false });
+    if (serverChanged(current, record.prior)) await port.resetSyncStates();
+    port.dropController();
+    logger.info("gave back the prior Zotero file sync settings", {
+      to: record.prior.protocol,
+    });
+  }
+  await forget(port, record);
+}

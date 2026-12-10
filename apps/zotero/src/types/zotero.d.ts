@@ -8,6 +8,23 @@ declare global {
     }
   }
 
+  // zotero-types gives Zotero.Sync the type any.
+  interface ZoteroSync {
+    Runner: {
+      getStorageController(mode: "webdav"): WebdavStorageController;
+      resetStorageController(mode: "webdav"): void;
+    };
+    Storage: {
+      Local: { resetAllSyncStates(libraryID: number): Promise<void> };
+    };
+  }
+
+  interface WebdavStorageController {
+    checkServer(): Promise<void>;
+    handleVerificationError(error: unknown, window: Window): Promise<boolean>;
+    clearCachedCredentials(): void;
+  }
+
   namespace _ZoteroTypes {
     namespace Reader {
       interface InternalReader<T extends keyof ViewTypeMap> {
@@ -42,6 +59,10 @@ declare global {
   }
 
   const Services: {
+    logins: nsILoginManager;
+    obs: nsIObserverService;
+    prompt: nsIPromptService;
+    dns: nsIDNSService;
     console: {
       logStringMessage(message: string): void;
     };
