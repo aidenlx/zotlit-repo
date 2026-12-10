@@ -46,7 +46,8 @@ If the database was readable and a later read fails, the view keeps the papers i
 On a phone or a tablet, the Library View lists your [Zotero online library](/docs/how-to/use-zotero-online-library). Browsing, search, filters, the Reading Card, and citations work from the copy of the library on the device. These parts differ from the rest of this page:
 
 - The view opens with no setup banner and no cursor in the search box, so the keyboard stays closed until you select the box.
-- Until your library can be read, the list says <UiLabel name={m.library_view_online_unavailable()} /> with the reason, such as a missing API key or a missing ZotLit Resource Pack. Select <UiLabel name={m.welcome_action_open_settings()} /> to fix it.
+- During the first sync, the list is empty, and the notice <UiLabel name={m.notice_online_syncing()} /> shows until your papers appear.
+- When your library cannot be read, the list says <UiLabel name={m.library_view_online_unavailable()} /> with the reason, such as a missing API key or a missing ZotLit Resource Pack. Select <UiLabel name={m.welcome_action_open_settings()} /> to fix it.
 - The <UiLabel name={m.library_view_card_more()} /> button of the [Reading Card](#reading-card) opens the row menu.
 - A paper with a literature note has <UiLabel name={m.library_view_menu_open_note()} />. To write a new note, use ZotLit on a computer.
 - A PDF or another file does not open in Obsidian. ZotLit shows <UiLabel name={m.notice_open_mobile_unsupported()} /> Select <UiLabel name={m.notice_open_mobile_web_action()} /> to go to the file in your library on zotero.org.
