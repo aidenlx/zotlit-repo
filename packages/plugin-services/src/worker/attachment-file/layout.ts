@@ -16,7 +16,8 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
  *   opened (ms since the epoch), rewritten at each open.
  * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
- *   and the key of its top-level item.
+ *   and the key of its top-level item, then the file name in UTF-8 and a
+ *   newline that ends the record.
  * - `<itemKey>.kept`: empty; it exists while the item is kept on this device.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
@@ -48,11 +49,13 @@ export interface FileHead {
 export interface OwnerRecord {
   readonly md5: Md5;
   readonly itemKey: ZoteroKey;
+  readonly name: string;
 }
 
 export const RANGE_RECORD_BYTES = 16;
 export const HEAD_BYTES = 16;
-export const OWNER_BYTES = 40;
+const OWNER_KEYS_BYTES = 40;
+const NEWLINE = 0x0a;
 
 /**
  * The subset of `FileSystemSyncAccessHandle` that the store uses. Each call
@@ -162,13 +165,24 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
 }
 
 export function encodeOwner(owner: OwnerRecord): Uint8Array {
-  return new TextEncoder().encode(owner.md5 + owner.itemKey);
+  return new TextEncoder().encode(
+    `${owner.md5}${owner.itemKey}${owner.name}\n`,
+  );
 }
 
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
 export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
-  if (bytes.byteLength !== OWNER_BYTES) return null;
-  const text = new TextDecoder().decode(bytes);
+  if (bytes.byteLength <= OWNER_KEYS_BYTES + 1 || bytes.at(-1) !== NEWLINE)
+    return null;
+  let text: string;
+  try {
+    text = utf8.decode(bytes);
+  } catch {
+    return null;
+  }
   const md5 = text.slice(0, 32);
-  const itemKey = text.slice(32);
-  return isMd5(md5) && isZoteroKey(itemKey) ? { md5, itemKey } : null;
+  const itemKey = text.slice(32, OWNER_KEYS_BYTES);
+  const name = text.slice(OWNER_KEYS_BYTES, -1);
+  return isMd5(md5) && isZoteroKey(itemKey) ? { md5, itemKey, name } : null;
 }

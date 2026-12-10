@@ -44,7 +44,7 @@ export function storeOverClient(
       return Option.fromNullishOr(found);
     }),
     open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
-      const ranges = yield* call((rpc) => rpc.Open({ file, ...owner }));
+      const ranges = yield* call((rpc) => rpc.Open({ file, owner }));
       return presenceOf(ranges);
     }),
     read: Effect.fn("AttachmentStore.read")(function* (
@@ -61,6 +61,9 @@ export function storeOverClient(
       bytes: Uint8Array,
     ) {
       yield* call((rpc) => rpc.Write({ file, offset, bytes }));
+    }),
+    drop: Effect.fn("AttachmentStore.drop")(function* (file) {
+      yield* call((rpc) => rpc.Drop({ file }));
     }),
     keep: Effect.fn("AttachmentStore.keep")(function* (
       itemKey: string,

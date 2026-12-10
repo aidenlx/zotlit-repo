@@ -14,7 +14,11 @@ const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
 const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
-const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789" };
+const owner = {
+  attachmentKey: "ABCD2345",
+  itemKey: "WXYZ6789",
+  name: "Probe.pdf",
+};
 
 function seeded(seed: number) {
   let state = seed;

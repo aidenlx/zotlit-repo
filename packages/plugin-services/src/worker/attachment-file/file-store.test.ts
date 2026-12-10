@@ -18,9 +18,21 @@ const fileA: FileIdentity = { md5: md5("a".repeat(32)), size: SIZE };
 const fileB: FileIdentity = { md5: md5("b".repeat(32)), size: SIZE };
 const fileC: FileIdentity = { md5: md5("c".repeat(32)), size: SIZE };
 const fileD: FileIdentity = { md5: md5("d".repeat(32)), size: SIZE };
-const ownerA = { attachmentKey: "AAAA2345", itemKey: "IAAA2345" };
-const ownerB = { attachmentKey: "BBBB2345", itemKey: "IBBB2345" };
-const ownerC = { attachmentKey: "CCCC2345", itemKey: "ICCC2345" };
+const ownerA = {
+  attachmentKey: "AAAA2345",
+  itemKey: "IAAA2345",
+  name: "Lovelace 1843.pdf",
+};
+const ownerB = {
+  attachmentKey: "BBBB2345",
+  itemKey: "IBBB2345",
+  name: "B.pdf",
+};
+const ownerC = {
+  attachmentKey: "CCCC2345",
+  itemKey: "ICCC2345",
+  name: "C.pdf",
+};
 
 const bytesOf = (file: FileIdentity) =>
   Uint8Array.from(
@@ -219,29 +231,69 @@ describe("the file store", () => {
     }),
   );
 
-  it.effect("finds the file an attachment was last opened with", () =>
-    Effect.gen(function* () {
-      const folder = memoryStoreFolder();
-      const found = yield* inStore(folder, (store) =>
-        Effect.gen(function* () {
-          const before = yield* store.find(ownerA.attachmentKey);
-          yield* store.open(fileA, ownerA);
-          const opened = yield* store.find(ownerA.attachmentKey);
-          yield* store.open(fileB, ownerA);
-          return [before, opened, yield* store.find(ownerA.attachmentKey)];
-        }),
-      );
-      expect(found).toEqual([
-        Option.none(),
-        Option.some(fileA),
-        Option.some(fileB),
-      ]);
-      folder.tear(`${ownerA.attachmentKey}.owner`, 1);
-      const torn = yield* inStore(folder, (store) =>
-        store.find(ownerA.attachmentKey),
-      );
-      expect(torn).toEqual(Option.none());
-    }),
+  it.effect(
+    "finds the file, the item and the name an attachment was last opened with",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const renamed = { ...ownerA, name: "論文.pdf" };
+        const found = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            const before = yield* store.find(ownerA.attachmentKey);
+            yield* store.open(fileA, ownerA);
+            const opened = yield* store.find(ownerA.attachmentKey);
+            yield* store.open(fileB, renamed);
+            return [before, opened, yield* store.find(ownerA.attachmentKey)];
+          }),
+        );
+        expect(found).toEqual([
+          Option.none(),
+          Option.some({ file: fileA, owner: ownerA }),
+          Option.some({ file: fileB, owner: renamed }),
+        ]);
+        folder.tear(`${ownerA.attachmentKey}.owner`, 1);
+        const torn = yield* inStore(folder, (store) =>
+          store.find(ownerA.attachmentKey),
+        );
+        expect(torn).toEqual(Option.none());
+      }),
+  );
+
+  it.effect(
+    "drops the bytes of a file and each attachment that names it, and keeps the others",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const [found, readA, readB] = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* store.open(fileA, { ...ownerC, name: "copy.pdf" });
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerB);
+            yield* writeWhole(store, fileB);
+            yield* store.drop(fileA);
+            yield* store.drop(fileA);
+            return yield* Effect.all(
+              [
+                Effect.forEach(
+                  [ownerA, ownerB, ownerC],
+                  ({ attachmentKey }) =>
+                    Effect.map(store.find(attachmentKey), (found) =>
+                      Option.isSome(found),
+                    ),
+                  { concurrency: 1 },
+                ),
+                store.read(fileA, 0, SIZE),
+                store.read(fileB, 0, SIZE),
+              ],
+              { concurrency: 1 },
+            );
+          }),
+        );
+        expect(found).toEqual([false, true, false]);
+        expect(readA).toEqual(Option.none());
+        expect(readB).toEqual(Option.some(bytesOf(fileB)));
+      }),
   );
 
   it.effect("finds no file whose head is torn", () =>
@@ -387,6 +439,7 @@ describe("the file store", () => {
       );
       expect(error._tag).toBe("StoreFailed");
       expect(error.message).toMatch(/^NoModificationAllowedError: /u);
+      expect(error.errorName).toBe("NoModificationAllowedError");
     }),
   );
 });

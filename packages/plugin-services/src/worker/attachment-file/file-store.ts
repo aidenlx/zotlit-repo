@@ -15,7 +15,7 @@ import {
   ZoteroKey,
 } from "./layout.ts";
 import type { FileIdentity, Md5 } from "./source.ts";
-import type { AttachmentStore } from "./store.ts";
+import type { AttachmentStore, StoredAttachment } from "./store.ts";
 import {
   missingRanges,
   presenceOf,
@@ -24,12 +24,12 @@ import {
 } from "./store.ts";
 
 export function storeFailed(error: unknown): StoreFailed {
-  return StoreFailed.make({
-    message:
-      error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error),
-  });
+  return error instanceof Error
+    ? StoreFailed.make({
+        message: `${error.name}: ${error.message}`,
+        errorName: error.name,
+      })
+    : StoreFailed.make({ message: String(error) });
 }
 
 const attempt = <A>(run: () => A) =>
@@ -180,6 +180,13 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return files;
   });
 
+  const removeFile = Effect.fnUntraced(function* (file: StoredFile) {
+    yield* remove({ kind: "ranges", md5: file.md5 });
+    yield* remove({ kind: "data", md5: file.md5 });
+    yield* remove({ kind: "head", md5: file.md5 });
+    for (const owner of file.owners) yield* remove(owner);
+  });
+
   const notKeptBytes = (files: readonly StoredFile[]) =>
     files.reduce((total, file) => total + (file.kept ? 0 : file.bytes), 0);
 
@@ -190,10 +197,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
         { kind: "owner", attachmentKey: key },
         decodeOwner,
       );
-      if (!owner) return Option.none();
+      if (!owner) return Option.none<StoredAttachment>();
       const head = yield* decoded({ kind: "head", md5: owner.md5 }, decodeHead);
       return head
-        ? Option.some({ md5: owner.md5, size: head.size })
+        ? Option.some({
+            file: { md5: owner.md5, size: head.size },
+            owner: {
+              attachmentKey: key,
+              itemKey: owner.itemKey,
+              name: owner.name,
+            },
+          })
         : Option.none();
     }, serial),
     open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
@@ -206,11 +220,17 @@ export const makeFileStore = Effect.fnUntraced(function* (
       );
       const ownerEntry: StoreEntry = { kind: "owner", attachmentKey };
       const current = yield* decoded(ownerEntry, decodeOwner);
-      if (current?.md5 !== file.md5 || current.itemKey !== itemKey) {
+      if (
+        current?.md5 !== file.md5 ||
+        current.itemKey !== itemKey ||
+        current.name !== owner.name
+      ) {
         const record = yield* create(ownerEntry);
-        yield* attempt(() =>
-          record.write(encodeOwner({ md5: file.md5, itemKey }), { at: 0 }),
-        );
+        const bytes = encodeOwner({ md5: file.md5, itemKey, name: owner.name });
+        yield* attempt(() => {
+          record.write(bytes, { at: 0 });
+          record.truncate(bytes.byteLength);
+        });
       }
       return yield* presence(file.md5);
     }, serial),
@@ -271,12 +291,13 @@ export const makeFileStore = Effect.fnUntraced(function* (
         .sort((a, b) => a.openedAt - b.openedAt);
       for (const file of oldestFirst) {
         if (notKept <= limit) break;
-        yield* remove({ kind: "ranges", md5: file.md5 });
-        yield* remove({ kind: "data", md5: file.md5 });
-        yield* remove({ kind: "head", md5: file.md5 });
-        for (const owner of file.owners) yield* remove(owner);
+        yield* removeFile(file);
         notKept -= file.bytes;
       }
+    }, serial),
+    drop: Effect.fn("AttachmentStore.drop")(function* (file: FileIdentity) {
+      const stored = (yield* inventory).find(({ md5 }) => md5 === file.md5);
+      if (stored) yield* removeFile(stored);
     }, serial),
     usage: inventory.pipe(
       Effect.map((files) => ({
