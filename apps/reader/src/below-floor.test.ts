@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import type { App, PluginManifest } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -8,32 +7,52 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
-import * as m from "@zotlit/reader-messages/messages.ts";
+import type { ShellEntryPlugin } from "@zotlit/plugin-shell/obsidian/entry.ts";
+
+import { start } from "./below-floor.ts";
+
+import { obsidian } from "#package-manifest";
 
 const piece = vi.hoisted(() => vi.fn(() => ""));
 vi.mock("virtual:floor-piece", () => ({ default: piece }));
 
-const json = (path: string) =>
-  JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8")) as Record<
-    string,
-    unknown
-  >;
+const { androidWebView, ios } = obsidian.mobileFloor;
+
+const ANDROID_120 =
+  "Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.6099.230 Mobile Safari/537.36";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   resetMockPlatform();
 });
 
-it("names the Mobile floor of the package in the below-floor notice", () => {
-  const { androidWebView, ios } = (
-    json("../package.json").obsidian as {
-      mobileFloor: { androidWebView: string; ios: string };
-    }
-  ).mobileFloor;
-  const en = json("../../../messages/en.json");
-  expect(en.reader_below_floor_android).toContain(`WebView ${androidWebView} `);
-  expect(en.reader_below_floor_ios).toContain(`iOS ${ios} `);
-});
+const plugin = {
+  manifest: { name: "ZotLit Reader", version: "1.0.0" },
+} as ShellEntryPlugin;
+
+it.each([
+  [
+    "isAndroidApp",
+    ANDROID_120,
+    `ZotLit Reader needs version ${androidWebView} or later.`,
+  ],
+  [
+    "isIosApp",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    `ZotLit Reader needs iOS ${ios} or later.`,
+  ],
+] as const)(
+  "names the Mobile floor of the package in the below-floor notice (%s)",
+  async (platform, userAgent, floor) => {
+    setMockPlatform({ isDesktopApp: false, isMobile: true, [platform]: true });
+    vi.stubGlobal("navigator", { userAgent });
+    const shown = Notice.instances.length;
+
+    await start(plugin);
+
+    expect(Notice.instances.slice(shown)[0]?.message).toContain(floor);
+  },
+);
 
 const manifest: PluginManifest = {
   id: "zotlit-reader",
@@ -46,6 +65,7 @@ const manifest: PluginManifest = {
 
 it("shows the below-floor notice and starts no reader on a WebView that cannot inflate raw deflate", async () => {
   setMockPlatform({ isDesktopApp: false, isMobile: true, isAndroidApp: true });
+  vi.stubGlobal("navigator", { userAgent: ANDROID_120 });
   vi.stubGlobal(
     "DecompressionStream",
     class {
@@ -58,18 +78,23 @@ it("shows the below-floor notice and starts no reader on a WebView that cannot i
   const app = stubService<App>("App", {
     workspace: stubService<App["workspace"]>("Workspace", {}),
   });
-  const plugin = new ZotLitReaderPlugin(app, manifest);
+  const reader = new ZotLitReaderPlugin(app, manifest);
   const registerView = vi.fn();
-  Object.assign(plugin, { registerView });
+  Object.assign(reader, { registerView });
   const shown = Notice.instances.length;
 
-  await expect(plugin.onload()).resolves.toBeUndefined();
+  await expect(reader.onload()).resolves.toBeUndefined();
 
-  expect(Notice.instances.slice(shown).map(({ message }) => message)).toEqual([
-    [m.reader_below_floor_title(), m.reader_below_floor_android()].join("\n"),
-  ]);
+  const notices = Notice.instances.slice(shown);
+  expect(notices).toHaveLength(1);
+  expect(notices[0]?.message).toContain(
+    "Update Android System WebView to use ZotLit Reader",
+  );
+  expect(notices[0]?.message).toContain(
+    `This device has Android System WebView 120. ZotLit Reader needs version ${androidWebView} or later.`,
+  );
   expect(piece).not.toHaveBeenCalled();
   expect(registerView).not.toHaveBeenCalled();
-  expect(plugin.api).toBeUndefined();
-  expect(() => plugin.services).toThrow("Plugin not loaded");
+  expect(reader.api).toBeUndefined();
+  expect(() => reader.services).toThrow("Plugin not loaded");
 });
