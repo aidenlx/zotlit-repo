@@ -1621,7 +1621,7 @@
   "notice_open_mobile_unsupported": "Opening an attachment is not available in the Obsidian mobile app yet.",
   "notice_open_mobile_web_action": "Open on zotero.org",
   "notice_open_mobile_group_library": "ZotLit Cloud holds the files of My Library only, not of group libraries.",
-  "notice_open_mobile_not_in_cloud": "ZotLit Cloud does not hold the file of this attachment.",
+  "notice_open_mobile_not_in_cloud": "ZotLit Cloud does not hold the file of this attachment. To add it, set up Zotero file sync on your ZotLit account page, then sync Zotero.",
   "notice_open_mobile_several_files": "This attachment is a web snapshot, and ZotLit Reader opens PDF files only.",
   "notice_open_mobile_plan_required": "Opening attachments from ZotLit Cloud needs a ZotLit Cloud Sync plan.",
   "notice_open_mobile_plans_action": "See plans",
