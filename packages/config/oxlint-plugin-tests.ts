@@ -1105,8 +1105,15 @@ const windowProperties = new Set([
   "activeWindow",
   "defaultView",
   "rootSplit",
+  "electronWindow",
+  "webContents",
 ]);
-const windowGetters = new Set(["getContainer", "getPopoutWindow"]);
+const windowGetters = new Set([
+  "getContainer",
+  "getPopoutWindow",
+  "getCurrentWindow",
+  "getCurrentWebContents",
+]);
 
 function isWindow(
   context: Context,

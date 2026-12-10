@@ -1532,9 +1532,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(() =>
       obRun(
         run.vaultId,
-        () => {
-          for (const menu of document.body.querySelectorAll(".menu"))
-            menu.remove();
+        async ({ page }) => {
+          while (document.querySelector(".menu"))
+            await (await page.menu("the open menu")).close();
         },
         undefined,
       ),
@@ -1663,8 +1663,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             electronWindow: { webContents: import("electron").WebContents };
           }
         ).electronWindow.webContents;
-        contents.focus();
-        await until("the window takes keys", () => el.doc.hasFocus());
+        await page.activateLeafWindow(view.leaf);
         const action = view.containerEl.querySelector<HTMLElement>(
           `.view-action[aria-label="${label}"]`,
         )!;
@@ -1896,8 +1895,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               electronWindow: { webContents: import("electron").WebContents };
             }
           ).electronWindow.webContents;
-          contents.focus();
-          await until("the window takes keys", () => el.doc.hasFocus());
+          await page.activateLeafWindow(view.leaf);
           await until(
             "the leaf at its width",
             () => el.clientWidth >= 600 === wide,
@@ -2229,13 +2227,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const el = view.contentEl;
         const win = el.win;
         const input = trusted(win);
-        const contents = (
-          win as Window & {
-            electronWindow: { webContents: import("electron").WebContents };
-          }
-        ).electronWindow.webContents;
-        contents.focus();
-        await until("the window takes keys", () => el.doc.hasFocus());
+        await page.activateLeafWindow(view.leaf);
         await until("the Preview", () => page.previewPanel(view) !== null);
         const action = view.containerEl.querySelector<HTMLElement>(
           `.view-action[aria-label="${label}"]`,
@@ -2361,13 +2353,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const el = view.contentEl;
         const win = el.win;
         const input = trusted(win);
-        const contents = (
-          win as Window & {
-            electronWindow: { webContents: import("electron").WebContents };
-          }
-        ).electronWindow.webContents;
-        contents.focus();
-        await until("the window takes keys", () => el.doc.hasFocus());
+        await page.activateLeafWindow(view.leaf);
         await until("the Preview", () => page.previewPanel(view) !== null);
         const action = view.containerEl.querySelector<HTMLElement>(
           `.view-action[aria-label="${label}"]`,
@@ -2545,8 +2531,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             electronWindow: { webContents: import("electron").WebContents };
           }
         ).electronWindow.webContents;
-        contents.focus();
-        await until("the window takes keys", () => el.doc.hasFocus());
+        await page.activateLeafWindow(view.leaf);
         const action = view.containerEl.querySelector<HTMLElement>(
           `.view-action[aria-label="${label}"]`,
         )!;
@@ -2774,8 +2759,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             electronWindow: { webContents: import("electron").WebContents };
           }
         ).electronWindow.webContents;
-        contents.focus();
-        await until("the window takes keys", () => el.doc.hasFocus());
+        await page.activateLeafWindow(view.leaf);
         const action = view.containerEl.querySelector<HTMLElement>(
           `.view-action[aria-label="${label}"]`,
         )!;
@@ -2991,8 +2975,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             electronWindow: { webContents: import("electron").WebContents };
           }
         ).electronWindow.webContents;
-        contents.focus();
-        await until("the window takes keys", () => el.doc.hasFocus());
+        await page.activateLeafWindow(view.leaf);
         const content = el.querySelector<CodeMirrorElement>(".cm-content")!;
         const editor = content.cmTile!.root.view;
         const source = editor.state.doc.toString();
@@ -3335,13 +3318,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const view = page.workbench({ path })!;
         const el = view.contentEl;
         const input = trusted(el.win);
-        const contents = (
-          el.win as Window & {
-            electronWindow: { webContents: import("electron").WebContents };
-          }
-        ).electronWindow.webContents;
-        contents.focus();
-        await until("the window takes keys", () => el.doc.hasFocus());
+        await page.activateLeafWindow(view.leaf);
         const details = () =>
           el.doc.querySelector<HTMLElement>("[data-part=details]");
         const inside = (surface: () => HTMLElement | null) => async () => {
@@ -3681,9 +3658,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     cleanup.defer(() =>
       obRun(
         run.vaultId,
-        ({ app }) => {
-          for (const menu of activeDocument.body.querySelectorAll(".menu"))
-            menu.remove();
+        async ({ app, page }) => {
+          while (activeDocument.querySelector(".menu"))
+            await (await page.menu("the open menu")).close();
           app.workspace.detachLeavesOfType("zotlit-template-workbench");
         },
         undefined,

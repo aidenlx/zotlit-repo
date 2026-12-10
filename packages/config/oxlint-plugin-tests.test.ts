@@ -573,6 +573,10 @@ tester.run("no-raw-window-focus", noRawWindowFocus, {
     "const { win } = view.containerEl; win.focus()",
     "const target = view.containerEl.win; target.focus()",
     "const container = leaf.getContainer(); container['focus']()",
+    "(leaf.view.containerEl.win as Window & { electronWindow: BrowserWindow }).electronWindow.focus()",
+    "remote.getCurrentWindow().focus()",
+    "remote.getCurrentWebContents().focus()",
+    "const contents = (el.win as Window & { electronWindow: BrowserWindow }).electronWindow.webContents; contents.focus()",
   ].map((code) => ({ code, errors: [{ messageId: "windowFocus" }] })),
 });
 

@@ -329,7 +329,7 @@ export function createPageHelpers(
   async function menu(
     what: string,
     open?: () => unknown,
-    timeout = 5000,
+    timeout = 10_000,
   ): Promise<OpenMenu> {
     const before = new Set(open ? openMenus() : []);
     await open?.();
