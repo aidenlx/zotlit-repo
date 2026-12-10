@@ -420,16 +420,19 @@ const BODIES: Record<PluginStep["step"], string> = {
     const { view } = libraryLeaf();
     if (view.tree.state.node.kind !== "recent" || view.search.state.text !== "") throw new Error("The Library View did not open on Recent");
     const matched = view.query.state.getState().results?.matched ?? null;
-    if (!STEP.keep) libraryLeaf().detach();
+    if (STEP.keep) {
+      await Promise.all([view.tree.settled, view.searched, view.query.settled]);
+      return { settledMs: Math.round(performance.timeOrigin + performance.now() - result.startedAt) };
+    }
+    libraryLeaf().detach();
     return { ...result, matched };
   `,
   librarySearch: String.raw`
     const { view } = libraryLeaf();
-    await Promise.all([view.tree.settled, view.searched, view.query.settled]);
-    await sleep(500);
+    const { failure: refused } = view.query.state.getState();
     const earlier = paperRows().map(paperKey);
     const query = unlisted(STEP.queries, paperRows().map((el) => el.textContent));
-    if (earlier.length === 0 || !query) throw new Error("No search word is absent from the " + earlier.length + " rows of Recent");
+    if ((earlier.length === 0 && !refused) || !query) throw new Error("No search word is absent from the " + earlier.length + " rows of Recent");
     const input = view.containerEl.querySelector("[data-library-search] input");
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     let stopped = null;
@@ -438,7 +441,7 @@ const BODIES: Record<PluginStep["step"], string> = {
         setValue.call(input, query);
         input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: query }));
       },
-      root: () => view.containerEl,
+      root: () => view.query.state.getState().failure === refused ? null : view.containerEl,
       visible: () => {
         const rows = visiblePapers();
         if (!showsAnswer(rows.map(paperKey), earlier)) return [];

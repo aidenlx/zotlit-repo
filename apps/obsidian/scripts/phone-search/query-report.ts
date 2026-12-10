@@ -25,7 +25,8 @@ export interface SurfaceRun {
   readonly worker: WorkerSample | null;
   readonly load: number;
   readonly query?: string;
-  readonly matched?: number;
+  readonly matched?: number | null;
+  readonly settledMs?: number;
 }
 
 export interface QueryCell {
@@ -386,11 +387,16 @@ const searchLines = (cells: readonly QueryCell[]) =>
   cells.flatMap((cell) => {
     const searches = new Set(
       cell.runs.flatMap(({ query, matched }) =>
-        query === undefined ? [] : [`"${query}" with ${matched} matches`],
+        query === undefined
+          ? []
+          : [`"${query}" with ${matched ?? "no"} matches`],
       ),
     );
+    const settled = spread(cell.runs.map(({ settledMs }) => settledMs ?? null));
     return searches.size > 0
-      ? [`${cell.surface} at ${cell.items} items: ${[...searches].join(", ")}`]
+      ? [
+          `${cell.surface} at ${cell.items} items: ${[...searches].join(", ")}. Before the search, the reads of Recent ended by ${settled} ms after the command.`,
+        ]
       : [];
   });
 

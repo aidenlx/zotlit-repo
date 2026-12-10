@@ -1072,11 +1072,17 @@ describe.runIf(MODE === "query")(
               const launchedAt = Temporal.Now.instant().epochMilliseconds;
               await freshProcess();
               const ready = await untilReady(args, launchedAt, []);
-              if (prepare) await onPage(args, prepare, 180);
+              const prepared = prepare
+                ? await onPage<Pick<SurfaceRun, "settledMs">>(
+                    args,
+                    prepare,
+                    180,
+                  )
+                : {};
               const probe = transport.worker
                 ? await transport.worker(WEB_WORKER_NAME).catch(() => null)
                 : null;
-              return { launchedAt, ready: ready.ms, probe };
+              return { launchedAt, ready: ready.ms, prepared, probe };
             };
             const footprint = (
               launchedAt: number,
@@ -1170,7 +1176,7 @@ describe.runIf(MODE === "query")(
             for (let sample = 0; sample < QUERY_SAMPLES; sample++)
               for (const surface of measured) {
                 if (surface.reset) await onPage(args, surface.reset, 60);
-                const { launchedAt, ready, probe } = await fresh(
+                const { launchedAt, ready, prepared, probe } = await fresh(
                   surface.prepare,
                 );
                 const load = loadavg()[0]!;
@@ -1185,6 +1191,7 @@ describe.runIf(MODE === "query")(
                   : null;
                 await new Promise((resolve) => setTimeout(resolve, 3000));
                 surface.runs.push({
+                  ...prepared,
                   ...opened,
                   readyMs: ready,
                   webContentMiB: footprint(launchedAt, startedAt, endedAt),

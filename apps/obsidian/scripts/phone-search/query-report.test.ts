@@ -232,7 +232,13 @@ describe("the Query View cells of the phone pass", () => {
       items: 10_300,
       detail: "from the typed word to the first row of its answer",
       runs: [
-        run({ worker: null, longestBlockMs: 50, query: "Smith", matched: 43 }),
+        run({
+          worker: null,
+          longestBlockMs: 50,
+          query: "Smith",
+          matched: 43,
+          settledMs: 2900,
+        }),
       ],
     };
     const control: QueryCell = {
@@ -265,7 +271,7 @@ describe("the Query View cells of the phone pass", () => {
       "| Library View, search | 10300 | not measured | not measured | not measured | 50 (50–50) inside | 115 (115–115) | 40 (40–40) |",
     );
     expect(markdown).toContain(
-      'Library View, search at 10300 items: "Smith" with 43 matches',
+      'Library View, search at 10300 items: "Smith" with 43 matches. Before the search, the reads of Recent ended by 2900 (2900–2900) ms after the command.',
     );
     expect(markdown).toContain(
       "- Library View, Recent at 10300 items, run 3: the Worker stopped for 140 ms, above 100 ms",
