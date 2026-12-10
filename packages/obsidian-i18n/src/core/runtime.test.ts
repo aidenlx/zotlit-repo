@@ -362,6 +362,111 @@ describe("Language Pack runtime", () => {
   });
 });
 
+describe("datetime arguments given as text", () => {
+  const STAMP = {
+    timeZone: "UTC",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    fractionalSecondDigits: 3,
+    hourCycle: "h23",
+  } as const;
+  const stampRuntime = (logger = noopLogger) => {
+    const stamps = createLanguagePackRuntime(
+      fakePack("en", {
+        stamp: {
+          declarations: [{ type: "input", name: "when" }],
+          variants: [
+            {
+              matches: [],
+              pattern: [
+                {
+                  type: "formatter",
+                  name: "datetime",
+                  argument: { type: "variable", name: "when" },
+                  options: Object.fromEntries(
+                    Object.entries(STAMP).map(([name, value]) => [
+                      name,
+                      { type: "literal", value: String(value) },
+                    ]),
+                  ),
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    stamps.setLogger(logger);
+    return stamps;
+  };
+  // What the runtime did with Temporal before it read text with Date.
+  const temporalEpoch = (text: string) => {
+    try {
+      return Temporal.Instant.from(text).epochMilliseconds;
+    } catch {
+      return Temporal.PlainDate.from(text).toZonedDateTime("UTC")
+        .epochMilliseconds;
+    }
+  };
+
+  test.each([
+    "2020-01-02",
+    "2020-02-29",
+    "2000-02-29",
+    "-000001-06-15",
+    "+275760-09-13T00:00Z",
+    "-271821-04-20T00:00Z",
+    "2020-01-02T03:04:05",
+    "2020-01-02T00:00:00.000Z",
+    "2020-01-02T03:04:05+05:30",
+    "2020-01-02T03:04:05.123456789-08:00",
+    "2020-01-02T03:04:05,5+05",
+    "2020-01-02t03:04z",
+    "2020-01-02 03:04:05Z",
+    "2020-01-02T10Z",
+    "2016-12-31T23:59:60Z",
+    "1969-12-31T23:59:59.9995Z",
+    "+010000-01-01T00:00Z",
+    String(Temporal.Instant.fromEpochMilliseconds(1_234_567_890_123)),
+    String(Temporal.PlainDate.from("1999-12-31")),
+  ])("reads %s as Temporal does", (text) => {
+    expect(stampRuntime().translate("stamp", { when: text })).toBe(
+      new Intl.DateTimeFormat("en", STAMP).format(temporalEpoch(text)),
+    );
+  });
+
+  test.each([
+    "2021-02-29",
+    "1900-02-29",
+    "2020-04-31",
+    "2020-13-01",
+    "2020-00-10",
+    "+275760-09-13T00:00:00.001Z",
+    "-271821-04-19",
+    "2020-01-02Z",
+    "2020-01-02T24:00Z",
+    "2020-01-02T03:60Z",
+    "2020-01-02T03:04:05+24:00",
+    "-000000-01-01",
+    "Jan 2, 2020",
+    "",
+  ])("rejects %j with a RangeError, as Temporal does", (text) => {
+    const errors: unknown[] = [];
+    const stamps = stampRuntime({
+      ...noopLogger,
+      warn: (_message, properties) => errors.push(properties?.["error"]),
+    });
+
+    expect(() => temporalEpoch(text)).toThrow(RangeError);
+    expect(stamps.translate("stamp", { when: text })).toBe("stamp");
+    expect(errors).toEqual([expect.any(RangeError)]);
+  });
+});
+
 describe("Target-Locale Messages", () => {
   const TARGET_SUBSETS = {
     "zh-CN": {
