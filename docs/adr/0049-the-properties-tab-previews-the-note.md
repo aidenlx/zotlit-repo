@@ -32,24 +32,3 @@ above the body, so one writer produces the YAML the reader sees.
   against the one-behaviour rule.
 - **Persist the block's open state with the view**: a store field and a
   migration for a state no chrome names.
-
-## Consequences
-
-- `PropertiesResult`, the `properties` result mode and `propertiesResult`
-  prop on `ResultBody`, the `fold` list variant, and the messages
-  `workbench_result_fold` and `workbench_result_by_entry` are gone.
-- `WorkbenchMarkdownProps` carries `frontmatterBlock`; both sheets print it
-  in the Markdown view.
-- The Obsidian sheet takes `expandProperties`, derived from the editor's
-  authoring context.
-
-The fidelity test renders one fixture Item and Profile through Preview and the actual create path over an in-memory vault. It checks the property order from the manifest and preparation stamps. A deliberately invalid draft Profile ID verifies that Preview still uses that draft's bindings even when the Workbench check refuses it.
-
-Allow native Obsidian Properties classes in the reading Preview, rendered
-frontmatter, and Match list values. This draws rows and value pills with
-the same styling as a note's Properties.
-
-The desktop reorder test tracks each intermediate frame through the
-debounced render. Moving a property with its keyboard handle moves its
-example value with it. The edit must neither flash the rule in place
-of the value nor ask for a manual Run.
