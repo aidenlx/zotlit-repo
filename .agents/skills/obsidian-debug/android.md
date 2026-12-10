@@ -34,7 +34,7 @@ Each system image ships one WebView, and that version is what the emulator tests
 | `android-37.0` | 145 | |
 | `android-37.2` | 149 | |
 
-The Mobile floor's Android WebView (`rg -n -A3 mobileFloor --glob package.json` finds it) is a version with an image here, so `android-36` tests at the floor and `android-35` tests below it. Read the version on the booted device (`adb shell dumpsys webviewupdate`) and add a new image to the table when you install one.
+The Mobile floor's Android WebView (`rg -n -A3 mobileFloor --glob package.json` finds it) is a version with an image here, so `android-36` tests at the floor and `android-35` tests below it. Test OPFS files at the floor on the stock WebView of `android-36`: a sideloaded WebView older than 133.0.6943.84 refuses them ([Storage in android-platform.md](android-platform.md#storage-opfs)). Read the version on the booted device (`adb shell dumpsys webviewupdate`) and add a new image to the table when you install one.
 
 An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an emulator that starts on a full disk fails to boot. When an AVD has no more use, remove it and its image: `avdmanager delete avd -n <name>`, then `sdkmanager --uninstall 'system-images;<api>;google_apis;arm64-v8a'`.
 

@@ -11,6 +11,7 @@ Observed on a Pixel 7a with Android 17, WebView 158 and Obsidian 1.15.1 (2026-12
 - In the page: `createWritable` is on the prototype (seen, not exercised). `createSyncAccessHandle` exists in a Worker only.
 - In a Worker, `write(bytes, { at })` past the end of a file works (64 MiB written and flushed in about 250 ms; a 1 MiB read reaches the page in about 5 ms).
 - `navigator.storage.persist()` answers `false`, as on iOS: keep there only data that the plugin can fetch or build again.
+- WebView 132 and 133.0.6943.0 to 133.0.6943.83 answer every `getFileHandle` in OPFS with `SecurityError`, with and without `create`, in the page and in a Worker, while `getDirectoryHandle` works ([crbug 393606977](https://crbug.com/393606977)). 133.0.6943.84 and later work. Seen on an emulator with a sideloaded 133.0.6943.0, where the flag `--disable-features=FileSystemAccessDirectoryIterationBlocklistCheck` in `/data/local/tmp/webview-command-line` made the calls pass; the version where it ends is read from the Chromium source. The floor check reads the major version only, so these builds pass it: answer this error from OPFS with a request to update Android System WebView.
 
 ## Vault files
 
