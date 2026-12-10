@@ -1,6 +1,13 @@
 import { cx } from "class-variance-authority";
+import { Effect } from "effect";
+import { Platform } from "obsidian";
 
-export function saveFile(data: Blob, filename: string): void {
+import * as m from "@zotlit/plugin-messages/messages.ts";
+
+import { Notifier } from "#notifier.ts";
+import { Vault } from "#obsidian-vault.ts";
+
+export function downloadFile(data: Blob, filename: string): void {
   const url = URL.createObjectURL(data);
 
   const link = createEl("a");
@@ -15,8 +22,29 @@ export function saveFile(data: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function exportTimestamp(): string {
-  const now = Temporal.Now.plainDateTimeISO();
-  const pad = (n: number): string => n.toString().padStart(2, "0");
-  return `${now.year}${pad(now.month)}${pad(now.day)}-${pad(now.hour)}${pad(now.minute)}${pad(now.second)}`;
+export const saveFile = Effect.fn("saveFile")(function* (
+  data: Blob,
+  filename: string,
+) {
+  if (!Platform.isMobile) return downloadFile(data, filename);
+  const bytes = yield* Effect.promise(() => data.arrayBuffer());
+  const file = yield* (yield* Vault).createBinary(filename, bytes);
+  yield* (yield* Notifier).show(
+    m.notice_file_saved_in_vault({ file: file.path }),
+  );
+});
+
+export function exportTimestamp(epochMs: number): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(epochMs);
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}${part("month")}${part("day")}-${part("hour")}${part("minute")}${part("second")}`;
 }

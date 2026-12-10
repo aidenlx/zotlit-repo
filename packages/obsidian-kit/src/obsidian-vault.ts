@@ -49,6 +49,7 @@ export type VaultSource = Pick<
   | "cachedRead"
   | "process"
   | "create"
+  | "createBinary"
   | "createFolder"
   | "trash"
   | "getFileByPath"
@@ -74,6 +75,10 @@ export interface VaultShape {
     path: string,
     data: string,
     options?: DataWriteOptions,
+  ): Effect.Effect<TFile, FileExists | VaultError>;
+  createBinary(
+    path: string,
+    data: ArrayBuffer,
   ): Effect.Effect<TFile, FileExists | VaultError>;
   createFolder(path: string): Effect.Effect<TFolder, VaultError>;
   trash(file: TAbstractFile, system: boolean): Effect.Effect<void, VaultError>;
@@ -144,6 +149,16 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
       ) ?? null
     );
   };
+  const createNew = (
+    operation: string,
+    path: string,
+    write: (target: string) => Promise<TFile>,
+  ): Effect.Effect<TFile, FileExists | VaultError> => {
+    const held = heldInAnyCase(path);
+    if (held) return Effect.fail(FileExists.make({ path: held.path }));
+    const target = underHeldParent(path);
+    return call(operation, target, () => write(target));
+  };
   return Vault.of({
     resourcePath: Effect.fn("Vault.resourcePath")((path) =>
       Effect.sync(() => source.adapter.getResourcePath(path)),
@@ -166,15 +181,15 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     process: Effect.fn("Vault.process")((file, fn, options) =>
       call("process", file.path, () => source.process(file, fn, options)),
     ),
-    create: Effect.fn("Vault.create")(
-      (path, data, options): Effect.Effect<TFile, FileExists | VaultError> => {
-        const held = heldInAnyCase(path);
-        if (held) return Effect.fail(FileExists.make({ path: held.path }));
-        const target = underHeldParent(path);
-        return call("create", target, () =>
-          source.create(target, data, options),
-        );
-      },
+    create: Effect.fn("Vault.create")((path, data, options) =>
+      createNew("create", path, (target) =>
+        source.create(target, data, options),
+      ),
+    ),
+    createBinary: Effect.fn("Vault.createBinary")((path, data) =>
+      createNew("createBinary", path, (target) =>
+        source.createBinary(target, data),
+      ),
     ),
     createFolder: Effect.fn("Vault.createFolder")((path) =>
       call("createFolder", path, () => source.createFolder(path)),

@@ -230,6 +230,10 @@ export class MockVault implements VaultSource {
     return Promise.reject(new Error(`The harness writes no note: ${path}`));
   }
 
+  createBinary(path: string): Promise<TFile> {
+    return Promise.reject(new Error(`The harness writes no file: ${path}`));
+  }
+
   createFolder(path: string): Promise<TFolder> {
     return Promise.reject(new Error(`The harness writes no folder: ${path}`));
   }

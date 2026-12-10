@@ -3,7 +3,7 @@ import type {
   SettingsKey,
   SettingTabContext,
 } from "#obsidian/setting-tab/context.ts";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { strToU8, zipSync } from "fflate";
 import type { SettingGroupItem } from "obsidian";
 
@@ -91,13 +91,10 @@ export function loggingItems(
 
 export const saveLogArchive = Effect.fnUntraced(function* (path: string) {
   const text = yield* (yield* Vault).readPath(path);
-  yield* Effect.sync(() => {
-    const zipBytes = zipSync({ [LOG_FILENAME]: strToU8(text) });
-    const blob = new Blob([zipBytes], {
-      type: "application/zip",
-    });
-    saveFile(blob, `zotlit-logs-${exportTimestamp()}.zip`);
-  });
+  const zipBytes = zipSync({ [LOG_FILENAME]: strToU8(text) });
+  const blob = new Blob([zipBytes], { type: "application/zip" });
+  const now = yield* Clock.currentTimeMillis;
+  yield* saveFile(blob, `zotlit-logs-${exportTimestamp(now)}.zip`);
 });
 
 const exportLogArchive = Effect.fn("SettingTab.exportLogArchive")(

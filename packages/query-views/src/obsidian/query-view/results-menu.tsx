@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { GhostButton } from "@zotlit/obsidian-kit/components/ghost-button.tsx";
 import { PinnedPopover } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
 import type { PinnedPopoverHandle } from "@zotlit/obsidian-kit/components/pinned-popover.tsx";
-import { saveFile } from "@zotlit/obsidian-kit/file-save.ts";
+import { downloadFile } from "@zotlit/obsidian-kit/file-save.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { cn } from "@zotlit/obsidian-kit/utils.ts";
 import { writeClipboardRichText } from "@zotlit/plugin-kernel/clipboard.ts";
@@ -54,7 +54,7 @@ export async function copyResults(view: QueryView): Promise<void> {
 
 export function exportResults(view: QueryView): void {
   const name = view.state.getState().view?.name || m.query_view_results_menu();
-  saveFile(
+  downloadFile(
     new Blob([toCSV(view.table())], { type: "text/csv" }),
     `${name}.csv`,
   );
