@@ -162,11 +162,81 @@ Annotation.`;
       },
       { timeoutMs: 30000 },
     );
-    expect(copied).toContain('Template "[template data]" not found');
+    expect(copied).toContain(
+      'Template "[a template name from your data]" not found',
+    );
     expect(copied).not.toContain(annotationItem.title);
     expect(copied).toContain(
       "Template document: Report with data-driven partial.md",
     );
+  });
+  it("keeps an engine message that quotes Item data on this computer", async () => {
+    const path = "templates/Report with data in a property.md";
+    const source = `---
+id: vb3Nq7Kd2Rm5
+name: Data in a property
+version: 1.0.0
+contract: 2
+filename: paper
+frontmatter:
+  - key: probe
+    value: { $eval: 'zt.title(1)' }
+---
+Note
+--- zotlit:annotation ---
+Annotation.`;
+    const shown = await obRun(
+      run.vaultId,
+      async ({ app, page, require }, { path, source, item, copy }) => {
+        await using cleanup = new AsyncDisposableStack();
+        const file = cleanup.adopt(await app.vault.create(path, source), (f) =>
+          app.vault.delete(f),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (l) =>
+          l.detach(),
+        );
+        await leaf.setViewState({
+          type: "zotlit-template-workbench",
+          active: true,
+          state: { file: file.path },
+        });
+        await app.workspace.revealLeaf(leaf);
+        const view =
+          leaf.view as import("@zotlit/template-workbench/desktop/view/view.tsx").TemplateWorkbenchView;
+        view.setItem(item);
+        await page.until(
+          "the preview item to be available",
+          () => view.registry.get(view.model.read).status === "ready",
+        );
+        view.registry.set(view.workbench.scheduler.run, undefined);
+        const button = await page.until("Copy error report", () =>
+          [...view.contentEl.querySelectorAll("button")].find(
+            (b) => b.textContent === copy,
+          ),
+        );
+        const { clipboard } = require("electron");
+        clipboard.writeText("");
+        page.press(button, copy);
+        const copied = await page.until("the report on the clipboard", () => {
+          const text = clipboard.readText();
+          return text === "" ? undefined : text;
+        });
+        const local =
+          view.contentEl.querySelector('[data-part="problems-local-evidence"]')
+            ?.textContent ?? "";
+        return { copied, local };
+      },
+      {
+        path,
+        source,
+        item: { id: annotationItem.key, title: annotationItem.title },
+        copy: run.m.workbench_problems_copy(),
+      },
+      { timeoutMs: 30000 },
+    );
+    expect(shown.copied).toContain("Engine message: left out of this copy");
+    expect(shown.copied).not.toContain(annotationItem.title);
+    expect(shown.local).toContain(annotationItem.title);
   });
   it("resolves the incoming Annotation error and opens the remaining Property error", async () => {
     const path = "templates/Report with broken property.md";

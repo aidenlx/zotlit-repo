@@ -23,7 +23,6 @@ import { WorkbenchHostError } from "./host.tsx";
 import type { PreviewMode } from "./model.ts";
 
 import { followEntries } from "#core/document/manifest-patch.ts";
-import { requestData } from "#core/render/request.ts";
 import {
   failedRender,
   renderFailed,
@@ -394,7 +393,9 @@ export function makeRenderSchedulerAtoms<
             failedRender(renderIdentity(request), {
               code: "render-error",
               message: error instanceof Error ? error.message : String(error),
-              evidence: engineEvidence(error, requestData(request)),
+              evidence: engineEvidence(error, "render", {
+                source: request.source,
+              }),
               part: "render",
             }),
           ),

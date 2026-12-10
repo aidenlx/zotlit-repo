@@ -13,42 +13,6 @@ import {
   SAMPLE_ITEMS,
 } from "./index.ts";
 
-const MARK = "ZLMARK";
-const VAULT_MARK = "ZLVAULT";
-const STRUCTURAL = new Set([
-  "$helper",
-  "annotationType",
-  "color",
-  "contentType",
-  "dateAdded",
-  "dateModified",
-  "indexedKey",
-  "itemType",
-  "key",
-  "kind",
-  "linkMode",
-  "primaryCreatorType",
-  "raw",
-  "role",
-  "signature",
-  "type",
-]);
-
-/** Gives every researcher-written string of the data a new value. */
-function rewritten<T>(value: T, next: (old: string) => string): T {
-  if (typeof value === "string") return next(value) as T;
-  if (Array.isArray(value))
-    return value.map((entry: unknown) => rewritten(entry, next)) as T;
-  if (value === null || typeof value !== "object") return value;
-  if ("$helper" in value) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([key, field]) => [
-      key,
-      STRUCTURAL.has(key) ? field : rewritten(field, next),
-    ]),
-  ) as T;
-}
-
 interface Data {
   readonly snapshot: ItemSnapshot;
   readonly annotation: AnnotationExample;
@@ -57,40 +21,44 @@ interface Data {
 const sample = SAMPLE_ITEMS[0]!;
 const example = SAMPLE_ANNOTATIONS[0]!;
 
-function dataOf(
-  next: (old: string) => string,
-  fields: Readonly<Record<string, string>> = {},
-): Data {
-  const roots = rewritten(sample.roots, next);
+/** The sample Item and Annotation with one value in each field the failures read. */
+function dataOf(value: string): Data {
+  const fields = {
+    title: value,
+    publicationTitle: value,
+    abstract: value,
+    extra: value,
+    creators: [{ family: value, given: value, fullName: value }],
+    tags: [value],
+  };
   return {
     snapshot: {
       ...sample,
       roots: {
-        ...roots,
-        note: { ...roots.note, ...fields },
-        filename: { ...roots.filename, ...fields },
+        ...sample.roots,
+        note: { ...sample.roots.note, ...fields },
+        filename: { ...sample.roots.filename, ...fields },
       },
     },
-    annotation: { ...example, root: rewritten(example.root, next) },
+    annotation: {
+      ...example,
+      root: { ...example.root, text: value, comment: value },
+    },
   };
 }
 
-let marks = 0;
-/** A recognisable marker in every researcher-written string of the data. */
-const marked: Data = (() => {
-  const data = dataOf((old) => `${MARK}${++marks}-${old}`);
-  return {
-    ...data,
-    annotation: {
-      ...data.annotation,
-      root: {
-        ...data.annotation.root,
-        text: `${String(data.annotation.root.text)} ${"a long annotation ".repeat(400)}`,
-      },
-    },
-  };
-})();
-const { snapshot } = marked;
+/** Data of every shape that a research library holds. */
+const SHAPES = {
+  "one English word": "read",
+  "a surname": "Smith",
+  "a Chinese title without punctuation": "人工智能与医学影像分析研究进展综述",
+  "a Chinese title with punctuation": "人工智能：医学影像分析（综述）",
+  "a two-character name": "王五",
+  "a Chinese tag": "待读",
+  "a long value": "evidence ".repeat(2000).trim(),
+  "a number": "2024",
+} as const;
+const other = dataOf("Zqxv other value");
 
 function profile(body: string, format = "{{ zt.text }}"): string {
   const start = DEFAULT_PROFILE_SOURCE.replace("# {{ zt.title }}", body);
@@ -102,7 +70,7 @@ function eta(body: string, format = "<%= zt.text %>"): string {
 id: report-probe
 name: Report probe
 version: 1.0.0
-contract: ${snapshot.contractVersion}
+contract: ${sample.contractVersion}
 language: eta
 filename: 'probe'
 frontmatter: []
@@ -119,7 +87,7 @@ function property(value: string): string {
   );
 }
 
-function reports(source: string, data: Data = marked): string[] {
+function reports(source: string, data: Data): string[] {
   const result = renderProfile(source, data.snapshot, {
     annotation: data.annotation,
   });
@@ -133,7 +101,7 @@ function reports(source: string, data: Data = marked): string[] {
         sequence: 1,
         capturedAt: "2026-12-10T00:00:00Z",
         context: {
-          document: `Research/${VAULT_MARK} seminar/Literature.md`,
+          document: "Research/Private seminar/Literature.md",
           language: "liquid",
           root: "note",
           selection: data.snapshot.item.indexedKey,
@@ -143,138 +111,140 @@ function reports(source: string, data: Data = marked): string[] {
   );
 }
 
-const FAILURES = {
-  "a thrown value from data": eta("<% throw new Error(zt.title) %>"),
-  "a cause chain that carries the data": eta(
-    '<% throw new Error("outer", { cause: new Error(zt.abstract ?? zt.title) }) %>',
+/** Reports of one failure with two sets of data, from one call site so both stacks name the same frame. */
+function compared(source: string, data: Data): [string[], string[]] {
+  const [given, others] = [data, other].map((each) => reports(source, each));
+  return [given!, others!];
+}
+
+const RUNTIME_FAILURES = {
+  "a Liquid partial whose name is data": profile("{% render zt.title %}"),
+  "a Liquid include whose name is data": profile(
+    "{% include zt.publicationTitle %}",
   ),
-  "string concatenation before the throw": eta(
-    '<% throw new Error("Bad title: " + zt.title + " by " + zt.creators[0].family) %>',
+  "an Eta error that throws a value": eta("<% throw new Error(zt.title) %>"),
+  "an Eta error that throws a bare value": eta("<% throw zt.title %>"),
+  "an Eta cause chain": eta(
+    '<% throw new Error("outer", { cause: new Error(zt.abstract) }) %>',
   ),
-  "an undefined property on an item field": eta("<%= zt.title.foo.bar %>"),
-  "a cut of a value that the engine quotes": eta("<%= JSON.parse(zt.title) %>"),
-  "a filter that fails on a long annotation": eta(
-    "ok",
-    "<%= JSON.parse(zt.text) %>",
+  "an Eta error built by concatenation": eta(
+    '<% throw new Error("Bad: " + zt.title + " by " + zt.creators[0].family) %>',
   ),
-  "a partial whose name is data": profile("{% render zt.title %}"),
-  "an include whose name is data": profile("{% include zt.publicationTitle %}"),
-  "a missing partial": profile('{% render "no-such-partial" %}'),
-  "a syntax error": profile("{% if zt.title %} unclosed"),
-  "a property that calls a data value": property('{"$eval":"zt.title(1)"}'),
+  "an Eta error with the value in upper case": eta(
+    "<% throw new Error(zt.title.toUpperCase()) %>",
+  ),
+  "an Eta error with a slice of the value": eta(
+    "<% throw new Error(zt.title.slice(1, 4)) %>",
+  ),
+  "V8 cutting the value in JSON.parse": eta(
+    '<%= JSON.parse("x" + zt.title) %>',
+  ),
+  "an Eta undefined property": eta("<%= zt.title.foo.bar %>"),
+  "an Eta include whose name is data": eta("<%~ include(zt.title) %>"),
+  "an Eta annotation failure": eta("ok", '<%= JSON.parse("x" + zt.text) %>'),
+  "a JSON-e call of a data value": property('{"$eval":"zt.title(1)"}'),
+  "a JSON-e time expression from data": property(
+    '{"$eval":"fromNow(zt.title)"}',
+  ),
+  "a JSON-e type error": property('{"$eval":"zt.title - 1"}'),
 } as const;
 
-describe("the copied error report", () => {
-  it("renders the marked data without a failure", () => {
-    expect(
-      renderProfile(DEFAULT_PROFILE_SOURCE, snapshot, {
-        annotation: marked.annotation,
-      }).diagnostics,
-    ).toEqual([]);
+describe("a runtime failure", () => {
+  for (const [shape, value] of Object.entries(SHAPES)) {
+    const data = dataOf(value);
+    it.each(Object.entries(RUNTIME_FAILURES))(
+      `gives the same report for ${shape} as for other data: %s`,
+      (_name, source) => {
+        const [given, others] = compared(source, data);
+        expect(given).toEqual(others);
+      },
+    );
+  }
+
+  it("gives a value read through a getter after the snapshot no way in", () => {
+    const data = dataOf("Zqxv other value");
+    const note = { ...data.snapshot.roots.note };
+    Object.defineProperty(note, "title", {
+      enumerable: true,
+      get: () => "人工智能 read later",
+    });
+    const late: Data = {
+      ...data,
+      snapshot: { ...data.snapshot, roots: { ...data.snapshot.roots, note } },
+    };
+    const [given, others] = compared(
+      RUNTIME_FAILURES["an Eta error that throws a value"],
+      late,
+    );
+    expect(given).toEqual(others);
   });
 
-  it.each(Object.entries(FAILURES))(
-    "holds no template data or vault folder for %s",
-    (_name, source) => {
-      for (const text of reports(source)) {
-        expect(text).not.toContain(MARK);
-        expect(text).not.toContain(VAULT_MARK);
-        expect(text).toContain("Template document: Literature.md");
-        expect(text).not.toContain(import.meta.dirname);
-      }
-    },
-  );
+  it("leaves the engine message out and says where to read it", () => {
+    const [text] = reports(
+      RUNTIME_FAILURES["an Eta error that throws a value"],
+      dataOf("Smith"),
+    );
+    expect(text).toContain(
+      "Engine message: left out of this copy, because it can contain your Zotero data.",
+    );
+    expect(text).toContain("Engine name: Eta RuntimeError");
+    expect(text).toContain("Template document: Literature.md");
+  });
 
-  it("keeps the engine's own words beside the masked data", () => {
-    expect(
-      reports(FAILURES["an undefined property on an item field"])[0],
-    ).toContain("Cannot read properties of undefined (reading 'bar')");
-    expect(reports(FAILURES["a partial whose name is data"])[0]).toContain(
-      'Template "[template data]" not found',
+  it("names a missing partial only when the template writes its name", () => {
+    expect(reports(profile('{% render "missing-note" %}'), other)[0]).toContain(
+      'Engine message:\nTemplate "missing-note" not found',
     );
     expect(
-      reports(FAILURES["a cut of a value that the engine quotes"])[0],
-    ).toContain("is not valid JSON");
+      reports(
+        RUNTIME_FAILURES["a Liquid partial whose name is data"],
+        other,
+      )[0],
+    ).toContain('Template "[a template name from your data]" not found');
   });
 });
 
-/** Words that engine messages hold too; "at", "of" and "not" are shorter than any masked value. */
-const WORDS = [
-  "read",
-  "Template",
-  "found",
-  "line",
-  "string",
-  "undefined",
-  "not",
-  "at",
-  "of",
-  "Error",
-  "illegal",
-];
-let word = 0;
-const ordinary = dataOf(() => WORDS[word++ % WORDS.length]!, {
-  title: "Methods",
-});
-let token = 0;
-const neutral = dataOf(
-  () => `Zqxv${String.fromCodePoint(97 + (token++ % 26))}`,
-  { title: "Zqxvtitle" },
-);
+const ORDINARY = dataOf("read");
 
-const ORDINARY_FAILURES = {
-  "a Liquid syntax error": profile("{% if zt.title %} unclosed"),
-  "an illegal Liquid tag": profile("{% for note i zt.notes %}{% endfor %}"),
-  "an unknown Liquid filter": profile("{{ zt.title | no_such_filter }}"),
-  "a missing partial": profile('{% render "missing-note" %}'),
-  "an Eta undefined property": eta("<%= zt.title.foo.bar %>"),
-  "an Eta syntax error": eta("<%= zt.title( %>"),
-  "a JSON-e type error": property('{"$eval":"zt.title - 1"}'),
-  "a JSON-e undefined property": property('{"$eval":"zt.nowhere.deep"}'),
+const PARSE_FAILURES = {
+  "a Liquid syntax error": [
+    profile("{% if zt.title %} unclosed"),
+    "tag {% if zt.title %} not closed",
+  ],
+  "an illegal Liquid tag": [
+    profile("{% for note i zt.notes %}{% endfor %}"),
+    "illegal tag: {% for note i zt.notes %}",
+  ],
+  "an unknown Liquid filter": [
+    profile("{{ zt.title | no_such_filter }}"),
+    "undefined filter: no_such_filter",
+  ],
+  "an Eta syntax error": [eta("<%= zt.title( %>"), "Bad expression"],
+  "a JSON-e syntax error": [
+    property('{"$eval":"zt.title )"}'),
+    "Found: ) token",
+  ],
 } as const;
 
-describe("data made of ordinary words", () => {
-  it.each(Object.entries(ORDINARY_FAILURES))(
-    "keeps the engine's own words of %s",
-    (_name, source) => {
-      // One call site, so both stacks name the same frame.
-      const [words, plain] = [ordinary, neutral].map((data) =>
-        reports(source, data),
-      );
-      expect(words).toEqual(plain);
+describe("a failure while the template is read", () => {
+  it.each(Object.entries(PARSE_FAILURES))(
+    "keeps the engine's words of %s with data made of ordinary words",
+    (_name, [source, words]) => {
+      const [given, others] = compared(source, ORDINARY);
+      expect(given).toEqual(others);
+      expect(given[0]).toContain(`Engine message:\n${words}`);
     },
   );
-
-  it("masks a one-word title that the engine quotes or gives alone", () => {
-    for (const source of [
-      eta("<% throw new Error(zt.title) %>"),
-      profile("{% render zt.title %}"),
-    ])
-      for (const text of reports(source, ordinary))
-        expect(text).not.toContain("Methods");
-  });
-
-  it("keeps a one-word title inside a sentence of the engine", () => {
-    // The engine's words win here: a plain word inside its sentence cannot be told from them.
-    const [text] = reports(property('{"$eval":"zt.title(1)"}'), ordinary);
-    expect(text).toContain("Methods is not callable");
-  });
 });
 
 describe("the report size limit", () => {
   const long = "x".repeat(REPORT_MAX_LENGTH * 2);
 
   it.each([
-    ["a long engine message", eta(`<% throw new Error("${long}") %>`)],
-    [
-      "a long cause chain",
-      eta(
-        `<% throw new Error("outer", { cause: new Error("${long}", { cause: new Error("${long}") }) }) %>`,
-      ),
-    ],
-    ["a long source excerpt", eta(`<%= zt.title.foo.bar %>${long}`)],
+    ["a long engine message", eta(`<%= zt.title( ${long} %>`)],
+    ["a long source excerpt", profile(`{% if zt.title %} ${long}`)],
   ])("cuts %s to the limit and keeps the closing fields", (_name, source) => {
-    for (const text of reports(source)) {
+    for (const text of reports(source, other)) {
       expect(text.length).toBeLessThanOrEqual(REPORT_MAX_LENGTH);
       expect(text).toContain("[cut to the report limit]");
       expect(text).toContain("Engine version: ");

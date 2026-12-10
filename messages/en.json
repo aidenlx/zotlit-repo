@@ -2025,6 +2025,7 @@
   "workbench_problems_resolved": "This problem is no longer found. Other problems remain.",
   "workbench_problems_technical": "Technical details",
   "workbench_problems_evidence_none": "No engine message is available for this problem.",
+  "workbench_problems_local_message": "Engine message (shown only on this computer and left out of the copied report)",
   "workbench_problems_copy": "Copy error report",
   "workbench_problems_copy_last": "Copy last error report",
   "workbench_problems_copy_done": "Error report copied.",

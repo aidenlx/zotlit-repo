@@ -1,88 +1,66 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
-import type { ReportText } from "./render-report.ts";
+import type {
+  PublicEvidence,
+  PublicRenderReport,
+  ReportText,
+} from "./render-report.ts";
 import {
-  AttemptData,
   captureRenderReport,
   engineEvidence,
   formatRenderReport,
   joinReport,
 } from "./render-report.ts";
 
-describe("ReportText", () => {
-  it("takes no template data, engine text or text built from them", () => {
-    const title = "An item title";
-    const evidence = engineEvidence(new Error(title), AttemptData.none);
+const title = "An item title";
+
+function reportOf(error: unknown) {
+  return captureRenderReport({
+    diagnostic: {
+      code: "render-error",
+      evidence: engineEvidence(error, "render"),
+    },
+    identity: { sourceRevision: "a", snapshotRevision: "b" },
+    trigger: "explicit",
+    sequence: 1,
+    capturedAt: "2026-12-10T00:00:00Z",
+    context: {},
+  });
+}
+
+describe("the copied report", () => {
+  it("takes no raw engine text by type", () => {
+    const evidence = engineEvidence(new Error(title), "render");
     // @ts-expect-error Template data is a plain string: only a mint of render-report.ts makes ReportText.
     const fromData: ReportText = title;
-    // @ts-expect-error Engine text goes into the report only through the mask.
-    const fromEngine: ReportText = evidence.message;
-    // @ts-expect-error A cause chain is engine text too.
-    const fromCause: ReportText = evidence.causes?.[0];
-    // @ts-expect-error Concatenation gives a plain string.
-    const joined: ReportText = `Title: ${title}`;
-    expect([fromData, fromEngine, fromCause, joined]).toHaveLength(4);
-  });
-
-  it("makes every line of the report ReportText", () => {
-    const title = "An item title";
-    const evidence = engineEvidence(new Error(title), AttemptData.none);
     // @ts-expect-error A raw engine message is not a line of the report.
     expect(joinReport([evidence.message])).toBe(title);
     // @ts-expect-error A line built from template data is not ReportText.
     expect(joinReport([`Title: ${title}`])).toBe(`Title: ${title}`);
+    const leak: PublicEvidence = {
+      classes: [],
+      // @ts-expect-error The public part holds no raw engine message.
+      message: evidence.message,
+    };
+    // The copied report reads only the public part of a report.
+    expectTypeOf<PublicRenderReport>().not.toHaveProperty("evidence");
+    expect([fromData, leak]).toHaveLength(2);
   });
 
-  it("keeps the template data an attempt read out of serialized evidence", () => {
-    const read = AttemptData.of({
-      roots: [{ title: "Private title" }],
-      source: "",
-    });
-    expect(
-      JSON.stringify(engineEvidence(new Error("failed"), read)),
-    ).not.toContain("Private title");
-  });
-
-  it("keeps engine text out of a report whose evidence lost its read", () => {
-    const report = captureRenderReport({
-      diagnostic: {
-        code: "render-error",
-        evidence: engineEvidence(
-          new Error("Private title"),
-          AttemptData.of({ roots: [], source: "" }),
-        ),
-      },
-      identity: { sourceRevision: "a", snapshotRevision: "b" },
-      trigger: "explicit",
-      sequence: 1,
-      capturedAt: "2026-12-10T00:00:00Z",
-      context: {},
-    });
-    expect(formatRenderReport(report)).toContain("Private title");
-    const copied = JSON.parse(JSON.stringify(report)) as typeof report;
-    expect(formatRenderReport(copied)).not.toContain("Private title");
-  });
-
-  it("keeps the source excerpt when the attempt's data is out of reach", () => {
-    const context = "1| {{ zt.title\n         ^";
-    const text = formatRenderReport(
-      captureRenderReport({
-        diagnostic: {
-          code: "liquid-syntax-error",
-          evidence: engineEvidence(
-            Object.assign(new Error("Private title"), { context }),
-            AttemptData.unknown,
-          ),
-        },
-        identity: { sourceRevision: "a", snapshotRevision: "b" },
-        trigger: "explicit",
-        sequence: 1,
-        capturedAt: "2026-12-10T00:00:00Z",
-        context: {},
-      }),
+  it("prints no engine text of a runtime failure", () => {
+    const error = Object.assign(
+      new Error(title, { cause: new TypeError(title) }),
+      { context: title, templateName: title },
     );
-    expect(text).toContain(`Source excerpt:\n${context}`);
-    expect(text).not.toContain("Private title");
-    expect(text).toContain("Read it in full in the Problems area");
+    const text = formatRenderReport(reportOf(error));
+    expect(text).not.toContain(title);
+    expect(text).toContain("Engine name: Error");
+    expect(text).toContain("Cause:\nTypeError");
+  });
+
+  it("prints the same text from a JSON copy of the report", () => {
+    const report = reportOf(new Error(title));
+    const copied = JSON.parse(JSON.stringify(report)) as typeof report;
+    expect(formatRenderReport(copied)).toBe(formatRenderReport(report));
   });
 });

@@ -251,17 +251,18 @@ runs it; the End-to-end Run covers what a reader sees.
 
 ## Render
 
-`engineEvidence(error, read)` takes the engine's own account — message, name, stack,
+`engineEvidence(error, phase, template)` takes the engine's own account — message, name, stack,
 the chain behind it, a caret excerpt, and the location the engine named — at
 the boundary that catches a failure, before a diagnostic reduces it to one
-message. `read` is the `AttemptData` of that attempt (`requestData(request)` for
-a render request), so the report can mask the template data that engine text
-quotes. The scheduler pairs it with that attempt through `captureRenderReport`
+message. It also makes the public part that the copied report prints: the
+engine message only for an error made from template text alone
+(`templateTextMessage` of `@zotlit/templates`), the error classes, the
+position, an excerpt cut from the template source, and stack frames. The
+scheduler pairs it with that attempt through `captureRenderReport`
 and hands the result's diagnostics a `report`; `formatRenderReport` is the one
-serializer, so displayed and copied text are the same string. Each line it
-joins is `ReportText`: a mint of `render-report.ts` makes it, and lint refuses a
-cast to it in other files. `fromHost` and `fromVaultPath` take any string, so
-review checks that their callers pass no template data. Its labels and
+serializer, so displayed and copied text are the same string. It takes only the
+public part of a report, and each line it joins is `ReportText`, which lint
+refuses to cast outside `render-report.ts`. Its labels and
 its `unavailable` marker stay English: a report travels to an issue or the
 community, where one format keeps reports comparable. A scheduler's
 `reportContext` names the Template Document, language, rendering root, Item,

@@ -21,7 +21,6 @@ import {
 
 import { WorkbenchDocumentController } from "#core/document/controller.ts";
 import {
-  AttemptData,
   captureRenderReport,
   formatRenderReport,
   engineEvidence,
@@ -63,7 +62,7 @@ describe("problemText", () => {
     expect(text).toContain(
       "illegal tag: {% for annotation i zt.annotations %}",
     );
-    expect(text).toContain(failure.evidence!.stack!.split("\n", 1)[0]);
+    expect(text).toContain(failure.evidence!.public!.frames);
   });
 
   it("shows an unclassified engine error instead of replacing its cause", () => {
@@ -227,7 +226,7 @@ describe("attribution", () => {
     });
     const found = renderDiagnosis({
       ...diagnostic,
-      evidence: engineEvidence(error, AttemptData.none),
+      evidence: engineEvidence(error, "render"),
       part: "render",
     });
 
@@ -409,11 +408,7 @@ describe("attribution", () => {
         code: "render-error",
         part: "render",
         engine: { template: "shared", line, column: 1 },
-        evidence: {
-          name: "RenderError",
-          message: "Unknown filter",
-          read: AttemptData.none,
-        },
+        evidence: { name: "RenderError", message: "Unknown filter" },
         ...(withCall
           ? { callSite: { from: 20, to: 32 }, callIdentity: "render shared" }
           : {}),
@@ -437,11 +432,7 @@ describe("attribution", () => {
       engine: { template: "shared", line: 2, column: 1 },
       callSite: { from: 20, to: 32 },
       callIdentity: "render shared",
-      evidence: {
-        name: "RenderError",
-        message: "Unknown filter",
-        read: AttemptData.none,
-      },
+      evidence: { name: "RenderError", message: "Unknown filter" },
     };
     const afterEdit = { ...first, callSite: { from: 50, to: 62 } };
     expect(renderDiagnosis(afterEdit).id).toBe(renderDiagnosis(first).id);
@@ -462,7 +453,6 @@ describe("attribution", () => {
         name: "RenderError",
         message: "Invalid value",
         causes: ["Missing title"],
-        read: AttemptData.none,
       },
     };
     const second: RenderDiagnostic = {
@@ -471,7 +461,6 @@ describe("attribution", () => {
         name: "RenderError",
         message: "Invalid value",
         causes: ["Missing author"],
-        read: AttemptData.none,
       },
     };
     const diagnoses = workbenchDiagnoses([], [first, second]);
@@ -509,12 +498,12 @@ describe("attribution", () => {
       params: { name: "book-details" },
       part: "render" as const,
       callSite: { from: 10, to: 30 },
-      evidence: { message: "first preview", read: AttemptData.none },
+      evidence: { message: "first preview" },
       report: report("item-one"),
     };
     const second = {
       ...first,
-      evidence: { message: "second preview", read: AttemptData.none },
+      evidence: { message: "second preview" },
       report: report("item-two"),
     };
     const diagnosis = workbenchDiagnoses([], [first, second])[0]!;

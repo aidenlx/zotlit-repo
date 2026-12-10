@@ -17,7 +17,6 @@ import type { RenderCallerSource } from "@zotlit/notes/core/template/render-fail
 import {
   engineEvidence,
   errorChain,
-  AttemptData,
 } from "@zotlit/notes/core/template/render-report.ts";
 import {
   inlineCitation,
@@ -74,7 +73,6 @@ export {
   captureRenderReport,
   engineEvidence,
   formatRenderReport,
-  AttemptData,
 } from "@zotlit/notes/core/template/render-report.ts";
 export type { WorkbenchReportContext } from "@zotlit/notes/core/template/render-report.ts";
 export {
@@ -96,7 +94,6 @@ export { renderFailureDiagnosticWithCallSite } from "./call-attribution.ts";
 export { currentSliceSite } from "./locate.ts";
 export type { RenderCallerSource } from "@zotlit/notes/core/template/render-failure.ts";
 export type { RenderRequest, RenderOptions } from "./request.ts";
-export { requestData } from "./request.ts";
 export { restoreTemplateData } from "@zotlit/notes/core/template-preview/restore-template-data.ts";
 export { SAMPLE_ANNOTATIONS } from "@zotlit/notes/core/template-preview/sample-annotations.ts";
 export type { AnnotationExample } from "@zotlit/notes/core/template-preview/sample-annotations.ts";
@@ -117,10 +114,6 @@ export function renderProfile(
 ): TemplateRenderResult {
   const { annotation: example } = options;
   const identity = renderIdentity({ source, snapshot, ...options });
-  const read = AttemptData.of({
-    roots: [snapshot.roots, example?.root],
-    source,
-  });
   if (snapshot.contractVersion !== CONTRACT_VERSION) {
     return failedRender(identity, {
       code: "contract-version-mismatch",
@@ -136,7 +129,7 @@ export function renderProfile(
     return failedRender(identity, {
       code: "invalid-profile",
       message: errorMessage(error),
-      evidence: engineEvidence(error, read),
+      evidence: engineEvidence(error, "parse", { source }),
       part: "profile",
     });
   }
@@ -172,7 +165,7 @@ export function renderProfile(
         () => "",
       );
     } catch (error) {
-      filenameFailure = filenameErrorDiagnostic(error, caller, read);
+      filenameFailure = filenameErrorDiagnostic(error, caller);
     }
     const annotations = snapshot.roots.annotations.map((annotation, index) => {
       const descriptors = snapshot.descriptors.annotations[index];
@@ -207,7 +200,7 @@ export function renderProfile(
           renderFailureDiagnosticWithCallSite(error, caller),
           caller,
         ),
-        evidence: engineEvidence(error, read),
+        evidence: engineEvidence(error, "render", caller),
         part: "annotation",
       };
     }
@@ -218,7 +211,7 @@ export function renderProfile(
     const frontmatter = evaluateFrontmatter(
       facade,
       document.manifest.frontmatter ?? [],
-      { note, read },
+      note,
     );
     const managedRegion = facade.renderLiteratureNoteTemplateForUpdate(
       document,
@@ -268,7 +261,7 @@ export function renderProfile(
         renderFailureDiagnosticWithCallSite(error, caller),
         caller,
       ),
-      evidence: engineEvidence(error, read),
+      evidence: engineEvidence(error, "render", caller),
       part: isAnnotationError(error) ? "annotation" : "render",
     });
     return {
@@ -289,7 +282,6 @@ export function renderProfile(
 export function filenameErrorDiagnostic(
   error: unknown,
   caller: RenderCallerSource,
-  read: AttemptData,
 ): RenderDiagnostic {
   const {
     sourceSite: _read,
@@ -300,7 +292,7 @@ export function filenameErrorDiagnostic(
   return {
     ...attributed,
     ...(site === undefined ? {} : { sliceSite: site }),
-    evidence: engineEvidence(error, read),
+    evidence: engineEvidence(error, "render", caller),
     part: "filename",
   };
 }
@@ -352,7 +344,7 @@ function withRenderedCitation(
 function evaluateFrontmatter(
   facade: TemplateFacade,
   authored: readonly ManagedFrontmatterEntry[],
-  { note, read }: { readonly note: object; readonly read: AttemptData },
+  note: object,
 ): {
   properties: readonly RenderedProperty[];
   fold: readonly RenderedProperty[];
@@ -400,7 +392,7 @@ function evaluateFrontmatter(
         : [],
     ),
     ...errors.map((error) =>
-      propertyErrorDiagnostic(error, authored[error.position - 1], read),
+      propertyErrorDiagnostic(error, authored[error.position - 1]),
     ),
     ...conflicts,
   ].toSorted(byPosition);
@@ -438,13 +430,12 @@ function errorMessage(error: unknown): string {
 export function propertyErrorDiagnostic(
   { key, position, error }: ManagedFrontmatterEvaluationError,
   authored: ManagedFrontmatterEntry | undefined,
-  read: AttemptData,
 ): RenderDiagnostic & { readonly position: number } {
   const site = entrySite(error, authored);
   return {
     code: "property-error",
     message: errorMessage(error),
-    evidence: engineEvidence(error, read),
+    evidence: engineEvidence(error, "render"),
     params: { key, detail: engineClause(error) },
     part: "properties",
     position,

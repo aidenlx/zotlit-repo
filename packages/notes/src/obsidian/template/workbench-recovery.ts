@@ -15,7 +15,6 @@ import { renderFailureDiagnostic } from "#core/template/render-failure.ts";
 import {
   captureRenderReport,
   engineEvidence,
-  AttemptData,
 } from "#core/template/render-report.ts";
 
 export interface ArrivingProblem {
@@ -59,7 +58,7 @@ export function missingPartialNotice(
     error instanceof MissingPartialError ? error.documentPath : undefined;
   const classified = {
     ...renderFailureDiagnostic(error, { source: "", language: "liquid" }),
-    evidence: engineEvidence(error, AttemptData.unknown),
+    evidence: engineEvidence(error, "render"),
     part: "render" as const,
   };
   const captured = captureRenderReport({

@@ -735,7 +735,7 @@ it("reports the attempt a failure came from, not the draft the reader moved on t
     templateSourceRevision("Draft two"),
   );
   const text = formatRenderReport(captured);
-  expect(text).toContain(`Source excerpt:\n${context}`);
+  expect(text).toContain("Engine message: left out of this copy");
   expect(text).toContain("Template document: paper.md");
   expect(text).toContain("Attempt: 1");
 

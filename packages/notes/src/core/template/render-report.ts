@@ -1,5 +1,11 @@
 import { Array as Arr } from "effect";
 
+import { MissingTemplateError, TemplateError } from "@zotlit/templates/facade";
+import {
+  errorClassName,
+  templateTextMessage,
+} from "@zotlit/templates/template-text-error";
+
 import type {
   RenderCaller,
   RenderDiagnostic,
@@ -12,168 +18,22 @@ export const REPORT_UNAVAILABLE = "unavailable";
 /** The copied report is at most this many characters long. */
 export const REPORT_MAX_LENGTH = 12_000;
 
-const TEMPLATE_DATA = "[template data]";
-const WITHHELD =
-  "[left out: this text can contain your Zotero data. Read it in full in the Problems area of the Template Workbench]";
+const MESSAGE_LEFT_OUT =
+  "left out of this copy, because it can contain your Zotero data. Open Technical details in the Problems area of the Template Workbench to read it on your computer.";
+const NAME_LEFT_OUT = "[a template name from your data]";
 const CUT = "\n[cut to the report limit]";
-const SHORTEST_MASKED = 4;
-const QUOTES = ['"', "'", "`"];
-
-/**
- * The template data that one attempt read, kept to mask it out of engine text
- * before that text goes into the copied report. It stays local: it serializes
- * to nothing.
- */
-export class AttemptData {
-  /** An attempt that read no template data, such as a document parse. */
-  static readonly none = new AttemptData([], "");
-  /** A failure caught where its template data is out of reach: its engine text stays out of the report. */
-  static readonly unknown = new AttemptData(null, "");
-
-  static of(read: {
-    readonly roots: readonly unknown[];
-    readonly source: string;
-  }): AttemptData {
-    return new AttemptData(read.roots, read.source);
-  }
-
-  readonly #roots: readonly unknown[] | null;
-  readonly #source: string;
-  #values: readonly string[] | undefined;
-
-  private constructor(roots: readonly unknown[] | null, source: string) {
-    this.#roots = roots;
-    this.#source = source;
-  }
-
-  toJSON(): undefined {
-    return undefined;
-  }
-
-  mask(text: string): string {
-    if (this.#roots === null) return WITHHELD;
-    const values = (this.#values ??= dataValues(this.#roots, this.#source));
-    if (values.length === 0) return text;
-    const hidden = new Uint8Array(text.length);
-    for (const value of values) {
-      const word = PLAIN_WORD.test(value);
-      for (
-        let at = text.indexOf(value);
-        at >= 0;
-        at = text.indexOf(value, at + 1)
-      )
-        if (!word || standsAlone(text, at, at + value.length))
-          hidden.fill(1, at, at + value.length);
-    }
-    for (const { from, to } of quotedRuns(text)) {
-      const fragment = text.slice(from, to);
-      if (
-        !this.#source.includes(fragment) &&
-        values.some((value) =>
-          PLAIN_WORD.test(fragment)
-            ? value === fragment
-            : value.includes(fragment),
-        )
-      )
-        hidden.fill(1, from, to);
-    }
-    let masked = "";
-    for (let at = 0; at < text.length; at++) {
-      if (hidden[at] === 0) masked += text[at];
-      else if (at === 0 || hidden[at - 1] === 0) masked += TEMPLATE_DATA;
-    }
-    return masked;
-  }
-}
-
-/**
- * A value of one plain word can be a word the engine writes too ("read", "line",
- * "Template"), so it is masked only where it stands alone: a whole line, a whole
- * message after the error name, or a whole quoted run. Elsewhere it stays.
- */
-const PLAIN_WORD = /^\p{L}+$/u;
-const ERROR_NAME = /^[\w$]*: $/u;
-
-function standsAlone(text: string, from: number, to: number): boolean {
-  const quote = text[from - 1];
-  if (quote !== undefined && QUOTES.includes(quote) && text[to] === quote)
-    return true;
-  const lineEnd = text.indexOf("\n", to);
-  const after = lineEnd < 0 ? text.slice(to) : text.slice(to, lineEnd);
-  const before = text.slice(text.lastIndexOf("\n", from - 1) + 1, from);
-  return after === "" && (before === "" || ERROR_NAME.test(before));
-}
-
-function dataValues(roots: readonly unknown[], source: string): string[] {
-  const found = new Set<string>();
-  const seen = new Set<object>();
-  const pending: unknown[] = [...roots];
-  while (pending.length > 0) {
-    const value = pending.pop();
-    if (typeof value === "string") {
-      if (value.length >= SHORTEST_MASKED && !source.includes(value))
-        found.add(value);
-      continue;
-    }
-    if (value === null || typeof value !== "object" || seen.has(value))
-      continue;
-    seen.add(value);
-    if (Arr.isArray(value)) {
-      pending.push(...value);
-      continue;
-    }
-    // A helper descriptor describes the template API, not the Item.
-    if ("$helper" in value) continue;
-    for (const key of Object.keys(value)) {
-      // Read stored values only: a getter can load lazy data.
-      const property = Object.getOwnPropertyDescriptor(value, key);
-      if (property !== undefined && "value" in property)
-        pending.push(property.value);
-    }
-  }
-  return [...found].toSorted((a, b) => b.length - a.length);
-}
-
-/**
- * Engines quote a cut piece of a value, as V8's JSON.parse quotes the first
- * characters of its input, so a quoted run inside a value is template data too.
- */
-function quotedRuns(text: string): { from: number; to: number }[] {
-  const runs: { from: number; to: number }[] = [];
-  let open: { quote: string; at: number } | null = null;
-  for (let at = 0; at < text.length; at++) {
-    const char = text[at]!;
-    if (char === "\n") open = null;
-    else if (open === null) {
-      if (QUOTES.includes(char)) open = { quote: char, at };
-    } else if (char === open.quote) {
-      if (at - open.at - 1 >= SHORTEST_MASKED)
-        runs.push({ from: open.at + 1, to: at });
-      open = null;
-    }
-  }
-  return runs;
-}
 
 declare const reportTextBrand: unique symbol;
 
 /**
- * Text that the copied report may hold. Only the mints below make it, and each
- * names where its text comes from.
+ * Text that the copied report may hold. Only the mints of this module make it,
+ * and each names where its text comes from.
  */
 export type ReportText = string & { readonly [reportTextBrand]: true };
 
 /** Text that the host computes without template data: a code, a revision, a key, a version, a time. */
 function fromHost(value: string | number | undefined): ReportText | undefined {
   return value === undefined ? undefined : (String(value) as ReportText);
-}
-
-/** Text that came out of the template engine: the template data the attempt read is masked. */
-function fromEngine(
-  text: string | undefined,
-  read: AttemptData,
-): ReportText | undefined {
-  return text === undefined ? undefined : (read.mask(text) as ReportText);
 }
 
 /** A vault path: the report keeps the file name, and the folders stay local. */
@@ -183,48 +43,196 @@ function fromVaultPath(path: string | undefined): ReportText | undefined {
     : (path.slice(path.lastIndexOf("/") + 1) as ReportText);
 }
 
-/**
- * A source excerpt quotes the template, the researcher's own text: it keeps
- * its lines when the attempt's template data is out of reach.
- */
-function fromTemplateSource(
-  text: string | undefined,
-  read: AttemptData,
-): ReportText | undefined {
-  return fromEngine(
-    text,
-    read === AttemptData.unknown ? AttemptData.none : read,
-  );
+/** The text of a template, cut from the template source itself. */
+function fromTemplateText(text: string): ReportText {
+  return text as ReportText;
 }
 
+/**
+ * The phase in which a failure was caught. `parse`: the site holds no template
+ * data, as when a document is parsed. `render`: the template ran with data.
+ */
+export type FailurePhase = "parse" | "render";
+
+/** The template whose source the failed attempt read. */
+export interface FailedTemplate {
+  readonly source: string;
+  readonly profileId?: string;
+}
+
+/**
+ * What the copied report may print of a failure. It is made where the failure
+ * is classified and holds no engine text that can quote template data.
+ */
+export interface PublicEvidence {
+  /** The engine's message, only for an error made from template text alone. */
+  readonly message?: ReportText;
+  /** The classes of the error chain, from a fixed list. */
+  readonly classes: readonly ReportText[];
+  readonly location?: ReportText;
+  readonly caller?: ReportText;
+  readonly excerpt?: ReportText;
+  /** Stack frame lines only, with the file name of each path. */
+  readonly frames?: ReportText;
+}
+
+const PROFILE_PARTS = new Set(["body", "managed", "annotation", "filename"]);
+const FIXED_TEMPLATES = new Set(["annotation", "citation"]);
+
+/** A template name, when the template source writes it; else a fixed placeholder. */
+function publicName(
+  name: string,
+  template: FailedTemplate | undefined,
+): ReportText {
+  if (FIXED_TEMPLATES.has(name)) return name as ReportText;
+  if (template === undefined) return NAME_LEFT_OUT as ReportText;
+  const { source, profileId } = template;
+  const part = profileId === undefined ? undefined : `${profileId}:`;
+  if (
+    part !== undefined &&
+    name.startsWith(part) &&
+    PROFILE_PARTS.has(name.slice(part.length)) &&
+    source.includes(profileId!)
+  )
+    return name as ReportText;
+  const written = ['"', "'", "`"].some((quote) =>
+    source.includes(`${quote}${name}${quote}`),
+  );
+  return (
+    written || source.includes(`name: ${name}\n`) ? name : NAME_LEFT_OUT
+  ) as ReportText;
+}
+
+interface LiquidToken {
+  readonly file?: string;
+  readonly input: string;
+  readonly begin: number;
+}
+
+function liquidToken(error: Error): LiquidToken | undefined {
+  const token: unknown = (error as { token?: unknown }).token;
+  if (token === null || typeof token !== "object") return undefined;
+  const { file, input, begin } = token as Record<string, unknown>;
+  return typeof input === "string" && typeof begin === "number"
+    ? { ...(typeof file === "string" ? { file } : {}), input, begin }
+    : undefined;
+}
+
+function tokenPosition({ input, begin }: LiquidToken): {
+  line: number;
+  column: number;
+} {
+  const before = input.slice(0, begin);
+  return {
+    line: before.split("\n").length,
+    column: begin - (before.lastIndexOf("\n") + 1) + 1,
+  };
+}
+
+/** Two lines of the template around the failed token, with a caret. */
+function tokenExcerpt(token: LiquidToken): ReportText {
+  const { line, column } = tokenPosition(token);
+  const lines = token.input.split("\n");
+  const first = Math.max(line - 2, 1);
+  const last = Math.min(line + 2, lines.length);
+  const width = String(last).length;
+  const out: string[] = [];
+  for (let at = first; at <= last; at++) {
+    const prefix = `${at === line ? ">> " : "   "}${String(at).padStart(width)}| `;
+    out.push(`${prefix}${lines[at - 1]}`);
+    if (at === line) out.push(`${" ".repeat(prefix.length + column - 1)}^`);
+  }
+  return fromTemplateText(out.join("\n"));
+}
+
+const FRAME = /^\s+at\s/u;
 const FRAME_FOLDERS =
   /([(\s])(?:[a-z]+:\/\/\/?)?(?:[a-z]:)?[\\/][^\s():]*[\\/]/giu;
 
-/**
- * Engine stack frames name code, and keep only the file name of each path;
- * the other lines of a stack repeat the message.
- */
-function fromEngineStack(
-  stack: string | undefined,
-  read: AttemptData,
-): ReportText | undefined {
+/** The frame lines of a stack name code; the other lines repeat engine messages. */
+function stackFrames(stack: string | undefined): ReportText | undefined {
   if (stack === undefined) return undefined;
-  const lines: string[] = [];
-  let message: string[] = [];
-  const flush = () => {
-    if (message.length > 0) lines.push(read.mask(message.join("\n")));
-    message = [];
-  };
-  for (const line of stack.split("\n")) {
-    if (/^\s+at\s/u.test(line)) {
-      flush();
-      lines.push(line.replaceAll(FRAME_FOLDERS, "$1"));
-    } else message.push(line);
-  }
-  flush();
-  return lines.join("\n") as ReportText;
+  const frames = stack
+    .split("\n")
+    .filter((line) => FRAME.test(line))
+    .map((line) => line.replaceAll(FRAME_FOLDERS, "$1"));
+  return frames.length === 0 ? undefined : (frames.join("\n") as ReportText);
 }
 
+function publicMessage(
+  chain: readonly Error[],
+  phase: FailurePhase,
+  template: FailedTemplate | undefined,
+): ReportText | undefined {
+  for (const link of chain) {
+    const text = templateTextMessage(link);
+    if (text !== undefined) return text as ReportText;
+  }
+  const head = chain[0];
+  if (phase === "parse") return head?.message as ReportText | undefined;
+  const missing = chain.find(
+    (link): link is MissingTemplateError =>
+      link instanceof MissingTemplateError,
+  );
+  // ZotLit's own message, built from the one field of the class.
+  return missing === undefined
+    ? undefined
+    : (`Template "${publicName(missing.templateName, template)}" not found` as ReportText);
+}
+
+function publicLocation(
+  chain: readonly Error[],
+  template: FailedTemplate | undefined,
+): ReportText | undefined {
+  for (const link of chain) {
+    if (link instanceof MissingTemplateError) return undefined;
+    const token = liquidToken(link);
+    if (token?.file !== undefined) {
+      const { line, column } = tokenPosition(token);
+      return `${publicName(token.file, template)}:${line}:${column}` as ReportText;
+    }
+    if (link instanceof TemplateError)
+      return publicName(link.templateName, template);
+  }
+  return undefined;
+}
+
+function publicCaller(chain: readonly Error[]): ReportText | undefined {
+  for (const link of chain) {
+    const path: unknown = (link as { documentPath?: unknown }).documentPath;
+    if (typeof path === "string" && path.endsWith(".md"))
+      return fromVaultPath(path);
+  }
+  return undefined;
+}
+
+function publicEvidence(
+  error: unknown,
+  phase: FailurePhase,
+  template: FailedTemplate | undefined,
+): PublicEvidence {
+  const chain = errorChain(error);
+  if (chain.length === 0)
+    return {
+      classes: [],
+      ...(phase === "parse" ? { message: String(error) as ReportText } : {}),
+    };
+  const message = publicMessage(chain, phase, template);
+  const location = publicLocation(chain, template);
+  const caller = publicCaller(chain);
+  const token = chain.map(liquidToken).find((found) => found !== undefined);
+  const frames = stackFrames(chain[0]!.stack);
+  return {
+    ...(message === undefined ? {} : { message }),
+    classes: chain.map((link) => errorClassName(link) as ReportText),
+    ...(location === undefined ? {} : { location }),
+    ...(caller === undefined ? {} : { caller }),
+    ...(token === undefined ? {} : { excerpt: tokenExcerpt(token) }),
+    ...(frames === undefined ? {} : { frames }),
+  };
+}
+
+/** What the Workbench Problems area and the local CLI read: the raw engine text. */
 export interface EngineEvidence {
   readonly message: string;
   readonly name?: string;
@@ -232,7 +240,8 @@ export interface EngineEvidence {
   readonly causes?: readonly string[];
   readonly context?: string;
   readonly reportedLocation?: string;
-  readonly read: AttemptData;
+  /** What the copied report may print; absent, the report prints no engine text. */
+  readonly public?: PublicEvidence;
 }
 
 export interface WorkbenchReportContext {
@@ -245,11 +254,10 @@ export interface WorkbenchReportContext {
   readonly engineVersion?: string;
 }
 
-export interface RenderReport {
+/** The part of a report that the copied text is made from. */
+export interface PublicRenderReport {
   readonly code: string;
-  readonly evidence?: EngineEvidence;
-  readonly engineLocation?: string;
-  readonly caller?: string;
+  readonly public?: PublicEvidence;
   readonly repairTarget?: string;
   readonly section?: string;
   readonly capturedAt: string;
@@ -257,6 +265,13 @@ export interface RenderReport {
   readonly sequence?: number;
   readonly identity: RenderIdentity;
   readonly context: WorkbenchReportContext;
+}
+
+/** A captured report: the public part, and the raw evidence that stays local. */
+export interface RenderReport extends PublicRenderReport {
+  readonly evidence?: EngineEvidence;
+  readonly engineLocation?: string;
+  readonly caller?: string;
 }
 
 export function errorChain(error: unknown): readonly Error[] {
@@ -314,16 +329,19 @@ function engineReportedLocation(error: Error): string | undefined {
 }
 
 /**
- * The engine's own account of a failure, taken where the failure is caught. The
- * caller names the template data the attempt read, so that the report can mask it.
+ * The engine's own account of a failure, taken where the failure is caught: the
+ * raw text for the researcher's own screen, and the public part for the copied
+ * report. The caller names the phase and the template the attempt read.
  */
 export function engineEvidence(
   error: unknown,
-  read: AttemptData,
+  phase: FailurePhase,
+  template?: FailedTemplate,
 ): EngineEvidence {
   const chain = errorChain(error);
   const head = chain[0];
-  if (head === undefined) return { message: String(error), read };
+  const evidence = publicEvidence(error, phase, template);
+  if (head === undefined) return { message: String(error), public: evidence };
   const causes = chain
     .slice(1)
     .map(({ message }) => message)
@@ -339,7 +357,7 @@ export function engineEvidence(
     ...(causes.length > 0 ? { causes } : {}),
     ...(context === undefined ? {} : { context }),
     ...(reportedLocation === undefined ? {} : { reportedLocation }),
-    read,
+    public: evidence,
   };
 }
 
@@ -425,6 +443,9 @@ export function captureRenderReport({
     ...(diagnostic.evidence === undefined
       ? {}
       : { evidence: diagnostic.evidence }),
+    ...(diagnostic.evidence?.public === undefined
+      ? {}
+      : { public: diagnostic.evidence.public }),
     ...(engineLocation === undefined ? {} : { engineLocation }),
     ...(caller === undefined ? {} : { caller }),
     ...(repairTarget === undefined ? {} : { repairTarget }),
@@ -442,7 +463,6 @@ const LABELS = [
   "Problem code",
   "Engine name",
   "Reported location",
-  "Engine location",
   "Calling template",
   "Repair target",
   "Document section",
@@ -529,31 +549,25 @@ function cut(text: ReportText, by: number): ReportText {
   return `${text.slice(0, Math.max(0, text.length - by - CUT.length))}${CUT}` as ReportText;
 }
 
-/** The copied report: every value in it is ReportText, so each one passed a mint that names its source. */
-export function formatRenderReport(report: RenderReport): string {
-  const { evidence, identity, context } = report;
-  // Evidence that lost its read (a JSON copy) has no data to mask with: its engine text stays out.
-  const read =
-    evidence?.read instanceof AttemptData ? evidence.read : AttemptData.unknown;
+/**
+ * The copied report. It reads only the public part of a report, and each of
+ * its lines is ReportText.
+ */
+export function formatRenderReport(report: PublicRenderReport): string {
+  const { identity, context } = report;
+  const evidence = report.public;
   const compose = (free: FreeText) =>
     joinReport([
       TITLE,
       BLANK,
-      block("Engine message", free.message),
+      free.message === undefined && evidence !== undefined
+        ? (`Engine message: ${MESSAGE_LEFT_OUT}` as ReportText)
+        : block("Engine message", free.message),
       BLANK,
       field("Problem code", fromHost(report.code)),
-      field("Engine name", fromEngine(evidence?.name, read)),
-      field(
-        "Reported location",
-        fromEngine(
-          evidence?.reportedLocation === undefined
-            ? undefined
-            : fromVaultPath(evidence.reportedLocation),
-          read,
-        ),
-      ),
-      field("Engine location", fromEngine(report.engineLocation, read)),
-      field("Calling template", fromEngine(fromVaultPath(report.caller), read)),
+      field("Engine name", evidence?.classes[0]),
+      field("Reported location", evidence?.location),
+      field("Calling template", evidence?.caller),
       field("Repair target", fromHost(report.repairTarget)),
       field("Document section", fromHost(report.section)),
       BLANK,
@@ -577,11 +591,12 @@ export function formatRenderReport(report: RenderReport): string {
       field("Host version", fromHost(context.hostVersion)),
       field("Engine version", fromHost(context.engineVersion)),
     ]);
+  const causes = evidence?.classes.slice(1) ?? [];
   let free: FreeText = {
-    message: fromEngine(evidence?.message, read),
-    cause: fromEngine(evidence?.causes?.join("\n"), read),
-    excerpt: fromTemplateSource(evidence?.context, read),
-    stack: fromEngineStack(evidence?.stack, read),
+    ...(evidence?.message === undefined ? {} : { message: evidence.message }),
+    ...(causes.length === 0 ? {} : { cause: causes.join("\n") as ReportText }),
+    ...(evidence?.excerpt === undefined ? {} : { excerpt: evidence.excerpt }),
+    ...(evidence?.frames === undefined ? {} : { stack: evidence.frames }),
   };
   let text = compose(free);
   for (const part of CUT_ORDER) {

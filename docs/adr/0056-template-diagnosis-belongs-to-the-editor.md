@@ -48,9 +48,9 @@ explanation with their original evidence; unavailable locations are stated
 explicitly. Technical details start collapsed, with Copy error report
 available beside the disclosure.
 
-The copied report preserves the original engine message and available error
-name, stack, causes, source excerpt, and reported location. Unavailable
-fields are marked explicitly. The report's own
+The copied report keeps the error classes, stack frames, source excerpt, and
+reported location, and the original engine message of a failure raised while
+the template is read. Unavailable fields are marked explicitly. The report's own
 labels and its `unavailable` marker stay English whatever language the
 explanation above them is read in, keeping pasted reports comparable alongside
 untranslated engine output, while the explanation, disclosure label, and
@@ -58,10 +58,10 @@ reporting controls stay localized. The report remains tied to that attempt
 while the reader edits or changes the selection. Technical details shows the
 exact report text, and Copy error report remains available while that
 disclosure is collapsed. This gives issue investigation the original evidence while researchers can work from the plain explanation.
-Researchers paste the copied report in public forums to ask for help, so the
-report masks the template data that engine text quotes and names each template
-file without its vault folders; logs and template data reach a helper only
-through their own collection steps.
+Researchers paste the copied report in public forums to ask for help, so it
+holds no text that can quote their Zotero data: the message of a failure while
+the template runs with data stays on their computer, and each template file is
+named without its vault folders.
 
 Preview retention is per preview surface. One attempt renders the note name,
 the note body, the annotation, the Citation text, and a Shared Partial apart:
