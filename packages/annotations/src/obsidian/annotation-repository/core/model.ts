@@ -11,7 +11,6 @@ import type {
   MutationState,
   TextField,
   WriteFailure,
-  WriteRequest,
   WriteTarget,
 } from "#obsidian/annotation-repository/write.ts";
 import type { Mutation, QueryKey } from "@tanstack/query-core";
@@ -33,6 +32,7 @@ import type { QueryClients } from "@zotlit/plugin-services/core/query-client/ser
 import type {
   LocalApiAnnotation,
   LocalApiSource,
+  LocalWrite,
   ZoteroLocalApi,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -123,7 +123,7 @@ export interface TagDraft {
 
 interface TextFieldSpec {
   valueOf: (record: AnnotationRecord) => string | null;
-  request: (target: WriteTarget, value: string) => WriteRequest;
+  request: (target: WriteTarget, value: string) => LocalWrite;
   propose: (value: string) => ProposedFields;
 }
 

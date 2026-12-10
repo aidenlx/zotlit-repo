@@ -20,10 +20,13 @@ import {
   writeAccepted,
   SERVER_ID,
 } from "./__fixtures__.ts";
-import type { ZoteroLocalApi } from "./service.ts";
+import type { LocalWrite, ZoteroLocalApi } from "./service.ts";
 
-const ITEM_PATH = "/api/users/0/items/PUPR5FG5";
-const PERSONAL = "users/0";
+const ITEM_PATCH: LocalWrite = {
+  endpoint: "updateItem",
+  params: { libraryType: "users", libraryID: 0, itemKey: "PUPR5FG5" },
+  payload: { version: 11 },
+};
 
 const OTHER_SERVER_ID = "Zzzz11119999";
 
@@ -64,10 +67,9 @@ it("refuses an Allow, and keeps no key to send", async () => {
   const grant = await bridge.runPromise(service.authorize);
   const sent = requests.length;
   const write = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-      body: '{"annotationColor":"#ff6666"}',
+    service.authorizedSend({
+      ...ITEM_PATCH,
+      payload: { version: 11, annotationColor: "#ff6666" },
     }),
   );
 
@@ -89,12 +91,7 @@ it("refuses an Always Allow that the device cannot save", async () => {
 
   const grant = await bridge.runPromise(service.authorize);
   const sent = requests.length;
-  const write = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
+  const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(grant).toEqual({ failure: { kind: "not-saved" } });
   expect(credentials.record).toBeNull();
@@ -110,18 +107,8 @@ it("writes an Always Allow to the store and never holds it in memory", async () 
   });
 
   const grant = await bridge.runPromise(service.authorize);
-  await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
-  await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
+  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(grant).toEqual({ value: undefined });
   expect(credentials.record).toEqual({
@@ -175,9 +162,7 @@ it.each(rememberedGrants)(
 
     const grant = await bridge.runPromise(service.authorize);
     const sent = requests.length;
-    const write = await bridge.runPromise(
-      service.authorizedSend(ITEM_PATH, { library: PERSONAL, method: "PATCH" }),
-    );
+    const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
     expect(grant).toEqual({ failure: { kind: "not-confirmed" } });
     expect(confirmGrant).toHaveBeenCalledOnce();
@@ -321,9 +306,7 @@ it("keeps editing off and the earlier key unused when the researcher declines it
 
   const grant = await bridge.runPromise(service.authorize);
   const sent = requests.length;
-  const write = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, { library: PERSONAL, method: "PATCH" }),
-  );
+  const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(grant).toEqual({ failure: { kind: "not-confirmed" } });
   expect(credentials.writes).toEqual([]);
@@ -445,18 +428,8 @@ it("marks one library read-only for the session, and stops sending to it", async
   });
   await bridge.runPromise(service.authorize);
 
-  const refused = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
-  const again = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
+  const refused = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
+  const again = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(refused).toEqual({ failure: { kind: "library-read-only" } });
   expect(again).toEqual({ failure: { kind: "library-read-only" } });
@@ -478,12 +451,7 @@ it("lets the next Capability Probe retire a read-only library, and says so", asy
   const retired = vi.fn();
   stack.defer(bridge.subscribe(service.writeRefusalsRetired, retired));
   await bridge.runPromise(service.authorize);
-  await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
+  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(
     bridge.runSync(service.writeStateFor("PUPR5FG5")).libraryReadOnly,
@@ -525,12 +493,7 @@ it("announces a swapped Zotero database from the probe that adopts it", async ()
       resolve(id);
     });
   });
-  await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
+  await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(await announced).toBe(OTHER_SERVER_ID);
   await bridge.runPromise(service.probe);
@@ -546,12 +509,7 @@ it("invalidates the record keyless when Zotero rejects the key", async () => {
   );
   await bridge.runPromise(service.probe);
 
-  const refused = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
+  const refused = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(refused).toEqual({ failure: { kind: "unauthorized" } });
   expect(credentials.writes).toEqual([{ serverID: SERVER_ID }]);
@@ -715,12 +673,7 @@ it("answers a write with no session without reaching Zotero", async () => {
   });
   await bridge.runPromise(service.probe);
 
-  const refused = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, {
-      library: PERSONAL,
-      method: "PATCH",
-    }),
-  );
+  const refused = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(refused).toEqual({ failure: { kind: "unreachable" } });
   expect(requests.filter(({ method }) => method === "PATCH")).toHaveLength(0);
@@ -777,14 +730,9 @@ it("disables editing when a remembered grant was removed outside ZotLit", async 
   await bridge.runPromise(service.probe);
   await credentials.forget();
   const sent = requests.length;
-  expect(
-    await bridge.runPromise(
-      service.authorizedSend(ITEM_PATH, {
-        library: PERSONAL,
-        method: "PATCH",
-      }),
-    ),
-  ).toEqual({ failure: { kind: "unauthorized" } });
+  expect(await bridge.runPromise(service.authorizedSend(ITEM_PATCH))).toEqual({
+    failure: { kind: "unauthorized" },
+  });
   expect(capabilityInput(service, bridge).authorized).toBe(false);
   expect(requests.slice(sent)).toEqual([]);
 });
@@ -812,9 +760,7 @@ it("keeps the write key out of the log when Zotero's HTTP server does not answer
   );
 
   await bridge.runPromise(service.authorize);
-  const write = await bridge.runPromise(
-    service.authorizedSend(ITEM_PATH, { library: PERSONAL, method: "PATCH" }),
-  );
+  const write = await bridge.runPromise(service.authorizedSend(ITEM_PATCH));
 
   expect(write).toEqual({ failure: { kind: "unreachable" } });
   expect(

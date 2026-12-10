@@ -16,7 +16,6 @@ import type {
   TextField,
   WriteConflict,
   WriteFailure,
-  WriteRequest,
   WriteTarget,
 } from "#obsidian/annotation-repository/write.ts";
 import {
@@ -35,12 +34,13 @@ import { parseAnnotationPosition } from "@zotlit/db";
 import { valueOr } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import {
-  libraryPath,
+  libraryParams,
   readCreateResult,
 } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 import type {
   LocalApiFailure,
   LocalApiSource,
+  LocalWrite,
 } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -126,7 +126,7 @@ type WriteTurn = (
 ) => Effect.Effect<MutationState, WriteReadError>;
 
 type Command = WriteAttempt & {
-  request: (target: WriteTarget, record: AnnotationRecord) => WriteRequest;
+  request: (target: WriteTarget, record: AnnotationRecord) => LocalWrite;
   settle?: "re-read" | "drop";
   join?: HistoryJoin;
   propose?: (record: AnnotationRecord) => ProposedFields;
@@ -137,7 +137,7 @@ type Command = WriteAttempt & {
 type QueuedCommand = WriteAttempt & {
   expectedServerID: string | null;
   generation: number;
-  request: (target: WriteTarget, record: AnnotationRecord) => WriteRequest;
+  request: (target: WriteTarget, record: AnnotationRecord) => LocalWrite;
   settle?: "re-read" | "drop";
   join?: HistoryJoin;
   gather?: GroupWrites;
@@ -212,19 +212,17 @@ const sendCreate = Effect.fnUntraced(function* (
   const blocked = yield* writeBlocked(core, attachmentKey);
   if (blocked) return { kind: "failed", failure: blocked };
 
-  const library = libraryPath(parsed);
-  const request = createRequest(library, whole, core.writeToken());
+  const request = createRequest(
+    libraryParams(parsed),
+    whole,
+    core.writeToken(),
+  );
   const source = yield* compatibleApiSource(core, attachmentKey);
-  const reply = yield* core.localApi.authorizedSend(request.path, {
-    library,
-    method: request.method,
-    headers: request.headers,
-    body: request.body,
-  });
+  const reply = yield* core.localApi.authorizedSend(request);
   const created =
     "failure" in reply
       ? reply
-      : readCreateResult(reply.value.text, {
+      : readCreateResult(reply.value, {
           parentKey: attachmentKey,
           type: whole.type,
         });
@@ -249,7 +247,7 @@ const sendCreate = Effect.fnUntraced(function* (
   }
 
   const annotationKey = created.value.key;
-  rememberAcknowledgedRevision(core, attachmentKey, reply.value.headers);
+  rememberAcknowledgedRevision(core, attachmentKey, reply.value.version);
   const record = fromLocalApi(created.value);
   if (
     !(yield* publishApiChange(
@@ -617,19 +615,14 @@ const runCommand: (
     }
 
     const lock = core.locks.get(held.attachmentKey)?.get(annotationKey)?.reason;
-    const library = libraryPath(parsed);
-    const { path, method, headers, body } = command.request(
-      { library, key: parsed.key, version },
+    const request = command.request(
+      { library: libraryParams(parsed), key: parsed.key, version },
       held.record,
     );
+    const { endpoint } = request;
     const source = yield* compatibleApiSource(core, held.attachmentKey);
     if (command.progress) command.progress.answer = null;
-    const reply = yield* core.localApi.authorizedSend(path, {
-      library,
-      method,
-      headers,
-      body,
-    });
+    const reply = yield* core.localApi.authorizedSend(request);
     if (command.progress) {
       command.progress.answer =
         "failure" in reply ? { kind: "failed", failure: reply.failure } : IDLE;
@@ -654,7 +647,11 @@ const runCommand: (
     }
     if ("failure" in reply) {
       yield* Effect.logDebug("Zotero refused a write").pipe(
-        Effect.annotateLogs({ annotationKey, method, failure: reply.failure }),
+        Effect.annotateLogs({
+          annotationKey,
+          endpoint,
+          failure: reply.failure,
+        }),
       );
       const refused = yield* writeRefused(core, held, {
         ...command,
@@ -687,9 +684,9 @@ const runCommand: (
     }
 
     yield* Effect.logDebug("Zotero took a write").pipe(
-      Effect.annotateLogs({ annotationKey, method }),
+      Effect.annotateLogs({ annotationKey, endpoint }),
     );
-    rememberAcknowledgedRevision(core, held.attachmentKey, reply.value.headers);
+    rememberAcknowledgedRevision(core, held.attachmentKey, reply.value.version);
     const applied = yield* applyWrite(core, held, {
       write: command.write,
       settle: command.settle ?? "re-read",

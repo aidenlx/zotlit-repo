@@ -132,7 +132,7 @@ function isExistence(step: HistoryStep): step is ExistenceHistoryStep {
 
 export function contentOf(record: HistoryRestorable): HistoryContent | null {
   const position = writablePosition(record.position);
-  if (!position) return null;
+  if (!position || record.type === "unknown") return null;
   return {
     type: record.type,
     color: record.color ?? "",

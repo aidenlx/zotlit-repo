@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { ResolvedAnnotationTypeName } from "@zotlit/db";
+import type { LocalWrite } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 
 import { editingCapabilityCopy } from "./capability-copy.ts";
 import type { AnnotationDraft } from "./write.ts";
@@ -11,7 +12,9 @@ import {
   writeFailureMessage,
 } from "./write.ts";
 
-const TARGET = { library: "users/0", key: "FDRFQ7C2", version: 12 };
+const PERSONAL = { libraryType: "users", libraryID: 0 } as const;
+
+const TARGET = { library: PERSONAL, key: "FDRFQ7C2", version: 12 };
 
 const NOW = Temporal.Instant.from("2026-09-16T15:52:21Z");
 
@@ -36,8 +39,9 @@ function draft(overrides: Partial<AnnotationDraft> = {}): AnnotationDraft {
   };
 }
 
-function created(request: { body?: string }): Record<string, unknown> {
-  const [object] = JSON.parse(request.body!) as Record<string, unknown>[];
+function created(request: LocalWrite): Record<string, unknown> {
+  if (request.endpoint !== "createItems") throw new Error(request.endpoint);
+  const [object] = request.payload;
   return object!;
 }
 
@@ -60,26 +64,22 @@ it("reads a replayed write token as the same thing a stale version is", () => {
 });
 
 it("sends one object to the library's own items route, with a write token", () => {
-  const request = createRequest("users/0", draft(), TOKEN);
+  const request = createRequest(PERSONAL, draft(), TOKEN);
 
-  expect(request.path).toBe("/api/users/0/items");
-  expect(request.method).toBe("POST");
+  expect(request.endpoint).toBe("createItems");
+  expect(request.params).toEqual(PERSONAL);
   expect(request.writeToken).toBe(TOKEN);
-  expect(request.headers).toEqual({
-    "Content-Type": "application/json",
-    "Zotero-Write-Token": TOKEN,
-  });
-  expect(JSON.parse(request.body!)).toHaveLength(1);
+  expect(request.payload).toHaveLength(1);
 });
 
 it("puts annotationType first, because Zotero's own mapper walks the body", () => {
-  expect(
-    Object.keys(created(createRequest("users/0", draft(), TOKEN)))[0],
-  ).toBe("annotationType");
+  expect(Object.keys(created(createRequest(PERSONAL, draft(), TOKEN)))[0]).toBe(
+    "annotationType",
+  );
 });
 
 it("carries no client key and no version, because Zotero generates the key", () => {
-  const object = created(createRequest("users/0", draft(), TOKEN));
+  const object = created(createRequest(PERSONAL, draft(), TOKEN));
 
   expect(object).not.toHaveProperty("key");
   expect(object).not.toHaveProperty("version");
@@ -87,7 +87,7 @@ it("carries no client key and no version, because Zotero generates the key", () 
 
 it("sends the colour in lower case, which is the only form Zotero matches", () => {
   expect(
-    created(createRequest("users/0", draft({ color: "#FF6666" }), TOKEN))
+    created(createRequest(PERSONAL, draft({ color: "#FF6666" }), TOKEN))
       .annotationColor,
   ).toBe("#ff6666");
 });
@@ -95,7 +95,7 @@ it("sends the colour in lower case, which is the only form Zotero matches", () =
 it("rounds the stored rects to three decimals, on both pages", () => {
   const object = created(
     createRequest(
-      "users/0",
+      PERSONAL,
       draft({
         position: {
           pageIndex: 0,
@@ -120,7 +120,7 @@ it("rounds the stored rects to three decimals, on both pages", () => {
 it("sends an ink draft's width and strokes rounded, and no quoted text", () => {
   const object = created(
     createRequest(
-      "users/0",
+      PERSONAL,
       draft({
         type: "ink",
         text: "",
@@ -146,7 +146,7 @@ it("sends an ink draft's width and strokes rounded, and no quoted text", () => {
 it("sends a text draft's font size and rotation as given, rounding only its box", () => {
   const object = created(
     createRequest(
-      "users/0",
+      PERSONAL,
       draft({
         type: "text",
         comment: "Two\nlines",
@@ -173,7 +173,7 @@ it("sends a text draft's font size and rotation as given, rounding only its box"
 });
 
 it("leaves nextPageRects out of a quote that stayed on one page", () => {
-  const object = created(createRequest("users/0", draft(), TOKEN));
+  const object = created(createRequest(PERSONAL, draft(), TOKEN));
 
   expect(JSON.parse(object.annotationPosition as string)).not.toHaveProperty(
     "nextPageRects",
@@ -184,7 +184,7 @@ it.each(["highlight", "underline"] satisfies ResolvedAnnotationTypeName[])(
   "sends the quoted text for a %s",
   (type) => {
     expect(
-      created(createRequest("users/0", draft({ type }), TOKEN)).annotationText,
+      created(createRequest(PERSONAL, draft({ type }), TOKEN)).annotationText,
     ).toBe("Scientific visualization");
   },
 );
@@ -198,19 +198,21 @@ it.each([
   "sends no text for a %s, which Zotero refuses it on",
   (type) => {
     expect(
-      created(createRequest("users/0", draft({ type }), TOKEN)),
+      created(createRequest(PERSONAL, draft({ type }), TOKEN)),
     ).not.toHaveProperty("annotationText");
   },
 );
 
 it("names the group library in the route a group Attachment's create takes", () => {
-  expect(createRequest("groups/12345", draft(), TOKEN).path).toBe(
-    "/api/groups/12345/items",
-  );
+  expect(
+    createRequest({ libraryType: "groups", libraryID: 12345 }, draft(), TOKEN)
+      .params,
+  ).toEqual({ libraryType: "groups", libraryID: 12345 });
 });
 
-function patched(request: { body?: string }): Record<string, unknown> {
-  return JSON.parse(request.body!) as Record<string, unknown>;
+function patched(request: LocalWrite): Record<string, unknown> {
+  if (request.endpoint !== "updateItem") throw new Error(request.endpoint);
+  return request.payload;
 }
 
 it("sends a Geometry Edit as one patch, the position a JSON string", () => {
@@ -222,9 +224,9 @@ it("sends a Geometry Edit as one patch, the position a JSON string", () => {
     sortIndex: "00001|001860|00047",
   });
 
-  expect([request.method, request.path]).toEqual([
-    "PATCH",
-    "/api/users/0/items/FDRFQ7C2",
+  expect([request.endpoint, request.params]).toEqual([
+    "updateItem",
+    { ...PERSONAL, itemKey: "FDRFQ7C2" },
   ]);
   expect(patched(request)).toEqual({
     version: 12,
@@ -289,11 +291,11 @@ it("sends a tag change as the whole list, each tag with its type, beside the ver
     { name: "probe-added", type: 0 },
   ]);
 
-  expect([request.method, request.path]).toEqual([
-    "PATCH",
-    "/api/users/0/items/FDRFQ7C2",
+  expect([request.endpoint, request.params]).toEqual([
+    "updateItem",
+    { ...PERSONAL, itemKey: "FDRFQ7C2" },
   ]);
-  expect(JSON.parse(request.body!)).toEqual({
+  expect(patched(request)).toEqual({
     version: 12,
     tags: [
       { tag: "probe-manual", type: 0 },
@@ -304,7 +306,7 @@ it("sends a tag change as the whole list, each tag with its type, beside the ver
 });
 
 it("clears every tag with an empty list", () => {
-  expect(JSON.parse(tagsPatch(TARGET, []).body!)).toEqual({
+  expect(patched(tagsPatch(TARGET, []))).toEqual({
     version: 12,
     tags: [],
   });

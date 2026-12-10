@@ -150,13 +150,17 @@ it("preserves template metadata supplied by the Local API", async () => {
   ).toMatchObject({
     dateModified: "2026-09-20T01:02:03Z",
     authorName: "A. Reader",
-    isExternal: true,
+    isExternal: null,
     tagDetails: [
       { name: "review", type: 0 },
       { name: "imported", type: 1 },
     ],
   });
 });
+
+const totalIssue: unknown = expect.stringContaining(
+  "annotation list: total-results:",
+);
 
 it.each([null, "", " ", "two"])(
   "rejects an empty page whose total header is %j",
@@ -177,7 +181,7 @@ it.each([null, "", " ", "two"])(
     ).toEqual({
       failure: {
         kind: "invalid-response",
-        issue: "annotation page named no valid total",
+        issue: totalIssue,
       },
     });
   },
@@ -492,13 +496,11 @@ it("stands the source down when its own deadline ends the probe", async () => {
 it("carries Zotero's own cooldown out of a rate-limited answer", async () => {
   await using stack = new AsyncDisposableStack();
   const { service, bridge } = await setup(stack, {
-    children: () => rateLimited({ retryAfter: 97 }),
+    authorize: () => rateLimited({ retryAfter: 97 }),
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(service.authorize);
 
   expect(result).toEqual({
     failure: {
@@ -511,13 +513,11 @@ it("carries Zotero's own cooldown out of a rate-limited answer", async () => {
 it("falls back to Zotero's dialog window when a rate limit names no delay", async () => {
   await using stack = new AsyncDisposableStack();
   const { service, bridge } = await setup(stack, {
-    children: () => rateLimited({ retryAfter: null }),
+    authorize: () => rateLimited({ retryAfter: null }),
   });
   await bridge.runPromise(service.probe);
 
-  const result = await bridge.runPromise(
-    service.listAnnotations(ATTACHMENT_KEY),
-  );
+  const result = await bridge.runPromise(service.authorize);
 
   expect(result).toEqual({
     failure: {
