@@ -169,6 +169,37 @@ describe("signing in with the device flow", () => {
     expect(JSON.parse(mint?.body ?? "")).toEqual({ name: "Zotero on lab-mac" });
   });
 
+  it("keeps polling through a 5xx and a network failure, and doubles the interval after each", async () => {
+    const { fetchFn } = server(
+      [
+        { status: 503, body: undefined },
+        "network-error",
+        oauthError("authorization_pending"),
+        { status: 200, body: tokenAnswer },
+      ],
+      { status: 201, body: credential },
+    );
+    const flow = run(fetchFn);
+
+    const login = await flow.result;
+
+    expect(login?.username).toBe("wd_8f2k");
+    expect(flow.sleeps).toEqual([5000, 10000, 20000, 20000]);
+  });
+
+  it("ends as expired when ZotLit Cloud gives no answer until the code expires", async () => {
+    const { sent, fetchFn } = server(
+      Array.from({ length: 100 }, () => "network-error" as const),
+      { status: 201, body: credential },
+    );
+    const flow = run(fetchFn);
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "expired" });
+    expect(flow.sleeps.every((ms) => ms <= 60_000)).toBe(true);
+    expect(sent.some((s) => s.url.includes("/webdav_credentials"))).toBe(false);
+  });
+
   it("refuses a redirect, so the address it names gets no request", async () => {
     const stolen: string[] = [];
     const local = createServer((request, response) => {

@@ -84,6 +84,7 @@ export function decodeTokenPoll(status: number, body: unknown): TokenPoll {
       ? { _tag: "Approved", accessToken: answer.access_token }
       : failed("failed");
   }
+  if (status >= 500) return { _tag: "Unanswered" };
   switch (Option.getOrUndefined(decodeOAuthError(body))?.error) {
     case "authorization_pending":
       return { _tag: "Pending" };

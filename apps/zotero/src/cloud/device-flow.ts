@@ -41,6 +41,8 @@ export interface DeviceCode extends Omit<UserCode, "expiresAt"> {
 export type TokenPoll =
   | { readonly _tag: "Pending" }
   | { readonly _tag: "SlowDown" }
+  // A 5xx or a network failure: RFC 8628 3.5 polls on, less often.
+  | { readonly _tag: "Unanswered" }
   | {
       readonly _tag: "Approved";
       readonly accessToken: Redacted.Redacted<string>;
@@ -68,6 +70,7 @@ export type FlowEvent =
   | { readonly _tag: "Stopped" };
 
 const SLOW_DOWN_MS = 5000;
+const MAX_UNANSWERED_INTERVAL_MS = 60_000;
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
@@ -86,6 +89,11 @@ function afterPoll(
       return flow;
     case "SlowDown":
       return { ...flow, intervalMs: flow.intervalMs + SLOW_DOWN_MS };
+    case "Unanswered":
+      return {
+        ...flow,
+        intervalMs: Math.min(flow.intervalMs * 2, MAX_UNANSWERED_INTERVAL_MS),
+      };
     case "Approved":
       return { _tag: "Minting" };
     case "Failed":
@@ -171,7 +179,14 @@ export async function signInAndMint(
         dispatch({ _tag: "Failed", reason: "expired" });
         return undefined;
       }
-      const answer = await pollToken(http, deps.line, issued.code.deviceCode);
+      const answer = await pollToken(
+        http,
+        deps.line,
+        issued.code.deviceCode,
+      ).catch((error: unknown): TokenPoll => {
+        if (deps.signal.aborted) throw error;
+        return { _tag: "Unanswered" };
+      });
       logger.debug("polled the token endpoint", { answer: answer._tag });
       flow = dispatch({ _tag: "Polled", answer });
       if (answer._tag === "Approved" && flow._tag === "Minting") {
