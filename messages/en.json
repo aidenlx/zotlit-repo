@@ -982,6 +982,7 @@
   "settings_online_data_remove_refused": "ZotLit did not remove {id}, because a vault of Obsidian can still use it.",
   "settings_online_data_remove_failed": "ZotLit could not remove the online library data of {id}. Check the ZotLit log for details.",
   "settings_online_data_this_remove_failed": "ZotLit could not remove the online library data of this vault. Check the ZotLit log for details.",
+  "settings_online_data_this_id_refused": "ZotLit did not remove the online library data of this vault, because Obsidian gave this vault the ID \"{id}\", which does not have the form that ZotLit expects. ZotLit removed the API key. Report this ID to ZotLit.",
   "settings_online_data_this_remove_refused": "ZotLit did not remove the online library data of this vault, because its folder zotlit/{id} in the Obsidian app data is a link or not a folder. ZotLit removed the API key. Remove that folder yourself.",
   "settings_online_data_folder_desc": "{size}, last changed {changed}",
   "settings_online_data_folder_index": "Search index of the local Zotero database: {detail}",

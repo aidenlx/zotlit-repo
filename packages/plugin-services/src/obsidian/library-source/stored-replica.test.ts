@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { DateTime, Effect } from "effect";
-import { describe, vi } from "vitest";
+import { describe } from "vitest";
 
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
@@ -77,7 +77,16 @@ describe("the replica pools of other folders in the origin private file system",
       Effect.gen(function* () {
         const tree = device();
         const open = originPools(tree);
-        for (const id of [THIS_VAULT, BROKEN_POOL, NO_POOL, "backups"]) {
+        for (const id of [
+          THIS_VAULT,
+          BROKEN_POOL,
+          NO_POOL,
+          "backups",
+          "",
+          "/",
+          "a/b",
+          "undefined",
+        ]) {
           const error = yield* Effect.flip(
             removeOtherPool({ open, thisVault: THIS_VAULT, target: id }),
           );
@@ -127,24 +136,98 @@ describe("the replica pools of other folders in the origin private file system",
     () =>
       Effect.gen(function* () {
         const path = `/zotlit/${THIS_VAULT}`;
-        vi.stubGlobal("navigator", {
-          storage: {
-            getDirectory: async () => ({
-              getDirectoryHandle: async () => ({
-                removeEntry: async () => {
-                  throw new DOMException(
-                    `${path} is in use`,
-                    "NoModificationAllowedError",
-                  );
-                },
-              }),
+        const pools = originPools(device());
+        const open = async () => {
+          const root = await pools();
+          const store = await root.getDirectoryHandle("zotlit");
+          return {
+            ...root,
+            getDirectoryHandle: async () => ({
+              ...store,
+              removeEntry: async () => {
+                throw new DOMException(
+                  `${path} is in use`,
+                  "NoModificationAllowedError",
+                );
+              },
             }),
-          },
-        });
-        const error = yield* Effect.flip(removeOriginDirectory(path)).pipe(
-          Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals())),
+          };
+        };
+        const error = yield* Effect.flip(
+          removeOriginDirectory({ open, thisVault: THIS_VAULT }),
         );
         expect(error.message).toBe(m.settings_online_data_this_remove_failed());
+      }),
+  );
+
+  it.effect(
+    "removes the pool of this vault and keeps the folders of other vaults, also when it is already gone",
+    () =>
+      Effect.gen(function* () {
+        const tree = device();
+        const open = originPools(tree);
+        yield* removeOriginDirectory({ open, thisVault: THIS_VAULT });
+        expect(Object.keys(tree.zotlit!).sort()).toEqual(
+          [
+            BROKEN_POOL,
+            OTHER_VAULT,
+            NO_POOL,
+            "backups",
+            "language-pack",
+          ].sort(),
+        );
+        yield* removeOriginDirectory({ open, thisVault: THIS_VAULT });
+        yield* removeOriginDirectory({
+          open: originPools({}),
+          thisVault: THIS_VAULT,
+        });
+      }),
+  );
+
+  it.effect(
+    "refuses to remove the pool of this vault when the vault ID does not have the form that Obsidian makes, and removes nothing",
+    () =>
+      Effect.gen(function* () {
+        // "undefined" is the path part that an absent app ID gave.
+        for (const id of ["", "/", "a/b", "undefined", "..", "zotlit"]) {
+          const tree = device();
+          const before = structuredClone(tree);
+          const error = yield* Effect.flip(
+            removeOriginDirectory({ open: originPools(tree), thisVault: id }),
+          );
+          expect(error).toMatchObject({
+            _tag: "ReplicaFolderRefused",
+            message: m.settings_online_data_this_id_refused({ id }),
+          });
+          expect(tree).toEqual(before);
+        }
+      }),
+  );
+
+  it.effect(
+    "refuses to remove the pool of this vault when zotlit or the pool is not a folder",
+    () =>
+      Effect.gen(function* () {
+        const placed = slot(10, "2026-10-01T09:00:00Z");
+        for (const tree of [
+          { zotlit: placed },
+          { zotlit: { [THIS_VAULT]: placed } },
+        ] satisfies OriginTree[]) {
+          const before = structuredClone(tree);
+          const error = yield* Effect.flip(
+            removeOriginDirectory({
+              open: originPools(tree),
+              thisVault: THIS_VAULT,
+            }),
+          );
+          expect(error).toMatchObject({
+            _tag: "ReplicaFolderRefused",
+            message: m.settings_online_data_this_remove_refused({
+              id: THIS_VAULT,
+            }),
+          });
+          expect(tree).toEqual(before);
+        }
       }),
   );
 

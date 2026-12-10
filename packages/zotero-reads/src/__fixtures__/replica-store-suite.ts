@@ -1358,6 +1358,38 @@ export function describeReplicaStore(
     );
 
     it.effect(
+      "keeps the served file readable when the rollback of a failed rebuild write fails, drops the rebuild, and builds it again at the next sync",
+      () =>
+        Effect.gen(function* () {
+          const faults: Faults = { failing: false, opens: 0 };
+          const { store, read } = yield* openStore({ faults });
+          yield* store.apply({ steps: inserts(["old"]), visible: () => true });
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          stageWaves(store, 1);
+          faults.stageRollbackFails = true;
+          faults.failing = true;
+          expect(() =>
+            store.rebuild.stage((db) => {
+              db.run("insert into storeNotes (body) values ('wave 2')");
+              throw new Error("database or disk is full");
+            }),
+          ).toThrow("database or disk is full");
+          faults.stageRollbackFails = false;
+          faults.failing = false;
+          const keptNotes = yield* read(notes);
+          expect(keptNotes).toEqual(["old"]);
+          expect(store.report().committed.complete).toBe(true);
+          yield* store.rebuild.begin(REBUILD);
+          stageHead(store);
+          stageWaves(store);
+          yield* store.rebuild.close(CLOSE);
+          const rebuiltNotes = yield* read(notes);
+          expect(rebuiltNotes).toEqual(REBUILT);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
       "removes the build file when the rebuild is dropped, and keeps the served file",
       () =>
         Effect.gen(function* () {

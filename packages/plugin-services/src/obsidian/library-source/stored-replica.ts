@@ -61,35 +61,62 @@ const domError = (cause: unknown, ...names: string[]) =>
 
 const absent = (cause: unknown) => domError(cause, "NotFoundError");
 
-export async function deleteOriginDirectory(path: string): Promise<void> {
-  const parts = path.split("/").filter(Boolean);
-  const name = parts.pop();
-  if (!name) return;
+export type PoolRemoval = "removed" | "gone" | "not-vault-id" | "not-folder";
+
+/**
+ * Removes the replica pool of this vault from the origin private file system,
+ * with the checks of the removal of another vault: the ID has the form of a
+ * vault ID, and `zotlit` and the pool are folders.
+ */
+export async function deleteVaultPool(
+  open: () => Promise<OriginDirectory>,
+  vaultId: string,
+): Promise<PoolRemoval> {
+  if (!isVaultId(vaultId)) return "not-vault-id";
+  const root = await open();
+  if (await absentIn(root, "zotlit")) return "gone";
+  const store = await folderIn(root, "zotlit");
+  if (!store) return "not-folder";
+  if (await absentIn(store, vaultId)) return "gone";
+  if (!(await folderIn(store, vaultId))) return "not-folder";
   try {
-    let directory = await navigator.storage.getDirectory();
-    for (const part of parts)
-      directory = await directory.getDirectoryHandle(part);
-    await directory.removeEntry(name, { recursive: true });
+    await store.removeEntry(vaultId, { recursive: true });
   } catch (cause) {
     if (!absent(cause)) throw cause;
   }
+  return "removed";
 }
 
 export const removeOriginDirectory = Effect.fn(
   "LibrarySource.removeOriginDirectory",
-)(function* (path: string) {
-  yield* Effect.tryPromise({
-    try: () => deleteOriginDirectory(path),
+)(function* (root: PoolRoot) {
+  const id = root.thisVault;
+  const outcome = yield* Effect.tryPromise({
+    try: () => deleteVaultPool(root.open, id),
     catch: originStorageFailed,
   }).pipe(
     Effect.catch((error) =>
       warnAndFail({
         message: () => m.settings_online_data_this_remove_failed(),
         log: "ZotLit could not remove the online library data of this vault",
-        path,
+        id,
       })(error.cause),
     ),
   );
+  if (outcome === "not-vault-id" || outcome === "not-folder")
+    return yield* Effect.andThen(
+      Effect.logWarning(
+        "ZotLit did not remove the online library data of this vault",
+      ).pipe(Effect.annotateLogs({ reason: outcome, id })),
+      Effect.failSync(() =>
+        ReplicaFolderRefused.make({
+          message:
+            outcome === "not-vault-id"
+              ? m.settings_online_data_this_id_refused({ id })
+              : m.settings_online_data_this_remove_refused({ id }),
+        }),
+      ),
+    );
 });
 
 export type OriginEntry =

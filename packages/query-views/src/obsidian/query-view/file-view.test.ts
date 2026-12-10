@@ -26,9 +26,9 @@ afterEach(() => {
 });
 
 /**
- * A Query File tab whose save acts as Obsidian's TextFileView.save: it writes
- * the view data, and a save that comes while one writes returns at once and
- * writes again after it.
+ * A Query File tab whose save acts as Obsidian's TextFileView.save (1.15): a
+ * save waits until the write in progress ends, then writes the current view
+ * data.
  */
 async function openTab() {
   const context = await Effect.runPromise(
@@ -58,36 +58,39 @@ async function openTab() {
   );
   const log: string[] = [];
   let started = Promise.withResolvers<() => void>();
-  let saving = false;
-  let again = false;
+  let writing: Promise<void> | null = null;
+  let saved = "";
   tab.save = async () => {
-    if (saving) {
-      again = true;
-      return;
-    }
-    saving = true;
-    again = false;
-    const limit = limitOf(tab.getViewData());
+    while (writing !== null) await writing.catch(() => {});
+    const text = tab.getViewData();
+    const limit = limitOf(text);
     const write = Promise.withResolvers<void>();
     log.push(`write ${limit}`);
     started.resolve(write.resolve);
     started = Promise.withResolvers();
-    try {
-      await write.promise;
+    writing = write.promise.then(() => {
       log.push(`wrote ${limit}`);
+      saved = text;
+    });
+    try {
+      await writing;
     } finally {
-      saving = false;
-      if (again) void tab.save();
+      writing = null;
     }
   };
   tab.setViewData(FILE);
-  return { tab, log, nextWrite: () => started.promise };
+  return {
+    tab,
+    log,
+    nextWrite: () => started.promise,
+    saved: () => saved,
+  };
 }
 
 const limitOf = (text: string) => /limit: (\d+)/.exec(text)?.[1] ?? null;
 
-it("writes each change of a Query File tab after the write before it, in edit order, and answers once the last write ends", async () => {
-  const { tab, log, nextWrite } = await openTab();
+it("writes two fast changes of a Query File tab in edit order while the first write is slow, keeps the last change in the file, and answers after the last write", async () => {
+  const { tab, log, nextWrite, saved } = await openTab();
   const first = nextWrite();
   tab.query.document.editView({ limit: 5 });
   tab.query.document.editView({ limit: 6 });
@@ -104,4 +107,5 @@ it("writes each change of a Query File tab after the write before it, in edit or
     log,
     "each change waits for the real write before it, and the tab answers after the last one",
   ).toEqual(["write 5", "wrote 5", "write 6", "wrote 6", "answered"]);
+  expect(limitOf(saved()), "the file keeps the last change").toBe("6");
 });

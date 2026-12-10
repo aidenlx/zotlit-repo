@@ -417,11 +417,21 @@ describe("the removal of this vault's replica folder", () => {
         Effect.gen(function* () {
           const { root, stored, remove } = yield* setUp();
           const other = stored(OPEN_ELSEWHERE);
-          for (const id of ["", ".", "..", "../zotlit", "this-vault"]) {
+          // "undefined" is the path part that an absent app ID gives.
+          for (const id of [
+            "",
+            "/",
+            ".",
+            "..",
+            "../zotlit",
+            "a/b",
+            "undefined",
+            "this-vault",
+          ]) {
             const error = yield* Effect.flip(remove(id));
             expect(error).toMatchObject({
               _tag: "ReplicaFolderRefused",
-              message: m.settings_online_data_this_remove_refused({ id }),
+              message: m.settings_online_data_this_id_refused({ id }),
             });
           }
           expect(existsSync(replicaFile(other))).toBe(true);

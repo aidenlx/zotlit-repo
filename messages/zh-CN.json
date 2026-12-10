@@ -2015,6 +2015,7 @@
   "settings_online_data_remove_refused": "ZotLit 未移除 {id}，因为 Obsidian 的某个仓库仍可能使用它。",
   "settings_online_data_remove_failed": "ZotLit 无法移除 {id} 的在线文库数据。详情请查看 ZotLit 日志。",
   "settings_online_data_this_remove_failed": "ZotLit 无法移除此仓库的在线文库数据。详情请查看 ZotLit 日志。",
+  "settings_online_data_this_id_refused": "ZotLit 没有移除此仓库的在线文献库数据，因为 Obsidian 给此仓库的 ID“{id}”不是 ZotLit 预期的形式。ZotLit 已移除 API 密钥。请将此 ID 报告给 ZotLit。",
   "settings_online_data_this_remove_refused": "ZotLit 没有移除此仓库的在线文献库数据，因为它在 Obsidian 应用数据中的文件夹 zotlit/{id} 是一个链接或不是文件夹。ZotLit 已移除 API 密钥。请自行移除该文件夹。",
   "settings_online_data_folder_desc": "{size}，最后更改于 {changed}",
   "settings_online_data_folder_index": "本地 Zotero 数据库的搜索索引：{detail}",

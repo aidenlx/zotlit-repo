@@ -119,7 +119,17 @@ export const removeVaultReplica = Effect.fn("LibrarySource.removeVaultReplica")(
           }),
         ),
       );
-    if (!isVaultId(id)) return yield* refused("not a vault ID");
+    if (!isVaultId(id))
+      return yield* Effect.andThen(
+        Effect.logWarning(
+          "ZotLit did not remove the online library data of this vault: its vault ID does not have the form that Obsidian makes",
+        ).pipe(Effect.annotateLogs({ id })),
+        Effect.failSync(() =>
+          ReplicaFolderRefused.make({
+            message: m.settings_online_data_this_id_refused({ id }),
+          }),
+        ),
+      );
     const { type, entries } = yield* replicaStore(root.userData).pipe(
       Effect.catchTag(
         "PlatformError",

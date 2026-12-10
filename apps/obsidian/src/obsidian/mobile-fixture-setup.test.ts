@@ -120,6 +120,11 @@ it("removes only this vault's online library data and consent before starting ag
         getDirectoryHandle: async (name: string) => {
           expect(name).toBe("zotlit");
           return {
+            getDirectoryHandle: async (id: string) => {
+              if (!pools.has(id))
+                throw new DOMException(`No pool ${id}`, "NotFoundError");
+              return {};
+            },
             removeEntry: async (
               id: string,
               options: { recursive: boolean },
@@ -151,9 +156,11 @@ it("applies a reset marker when the vault has no stored replica yet", async () =
   files.set(marker, JSON.stringify({ address, key, reset: true }));
   vi.stubGlobal("navigator", {
     storage: {
-      getDirectory: async () => {
-        throw new DOMException("No pool", "NotFoundError");
-      },
+      getDirectory: async () => ({
+        getDirectoryHandle: async () => {
+          throw new DOMException("No zotlit folder", "NotFoundError");
+        },
+      }),
     },
   });
   try {
