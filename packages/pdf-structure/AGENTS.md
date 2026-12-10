@@ -1,16 +1,9 @@
 # @zotlit/pdf-structure
 
-The pinned port of Zotero's PDF text structure and the golden parity test that
-keeps it honest. `README.md` describes the public surface.
-
 ## The port is upstream code
 
 `src/vendor/*.js` is copied **verbatim** under a provenance header: three files
 from `zotero/pdf.js`, and `native-text-selection-map.js` from `zotero/reader`.
-Every line after the `// === verbatim upstream copy starts here ===` marker
-belongs to upstream, and `src/parity.test.ts` asserts it is byte-identical to
-the checkout. Leave those four files as the linter finds them;
-`oxlint.config.ts` ignores them for exactly that reason.
 
 The one way to change them is a whole-body refresh from a newer checkout, when
 the parity test fails against a newer Zotero. Move the pinned commits in every
@@ -56,21 +49,9 @@ sides of the comparison.
   them.
   The reader's own `selection.js` decides the text ranges: `src/text-selection.ts`
   gets the same Structured Characters, and the test compares the rectangles,
-  the text and the highlight-to-characters lookup range for range. Vitest loads
-  that module straight from the checkout.
+  the text and the highlight-to-characters lookup range for range.
 - **The Fixture's own `sortIndex` strings** on Attachment `RGRPDF24` are what
   Zotero's reader wrote for real Annotations of all six types. They check the
   line grouping and the offset against output this package took no part in
   producing. The Annotations on the other Attachments
   carry reviewed anchors instead, so they are not an oracle.
-
-## Where the characters come from
-
-pdf.js-zotlit carries Zotero's per-glyph extraction, so a host hands the port
-its characters in Zotero's shape, and the parity test feeds Zotero's own
-records to the line grouping. The byte-identity case proves the vendored
-`structure.js`. ZotLit reads the fork's records through
-`readerPageSource` in `packages/annotations/src/obsidian/pdf-annotation-editor/text-structure.ts`.
-The End-to-end Run case E-1 in `packages/e2e/src/paired-mark-handles.e2e.ts` checks the
-result against Zotero: a highlight made in the ZotLit PDF Reader gets the Sort
-Index and Page Label that Zotero's own reader computes for it.

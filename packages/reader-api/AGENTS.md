@@ -1,11 +1,6 @@
 # @zotlit/reader-api
 
-The interop contract between ZotLit Reader (the provider) and a plugin that extends its PDF view (the client, ZotLit). Both plugins build against this package; each bundles its own copy of the two helpers. Spec: `@zotlit/reader-api` v1.
-
-## What the package holds
-
-- `src/index.ts`: the constants `READER_API` and `READER_CSS_PARTS`, the `ReaderApi` and `ConnectRequest` members, and the structural types that the members name.
-- `src/connect.ts`: the event names `CONNECT_EVENT` and `READY_EVENT`, `connectReader` for the client and `answerConnect` for the Reader. Each returns its unsubscribe function.
+The interop contract between ZotLit Reader (the provider) and a plugin that extends its PDF view (the client, ZotLit).
 
 ## Boundary
 
@@ -30,7 +25,3 @@ A listener that throws does not stop the other side: Obsidian's `Events` calls e
 - `READER_API` in `src/index.ts` owns the current version.
 - `apiByMajor` maps each supported major to an adapter of the current implementation. It holds N and N-1 for one release after a major change.
 - `onRefuse` names the plugin to update: when `supported` holds the client's major, or only majors below it, update ZotLit Reader; when it holds only majors above it, update the client.
-
-## Tests
-
-`src/connect.test.ts` runs both helpers on one `Events` object of the obsidian stand-in (`@zotlit/obsidian-kit/vitest`).

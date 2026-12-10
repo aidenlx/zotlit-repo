@@ -1,24 +1,12 @@
 # @zotlit/plugin-shell
 
-The plugin shell: the plugin class a host extends, its lifecycle, the runtime, start-up failure handling, the setting tab shell, and the platform services as a feature. A host (`apps/obsidian`) gives the shell a list of features and a host declaration; the shell derives the Layer graph, the settings definition, the setting tab and the registrations from them.
+A host (`apps/obsidian`) gives the shell a list of features and a host declaration; the shell derives the Layer graph, the settings definition, the setting tab and the registrations from them.
 
 ## Layout
 
-Each folder of `src/` is one runtime zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)), and a new file goes in the folder of what it needs from its host: `core/` host-free, `obsidian/` Obsidian, `desktop/` desktop.
-
-- `src/core/` — no Obsidian, no Node: the build order of service groups (`graph.ts`), the start-up failure that names a layer (`startup-failure.ts`), and the interrupted start-up release key (`release-key.ts`).
 - `src/obsidian/` — Obsidian, no Node:
-  - `feature.ts` — `defineFeature`, `serviceGroup`, `registration`, `protocolHandler`, and the `Feature` value, whose type carries the literal actions of its handlers (`LinkActionsOf`).
-  - `compose.ts` — `defineHost` (with the type check of missing services; a host declaration requires `languagePack`, the Language Pack identity: catalog, runtime, storage namespace, publish repository), `settingsDefinitionOf`, `featureServices`, `pluginGraph`, `serviceOrder`, and `LinkActionsCheck`: a host that gives its entry link actions gives `shellStart` the same list, and the list does not type-check when it differs from the actions the features register (`LinkActionsOf`), and the error names each action under `missingLinkActions` or `unregisteredLinkActions`.
-  - `base.ts` — the shell base every group reads without naming it (`ShellBase`): settings, logging, the Obsidian capability tags, `PluginHost`, `LanguagePack`, `GraphBuilt`.
   - `entry.ts` — `shellEntry(load, when, linkActions)`, the plugin class Obsidian loads: it imports no Effect and no feature code, and starts the body that `load` gives inside `onload` (`"onload"`) or once the layout is ready (`"layout-ready"`). When the start waits for the layout, it registers the body's `linkActions` in `onload` and holds each link until the start has finished, then hands it to the body's handler. The `linkActions` the entry gets are the list that `shellStart` type-checks.
-  - `runtime.ts`, `plugin.ts`, `lifecycle.ts`, `late-release.ts`, `startup-notice.ts` — the runtime, the body's start and unload (`shellStart(host, { preflight })`) with the class of a host that starts inside `onload` (`shellPlugin(host)`), the unload-aware base class, and the late-release warning.
-  - `setting-tab/` — the tab shell (`tab.ts`), its layer (`layer.ts`) and the declarative control store (`controls.ts`).
-  - `platform-base.ts` — the `platformBase` feature, Zotero-free, which every host composes: the log settings slice, the Language Pack notices, the Advanced page (`setting-pages/advanced.ts`) with the logging rows and the Language Pack reset, the log level codec and the Language Pack rebuild stream. A host without `platform` fills `FileSystem` itself (the Reader: `@zotlit/obsidian-kit/vault-file-system.ts`).
-  - `platform.ts` — the `platform` feature, `extendFeature(platformBase, …)` for a ZotLit host: the Zotero services (settings slices, Item Lookup, Library Scope, the Zotero Local API, the note index), the Zotero page (`setting-pages/zotero.ts`) and the Local Server group in the Advanced page's `advanced.local-server` slot. The pages' slots are what the features fill.
   - `protocol.ts` — the registration of every feature's `obsidian://` handlers. The checks every link shares (parsing, source id, database ready, item) and the shared outcomes and notices live in `@zotlit/plugin-services/obsidian/protocol/`.
-- `src/desktop/platform.ts` — the `desktopPlatform` feature: the Node-backed capabilities (file system, the vault on disk, Zotero preferences, Zotero HTTP, the local server, attachment import).
-- `src/desktop/vault-disk.ts` — the Layer of `VaultDisk` and `VaultDiskOption` (`@zotlit/obsidian-kit/obsidian-vault-disk.ts`) over Obsidian's file-system adapter. A Node-free host gives `VaultDiskOption` as `Option.none()`.
 
 ## A feature
 
@@ -43,8 +31,4 @@ A cross-feature port is a tag: the reading feature owns the tag and lists it in 
 
 ## Settings registry
 
-`@zotlit/plugin-services/core/settings/schema.ts` holds the slice of `platformBase` in `SettingsRegistry`; each other slice adds itself beside its owner by declaration merging. A host checks its composed settings against the registry of its own program (`Equals<ComposedSettings<typeof features>, Settings>`), so a slice of a feature the host does not compose fails the check when its module enters the host's program. A module that reads a key and imports nothing from its slice imports the slice as a type (`import type {} from "<slice>"`), so the key exists in every program that reads it.
-
-## Tests
-
-`packages/annotations/src/desktop/reader-host.test.ts` is the second host: the platform, the annotations and stub capabilities. `apps/obsidian/src/obsidian/mobile/host.test.ts` is the third: the Mobile host (`apps/obsidian/src/obsidian/mobile/`). Both build through `featureServices`, the same path the plugin graph uses. `src/obsidian/platform-base.test.ts` builds `platformBase` and a `FileSystem` group with no Zotero service; `apps/reader/src/host.test.ts` is the Reader on it.
+A host checks its composed settings against the registry of its own program (`Equals<ComposedSettings<typeof features>, Settings>`), so a slice of a feature the host does not compose fails the check when its module enters the host's program.
