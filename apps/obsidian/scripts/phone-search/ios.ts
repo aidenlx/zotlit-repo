@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
@@ -33,6 +34,50 @@ export function stop(group: number | undefined): void {
     const { code } = error as NodeJS.ErrnoException;
     if (code !== "EPERM" && code !== "ESRCH") throw error;
   }
+}
+
+const named = (ps: string) =>
+  Object.entries(
+    JSON.parse(ps) as Record<string, { readonly ProcessName: string }>,
+  )
+    .filter(([, { ProcessName }]) =>
+      ["DTServiceHub", "Obsidian"].includes(ProcessName),
+    )
+    .map(([pid, { ProcessName }]) => `${ProcessName} ${pid}`)
+    .join("\n");
+
+export async function hangRecord(dir: string, what: string): Promise<string> {
+  const at = Temporal.Now.instant().toString();
+  const mac = spawnSync("pgrep", ["-fl", "pymobiledevice3"], {
+    encoding: "utf8",
+  }).stdout;
+  const ps = await pymobiledevice3(["processes", "ps"]);
+  writeFileSync(join(dir, "hang-ps.json"), ps.stdout);
+  const phone =
+    ps.status === 0 ? named(ps.stdout) : `processes ps exited ${ps.status}`;
+  const shot = await pymobiledevice3([
+    "developer",
+    "dvt",
+    "screenshot",
+    join(dir, "hang-screen.png"),
+  ]);
+  const record = [
+    `# Hang of Obsidian on the phone`,
+    ``,
+    `- Recorded at: ${at}`,
+    `- ${what}`,
+    `- Screenshot: ${shot.status === 0 ? "hang-screen.png" : `exited ${shot.status}`}`,
+    ``,
+    `## Phone processes (pymobiledevice3 processes ps)`,
+    ``,
+    phone,
+    ``,
+    `## pymobiledevice3 commands on the Mac (pgrep -fl pymobiledevice3)`,
+    ``,
+    mac,
+  ].join("\n");
+  writeFileSync(join(dir, "hang.md"), record);
+  return record;
 }
 
 export function iosTransport(repo: string): PhoneTransport {

@@ -43,7 +43,8 @@ import {
 } from "../__fixtures__/search-pass/host.ts";
 import type { PassResult } from "../__fixtures__/search-pass/pass.ts";
 import { androidModel, androidTransport } from "./android.ts";
-import { iosTransport } from "./ios.ts";
+import { told, watched } from "./hang.ts";
+import { hangRecord, iosTransport } from "./ios.ts";
 import type {
   PluginReport,
   PluginRowState,
@@ -97,12 +98,21 @@ const ANDROID = process.env.PHONE_DEVICE === "android";
 const SERIAL = process.env.PHONE_SERIAL ?? "";
 const PORT = Number(process.env.PHONE_PORT ?? (ANDROID ? "8766" : "8765"));
 const DEADLINE_SECONDS = Number(process.env.PHONE_DEADLINE ?? "1800");
+let phase = "the start";
+let tier = "";
 const transport = ANDROID
   ? androidTransport({
       serial: SERIAL,
       cdpPort: Number(process.env.PHONE_CDP_PORT ?? "9234"),
     })
-  : iosTransport(REPO);
+  : watched(iosTransport(REPO), {
+      phase: () => `${phase}${tier}`,
+      gap: (silence) =>
+        process.stdout.write(`The page on the phone gave ${told(silence)}\n`),
+      hang: async (silence) => {
+        process.stdout.write(`${await hangRecord(OUT, told(silence))}\n`);
+      },
+    });
 afterAll(() => transport.close());
 const ACCOUNT = { userID: 42, username: "reader" } as const;
 const PING = join(REPO, ".agents/skills/obsidian-debug/mobile/ios-ping.js");
@@ -147,6 +157,7 @@ async function pinged(): Promise<{
 }
 
 async function freshProcess(): Promise<void> {
+  phase = "the relaunch";
   const before = await pinged();
   for (let launch = 0; launch < 2; launch++) {
     await transport.relaunch();
@@ -564,6 +575,7 @@ async function onPage<T>(
   const expression = join(OUT, `plugin-${step.step}-${at}.js`);
   const poll = join(OUT, "plugin-poll.js");
   const id = `${step.step}-${at}`;
+  phase = `the step ${step.step}`;
   writeFileSync(expression, pluginExpression(args, step, id));
   writeFileSync(poll, POLL_EXPRESSION);
   const started = await transport.evaluate(expression, 30);
@@ -1024,6 +1036,7 @@ describe.runIf(MODE === "query")(
         await sampling(log);
         for (const size of SIZES) {
           const state = workload(size);
+          tier = ` at ${state.parents} items`;
           const server = await servePass({
             host: await transport.host(PORT),
             port: PORT,
