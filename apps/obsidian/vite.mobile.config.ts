@@ -7,7 +7,11 @@ import { BUILT_ROOTS } from "@zotlit/scripts/shell/plugins";
 
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
 import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
-import { citationParseRoot, webWorkerRoots } from "./scripts/web-worker.ts";
+import {
+  attachmentStoreRoot,
+  citationParseRoot,
+  webWorkerRoots,
+} from "./scripts/web-worker.ts";
 
 const root = BUILT_ROOTS.mobileHost;
 
@@ -51,6 +55,7 @@ export default defineConfig(({ mode }) => {
           scopes: pluginCode,
         }),
       ),
+      embeddedWorker(attachmentStoreRoot(mode)),
     ],
   };
 });

@@ -17,6 +17,7 @@
     "bench": "vitest run --config vitest.bench.config.ts"
   },
   "dependencies": {
+    "@effect/platform-browser": "catalog:",
     "@tanstack/query-core": "catalog:",
     "@zotlit/db": "workspace:*",
     "@zotlit/obsidian-desktop": "workspace:*",

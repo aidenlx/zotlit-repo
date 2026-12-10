@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Transferable } from "effect/workers";
 
-import { ZoteroKey } from "#core/attachment-file/layout.ts";
 import { Md5 } from "#core/attachment-file/source.ts";
 import { StoreFailed } from "#core/attachment-file/store.ts";
 
@@ -19,15 +18,15 @@ export type AttachmentStoreInit = typeof AttachmentStoreInit.Type;
 
 export class AttachmentStoreRpc extends RpcGroup.make(
   Rpc.make("Find", {
-    payload: { attachmentKey: ZoteroKey },
+    payload: { attachmentKey: Schema.String },
     success: Schema.NullOr(FileIdentitySchema),
     error: StoreFailed,
   }),
   Rpc.make("Open", {
     payload: {
       file: FileIdentitySchema,
-      attachmentKey: ZoteroKey,
-      itemKey: ZoteroKey,
+      attachmentKey: Schema.String,
+      itemKey: Schema.String,
     },
     success: Schema.Array(ByteRangeSchema),
     error: StoreFailed,
@@ -46,7 +45,7 @@ export class AttachmentStoreRpc extends RpcGroup.make(
     error: StoreFailed,
   }),
   Rpc.make("Keep", {
-    payload: { itemKey: ZoteroKey, kept: Schema.Boolean },
+    payload: { itemKey: Schema.String, kept: Schema.Boolean },
     error: StoreFailed,
   }),
   Rpc.make("Evict", {
