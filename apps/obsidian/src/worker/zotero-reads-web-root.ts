@@ -1,4 +1,5 @@
 import { fillMissing } from "@zotlit/plugin-kernel/worker/fills.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import type { QueryMeter } from "@zotlit/query-views/worker/item-query/trace.ts";
 import type { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
@@ -19,7 +20,7 @@ const isFloorWorkerScope = (scope: object): scope is FloorWorkerScope =>
 if (!isFloorWorkerScope(self)) throw new Error("Not a worker scope");
 const workerScope = self;
 
-void fillMissing(self, {
+void fillMissing(self, ZOTLIT_FLOOR, {
   floor: () => workerScope.importScripts(workerScope.zotlitFloorPiece),
 })
   .then(async () => {

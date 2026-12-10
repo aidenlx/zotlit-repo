@@ -249,8 +249,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
   #held: {
     document: ReaderDocument;
     structure: PdfTextStructure;
-    idle: number;
-    win: Window;
+    cancel: () => void;
   } | null = null;
   readonly #textRotation: TextRotation = (pageIndex, rect) =>
     this.#held?.structure.textRotation(pageIndex, rect) ?? 0;
@@ -802,7 +801,7 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
     this.#closeStructure();
     const structure = new PdfTextStructure(readerPageSource(document_));
     const win = this.#view.containerEl.win;
-    const idle = win.requestIdleCallback(() => {
+    const pass = () => {
       void structure.pageLabels().catch((error: unknown) => {
         this.#bridge.runSync(
           Effect.logWarning("The PDF page label pass did not finish").pipe(
@@ -814,15 +813,19 @@ export class PdfViewBinding implements Disposable, HistorySurface, HoverParent {
           ),
         );
       });
-    });
-    this.#held = { document: document_, structure, idle, win };
+    };
+    const safari: Partial<Window> = win;
+    const cancel = safari.requestIdleCallback
+      ? win.cancelIdleCallback.bind(win, win.requestIdleCallback(pass))
+      : win.clearTimeout.bind(win, win.setTimeout(pass));
+    this.#held = { document: document_, structure, cancel };
     return structure;
   }
 
   #closeStructure(): void {
     const held = this.#held;
     if (!held) return;
-    held.win.cancelIdleCallback(held.idle);
+    held.cancel();
     held.structure.close();
     this.#held = null;
   }

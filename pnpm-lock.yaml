@@ -874,6 +874,9 @@ importers:
       '@zotlit/reader-messages':
         specifier: workspace:*
         version: link:../../packages/reader-messages
+      core-js:
+        specifier: 'catalog:'
+        version: 3.49.0
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -2323,9 +2326,15 @@ importers:
       '@zotlit/pdfjs':
         specifier: workspace:*
         version: link:../pdfjs
+      '@zotlit/plugin-kernel':
+        specifier: workspace:*
+        version: link:../plugin-kernel
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
+      core-js:
+        specifier: 'catalog:'
+        version: 3.49.0
       lightningcss:
         specifier: 'catalog:'
         version: 1.32.0
@@ -2940,6 +2949,9 @@ importers:
       '@pnpm/find-workspace-dir':
         specifier: 'catalog:'
         version: 1000.1.5
+      '@sqlite.org/sqlite-wasm':
+        specifier: 'catalog:'
+        version: 3.54.1-build1
       '@tailwindcss/node':
         specifier: 'catalog:'
         version: 4.3.2

@@ -1,9 +1,10 @@
 import { Platform } from "obsidian";
 
 import type { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { shellEntry } from "@zotlit/plugin-shell/obsidian/entry.ts";
+import { fillWindow } from "@zotlit/plugin-shell/obsidian/floor.ts";
 
-import { fillWindow } from "./obsidian/floor.ts";
 import { linkActions, mobileLinkActions } from "./obsidian/link-actions.ts";
 import "./zt-main.css";
 
@@ -19,7 +20,11 @@ const body = Platform.isDesktopApp
 
 export default class ZotLitPlugin extends shellEntry(
   async () => {
-    if (!(await fillWindow()))
+    if (
+      !(await fillWindow(ZOTLIT_FLOOR, async () =>
+        (await import("virtual:floor-piece")).default(),
+      ))
+    )
       return (await import("./obsidian/below-floor.ts")).start;
     const start = await body.load();
     if (__DEV__) {

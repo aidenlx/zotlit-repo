@@ -29,15 +29,9 @@ export default defineConfig({
   rules: pluginCodeRules(runtimeImports),
   overrides: [
     {
-      files: [
-        "vite.config.ts",
-        "vite.mobile.config.ts",
-        "scripts/embedded-worker.ts",
-      ],
+      files: ["vite.config.ts", "vite.mobile.config.ts"],
       rules: { "zotlit-build/strict-execution-order": "error" },
     },
-    // floor.ts loads a script element, which reports through DOM load and error events.
-    promiseBridge(["src/obsidian/floor.ts"]),
     // The Node scripts of this app run outside the plugin Effect program.
     promiseBridge(["scripts/**"]),
     {

@@ -3,10 +3,10 @@ import type { Plugin, UserConfig } from "vite";
 
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
 import { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
 import { contractIRAlias, workerContractIR } from "./contract-ir.ts";
-import type { EmbeddedWorkerOptions } from "./embedded-worker.ts";
 import { MOBILE_FLOOR_TARGETS } from "./floor-targets.ts";
 
 const sourceDir = (module: string) =>

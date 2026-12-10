@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
+
 import { fillWindow } from "./floor.ts";
 
 afterEach(() => {
@@ -15,5 +17,7 @@ it("stops before the floor piece on a WebView that cannot inflate raw deflate", 
       }
     },
   );
-  await expect(fillWindow()).resolves.toBe(false);
+  const piece = vi.fn(() => Promise.resolve(""));
+  await expect(fillWindow(ZOTLIT_FLOOR, piece)).resolves.toBe(false);
+  expect(piece).not.toHaveBeenCalled();
 });

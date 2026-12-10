@@ -1,4 +1,5 @@
 import { fillMissing } from "@zotlit/plugin-kernel/worker/fills.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 
 import type { PassJob } from "./pass.ts";
 
@@ -49,7 +50,7 @@ const wasmMiB = () =>
   Math.round(((memory?.buffer.byteLength ?? 0) / 1048576) * 10) / 10;
 
 scope.addEventListener("message", ({ data }) => {
-  void fillMissing(self, {
+  void fillMissing(self, ZOTLIT_FLOOR, {
     floor: () => scope.importScripts(scope.zotlitFloorPiece),
   })
     .then(() => import("./pass.ts"))

@@ -656,8 +656,11 @@ const baseConfig = defineConfig({
       rules: { "zotlit-regex/capture-group": "off" },
     },
     {
-      // the publish-shell build; apps/obsidian and apps/reader turn the rule on for their own builds
-      files: ["**/shell/templates/scripts/build.mjs"],
+      // the publish-shell build and the embedded Worker build; apps/obsidian and apps/reader turn the rule on for their own builds
+      files: [
+        "**/shell/templates/scripts/build.mjs",
+        "**/scripts/lib/shell/embedded-worker.ts",
+      ],
       rules: { "zotlit-build/strict-execution-order": "error" },
     },
     {
