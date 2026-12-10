@@ -10,25 +10,25 @@ import {
   parseMobileFloor,
 } from "@zotlit/scripts/obsidian-manifest";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { floorApis, missingAtFloor } from "@zotlit/scripts/shell/floor-apis";
 import { aboveFloorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 
-import { WORKER_FILLS } from "./worker-floor.ts";
+import { WORKER_ALLOW, WORKER_FILLS, WORKER_FLOOR } from "./worker-floor.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const output = join(packageRoot, "src/generated");
 const require = createRequire(join(packageRoot, "package.json"));
 const workerEntry = require.resolve("@zotlit/pdfjs/worker");
 const entryId = join(import.meta.dirname, "pdfjs-worker-entry.js");
-const readerFloor = mobileFloorTargets(
-  parseMobileFloor(
-    JSON.parse(
-      await readFile(
-        join(await getWorkspaceRoot(packageRoot), "apps/reader/package.json"),
-        "utf8",
-      ),
+const mobileFloor = parseMobileFloor(
+  JSON.parse(
+    await readFile(
+      join(await getWorkspaceRoot(packageRoot), "apps/reader/package.json"),
+      "utf8",
     ),
   ),
 );
+const readerFloor = mobileFloorTargets(mobileFloor);
 
 const FORBIDDEN = regex(
   `\\brequire\\(\\s*["'](?<module>obsidian|electron)["']\\s*\\)|(?<script>document\\.currentScript)`,
@@ -49,6 +49,11 @@ async function workerSource(): Promise<string> {
                 .join("\n")
             : null,
       },
+      floorApis({
+        missing: missingAtFloor(mobileFloor),
+        floor: WORKER_FLOOR,
+        allow: WORKER_ALLOW,
+      }),
     ],
     build: {
       write: false,

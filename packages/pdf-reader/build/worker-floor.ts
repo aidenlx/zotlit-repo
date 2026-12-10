@@ -1,4 +1,5 @@
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
+import type { AllowedUse } from "@zotlit/scripts/shell/floor-apis";
 
 export const WORKER_FLOOR: Floor = {
   globals: [],
@@ -14,6 +15,19 @@ export const WORKER_FLOOR: Floor = {
     ["Uint8Array", "toHex"],
   ],
 };
+
+export const WORKER_ALLOW: readonly AllowedUse[] = [
+  {
+    api: "ImageDecoder",
+    module: "pdfjs/dist/pdf.worker.mjs",
+    reason: "pdf.js tests typeof ImageDecoder and decodes in JavaScript without it",
+  },
+  {
+    api: "Float16Array",
+    module: "pdfjs/dist/pdf.worker.mjs",
+    reason: "pdf.js tests typeof Float16Array and falls back to Float32Array",
+  },
+];
 
 export const WORKER_FILLS = [
   "core-js/modules/es.map.get-or-insert",

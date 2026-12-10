@@ -4,6 +4,8 @@ import { constants, deflateRawSync } from "node:zlib";
 import type { InlineConfig, Plugin } from "vite";
 import { build, parseSync } from "vite";
 
+import type { FloorApiGate } from "./floor-apis.ts";
+import { floorApis } from "./floor-apis.ts";
 import { aboveFloorSyntax } from "./floor-syntax.ts";
 import { checkLoads } from "./worker-loads.ts";
 import { bundledNotice, isLegalComment } from "./worker-notices.ts";
@@ -18,6 +20,7 @@ export interface EmbeddedWorkerOptions {
   form?: "string" | "deflated";
   notices?: { readonly fallbacks: string };
   scriptUrlGlobal?: string;
+  floorApis?: FloorApiGate;
   config: Pick<InlineConfig, "define" | "resolve" | "mode" | "plugins"> & {
     minify: boolean;
     sourcemap: boolean | "inline";
@@ -41,6 +44,10 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
           ...shared.resolve,
           conditions: [...options.runtime.conditions],
         },
+        plugins: [
+          ...(shared.plugins ?? []),
+          ...(options.floorApis ? [floorApis(options.floorApis)] : []),
+        ],
         configFile: false,
         logLevel: "warn",
         build: {
