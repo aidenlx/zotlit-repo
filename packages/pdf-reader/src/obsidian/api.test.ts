@@ -41,7 +41,7 @@ it.skipIf(!testElectron)(
     });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 5 },
+      api: { major: 1, minor: 6 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",

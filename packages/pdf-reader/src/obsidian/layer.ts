@@ -1,5 +1,6 @@
 import type {
   DocumentSource,
+  ExtensionContext,
   LiveExtensions,
   PdfEngine,
   PdfReader,
@@ -7,10 +8,10 @@ import type {
   ReaderHost,
   SurfaceKind,
 } from "#/core/index.ts";
-import type { PdfReaderView } from "#/obsidian/view.ts";
+import type { PdfReaderView, PdfSourceView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
-import type { KeptValues } from "@zotlit/reader-api";
+import type { KeptValues, ReaderSourceContext } from "@zotlit/reader-api";
 
 import { mountExtensible, mountReader } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
@@ -26,6 +27,12 @@ export interface ObsidianHostContext {
   readonly restored: boolean;
   readonly kept: KeptValues;
   unloading(): boolean;
+}
+
+export interface ObsidianExtension extends ReaderExtension<ObsidianHostContext> {
+  attachSource?(
+    context: ExtensionContext<ReaderSourceContext>,
+  ): Disposable | void;
 }
 
 export interface MountRequest {
@@ -56,7 +63,11 @@ export interface ReaderLayer {
   claimRestored(leaf: WorkspaceLeaf): boolean;
   claimSource(leaf: WorkspaceLeaf): DocumentSource | null;
   mount(request: MountRequest): Mounted | null;
-  mountSource(element: HTMLElement, source: DocumentSource): Mounted | null;
+  mountSource(
+    element: HTMLElement,
+    source: DocumentSource,
+    view: PdfSourceView,
+  ): Mounted | null;
 }
 
 export interface LayerOptions {
@@ -65,14 +76,14 @@ export interface LayerOptions {
   readonly displayName: string;
   readonly icon: string;
   readonly engine: PdfEngine;
-  readonly extensions: readonly ReaderExtension<ObsidianHostContext>[];
+  readonly extensions: readonly ObsidianExtension[];
   readonly t: ReaderHost["t"];
   readonly report: ReaderHost["report"];
   readonly foundOpen: ReadonlySet<WorkspaceLeaf>;
 }
 
 export interface OwnedLayer extends ReaderLayer, Disposable {
-  addExtension(extension: ReaderExtension<ObsidianHostContext>): () => void;
+  addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   offerSource(leaf: WorkspaceLeaf, source: DocumentSource): () => void;
 }
