@@ -20,6 +20,4 @@ After ADR 0031 the settings tab had eight page rows and no inline setting: the P
 
 - `apps/obsidian/src/setting-tab/` loses `templates.ts` as a page and `frontmatter.ts` with its field modal, and the merged Zotero and Advanced pages live in `packages/plugin-shell/src/obsidian/setting-pages/`; deep links resolve by row ID and keep working, the Welcome quick-start link retargets to the Zotero page.
 - `Profile.ejectDefault` builds the document from the current `note.frontmatter-fields`, not the built-in defaults; `note.frontmatter-fields` survives in the schema as conversion and eject input and as the Managed Frontmatter of a note rendered without a Profile document.
-- Message keys for moved rows keep their English text. New copy covers the Zotero and Advanced page names, the group headings, the Templates and properties row, the Default row, the Profiles empty state, the per-Profile row summary, and the Highlight mappings suffix "Applies to all profiles."
-- `apps/docs/content/docs/reference/settings.mdx` is rewritten to mirror the tab; every docs page that named a removed page fixes its `SettingsPath` reference; the conceptual rewrite of the template docs for the Profile document model is a separate issue.
-- Issues [#878](https://github.com/aidenlx/zotlit/issues/878), [#902](https://github.com/aidenlx/zotlit/issues/902), and [#905](https://github.com/aidenlx/zotlit/issues/905) close on this decision.
+- Message keys for moved rows keep their English text.

@@ -31,8 +31,6 @@ compiler produces.
   level with a catch-all; `plural` rides Fluent's implicit CLDR selection.
 - Untranslated messages are omitted and warned; Fluent falls back per message
   to `en-US`. Every project locale ships in the XPI, `en` aliased to `en-US`.
-- The docs site compiles every bundle and quotes Companion labels as
-  `m["zotero.….label"]()`.
 - The Obsidian compiler takes `includeMessages`, a list of bundle IDs that
   enter the facade and every Language Pack despite the `zotero.` exclusion,
   exported under their literal string name (`m["zotero.prefs_notify_enable.label"]()`)
@@ -40,12 +38,9 @@ compiler produces.
   bundle, so an Obsidian string that quotes a Companion label takes it as an
   input at the call site; the live-updates settings descriptions are the first
   users.
-- The Companion emitter generates a typed map from Fluent ID to input names
-  and types, derived from the base locale like the Obsidian facade, and
-  `formatValue` / `requireMessage` / `l10nID` are generic over it.
 
 ## Emitter and build checks
 
-Pass date inputs to Fluent as epoch numbers. Inline local declarations because Fluent has no matching local binding. A formatting-only local can produce a catch-all-only table, which the emitter reduces to a plain pattern. Omit a partly translated message as a whole because Fluent falls back by message id across the value and its attributes.
+Pass date inputs to Fluent as epoch numbers. Inline local declarations because Fluent has no matching local binding. Omit a partly translated message as a whole because Fluent falls back by message id across the value and its attributes.
 
-Generate `src/types/fluent.ts` from the base locale. An input-free message has type `never` in its argument map. Compare the generated file with the committed file during builds. Base messages are required, and non-base messages can only use inputs declared in the base. Check each addon XHTML localization reference against the emitted base ids. A production build regenerates stale types and fails so the generated result is included in the change. Write the compiled FTL files to staging before the package step reads it.
+Generate `src/types/fluent.ts` from the base locale. Compare the generated file with the committed file during builds. Base messages are required, and non-base messages can only use inputs declared in the base. Check each addon XHTML localization reference against the emitted base ids. A production build regenerates stale types and fails so the generated result is included in the change. Write the compiled FTL files to staging before the package step reads it.

@@ -17,10 +17,10 @@ and the same drift for the contract.
 
 The two release tags carry different guarantees, and the ordering is what makes
 that safe. The workflow creates and verifies the Resource Release **before** it
-creates the plugin release, and the plugin tag remains the single idempotency
-gate. While the plugin tag is absent, no installed build can name that version,
+publishes the plugin release, and the plugin tag remains the single idempotency
+gate. While the plugin release is unpublished, no installed build can name that version,
 so a retry after a partial run may re-upload assets over it (`gh release upload
---clobber`). Once the plugin release exists, nothing rewrites its resources.
+--clobber`). Once the plugin release is published, nothing rewrites its resources.
 
 ## Considered Options
 
@@ -44,7 +44,7 @@ so a retry after a partial run may re-upload assets over it (`gh release upload
   is never GitHub's "Latest", which stays reserved for the stable plugin release.
 - Pack content, schema content, and plugin message keys still cannot diverge:
   all three come from one commit, and the pair of releases is created in one job.
-- A verify failure happens before the plugin release exists, so it needs no
+- A verify failure happens before the plugin release is published, so it needs no
   cleanup decision — the whole run is retried, whereas publishing assets on the
   plugin release itself left the plugin release already live at that point.
 - A run that fails after the Resource Release is created, and whose fix needs a
@@ -61,8 +61,4 @@ so a retry after a partial run may re-upload assets over it (`gh release upload
 
 ## Obsidian resource packaging
 
-Stage non-English Language Packs, the Template Data schemas, and the Item Query schema in the desktop bundle package's Resource Release directory. The base pack stays in the bundle. Development can serve generated Language Packs locally on port 9092 or on an explicitly selected port. The docs base is a build-time origin without a path so UI links can append their routes.
-
-## Managed Binary engine lifetime
-
-Complete a shared engine start even if that borrower is cancelled so a later borrower can reuse it. Keep the engine across borrows and invalidate it when the Resource Pack changes. Close the service to new calls before closing its work scope. [Managed Binary engine](../../packages/plugin-services/src/obsidian/managed-binary/pack-binary.ts)
+Stage non-English Language Packs, the Template Data schemas, and the Item Query schema in the desktop bundle package's Resource Release directory. The base pack stays in the bundle.

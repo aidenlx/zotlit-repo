@@ -15,9 +15,9 @@ Release-scoped is a deliberate scope for the ESLint pass, not a performance
 concession. These rules move with Obsidian's review process rather than with our
 code, so a violation appears when _they_ change, not when _we_ commit — which
 makes per-PR ESLint runs mostly noise, and makes the moment before submission
-the moment that matters. `release.ts` gates locally through
-`pnpm verify --release`, and the `verify` job in `release.yml` runs the same
-gate after merge and before anything publishes
+the moment that matters. `release-check.yml` runs `pnpm review` on
+the Release PR, and the `verify` job in `release.yml` runs `pnpm verify --release`
+after merge and before anything publishes
 ([ADR 0126](0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md)).
 
 Because the community directory scanner reports more than the `obsidianmd/*`
