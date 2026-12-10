@@ -10,7 +10,7 @@ pnpm --filter @zotlit/obsidian bench:replica \
   --matrix workloads --profiles small --cases small@1#1/small-import --runs 1
 ```
 
-For a phone run, take the shared device lock and start Obsidian in a fresh process. Keep the test vault in the foreground and the phone unlocked. Use `--target ios --vault Test --host <Mac-address>`. The phone must be able to reach the fixture server on the Mac. The default control port is 8765. Use `--port` to select another one.
+For a phone run, start Obsidian in a fresh process and put `pnpm device-slot run --device iphone --measure --` before the command. Keep the test vault in the foreground and the phone unlocked. Use `--target ios --vault Test --host <Mac-address>`. The phone must be able to reach the fixture server on the Mac. The default control port is 8765. Use `--port` to select another one.
 
 To run manually, start the server with `--target none`. Copy `main.js`, `manifest.json`, and `styles.css` from `apps/obsidian/.scratch/replica-benchmark/plugin/` to the test vault's ZotLit plugin folder and enable ZotLit. Select **ZotLit: Run replica benchmark** to run every case once. The loop builds the server address into that development plugin. A standalone development build uses http://127.0.0.1:8765. The automated loop can select cases and set the number of runs.
 
