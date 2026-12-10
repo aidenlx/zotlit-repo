@@ -201,6 +201,19 @@ export const mobileStandIns = [
           open: Effect.fn("LiteratureNoteNavigation.open")((note, newLeaf) =>
             workspace.openLinkText(note.path, "", { newLeaf }),
           ),
+          openItem: Effect.fn("LiteratureNoteNavigation.openItem")(
+            function* (indexedKey, newLeaf) {
+              const index = yield* NoteIndex;
+              yield* index.whenIndexed;
+              const [note] = yield* index.getNotesByItemKey(indexedKey);
+              if (note)
+                yield* workspace.openLinkText(note.path, "", { newLeaf });
+              else
+                yield* Notifier.use((notifier) =>
+                  notifier.show(m.notice_note_creation_desktop_only()),
+                );
+            },
+          ),
           create: Option.none(),
         }),
       ),

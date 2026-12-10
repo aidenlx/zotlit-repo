@@ -2,6 +2,7 @@ import { Effect, Layer, Option } from "effect";
 
 import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
 import { createNoteInteractively } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
+import { openLiteratureNote } from "@zotlit/notes/desktop/note-feature/navigation.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 
@@ -19,6 +20,15 @@ export const layerLiteratureNoteNavigation = (
       LiteratureNoteNavigation.of({
         open: Effect.fn("LiteratureNoteNavigation.open")((note, newLeaf) =>
           workspace.openLinkText(note.path, "", { newLeaf }),
+        ),
+        openItem: Effect.fn("LiteratureNoteNavigation.openItem")(
+          (indexedKey, pane) =>
+            Effect.asVoid(
+              openLiteratureNote(creation, indexedKey, {
+                source: "interactive",
+                paneType: pane,
+              }),
+            ),
         ),
         create: Option.some(
           Effect.fn("LiteratureNoteNavigation.create")((item) =>

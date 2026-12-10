@@ -14,14 +14,9 @@ import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/v
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import type { Item } from "@zotlit/db";
 import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
-import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
-import { openLiteratureNote } from "@zotlit/notes/desktop/note-feature/navigation.ts";
 import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
-import type {
-  VaultDisk,
-  VaultDiskOption,
-} from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import type { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type {
@@ -34,6 +29,7 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import type { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { readActionItem } from "@zotlit/zotero-reads/client/read-item.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 import { itemSelectUri } from "@zotlit/zotero-types/uri";
@@ -64,7 +60,7 @@ export const libraryItemCommand = viewRuntime.fn(
 export type ItemActionsDeps = Pick<AttachmentOpenDeps, "app" | "opener"> & {
   registry: ViewRegistryHandle;
   noteFeature: Pick<NoteFeatureHandle, "renderCitation">;
-  creation: InteractiveCreationPorts;
+  navigation: Pick<LiteratureNoteNavigation["Service"], "openItem">;
   openUri?: (uri: string) => void;
 };
 
@@ -130,14 +126,7 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
     });
   return {
     openNote: (indexedKey, pane) =>
-      run(
-        Effect.asVoid(
-          openLiteratureNote(deps.creation, indexedKey, {
-            source: "interactive",
-            paneType: pane,
-          }),
-        ),
-      ),
+      run(deps.navigation.openItem(indexedKey, pane)),
     openPdf: (indexedKey, pane) =>
       run(
         Effect.gen(function* () {
@@ -255,7 +244,6 @@ const editorTarget = Effect.fnUntraced(function* (
 
 declare module "@zotlit/obsidian-kit/view-atoms.ts" {
   interface ViewServiceRegistry {
-    VaultDisk: VaultDisk;
     VaultDiskOption: VaultDiskOption;
   }
 }

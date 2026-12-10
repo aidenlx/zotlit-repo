@@ -162,6 +162,7 @@ export async function makeNotesHost(deps: NotesHostDeps) {
     },
     navigation: LiteratureNoteNavigation.of({
       open: ("openNote" in deps && deps.openNote) || desktopNavigation.open,
+      openItem: desktopNavigation.openItem,
       create:
         "canCreate" in deps && deps.canCreate === false
           ? Option.none()

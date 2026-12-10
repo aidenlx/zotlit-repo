@@ -18,6 +18,7 @@ import {
 import { GraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 import { queryViews } from "@zotlit/query-views/desktop/feature.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 
 import { itemActions } from "./library/item-actions.ts";
 import {
@@ -113,7 +114,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
         }),
       },
       items: itemActions({
-        creation,
+        navigation: read(LiteratureNoteNavigation),
         registry,
         app,
         noteFeature: noteFeatureHandle(ctx),
