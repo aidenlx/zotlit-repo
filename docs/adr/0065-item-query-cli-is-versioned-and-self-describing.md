@@ -44,4 +44,6 @@ Build the guide's examples through its command and Filter Expression helpers. Co
 
 The Template Workbench CLI shares selector vocabulary between request validation and the guide so accepted values and examples use the same words and order.
 
+### Desktop command and export proof
+
 A held Snapshot can coexist with a new query of the changed source, including an integer beyond JavaScript's exact range. A grouped CSV places the group column first and uses a BOM with CRLF. A failed projection produces an Error Value cell, while a failed filter excludes the Item. Use the same lexical collation in Electron and Node.

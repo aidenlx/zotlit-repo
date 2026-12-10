@@ -82,7 +82,8 @@ including `-M` arguments, takes precedence. For a reparse, the reader's
 extensions go into the format argument because passing reader options
 alone does not preserve them.
 
-Standalone
+The native tests run both variants against installed Pandoc and a stub
+Obsidian CLI. Standalone
 Markdown output carries the metadata assertions. Disabling its citations
 extension keeps citeproc-rendered text in the output on Pandoc 3.1.1.
 
@@ -415,6 +416,8 @@ title keeps enough width. Draw the flair with plugin utilities because the
 native unlayered auxiliary slot resists hiding. Preserve the publication
 class for themes and use the same Author Summary, Venue, and locator slot
 for every Item type.
+
+### Annotation Suggester and hover proof
 
 Keep the References toolbar fixed and scroll the banners with the list.
 Lead with a note-specific property repair before vault-wide engine

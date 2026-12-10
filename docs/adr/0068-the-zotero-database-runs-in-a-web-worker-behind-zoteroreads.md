@@ -37,7 +37,8 @@ The in-process adapter on the main thread blocked 614 ms for the 10,000-item ind
 
 ## Deviations from the spec
 
-- **Snapshot lifetime.** The spec gave an idle Snapshot a safety timeout in the worker. A timer cannot tell a leaked lease from a held one that goes quiet: it ended held leases, whose next read then failed with `SnapshotExpired`. The renderer now ends a leaked lease when the garbage collector reclaims its reads, and `await using` ends every other lease at its block's end. The spec expected about fifteen use-case operations; ZoteroReads has 35.
+- **Snapshot lifetime.** The spec gave an idle Snapshot a safety timeout in the worker. A timer cannot tell a leaked lease from a held one that goes quiet: it ended held leases, whose next read then failed with `SnapshotExpired`. The renderer now ends a leaked lease when the garbage collector reclaims its reads, and `await using` ends every other lease at its block's end.
+- **Operation count.** The spec expected about fifteen use-case operations; ZoteroReads has 41. Five are attachment-shaped (`AttachmentsOf`, `AttachmentsAt`, `AttachmentsByKeys`, `AttachmentSources`, `AnnotViewAttachments`), each serving a different consumer's question.
 - **`renderAnnotation` removed.** The spec left the unused `renderAnnotation`, `renderAnnotations`, and `getAnnotationsByItemId` for a later cleanup. They read the database from the renderer, which no longer holds a client, so they were removed with this change.
 
 When the read snapshot uses a parent beside the Zotero database, name it `.zotlit-db-reads`. The leading dot hides the working directory in ordinary listings and the name identifies the tool that wrote it. The placement decision lives in the desktop read-parent planner.

@@ -18,4 +18,4 @@ Quality checks split by cost and environment across local checks (`pnpm verify`)
 ## Consequences
 
 - A failed `release.yml` `verify` job leaves a version commit on `next` or `stable` with no release; recovery is to merge the fix and re-run `release.yml` via `workflow_dispatch`, where the tag gate publishes only missing products.
-- Timing-sensitive worker-responsiveness limits stay out of the land and release gates: the End-to-end Run reports the timings, and `pnpm e2e:performance` on the reference machine enforces the limits ([ADR 0116](0116-e2e-timing-limits-use-a-reference-machine.md)).
+- Timing-sensitive worker-responsiveness limits stay out of the pull-request and release gates: the End-to-end Run reports the timings, and `pnpm e2e:performance` on the reference machine enforces the limits ([ADR 0116](0116-e2e-timing-limits-use-a-reference-machine.md)).

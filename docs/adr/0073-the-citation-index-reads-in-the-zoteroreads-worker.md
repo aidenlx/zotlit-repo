@@ -56,7 +56,7 @@ Each design had three desktop runs. Each run covered three refresh rounds over 1
 
 All six Citation Index measurements passed the renderer limits of p99 ≤ 16 ms and maximum ≤ 32 ms. Item search still has a refresh spike; resolving it remains separate work.
 
-CDP sampled used JavaScript heap every 25 ms. The one-worker design reduced the median sum of sampled worker peaks; before and after values vary with garbage collection. These runs do not measure native SQLite memory or disk-copy throughput.
+CDP sampled used JavaScript heap every 25 ms. The one-worker design reduced the median sum of sampled worker peaks; values vary with garbage collection. These runs do not measure native SQLite memory or disk-copy throughput.
 
 ## Snapshot ownership and resolution
 

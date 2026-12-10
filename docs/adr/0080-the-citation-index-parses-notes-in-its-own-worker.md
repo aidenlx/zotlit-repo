@@ -33,7 +33,7 @@ Code (fenced, indented, inline), math (`$…$`, `$$…$$`), `%%` comments and fr
 
 ### The parser
 
-- **Trimmed `@lezer/markdown`,** a dependency of `packages/citations`.
+- **Trimmed `@lezer/markdown`,** already a dependency of `packages/citations`.
   - Remove only the inline presentation parsers `Emphasis`, `HardBreak`, and `Entity`. Keep every block parser so headings, rules, and reference definitions preserve the boundary before indented code.
   - Keep `HTMLBlock` so a wikilink in raw HTML stays unindexed, as in the remark-obsidian parity corpus. Keep `HTMLTag` to parse `<url>` autolinks.
   - GFM stays off, so bare URLs are not links.

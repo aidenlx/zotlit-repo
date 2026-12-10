@@ -46,10 +46,10 @@ The Zotero clients make no search wait for a sync. Zotero desktop has one SQLite
 
 Measured in #353 on the wasm root on OPFS, on the reference MacBook in the Run Container, with the cases of `online-library-sync.e2e.ts` (the sync cases of `pnpm e2e:performance`).
 
-The runs had a 1-minute load between 3.6 and 22.5 (before and after the runs used), because other jobs ran on the machine. The difference between `TRUNCATE` and `PERSIST` is inside that noise.
+The runs had a 1-minute load between 3.6 and 22.5, because other jobs ran on the machine. The difference between `TRUNCATE` and `PERSIST` is inside that noise.
 
 - WAL is rejected for the size of its status-answer delay during the apply of a first build. All three modes are above the 50 ms limit in each run. WAL is slower than both other modes in each run, and more than twice the limit in each run. The import path of the wasm driver also turns WAL off.
-- `TRUNCATE` and `PERSIST` tie: their difference on each target and on each sync time is inside the noise of the load, although the median sync time of `PERSIST` is lower in each case. `TRUNCATE` is chosen because its journal file is empty after each transaction, so the pool keeps no copy of old pages on the device. A `PERSIST` journal keeps its largest size, which after a rebuild can be about the size of the replica; this size was not measured.
+- `TRUNCATE` and `PERSIST` tie: their difference on each sync time is inside the noise of the load, although the median sync time of `PERSIST` is lower in each case. `TRUNCATE` is chosen because its journal file is empty after each transaction, so the pool keeps no copy of old pages on the device. A `PERSIST` journal keeps its largest size, which after a rebuild can be about the size of the replica; this size was not measured.
 - **Chosen: `journal_mode=TRUNCATE`, set after `locking_mode=EXCLUSIVE`.** With exclusive locking the journal file stays in the pool, also after the replica closes. The pool has 12 slots (`REPLICA_POOL_CAPACITY` in `packages/zotero-reads/src/worker/serve-web.ts`). The replica and its `-journal` use 2 of them. The rebuild in a new Zotero language adds the second replica file and its `-journal`, and the journey asserts that the peak stays below the capacity; the `-journal` holds 0 bytes after a commit.
 
 ### After the batched apply
