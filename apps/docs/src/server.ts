@@ -2,6 +2,7 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { env } from "cloudflare:workers";
 import { isMarkdownPreferred } from "fumadocs-core/negotiation";
 
+import { withByteRange } from "./lib/byte-range.ts";
 import type { SiteLocale } from "./lib/i18n.ts";
 import { localizedPath } from "./lib/i18n.ts";
 import { getPageLocaleState } from "./lib/locale-state.ts";
@@ -44,6 +45,7 @@ const globalMachinePaths = new Set([
 
 const legacyPaths = new Set(buildV1Redirects().map((rule) => rule.source));
 const canonicalHost = new URL(baseURL).host;
+const clipPath = /^\/img\/.+\.mp4$/;
 
 function versionDocument(): Response {
   const { id, tag, timestamp } = env.CF_VERSION_METADATA;
@@ -58,6 +60,16 @@ export default createServerEntry({
     const url = new URL(request.url);
     const pathname = url.pathname;
     if (pathname === "/version.json") return versionDocument();
+    if (clipPath.test(pathname)) {
+      const clip = await withByteRange(
+        request,
+        await env.ASSETS.fetch(request),
+      );
+      if (env.DOCS_LINE !== "beta" && url.host === canonicalHost) return clip;
+      const headers = new Headers(clip.headers);
+      headers.set("x-robots-tag", "noindex");
+      return new Response(clip.body, { status: clip.status, headers });
+    }
     const unprefixedPath = deLocalizeUrl(url).pathname;
     const machinePath = unprefixedPath.replace(/\/+$/, "");
     if (

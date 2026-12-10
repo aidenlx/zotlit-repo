@@ -102,8 +102,8 @@ export default defineConfig({
       rules: { "no-restricted-globals": ["error", dateGlobals] },
     },
     {
-      // Build-time Node code: the media upload and the OG card's font loader.
-      files: ["src/lib/media-store.ts", "src/lib/og-card.tsx"],
+      // Build-time Node code: the OG card's font loader.
+      files: ["src/lib/og-card.tsx"],
       rules: { "no-restricted-globals": ["error", dateGlobals] },
     },
     {

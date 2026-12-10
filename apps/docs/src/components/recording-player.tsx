@@ -29,7 +29,6 @@ import {
 } from "#components/recording-turn.ts";
 import { buttonVariants } from "#components/ui/button.tsx";
 import { cn } from "#lib/cn.ts";
-import { mediaSrc } from "#lib/media-src.ts";
 import * as m from "#paraglide/messages.js";
 import { getLocale } from "#paraglide/runtime.js";
 
@@ -199,7 +198,7 @@ export default function RecordingPlayer({
         >
           <Video
             ref={video}
-            poster={mediaSrc(poster)}
+            poster={poster}
             muted
             loop={loop}
             playsInline
@@ -214,7 +213,7 @@ export default function RecordingPlayer({
                 : "object-contain",
             )}
           >
-            <source src={mediaSrc(`${base}.mp4`)} type="video/mp4" />
+            <source src={`${base}.mp4`} type="video/mp4" />
           </Video>
           {ended && (
             <div className="pointer-events-none absolute inset-0 flex flex-wrap content-center items-center justify-center gap-3 bg-black/55 p-4 transition-opacity duration-150 ease-out *:pointer-events-auto *:focus-visible:outline-white! starting:opacity-0">

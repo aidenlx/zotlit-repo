@@ -190,3 +190,58 @@ describe("version URLs", () => {
     expect(response.headers.get("x-robots-tag")).toBeNull();
   });
 });
+
+describe("clips", () => {
+  const clip = "https://zotlit.com/img/learn/demo/step-1.mp4";
+  const get = (headers: Record<string, string> = {}, url = clip) =>
+    server.fetch(new Request(url, { headers }));
+
+  beforeEach(() => {
+    assetsFetch.mockImplementation(
+      () =>
+        new Response("0123456789", {
+          headers: { "content-type": "video/mp4", etag: '"v1"' },
+        }),
+    );
+  });
+
+  it.each([
+    ["bytes=0-1", "01", "bytes 0-1/10"],
+    ["bytes=4-", "456789", "bytes 4-9/10"],
+    ["bytes=8-99", "89", "bytes 8-9/10"],
+    ["bytes=-3", "789", "bytes 7-9/10"],
+  ])("answers %s with that part of the file", async (range, body, part) => {
+    const response = await get({ range });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe(part);
+    expect(response.headers.get("content-type")).toBe("video/mp4");
+    expect(await response.text()).toBe(body);
+  });
+
+  it.each([
+    {},
+    { range: "bytes=0-1,4-5" },
+    { range: "bytes=-" },
+    { range: "bytes=0-1", "if-range": '"v0"' },
+  ])("answers %o with the whole file", async (headers) => {
+    const response = await get(headers as Record<string, string>);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
+    expect(await response.text()).toBe("0123456789");
+  });
+
+  it.each(["bytes=10-", "bytes=-0"])(
+    "refuses %s past the end",
+    async (range) => {
+      const response = await get({ range });
+      expect(response.status).toBe(416);
+      expect(response.headers.get("content-range")).toBe("bytes */10");
+    },
+  );
+
+  it("keeps a clip off the search index on every host but the canonical one", async () => {
+    expect((await get()).headers.get("x-robots-tag")).toBeNull();
+    const preview = await get({}, clip.replace("zotlit.com", "pr-1.example"));
+    expect(preview.headers.get("x-robots-tag")).toBe("noindex");
+  });
+});
