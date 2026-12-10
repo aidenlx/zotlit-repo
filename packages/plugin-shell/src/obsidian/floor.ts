@@ -1,3 +1,5 @@
+import { inflateEmbedded } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
+import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 import {
   fillMissing,
   missingFloorApis,
@@ -28,15 +30,14 @@ function inflatesRaw(): boolean {
   }
 }
 
-export async function fillWindow(): Promise<boolean> {
+export async function fillWindow(
+  floor: Floor,
+  piece: () => Promise<string>,
+): Promise<boolean> {
   if (!inflatesRaw()) return false;
-  await fillMissing(window, {
+  await fillMissing(window, floor, {
     floor: async () => {
-      const [{ inflateEmbedded }, piece] = await Promise.all([
-        import("./zotero-reads/embedded-text.ts"),
-        import("virtual:floor-piece"),
-      ]);
-      const url = URL.createObjectURL(await inflateEmbedded(piece.default()));
+      const url = URL.createObjectURL(await inflateEmbedded(await piece()));
       try {
         await runScript(url);
       } finally {
@@ -44,5 +45,5 @@ export async function fillWindow(): Promise<boolean> {
       }
     },
   });
-  return missingFloorApis(window).length === 0;
+  return missingFloorApis(window, floor).length === 0;
 }

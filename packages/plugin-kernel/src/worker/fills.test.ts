@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { fillMissing, missingFloorApis } from "./fills.ts";
+import { ZOTLIT_FLOOR } from "./zotlit-floor.ts";
 
 function scopeWithout(api: string): object {
   const [owner, ...rest] = api.split(".");
@@ -26,9 +27,9 @@ function scopeWithout(api: string): object {
 
 describe("fillMissing", () => {
   it("loads no floor piece where the runtime gives every floor API", async () => {
-    expect(missingFloorApis(globalThis)).toEqual([]);
+    expect(missingFloorApis(globalThis, ZOTLIT_FLOOR)).toEqual([]);
     const floor = vi.fn();
-    await fillMissing(globalThis, { floor });
+    await fillMissing(globalThis, ZOTLIT_FLOOR, { floor });
     expect(floor).not.toHaveBeenCalled();
   });
 
@@ -44,21 +45,21 @@ describe("fillMissing", () => {
     "Iterator.prototype.toArray",
   ])("loads the floor piece once where %s is missing", async (api) => {
     const scope = scopeWithout(api);
-    expect(missingFloorApis(scope)).toContain(api);
+    expect(missingFloorApis(scope, ZOTLIT_FLOOR)).toContain(api);
     const floor = vi.fn();
-    await fillMissing(scope, { floor });
+    await fillMissing(scope, ZOTLIT_FLOOR, { floor });
     expect(floor).toHaveBeenCalledTimes(1);
   });
 
   it("makes Error.captureStackTrace a no-op where it is missing", async () => {
     const BareError = class {};
-    await fillMissing({ Error: BareError }, { floor: () => {} });
+    await fillMissing({ Error: BareError }, ZOTLIT_FLOOR, { floor: () => {} });
     expect(Reflect.get(BareError, "captureStackTrace")).toBeTypeOf("function");
   });
 
   it("fails when the floor piece fails to load", async () => {
     await expect(
-      fillMissing(scopeWithout("Temporal"), {
+      fillMissing(scopeWithout("Temporal"), ZOTLIT_FLOOR, {
         floor: () => Promise.reject(new Error("no piece")),
       }),
     ).rejects.toThrow("no piece");

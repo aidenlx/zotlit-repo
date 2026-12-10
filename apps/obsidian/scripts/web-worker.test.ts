@@ -29,6 +29,7 @@ import {
 import { LIBRARIES, SEEDED_CITATION_KEYS } from "@zotlit/scripts/fixture/spec";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import { checkLoads } from "@zotlit/scripts/shell/worker-loads";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
@@ -55,7 +56,6 @@ import {
 import { pluginBuildBase } from "./build-base.ts";
 import { fullContractIRPath } from "./contract-ir.ts";
 import { desktopReadsRoot } from "./desktop-worker.ts";
-import { checkLoads } from "./worker-loads.ts";
 
 const inflated = (base64: string) =>
   new Blob([inflateRawSync(Buffer.from(base64, "base64"))]);

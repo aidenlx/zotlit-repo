@@ -1,15 +1,15 @@
+import type { Runtime } from "#runtime-table";
 import { builtinModules } from "node:module";
 import { constants, deflateRawSync } from "node:zlib";
 import type { InlineConfig, Plugin } from "vite";
 import { build, parseSync } from "vite";
 
-import { checkRequires } from "@zotlit/scripts/bundle-gate";
-import { PLATFORM_MODULES } from "@zotlit/scripts/runtime-table";
-import type { Runtime } from "@zotlit/scripts/runtime-table";
-
 import { aboveFloorSyntax } from "./floor-syntax.ts";
 import { checkLoads } from "./worker-loads.ts";
 import { bundledNotice, isLegalComment } from "./worker-notices.ts";
+
+import { checkRequires } from "#bundle-gate";
+import { PLATFORM_MODULES } from "#runtime-table";
 
 export interface EmbeddedWorkerOptions {
   id: string;

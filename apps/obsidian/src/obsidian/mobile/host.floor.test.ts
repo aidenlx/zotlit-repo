@@ -6,11 +6,12 @@ import { runInThisContext } from "node:vm";
 import { beforeAll, vi } from "vitest";
 
 import { missingFloorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { featureServices } from "@zotlit/plugin-shell/obsidian/compose.ts";
+import { fillWindow } from "@zotlit/plugin-shell/obsidian/floor.ts";
 
 import { mobileHostBase } from "./__fixtures__/host-base.ts";
 
-import { fillWindow } from "#obsidian/floor.ts";
 import {
   builtModule,
   exported,
@@ -18,13 +19,12 @@ import {
   ROOTS,
 } from "#scripts/__fixtures__/floor-worker.ts";
 
-const piece = vi.hoisted(() => ({ text: "" }));
-vi.mock("virtual:floor-piece", () => ({ default: () => piece.text }));
+let piece = "";
 
 beforeAll(async () => {
   const root = ROOTS.find(({ id }) => id === "virtual:floor-piece");
   if (!root) throw new Error("No floor piece root");
-  piece.text = exported(await builtModule(root));
+  piece = exported(await builtModule(root));
 }, 120_000);
 
 const ITERATOR_PROTOTYPE: object = Reflect.getPrototypeOf(
@@ -97,12 +97,12 @@ it.effect(
         Effect.sync(() => removePostFloorApis(POST_FLOOR_APIS)),
         (restore) => Effect.sync(restore),
       );
-      expect(missingFloorApis(globalThis)).toContain("Temporal");
+      expect(missingFloorApis(globalThis, ZOTLIT_FLOOR)).toContain("Temporal");
       vi.stubGlobal("window", globalThis);
       vi.stubGlobal("document", scriptHost);
-      const filled = yield* Effect.promise(() => fillWindow()).pipe(
-        Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals())),
-      );
+      const filled = yield* Effect.promise(() =>
+        fillWindow(ZOTLIT_FLOOR, () => Promise.resolve(piece)),
+      ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals())));
       expect(filled).toBe(true);
       const [
         { mobileFeatures },

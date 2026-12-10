@@ -1,3 +1,4 @@
+import type { Runtime } from "#runtime-table";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6,11 +7,11 @@ import { inflateRawSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
-import { RUNTIMES } from "@zotlit/scripts/runtime-table";
-import type { Runtime } from "@zotlit/scripts/runtime-table";
 
 import type { EmbeddedWorkerOptions } from "./embedded-worker.ts";
 import { embeddedWorker } from "./embedded-worker.ts";
+
+import { RUNTIMES } from "#runtime-table";
 
 const ID = "virtual:scheduler-worker";
 

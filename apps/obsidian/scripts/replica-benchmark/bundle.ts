@@ -5,8 +5,8 @@ import { build } from "vite";
 
 import { checkBundleRuntime } from "@zotlit/scripts/bundle-gate";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 
-import { floorSyntax } from "../floor-syntax.ts";
 import { MOBILE_FLOOR_TARGETS } from "../floor-targets.ts";
 import { rendererSqlCheck } from "../renderer-sql-check.ts";
 
