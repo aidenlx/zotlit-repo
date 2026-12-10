@@ -22,3 +22,14 @@ This decision keeps the export's own membership contract, which ADR-0022 leaves 
 
 - **Add a literal-citekey scanner to link-based discovery**: fixes the reported case, but keeps two implementations of what a document cites, and any Citation the scanner and Pandoc read differently stays a defect waiting to be noticed.
 - **Check the rendered output for unresolved citations**: reports the same defect later, after citeproc has already written it, and reads Pandoc's rendering rather than the document.
+
+## Citation Fragment validation in Live Preview
+
+The Lua filter in `packages/citations/src/core/pandoc/filter/zotlit-cite.lua` and the TypeScript parser in `packages/plugin-kernel/src/worker/citation-fragment.ts` apply the same validation rules in the same order.
+
+Because Lua's byte classes (`%s`, `%c`, `%S+`) depend on the C locale (native Pandoc under `C.UTF-8` rejected values that the Resource Pack's pandoc-wasm accepted, and the TypeScript parser checked UTF-8 bytes), both parsers check code points in this order:
+
+1. An empty value.
+2. A first or last code point in Unicode White_Space: edge whitespace.
+3. U+000A, U+000D, U+0085, U+2028 or U+2029: a line break.
+4. A Cc code point (U+0000 to U+001F, U+007F to U+009F): a control character.

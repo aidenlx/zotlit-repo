@@ -12,5 +12,6 @@ An Annotation View instance shows the Attachment its Follow Mode selects: Active
 ## Consequences
 
 - Pinned is one shape: an Item plus a remembered attachment choice. A pin taken from an Obsidian PDF view releases that view's attachment lock; the attachment line becomes a live picker that starts on the Attachment the PDF showed. The Reading Card's "Open in the annotation view" is also a user gesture that pins the sidebar to the card's Item until the researcher unpins it ([#1552](https://github.com/aidenlx/zotlit/issues/1552)).
+- Active Tab adds to the view only what the active leaf cannot show. With a Literature Note or an Obsidian PDF view in front, the Item title and creators stay hidden, and the attachment picker appears only when a note's Item has more than one attachment. Zotero Reader and Pinned show the identity block, because nothing else on screen names the Item.
 - "Zotero reader closed" uses the Companion event `reader/inactive`, sent when the focused Zotero tab or window is no longer a reader. The Obsidian side keeps the last Reader Session target and flags it closed.
 - Mode and pin persist in the view's workspace state, so each Annotation View instance keeps its own choice across restarts; no plugin setting holds a default.

@@ -16,3 +16,7 @@ An earlier design gave each field an explicit control — a pencil in a gutter b
 - While editing is blocked, the comment stays rendered text with no hover fill, and a click shows the notice that says why. A held draft's text follows the same rule.
 - The creation Mark Popup keeps one primary button, named for what it creates (**Highlight** or **Underline**), because creation is a commit the user must see.
 - A held draft continues with a click on its text, the same gesture as a comment with no draft.
+
+## Shared editor sheet and field behavior
+
+Interpret the attribute-free `b`, `i`, `sub`, and `sup` pairs and line feeds from Zotero's stored syntax. The parser is intended to find the earliest opening tag with a closing partner, parse its contents recursively, and leave unmatched or crossing tags as literal text. Keep ordinary angle brackets in prose. Use the same complete pairs for copying plain text. [Zotero formatting and parsing](https://github.com/zotero/zotero/blob/9.0.3/reader/src/common/components/common/editor.js#L66)

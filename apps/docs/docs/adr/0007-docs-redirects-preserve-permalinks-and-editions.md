@@ -6,6 +6,8 @@ The docs site must keep old links usable across site versions and locales. The b
 
 ## Redirect tables
 
+Keep current page moves ahead of the frozen v1 permalink table when emitting `_redirects`. The tables have disjoint sources today. This order protects a specific current move if a legacy wildcard is added. Keep `/` and `/zh-CN` for the new home pages. Map known v1 docs permalinks to the closest current pages in the matching locale. Add both slash forms because those old paths have no files for HTML normalization. Keep the older release-specific changelog entries pointing to the archived versions because their names overlap current changelog routes. The archive's v1.0.0 release is English only. [Cloudflare redirect rules](https://developers.cloudflare.com/workers/static-assets/redirects/)
+
 ### Add a moved page
 
 Add one entry in `apps/docs/src/lib/v2-redirects.ts`. Use a root-relative old `/docs/…` path and a live destination under `/docs` or `/learn`. Use paths without trailing slashes, query strings, or fragments. Point any existing move or v1 `PAGE_MAP` entry for that page directly to the final destination, so there is one hop. For a moved heading, keep the old heading id at the destination because the browser carries the original fragment without sending it to the server.
@@ -15,3 +17,9 @@ The build emits a permanent 308 for the page and both Markdown forms in both loc
 ## Changelog misses
 
 The plugin can link directly to any released tag. The earliest 2.0.0 alphas predate the docs changelog, so give versions older than the first changelog entry a permanent 308 to the changelog on both lines. For other misses on production, hand the request to the Pre-release Docs line with a temporary 307. A miss on the Pre-release Docs line returns 404 to avoid a loop. Apply the same policy to HTML, Markdown, and social cards, using the destination for the same resource kind.
+
+## Headers on static responses
+
+Apply `noindex` and the HTML canonical link to the static Markdown editions, and mirror that policy on Worker responses. The Pre-release Docs copy applies one site-wide `noindex` and removes narrower copies of that header because the asset layer joins values from matching rules.
+
+Cache commit-pinned archives and hash-named assets as immutable because new bytes get new URLs. Keep the chunks crawlable so a search engine can render the page. Exclude the chunks from search results with the response header.

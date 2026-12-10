@@ -19,3 +19,18 @@ Zotero's reader works the other way: it creates an empty text Annotation at the 
 - The Text Draft, the saved mark, and the box fit use one font and a common fitting measure to keep lines stable. The fitted box is widened to Zotero's stored thousandths of a point, so rounding cannot wrap a line that fitted. Zotero refits the box in its own font at its own next edit.
 - The Sort Index comes from the fitted box, as a Geometry Edit's does; Zotero's comes from the square at the press. The two can differ by the characters between them.
 - A create that fails, or a capability that lapsed before the finish, takes the draft off the page and reports through the create failure notice; the typed text is lost.
+
+## Textarea behavior
+
+The textarea uses the exact width of the fitted box, with no minimum
+width so a narrow fitted box shows at its own width, and the saved mark
+wraps at that same width so saved lines stay inside the stored box. When
+the fit sizes a multiline box to its widest line, it adds one point to
+absorb small differences between DOM and canvas measurement; when a page
+edge, a kept user width, or the 300-point cap sets the width, it adds no
+point ([#58](https://github.com/aidenlx/zotlit-repo/issues/58), [PR 241](https://github.com/aidenlx/zotlit-repo/pull/241)).
+
+Accepted limits:
+
+- A box that the fit sizes to its widest line is one point wider than Zotero's fit of the same text.
+- The DOM measures the textarea and the canvas measures the saved mark. A line whose two measures fall on different sides of the box width can wrap differently after save. The difference is below one pixel.

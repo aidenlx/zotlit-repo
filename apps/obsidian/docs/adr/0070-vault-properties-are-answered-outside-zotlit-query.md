@@ -14,3 +14,7 @@ A Query View property `vault.<name>` is a vault property: the value of the front
 - A vault predicate must be a top-level `and` condition of a view's filters; the planner takes these apart from the filter ZotLit Query runs. A vault predicate that cannot be split from the Zotero part gets a diagnostic instead of a client-side evaluation.
 - A vault sort over a large library stops at a fixed cap of engine rows and shows the truncation indicator.
 - Later work on `@zotlit/item-query` keeps `vault.` out of its own namespace.
+
+## Benchmark
+
+The benchmark can also copy `ZOTLIT_BENCH_REAL` into scratch storage with a read-only connection. Shut down Zotero before measuring its database because the immutable connection cannot read pending WAL writes.

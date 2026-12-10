@@ -13,3 +13,5 @@ A row of the Library View answers the same keys as a quick switcher result, so o
 
 - One module opens notes and PDFs for both the quick switcher and the rows, so the two keep the same keys and Profile selection.
 - The row menu raises `zotlit:item-menu` (`{source: "library-view", indexedKey}`, sections `open`, `insert`, `clipboard`, `zotero`) after its own entries, so other plugins can add theirs.
+- Insert citation goes to the note that was active last, because Obsidian names no active editor while the Library View tab is active.
+- The selection is session state, not part of the Library View Document.

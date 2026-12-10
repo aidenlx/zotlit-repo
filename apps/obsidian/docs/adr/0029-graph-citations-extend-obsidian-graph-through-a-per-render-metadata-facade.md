@@ -18,10 +18,22 @@ The facade lives only inside one render call on one engine instance. Nothing els
 
 ## Native defaults and explicit presentation choices
 
-"Color citation links" and "Citation popover" are independent per-view controls, both off by default.
+"Show citations in graph view" remains enabled by default. It adds citation connections to Literature Notes and Cited Work Nodes to both global and local graphs. "Existing files only" hides Cited Work Nodes. Turning the feature off removes the added connections, nodes, and controls; native groups and other explicit native settings remain user-owned.
+
+Ordinary graphs use native styles for existing notes and links. Added connections participate in native layout, local depth, orphan filtering, and neighbor highlighting, so the resulting node positions and membership can change. Cited Work Nodes retain their citation-specific actions and muted default color.
+
+"Color citation links" and "Citation popover" are independent per-view controls, both off by default. The link-color control applies to citation connections, including existing wikilinks classified as citations. With the popover control off, existing file nodes use native hover. Enabling it opts that view into citation popovers. ZotLit's graph controls remain available while Graph Citations is enabled.
 
 ## Literature Notes Group and shortcut
 
-Literature Note colors belong to ordinary graph color groups. The Citation Graph shortcuts enable link coloring and citation popovers and add the Literature Notes Group.
+Literature Note colors belong to ordinary graph color groups. The Citation Graph shortcuts enable link coloring and citation popovers and add the Literature Notes Group. They retain the citation-focused preset: citation-connected nodes, admitted citation sources enabled, arrows on, tags and attachments hidden, orphans hidden, and Cited Work Nodes visible.
+
+The group takes the current theme's starting color at creation, then keeps its saved color across theme changes. Native controls own its color, order, and removal.
+
+An existing matching group keeps its color and position. A new group is appended after existing groups. Removing it returns color control to the remaining native groups and native node styles. Running the shortcut again adds the group if it is absent. The separate "Add literature notes group" action uses the same rules.
 
 These choices make group removal effective and keep citation presentation under explicit user control. They replace the earlier automatic Literature Note coloring and shared global preset persistence decisions.
+
+## Graph commands and node actions
+
+Route a Cited Work Node click through Citekey Navigation because the native action would use the virtual ID as link text and could create an empty note. The native right-click menu expects a file, so give Cited Work Nodes their own menu.
