@@ -4146,6 +4146,37 @@ describe("updateNote", () => {
     expect(events).toEqual([{ itemKey: "ABC23456", fields: ["broken"] }]);
   });
 
+  it("emits frontmatter-eval-failed once when the editor rejects the rewrite and the vault runs it again", async () => {
+    const harness = makeUpdateHarness({
+      content: formatManagedRegion("OLD"),
+      renderedRegion: formatManagedRegion("NEW\r\nBODY"),
+      frontmatterFields: compileFrontmatterFields(
+        [
+          {
+            key: "broken",
+            expr: "zt.title.no.such",
+            merge: "replace",
+            language: "javascript",
+          },
+        ],
+        { liquid: createLiquidEngine(), javascript: true },
+      ).compiled,
+    });
+    const file = harness.file("Literature/Root.md");
+    harness.host.openInEditor(file, { lineEndings: "lf" });
+    const feature = createNoteFeature(harness.deps);
+    const events: { itemKey: string; fields: string[] }[] = [];
+    feature.on("frontmatter-eval-failed", (payload) => events.push(payload));
+
+    await feature.updateNote(file, { indexedKey: "ABC23456" });
+
+    expect(harness.processMock).toHaveBeenCalledOnce();
+    expect(
+      events,
+      "a Live Text rewrite can run twice, so it must not emit events",
+    ).toEqual([{ itemKey: "ABC23456", fields: ["broken"] }]);
+  });
+
   it("defers the content render and reports no update when the note has no managed region", async () => {
     const original = "# Just user content\n\nNo managed region here.";
     const harness = makeUpdateHarness({ content: original });

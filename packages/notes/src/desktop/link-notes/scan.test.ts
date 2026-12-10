@@ -143,4 +143,29 @@ describe("scanFolder", () => {
         });
       }),
   );
+  it.effect(
+    "lists an Imported Note as linked so it never gets a zotero-key",
+    () =>
+      Effect.gen(function* () {
+        const { plan } = yield* scanFolder("literatures/").pipe(
+          Effect.provide(
+            vaultWith([
+              {
+                path: "literatures/smith2020.md",
+                text: "[Smith](zotero://select/library/items/SMTH2345)",
+                frontmatter: {
+                  "zotero-note-key": "NOTE2345",
+                  citekey: "smith2020",
+                },
+              },
+            ]),
+          ),
+        );
+        expect(
+          plan.ready,
+          "zotero-key and zotero-note-key must not appear on the same file",
+        ).toEqual([]);
+        expect(plan.linked).toEqual(["literatures/smith2020.md"]);
+      }),
+  );
 });

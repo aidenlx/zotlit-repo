@@ -2,7 +2,7 @@
 
 Zotero Items can have Child Notes (rich-text notes attached to a library item). When ZotLit imports a Child Note into the vault, the resulting Obsidian file is an **Imported Note** — a managed mirror identified by `zotero-note-key` in frontmatter — **not** a Literature Note.
 
-The two note kinds are kept disjoint: `zotero-key` (Literature Notes) and `zotero-note-key` (Imported Notes) never appear on the same file. The Note Index maintains separate maps for each. `isLiteratureNote()` only checks `zotero-key`, so imported notes never pollute Literature Note lookups, citation resolution, or the update/overwrite flows.
+The two note kinds use disjoint keys: `zotero-key` (Literature Notes) and `zotero-note-key` (Imported Notes). The Note Index maintains separate maps for each. `isLiteratureNote()` only checks `zotero-key`, so imported notes never pollute Literature Note lookups, citation resolution, or the update/overwrite flows.
 
 We considered unifying them — a single `zotero-key` field covering both items and child notes, with a discriminator. We rejected this because:
 
@@ -23,7 +23,7 @@ The update flow writes system identity fields from the Item, and expressions can
 
 ## Import routing and execution
 
-Child Note mode opens a hierarchy in the modal and drops parents with no children. Note mode opens a flat confirmation for two or more notes. A single note takes the same direct path from either a scope or an explicit ID. Ask for overwrite confirmation before that path replaces a mirror, since the request can arrive from outside Obsidian. A missing modification stamp makes an existing mirror eligible for overwrite.
+Child Note mode opens a hierarchy in the modal and drops parents with no children. Note mode opens a flat confirmation for two or more notes. A single note takes the same direct path from either a scope or an explicit ID. A missing modification stamp makes an existing mirror eligible for overwrite.
 
 Bound admission so Cancel can stop queued tasks while admitted writes finish and report their outcomes. Skip a note that disappears after classification. Show unavailable Libraries in confirmation before a partial batch writes.
 
