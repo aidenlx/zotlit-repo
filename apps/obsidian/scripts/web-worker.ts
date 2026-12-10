@@ -99,6 +99,36 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
   ];
 }
 
+export function attachmentStoreRoot(mode: string): EmbeddedWorkerOptions {
+  const isProd = mode === "production";
+  return {
+    id: "virtual:attachment-store-worker",
+    entry: fileURLToPath(
+      new URL("../src/worker/attachment-store-root.ts", import.meta.url),
+    ),
+    runtime: RUNTIMES.webWorker,
+    floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
+    config: {
+      mode,
+      define: { "process.env.NODE_ENV": JSON.stringify(mode) },
+      plugins: [
+        effectEntry("worker", {
+          scopes: [
+            fileURLToPath(new URL("../src/worker/", import.meta.url)),
+            sourceDir(
+              "@zotlit/plugin-services/worker/attachment-file/serve.ts",
+            ),
+          ],
+        }),
+        effectEntryCheck("worker"),
+      ],
+      minify: isProd,
+      sourcemap: isProd ? false : "inline",
+      target: MOBILE_FLOOR_TARGETS,
+    },
+  };
+}
+
 export function citationParseRoot(
   mode: string,
   base: Pick<UserConfig, "define" | "resolve"> & {

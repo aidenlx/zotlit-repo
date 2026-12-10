@@ -89,7 +89,7 @@ export class AttachmentStore extends Context.Service<
       file: FileIdentity,
       offset: number,
       length: number,
-    ): Effect.Effect<Option.Option<Uint8Array>, StoreFailed>;
+    ): Effect.Effect<Option.Option<Uint8Array<ArrayBuffer>>, StoreFailed>;
     write(
       file: FileIdentity,
       offset: number,

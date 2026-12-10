@@ -1,0 +1,143 @@
+import { Effect, Schema } from "effect";
+
+import { Md5 } from "./source.ts";
+import type { AttachmentStore } from "./store.ts";
+
+import { connectAttachmentStore } from "#core/attachment-file/worker-host.ts";
+
+declare const __ATTACHMENT_STORE_WORKER__: string;
+
+const SIZE = 8 * 1024 * 1024;
+const RANGE = 64 * 1024;
+const MIB = 1024 * 1024;
+const ROUND_TRIPS = 10;
+const ROOT = "zotlit-attachment-store-test";
+const FOLDER = [ROOT, "vault", "files"];
+const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
+const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789" };
+
+function seeded(seed: number) {
+  let state = seed;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return state >>> 0;
+  };
+}
+
+function seededBytes(): Uint8Array {
+  const next = seeded(0x2545f491);
+  const bytes = new Uint8Array(SIZE);
+  const words = new Uint32Array(bytes.buffer);
+  for (let i = 0; i < words.length; i++) words[i] = next();
+  return bytes;
+}
+
+function shuffledStarts(): number[] {
+  const next = seeded(0x9e3779b9);
+  const starts = Array.from({ length: SIZE / RANGE }, (_, i) => i * RANGE);
+  for (let i = starts.length - 1; i > 0; i--) {
+    const j = next() % (i + 1);
+    [starts[i], starts[j]] = [starts[j]!, starts[i]!];
+  }
+  return starts;
+}
+
+const withStore = <A, E>(
+  source: string,
+  run: (store: AttachmentStore["Service"]) => Effect.Effect<A, E>,
+) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.flatMap(connectAttachmentStore(source, FOLDER), (store) =>
+        run(store),
+      ),
+    ),
+  );
+
+/** Terminating the Worker releases its access handles a moment later. */
+async function removeFolder() {
+  const root = await navigator.storage.getDirectory();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await root.removeEntry(ROOT, { recursive: true });
+      return;
+    } catch (error) {
+      if (
+        attempt === 50 ||
+        !(error instanceof DOMException) ||
+        error.name !== "NoModificationAllowedError"
+      )
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+}
+
+const equal = (a: Uint8Array, b: Uint8Array) =>
+  a.byteLength === b.byteLength && a.every((byte, i) => byte === b[i]);
+
+export async function run(): Promise<unknown> {
+  const source = __ATTACHMENT_STORE_WORKER__;
+  const bytes = seededBytes();
+  const written = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      yield* store.open(file, owner);
+      let usable = 0;
+      for (const start of shuffledStarts()) {
+        const range = bytes.slice(start, start + RANGE);
+        yield* store.write(file, start, range);
+        if (equal(range, bytes.subarray(start, start + RANGE))) usable++;
+      }
+      return usable;
+    }),
+  );
+  const reopened = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const presence = yield* store.open(file, owner);
+      const whole = yield* store.read(file, 0, SIZE);
+      const times: number[] = [];
+      let answered = 0;
+      for (let i = 0; i < ROUND_TRIPS; i++) {
+        const start = performance.now();
+        const read = yield* store.read(file, (i * MIB) % SIZE, MIB);
+        times.push(performance.now() - start);
+        if (read._tag === "Some" && read.value.byteLength === MIB) answered++;
+      }
+      times.sort((a, b) => a - b);
+      const unkept = yield* Effect.exit(store.keep(owner.itemKey, false));
+      return {
+        presence,
+        unkept: unkept._tag,
+        equal: whole._tag === "Some" && equal(whole.value, bytes),
+        answered,
+        medianMs: (times[4]! + times[5]!) / 2,
+      };
+    }),
+  );
+  await removeFolder();
+  const removed = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const found = yield* store.find(owner.attachmentKey);
+      const presence = yield* store.open(file, owner);
+      const read = yield* store.read(file, 0, RANGE);
+      return { found: found._tag, presence, read: read._tag };
+    }),
+  );
+  await removeFolder();
+  const dead = await withStore('throw new Error("dead")', (store) =>
+    Effect.flip(store.find(owner.attachmentKey)),
+  );
+  return {
+    ranges: SIZE / RANGE,
+    written,
+    presence: reopened.presence,
+    equal: reopened.equal,
+    answered: reopened.answered,
+    unkept: reopened.unkept,
+    removed,
+    dead: dead._tag,
+    readRoundTripMs: reopened.medianMs,
+  };
+}

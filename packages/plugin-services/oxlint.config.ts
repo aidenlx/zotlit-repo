@@ -32,6 +32,11 @@ export default defineConfig({
       },
     },
     {
+      // The page client of the attachment store spawns its Worker for RpcClient.
+      files: ["src/core/attachment-file/worker-host.ts"],
+      rules: { "zotlit-services/worker-rpc": "off" },
+    },
+    {
       // The tab runner forks each fiber into the tab layer's Scope, so closing it ends its runs.
       files: ["src/obsidian/setting-tab/effect-tab.ts"],
       rules: { "zotlit-services/scoped-runner": "off" },

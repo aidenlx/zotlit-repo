@@ -12,7 +12,11 @@ import {
   MOBILE_FLOOR_TARGETS,
   ZOTLIT_FLOOR_APIS,
 } from "./scripts/floor-targets.ts";
-import { citationParseRoot, webWorkerRoots } from "./scripts/web-worker.ts";
+import {
+  attachmentStoreRoot,
+  citationParseRoot,
+  webWorkerRoots,
+} from "./scripts/web-worker.ts";
 
 const root = BUILT_ROOTS.mobileHost;
 
@@ -57,6 +61,7 @@ export default defineConfig(({ mode }) => {
           scopes: pluginCode,
         }),
       ),
+      embeddedWorker(attachmentStoreRoot(mode)),
     ],
   };
 });

@@ -35,6 +35,11 @@ declare module "virtual:citation-parse-worker" {
   export default source;
 }
 
+declare module "virtual:attachment-store-worker" {
+  const source: string;
+  export default source;
+}
+
 let __REPLICA_BENCH_SERVER__: string;
 let __DEV__: boolean;
 let __WEB_API_URL_OVERRIDE__: boolean;

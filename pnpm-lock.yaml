@@ -2499,6 +2499,9 @@ importers:
 
   packages/plugin-services:
     dependencies:
+      '@effect/platform-browser':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)
       '@tanstack/query-core':
         specifier: 'catalog:'
         version: 5.102.8
