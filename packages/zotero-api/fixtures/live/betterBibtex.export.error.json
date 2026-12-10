@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/better-bibtex/json-rpc",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Content-Type": "application/json"
+    },
+    "body": "{\"jsonrpc\":\"2.0\",\"method\":\"item.export\",\"params\":[[\"no-such-citekey\"],\"f4b52ab0-f878-4556-85a0-c7aeedd09dfc\",1],\"id\":1}"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32602,\"message\":\"not found: no-such-citekey\"},\"id\":null}"
+}

@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/api/users/0/items/K8UU7HWY",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "zotlitserver",
+      "Content-Type": "application/json"
+    },
+    "body": "{\"version\":2,\"annotationComment\":\"patched\"}"
+  },
+  "status": 204,
+  "headers": {
+    "last-modified-version": "3",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "44",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": ""
+}

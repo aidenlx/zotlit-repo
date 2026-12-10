@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/better-bibtex/json-rpc",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Content-Type": "application/json"
+    },
+    "body": "{\"jsonrpc\":\"2.0\",\"method\":\"api.ready\",\"params\":[],\"id\":1}"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"jsonrpc\":\"2.0\",\"result\":{\"zotero\":\"10.0.8\",\"betterbibtex\":\"9.0.64\"},\"id\":1}"
+}

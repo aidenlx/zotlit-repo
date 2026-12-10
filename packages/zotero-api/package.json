@@ -1,0 +1,30 @@
+{
+  "name": "@zotlit/zotero-api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Effect HttpApi contract of every Zotero HTTP call that ZotLit makes: the Zotero Web API, the Local API of the Zotero client and the JSON-RPC endpoint of Better BibTeX",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "lint": "oxlint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@zotlit/config": "workspace:*",
+    "oxlint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "zotlit": {
+    "layer": "worker"
+  }
+}

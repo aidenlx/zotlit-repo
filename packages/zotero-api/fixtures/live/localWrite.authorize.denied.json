@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/api/local/authorize",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "zotlitserver",
+      "Content-Type": "application/json"
+    },
+    "body": "{\"appName\":\"ZotLit for Obsidian\"}"
+  },
+  "status": 403,
+  "headers": {
+    "content-type": "application/json",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "44",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": "{\"denied\":true}"
+}
