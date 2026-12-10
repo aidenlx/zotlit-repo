@@ -1,6 +1,6 @@
 # Host desktop admission combines FIFO queue, Memory Gate, Leases, and Paint Check
 
-Host-desktop tools (docs walks, query and startup measurements, UI diffs and manual Fixture sessions) share one display and the memory of the machine, and several agents start them at the same time. They coordinate for each user and machine through a FIFO Desktop Queue with an Exclusive Hold, a Memory Gate in arrival order, Leases that progress renews, and a macOS Paint Check, all under one Admission Deadline, so a blocked run says that it is blocked, and a stuck or forgotten holder cannot hold the desktop. End-to-end Runs use Run Containers instead ([ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md)).
+Host-desktop tools (docs walks, query and startup measurements, UI diffs and manual Fixture sessions) share one display and the memory of the machine, and several agents start them at the same time. They coordinate for each user and machine through a macOS Paint Check, a FIFO Desktop Queue with an Exclusive Hold and a Memory Gate in arrival order under one Admission Deadline, and Leases that progress renews, so a blocked run says that it is blocked, and a stuck or forgotten holder cannot hold the desktop. End-to-end Runs use Run Containers instead ([ADR 0115](0115-the-end-to-end-run-runs-in-a-container-of-its-own.md)).
 
 ## Considered Options
 

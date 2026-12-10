@@ -9,3 +9,7 @@ The `zotlit-profile` frontmatter stamp held only the Profile ID, an opaque 12-ch
 - **A YAML mapping `{ id, label }`**: Obsidian's Properties pane does not edit nested objects.
 
 `label (id)` keeps the label as written and parses from the end, so a label that ends in `)` is safe.
+
+## Consequences
+
+- ZotLit never matches a Profile by the label or uses the default Profile for an unknown ID: an unknown ID stays the `unknown-literature-note-profile` diagnostic.
