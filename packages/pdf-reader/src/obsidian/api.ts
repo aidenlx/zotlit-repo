@@ -22,6 +22,8 @@ export function makeReaderApi(
       (await registration.open(file, options)) === null
         ? "file-missing"
         : "opened",
+    openSource: async (source, options) =>
+      (await registration.openSource(source, options))?.reader ?? null,
     readerOf: (view) => registration.readerOf(view),
     loadDocument: (source, options) =>
       registration.engine.load(source, options),
