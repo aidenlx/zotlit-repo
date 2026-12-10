@@ -22,13 +22,6 @@ import { queryViews } from "@zotlit/query-views/desktop/feature.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 
-import { itemActions } from "./library/item-actions.ts";
-import {
-  layerShowInLibrary,
-  openLibraryView,
-  registerLibraryView,
-  showInLibrary,
-} from "./library/register.ts";
 import {
   openWelcomeView,
   registerWelcomeView,
@@ -39,6 +32,13 @@ import { resourcesGroup } from "./welcome/settings-resources.ts";
 import { createSetupActions } from "./welcome/setup-actions.ts";
 
 import { libraryView as obsidianLibraryView } from "#obsidian/feature.ts";
+import { itemActions } from "#obsidian/library/item-actions.ts";
+import {
+  layerShowInLibrary,
+  openLibraryView,
+  registerLibraryView,
+  showInLibrary,
+} from "#obsidian/library/register.ts";
 import { showInLibraryFileMenu } from "#obsidian/library/show-in-library-actions.ts";
 import { layerRelease, Release } from "#obsidian/release/service.ts";
 

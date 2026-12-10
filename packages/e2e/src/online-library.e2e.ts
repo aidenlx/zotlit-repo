@@ -5,7 +5,7 @@ import type { FileSystemAdapter, WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { regex } from "@zotlit/config/regex";
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
 import {

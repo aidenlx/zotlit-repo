@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { WorkspaceLeaf, MarkdownView, FileView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import type { StoredLibraryViewDocument } from "@zotlit/library-view/desktop/library/document.ts";
+import type { StoredLibraryViewDocument } from "@zotlit/library-view/obsidian/library/document.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { AnnotationView as AnnotView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";

@@ -1,4 +1,4 @@
-import type { LibraryWelcome } from "#desktop/library/welcome-port.ts";
+import type { LibraryWelcome } from "#obsidian/library/welcome-port.ts";
 // @vitest-environment happy-dom
 import { Context, Effect } from "effect";
 import type { SettingGroup, WorkspaceLeaf } from "obsidian";
@@ -22,7 +22,7 @@ import { resourcesGroup } from "./settings-resources.ts";
 
 import { testSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { LIBRARY_VIEW_TYPE, LibraryView } from "#desktop/library/view.ts";
+import { LIBRARY_VIEW_TYPE, LibraryView } from "#obsidian/library/view.ts";
 import { Release } from "#obsidian/release/service.ts";
 
 function renderResources(

@@ -49,6 +49,7 @@ import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query
 import { composing } from "@zotlit/ui";
 import type { LibraryScope } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
+import { ACCOUNT_ICON, AccountRow } from "./account-row.tsx";
 import { itemNodeAtom } from "./atoms.ts";
 import type {
   LibraryNode,
@@ -101,7 +102,6 @@ import { scopeForLibrary } from "./tree-model.ts";
 import type { LibraryWelcome, OpenLibraryWelcome } from "./welcome-port.ts";
 
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
-import { ACCOUNT_ICON, AccountRow } from "#desktop/library/account-row.tsx";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
 import "./style.css";
 

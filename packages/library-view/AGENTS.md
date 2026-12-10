@@ -9,11 +9,11 @@ The Library View is a Query View: the package builds on `@zotlit/query-views` fo
 Each layer is one folder of `src/` and one runtime zone ([ADR 0117](../../docs/adr/0117-runtime-zones-are-checked-by-the-module-graph.md)). A new file goes in the folder of what it needs from its host: `core/` is the host-free zone (the DOM, no host module), `obsidian/` the Obsidian zone (the `obsidian` module; it loads on Obsidian Mobile), and `desktop/` the desktop zone (Node and Electron). A layer reaches the layers below it: core ← obsidian ← desktop.
 
 - `core/` — host-free: the Library View's, the Welcome View's and the Release check's settings slices and their pure rules.
-- `obsidian/` — loads on Obsidian Mobile: the Release service and its notices, the Library View's storage and search state, the Welcome View's settings atom.
-- `desktop/` — Node and Electron: the Library View and the quick switcher, which show the Query View of `@zotlit/query-views` (the Annotation View link through its `AnnotationViewLink` port) and open attachments and notes through the desktop layers of `@zotlit/annotations` and `@zotlit/notes`; the Welcome View, which reads the Zotero data folder and the template migration on disk.
+- `obsidian/` — loads on Obsidian Mobile: the Library View, which shows the Query View of `@zotlit/query-views` and reaches the Annotation View, Literature Notes and the Welcome View through ports; the Release service and its notices; the Welcome View's settings atom.
+- `desktop/` — Node and Electron: the registration of the Library View, which fills its ports with the Welcome View and the desktop layers of `@zotlit/annotations` and `@zotlit/notes`; the quick switcher; the Welcome View, which reads the Zotero data folder and the template migration on disk.
 - `__fixtures__/` — test support, one folder or file per unit. `settings.ts` and `view-atoms.ts` hold this package's slices and view services.
 
-Each unit registers itself: the settings slices (`core/library/settings.ts`, `core/welcome/settings.ts`, `core/release/settings.ts`) add their keys to `SettingsRegistry`, `Release` (`obsidian/release/service.ts`) and `QueryClients` (`desktop/welcome/connection.ts`) add themselves to `ViewServiceRegistry`, and `desktop/library/row-menu.ts` declares the `zotlit:item-menu` menu event. The host composes the slices into its settings definition.
+Each unit registers itself: the settings slices (`core/library/settings.ts`, `core/welcome/settings.ts`, `core/release/settings.ts`) add their keys to `SettingsRegistry`, `Release` (`obsidian/release/service.ts`) and `QueryClients` (`desktop/welcome/connection.ts`) add themselves to `ViewServiceRegistry`, and `obsidian/library/row-menu.ts` declares the `zotlit:item-menu` menu event. The host composes the slices into its settings definition.
 
 ## Build integration
 
