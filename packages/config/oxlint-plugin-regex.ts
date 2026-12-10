@@ -1,5 +1,4 @@
-import type { Context, Rule } from "./oxlint-ast.ts";
-import { definitionOf } from "./oxlint-ast.ts";
+import type { Rule } from "./oxlint-ast.ts";
 import { dynamicRegExp } from "./src/worker/regex.ts";
 
 interface PatternNode {
@@ -66,12 +65,8 @@ function isNamedOrEscaped(node: unknown): boolean {
   );
 }
 
-function isRegExpConstructor(context: Context, node: PatternNode): boolean {
-  return (
-    node.callee?.type === "Identifier" &&
-    node.callee.name === "RegExp" &&
-    definitionOf(context, node.callee) === undefined
-  );
+function isRegExpConstructor(node: PatternNode): boolean {
+  return node.callee?.type === "Identifier" && node.callee.name === "RegExp";
 }
 
 export const captureGroup: Rule = {
@@ -89,7 +84,7 @@ export const captureGroup: Rule = {
   create(context) {
     const constructed = (node: unknown) => {
       const call = node as PatternNode;
-      if (!isRegExpConstructor(context, call)) return;
+      if (!isRegExpConstructor(call)) return;
       const [patternNode, flagsNode] = call.arguments ?? [];
       // the Literal visitor reports a regex literal argument
       if (patternNode?.regex) return;
@@ -126,7 +121,7 @@ export const dynamicPattern: Rule = {
   create(context) {
     const constructed = (node: unknown) => {
       const call = node as PatternNode;
-      if (!isRegExpConstructor(context, call)) return;
+      if (!isRegExpConstructor(call)) return;
       if ((call.arguments ?? []).some((arg) => literalText(arg) === null))
         context.report({ node: node as never, messageId: "dynamicPattern" });
     };
