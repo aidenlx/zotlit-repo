@@ -6,7 +6,7 @@ The Run Container gives tests the same software on the Mac and on GitHub Actions
 
 The ordinary End-to-end Run checks results and reports timings for Citation Index, Citation Scan, Item Index rebuilds, and batch note updates. GitHub Actions uploads the reports with the run evidence. The same rules apply to local E2E, release E2E, and nightly E2E.
 
-Use the optional `pnpm e2e:performance` command when evaluating a performance change or investigating a timing regression. Run it on the reference MacBook with other test and build jobs stopped. It runs the files with these cases in a Run Container and enforces the existing limits for frame and task delays, search and count responses, the worker timer, and scan CPU time. CI and release use ordinary E2E.
+Use the optional `pnpm e2e:performance` command when evaluating a performance change or investigating a timing regression. Run it on the reference MacBook with other test and build jobs stopped. CI and release use ordinary E2E.
 
 Apply this split to new E2E cases with limits that depend on host performance. Keep assertions for results and progress in the ordinary cases. Use the reference run to enforce the timing budgets.
 
