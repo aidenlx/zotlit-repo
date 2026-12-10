@@ -33,6 +33,15 @@ A missing global at module load fails the whole bundle. A Worker that fails this
 - `fetch(app.vault.adapter.getResourcePath(path))` reads a vault file without the bridge (1 MiB in about 2 ms), and its body is a stream. It obeys a `Range` header only for a media extension: `.mp4` answers 206 with the range, and `.pdf` or `.bin` answers 200 with the whole file.
 - A file under the config folder (`.obsidian/`) stays out of the vault index: `app.vault.getAbstractFileByPath` answers `null` for it.
 
+## Network
+
+- `requestUrl` returns the whole response body over the native bridge, as base64 inside one JSON message. A body too large for the free memory ends Obsidian with an abort that the page cannot catch, so check the size before the call. On an iPhone SE (2nd generation, 3 GB) a fresh process took 144 MiB and ended at 160 MiB; a process that had taken 4 to 96 MiB in earlier calls ended at 128 MiB. The crash report `Obsidian-<date>.ips` (`pymobiledevice3 crash ls`) names `NSJSONSerialization` under Capacitor's `JSResult.jsonPayload()`. Android ends at a smaller body: see [Network in android-platform.md](android-platform.md#network).
+- `requestUrl` sends a `Range` header and returns the 206 status and `Content-Range`, so it can take a large file in parts.
+- `fetch` streams the body and has no such limit: 256 MiB arrived in about 3 s from a server on the LAN. A cross-origin `fetch` needs CORS headers for the origin `capacitor://localhost`.
+- A cross-origin `fetch` with `Range: bytes=a-b` or `bytes=a-` goes without a preflight. `bytes=-n` and a list of ranges send a preflight, which passes only when the server allows the `range` request header. The page reads `Content-Range` and `ETag` only when the server exposes them.
+- `requestUrl` and `fetch` both reach a plain `http://` address on the LAN, so a server on the Mac can feed a test.
+- The page cannot tell Wi-Fi from mobile data: `navigator.connection` is absent, and Obsidian ships no Capacitor Network plugin.
+
 ## Memory and process
 
 - The page and all its Workers share one WebContent process and its limit; see [Memory in ios.md](ios.md#memory). Work that allocates in a Worker can kill the page.

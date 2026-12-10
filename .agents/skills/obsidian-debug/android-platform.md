@@ -15,6 +15,14 @@ Observed on a Pixel 7a with Android 17, WebView 158 and Obsidian 1.15.1 (2026-12
 ## Vault files
 
 - `app.vault.adapter` has the methods it has on iOS: a whole file or an append. To write at an offset, use OPFS.
-- A call over the native bridge takes longer than on iOS: 1 MiB takes about 210 ms to read and 230 ms to write. [Move files and run a plugin build](android.md#move-files-and-run-a-plugin-build) gives the size at which `requestUrl` fails for the same cause.
+- A call over the native bridge takes longer than on iOS: 1 MiB takes about 210 ms to read and 230 ms to write. [Network](#network) gives the size at which `requestUrl` fails for the same cause.
 - `fetch(app.vault.adapter.getResourcePath(path))` reads 1 MiB in about 35 ms, and its body is a stream. With a `Range` header it answers 206 from the first byte asked for, for every extension, but the body runs to the end of the file while `Content-Range` names the range asked for. Read the number of bytes you asked for from the stream, then cancel it (1 MiB in about 23 ms).
 - A file under the config folder (`.obsidian/`) stays out of the vault index, as on iOS.
+
+## Network
+
+- `requestUrl` base64-encodes the whole body in Java. A body too large for the Java heap ends the app with `java.lang.OutOfMemoryError` at `Base64.encodeToString` in `AppPlugin.requestUrlAndroid`, which the page cannot catch, so check the size before the call. The heap limit of the device sets the size (`adb shell getprop dalvik.vm.heapgrowthlimit`, 256 MB on the Pixel 7a): a fresh process took 32 MiB and ended at 34 MiB. A process that holds more, or a device with a smaller heap limit, ends at a smaller body. `adb logcat -d -b crash` shows the cause.
+- `requestUrl` sends a `Range` header and returns the 206 status and `Content-Range`, as on iOS.
+- `fetch` streams the body and has no such limit: 256 MiB arrived in about 8 s through `adb reverse`. A cross-origin `fetch` needs CORS headers for the origin `http://localhost`, and the preflight rule for `Range` is the one in [Network in ios-platform.md](ios-platform.md#network).
+- `navigator.connection.type` answers (`wifi` on Wi-Fi). Obsidian ships no Capacitor Network plugin.
+- For a phone on another network than the Mac, `adb reverse tcp:<port> tcp:<port>` makes a server on the Mac answer at `http://localhost:<port>` in the page.
