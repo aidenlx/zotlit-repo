@@ -212,13 +212,15 @@ function parsedEvidence(
 ): PublicEvidence {
   const { source, offset, name } = parsed;
   const where =
-    offset === undefined
-      ? publicName(name, template)
-      : (`${publicName(name, template)}:${position(source, offset).line}:${position(source, offset).column}` as ReportText);
+    name === undefined
+      ? undefined
+      : offset === undefined
+        ? publicName(name, template)
+        : (`${publicName(name, template)}:${position(source, offset).line}:${position(source, offset).column}` as ReportText);
   return {
     message: parsed.message as ReportText,
     classes: classesOf(errorChain(error)),
-    location: where,
+    ...(where === undefined ? {} : { location: where }),
     ...(offset === undefined ? {} : { excerpt: sourceExcerpt(source, offset) }),
   };
 }

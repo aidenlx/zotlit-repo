@@ -258,10 +258,15 @@ one message; `parseEvidence` does the same at a call that parses a template
 document. Each also makes the public part that the copied report prints. It
 holds the engine message only for an error that a parse of a template source
 threw: a document parse, or a parse that `parseTemplateSource` of
-`@zotlit/templates` recorded with the source it read. It also holds the error
-classes and, where the engine gives a position, the location and lines that our
-code cuts from that template source. An Eta runtime failure and a JSON-e failure
-have no position and no excerpt. The scheduler pairs it with that attempt
+`@zotlit/templates` recorded with the source it read. After a JSON-e syntax
+error, the expressions of that property are parsed again by themselves, with no
+data in scope, and the one that fails is recorded. It also holds the error
+classes, the location where the engine gives a position, and lines that our code
+cuts from a template source: for a recorded parse, from the source it read; for
+a Liquid runtime failure, from the Profile document, when the whole source that
+Liquid parsed occurs in it exactly once. A body with a Managed Block or a partial
+written as an escaped YAML string gets no runtime excerpt. A missing partial, an
+Eta runtime failure and a JSON-e failure have no location and no excerpt. The scheduler pairs it with that attempt
 through `captureRenderReport` and hands the result's diagnostics a `report`;
 `formatRenderReport` is the one serializer, so displayed and copied text are
 the same string. It takes only the public part of a report, and each line it

@@ -9,6 +9,14 @@
     "#json-e/error": {
       "types": "./src/json-e-error.d.ts",
       "default": "json-e/src/error.js"
+    },
+    "#json-e/parser": {
+      "types": "./src/json-e-parser.d.ts",
+      "default": "json-e/src/parser.js"
+    },
+    "#json-e/tokenizer": {
+      "types": "./src/json-e-tokenizer.d.ts",
+      "default": "json-e/src/tokenizer.js"
     }
   },
   "exports": {

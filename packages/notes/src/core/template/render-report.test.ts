@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
+import { parseTemplateSource } from "@zotlit/templates/template-parse";
+
 import type {
   PublicEvidence,
   PublicRenderReport,
@@ -71,5 +73,33 @@ describe("the copied report", () => {
     const text = formatRenderReport(reportOf(error));
     expect(text).toContain("Calling template: Partial.md");
     expect(text).not.toContain("Secret seminar");
+  });
+
+  function recorded(name: string): unknown {
+    try {
+      parseTemplateSource({ source: "{{ x", name }, () => {
+        throw new Error("the parser's own words");
+      });
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  }
+
+  it("prints the message of the recorded error itself only", () => {
+    const error = recorded("note");
+    expect(formatRenderReport(reportOf(error))).toContain(
+      "Engine message:\nthe parser's own words",
+    );
+    const wrapped = new Error(title, { cause: error });
+    expect(formatRenderReport(reportOf(wrapped))).not.toContain(
+      "the parser's own words",
+    );
+  });
+
+  it("names a recorded template only when the template source writes it", () => {
+    const text = formatRenderReport(reportOf(recorded("Secret partial")));
+    expect(text).toContain("[a template name from your data]");
+    expect(text).not.toContain("Secret partial");
   });
 });

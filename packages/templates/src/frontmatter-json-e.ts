@@ -2,7 +2,11 @@ import jsonE from "json-e";
 
 import { basename } from "./basename.ts";
 import { RESERVED_FRONTMATTER_KEYS } from "./constants.ts";
+import { failedJsonEParses } from "./frontmatter-json-e-parse.ts";
 import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
+import { parseTemplateSource } from "./template-parse.ts";
+
+import { SyntaxError as JsonESyntaxError } from "#json-e/error";
 
 const ENVELOPE_KEY = "value";
 const MAX_OUTPUT_DEPTH = 32;
@@ -114,11 +118,23 @@ export function renderJsonEFrontmatterValue(
       },
     );
   } catch (cause) {
-    throw new ManagedFrontmatterError(
-      options,
-      `failed JSON-e evaluation: ${errorMessage(cause)}`,
-      { cause },
-    );
+    const failure = () =>
+      new ManagedFrontmatterError(
+        options,
+        `failed JSON-e evaluation: ${errorMessage(cause)}`,
+        { cause },
+      );
+    // A syntax error: parse the template's expressions again, with no data in
+    // scope, so the error that leaves here is recorded with its source.
+    const failed =
+      cause instanceof JsonESyntaxError ? failedJsonEParses(template) : [];
+    if (failed.length === 1)
+      parseTemplateSource(
+        { source: failed[0]!.source },
+        failed[0]!.parse,
+        failure,
+      );
+    throw failure();
   }
 
   if (!isPlainMapping(envelope) || !Object.hasOwn(envelope, ENVELOPE_KEY)) {

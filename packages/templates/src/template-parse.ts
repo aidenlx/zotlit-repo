@@ -1,13 +1,13 @@
 import { LiquidError } from "liquidjs";
 
-/** A failure of a parse that read one template source the facade holds. */
+/** A failure of a parse that read one template source that ZotLit holds. */
 export interface TemplateParseFailure {
   /** The engine's message, without Liquid's `, file:<name>, line, col` suffix. */
   readonly message: string;
   /** The template source that the parse read. */
   readonly source: string;
-  /** The facade's name for that template. */
-  readonly name: string;
+  /** The facade's name for that template; absent for a JSON-e expression. */
+  readonly name?: string;
   /** Where the engine stopped in `source`, when the engine gives a position. */
   readonly offset?: number;
 }
@@ -15,14 +15,15 @@ export interface TemplateParseFailure {
 const failures = new WeakMap<object, TemplateParseFailure>();
 
 /**
- * Parses or compiles a template source that the facade holds. A parse receives
+ * Parses or compiles a template source that ZotLit holds: a template of the
+ * facade, or a JSON-e expression of a property. A parse receives
  * the source and no render data, so the error it throws quotes template text
  * only; this records that error with the source it read. `wrap` lets the
  * caller throw its own error in place of the engine's: the record is made for
  * the error that leaves this call.
  */
 export function parseTemplateSource<T>(
-  { source, name }: { readonly source: string; readonly name: string },
+  { source, name }: { readonly source: string; readonly name?: string },
   parse: () => T,
   wrap: (error: unknown) => unknown = (error) => error,
 ): T {
@@ -34,7 +35,7 @@ export function parseTemplateSource<T>(
       failures.set(thrown, {
         message: engineMessage(error),
         source,
-        name,
+        ...(name === undefined ? {} : { name }),
         ...offsetIn(error, source),
       });
     throw thrown;

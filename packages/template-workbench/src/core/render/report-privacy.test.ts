@@ -230,6 +230,14 @@ const PARSE_FAILURES = {
     eta("<%= zt.title( %>"),
     "Bad expression — Unexpected token ';' at line 1 col 5:",
   ],
+  "a JSON-e syntax error": [
+    property('{"$eval":"zt.title )"}'),
+    "Found: ) token, expected one of: !=, &&, (, *, **, +, -, ., /, <, <=, ==, >, >=, [, in, ||",
+  ],
+  "a JSON-e interpolation without its end": [
+    property('"${zt.title"'),
+    "unterminated ${..} expression",
+  ],
 } as const;
 
 const PAIRED_FAILURES = {
@@ -247,6 +255,11 @@ const PAIRED_FAILURES = {
     eta("<%~ this.renderString(zt.title, zt) %>"),
     "Smith <% et al.",
     "Zqxv <% other.",
+  ],
+  "a JSON-e call of data that reads as broken syntax": [
+    property('{"$eval":"zt.title(1)"}'),
+    "Smith ) et al.",
+    "Zqxv ( other.",
   ],
 } as const;
 
@@ -266,15 +279,68 @@ describe("a parse of data while the template runs", () => {
 });
 
 describe("a failure while the template is read", () => {
-  it.each(Object.entries(PARSE_FAILURES))(
-    "keeps the engine's words of %s with data made of ordinary words",
-    (_name, [source, words]) => {
-      const [given, others] = compared(source, ORDINARY);
-      expect(given).toEqual(others);
-      // The message ends where the engine's own words end: Liquid's `, file:<name>` suffix stays out.
-      expect(given[0]).toContain(`Engine message:\n${words}\n`);
-    },
-  );
+  for (const [shape, data] of [
+    ["ordinary words", ORDINARY],
+    ["Chinese text", dataOf("人工智能与医学影像分析")],
+  ] as const)
+    it.each(Object.entries(PARSE_FAILURES))(
+      `keeps the engine's words of %s with data made of ${shape}`,
+      (_name, [source, words]) => {
+        const [given, others] = compared(source, data);
+        expect(given).toEqual(others);
+        // The message ends where the engine's own words end: Liquid's `, file:<name>` suffix stays out.
+        expect(given[0]).toContain(`Engine message:\n${words}\n`);
+      },
+    );
+
+  it("leaves a JSON-e value from data unparsed", () => {
+    const result = renderProfile(
+      property('{"$eval":"zt.title"}'),
+      dataOf("Smith ) et al.").snapshot,
+    );
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it("keeps a JSON-e branch that json-e does not reach out of the parse", () => {
+    const result = renderProfile(
+      property('{"$if":"false","then":"${zt.title","else":"kept"}'),
+      other.snapshot,
+    );
+    expect(result.diagnostics).toEqual([]);
+  });
+});
+
+describe("where each part of the report comes from", () => {
+  const failing = "{{ zt.nothing | arr_prefix: 'x' }}";
+
+  it("ends a Liquid TokenizationError message before Liquid's file suffix", () => {
+    expect(reports(profile("{{ zt.title "), other)[0]).toContain(
+      'Engine message:\nunexpected token "{{ zt.backlink", value expected\n',
+    );
+  });
+
+  it("cuts a runtime excerpt from the Profile document, with its line numbers", () => {
+    const source = profile(failing);
+    const line = source.split("\n").indexOf(failing) + 1;
+    expect(reports(source, other)[0]).toContain(`>> ${line}| ${failing}`);
+  });
+
+  it("gives no runtime excerpt when the parsed source occurs twice in the Profile", () => {
+    const twice = `---
+id: twice
+name: Twice
+version: 1.0.0
+contract: ${sample.contractVersion}
+language: liquid
+filename: 'twice'
+frontmatter: []
+---
+${failing}
+--- zotlit:annotation ---
+${failing}
+`;
+    expect(reports(twice, other)[0]).toContain("Source excerpt: unavailable");
+  });
 });
 
 describe("the report size limit", () => {
@@ -289,5 +355,12 @@ describe("the report size limit", () => {
       expect(text).toContain("[cut to the report limit]");
       expect(text).toContain("Engine version: ");
     }
+  });
+
+  it("cuts the excerpt before the engine message", () => {
+    const [text] = reports(profile(`{% if zt.title %} ${long}`), other);
+    expect(text).toContain(
+      "Engine message:\ntag {% if zt.title %} not closed\n",
+    );
   });
 });
