@@ -453,6 +453,7 @@ const baseConfig = defineConfig({
     "zotlit-keyboard/no-key-event-property": "error",
     "zotlit-messages/no-computed-message": "error",
     "zotlit-types/no-chained-type-assertions": "error",
+    "zotlit-types/no-report-text-cast": "error",
     "react/refs": "error",
     "react/immutability": "error",
     "react/set-state-in-effect": "error",

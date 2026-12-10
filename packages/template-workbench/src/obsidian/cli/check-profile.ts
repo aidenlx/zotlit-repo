@@ -65,7 +65,7 @@ export function previewPropertyRows(
 export function checkDiagnostic(error: unknown, caller: RenderCallerSource) {
   return {
     ...renderFailureDiagnosticWithCallSite(error, caller),
-    evidence: engineEvidence(error),
+    evidence: engineEvidence(error, caller),
     hint: "Repair the reported source, then run template-check again. Use attempt=<id> evidence=full to read this attempt's original engine report.",
   };
 }

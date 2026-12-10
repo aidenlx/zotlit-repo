@@ -1,7 +1,10 @@
 import { describe, it } from "node:test";
 import { RuleTester } from "oxlint/plugins-dev";
 
-import { noChainedTypeAssertions } from "./oxlint-plugin-types.ts";
+import {
+  noChainedTypeAssertions,
+  noReportTextCast,
+} from "./oxlint-plugin-types.ts";
 
 RuleTester.describe = (name, fn) => {
   void describe(name, fn);
@@ -35,6 +38,38 @@ tester.run("no-chained-type-assertions", noChainedTypeAssertions, {
     {
       code: "const a = [value as unknown as A, other as unknown as B];",
       errors: [{ messageId: "chained" }, { messageId: "chained" }],
+    },
+  ],
+});
+
+const builder = "/repo/packages/notes/src/core/template/render-report.ts";
+const cast = [{ messageId: "cast" }];
+
+tester.run("no-report-text-cast", noReportTextCast, {
+  valid: [
+    { filename: builder, code: "const a = text as ReportText;" },
+    { filename: builder, code: "const a = <ReportText>text;" },
+    { filename: "/repo/src/view.ts", code: "const a = text as string;" },
+    {
+      filename: "/repo/src/view.ts",
+      code: "const a: ReportText | undefined = fromHost(code);",
+    },
+  ],
+  invalid: [
+    {
+      filename: "/repo/src/view.ts",
+      code: "const a = title as ReportText;",
+      errors: cast,
+    },
+    {
+      filename: "/repo/src/view.ts",
+      code: "const a = <ReportText>evidence.message;",
+      errors: cast,
+    },
+    {
+      filename: "/repo/packages/notes/src/core/template/render-report.test.ts",
+      code: "const a = `Title: ${title}` as ReportText;",
+      errors: cast,
     },
   ],
 });
