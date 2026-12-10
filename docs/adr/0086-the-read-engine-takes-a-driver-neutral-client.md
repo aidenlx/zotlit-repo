@@ -22,7 +22,7 @@ A Reader plugin and a Mobile plugin need the same schema, queries and Item Query
 
 ## Layout compatibility
 
-The synchronous Layout module inspects SQLite table and view columns once per client. The Item Query adapter shares its builders and cache and reports its initial probe through the statement observer. It reads the version stamps when the version table has the expected columns. Stamps are for logging. The actual tables and columns decide which copies the readers can use.
+The synchronous Layout module inspects SQLite table and view columns once per client. The Item Query adapter shares its builders and cache and reports its initial probe through the statement observer. It reads the version stamps when the version table has the expected columns.
 
 Keep the required layout manifest aligned with all Item Query statements and the shared Library lookup. Mark columns that can be absent as optional and check for them before selecting them. The Library reader omits `libraries.clientVersion` when it is absent. A missing core table identifies a file outside the Zotero database contract. Report one gap for a missing table, or one gap for each missing column in a present table.
 
@@ -36,7 +36,7 @@ Cache prepared statements by client and by sorted builder arguments. Restrict th
 
 Resolve physical Item IDs across Libraries without a caller-supplied Library scope. A display reference reads the key, owning Library, and title without hydrating the Item. Batch callers can reuse a Library-to-group lookup cache. Keep Library metadata raw so the host can localize its labels.
 
-The tested schema-version range is advisory. Report the stored stamps and whether both fall within that range. Let each caller handle an untested version, because a newer Zotero copy can still have the columns the reader requires. The layout check continues to decide which SQL can run.
+The tested schema-version range is advisory. Report the stored stamps and whether both fall within that range. Let each caller handle an untested version, because a newer Zotero copy can still have the columns the reader requires.
 
 Bind Library IDs at execution time on cached statements. A statement prepared for one Library must still accept a different Library on its next call. Item IDs are global within one database, so a batch can span Libraries and derive each Indexed Key from its own row. Read Zotero's timestamp text as UTC, and compare epoch milliseconds in tests to avoid a dependency on the runner's time zone.
 

@@ -86,9 +86,12 @@ export interface LayoutVersions {
   readonly compatibility: number | null;
 }
 
+/**
+ * What the readers can read in a copy, from its columns alone. The stamps are
+ * apart, in {@link readLayoutStamps}, so no reader can choose its SQL by them.
+ */
 export interface DatabaseLayout {
   readonly columns: ReadonlyMap<string, ReadonlySet<string>>;
-  readonly versions: LayoutVersions;
   readonly missing: readonly LayoutGap[];
   readonly isZoteroDatabase: boolean;
   has(table: string, column: string): boolean;
@@ -153,6 +156,7 @@ const columnsQuery = defineQuery<void>()(selectLayoutColumns);
 const versionsQuery = defineQuery<void>()(selectLayoutVersions);
 
 const layouts = new WeakMap<ZoteroDatabase, DatabaseLayout>();
+const stamps = new WeakMap<ZoteroDatabase, LayoutVersions>();
 
 /** @internal The layout already read for `client`, if any. */
 export function knownLayout(
@@ -197,15 +201,10 @@ export function recordLayout(
     userdata: stamp("userdata"),
     compatibility: stamp("compatibility"),
   };
-  const missing = findLayoutGaps(columns);
-  const layout: DatabaseLayout = {
-    columns,
-    versions,
-    missing,
-    isZoteroDatabase: ZOTERO_CORE_TABLES.every((table) => columns.has(table)),
-    has: (table, column) => columns.get(table)?.has(column) ?? false,
-  };
+  const layout = columnsLayout(columns);
+  const { missing } = layout;
   layouts.set(client, layout);
+  stamps.set(client, versions);
   if (missing.length > 0) {
     logLibrary({
       level: "warn",
@@ -224,6 +223,26 @@ export function recordLayout(
     });
   }
   return layout;
+}
+
+function columnsLayout(
+  columns: ReadonlyMap<string, ReadonlySet<string>>,
+): DatabaseLayout {
+  return {
+    columns,
+    missing: findLayoutGaps(columns),
+    isZoteroDatabase: ZOTERO_CORE_TABLES.every((table) => columns.has(table)),
+    has: (table, column) => columns.get(table)?.has(column) ?? false,
+  };
+}
+
+/**
+ * The `userdata` and `compatibility` stamps of the copy, for the log, for
+ * `getSchemaVersions` and for the layout error. They decide no SQL.
+ */
+export function readLayoutStamps(client: ZoteroDatabase): LayoutVersions {
+  readDatabaseLayout(client);
+  return stamps.get(client)!;
 }
 
 export function readDatabaseLayout(client: ZoteroDatabase): DatabaseLayout {

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
 import { getWorkspaceRoot } from "#package-roots";
-import { checkRoot, checkZone } from "#runtime-check";
+import { MODULE_BOUNDARIES } from "#runtime-boundaries";
+import { checkBoundary, checkRoot, checkZone } from "#runtime-check";
 import { BUILT_ROOTS } from "#shell/plugins";
 
 const CHECKED_ZONES: readonly ZoneName[] = [
@@ -21,6 +22,9 @@ const roots = Object.groupBy(
   ({ zone }) => zone,
 );
 const start = performance.now();
+const boundaries = await Promise.all(
+  MODULE_BOUNDARIES.map((boundary) => checkBoundary(workspaceRoot, boundary)),
+);
 const reports = await Promise.all([
   ...CHECKED_ZONES.map((zone) => checkZone(workspaceRoot, zone)),
   ...Object.entries(roots).map(([zone, rows]) =>
@@ -33,7 +37,9 @@ const reports = await Promise.all([
 ]);
 const seconds = ((performance.now() - start) / 1000).toFixed(1);
 
-const violations = reports.flatMap(({ violations }) => violations);
+const violations = [...reports, ...boundaries].flatMap(
+  ({ violations }) => violations,
+);
 for (const { file, rule, chain } of violations) {
   console.error(`${file}\n  ${rule}\n  ${chain.join("\n  → ")}`);
 }
@@ -44,6 +50,7 @@ const summary = [
   ...reports
     .slice(CHECKED_ZONES.length)
     .map(({ zone, files }) => `${files} built root(s) in ${zone}`),
+  ...boundaries.map(({ files }) => `${files} file(s) behind a module boundary`),
 ].join(", ");
 if (violations.length > 0) {
   console.error(
