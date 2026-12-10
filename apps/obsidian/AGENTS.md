@@ -24,10 +24,14 @@ The PDF Annotation Marks and Creation Toolbar use vanilla DOM; the Mark Popup ha
 
 ## Messages and CLI
 
-For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `cli-params.ts`; `packages/query-views/src/obsidian/item-query/decode.ts` shows parameter decoding.
+Messages come from `@zotlit/plugin-messages/messages.ts`. Turbo generates the facade and Language Packs; use `pnpm --filter @zotlit/plugin-messages generate:language-packs` when bypassing Turbo. Run `/inlang-i18n` for wording and format/runtime mechanics.
+
+For a `zotlit:*` command, read `packages/obsidian-kit/src/cli-command.ts` and `cli-params.ts`; `packages/query-views/src/obsidian/item-query/decode.ts` shows parameter decoding. CLI guide sources live beside their handlers.
+
+For a CLI schema or downloadable resource, read `packages/template-workbench/src/core/cli/schema.ts`, [ADR 0019](../../docs/adr/0019-runtime-assets-ship-on-a-parallel-resource-release.md), and `packages/scripts/lib/shell/templates/.github/workflows/plugin-release.yml` for the pinned Resource Release contract.
 
 ## Tests and private APIs
 
-Capture plugin logs with `captureLogRecords` or `forwardLogRecords` from `packages/plugin-kernel/src/__fixtures__/log-capture.ts`; a local `Logger.layer` only sees the Effect it is supplied to.
+`vitest.config.ts` resolves `obsidian` to the mock in `packages/obsidian-kit/src/__mocks__/obsidian.ts` and `@effect/vitest` through the plugin's Effect wrapper. The wrapper supplies the browser scheduler and plugin logger as well as TestClock/TestConsole. Capture plugin logs with `captureLogRecords` or `forwardLogRecords` from `packages/plugin-kernel/src/__fixtures__/log-capture.ts`; a local `Logger.layer` only sees the Effect it is supplied to.
 
 Private Obsidian API declarations live in `packages/obsidian-kit/src/typings/obsidian-ex.d.ts`; update the mock separately. A mock used by message calls needs `getLanguage()` returning the fixture locale. Obsidian's global `sleep` is absent in Node; use `delay` from `@zotlit/shared/async` for a timed wait, or `yieldToMain` from `@zotlit/plugin-kernel/yield-to-main.ts` for a macrotask yield without timer clamping.

@@ -12,6 +12,7 @@
 - Async lifecycle work in `src/core` runs as a fiber in the Scope of the open document (`Held.scope`), started with `forkIn` on `readerServices` (`src/core/internal/scheduler.ts`). A close or reload closes that Scope and interrupts the fiber, so the flow needs no staleness check of its own.
 - A navigation runs in the latest-wins slot of `Navigation` (`latestSlot` in `src/core/internal/scheduler.ts`): a new navigation interrupts the one before, which answers "superseded".
 - The public waiters (`whenReady`, `settled`, a queued navigate and a render wait) live across document Scopes, and the lifetime transitions of `DocumentLifetime` (`src/core/document/lifetime.ts`) complete them.
+- Synchronous state holders are plain classes: `Emitter`, `PageRegistry`, `Motion`, the zoom accumulator and `FindSession`. Reader state lives in `effect/reactivity` atoms.
 
 ## Styles
 

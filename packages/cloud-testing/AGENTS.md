@@ -7,6 +7,19 @@ A local stand-in of ZotLit Cloud for tests. One call starts an account server an
 
 ## Interface
 
+```ts
+const cloud = await startCloud(); // or startCloud({ minimumClientVersion: "2.0.0", allowedOrigins: [...], codeIntervalSeconds: 1, codeLifetimeSeconds: 2 })
+cloud.accountOrigin;
+cloud.apiOrigin;
+const account = await cloud.createAccount({ email, password, planUntil });
+cloud.setPlan(account.id, { planUntil: null });
+await cloud.endRefreshReuse();
+await cloud.expireRotatedRefresh();
+const endedAt = await cloud.endSignIns(account.id);
+cloud.refuseNext("account", { status: 503 });
+await cloud.stop();
+```
+
 - `startCloud` takes two free ports. Both origins use `127.0.0.1`.
 - `minimumClientVersion` is the lowest client version that the api accepts; a lower one gets 426 `client_update_required`. Without the option the api accepts each client version.
 - `allowedOrigins` lists the page origins that get a CORS answer; the default is the list of the cloud: `app://obsidian.md` (Obsidian on the desktop), `capacitor://localhost` (Obsidian on iOS) and `http://localhost` (Obsidian on Android). An origin matches as a whole string. `src/cors.ts` follows the rule of the two Workers: the account server answers for the token, revocation and code-request endpoints, the two metadata documents and the key set, with `content-type` as the one request header and `Retry-After` exposed, and refuses a request of an allowed origin that carries a cookie. The api server answers for each route of the contract, refusals included, with `authorization`, `content-type` and the client-version header, and exposes `Request-Id`, `Retry-After` and `WWW-Authenticate`. The preflight of another origin gets 403. A request with no `Origin`, as a Node test sends it, gets its usual answer.

@@ -2,6 +2,12 @@
 
 A host (`apps/obsidian`) gives the shell a list of features and a host declaration; the shell derives the Layer graph, the settings definition, the setting tab and the registrations from them.
 
+## Layout
+
+- `src/obsidian/` — Obsidian, no Node:
+  - `entry.ts` — `shellEntry(load, when, linkActions)`, the plugin class Obsidian loads: it imports no Effect and no feature code, and starts the body that `load` gives inside `onload` (`"onload"`) or once the layout is ready (`"layout-ready"`). When the start waits for the layout, it registers the body's `linkActions` in `onload` and holds each link until the start has finished, then hands it to the body's handler. The `linkActions` the entry gets are the list that `shellStart` type-checks.
+  - `protocol.ts` — the registration of every feature's `obsidian://` handlers. The checks every link shares (parsing, source id, database ready, item) and the shared outcomes and notices live in `@zotlit/plugin-services/obsidian/protocol/`.
+
 ## A feature
 
 A feature package exports a Node-free value from `src/obsidian/feature.ts`, made with `defineFeature`, and a desktop value from `src/desktop/feature.ts`, made with `extendFeature(obsidianValue, parts)`. Each value holds the parts whose code is in its layer. A host lists one value per feature: the desktop host the desktop value, a Node-free host the Obsidian value. `extendFeature` puts the base's parts first, concatenates a slot both fill, merges the handles (`handlesOf(base)` reads the extended feature's handles) and the menus, and throws on a setting entry both give. A feature's parts:

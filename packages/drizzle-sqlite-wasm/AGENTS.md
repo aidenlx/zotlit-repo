@@ -1,5 +1,7 @@
 # @zotlit/drizzle-sqlite-wasm
 
+A Drizzle SQLite database in the synchronous result mode over the object API (oo1) of `@sqlite.org/sqlite-wasm`. The package is generic: it knows no schema and no Zotero, ZotLit or Obsidian module; a caller gives its own relations (`@zotlit/db/client/wasm` gives the Zotero ones).
+
 ## Where a change goes
 
 - `src/session.ts` — the Drizzle session; it follows the `sql-js` session of Drizzle 1.0.0-rc.6 (`drizzle-orm/src/sql-js`, `node-sqlite`).

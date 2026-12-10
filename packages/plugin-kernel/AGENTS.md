@@ -2,6 +2,10 @@
 
 `src/worker/` is the Worker zone: the clock, log category, log port and in-process RPC helpers, the Resource Release URL (`release-url.ts`), which the ZoteroReads Worker also runs and which use no DOM name, the citation fragment parser (`citation-fragment.ts`), which the citation parse Worker runs, and `fills.ts`: `missingFloorApis` lists the post-floor APIs (#292) that a scope lacks, by feature detection, and `fillMissing` installs a no-op `Error.captureStackTrace` where it is missing (as on Safari before 17.2) and calls the root's `floor` loader only where an API is missing. A Worker root and the renderer entry call `fillMissing` before they load the rest. Add an API to the lists of `fills.ts` and its module to `floor-piece.ts` together.
 
+## Boundary
+
+Code that needs the Obsidian API goes to `@zotlit/obsidian-kit`. Take a host capability as a value or a service tag.
+
 ## Machines
 
 `src/worker/machine/` is the machine module: `Machine` (a name, an initial state and one pure `transition` that returns `Option`), the runner `run` with `send`, `changes` and the `Refused` answer, and the test helpers `replay` and `fromTrace`. Each modelled flow of the plugin is one machine on it: `Data.TaggedEnum` states and events with the model's names, run by the Effect service of the flow, which runs the effects and only feeds events. ZotLit Cloud keeps the same files, so the module imports only `effect` and its own files, and a change to it goes to both repositories.
