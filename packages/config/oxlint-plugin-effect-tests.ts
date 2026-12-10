@@ -1,4 +1,4 @@
-import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
+import type { AstNode, Context, Definition, Rule } from "./oxlint-ast.ts";
 import {
   constOf,
   declaredName,
@@ -111,7 +111,7 @@ function isEffectRun(
 const TEST_MODULES = new Set(["vitest", "@effect/vitest"]);
 const VITEST_WRAPPER = "/plugin-kernel/src/effect-vitest.ts";
 
-type CaseKind = "plain" | "effect" | "live";
+type CaseKind = "plain" | "effect";
 
 interface Tester {
   readonly module?: boolean;
@@ -147,14 +147,12 @@ function exported(name: string | undefined, testModule: boolean): Tester {
   if (!testModule) return {};
   if (name === "*") return { module: true };
   if (name === "layer") return { suite: true };
-  if (name === "live") return { kind: "live" };
   return EFFECT_TESTERS.has(name!) ? { kind: "effect" } : {};
 }
 
 function member(base: Tester, name: string | undefined): Tester {
   if (base.module) return exported(name, true);
   if (!base.kind) return base;
-  if (name === "live") return { kind: "live" };
   if (!EFFECT_TESTERS.has(name!)) return base;
   return {
     suite: base.suite || name === "layer",
@@ -174,12 +172,13 @@ function onlyCall(node: Expression): Expression | undefined {
   return call?.type === "CallExpression" ? call : undefined;
 }
 
+const isTestModule = (context: Context, source: unknown) =>
+  typeof source === "string" &&
+  (TEST_MODULES.has(source) ||
+    resolveSource(source, context.filename).endsWith(VITEST_WRAPPER));
+
 function tester(context: Context, expression: AstNode | undefined): Tester {
   const seen = new Set<AstNode>();
-  const isTestModule = (source: unknown) =>
-    typeof source === "string" &&
-    (TEST_MODULES.has(source) ||
-      resolveSource(source, context.filename).endsWith(VITEST_WRAPPER));
   const named = (node: Expression): Tester => {
     const definition = definitionOf(context, node);
     if (!definition)
@@ -190,7 +189,7 @@ function tester(context: Context, expression: AstNode | undefined): Tester {
     if (imported)
       return exported(
         imported.name === "default" ? (node.name as string) : imported.name,
-        isTestModule(imported.source),
+        isTestModule(context, imported.source),
       );
     let traced: Tester = {};
     const alias = constOf(definition);
@@ -206,10 +205,16 @@ function tester(context: Context, expression: AstNode | undefined): Tester {
       const call = definition.node.parent;
       if (
         call?.type === "CallExpression" &&
-        call.arguments?.includes(definition.node) &&
-        resolve(call.callee).suite
-      )
-        traced = { kind: "plain" };
+        call.arguments?.includes(definition.node)
+      ) {
+        if (resolve(call.callee).suite) traced = { kind: "plain" };
+        // The callback of rows.filter((it) => …) takes a value; a suite has its name before the callback.
+        else if (
+          call.callee?.type === "MemberExpression" &&
+          call.arguments[0] === definition.node
+        )
+          return {};
+      }
     }
     return traced.kind || traced.module || traced.suite
       ? traced
@@ -225,7 +230,7 @@ function tester(context: Context, expression: AstNode | undefined): Tester {
     if (node.type === "AwaitExpression") return resolve(node.argument);
     if (TRANSPARENT.has(node.type)) return resolve(node.expression);
     if (node.type === "ImportExpression")
-      return isTestModule(node.source?.value) ? { module: true } : {};
+      return isTestModule(context, node.source?.value) ? { module: true } : {};
     if (FUNCTIONS.has(node.type)) return resolve(onlyCall(node)?.callee);
     return {};
   };
@@ -254,10 +259,10 @@ export const noEffectRunInTest: Rule = {
     type: "suggestion",
     docs: {
       description:
-        "Rejects a call of an Effect run function in a plain test case; it.effect and it.live run the Effect. The rule reads the test function and the run function through their bindings: an import under another name, a const alias, a destructured name, a function that only calls a test function, and the parameter of a layer block. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
+        "Rejects a call of an Effect run function in a plain test case; it.effect runs the Effect. The rule reads the test function and the run function through their bindings: an import under another name, a const alias, a destructured name, a function that only calls a test function, and the parameter of a layer block. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
     },
     messages: {
-      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock. A case on real external async is an it.live case.",
+      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock.",
     },
     schema: [],
   },
@@ -281,6 +286,53 @@ export const noEffectRunInTest: Rule = {
           enclosingCase(context, node) === "plain"
         )
           context.report({ node, messageId: "run" });
+      },
+    };
+  },
+};
+
+export const noLiveTest: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects the live test function of @effect/vitest: it.live, an import of live, and live taken from a test function or from the parameter of a layer block.",
+    },
+    messages: {
+      live: "Write it.effect: the case can await real servers, files and processes. Put only the step that sleeps or reads the time for one of them in TestClock.withLive(step) from effect/testing (policies/test-timing.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        if (!isTestModule(context, node.source.value)) return;
+        for (const specifier of node.specifiers)
+          if (
+            specifier.type === "ImportSpecifier" &&
+            keyName(specifier.imported) === "live"
+          )
+            context.report({ node: specifier, messageId: "live" });
+      },
+      MemberExpression(node) {
+        if (keyName(node.property) !== "live") return;
+        const { kind, module } = tester(context, node.object);
+        if (kind || module) context.report({ node, messageId: "live" });
+      },
+      ObjectPattern(node) {
+        const live = node.properties.find(
+          (property) =>
+            property.type === "Property" && keyName(property.key) === "live",
+        );
+        const holder = node.parent as Definition["node"];
+        if (!live) return;
+        const { kind, module } = tester(context, holder.init ?? undefined);
+        const inLayer =
+          FUNCTIONS.has(holder.type) &&
+          holder.parent?.type === "CallExpression" &&
+          tester(context, holder.parent.callee).suite;
+        if (kind || module || inLayer)
+          context.report({ node: live, messageId: "live" });
       },
     };
   },
@@ -358,8 +410,8 @@ export const noRealTimerInEffectTest: Rule = {
     },
     messages: {
       timer:
-        "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. Real external async belongs in it.live.",
-      poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. Real external async belongs in it.live.",
+        "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. A step that waits on a real server, file or process sleeps with TestClock.withLive(Effect.sleep(…)).",
+      poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. A step that polls a real server, file or process repeats an Effect in TestClock.withLive(step).",
       timerFlush:
         "A zero timer advance or an empty vi.waitFor flushes the scheduler instead of waiting for completion: await the promise or event the operation signals, or advance the fake timers past the deadline the code armed.",
       flush:
@@ -672,6 +724,7 @@ export default {
   meta: { name: "zotlit-effect-tests" },
   rules: {
     "no-effect-run-in-test": noEffectRunInTest,
+    "no-live-test": noLiveTest,
     "no-notice-mock": noNoticeMock,
     "no-real-timer-in-effect-test": noRealTimerInEffectTest,
     "service-stub": serviceStub,

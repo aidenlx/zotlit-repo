@@ -23,7 +23,6 @@ entryIt.effect(
 
 describe("Effect tests", () => {
   it.effect("run on the browser scheduler", () => scheduler);
-  it.live("run live on the browser scheduler", () => scheduler);
   it.effect.each([1, 2])(
     "run each case on the browser scheduler",
     () => scheduler,

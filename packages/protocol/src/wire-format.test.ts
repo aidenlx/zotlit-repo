@@ -2,15 +2,11 @@ import type { Schema } from "effect";
 import { SchemaAST } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { noteStatusResponseSchema } from "./note-status.ts";
-import { notifyEventSchema } from "./notify.ts";
 import {
-  SOURCE_ID_HEADER,
   SOURCE_MISMATCH_STATUS,
   sourceMismatchResponseSchema,
 } from "./source-id.ts";
 import {
-  batchUpdateRequestSchema,
   buildBatchProtocolUrl,
   buildExploreProtocolUrl,
   buildImportAllNotesProtocolUrl,
@@ -22,7 +18,6 @@ import {
   exploreProtocolQuerySchema,
   importAllNotesProtocolQuerySchema,
   importManyProtocolQuerySchema,
-  importNotesRequestSchema,
   importProtocolQuerySchema,
   protocolActions,
   protocolBatchQuerySchema,
@@ -32,7 +27,6 @@ import {
   showInLibraryProtocolQuerySchema,
   updateAllProtocolQuerySchema,
 } from "./url.ts";
-import { PROTOCOL_VERSION } from "./version.ts";
 
 const SOURCE = "a1b2c3d4";
 const COLLECTION = "ABCD2345";
@@ -41,13 +35,6 @@ function encodedKeys(schema: Schema.Top): string[] {
   const encoded = SchemaAST.toEncoded(schema.ast);
   if (!SchemaAST.isObjects(encoded)) throw new Error("expected an object");
   return encoded.propertySignatures.map(({ name }) => String(name)).sort();
-}
-
-function notifyWireSurface(): unknown {
-  return notifyEventSchema.members.map((member) => ({
-    event: member.fields.event.literal,
-    fields: encodedKeys(member),
-  }));
 }
 
 function protocolUrlWireSurface(): unknown {
@@ -115,45 +102,16 @@ function importAllNotesUrlWireSurface(): unknown {
   };
 }
 
-function sourceMismatchBodyWireSurface(): unknown {
+function sourceMismatchWireSurface(): unknown {
   return {
+    status: SOURCE_MISMATCH_STATUS,
     reason: sourceMismatchResponseSchema.fields.reason.literals,
   };
 }
 
-function literatureNotesWireSurface(): unknown {
-  return {
-    method: "PUT",
-    sourceHeader: SOURCE_ID_HEADER,
-    sourceMismatchStatus: SOURCE_MISMATCH_STATUS,
-    sourceMismatchBody: sourceMismatchBodyWireSurface(),
-    body: encodedKeys(batchUpdateRequestSchema),
-  };
-}
-
-function noteStatusWireSurface(): unknown {
-  return {
-    method: "GET",
-    sourceHeader: SOURCE_ID_HEADER,
-    body: encodedKeys(noteStatusResponseSchema),
-  };
-}
-
-function zoteroNotesWireSurface(): unknown {
-  return {
-    method: "PUT",
-    sourceHeader: SOURCE_ID_HEADER,
-    sourceMismatchStatus: SOURCE_MISMATCH_STATUS,
-    sourceMismatchBody: sourceMismatchBodyWireSurface(),
-    body: encodedKeys(importNotesRequestSchema),
-  };
-}
-
 describe("wire format", () => {
-  it("matches the protocol version snapshot", () => {
+  it("matches the snapshot of the links and the source mismatch answer", () => {
     expect({
-      version: PROTOCOL_VERSION,
-      notify: notifyWireSurface(),
       url: protocolUrlWireSurface(),
       exploreUrl: exploreUrlWireSurface(),
       showInLibraryUrl: showInLibraryUrlWireSurface(),
@@ -161,11 +119,9 @@ describe("wire format", () => {
       importAllNotesUrl: importAllNotesUrlWireSurface(),
       importNoteUrl: importNoteUrlWireSurface(),
       importNotesUrl: importNotesUrlWireSurface(),
-      literatureNotes: literatureNotesWireSurface(),
-      noteStatus: noteStatusWireSurface(),
-      zoteroNotes: zoteroNotesWireSurface(),
+      sourceMismatch: sourceMismatchWireSurface(),
       updateManyUrl: updateManyUrlWireSurface(),
-      // oxlint-disable-next-line vitest/no-large-snapshots -- the whole wire surface is the contract; a change bumps PROTOCOL_VERSION.
+      // oxlint-disable-next-line vitest/no-large-snapshots -- the whole link surface is the contract.
     }).toMatchInlineSnapshot(`
       {
         "exploreUrl": {
@@ -201,74 +157,18 @@ describe("wire format", () => {
             "source-id",
           ],
         },
-        "literatureNotes": {
-          "body": [
-            "items",
-            "profile",
-            "scope",
-          ],
-          "method": "PUT",
-          "sourceHeader": "X-Zotlit-Source-Id",
-          "sourceMismatchBody": {
-            "reason": [
-              "other-database",
-              "online-library",
-            ],
-          },
-          "sourceMismatchStatus": 409,
-        },
-        "noteStatus": {
-          "body": [
-            "keys",
-          ],
-          "method": "GET",
-          "sourceHeader": "X-Zotlit-Source-Id",
-        },
-        "notify": [
-          {
-            "event": "db/updated",
-            "fields": [
-              "dataPath",
-              "event",
-              "profilePath",
-            ],
-          },
-          {
-            "event": "reader/annot-select",
-            "fields": [
-              "attachmentID",
-              "dataPath",
-              "event",
-              "itemID",
-              "profilePath",
-              "selected",
-            ],
-          },
-          {
-            "event": "reader/active",
-            "fields": [
-              "attachmentID",
-              "dataPath",
-              "event",
-              "itemID",
-              "profilePath",
-              "selected",
-            ],
-          },
-          {
-            "event": "reader/inactive",
-            "fields": [
-              "dataPath",
-              "event",
-              "profilePath",
-            ],
-          },
-        ],
         "showInLibraryUrl": {
           "example": "obsidian://zotlit/show-in-library?item-key=ABCD2345g7",
           "params": [
             "item-key",
           ],
+        },
+        "sourceMismatch": {
+          "reason": [
+            "other-database",
+            "online-library",
+          ],
+          "status": 409,
         },
         "updateAllUrl": {
           "example": "obsidian://zotlit/update-all?source-id=a1b2c3d4&library=7&collection=ABCD2345",
@@ -303,22 +203,6 @@ describe("wire format", () => {
             "scope",
             "source-id",
           ],
-        },
-        "version": 9,
-        "zoteroNotes": {
-          "body": [
-            "items",
-            "mode",
-          ],
-          "method": "PUT",
-          "sourceHeader": "X-Zotlit-Source-Id",
-          "sourceMismatchBody": {
-            "reason": [
-              "other-database",
-              "online-library",
-            ],
-          },
-          "sourceMismatchStatus": 409,
         },
       }
     `);

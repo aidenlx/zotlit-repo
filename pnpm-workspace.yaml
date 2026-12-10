@@ -41,6 +41,7 @@ catalog:
   "@lezer/markdown": 1.7.2
   temporal-polyfill: ^1.0.8
   core-js: ^3.49.0
+  core-js-compat: ^3.49.0
   urlpattern-polyfill: ^10.1.0
   happy-dom: ^20.9.0
   hono: ^4.13.0

@@ -1,12 +1,17 @@
 import { regex } from "@zotlit/config/regex";
 
-const ITEM_KEY_RE = regex("^[23456789A-NP-Z]{8}$");
+const ITEM_KEY = "[23456789A-NP-Z]{8}";
+const ITEM_KEY_RE = regex(`^${ITEM_KEY}$`);
+
+/**
+ * The grammar of an Indexed Key. A group id has at most 15 digits, so each one
+ * is a safe integer.
+ */
+export const INDEXED_KEY_RE = regex(`^(${ITEM_KEY})(?:g(\\d{1,15}))?$`);
 
 export function isItemKey(value: string): boolean {
   return ITEM_KEY_RE.test(value);
 }
-
-const GROUP_ID_RE = regex("^\\d+$");
 
 export interface ParsedIndexedKey {
   key: string;
@@ -21,20 +26,12 @@ export function formatIndexedKey(
 }
 
 export function parseIndexedKey(indexedKey: string): ParsedIndexedKey | null {
-  const parts = indexedKey.split("g");
-  if (parts.length > 2) return null;
-  const key = parts[0]!;
-  const groupID = parts[1];
-  if (!isItemKey(key)) return null;
-  if (groupID === undefined) return { key, groupID: null };
-  if (!GROUP_ID_RE.test(groupID)) return null;
-
-  const parsedGroupID = Number(groupID);
-  return Number.isSafeInteger(parsedGroupID)
-    ? { key, groupID: parsedGroupID }
-    : null;
+  const match = INDEXED_KEY_RE.exec(indexedKey);
+  if (!match) return null;
+  const [, key, groupID] = match;
+  return { key, groupID: groupID === undefined ? null : Number(groupID) };
 }
 
 export function isIndexedKey(value: string): boolean {
-  return parseIndexedKey(value) !== null;
+  return INDEXED_KEY_RE.test(value);
 }

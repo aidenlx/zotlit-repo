@@ -50,7 +50,7 @@ The owner does what only a hand can do: settings on the phone, a prompt, the unl
 
 1. **Prepare the phone (owner, once).** Settings → About phone → tap Build number 7 times. Then Settings → System → Developer options → turn on USB debugging and Stay awake, which keeps the screen on while the cable is in. Install Obsidian from the Play Store.
 2. **Authorize.** Connect the cable. `adb devices -l` lists the serial as `unauthorized` until the owner accepts "Allow USB debugging?" with "Always allow from this computer". Continue when it reads `device`.
-3. **Keep Obsidian in front.** The WebView pauses when the screen locks or Obsidian leaves the foreground, and CDP calls stall. When a call hangs, ask the owner to unlock and bring Obsidian forward.
+3. **Keep Obsidian in front.** The WebView pauses when the screen locks or Obsidian leaves the foreground, and CDP calls end with `TIMEOUT`. Then ask the owner to unlock and bring Obsidian forward.
 4. **Give Obsidian a vault folder.** Obsidian opens only folders it holds file access for, and the auto-mode classifier refuses an `adb shell appops` grant. Have the owner create a vault in `Documents` through the app, which grants the access. Then `adb push <local vault>/. /sdcard/Documents/<vault>/` and reload with `app.commands.executeCommandById("app:reload")`. The PID stays the same across that reload.
 5. **Attach** as below, and report the device model beside the three versions.
 

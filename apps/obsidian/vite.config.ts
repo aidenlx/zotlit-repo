@@ -12,6 +12,7 @@ import {
 } from "@zotlit/plugin-messages/language-pack-options";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { obsidianBuildPlugin } from "@zotlit/scripts/shell/host-build";
 import {
@@ -22,7 +23,10 @@ import {
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
 import { fullContractIRPath } from "./scripts/contract-ir.ts";
 import { desktopReadsRoot } from "./scripts/desktop-worker.ts";
-import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
+import {
+  MOBILE_FLOOR_TARGETS,
+  ZOTLIT_PRE_FILL_APIS,
+} from "./scripts/floor-targets.ts";
 import { nodeHttpModules } from "./scripts/node-http-modules.ts";
 import { benchmarkBundle } from "./scripts/replica-benchmark/bundle.ts";
 import {
@@ -107,6 +111,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       ...(isDev ? [benchmarkBundle(import.meta.dirname)] : []),
       floorSyntax(),
+      floorApis(ZOTLIT_PRE_FILL_APIS),
       nodeHttpModules(),
       obsidianI18n({
         project: join(workspaceRoot, "project.inlang"),

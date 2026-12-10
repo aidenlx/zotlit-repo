@@ -70,7 +70,7 @@ const ITEM: CslItemData = {
 };
 
 describe("Resolved CSL Style", () => {
-  effectIt.live(
+  effectIt.effect(
     "renders an independent style in the locale it declares none over",
     () =>
       Effect.gen(function* () {
@@ -84,7 +84,7 @@ describe("Resolved CSL Style", () => {
     TIMEOUT,
   );
 
-  effectIt.live(
+  effectIt.effect(
     "renders a dependent style with its parent's formatting and its own locale",
     () =>
       Effect.gen(function* () {
@@ -98,7 +98,7 @@ describe("Resolved CSL Style", () => {
     TIMEOUT,
   );
 
-  effectIt.live(
+  effectIt.effect(
     "renders in the Citation Locale a request names",
     () =>
       Effect.gen(function* () {
@@ -115,7 +115,7 @@ describe("Resolved CSL Style", () => {
     TIMEOUT,
   );
 
-  effectIt.live(
+  effectIt.effect(
     "renders the embedded default style in the Citation Locale a request names",
     () =>
       Effect.gen(function* () {

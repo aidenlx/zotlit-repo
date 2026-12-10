@@ -94,7 +94,7 @@ const eventually = <A, EChanged, ERead>(
   });
 
 describe("the Zotero language through the online library", () => {
-  it.live(
+  it.effect(
     "stores 01/02/2020 by the setting's language and stores it again after a change of the setting",
     () =>
       Effect.gen(function* () {

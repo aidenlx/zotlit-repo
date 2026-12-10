@@ -7,6 +7,8 @@ import { build, parseSync } from "vite";
 
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
+import type { FloorApiGate } from "./floor-apis.ts";
+import { floorApis } from "./floor-apis.ts";
 import { aboveFloorSyntax } from "./floor-syntax.ts";
 import { checkLoads } from "./worker-loads.ts";
 import { bundledNotice, isLegalComment } from "./worker-notices.ts";
@@ -23,6 +25,7 @@ export interface EmbeddedWorkerOptions {
   notices?: { readonly fallbacks: string };
   /** Runs `entry` once `startAfterFill` of `start` has filled the scope from the script at `scriptUrlGlobal`. A root without it reads no global and no static that its runtime lacks. */
   fill?: { readonly start: string; readonly scriptUrlGlobal: string };
+  floorApis?: FloorApiGate;
   config: Pick<InlineConfig, "define" | "resolve" | "mode" | "plugins"> & {
     minify: boolean;
     sourcemap: boolean | "inline";
@@ -76,7 +79,11 @@ export function embeddedWorker(options: EmbeddedWorkerOptions): Plugin {
       if (id !== resolvedId) return null;
       const result = await build({
         ...shared,
-        plugins: [...entry.plugins, ...(shared.plugins ?? [])],
+        plugins: [
+          ...entry.plugins,
+          ...(shared.plugins ?? []),
+          ...(options.floorApis ? [floorApis(options.floorApis)] : []),
+        ],
         resolve: {
           ...shared.resolve,
           conditions: [...options.runtime.conditions],

@@ -124,7 +124,7 @@ const withDatabase = <A>(use: (db: ZoteroDatabase) => A) =>
   }).pipe(Effect.scoped);
 
 describe("the ranked window of a full-text search", () => {
-  it.live(
+  it.effect(
     "gives the answer of the full ranked statement for each match rule",
     () =>
       withDatabase((db) => {
@@ -135,7 +135,7 @@ describe("the ranked window of a full-text search", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "runs the full ranked statement when other Libraries fill the window",
     () =>
       withDatabase((db) => {
@@ -148,7 +148,7 @@ describe("the ranked window of a full-text search", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "orders equal ranks by the last modified Item first on both paths, also at the edge of the window",
     () =>
       withDatabase((db) => {
@@ -168,7 +168,7 @@ describe("the ranked window of a full-text search", () => {
 });
 
 describe("the fallback of the ranked window", () => {
-  it.live(
+  it.effect(
     "answers from a full window when its last score is better than the worst score of the window, and runs the full ranked statement when the two are equal",
     () =>
       withDatabase((db) => {
@@ -208,7 +208,7 @@ const readsOf = (db: ZoteroDatabase, request: Partial<FullTextRequest>) => {
 };
 
 describe("the newest matches of a broad full-text search", () => {
-  it.live(
+  it.effect(
     "includes every Library tied at the edge and resumes after the whole tie",
     () =>
       withDatabase((db) => {
@@ -239,7 +239,7 @@ describe("the newest matches of a broad full-text search", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "lists the matches of a short prefix newest modified first on the sparse and the dense path",
     () =>
       withDatabase((db) => {
@@ -264,7 +264,7 @@ describe("the newest matches of a broad full-text search", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "gives the answer of the sparse path on the dense path for each match rule",
     () =>
       withDatabase((db) => {
@@ -281,7 +281,7 @@ describe("the newest matches of a broad full-text search", () => {
 });
 
 describe("the reads of a full-text answer", () => {
-  it.live(
+  it.effect(
     "reads the words and citation keys in one turn and returns the rows with their highlights in the next",
     () =>
       withDatabase((db) => {
@@ -295,7 +295,7 @@ describe("the reads of a full-text answer", () => {
 });
 
 describe("the window budget of a broad full-text search", () => {
-  it.live(
+  it.effect(
     "uses one more read when the newest window cannot fill the scoped answer",
     () =>
       withDatabase((db) => {

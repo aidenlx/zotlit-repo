@@ -5,10 +5,14 @@ import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
 import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
+import { NO_FILLS } from "@zotlit/scripts/shell/floor-apis";
 import { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
 import { contractIRAlias, workerContractIR } from "./contract-ir.ts";
-import { MOBILE_FLOOR_TARGETS } from "./floor-targets.ts";
+import {
+  MOBILE_FLOOR_TARGETS,
+  ZOTLIT_WORKER_FLOOR_APIS,
+} from "./floor-targets.ts";
 
 const sourceDir = (module: string) =>
   fileURLToPath(new URL(".", import.meta.resolve(module)));
@@ -67,6 +71,7 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
       form: "deflated",
       notices: NOTICES,
       fill: FLOOR_FILL,
+      floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: ZOTLIT_FLOOR },
       config: {
         ...config,
         resolve: { alias: contractIRAlias },
@@ -136,6 +141,7 @@ export function citationParseRoot(
       new URL("../src/worker/citation-parse-root.ts", import.meta.url),
     ),
     runtime: RUNTIMES.webWorker,
+    floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
     config: {
       mode,
       define: base.define,

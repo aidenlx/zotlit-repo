@@ -1,6 +1,9 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -317,10 +320,11 @@ describe("the repair of adb", () => {
 });
 
 const SCRIPT = join(import.meta.dirname, "../scripts/device-slot.ts");
-const CDP_EVAL = join(
+const MOBILE = join(
   import.meta.dirname,
-  "../../../.agents/skills/obsidian-debug/mobile/cdp-eval.mjs",
+  "../../../.agents/skills/obsidian-debug/mobile",
 );
+const CDP_EVAL = join(MOBILE, "cdp-eval.mjs");
 
 describe.skipIf(
   process.env.GITHUB_ACTIONS === "true" || process.platform === "win32",
@@ -344,12 +348,18 @@ describe.skipIf(
     };
   }
 
-  async function macWithEmulator() {
+  async function macWithEmulator({ pagePort = 0 } = {}) {
     const dir = await tempDir();
     const bin = await tempDir();
     await writeFile(
       join(bin, "adb"),
-      "#!/bin/sh\necho 'List of devices attached'\necho 'emulator-5999 device model:fake'\n",
+      `#!/bin/sh
+case "$*" in
+*pidof*) echo 7 ;;
+*"forward tcp:0"*) echo ${pagePort} ;;
+*) echo 'List of devices attached'; echo 'emulator-5999 device model:fake' ;;
+esac
+`,
     );
     await chmod(join(bin, "adb"), 0o755);
     return {
@@ -359,6 +369,38 @@ describe.skipIf(
         PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
     };
+  }
+
+  async function frozenPage(frozen: "before the call" | "during the call") {
+    const server = createServer((request, response) => {
+      if (frozen === "before the call") return;
+      response.end(
+        JSON.stringify([
+          {
+            type: "page",
+            url: "http://localhost/",
+            webSocketDebuggerUrl: `ws://${request.headers.host}/`,
+          },
+        ]),
+      );
+    });
+    server.on("upgrade", (request, socket) => {
+      const accept = createHash("sha1")
+        .update(
+          `${request.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`,
+        )
+        .digest("base64");
+      socket.write(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      );
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    onTestFinished(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+    return (server.address() as AddressInfo).port;
   }
 
   const run = (...rest: string[]) => [
@@ -409,4 +451,30 @@ describe.skipIf(
     expect(await evaluation.code()).toBe(5);
     expect(evaluation.output()).toContain("NO HOLD");
   });
+
+  it.each([
+    { script: "cdp-eval.mjs", frozen: "before the call" },
+    { script: "cdp-eval.mjs", frozen: "during the call" },
+    { script: "cdp-watch.mjs", frozen: "before the call" },
+  ] as const)(
+    "ends $script at its deadline when Android froze Obsidian $frozen",
+    { timeout: 10_000 },
+    async ({ script, frozen }) => {
+      const { env } = await macWithEmulator({
+        pagePort: await frozenPage(frozen),
+      });
+      const call = await start(
+        run(
+          "--",
+          process.execPath,
+          join(MOBILE, script),
+          join(MOBILE, "ios-ping.js"),
+          "1",
+        ),
+        env,
+      );
+      expect(await call.code()).toBe(1);
+      expect(call.output()).toContain("TIMEOUT");
+    },
+  );
 });

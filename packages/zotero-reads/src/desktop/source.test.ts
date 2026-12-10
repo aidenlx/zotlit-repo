@@ -83,6 +83,7 @@ const sourceBytesRead = () => fileReads.get(dbPath) ?? 0;
 const eventually = (holds: () => boolean) =>
   Effect.sleep("10 millis").pipe(
     Effect.repeat({ times: 200, until: holds }),
+    TestClock.withLive,
     Effect.andThen(Effect.sync(() => expect(holds()).toBe(true))),
   );
 
@@ -1657,7 +1658,7 @@ describe("ZoteroReads source", () => {
       }),
     );
 
-    it.live(
+    it.effect(
       "stops the check of a clone that a newer clone replaces, and removes its directory",
       () =>
         Effect.gen(function* () {

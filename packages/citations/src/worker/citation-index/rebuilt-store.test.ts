@@ -51,7 +51,7 @@ it("deletes and rebuilds a store that a newer version wrote", async () => {
   }
 });
 
-it.live(
+it.effect(
   "Reset deletes a store whose open fails, so the next open succeeds",
   () => {
     const appId = SecureRandom.uuidV4Unsafe();

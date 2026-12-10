@@ -904,7 +904,7 @@ describe("collectQuery(ITEMS) on the layout of the Zotero database", () => {
 });
 
 describe("collectQuery(ITEMS) under a scheduler", () => {
-  it.live(
+  it.effect(
     "pauses between operations and gives the result of the exported scheduler",
     () =>
       Effect.gen(function* () {

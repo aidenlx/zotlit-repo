@@ -230,7 +230,7 @@ describe("the Web Worker root of main.js", () => {
     ]);
   });
 
-  it.live(
+  it.effect(
     "syncs a library and answers each kind of read with the globals, statics, prototype methods and iterator helpers that Chrome 133 or Safari 18.6 lack removed",
     () =>
       Effect.gen(function* () {
@@ -444,7 +444,7 @@ describe("the Web Worker root of main.js", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "syncs the built Fixture, resolves its seeded citation keys and annotations, and reads a change in one more sync",
     () =>
       Effect.scoped(
@@ -546,7 +546,7 @@ describe("the Web Worker root of main.js", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "answers searches of the full-text index with no growth of the SQLite engine's memory",
     () =>
       Effect.gen(function* () {
@@ -607,7 +607,7 @@ describe("the Web Worker root of main.js", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "reports an opfs-sahpool storage that cannot install as a failed read",
     () =>
       Effect.gen(function* () {
@@ -633,7 +633,7 @@ describe("the Web Worker root of main.js", () => {
     30_000,
   );
 
-  it.live(
+  it.effect(
     "on a host with every floor API, holds no polyfill code and requests no floor piece",
     () =>
       Effect.gen(function* () {
@@ -683,7 +683,7 @@ describe("the Web Worker root of main.js", () => {
     );
   });
 
-  it.live(
+  it.effect(
     "fails the first request and stops the Worker when the floor piece does not load",
     () =>
       Effect.gen(function* () {

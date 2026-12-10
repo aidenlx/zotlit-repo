@@ -1,12 +1,17 @@
 import { dirname, resolve } from "node:path";
 import { defineConfig } from "vite";
 
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import { floorApis } from "@zotlit/scripts/shell/floor-apis";
 import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { BUILT_ROOTS } from "@zotlit/scripts/shell/plugins";
 
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
-import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
+import {
+  MOBILE_FLOOR_TARGETS,
+  ZOTLIT_FLOOR_APIS,
+} from "./scripts/floor-targets.ts";
 import {
   attachmentStoreRoot,
   citationParseRoot,
@@ -46,6 +51,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       floorSyntax(),
+      floorApis({ ...ZOTLIT_FLOOR_APIS, floor: ZOTLIT_FLOOR }),
       ...rendererPlugins,
       ...webWorkerRoots(mode).map(embeddedWorker),
       embeddedWorker(
