@@ -1,4 +1,9 @@
-const singleRange = /^bytes=(\d*)-(\d*)$/;
+import { regex } from "@zotlit/config/regex";
+
+// arkregex types (\d*) as `${number}`, which leaves out the empty string.
+const singleRange = regex.as<string, { captures: [string, string] }>(
+  "^bytes=(\\d*)-(\\d*)$",
+);
 
 /**
  * Answers a Range request from a whole asset. The Cloudflare asset layer sends

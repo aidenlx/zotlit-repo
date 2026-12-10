@@ -13,7 +13,7 @@ description: |
 ```ts
 import { regex } from "@zotlit/config/regex";
 
-const semver = regex("^(\\d*)\\.(\\d*)\\.(\\d*)$");
+const semver = regex("^(\\d+)\\.(\\d+)\\.(\\d+)$");
 // semver.exec(text)?.[1]: `${number}`
 
 const email = regex("^(?<name>\\w+)@(?<domain>\\w+\\.\\w+)$");
@@ -33,4 +33,4 @@ A named group that the pattern does not have is a type error. A positional index
 
 ## Imprecise types
 
-A character class such as `[a-z]` infers as `string`, not a union of letters. Inferred types are imprecise but correct. For the full API and its FAQ, read `node_modules/arkregex/README.md` in `packages/config`.
+A character class such as `[a-z]` infers as `string`, not a union of letters. A group that can match the empty string, such as `(\d*)`, types as `${number}`, which leaves out `""`: write `(\d+)?`, which types as `${number} | undefined`, or give the types with `regex.as`. For the full API and its FAQ, read `node_modules/arkregex/README.md` in `packages/config`.
