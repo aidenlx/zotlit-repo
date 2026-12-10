@@ -17,7 +17,9 @@
     "./regex": "./src/worker/regex.ts",
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
+    "./oxlint-configs": "./oxlint-configs.ts",
     "./oxlint-secrets": "./oxlint-secrets.ts",
+    "./oxlint-test-rules": "./oxlint-test-rules.ts",
     "./restrict-imports": "./restrict-imports.ts",
     "./runtime-zones": "./runtime-zones.ts"
   },
