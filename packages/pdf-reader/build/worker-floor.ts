@@ -22,10 +22,12 @@ export const WORKER_ALLOW: readonly AllowedUse[] = [
     api: "ImageDecoder",
     module: "pdfjs/dist/pdf.worker.mjs",
     reason: "pdf.js tests typeof ImageDecoder and decodes in JavaScript without it",
+    uses: 4,
   },
   {
     api: "Float16Array",
     module: "pdfjs/dist/pdf.worker.mjs",
     reason: "pdf.js tests typeof Float16Array and falls back to Float32Array",
+    uses: 2,
   },
 ];

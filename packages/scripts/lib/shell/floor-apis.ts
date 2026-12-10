@@ -1,8 +1,8 @@
 import type { MobileFloor } from "#obsidian-manifest";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import type { ESTree, Plugin } from "vite";
-import { parseSync, Visitor } from "vite";
+import type { ESTree, Plugin, Rollup } from "vite";
+import { normalizePath, parseSync, Visitor } from "vite";
 
 import { regex } from "@zotlit/config/regex";
 import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
@@ -17,6 +17,8 @@ export interface AllowedUse {
   readonly api: string;
   readonly module: string;
   readonly reason: string;
+  /** The count of feature-tested uses in the module, so a new use fails. */
+  readonly uses: number;
 }
 
 export type MissingApis = ReadonlyMap<string, readonly string[]>;
@@ -25,6 +27,8 @@ export interface FloorApiGate {
   readonly missing: MissingApis;
   readonly floor: Floor;
   readonly allow: readonly AllowedUse[];
+  /** Scan only the modules that these files reach through static imports. */
+  readonly roots?: readonly string[];
 }
 
 export interface ApiUse {
@@ -34,6 +38,7 @@ export interface ApiUse {
 }
 
 type Node = ESTree.Node;
+type PluginContext = Rollup.PluginContext;
 type Comments = ReturnType<typeof parseSync>["comments"];
 
 const require = createRequire(import.meta.url);
@@ -250,26 +255,34 @@ export function missingApiUses(
 
 export interface FloorApiReport {
   readonly failures: readonly string[];
-  readonly allowed: ReadonlySet<AllowedUse>;
+  /** The allowlist entry of each allowed use. */
+  readonly allowed: readonly AllowedUse[];
+}
+
+export interface ScannedCode {
+  readonly fileName: string;
+  readonly code: string;
+  /** The module of a use that no module mark places. */
+  readonly module?: string | undefined;
 }
 
 export function aboveFloorApis(
-  fileName: string,
-  code: string,
+  { fileName, code, module }: ScannedCode,
   gate: FloorApiGate,
 ): FloorApiReport {
   const { program, comments } = parseSync(fileName, code);
   const filled = floorKeys(gate.floor);
-  const allowed = new Set<AllowedUse>();
+  const allowed: AllowedUse[] = [];
   const failures = missingApiUses(program, comments, gate.missing).flatMap(
-    (use) => {
+    ({ module: marked, ...rest }) => {
+      const use = { ...rest, module: marked ?? module };
       const open = use.apis.filter((api) => !filled.has(api));
       const entry = gate.allow.find(
         (entry) =>
           open.includes(entry.api) &&
           use.module?.endsWith(entry.module) === true,
       );
-      if (entry) allowed.add(entry);
+      if (entry) allowed.push(entry);
       if (open.length === 0 || entry) return [];
       const where = [
         ...new Set(open.flatMap((api) => gate.missing.get(api) ?? [])),
@@ -285,30 +298,69 @@ export function aboveFloorApis(
   return { failures, allowed };
 }
 
-// An allowlist entry that no use matches fails the build, so the list keeps
-// only the uses that the bundle still has.
+// The modules that run when a root runs: the root and its static imports.
+function staticGraph(
+  context: PluginContext,
+  roots: readonly string[],
+): Set<string> {
+  const graph = new Set<string>();
+  const queue = roots.map(normalizePath);
+  for (const id of queue) {
+    if (graph.has(id)) continue;
+    const info = context.getModuleInfo(id);
+    if (!info) context.error(`The floor API gate cannot find the root ${id}`);
+    graph.add(id);
+    queue.push(...info.importedIds);
+  }
+  return graph;
+}
+
+// An allowlist entry fails the build when the count of its uses changes: a
+// new use needs its own reading, and an entry with no use goes away.
 export function floorApis(gate: FloorApiGate): Plugin {
-  const allowed = new Set<AllowedUse>();
+  const counts = new Map<AllowedUse, number>();
   return {
     name: "floor-apis",
     apply: "build",
     buildStart() {
-      allowed.clear();
+      counts.clear();
     },
     renderChunk(code, chunk) {
-      const report = aboveFloorApis(chunk.fileName, code, gate);
-      for (const entry of report.allowed) allowed.add(entry);
-      if (report.failures.length > 0)
+      const scans = gate.roots
+        ? [...staticGraph(this, gate.roots)].flatMap((id) => {
+            const rendered = chunk.modules[id]?.code;
+            return rendered ? [[id, rendered] as const] : [];
+          })
+        : [[undefined, code] as const];
+      const failures = scans.flatMap(([module, rendered]) => {
+        const report = aboveFloorApis(
+          { fileName: chunk.fileName, code: rendered, module },
+          gate,
+        );
+        for (const entry of report.allowed)
+          counts.set(entry, (counts.get(entry) ?? 0) + 1);
+        return report.failures;
+      });
+      if (failures.length > 0)
         this.error(
-          `${chunk.fileName} uses APIs that the Mobile floor lacks and its fills do not give:\n${report.failures.join("\n")}\nAdd each API to the Floor of the chunk and to its fill, or add a feature-tested use to the allowlist with its reason.`,
+          gate.roots
+            ? `${chunk.fileName} runs code before the fill that uses APIs the Mobile floor lacks:\n${failures.join("\n")}\nThis code has only what the device has natively: move each use after the fill, or add a feature-tested use to the allowlist with its reason.`
+            : `${chunk.fileName} uses APIs that the Mobile floor lacks and its fills do not give:\n${failures.join("\n")}\nAdd each API to the Floor of the chunk and to its fill, or add a feature-tested use to the allowlist with its reason.`,
         );
       return null;
     },
     generateBundle() {
-      const stale = gate.allow.filter((entry) => !allowed.has(entry));
-      if (stale.length > 0)
+      const changed = gate.allow.flatMap((entry) => {
+        const found = counts.get(entry) ?? 0;
+        return found === entry.uses
+          ? []
+          : [
+              `${entry.api} in ${entry.module}: ${found} uses, the allowlist names ${entry.uses}`,
+            ];
+      });
+      if (changed.length > 0)
         this.error(
-          `The floor API allowlist has entries that match no use in the bundle:\n${stale.map((entry) => `${entry.api} in ${entry.module}`).join("\n")}\nRemove each entry.`,
+          `The floor API allowlist does not match the uses in the bundle:\n${changed.join("\n")}\nRead each use in the module. Remove an entry with no use; set \`uses\` to the new count only when each use is feature-tested.`,
         );
     },
   };

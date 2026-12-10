@@ -16,7 +16,9 @@ const check = (
   code: string,
   floor: Floor = NO_FILLS,
   allow: readonly AllowedUse[] = [],
-) => aboveFloorApis("bundle.js", code, { missing, floor, allow }).failures;
+) =>
+  aboveFloorApis({ fileName: "bundle.js", code }, { missing, floor, allow })
+    .failures;
 
 describe("missingAtFloor", () => {
   it("names the platforms that lack each API", () => {
@@ -108,6 +110,7 @@ describe("aboveFloorApis", () => {
           api: "scheduler",
           module: "effect/dist/Scheduler.js",
           reason: "tests postTask",
+          uses: 1,
         },
       ]),
     ).toEqual([
@@ -123,26 +126,47 @@ describe("floorApis", () => {
     api: "scheduler",
     module: "effect/dist/Scheduler.js",
     reason: "tests postTask",
+    uses: 1,
   };
-  const build = (code: string, allow: readonly AllowedUse[]) => {
-    const plugin = floorApis({ missing, floor: NO_FILLS, allow });
-    const context = {
-      error: (message: string) => {
-        throw new Error(message);
-      },
-    };
+  const context = (graph: Record<string, readonly string[]> = {}) => ({
+    error: (message: string) => {
+      throw new Error(message);
+    },
+    getModuleInfo: (id: string) =>
+      id in graph ? { importedIds: graph[id] } : null,
+  });
+  const build = (
+    code: string,
+    allow: readonly AllowedUse[],
+    {
+      roots,
+      graph,
+      modules = {},
+    }: {
+      roots?: readonly string[];
+      graph?: Record<string, readonly string[]>;
+      modules?: Record<string, string>;
+    } = {},
+  ) => {
+    const plugin = floorApis({ missing, floor: NO_FILLS, allow, roots });
     const hook = (name: "buildStart" | "renderChunk" | "generateBundle") =>
       plugin[name] as (...args: unknown[]) => unknown;
-    hook("buildStart").call(context);
-    hook("renderChunk").call(context, code, { fileName: "main.js" });
-    hook("generateBundle").call(context);
+    const pluginContext = context(graph);
+    hook("buildStart").call(pluginContext);
+    hook("renderChunk").call(pluginContext, code, {
+      fileName: "main.js",
+      modules: Object.fromEntries(
+        Object.entries(modules).map(([id, text]) => [id, { code: text }]),
+      ),
+    });
+    hook("generateBundle").call(pluginContext);
   };
   const code = [
     "// ../../node_modules/effect/dist/Scheduler.js",
     "const scheduler = globalThis.scheduler;",
   ].join("\n");
 
-  it("passes when each allowlist entry matches a use", () => {
+  it("passes when each allowlist entry matches its count of uses", () => {
     expect(() => build(code, [SCHEDULER])).not.toThrow();
   });
 
@@ -151,9 +175,45 @@ describe("floorApis", () => {
       api: "Temporal",
       module: "packages/app/src/clock.ts",
       reason: "gone",
+      uses: 1,
     };
     expect(() => build(code, [SCHEDULER, stale])).toThrow(
-      /match no use in the bundle:\nTemporal in packages\/app\/src\/clock\.ts\n/,
+      /does not match the uses in the bundle:\nTemporal in packages\/app\/src\/clock\.ts: 0 uses, the allowlist names 1\n/,
     );
+  });
+
+  it("fails on a new use in a module that the allowlist names", () => {
+    expect(() =>
+      build(`${code}\nglobalThis.scheduler.postTask(f);`, [SCHEDULER]),
+    ).toThrow(
+      /scheduler in effect\/dist\/Scheduler\.js: 2 uses, the allowlist names 1/,
+    );
+  });
+
+  it("scans only the modules that the roots reach through static imports", () => {
+    const graph = {
+      "/app/main.ts": ["/app/floor.ts"],
+      "/app/floor.ts": [],
+      "/app/body.ts": [],
+    };
+    const modules = {
+      "/app/floor.ts": "export const ok = 1;",
+      "/app/body.ts": "Temporal.Now.instant();",
+    };
+    expect(() =>
+      build("", [], { roots: ["/app/main.ts"], graph, modules }),
+    ).not.toThrow();
+    expect(() =>
+      build("", [], {
+        roots: ["/app/main.ts"],
+        graph: { ...graph, "/app/floor.ts": ["/app/body.ts"] },
+        modules,
+      }),
+    ).toThrow(
+      /runs code before the fill[\s\S]*Temporal .+ in \/app\/body\.ts /,
+    );
+    expect(() =>
+      build("", [], { roots: ["/app/gone.ts"], graph, modules }),
+    ).toThrow(/cannot find the root \/app\/gone\.ts/);
   });
 });

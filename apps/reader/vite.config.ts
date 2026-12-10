@@ -30,6 +30,7 @@ import {
   floorPieceRoot,
   MOBILE_FLOOR_TARGETS,
   READER_FLOOR_APIS,
+  READER_PRE_FILL_APIS,
 } from "./scripts/floor-build.ts";
 import { READER_FLOOR } from "./src/floor.ts";
 
@@ -96,6 +97,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       floorSyntax(),
       floorApis({ ...READER_FLOOR_APIS, floor: READER_FLOOR }),
+      floorApis(READER_PRE_FILL_APIS),
       embeddedWorker(floorPieceRoot(mode)),
       obsidianI18n({
         project: join(workspaceRoot, "project.inlang"),
