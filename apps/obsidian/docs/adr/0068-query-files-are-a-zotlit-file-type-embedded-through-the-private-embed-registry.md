@@ -34,7 +34,7 @@ Leave unused settings in the Query File so they become available after a dataset
 
 ## Query File edits and note hosts
 
-The document applies edits on screen first and queues writes in edit order. A menu choice includes any pending typed change in its immediate save, and a host flushes pending text when it unloads. A failure leaves the change on screen so the researcher can see it. Feed an embed's edits through the open Query File tab when one exists. This keeps the tab current and prevents its next save from overwriting the embed's change. The tab waits for each real write because Obsidian's save method returns early when another write is in progress.
+The document applies edits on screen first and queues writes in edit order. A menu choice includes any pending typed change in its immediate save, and a host flushes pending text when it unloads. A failure leaves the change on screen so the researcher can see it. Feed an embed's edits through the open Query File tab when one exists. This keeps the tab current and prevents its next save from overwriting the embed's change.
 
 A note host binds `this` from the Properties in the metadata cache because Live Preview's block processor does not supply frontmatter. On unload, save against the last known opening fence in the original note because the editor may already show another file. Show text when a block occurs inside a Query View so nested views cannot start queries. A Template Workbench note preview shows a placeholder because it has neither the final note's Item nor a save target. Preview detection uses the host element's ancestors because Obsidian adds the section to the preview before running its processors.
 
