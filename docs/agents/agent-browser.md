@@ -1,11 +1,5 @@
 # agent-browser
 
-Browser automation CLI — Chrome via CDP, accessibility-tree snapshots with compact `@eN` refs. Workspace devDependency; available on `PATH` inside the repo.
-
-## Usage guide
-
-Run `agent-browser skills get core` once per session for the version-matched reference. Pick subcommands and flags from there, not from memory.
-
 ## Session convention
 
 Worktree-scoped session ids keep parallel worktrees from colliding. Derive one stable id per skill and export it:
@@ -16,7 +10,7 @@ export AGENT_BROWSER_SESSION="$SESSION"
 export AGENT_BROWSER_RESTORE="$SESSION"
 ```
 
-Pass `--session "$SESSION" --restore` on `open`. Bare `--restore` uses the session id as the persistence key — loads saved cookies/localStorage before navigation, auto-saves on close. Without these env vars or flags, agent-browser may use an empty default session or drop login state.
+Pass `--session "$SESSION" --restore` on `open`. Without these env vars or flags, agent-browser may use an empty default session or drop login state.
 
 ## React introspection
 

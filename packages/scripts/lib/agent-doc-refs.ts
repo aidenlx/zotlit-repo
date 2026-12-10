@@ -13,8 +13,6 @@ export const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
   "docs/adr/0079-the-literature-note-body-is-the-users-and-rendering-has-no-side-effects.md -> docs/research/note-refresh-user-needs.md",
   "docs/adr/0095-the-publish-repository-is-a-thin-generated-shell.md -> scripts/build.mjs",
   "docs/adr/0129-zotero-keys-node-test-fixtures-and-root-workspace-edges-stay-acyclic.md -> packages/messages",
-  "docs/fixture.md -> apps/obsidian/src/lib/zotero-http.ts",
-  "docs/research/end-to-end-run-isolation.md -> docs/adr/0078-desktop-slots-are-a-pool-of-n-vaults.md",
   "policies/tautological-tests.md -> packages/query-views/src/__fixtures__/query-view/query-run.ts",
 ]);
 

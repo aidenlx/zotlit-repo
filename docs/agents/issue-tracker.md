@@ -4,32 +4,13 @@ Issues, specifications, and tickets for this repo live in GitHub Issues at `aide
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`.
-- **Create a sub-issue**: add `--parent <parent-number>` to `gh issue create`, or link an existing issue with `gh issue edit <parent-number> --add-sub-issue <child-number>`.
-- **Create a blocking edge**: add `--blocked-by <blocker-numbers>` to `gh issue create`, or link an existing issue with `gh issue edit <blocked-number> --add-blocked-by <blocker-number>`.
-- **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
-- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with suitable `--label` and `--state` filters.
-- **Comment on an issue**: `gh issue comment <number> --body "..."`.
-- **Apply or remove labels**: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`. [Triage labels](triage-labels.md) maps each triage role of a skill to its label.
+- [Triage labels](triage-labels.md) maps each triage role of a skill to its label.
 - **Close an issue**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number> --reason completed`. On an already-closed issue, `gh issue close --comment` drops the comment and exits 0.
 
 Run commands inside this clone so `gh` infers the repository from the `origin` remote. When `gh` asks which repository to use, choose `aidenlx/zotlit-repo` with `gh repo set-default aidenlx/zotlit-repo`.
 
 ## Query sub-issues and dependencies
 
-`gh issue view` and `gh issue list` read the relationship graph through `--json`. Use these fields instead of the GraphQL API:
-
-| Field              | Shape                                    | Holds                         |
-| ------------------ | ---------------------------------------- | ----------------------------- |
-| `parent`           | object, or `null`                        | The parent issue              |
-| `subIssues`        | connection                               | The child issues              |
-| `subIssuesSummary` | `{ completed, total, percentCompleted }` | Child progress counts         |
-| `blockedBy`        | connection                               | The issues that gate this one |
-| `blocking`         | connection                               | The issues this one gates     |
-
-A connection is `{ nodes: [{ id, number, state, title, url }], totalCount }`. Reach the members through `.nodes[]`.
-
-- **List the children of one issue**: `gh issue view <parent> --json subIssues --template '{{range .subIssues.nodes}}{{.number}}	{{.state}}	{{.title}}{{"\n"}}{{end}}'`.
 - **Search for children across the repo**: `gh issue list --search "parent-issue:aidenlx/zotlit-repo#<parent>"`. This qualifier needs the full `OWNER/REPO#NUMBER` form, and it combines with other qualifiers such as `state:open` and `no:assignee`.
 
 To select the frontier — each open sub-issue with no assignee and no open blocker, in sub-issue map order:
@@ -39,12 +20,12 @@ gh api --paginate repos/aidenlx/zotlit-repo/issues/<parent>/sub_issues \
   --jq '.[] | select(.state == "open" and (.assignees | length) == 0 and .issue_dependencies_summary.blocked_by == 0) | "#\(.number) \(.title)"'
 ```
 
-To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 means startable). `--jq` overrides `--template` when both are present.
+To count open blockers on one issue directly: `gh api repos/aidenlx/zotlit-repo/issues/<n> --jq .issue_dependencies_summary.blocked_by` (0 means startable).
 
 ## Specs and tickets
 
 - Label a spec (PRD) issue `spec`. Label each tracer-bullet implementation issue carved from it `ticket`.
-- A ticket is a sub-issue of its spec and declares blocking edges to the tickets that gate it, using the relationship commands above.
+- A ticket is a sub-issue of its spec and declares blocking edges to the tickets that gate it.
 
 ## Test failures
 
@@ -68,16 +49,16 @@ Create a GitHub issue.
 
 ## When a skill says "fetch the relevant ticket"
 
-Read it as in **Read an issue** above (`gh issue view <number> --json number,title,body,labels,comments`).
+Read it with `gh issue view <number> --json number,title,body,labels,comments`.
 
 ## Wayfinding operations
 
 Used by `/wayfinder`. The **map** is one issue with child issues as tickets.
 
 - **Map**: an issue labelled `wayfinder:map` that holds Notes, Decisions-so-far, and Fog.
-- **Child ticket**: a GitHub sub-issue linked to the map with the sub-issue commands above. If sub-issues are unavailable, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body.
+- **Child ticket**: a GitHub sub-issue linked to the map. If sub-issues are unavailable, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body.
 - **Ticket type**: apply `wayfinder:<type>`, where type is `research`, `prototype`, `grilling`, or `task`.
-- **Blocking**: use GitHub issue dependencies with the blocking-edge commands above. If dependencies are unavailable, put `Blocked by: #<number>, #<number>` at the top of the child body.
+- **Blocking**: use GitHub issue dependencies. If dependencies are unavailable, put `Blocked by: #<number>, #<number>` at the top of the child body.
 - **Frontier**: select the first open child that has no open blocker and no assignee, with the frontier query above.
 - **Claim**: run `gh issue edit <number> --add-assignee @me`.
 - **Resolve**: add the answer as a comment, close the child issue, and add a short result with its link to Decisions-so-far in the map.
