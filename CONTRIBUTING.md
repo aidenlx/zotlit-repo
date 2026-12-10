@@ -85,21 +85,9 @@ binary with the same interface keeps it.
    release, refreshes the lockfile, commits on a local release branch, pushes
    it and opens the Release PR to the base: `next`, or `stable` with
    `--base stable`. The maintainer
-   merges it. `--dry-run` stops after the local commit and writes the PR body
-   to `.scratch/release-pr.md`. The release gate leaves out the start-up
+   merges it. `pnpm release --help` lists the flags, with examples for a
+   release without prompts. The release gate leaves out the start-up
    measurement; `mise run startup` runs it on a desktop host.
-
-   To release without prompts, name each app and its version: a bump that the
-   current version offers, or an explicit version.
-
-   ```sh
-   pnpm release --obsidian prerelease --zotero prerelease   # the next beta
-   pnpm release --obsidian 2.3.0-beta.0 --zotero 2.3.0-beta.0
-   pnpm release --obsidian minor --zotero minor             # a stable release
-   pnpm release --reader prerelease                         # the next Reader beta
-   pnpm release --resources prerelease                      # the next Resource Pack beta
-   pnpm release --obsidian prerelease --resources prerelease  # a ZotLit beta with a new pack
-   ```
 
    When the version bump, the lockfile refresh or the commit fails, the script
    deletes its release branch and returns to the base. When the push or

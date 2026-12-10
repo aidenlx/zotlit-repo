@@ -6,7 +6,7 @@ In the Item Query CLI Contract ([ADR 0065](0065-item-query-cli-is-versioned-and-
 
 A request can set `onFormulaFault: "leave-out"` ([#1503](https://github.com/aidenlx/zotlit/issues/1503)). The query then leaves out each Formula with a mistake and each Formula that reads one, and gives the Diagnostic of each in `formulaDiagnostics` beside the rows; a Formula that nothing reads gives no warning. The Query View uses this policy, and it shows the engine's sentences for these Diagnostics, `reads-faulted-formula` included, in place of a sentence from its own message catalog. The CLI keeps `"fail"`: the first root Fault fails the request, and its answer does not change. The leave-out policy needs no poison node.
 
-The base diagnostic builder and the rejection adapter that four `zotlit:*` namespaces share live in one shared module of `@zotlit/obsidian-kit`, with no wire change. The rich part stays in the engine with one adapter; it lifts into the shared module when a second CLI reports a fault in caller-written text from a span ZotLit computes, which the Template Workbench is first to need ([#1392](https://github.com/aidenlx/zotlit/issues/1392)).
+The base diagnostic builder and the rejection adapter that the `zotlit:*` namespaces share live in one shared module of `@zotlit/obsidian-kit`, with no wire change. The rich part, which reports a fault in caller-written text from a span ZotLit computes, joined that module when the Template Workbench became the second CLI to need it ([#1392](https://github.com/aidenlx/zotlit/issues/1392)).
 
 Considered and rejected: sentences composed at each fault site, which gave sixteen sites their own prose and one generic hint for most argument faults, and which four blinded agents scored between 3.1 and 3.9 of 5 while reporting five of eight never-matching filters to the user as true empty results; rendering in the Obsidian adapter, which would put the renderer and the registries it reads in two packages; a shared diagnostic package upfront, which would be a seam with one adapter; a multi-error accumulator in the validator for the CLI, which needs a poison node and stays deferred, with the wire shape ready for a `diagnostics` list; list element types and closed value sets, which arrive as additions and are out of this decision.
 
@@ -22,7 +22,7 @@ Under fail, invalid names take precedence. Plan filter references before project
 
 Serialize Formula lists element by element. A scalar can flow directly, a calendar date uses the date object shape, and a timestamp uses an instant. An Error Value carries its stable code and rendered message. A record, duration, or regexp is outside the projected value vocabulary.
 
-## Excerpts and regression tests
+## Excerpts, corrections and warnings
 
 Use UTF-16 offsets with an exclusive end. Keep excerpts bounded and account for escape characters when placing the caret. Show a visible mark for a zero-width span. An unmatched delimiter gets a second mark. If that opener is outside the fault excerpt, use its own bounded excerpt. Keep Query Context when checking a suggested correction. Offer a correction only when it preserves the comparison and surrounding text and can be validated. A warning marks operands without changing their evaluation. Render adapter rejections from their structured facts through the same report path, independent of the adapter or validation library.
 

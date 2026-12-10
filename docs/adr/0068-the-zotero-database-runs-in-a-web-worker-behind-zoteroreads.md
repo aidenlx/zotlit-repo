@@ -141,7 +141,7 @@ The typed Query View request passes plain JSON without a CLI default limit or in
 
 Register measurements only in development builds. Measure the normal query path, including a named cancel when requested. Separate worker time from renderer time, and track timer gaps across transfer and publication. Aggregate statements and heap samples in the worker. Treat microtasks as continuation of their host callback and omit waiting time between callbacks. Start a new slice on a scheduler resume when Chromium's MessageChannel resumes it without an `async_hooks` callback.
 
-### CLI cancellation, worker lifecycle, and performance proof
+### Worker termination and plugin disable
 
 Forced worker termination emits no browser error event, so recovery depends on liveness.
 

@@ -1,6 +1,6 @@
 # @zotlit/plugin-services
 
-## Layers
+## Test fixtures
 
 - `__fixtures__/` — test support for this package and its consumers. `platform-settings.ts`, `view-atoms.ts` and `setting-tab.ts` hold this package's own slices, view services and tab only, so only this package's tests import them.
 

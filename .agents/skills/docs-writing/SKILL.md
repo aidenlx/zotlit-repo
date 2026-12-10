@@ -63,7 +63,7 @@ Keep every working file under `.scratch/<page-slug>/` of the docs site workspace
 
    Run one at a time; parallel runs have stalled. `< /dev/null` is required.
 
-6. **Check the draft against the fact sheet:** every label exact, every step present once, nothing added that the fact sheet does not hold, lengths within the brief. Then run the `slop-check` skill on it. Fix a wrong fact by correcting the fact sheet and running again, or by the smallest edit to the wrong words; fix a slop flag by the smallest edit. Leave Gemini's wording alone otherwise.
+6. **Check the draft against the fact sheet:** every label exact, every step present once, nothing added that the fact sheet does not hold, lengths within the brief. Fix a wrong fact by correcting the fact sheet and running again, or by the smallest edit to the wrong words. Leave Gemini's wording alone otherwise.
 7. **Build the page** from the checked draft (this step covers `/docs` pages; a lesson follows "Learn" in `apps/docs/DESIGN.md`):
    - The draft's `Title` is the frontmatter `searchTitle`, its `Sidebar label` is `title`, and its `Description` is `description`.
    - Render every ZotLit label through the typed label components, as [`apps/docs/policies/ui-labels.md`](../../../apps/docs/policies/ui-labels.md) says.

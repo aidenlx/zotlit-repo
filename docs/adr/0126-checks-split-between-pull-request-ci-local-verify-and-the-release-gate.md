@@ -1,4 +1,4 @@
-# Land gates split between local checks, record PR CI, and release verify
+# Checks split between pull-request CI, local verify, and the release gate
 
 Quality checks split by cost and environment across local checks (`pnpm verify`), pull-request CI (`mise run lint` and `mise run test`), and the release gate (`pnpm verify --release`).
 
@@ -11,7 +11,7 @@ Quality checks split by cost and environment across local checks (`pnpm verify`)
 
 ## Considered Options
 
-- **Pre-push hook running full `pnpm verify` with zero PR CI**: we ran every check locally before push and ran no checks on pull requests. We dropped that split in spec #122 (#129) because moving the gate into `pnpm land` and offloading affected package tests and bundle budgets to `.github/workflows/record-pr.yml` tests the rebased tree on Linux while keeping local land turns fast.
+- **Pre-push hook running full `pnpm verify` with zero PR CI**: we ran every check locally before push and ran no checks on pull requests. We dropped that split in spec #122 (#129) because pull-request CI tests the merged tree on Linux and keeps local turns fast.
 - **Checks only on release PRs**: failed to gate feature lands on the merged tree and blocked single-command release automation.
 - **Release triggered by a tag push**: prevented the source repository's release tag from acting as the idempotent completion gate of a publish.
 

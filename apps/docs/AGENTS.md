@@ -13,7 +13,7 @@ Before editing files for a substantial task:
 
 <!-- intent-skills:end -->
 
-The block above is vendor-generated. This repo's own skills come first — load them by name, and reach for `@tanstack/intent` only where no repo skill covers the task.
+The block above is vendor-generated. This repo's own skills come first — load them by name, and reach for `@tanstack/intent` only where no repo skill covers the task, running its commands in `apps/docs`.
 
 # @zotlit/docs
 

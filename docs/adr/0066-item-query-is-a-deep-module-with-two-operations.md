@@ -52,7 +52,7 @@ Read the Query Clock once. Take the instant from Effect's Clock and the time zon
 
 Give each run its own scheduler because it holds the current slice. Use a 4 ms budget to leave margin for the next synchronous reader under the 16 ms responsiveness target. An operation-count scheduler can let a query block the renderer because a small count can include expensive synchronous reads. Resume in a MessageChannel task to avoid timer clamping and return to the host between slices. Close the channel once no resume waits. An open listener can keep a Node process alive. A test or measurement can observe both sides of each pause with the scheduler's monotonic time. The default observer has no side effects.
 
-## Parity and resource tests
+## Query Schema entries and Indexed Key selection
 
 Limit static Query Schema values to the build entry and its description modules. The runtime entry can export schema types. It supplies function definitions to in-process editors, and the generated Query Schema supplies the agent contract. Read custom-field capabilities from the active source. Use the database readers' typed failures on the public query operations.
 

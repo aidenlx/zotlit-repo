@@ -10,7 +10,6 @@ import * as p from "@clack/prompts";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { parseArgs } from "node:util";
 import { prerelease, valid } from "semver";
 import { $ } from "zx";
 
@@ -19,6 +18,7 @@ import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
+import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
 import {
   bumpOptions,
   lineConflict,
@@ -36,6 +36,12 @@ import {
   releasePrBody,
 } from "#release/prepare";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
+
+const flags = parseReleaseArgs(process.argv.slice(2));
+if (flags.help) {
+  console.log(RELEASE_USAGE);
+  process.exit(0);
+}
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 
@@ -77,16 +83,6 @@ interface Bump {
   reason?: string;
 }
 
-const { values: flags } = parseArgs({
-  options: {
-    obsidian: { type: "string" },
-    zotero: { type: "string" },
-    reader: { type: "string" },
-    resources: { type: "string" },
-    base: { type: "string", default: "next" },
-    "dry-run": { type: "boolean", default: false },
-  },
-});
 const base = flags.base;
 if (!isReleaseBase(base)) {
   console.error(

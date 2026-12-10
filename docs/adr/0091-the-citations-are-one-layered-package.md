@@ -87,7 +87,7 @@ Obsidian CLI. Standalone
 Markdown output carries the metadata assertions. Disabling its citations
 extension keeps citeproc-rendered text in the output on Pandoc 3.1.1.
 
-## Cross-surface test fixture
+## Test discovery, lint exemptions, document language and ambiguous citekeys
 
 Declare discovery patterns in each Vitest project because root patterns can widen project discovery.
 
@@ -417,7 +417,7 @@ native unlayered auxiliary slot resists hiding. Preserve the publication
 class for themes and use the same Author Summary, Venue, and locator slot
 for every Item type.
 
-### Annotation Suggester and hover proof
+### References banners and Feature composition
 
 Keep the References toolbar fixed and scroll the banners with the list.
 Lead with a note-specific property repair before vault-wide engine

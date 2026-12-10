@@ -5,12 +5,8 @@ import { isAgentDoc } from "./agent-docs.ts";
 import { BLOCK_END, BLOCK_START } from "./agent-guide-size.ts";
 
 export const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
-  ".agents/skills/docs-writing/references/fact-sheet-model.md -> docs/learn-walks",
   ".agents/skills/turborepo/SKILL.md -> docs/README.md",
   "docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md -> packages/plugin-review",
-  "docs/adr/0071-zotlit-query-is-one-command-over-three-datasets-with-relation-lists.md -> packages/item-query/prototype-query-cli/",
-  "docs/adr/0079-the-literature-note-body-is-the-users-and-rendering-has-no-side-effects.md -> docs/research/note-refresh-user-needs.md",
-  "docs/adr/0095-the-publish-repository-is-a-thin-generated-shell.md -> scripts/build.mjs",
   "docs/adr/0129-zotero-keys-node-test-fixtures-and-root-workspace-edges-stay-acyclic.md -> packages/messages",
 ]);
 

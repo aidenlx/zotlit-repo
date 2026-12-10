@@ -48,10 +48,10 @@ How to read the sources:
 
 ## Current setup (what the suite depends on today)
 
-| Part    | How it works now                                                                                                                                   | Host-desktop bound? | Source                           |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------- |
-| Links   | `zotero://` / `obsidian://` appear as strings and as staged launch links (a test plugin reads them from `localStorage`); no OS URL handler is used | No                  | Local probe: `rg 'obsidian://    | zotero://' packages/e2e/src`; Repo: `packages/e2e/src/launch-link.ts`                        |
-| Dialogs | No `showOpenDialog`/`showSaveDialog`; Zotero `commonDialog` is driven over RDP                                                                     | No                  | Local probe: `rg 'showOpenDialog | showSaveDialog' packages/e2e/src`(no hits); Repo:`packages/e2e/src/paired-zotero.ts:300-374` |
+| Part    | How it works now                                                                                                                                   | Host-desktop bound? | Source                                                                                                                         |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Links   | `zotero://` / `obsidian://` appear as strings and as staged launch links (a test plugin reads them from `localStorage`); no OS URL handler is used | No                  | Local probe: `rg 'obsidian://\|zotero://' packages/e2e/src`; Repo: `packages/e2e/src/launch-link.ts`                           |
+| Dialogs | No `showOpenDialog`/`showSaveDialog`; Zotero `commonDialog` is driven over RDP                                                                     | No                  | Local probe: `rg 'showOpenDialog\|showSaveDialog' packages/e2e/src`(no hits); Repo:`packages/e2e/src/paired-zotero.ts:300-374` |
 
 ## Existing solutions (the apps under test)
 
