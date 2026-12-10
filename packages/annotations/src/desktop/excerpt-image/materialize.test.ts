@@ -424,6 +424,26 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "takes back the file it created when it is interrupted during vault registration",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const started = Promise.withResolvers<void>();
+      f.reconcileInternalFile.mockImplementationOnce(async () => {
+        started.resolve();
+        await new Promise<never>(() => {});
+      });
+      const save = yield* f
+        .save()
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* read(() => started.promise);
+      yield* Fiber.interrupt(save);
+      const readdirResult = yield* read(() => readdir(join(f.root, "Images")));
+      expect(readdirResult).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("creates no folder or file with attachment import disabled", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
