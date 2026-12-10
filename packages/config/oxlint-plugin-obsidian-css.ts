@@ -69,7 +69,7 @@ export const noObsidianClass: Rule = {
 
 const classListCallees = new Set(["cn", "cva", "cx"]);
 
-const zotlitClass = /(^|\s)zt:\S/;
+const zotlitClass = /(?:^|\s)zt:\S/;
 
 function insideClassCall(node: Node): boolean {
   let child: Node["parent"] | Node = node;

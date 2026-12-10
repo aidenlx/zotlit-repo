@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { Schema } from "effect";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
 import {
@@ -11,6 +10,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+
+import { regex } from "@zotlit/config/regex";
 
 import { chineseFile } from "./content-scan.ts";
 import { mp4Size, scanLearnMedia, webpSize } from "./learn-media.ts";

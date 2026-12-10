@@ -4,6 +4,8 @@ import { writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
+import { regex } from "@zotlit/config/regex";
+
 const execFileAsync = promisify(execFile);
 
 export const EMULATOR_PORT = 5570;
@@ -41,7 +43,7 @@ export async function adb(
 
 export async function savedLogcat(): Promise<string> {
   return (await adb(["logcat", "-d", "-v", "time"])).replaceAll(
-    /((?:obsidian|https?):\/\/[^\s?]*)\?\S*/g,
+    regex("((?:obsidian|https?)://[^\\s?]*)\\?\\S*", "g"),
     "$1?(query removed)",
   );
 }
@@ -66,7 +68,8 @@ async function activities(): Promise<string> {
 
 export async function topActivity(): Promise<string> {
   return (
-    /topResumedActivity=.* (\S+\/\S+) /.exec(await activities())?.[1] ?? ""
+    regex("topResumedActivity=.* (\\S+/\\S+) ").exec(await activities())?.[1] ??
+    ""
   );
 }
 
@@ -76,9 +79,14 @@ export async function activityStack(): Promise<{
 }> {
   const dump = await activities();
   return {
-    top: /topResumedActivity=.* (\S+\/\S+) /.exec(dump)?.[1] ?? "",
+    top: regex("topResumedActivity=.* (\\S+/\\S+) ").exec(dump)?.[1] ?? "",
     history: Array.from(
-      dump.matchAll(/\* Hist {2}#\d+: ActivityRecord\{\S+ \S+ (\S+\/\S+) /g),
+      dump.matchAll(
+        regex(
+          "\\* Hist {2}#\\d+: ActivityRecord\\{\\S+ \\S+ (\\S+/\\S+) ",
+          "g",
+        ),
+      ),
       (match) => match[1]!,
     ),
   };

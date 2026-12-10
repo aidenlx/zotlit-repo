@@ -20,7 +20,6 @@ State the expected behavior and what the reviewer must check.
 - [Package and workspace roots](policies/package-roots.md)
 - [Provided capabilities](policies/provided-capabilities.md)
 - [Deep modules](policies/pure-logic.md)
-- [Regex](policies/regex.md)
 - [Resource disposal](policies/resource-disposal.md)
 - [Root fixes](policies/root-fixes.md)
 - [Simplicity](policies/simplicity.md)

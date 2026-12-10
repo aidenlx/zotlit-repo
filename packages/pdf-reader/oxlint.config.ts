@@ -13,7 +13,7 @@ import baseConfig, {
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 
 const hostAgnostic =
-  "The reader core imports @zotlit/pdfjs and @zotlit/ui (the key module ime.ts) and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
+  "The reader core imports @zotlit/pdfjs, @zotlit/ui (the key module ime.ts) and @zotlit/config/regex, and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
 
 const coreImports = (allowed: string[]) => ({
   patterns: [
@@ -67,7 +67,7 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          coreImports(["@zotlit/pdfjs", "@zotlit/ui"]),
+          coreImports(["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"]),
         ],
       },
     },
@@ -80,6 +80,7 @@ export default defineConfig({
           coreImports([
             "@zotlit/pdfjs",
             "@zotlit/ui",
+            "@zotlit/config/regex",
             "@zotlit/scripts",
             "@zotlit/electron-renderer",
           ]),

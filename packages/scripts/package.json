@@ -121,7 +121,6 @@
     "@zotlit/web-library": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:",
     "get-port": "^7.2.0",
     "hono": "catalog:",

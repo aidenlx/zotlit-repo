@@ -1,88 +1,36 @@
 ---
 name: arkregex
 description: |
-  Typed regex authoring with arkregex in this repo. Use whenever you write or edit a regular
-  expression in TypeScript — especially one with named or positional capture groups, anywhere
-  `.exec()` / `.match()` results are read in code, or when reaching for `new RegExp(...)`.
-  Also use when migrating existing `RegExp` call sites or escaping dynamic literals into a pattern.
+  Typed regular expressions with regex(...) from @zotlit/config/regex, which wraps arkregex. Use when
+  a regex(...) call has a type error, when TypeScript reports "Type is excessively deep" on a pattern,
+  or when you choose between regex(...), regex.as(...) and dynamicRegExp(...).
 ---
 
 # arkregex
 
-`arkregex` is a drop-in replacement for `new RegExp()` that infers literal types for capture groups and match strings — so `.exec()` / `.match()` results are typed instead of `string | undefined` at every index. Zero runtime cost; the value just is a `RegExp`. Best with TS 5.9+.
-
-## What inference buys you
+`regex(...)` from `@zotlit/config/regex` gives the same `RegExp` as `new RegExp()` and infers literal types for the match and its groups, so `.exec()` and `.match()` results are typed instead of `string | undefined` at every index.
 
 ```ts
-import { regex } from "arkregex";
-
-const ok = regex("^ok$", "i");
-// Regex<"ok" | "oK" | "Ok" | "OK", { flags: "i" }>
+import { regex } from "@zotlit/config/regex";
 
 const semver = regex("^(\\d*)\\.(\\d*)\\.(\\d*)$");
 // captures: [`${number}`, `${number}`, `${number}`]
 
 const email = regex("^(?<name>\\w+)@(?<domain>\\w+\\.\\w+)$");
-// names: { name: string; domain: `${string}.${string}` }
-
 const m = email.exec(input);
-if (m) m.groups.domain; // typed, no cast
+if (m) m.groups.domain; // `${string}.${string}`, no cast
 ```
 
-Referencing a group that doesn't exist is a **type error**, not a runtime `undefined`.
+A group that the pattern does not have is a type error.
 
-## When to reach for it
+## Type errors that the message does not explain
 
-Use `regex(...)` for a pattern whose capture groups code reads, and a plain regex literal for every other pattern (`policies/regex.md`). It's a zero-runtime type-inference wrapper. The payoff shows up whenever match results are consumed: typed named captures eliminate manual `RegExpExecArray` indexing and the cast soup that comes with it.
+- **The parameter type is `never`.** arkregex cannot parse a hole directly after a character class (`[...]`, `[...]*?`): wrap the hole in `(?:...)`. It also cannot parse a hole whose type is a union of templates: build one `regex(...)` for each member.
+- **Type is excessively deep.** First ask whether a regular expression is the right tool: a parser, string methods, or Effect's `Schema.TemplateLiteralParser` for a fixed-shape string. When a regular expression is still right and no code reads a group, write a regex literal. Otherwise give the types by hand with `regex.as<Pattern, { captures: [...] } | { names: {...} }>("…")`.
 
-## House rules
+## Imprecise types
 
-### Prefer the bare `regex("…")` form
+- With the `i` flag, the groups after a hole type as `string`.
+- A character range such as `[a-Z]` infers as `string`, not a union of letters.
 
-```ts
-import { regex } from "arkregex";
-
-const ANNOT_KEY = regex(
-  `^(?<itemKey>${ITEM_KEY_SOURCE})a${ITEM_KEY_SOURCE}(?:g(?<groupID>\\d+))?$`,
-);
-// names: { itemKey: string; groupID: string | undefined }
-```
-
-The parser handles template literals with interpolated source fragments; `rg 'regex\('` finds existing calls to copy.
-
-Reach for `regex.as<Pattern, { captures: [...] } | { names: {...} }>("…")` **only** when inference genuinely fails or the type errors out with `Type is excessively deep…`. Don't pre-emptively annotate; let inference do the work.
-
-```ts
-const complexPattern = regex.as<`pattern-${string}`, { captures: [string] }>(
-  "very-long-complex-expression-here",
-);
-```
-
-Character ranges like `[a-Z]` infer as `string` rather than a literal union — combinatorial expansion would tank the type system. Inferred types are imprecise-but-correct, never wrong.
-
-### Do **not** wrap the pattern in `` String.raw`…` ``
-
-`String.raw` widens to plain `string` and defeats arkregex's literal-type parser — you lose all the capture-group typing.
-
-```ts
-// BAD — type becomes Regex<string, { captures: [...] }>, names lost
-const r = regex(String.raw`^(?<key>\w+)$`);
-
-// GOOD — normal string literal
-const r = regex("^(?<key>\\w+)$");
-
-// GOOD — template literal with interpolated source
-const r = regex(`^(?<key>${KEY_SOURCE})$`);
-```
-
-If you'd reach for `String.raw` to avoid `\\`, write the normal string literal anyway — the type info is worth the extra backslashes.
-
-### Use native `RegExp.escape` for dynamic literal text
-
-When building a pattern from runtime text (a user-supplied filename, a delimiter string, etc.), use `RegExp.escape(text)` instead of hand-rolled `replace(/[.*+?...]/g, "\\$&")` helpers. It's standard, correct, and the intent reads clearly.
-
-## Library API reference
-
-For the full `regex()` / `regex.as` surface, FAQs (including the `[a-Z]` precision tradeoff and the `Type is excessively deep…` workaround), and supported features, read the library README:
-
-- `node_modules/arkregex/README.md` — present in any workspace that depends on `arkregex`. It's short; just open it when you need API details rather than guessing from memory.
+Inferred types are imprecise but correct. For the full API and its FAQ, read `node_modules/arkregex/README.md` in `packages/config`.

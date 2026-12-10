@@ -29,6 +29,7 @@ import {
 } from "#core/query-view/query-file.ts";
 
 const FORBIDDEN = /[*"\\/<>:|?]/;
+const FORBIDDEN_ALL = /[*"\\/<>:|?]/g;
 
 interface SaveChoice {
   readonly path: string;
@@ -80,7 +81,7 @@ class SaveQueryFileModal extends Modal {
       cls: cn("zt:flex zt:flex-col zt:gap-4"),
     });
     let name = untitledName(
-      this.#name.replaceAll(new RegExp(FORBIDDEN, "g"), " ").trim() ||
+      this.#name.replaceAll(FORBIDDEN_ALL, " ").trim() ||
         m.query_file_untitled(),
       (candidate) =>
         this.app.vault.getAbstractFileByPath(

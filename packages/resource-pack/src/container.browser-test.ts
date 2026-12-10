@@ -1,7 +1,8 @@
 import type { RangeFetch } from "#fetch-range.ts";
 import type { AcceptedEntry } from "#pins.ts";
 import type { ReadRange } from "#reader.ts";
-import { regex } from "arkregex";
+
+import { regex } from "@zotlit/config/regex";
 
 import { fetchRange } from "#fetch-range.ts";
 import { PACK_INDEX_BYTES, parseIndex } from "#format.ts";

@@ -364,7 +364,7 @@ export const noNanoevents: Rule = {
       if (
         source?.type === "Literal" &&
         typeof source.value === "string" &&
-        /(^|\/)nanoevents$/.test(source.value)
+        /(?:^|\/)nanoevents$/.test(source.value)
       )
         context.report({ node: source as never, messageId: "nanoevents" });
     };
@@ -733,15 +733,15 @@ function isNowMember(member: TypeNode): boolean {
 }
 
 const ANNOTATION_SERVICES =
-  /\/annotations\/src\/(core|obsidian|desktop)\/(annotation-repository|attachment-open|excerpt-image|pdf-annotation-editor|reader-session)\//;
+  /\/annotations\/src\/(?:core|obsidian|desktop)\/(?:annotation-repository|attachment-open|excerpt-image|pdf-annotation-editor|reader-session)\//;
 
 const CITATION_SERVICES =
-  /\/citations\/src\/(core|obsidian|desktop)\/(annotation-popover|citation-index|citation-parse|citation-popover|citation-text|citekey-editor|citekey-navigation|citekey-reading|graph-citations|pandoc|wikilink-editor|wikilink-reading)\//;
+  /\/citations\/src\/(?:core|obsidian|desktop)\/(?:annotation-popover|citation-index|citation-parse|citation-popover|citation-text|citekey-editor|citekey-navigation|citekey-reading|graph-citations|pandoc|wikilink-editor|wikilink-reading)\//;
 
 const NOTES_SERVICES =
-  /\/(notes\/src\/(core|obsidian|desktop)\/(note-feature|note-import|profile|profile-selection|template|batch)\/|template-workbench\/src\/((core|obsidian|desktop)\/cli\/|desktop\/view\/customize\.ts))/;
+  /\/(?:notes\/src\/(?:core|obsidian|desktop)\/(?:note-feature|note-import|profile|profile-selection|template|batch)\/|template-workbench\/src\/(?:(?:core|obsidian|desktop)\/cli\/|desktop\/view\/customize\.ts))/;
 const QUERY_SERVICES =
-  /\/(query-views\/src\/(core|obsidian|desktop)\/item-query|library-view\/src\/(core|obsidian|desktop)\/release)\//;
+  /\/(?:query-views\/src\/(?:core|obsidian|desktop)\/item-query|library-view\/src\/(?:core|obsidian|desktop)\/release)\//;
 
 export const clockTime: Rule = {
   meta: {

@@ -45,7 +45,6 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/zotero-compat": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },

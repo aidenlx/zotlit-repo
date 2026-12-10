@@ -14,6 +14,8 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 
+import { regex } from "@zotlit/config/regex";
+
 import {
   configRules,
   selectionProblems,
@@ -155,10 +157,12 @@ async function runRow(
     ? await readFile(join(out, "tlc.out"), "utf8")
     : "";
   const found = [
-    ...tlc.matchAll(/(\d+) distinct states found, (\d+) states left on queue/g),
+    ...tlc.matchAll(
+      regex("(\\d+) distinct states found, (\\d+) states left on queue", "g"),
+    ),
   ].pop();
   const states =
-    /TLC reached ([\d,]+) states/.exec(text)?.[1] ??
+    regex("TLC reached ([\\d,]+) states").exec(text)?.[1] ??
     (found === undefined
       ? "?"
       : `${found[1]}${found[2] === "0" ? "" : " (stopped at the first break)"}`);

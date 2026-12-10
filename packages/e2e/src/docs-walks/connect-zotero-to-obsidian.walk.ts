@@ -148,7 +148,7 @@ describe.skipIf(!reachable)(
             const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
             const leaves: WorkspaceLeaf[] = [];
             app.workspace.iterateAllLeaves((l) => {
-              if (/^(zotlit|zotero)-/.test(l.view.getViewType()))
+              if (/^(?:zotlit|zotero)-/.test(l.view.getViewType()))
                 leaves.push(l);
             });
             for (const l of leaves) l.detach();
@@ -329,7 +329,7 @@ describe.skipIf(!reachable)(
                   });
                 }
                 const version =
-                  /Version: (\S+)/.exec(details.innerText)?.[1] ?? "";
+                  /(?<=Version: )\S+/.exec(details.innerText)?.[0] ?? "";
                 await pointer?.point(install);
                 page.press(install, "Install");
                 const enable = await page.until(

@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 const ANNOTATION_COLOR_NAMES = {
   "#FFD400": "yellow",

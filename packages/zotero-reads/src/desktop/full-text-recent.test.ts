@@ -445,8 +445,8 @@ describe.skipIf(FIXTURE_LIBRARY === null)(
       expect(
         plan!.filter(
           (detail) =>
-            /^(SCAN|SEARCH) /u.test(detail) &&
-            !/^(SCAN|SEARCH) (d|json_each)\b/u.test(detail),
+            /^(?:SCAN|SEARCH) /u.test(detail) &&
+            !/^(?:SCAN|SEARCH) (?:d|json_each)\b/u.test(detail),
         ),
       ).toEqual([]);
     });

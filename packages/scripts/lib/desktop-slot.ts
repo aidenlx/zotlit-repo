@@ -1,5 +1,4 @@
 import type { PaintHost } from "#desktop-paint";
-import { regex } from "arkregex";
 import { Effect } from "effect";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -33,6 +32,7 @@ import {
   MemoryGateClosedError,
   passMemoryGate,
 } from "@zotlit/config/memory-gate";
+import { regex } from "@zotlit/config/regex";
 
 import {
   holdDisplayAwake,

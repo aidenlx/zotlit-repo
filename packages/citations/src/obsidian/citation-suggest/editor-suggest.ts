@@ -1,5 +1,4 @@
 import { Text } from "@codemirror/state";
-import { regex } from "arkregex";
 import { Effect, Schema, Scope } from "effect";
 import type {
   Editor,
@@ -14,6 +13,7 @@ import {
   isCitationCloser,
   placeInsertion,
 } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
+import { regex } from "@zotlit/config/regex";
 import type { CitationVariant } from "@zotlit/db";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import { formatErrorMessage } from "@zotlit/obsidian-kit/toast.ts";

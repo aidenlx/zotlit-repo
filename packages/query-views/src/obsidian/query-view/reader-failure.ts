@@ -1,6 +1,7 @@
 import type { DIAGNOSTIC_HINTS } from "#worker/item-query/contract.ts";
 import type { QueryViewResult } from "#worker/item-query/query-view.ts";
 
+import { regex } from "@zotlit/config/regex";
 import type { Diagnostic, ItemQueryErrorCode } from "@zotlit/item-query";
 import { readerText } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
 import type { ReaderDiagnosticSource } from "@zotlit/obsidian-kit/reader-diagnostic.ts";
@@ -120,8 +121,8 @@ export function readerFailure(
   }
 }
 
-const SHELL_ARGUMENT = /\b[a-z][\w-]*='((?:[^']|'"'"')*)'/g;
-const WHOLE_SHELL_ARGUMENT = /^[a-z][\w-]*='((?:[^']|'"'"')*)'$/;
+const SHELL_ARGUMENT = regex("\\b[a-z][\\w-]*='((?:[^']|'\"'\"')*)'", "g");
+const WHOLE_SHELL_ARGUMENT = regex("^[a-z][\\w-]*='((?:[^']|'\"'\"')*)'$");
 const CORRECTION = "Try: ";
 const COMMAND_LINE = /zotlit:|\b[a-z][\w-]*=(?:[<'"a-z])/;
 
@@ -149,7 +150,7 @@ function shellValue(raw: string): string {
 
 function correctionForm(text: string): string {
   const shell = WHOLE_SHELL_ARGUMENT.exec(text);
-  return shell ? shellValue(shell[1]!) : text;
+  return shell ? shellValue(shell[1]) : text;
 }
 
 function readerForm(text: string): string | null {

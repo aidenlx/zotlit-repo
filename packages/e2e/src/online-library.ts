@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { dynamicRegExp } from "@zotlit/config/regex";
 import { exportWebApiLibraries } from "@zotlit/db-testing/web-api";
 import { PACK_INDEX_BYTES } from "@zotlit/resource-pack/format.ts";
 import { FakeZoteroApi } from "@zotlit/web-library/fake-zotero-api";
@@ -161,7 +162,8 @@ export function messagePattern<P extends Record<string, string>>(
   const text = message(
     Object.fromEntries(Object.keys(params).map((name) => [name, marker])) as P,
   );
-  return new RegExp(
+  return dynamicRegExp(
+    "each placeholder of the message matches any text, and RegExp.escape escapes the rest",
     `^${text
       .split(marker)
       .map((part) => RegExp.escape(part))

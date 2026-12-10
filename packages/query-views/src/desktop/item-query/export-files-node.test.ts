@@ -8,6 +8,7 @@ import { mkdir, readFile, readdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -85,8 +86,8 @@ layer(NodeFileSystem.layer)("the Node adapter of the export files", (it) => {
       const namesResult = yield* names(folder);
       expect(namesResult).toEqual([
         expect.stringMatching(
-          new RegExp(
-            `^answer\\.json\\.${process.pid}-[0-9a-f-]{36}\\.zotlit-partial$`,
+          regex(
+            `^answer\\.json\\.${RegExp.escape(String(process.pid))}-[0-9a-f-]{36}\\.zotlit-partial$`,
           ),
         ),
       ]);

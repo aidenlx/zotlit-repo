@@ -769,7 +769,7 @@ describe("the later sync of a replica", () => {
         .filter(
           (source) =>
             /^\s*delete\b/iu.test(source) &&
-            !/replica(Inbox|SyncMeta)/u.test(source),
+            !/replica(?:Inbox|SyncMeta)/u.test(source),
         ),
     ).toEqual([]);
     expect(replicaViolations(db, { complete: true })).toEqual([]);

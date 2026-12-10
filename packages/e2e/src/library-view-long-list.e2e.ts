@@ -561,7 +561,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
                 const words = split(stop, " ");
                 const color = words.shift()!;
                 return {
-                  shown: !/^(transparent|rgba\(.*,\s*0\))$/.test(color),
+                  shown: !/^(?:transparent|rgba\(.*,\s*0\))$/.test(color),
                   at: words.map((word) => length(word, tile)),
                 };
               });

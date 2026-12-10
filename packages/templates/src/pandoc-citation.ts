@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 import { assertCitationItems } from "./citation-items.ts";
 

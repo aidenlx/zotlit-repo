@@ -415,7 +415,7 @@ it("warns about a comparison in the text of a Formula, at the Formula", async ()
     })),
   ).toEqual([
     {
-      code: stringMatching(/^(never|always)-true$/),
+      code: stringMatching(/^(?:never|always)-true$/),
       message: stringMatching(
         /^In formula\.x: date is a date and "2019" is a string/,
       ),

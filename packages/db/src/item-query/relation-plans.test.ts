@@ -94,7 +94,7 @@ it("reads each Relation List page from the parent, then its children in index or
   for (const [side, db] of Object.entries(sides))
     for (const [reader, , outer] of READERS) {
       const plan = planOf(db, texts.get(reader)!);
-      const loops = plan.filter((detail) => /^(SCAN|SEARCH) /u.test(detail));
+      const loops = plan.filter((detail) => /^(?:SCAN|SEARCH) /u.test(detail));
       expect(loops[0], `${reader} on ${side}`).toBe(
         `SEARCH ${outer} USING INTEGER PRIMARY KEY (rowid=?)`,
       );

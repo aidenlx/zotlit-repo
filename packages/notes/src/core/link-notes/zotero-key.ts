@@ -1,6 +1,6 @@
-import { regex } from "arkregex";
 import { parseDocument, stringify } from "yaml";
 
+import { regex } from "@zotlit/config/regex";
 import {
   FIELD_ZOTERO_KEY,
   FIELD_ZOTERO_NOTE_KEY,

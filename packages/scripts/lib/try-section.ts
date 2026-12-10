@@ -1,10 +1,11 @@
+import { regex } from "@zotlit/config/regex";
 export const TRY_HEADING = "试用";
 
-const UI_FILE = /\.(tsx|css)$/;
+const UI_FILE = /\.(?:tsx|css)$/;
 const PRODUCT_ROOT =
-  /^(apps\/(obsidian|reader|zotero)|packages\/(?!e2e\/|scripts\/))/;
+  /^(?:apps\/(?:obsidian|reader|zotero)|packages\/(?!e2e\/|scripts\/))/;
 const TEST_PATH =
-  /(\.test\.|\.spec\.|\/__fixtures__\/|\/__mocks__\/|\/tests?\/)/;
+  /(?:\.test\.|\.spec\.|\/__fixtures__\/|\/__mocks__\/|\/tests?\/)/;
 
 const DOCS_MESSAGE = "docs_";
 
@@ -41,7 +42,7 @@ export function interactionFiles(files: readonly ChangedFile[]): string[] {
 export function trySection(body: string): string | undefined {
   const lines = body.replaceAll(/<!--[\s\S]*?-->/g, "").split(/\r?\n/);
   const start = lines.findIndex((line) =>
-    new RegExp(`^##\\s+${TRY_HEADING}\\s*$`).test(line.trim()),
+    regex(`^##\\s+${TRY_HEADING}\\s*$`).test(line.trim()),
   );
   if (start === -1) return undefined;
   const rest = lines.slice(start + 1);

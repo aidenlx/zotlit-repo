@@ -1,5 +1,7 @@
 import { join } from "node:path";
 
+import { regex } from "@zotlit/config/regex";
+
 export const TRY_WORKFLOW = "try-build.yml";
 export const TRY_ARTIFACT = "zotlit-try";
 
@@ -20,7 +22,7 @@ export type BuildChoice =
 
 export function parseTryTarget(arg: string | undefined): TryTarget {
   if (arg === "next") return { kind: "next" };
-  const match = /^#?(\d+)$/.exec(arg ?? "");
+  const match = regex("^#?(\\d+)$").exec(arg ?? "");
   if (!match) {
     throw new Error(
       `${JSON.stringify(arg ?? "")} is not a pull request number.\nRun "mise run try <number>" with the number of the pull request on GitHub, or "mise run try next".`,

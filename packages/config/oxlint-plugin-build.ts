@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, resolve, sep } from "node:path";
@@ -6,6 +5,8 @@ import type { Expression } from "oxc-parser";
 import { parseSync, Visitor as ProgramVisitor } from "oxc-parser";
 import type { RuleTester } from "oxlint/plugins-dev";
 import postcss from "postcss";
+
+import { regex } from "@zotlit/config/regex";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;

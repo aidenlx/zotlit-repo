@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import type { CollectionConfig } from "#test-gates";
 import type { VitestProject } from "#test-policy";
-import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { loadConfigFromFile as viteLoadConfigFromFile } from "vite";
+
+import { regex } from "@zotlit/config/regex";
 
 import {
   matchesCollection,

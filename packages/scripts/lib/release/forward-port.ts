@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { regex } from "@zotlit/config/regex";
+
 const run = promisify(execFile);
 
 const MANIFEST = /^manifest\.json$/;
@@ -20,8 +22,10 @@ export function onlyVersionLines(path: string, patch: string): boolean {
     .every((line) => allowed.test(line));
 }
 
-const PORTED =
-  /^(?:Forward-ported-from: ([0-9a-f]{40})|\(cherry picked from commit ([0-9a-f]{40})\))$/gm;
+const PORTED = regex(
+  "^(?:Forward-ported-from: ([0-9a-f]{40})|\\(cherry picked from commit ([0-9a-f]{40})\\))$",
+  "gm",
+);
 
 export function portedShas(messages: string): Set<string> {
   const shas = new Set<string>();

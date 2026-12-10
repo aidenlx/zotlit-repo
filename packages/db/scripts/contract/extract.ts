@@ -9,7 +9,6 @@ import type {
   ContractStringified,
   ContractType,
 } from "#contract/ir.ts";
-import { regex } from "arkregex";
 import type {
   InterfaceDeclaration,
   JSDoc,
@@ -19,6 +18,8 @@ import type {
   Type,
 } from "ts-morph";
 import { Node } from "ts-morph";
+
+import { regex } from "@zotlit/config/regex";
 
 const TEMPORAL_LIB = "lib.esnext.temporal.d.ts";
 

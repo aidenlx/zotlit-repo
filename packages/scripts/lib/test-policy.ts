@@ -1,11 +1,12 @@
 import type { Operand } from "#scope-walk";
-import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseSync as parseProgram } from "vite";
+
+import { regex } from "@zotlit/config/regex";
 
 import { literalOf, walkScopes } from "#scope-walk";
 
