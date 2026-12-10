@@ -100,12 +100,14 @@ const PORT = Number(process.env.PHONE_PORT ?? (ANDROID ? "8766" : "8765"));
 const DEADLINE_SECONDS = Number(process.env.PHONE_DEADLINE ?? "1800");
 let phase = "the start";
 let tier = "";
+const PING = join(REPO, ".agents/skills/obsidian-debug/mobile/ios-ping.js");
 const transport = ANDROID
   ? androidTransport({
       serial: SERIAL,
       cdpPort: Number(process.env.PHONE_CDP_PORT ?? "9234"),
     })
   : watched(iosTransport(REPO), {
+      probe: PING,
       phase: () => `${phase}${tier}`,
       gap: (silence) =>
         process.stdout.write(`The page on the phone gave ${told(silence)}\n`),
@@ -115,7 +117,6 @@ const transport = ANDROID
     });
 afterAll(() => transport.close());
 const ACCOUNT = { userID: 42, username: "reader" } as const;
-const PING = join(REPO, ".agents/skills/obsidian-debug/mobile/ios-ping.js");
 const OUT = join(
   REPO,
   "apps/obsidian/.scratch/phone-search",

@@ -1,6 +1,16 @@
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { watched } from "./hang.ts";
+import { hangRecord } from "./ios.ts";
 import type { EvalAnswer, PhoneTransport } from "./transport.ts";
 
 const NO_ANSWER = {
@@ -17,21 +27,23 @@ const STILL_RUNNING = {
 };
 const ANSWER = { status: 0, stdout: "started" };
 
-function phone(answers: readonly EvalAnswer[], stepMs: number) {
+function phone(
+  answers: readonly (EvalAnswer & { readonly ms?: number })[],
+  stepMs: number,
+) {
   let clock = 0;
   const calls: string[] = [];
+  const files: string[] = [];
   const transport: PhoneTransport = {
     memory: "WebContent",
     host: async () => "127.0.0.1",
-    evaluate: async () => {
-      clock += stepMs;
+    evaluate: async (file) => {
       calls.push("evaluate");
-      return answers[
-        Math.min(
-          calls.filter((c) => c === "evaluate").length - 1,
-          answers.length - 1,
-        )
-      ]!;
+      files.push(file);
+      const { ms = stepMs, ...answer } =
+        answers[Math.min(files.length - 1, answers.length - 1)]!;
+      clock += ms;
+      return answer;
     },
     relaunch: async () => {
       calls.push("relaunch");
@@ -44,13 +56,14 @@ function phone(answers: readonly EvalAnswer[], stepMs: number) {
   const hangs: unknown[] = [];
   const guarded = watched(transport, {
     now: () => clock,
+    probe: "ping.js",
     phase: () => "read at 1030 items",
     gap: (gap) => gaps.push(gap),
     hang: async (gap) => {
       hangs.push(gap);
     },
   });
-  return { guarded, calls, gaps, hangs };
+  return { guarded, calls, files, gaps, hangs };
 }
 
 describe("the hang guard of the phone pass", () => {
@@ -87,6 +100,48 @@ describe("the hang guard of the phone pass", () => {
     expect(hangs).toEqual([]);
   });
 
+  it("counts each silence from the last answer of the page", async () => {
+    const { guarded, gaps, hangs } = phone(
+      [NO_ANSWER, NO_ANSWER, NO_ANSWER, ANSWER, NO_ANSWER, NO_ANSWER, ANSWER],
+      30_000,
+    );
+    for (let call = 0; call < 7; call++) await guarded.evaluate("poll.js", 20);
+    expect(gaps).toEqual([
+      { from: 0, ms: 120_000, phase: "read at 1030 items" },
+      { from: 120_000, ms: 90_000, phase: "read at 1030 items" },
+    ]);
+    expect(hangs).toEqual([]);
+  });
+
+  it("checks the page with short calls when a long call gets no answer, and goes on when the page answers", async () => {
+    const { guarded, files, gaps, hangs } = phone(
+      [{ ...NO_ANSWER, ms: 600_000 }, NO_ANSWER, ANSWER],
+      30_000,
+    );
+    await expect(guarded.evaluate("pass.js", 1800)).resolves.toEqual(NO_ANSWER);
+    expect(files).toEqual(["pass.js", "ping.js", "ping.js"]);
+    expect(gaps).toEqual([
+      { from: 600_000, ms: 60_000, phase: "read at 1030 items" },
+    ]);
+    expect(hangs).toEqual([]);
+  });
+
+  it("stops the pass when the page gives no answer for two minutes after a long call", async () => {
+    const { guarded, calls, files, hangs } = phone(
+      [{ ...NO_ANSWER, ms: 600_000 }, NO_ANSWER],
+      30_000,
+    );
+    await expect(guarded.evaluate("pass.js", 1800)).rejects.toThrow(
+      /no answer for 120 s/,
+    );
+    expect(hangs).toEqual([
+      { from: 600_000, ms: 120_000, phase: "read at 1030 items" },
+    ]);
+    expect(files).toEqual(["pass.js", ...Array<string>(4).fill("ping.js")]);
+    await expect(guarded.relaunch()).rejects.toThrow(/no answer/);
+    expect(calls).not.toContain("relaunch");
+  });
+
   it("counts an expression that is still running as an answer of the page", async () => {
     const { guarded, gaps, hangs } = phone([STILL_RUNNING], 60_000);
     for (let call = 0; call < 5; call++)
@@ -95,5 +150,28 @@ describe("the hang guard of the phone pass", () => {
       });
     expect(gaps).toEqual([]);
     expect(hangs).toEqual([]);
+  });
+});
+
+describe("the record of a hang on the iPhone", () => {
+  it("keeps a process list that is not JSON as text", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "zotlit-hang-record-"));
+    const uv = join(dir, "uv");
+    writeFileSync(
+      uv,
+      '#!/bin/sh\ncase "$*" in *"processes ps"*) echo "ERROR: device lost";; *) exit 1;; esac\n',
+    );
+    chmodSync(uv, 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${dir}:${path}`;
+    try {
+      await hangRecord(dir, "no answer for 120 s");
+    } finally {
+      process.env.PATH = path;
+    }
+    const record = readFileSync(join(dir, "hang.md"), "utf8");
+    expect(record).toContain("ERROR: device lost");
+    expect(record).toContain("Screenshot: exited 1");
+    rmSync(dir, { recursive: true, force: true });
   });
 });

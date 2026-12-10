@@ -1,6 +1,7 @@
 import type { PhoneTransport } from "./transport.ts";
 
 export const HANG_MS = 120_000;
+const SHORT_SECONDS = 30;
 
 export interface Silence {
   readonly from: number;
@@ -23,6 +24,7 @@ export function watched(
   transport: PhoneTransport,
   options: {
     readonly now?: () => number;
+    readonly probe: string;
     readonly phase: () => string;
     readonly gap: (silence: Silence) => void;
     readonly hang: (silence: Silence) => Promise<void>;
@@ -31,32 +33,40 @@ export function watched(
   const { now = () => Temporal.Now.instant().epochMilliseconds } = options;
   let since: { readonly at: number; readonly phase: string } | null = null;
   let hung: Error | null = null;
+  const evaluate: PhoneTransport["evaluate"] = async (file, seconds) => {
+    if (hung) throw hung;
+    const startedAt = now();
+    const answer = await transport.evaluate(file, seconds);
+    if (!silent(answer)) {
+      if (since)
+        options.gap({
+          from: since.at,
+          ms: now() - since.at,
+          phase: since.phase,
+        });
+      since = null;
+      return answer;
+    }
+    if (seconds > SHORT_SECONDS) {
+      since = { at: now(), phase: options.phase() };
+      let probed = answer;
+      while (silent(probed))
+        probed = await evaluate(options.probe, SHORT_SECONDS);
+      return answer;
+    }
+    since ??= { at: startedAt, phase: options.phase() };
+    const ms = now() - since.at;
+    if (ms < HANG_MS) return answer;
+    const silence = { from: since.at, ms, phase: since.phase };
+    hung = new Error(
+      `The page on the phone gave ${told(silence)}: the pass stops with no relaunch`,
+    );
+    await options.hang(silence);
+    throw hung;
+  };
   return {
     ...transport,
-    evaluate: async (file, seconds) => {
-      if (hung) throw hung;
-      const startedAt = now();
-      const answer = await transport.evaluate(file, seconds);
-      if (!silent(answer)) {
-        if (since)
-          options.gap({
-            from: since.at,
-            ms: now() - since.at,
-            phase: since.phase,
-          });
-        since = null;
-        return answer;
-      }
-      since ??= { at: startedAt, phase: options.phase() };
-      const ms = now() - since.at;
-      if (ms < HANG_MS) return answer;
-      const silence = { from: since.at, ms, phase: since.phase };
-      hung = new Error(
-        `The page on the phone gave ${told(silence)}: the pass stops with no relaunch`,
-      );
-      await options.hang(silence);
-      throw hung;
-    },
+    evaluate,
     relaunch: async () => {
       if (hung) throw hung;
       await transport.relaunch();
