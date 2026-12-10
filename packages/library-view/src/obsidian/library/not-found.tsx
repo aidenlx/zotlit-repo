@@ -1,5 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { Stream } from "effect";
 import { Component } from "obsidian";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 
@@ -7,15 +10,18 @@ import { Notice } from "@zotlit/obsidian-kit/components/notice.tsx";
 import { Button } from "@zotlit/obsidian-kit/components/obsidian/button.tsx";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import { PaneState } from "@zotlit/obsidian-kit/components/pane-state.tsx";
+import { held, ViewRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
 
+import type { LibraryRecovery } from "./host-port.ts";
+
 import { refreshFailed, unavailable } from "#core/welcome/connection-state.ts";
 
 export interface ZoteroSetupActions {
-  locateZotero: () => void;
+  recovery: LibraryRecovery;
   openSettings: () => void;
 }
 
@@ -59,7 +65,7 @@ export class ZoteroNotFound extends Component {
       shell.toggleAttribute("data-zotero-missing", missing);
       this.#note?.render(
         refreshFailed({ reads }) ? (
-          <RefreshFailedNote actions={setupActions} />
+          <RefreshFailedNote registry={registry} actions={setupActions} />
         ) : null,
       );
       if (was && !missing) this.#found();
@@ -67,8 +73,11 @@ export class ZoteroNotFound extends Component {
     this.register(
       registry.subscribe(zoteroStateAtom, update, { immediate: true }),
     );
-    this.#mount(tree, <TreeNotFound />);
-    this.#mount(list, <ListNotFound actions={setupActions} />);
+    this.#mount(tree, <TreeNotFound recovery={setupActions.recovery} />);
+    this.#mount(
+      list,
+      <ListNotFound registry={registry} actions={setupActions} />,
+    );
   }
 
   #mount(el: HTMLElement, content: ReactNode): Root {
@@ -85,19 +94,30 @@ export class ZoteroNotFound extends Component {
   }
 }
 
-function TreeNotFound() {
+const TITLES: Readonly<Record<LibraryRecovery["kind"], () => string>> = {
+  "locate-zotero": m.library_view_not_found,
+  "online-library": m.library_view_online_unavailable,
+};
+
+function TreeNotFound({ recovery }: { recovery: LibraryRecovery }) {
   return (
     <div
       data-library-not-found="tree"
       className="zt:flex zt:items-center zt:gap-(--size-2-3) zt:p-(--size-4-2) zt:px-(--size-4-4) zt:text-(length:--nav-item-size) zt:text-warning"
     >
       <Icon name="triangle-alert" size="s" />
-      {m.library_view_not_found()}
+      {TITLES[recovery.kind]()}
     </div>
   );
 }
 
-function RefreshFailedNote({ actions }: { actions: ZoteroSetupActions }) {
+interface RecoveryProps {
+  registry: ViewRegistryHandle;
+  actions: ZoteroSetupActions;
+}
+
+function RefreshFailedNote({ registry, actions }: RecoveryProps) {
+  const { recovery, openSettings } = actions;
   return (
     <Notice
       variant="outline"
@@ -110,15 +130,44 @@ function RefreshFailedNote({ actions }: { actions: ZoteroSetupActions }) {
         <span className="zt:min-w-0 zt:flex-1">
           {m.library_view_refresh_failed()}
         </span>
-        <Button icon="folder-search" onClick={actions.locateZotero}>
-          {m.library_view_locate()}
-        </Button>
+        {recovery.kind === "locate-zotero" ? (
+          <Button
+            icon="folder-search"
+            onClick={() => recovery.locate(registry)}
+          >
+            {m.library_view_locate()}
+          </Button>
+        ) : (
+          <Button icon="settings" onClick={openSettings}>
+            {m.welcome_action_open_settings()}
+          </Button>
+        )}
       </div>
     </Notice>
   );
 }
 
-function ListNotFound({ actions }: { actions: ZoteroSetupActions }) {
+function ListNotFound({ registry, actions }: RecoveryProps) {
+  const { recovery, openSettings } = actions;
+  const settings = (variant?: "cta") => (
+    <Button variant={variant} icon="settings" onClick={openSettings}>
+      {m.welcome_action_open_settings()}
+    </Button>
+  );
+  if (recovery.kind === "online-library")
+    return (
+      <PaneState
+        className="zt:max-w-120"
+        data-library-not-found="list"
+        title={TITLES[recovery.kind]()}
+        description={
+          <ViewRegistryProvider registry={registry}>
+            <OnlineStatus status={recovery.status} />
+          </ViewRegistryProvider>
+        }
+        actions={settings("cta")}
+      />
+    );
   return (
     <PaneState
       className="zt:max-w-120"
@@ -130,15 +179,18 @@ function ListNotFound({ actions }: { actions: ZoteroSetupActions }) {
           <Button
             variant="cta"
             icon="folder-search"
-            onClick={actions.locateZotero}
+            onClick={() => recovery.locate(registry)}
           >
             {m.library_view_locate()}
           </Button>
-          <Button icon="settings" onClick={actions.openSettings}>
-            {m.welcome_action_open_settings()}
-          </Button>
+          {settings()}
         </>
       }
     />
   );
+}
+
+function OnlineStatus({ status }: { status: Stream.Stream<string> }) {
+  const [sentence] = useState(() => held(status, ""));
+  return useAtomValue(sentence);
 }

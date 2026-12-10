@@ -89,7 +89,10 @@ async function openView(
               ),
           )
         : Option.none(),
-      setupActions: { locateZotero: () => {}, openSettings: () => {} },
+      setupActions: {
+        recovery: { kind: "locate-zotero", locate: () => {} },
+        openSettings: () => {},
+      },
       items: stubService<ItemActions>("ItemActions", {}),
       cardFocus: new QueryCardFocus(app),
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),

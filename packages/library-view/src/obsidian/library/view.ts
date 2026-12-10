@@ -85,6 +85,7 @@ import {
   withTreeWidth,
 } from "./document.ts";
 import { renderHeading } from "./heading.tsx";
+import type { LibraryWelcome, OpenLibraryWelcome } from "./host-port.ts";
 import type { ItemActions } from "./item-actions.ts";
 import { createItemDrag, refuseItemDrop } from "./item-drag.ts";
 import { FACET_LABELS, LibraryTree } from "./library-tree.tsx";
@@ -99,7 +100,6 @@ import type { SearchFound } from "./search-box.tsx";
 import { LibrarySearch } from "./search-box.tsx";
 import { LibraryViewStorage } from "./storage.ts";
 import { scopeForLibrary } from "./tree-model.ts";
-import type { LibraryWelcome, OpenLibraryWelcome } from "./welcome-port.ts";
 
 import { ZOTLIT_MARK_ICON } from "#core/library/icon.ts";
 import { DetailsToggle } from "#obsidian/library/details-toggle.tsx";
@@ -213,6 +213,7 @@ export class LibraryView extends ItemView {
     this.welcome = Option.getOrNull(
       Option.map(deps.welcome, (open) =>
         open({
+          registry: deps.registry,
           run: runner.run,
           el: this.contentEl.createDiv({ cls: cn("zt:shrink-0") }),
           searchLibrary: () => this.search.focus(),

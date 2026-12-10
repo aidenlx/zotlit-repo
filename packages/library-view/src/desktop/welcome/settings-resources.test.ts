@@ -1,4 +1,4 @@
-import type { LibraryWelcome } from "#obsidian/library/welcome-port.ts";
+import type { LibraryWelcome } from "#obsidian/library/host-port.ts";
 // @vitest-environment happy-dom
 import { Context, Effect } from "effect";
 import type { SettingGroup, WorkspaceLeaf } from "obsidian";
