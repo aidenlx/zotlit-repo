@@ -17,6 +17,7 @@ The Zotero profile directory and data directory are absolute machine-specific pa
 
 Store a sparse record in Obsidian's vault-local storage on each device.
 Null selects auto-detection, and clearing both paths removes the record.
+The desktop folder picker seeds its initial path and passes the selected directory to the row.
 The row explains that the value stays on this device.
 
 ## Profile discovery and preference lifetime
@@ -56,7 +57,7 @@ runtime port is absent from the profile.
 
 ## Location settings rows
 
-Restore the selected
+Show the automatic choice first and the folder dialog last. Restore the selected
 value before opening the dialog and update the override only after a
 folder is selected.
 

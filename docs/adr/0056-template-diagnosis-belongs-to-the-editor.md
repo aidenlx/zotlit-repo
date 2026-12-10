@@ -165,6 +165,8 @@ Workbench UI boundary in
 
 A missing Shared Partial found during a Profile render carries that Profile document's path so the recovery action opens the call site. Keep it a subtype of the missing-template error so existing preview, notice, and CLI readers can handle it.
 
+Carry the captured refusal diagnostic and report with a recovery request. Open the document that contains the unresolved call, or the Default Profile when the failure names no document. Explain the captured failure on arrival because a later check can report a different problem.
+
 Use structured template names when attributing an engine error. Lazy template data can throw an application error whose message mentions a path, so a path in the message cannot identify the failing template.
 
 ## Attribution and retained repair marks

@@ -28,13 +28,13 @@ Plan writes by comparing the language and exact source of each stored partial. L
 
 Compare a Profile save with the exact source revision the caller loaded. Check the revision inside the live editor or vault rewrite and refuse if the file changed or disappeared. Create the Default document only when the caller expected it to be absent. When ejecting or duplicating Default, include the Managed Frontmatter currently in settings so it preserves the user's fields.
 
-Include the reserved Citation Template when the Profile calls it, because a document that carries partials renders with those partials alone. [ADR 0136](0136-a-document-that-carries-partials-renders-over-the-vault-partials.md) changes this rule: such a document renders over the vault's Shared Partials and Citation Template. Import uses the recipient's Citation Template. Drop a transport entry once it is answered by the unpacked or existing Shared Partial. Keep entries that cannot become a Shared Partial file so the Workbench can report them.
+A Share sheet freezes the Profile's identity, effective bindings, and available partials once for both Copy and Save. Include the reserved Citation Template when the Profile calls it, because a document that carries partials renders with those partials alone. [ADR 0136](0136-a-document-that-carries-partials-renders-over-the-vault-partials.md) changes this rule: such a document renders over the vault's Shared Partials and Citation Template. Import uses the recipient's Citation Template. Drop a transport entry once it is answered by the unpacked or existing Shared Partial. Keep entries that cannot become a Shared Partial file so the Workbench can report them.
 
-Subscribe to the note's stamp by path, since it can change independently of the Profile registry and Obsidian file objects are cyclic.
+Refresh Profile consumers when the Template service publishes a new snapshot because bodies and partials can change independently of the manifest. Subscribe to the note's stamp by path, since it can change independently of the Profile registry and Obsidian file objects are cyclic.
 
 A Profile write already owned by the service can finish while the dialog stops waiting.
 
-Defer source-picker dismissal by one microtask because the native suggester closes before it delivers the selected source.
+Import opens the same consent sheet for a new or existing Profile ID. It can read the clipboard or a selected file, and reports an unreadable or empty source. Defer source-picker dismissal by one microtask because the native suggester closes before it delivers the selected source.
 
 Leave a differing existing partial in place until the researcher consents to replace it.
 

@@ -16,9 +16,9 @@ Use schema 6 or later for linked Zotero marks. Use Plain HTML conversion when th
 
 Leave nested paragraphs in their original lists, quotes, or table cells so a callout does not break their structure. Link an unavailable excerpt with its Durable Annotation Link so it works across devices.
 
-Pass pre-rendered callout Markdown as an encoded attribute because Turndown collapses whitespace in DOM text.
+Build a Turndown instance per conversion so its rules can use the current note's resolvers. Resolve attachment images, citation marks, and Annotation spans through the per-conversion rules. Pass pre-rendered callout Markdown as an encoded attribute because Turndown collapses whitespace in DOM text.
 
-Replace accepted paragraphs before the image rule runs, so it cannot copy a storage image that the callout replaces. Use a zero-width placeholder in the detached document's sentinel to pass Turndown's blank-node check. Keep declined or blank callouts on the inline path so their original content survives. Limit blank-run normalization to the rendered callout so the source body's code and math blocks retain significant whitespace.
+Read cited Items and attachment rows before conversion so Turndown can run synchronously. Find eligible Annotation paragraphs with the same scan before reading the rows and before converting. Render those callouts in one batch of distinct keys in document order, with the destination note's attachment batch already bound. Replace accepted paragraphs before the image rule runs, so it cannot copy a storage image that the callout replaces. Use a zero-width placeholder in the detached document's sentinel to pass Turndown's blank-node check. Keep declined or blank callouts on the inline path so their original content survives. Limit blank-run normalization to the rendered callout so the source body's code and math blocks retain significant whitespace.
 
 A malformed Annotation payload keeps the converted text. A valid mark with a missing attachment reference keeps its formatting without a backlink.
 

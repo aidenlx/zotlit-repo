@@ -24,7 +24,7 @@ A Shared Partial cannot take a registered template slot name because the facade 
 
 Store the conversion result with a null document when there were no Literature Note slots to fold. Keep legacy files that failed to move to trash in the pending cleanup list so Welcome can retry. Read older results with an empty list.
 
-Materialize the built-in source on the first open so the user edits the text they already see. Reset moves the customized document to trash.
+Route the command, Citation settings row, and Template Workbench through one open action. Materialize the built-in source on the first open so the user edits the text they already see. Reset moves the customized document to trash.
 
 Keep bare legacy registration available until the converter replaces the files. A Shared Partial document wins over its legacy file so the later trash event cannot unregister the new document. Liquid wins a mixed-language pair and the unconverted Eta source stays in the vault. Reconcile the Citation Template on every full rebuild so a vault without its file still registers the bundled source.
 
@@ -69,7 +69,9 @@ Build the Annotation's citation during render from the parent Item and
 page label using the main Citation Variant. Leave the value absent without
 a Citation Template or a parent citation key.
 
-Without a host, calls remain editable source.
+Show one open Partial Placeholder preview per pane. Render through the host
+for the pane's caller data, and stop observing the partial when no preview
+is open. Without a host, calls remain editable source.
 
 Use the vault's full registry for partial suggestions when it is
 available. Without a partials host, suggestions use the draft's

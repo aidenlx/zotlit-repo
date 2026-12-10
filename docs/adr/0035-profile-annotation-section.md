@@ -63,7 +63,7 @@ Treat the sort index as text because Zotero pads its components. [Zotero sort in
 
 Map Annotation colors from the reader swatches and the Citavi import colors. Tag colors are a display overlay, so they do not affect the stored Annotation color. Unknown import colors can remain unnamed.
 
-Keep separate palettes for note highlights and note text. Highlights use half opacity and serialize through Firefox as RGBA, while text uses opaque RGB. [Note editor highlight serialization](https://github.com/zotero/note-editor/blob/20ce6e9505512e27c965d96221e8ac634f3d99be/src/core/schema/marks.js#L127)
+Keep separate palettes for note highlights and note text. Highlights use half opacity and serialize through Firefox as RGBA, while text uses opaque RGB. Accept legacy hex and normalize to the hue before selecting a name. The palettes share names while their actual hues differ. [Note editor palettes](https://github.com/zotero/note-editor/blob/20ce6e9505512e27c965d96221e8ac634f3d99be/src/core/schema/colors.js#L2-L22) [Note editor highlight serialization](https://github.com/zotero/note-editor/blob/20ce6e9505512e27c965d96221e8ac634f3d99be/src/core/schema/marks.js#L127)
 
 Refuse a Profile document that is missing the required Annotation Section. A documentless Profile can use the bundled default because it has no document to validate.
 

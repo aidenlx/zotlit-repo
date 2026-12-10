@@ -56,8 +56,8 @@ as stubs that are empty for every item.
 
 ## Data tree, search, and snippets
 
-An Annotation anchor uses its current key
-and can disappear after a refresh.
+Use the root's fields directly without a synthetic root row. An Annotation
+anchor uses its current key and can disappear after a refresh.
 
 Use one rule for list row previews, details, and snippets.
 
@@ -80,7 +80,8 @@ the insertion formatter.
 
 Keep filtering and expansion under host control.
 
-Keep
+A click outside the details and their row closes them. Return focus to search
+if the closed details left focus at the page body. Keep
 row actions out of its accessible name. Its visible key or label
 names it and its displayed value describes it.
 

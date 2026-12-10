@@ -9,8 +9,10 @@ note. This gives formatting one stable home, at the cost of a tab change from
 its use in the note.
 
 The Note tab presents an annotation render call as a compact inline Annotation
-placeholder, collapsed by default. Every placeholder uses the same actions and
-opens the same format editor.
+placeholder, collapsed by default. Its arrow opens one read-only example in a
+full-width block below the line containing the call. The preview includes the
+annotation chooser; Edit format opens the Annotation tab. Every placeholder
+uses the same actions and opens the same format editor.
 
 The Annotation tab's result pane shows one example annotation. The
 Note tab keeps the whole-note result and its Managed Region view. The

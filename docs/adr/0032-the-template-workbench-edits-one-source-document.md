@@ -96,7 +96,9 @@ free filename. The vault resolves collisions when it saves.
 ### Name and Properties forms
 
 The Default Profile's vault bindings are read-only
-here because the host owns their settings. Keep a stored style visible
+here because the host owns their settings. A connected host supplies its
+effective values and installed CSL styles; standalone uses the built-in
+defaults and a style ID field. Keep a stored style visible
 even when it is absent from the installed list.
 
 Remove an

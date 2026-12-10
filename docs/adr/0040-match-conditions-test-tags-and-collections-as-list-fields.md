@@ -33,7 +33,8 @@ editing and store no condition.
 At commit, recognize the editor's own filter coming back from the
 host. Apply a different external filter before the next keystroke so
 a delayed echo cannot rebuild the current row. Keep the last valid Match
-while the draft is invalid.
+while the draft is invalid. Profile Match uses the Items dataset without Query
+Context, Formulas, or vault properties.
 
 Route undo to the document history except when a field or a host
 popup has already handled it. An expression field's own undo updates

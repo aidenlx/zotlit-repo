@@ -10,7 +10,10 @@ The Item Snapshot exporter spread every Zotero field and custom field of the sel
 ## Snapshot export boundary
 
 Fail export when the root is unknown so a snapshot cannot pass through
-unpruned.
+unpruned. On Item-shaped records, also keep the
+Zotero fields for the actual Item type, their base-field aliases, and
+fields declared by the user's Custom Item Fields. Include declarations
+from related Items because they can contribute fields to the note root.
 
 Report redacted values, such as attachment paths, as
 unavailable. A Child Note without a vault target
