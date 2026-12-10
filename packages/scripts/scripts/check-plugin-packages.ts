@@ -2,6 +2,7 @@
 import type { PublishedPluginName } from "#shell/plugins";
 import { join, relative } from "node:path";
 
+import { packageExportFailures } from "#package-exports";
 import { getWorkspaceRoot } from "#package-roots";
 import {
   configIncludes,
@@ -25,7 +26,7 @@ const root = await getWorkspaceRoot(import.meta.dirname);
 const turbo = readConfig(join(root, "turbo.json")) as {
   tasks: Record<string, { inputs?: string[] }>;
 };
-const errors: string[] = [];
+const errors = packageExportFailures(root);
 
 for (const name of Object.keys(HOSTS) as HostName[]) {
   const host = join(root, PUBLISHED_PLUGINS[name].app);

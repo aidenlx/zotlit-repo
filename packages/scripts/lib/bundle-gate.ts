@@ -2,7 +2,7 @@ import type { Runtime } from "#runtime-table";
 import type { PublishedPlugin } from "#shell/plugins";
 import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
-import type { Selector } from "lightningcss";
+import type { Rule, Selector } from "lightningcss";
 import { transform } from "lightningcss";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
@@ -244,6 +244,94 @@ export function checkSelectors(file: string, css: string): string[] {
   return failures;
 }
 
+interface Cascade {
+  readonly order: Set<string>;
+  readonly resets: (string | undefined)[];
+  utilities: boolean;
+}
+
+type StyleRule = Extract<Rule, { type: "style" }>["value"];
+
+function isScopedReset({ selectors, declarations }: StyleRule): boolean {
+  return (
+    selectors.some(
+      ([root, combinator, every, ...rest]) =>
+        root?.type === "class" &&
+        root.name === "zt-root" &&
+        combinator?.type === "combinator" &&
+        combinator.value === "descendant" &&
+        every?.type === "universal" &&
+        rest.length === 0,
+    ) &&
+    (declarations?.declarations ?? []).some(({ property }) =>
+      /^(?:padding|border|margin)/.test(property),
+    )
+  );
+}
+
+function readCascade(
+  rules: readonly Rule[],
+  cascade: Cascade,
+  layer?: string,
+): void {
+  for (const rule of rules) {
+    if (rule.type === "layer-statement") {
+      if (layer === undefined)
+        for (const [name] of rule.value.names) cascade.order.add(name!);
+    } else if (rule.type === "layer-block") {
+      const name =
+        layer ?? rule.value.name?.[0] ?? `anonymous ${cascade.order.size}`;
+      cascade.order.add(name);
+      readCascade(rule.value.rules, cascade, name);
+    } else if (
+      rule.type === "media" ||
+      rule.type === "supports" ||
+      rule.type === "container"
+    )
+      readCascade(rule.value.rules, cascade, layer);
+    else if (rule.type === "style") {
+      cascade.utilities ||= layer === "utilities";
+      if (isScopedReset(rule.value)) cascade.resets.push(layer);
+    }
+  }
+}
+
+export function checkResetLayer(file: string, css: string): string[] {
+  const cascade: Cascade = { order: new Set(), resets: [], utilities: false };
+  transform({
+    filename: file,
+    code: Buffer.from(css),
+    errorRecovery: true,
+    visitor: {
+      StyleSheet({ rules }) {
+        readCascade(rules, cascade);
+      },
+    },
+  });
+  if (!cascade.utilities) return [];
+  const order = [...cascade.order];
+  const fix =
+    'Start packages/obsidian-kit/src/theme.css with "@layer theme, base, components, utilities;", keep the preflight under .zt-root in "@layer base", and name no layer before that statement.';
+  if (cascade.resets.length === 0)
+    return [
+      `${file} holds the zt: utilities and no reset ".zt-root *" of padding and borders. ${fix}`,
+    ];
+  return cascade.resets
+    .filter(
+      (layer) =>
+        layer === undefined ||
+        order.indexOf(layer) >= order.indexOf("utilities"),
+    )
+    .map(
+      (layer) =>
+        `${file} holds the reset ".zt-root *" ${
+          layer === undefined
+            ? "outside the cascade layers"
+            : `in the layer "${layer}", which is not before "utilities"`
+        } (layers: ${order.join(", ")}), so it removes the spacing and the borders that the zt: utilities set. ${fix}`,
+    );
+}
+
 export const STYLESHEET_ENTRIES = [
   { stylesheet: "apps/obsidian/src/zt-main.css", base: "apps/obsidian" },
   { stylesheet: "apps/reader/src/main.css", base: "apps/reader" },
@@ -324,6 +412,7 @@ export async function checkBundle(
     failures: [
       ...sizes.flatMap(({ failure }) => (failure ? [failure] : [])),
       ...checkSelectors("styles.css", styles),
+      ...checkResetLayer("styles.css", styles),
       ...requires.failures,
       ...nodeWorkerFailures("main.js", mainJs),
       ...(plugin.moduleLevelRuntime

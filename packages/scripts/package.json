@@ -36,6 +36,7 @@
     "#obsidian-host-readiness": "./lib/obsidian-host-readiness.ts",
     "#obsidian-vault-registry": "./lib/obsidian-vault-registry.ts",
     "#paired-zotero": "./lib/fixture/paired-zotero.ts",
+    "#package-exports": "./lib/package-exports.ts",
     "#package-roots": "./lib/package-roots.ts",
     "#package-manifest": "./package.json",
     "#e2e-issues": "./lib/e2e-issues.ts",
