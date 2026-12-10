@@ -6,7 +6,6 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -19,7 +18,6 @@ export default defineConfig({
     // The settings handoff slot stores a Promise that callers outside Effect await.
     promiseBridge(["src/obsidian/settings/service.ts"]),
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
       services: ["src/**"],
     }),
     {

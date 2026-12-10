@@ -2,10 +2,11 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, {
   baseImports,
-  datePattern,
+  fileSystemAdapterPath,
   nodeAllowed,
-  withoutFileSystemAdapter,
+  scriptImports,
 } from "./packages/config/oxlint.base.ts";
+import { restrictImports } from "./packages/config/restrict-imports.ts";
 
 export default defineConfig({
   extends: [baseConfig],
@@ -131,7 +132,7 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          withoutFileSystemAdapter(baseImports),
+          restrictImports(baseImports, { allow: [fileSystemAdapterPath] }),
         ],
       },
     },
@@ -145,7 +146,7 @@ export default defineConfig({
     {
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [datePattern] }],
+        "no-restricted-imports": ["error", scriptImports],
       },
     },
   ],

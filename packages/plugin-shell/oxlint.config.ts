@@ -6,7 +6,6 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -24,7 +23,6 @@ export default defineConfig({
       rules: { "effecttsgo/extends-native-error": "off" },
     },
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
       services: ["src/**"],
     }),
     {

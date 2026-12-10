@@ -4,32 +4,25 @@ import baseConfig, {
   promiseBridge,
   jsPlugin,
   nodeAllowed,
-  datePattern,
-  zustandPattern,
-  itemQuerySchemaPaths,
-  parentImportPattern,
-  uniqueIdPaths,
+  baseImports,
 } from "@zotlit/config/oxlint";
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const hostAgnostic =
   "The reader core imports @zotlit/pdfjs, @zotlit/ui (the key module ime.ts) and @zotlit/config/regex, and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
 
-const coreImports = (allowed: string[]) => ({
-  patterns: [
-    parentImportPattern,
-    datePattern,
-    zustandPattern,
-    {
-      group: [
-        "@zotlit/**",
-        ...allowed.flatMap((name) => [`!${name}`, `!${name}/**`]),
-      ],
-      message: hostAgnostic,
-    },
+const zotlitPackagesExcept = (allowed: string[]) => ({
+  group: [
+    "@zotlit/**",
+    ...allowed.flatMap((name) => [`!${name}`, `!${name}/**`]),
   ],
-  paths: [...itemQuerySchemaPaths, ...uniqueIdPaths],
+  message: hostAgnostic,
 });
+
+const CORE_PACKAGES = ["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"];
+const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
+const coreImports = restrictImports(baseImports, { add: [otherPackages] });
 
 export default defineConfig({
   extends: [baseConfig],
@@ -65,10 +58,7 @@ export default defineConfig({
     {
       files: ["src/core/**"],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          coreImports(["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"]),
-        ],
+        "no-restricted-imports": ["error", coreImports],
       },
     },
     {
@@ -77,13 +67,16 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          coreImports([
-            "@zotlit/pdfjs",
-            "@zotlit/ui",
-            "@zotlit/config/regex",
-            "@zotlit/scripts",
-            "@zotlit/electron-renderer",
-          ]),
+          restrictImports(coreImports, {
+            allow: [otherPackages],
+            add: [
+              zotlitPackagesExcept([
+                ...CORE_PACKAGES,
+                "@zotlit/scripts",
+                "@zotlit/electron-renderer",
+              ]),
+            ],
+          }),
         ],
       },
     },

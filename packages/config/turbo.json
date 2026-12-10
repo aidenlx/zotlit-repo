@@ -1,0 +1,14 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/oxlint.config.ts",
+        "$TURBO_ROOT$/apps/*/oxlint.config.ts",
+        "$TURBO_ROOT$/packages/*/oxlint.config.ts"
+      ]
+    }
+  }
+}

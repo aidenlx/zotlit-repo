@@ -1,15 +1,15 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  baseImports,
   dateGlobals,
-  datePattern,
-  zustandPattern,
-  itemQuerySchemaPaths,
   nodeAllowed,
   nonEffectConfig,
-  parentImportPattern,
+  scriptImports,
+  uniqueIdPaths,
 } from "@zotlit/config/oxlint";
 import { shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const drawings = [
   "src/components/landing/replica/**",
@@ -68,10 +68,7 @@ export default defineConfig({
     // One React root hydrates the site, so its useId ids match.
     "no-restricted-imports": [
       "error",
-      {
-        patterns: [parentImportPattern, datePattern, zustandPattern],
-        paths: itemQuerySchemaPaths,
-      },
+      restrictImports(baseImports, { allow: uniqueIdPaths }),
     ],
   },
   overrides: [
@@ -156,7 +153,7 @@ export default defineConfig({
       // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [datePattern] }],
+        "no-restricted-imports": ["error", scriptImports],
       },
     },
   ],

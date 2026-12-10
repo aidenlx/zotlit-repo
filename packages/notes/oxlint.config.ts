@@ -1,19 +1,15 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, {
-  promiseBridge,
-  withoutFileSystemAdapter,
-} from "@zotlit/config/oxlint";
+import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
 import {
+  javascriptConsentPath,
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
-  withJavaScriptConsent,
-  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const SERVICES = [
   "src/*/note-feature/**",
@@ -27,13 +23,14 @@ const SERVICES = [
 const NOTE_IDENTITY = "src/core/note-identity.ts";
 
 // A file holds zotero-key or zotero-note-key, never both (ADR 0001).
-const noteImports = withPatterns(runtimeImports, [
-  {
-    group: ["@zotlit/plugin-kernel/constants*"],
-    importNames: ["FIELD_ZOTERO_KEY", "FIELD_ZOTERO_NOTE_KEY"],
-    message: `Read and write zotero-key and zotero-note-key through ${NOTE_IDENTITY}, so a file keeps one of them.`,
-  },
-]);
+const noteIdentityFields = {
+  group: ["@zotlit/plugin-kernel/constants*"],
+  importNames: ["FIELD_ZOTERO_KEY", "FIELD_ZOTERO_NOTE_KEY"],
+  message: `Read and write zotero-key and zotero-note-key through ${NOTE_IDENTITY}, so a file keeps one of them.`,
+};
+const noteImports = restrictImports(runtimeImports, {
+  add: [noteIdentityFields],
+});
 
 export default defineConfig({
   extends: [baseConfig],
@@ -49,13 +46,19 @@ export default defineConfig({
       rules: { "effecttsgo/extends-native-error": "off" },
     },
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
+      // Tests build and read the frontmatter that the module writes.
+      testAllow: [noteIdentityFields],
       services: SERVICES,
       imports: noteImports,
     }),
     {
       files: [NOTE_IDENTITY],
-      rules: { "no-restricted-imports": ["error", runtimeImports] },
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(noteImports, { allow: [noteIdentityFields] }),
+        ],
+      },
     },
     {
       // The JavaScript Templates gate grants the consent that compiles template code.
@@ -63,7 +66,7 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          withJavaScriptConsent(withoutFileSystemAdapter(noteImports)),
+          restrictImports(noteImports, { allow: [javascriptConsentPath] }),
         ],
       },
     },

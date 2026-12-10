@@ -3,15 +3,15 @@ import { defineConfig } from "oxlint";
 
 import baseConfig, { jsonWireText, promiseBridge } from "@zotlit/config/oxlint";
 import {
+  effectSchedulerPath,
   pluginCodeJsPlugins,
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
-  withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
-import type { RestrictedImports } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
+import type { RestrictedImports } from "@zotlit/config/restrict-imports";
 
 const readerModules = {
   group: [
@@ -24,13 +24,20 @@ const readerModules = {
   message:
     "ZotLit Reader owns the PDF reader and pdf.js; reach them through ReaderConnection and @zotlit/reader-api.",
 };
-const featureImports = withPatterns(runtimeImports, [readerModules]);
+const featureImports = restrictImports(runtimeImports, {
+  add: [readerModules],
+});
 
 const NOT_TESTS = [
   "src/**/*.test.ts",
   "src/**/*.browser-test.ts",
   "src/**/__fixtures__/**",
 ];
+
+const yieldGuards = {
+  ...effectSchedulerPath,
+  allowImportNames: ["PreventSchedulerYield", "MaxOpsBeforeYield"],
+};
 
 function indexedDbYield(
   file: string,
@@ -41,20 +48,10 @@ function indexedDbYield(
     rules: {
       "no-restricted-imports": [
         "error",
-        {
-          ...imports,
-          paths: imports.paths.map((path) =>
-            path.name === "effect/Scheduler"
-              ? {
-                  ...path,
-                  allowImportNames: [
-                    "PreventSchedulerYield",
-                    "MaxOpsBeforeYield",
-                  ],
-                }
-              : path,
-          ),
-        },
+        restrictImports(imports, {
+          allow: [effectSchedulerPath],
+          add: [yieldGuards],
+        }),
       ],
     },
   };
@@ -99,7 +96,7 @@ export default defineConfig({
       rules: { "no-restricted-imports": ["error", featureImports] },
     },
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
+      testAllow: [readerModules],
       services: SERVICES,
       imports: featureImports,
     }),
@@ -116,7 +113,7 @@ export default defineConfig({
     indexedDbYield("src/obsidian/excerpt-image/store.ts", featureImports),
     indexedDbYield(
       "src/obsidian/excerpt-image/store.browser-test.ts",
-      runtimeImports,
+      restrictImports(featureImports, { allow: [readerModules] }),
     ),
   ],
 });
