@@ -1,7 +1,7 @@
 import type { FluentMessageArgs } from "#lib/l10n.ts";
 import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
-import { Redacted } from "effect";
+import type { Redacted } from "effect";
 
 import { PRICING_URL } from "@zotlit/cloud-contract";
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
@@ -18,6 +18,7 @@ import {
   stopCloudFileSync,
   useCloudFileSync,
 } from "./file-sync.ts";
+import { copyPassword, fillPasswordField } from "./password-field.ts";
 import type { SignInPage } from "./sign-in-page.ts";
 import { zoteroFileSyncPort as port } from "./zotero-port.ts";
 
@@ -135,8 +136,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   let running: AbortController | undefined;
 
   function showPassword(password: Redacted.Redacted<string> | undefined) {
-    ui.password.type = password ? "text" : "password";
-    ui.password.value = password ? Redacted.value(password) : "";
+    fillPasswordField(ui.password, password);
     ui.showPassword.hidden = password !== undefined;
   }
 
@@ -305,7 +305,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       ui.copyPassword,
       act("copy-password", async () => {
         const password = await passwordNow();
-        if (password) copy(Redacted.value(password));
+        if (password) copyPassword(password);
       }),
     ],
   ];
