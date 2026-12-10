@@ -19,6 +19,7 @@ export function desktopReadsRoot(
       new URL("../src/services/zotero-reads/worker.ts", import.meta.url),
     ),
     runtime: RUNTIMES.desktopWorker,
+    form: "deflated",
     config: {
       ...base,
       mode,

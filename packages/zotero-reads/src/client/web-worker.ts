@@ -178,7 +178,7 @@ export const startWebWorker = Effect.fnUntraced(function* (
 });
 
 export const startReplicaWorker = Effect.fnUntraced(function* (
-  source: string,
+  source: BlobPart,
   {
     config,
     budgetBytes = workerMemoryBudgetBytes(),

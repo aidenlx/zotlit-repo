@@ -36,7 +36,7 @@ export default defineConfig({
       ),
       "virtual:zotero-reads-worker": resolve(
         packageRoot,
-        "__mocks__/worker-source.ts",
+        "__mocks__/worker-thunk.ts",
       ),
       "virtual:zotero-reads-web-worker": resolve(
         packageRoot,

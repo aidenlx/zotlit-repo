@@ -27,6 +27,8 @@ import {
   reapWorkerSnapshots,
 } from "@zotlit/zotero-reads/desktop/reap-temps.ts";
 
+import { inflateEmbedded } from "#obsidian/zotero-reads/embedded-text.ts";
+
 type Expect<T extends true> = T;
 type Equals<A, B> = [A, B] extends [B, A] ? true : false;
 type _ReadMode = Expect<Equals<FileReadsConfig["readMode"], ZoteroReadMode>>;
@@ -141,8 +143,9 @@ export const workerClient = Effect.fn("ZoteroReads.workerClient")(function* () {
   const configurationResult = yield* configuration;
   const config = yield* Ref.make<FileReadsConfig>(configurationResult);
   const opening = yield* Ref.make<"waiting" | "held" | "ready">("waiting");
+  const source = yield* Effect.promise(() => inflateEmbedded(workerSource()));
   const reads = yield* makeWorkerReads(
-    connectWorker(workerSource, Ref.get(config), {
+    connectWorker(source, Ref.get(config), {
       reapSnapshots: reapWorkerSnapshots,
       deferOpen: Ref.modify(opening, (state) =>
         state === "ready" ? [false, state] : [true, "held" as const],

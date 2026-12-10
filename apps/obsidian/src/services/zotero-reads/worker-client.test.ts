@@ -51,7 +51,10 @@ import { settingsOf } from "#obsidian/settings/__fixtures__.ts";
 
 const dbPath = (dataDir: string) => join(dataDir, "zotero.sqlite");
 
-vi.mock("virtual:zotero-reads-worker", () => ({ default: "" }));
+vi.mock("virtual:zotero-reads-worker", () => ({
+  // The empty text, deflated as the build embeds it.
+  default: () => "AwA=",
+}));
 
 const workerFixture = Effect.fn("workerFixture")(function* () {
   const spawned = yield* Queue.unbounded<StandInWorker>();
