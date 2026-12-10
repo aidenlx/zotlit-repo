@@ -17,7 +17,7 @@ The plugin base (ADR 0087), ZoteroReads (ADR 0088), the platform services (ADR 0
   - The settings atoms of the template folder and the default bindings move to the slices' owners (`template/atoms.ts`, `profile/atoms.ts`).
 - **The 11-import back-edge between the two template views is resolved by a lower unit.** The Obsidian host of the headless Workbench UI (host, theme, Match pane, popups, completion, Item and Annotation choice, the action runner and the layout turn) is the `editor/` unit, which the View, the Data Explorer and the host's Query View import. The Data Explorer imports only `editor/`; the View imports both.
 - **Port layers live with their owner.** The notes package fills the ports of the annotations and citations (`AnnotationNoteActions`, `CitationTemplate`, `CitekeyNoteActions`, `ProfileStyles`): each layer reads only the notes' services and the port's tag, and the host only composes it.
-- **Host composition stays in the app**: the PDF view's note button (`views/pdf-note/`, which reads the Query View's Literature Notes), the Annotation Suggester (`views/annotation-suggest/`, an Item Query consumer), the citations' host tests, and the tests that run Profile selection or the Match tab over the host's ZotLit Query service (`src/services/notes/`, `src/services/template-workbench/`).
+- **Host composition stays in the app**: the PDF view's note button (which reads the Query View's Literature Notes), the Annotation Suggester (an Item Query consumer), the citations' host tests, and the tests that run Profile selection or the Match tab over the host's ZotLit Query service (`src/services/notes/`, `src/services/template-workbench/`). [ADR 0093](0093-the-query-views-and-the-library-view-are-two-layered-packages-and-the-app-is-a-host.md) later moved the note button and the Annotation Suggester to `@zotlit/query-views`.
 - **Each unit registers itself**: the service tags in `ViewServiceRegistry`, the Profile, template and note import slices in `SettingsRegistry`, the `zotlit:open-template-workbench` event in `obsidian`'s `Workspace`.
 
 ## Considered options
@@ -29,8 +29,6 @@ The plugin base (ADR 0087), ZoteroReads (ADR 0088), the platform services (ADR 0
 
 ## Consequences
 
-- The largest folder-level value cycle of the app drops from 19 units to the units that remain in it; the moved units leave it, and no source file of either package imports a unit of the app.
-- One build-time edge to the app remains: the Template Data Explorer's stylesheet reads the app's `zt-main.css` through `@reference`, for the Tailwind theme. It goes away when the theme moves into a base package.
 - A host composes the notes' slices into its settings definition, provides `ItemMatchQuery`, `TemplateWorkbenchLauncher` and the Profile revision, and passes both packages' source to `effectEntry` and to Tailwind `@source`.
 - A further cut that moves the Note Feature to `obsidian/` splits the tags of Attachment Import and Excerpt Preparation from their desktop layers.
 
@@ -50,22 +48,11 @@ Resolve Zotero's Related panel with forward `dc:relation` rows alone. Zotero wri
 
 Profile selection and the Template Workbench's Match tab use the same Item Match port. Query Views fills it through Item Query, which tests the requested filters in one Items query over the Libraries that own the Items and returns per-Item outcomes by Indexed Key.
 
-Enforce inward imports and host capabilities in each Notes layer. The portable Obsidian feature supplies Templates, citation styles, and settings. The desktop feature adds Note Feature writes, Note Import, template migration, Profile dialogs, and Companion links. Wire creation planning after the Item Match Query port. Share the Annotation insertion port between Annotation View and ZotLit Reader. The Library View and Citation Suggester use bound Note Feature calls. [Notes layers](../../packages/notes/oxlint.config.ts) · [Desktop Notes feature](../../packages/notes/src/desktop/feature.ts)
+Enforce inward imports and host capabilities in each Notes layer. The portable Obsidian feature supplies Templates, citation styles, and settings. The desktop feature adds Note Feature writes, Note Import, template migration, Profile dialogs, and Companion links. Wire creation planning after the Item Match Query port. Share the Annotation insertion port between Annotation View and ZotLit Reader. The Library View and Citation Suggester use bound Note Feature calls.
 
-Use the Obsidian runtime stand-in and apply the Effect entry checks to Notes and its source dependencies in Vitest. Run the view dependencies through Vite so `@effect/atom-react` receives the same React-to-Preact alias as view code. Use offline engine metadata in this configuration and let tests of concrete engine metadata supply their own values. [Notes Vitest configuration](../../packages/notes/vitest.config.ts)
-
-Build Notes test settings from the slices Notes reads. Tests choose the migrations they need because the installed host owns migration of its settings history. Supply empty service tags to complete the tab, view, and dialog test contexts. Merge implemented services last so each test supplies just the members it exercises. An unexpected call fails at the stub. Use a Profile Reader fake in consumer tests and a vault-backed registry for registry behavior. CLI draft tests read through Node's file system. [Notes fixtures](../../packages/notes/src/__fixtures__)
-
-Declare bundled raw templates as text in Notes. Shared stylesheet declarations live in Obsidian Kit. [Notes asset types](../../packages/notes/src/typings/assets.d.ts) · [Obsidian Kit asset types](../../packages/obsidian-kit/src/typings/assets.d.ts)
+Use the Obsidian runtime stand-in and apply the Effect entry checks to Notes and its source dependencies in Vitest. Run the view dependencies through Vite so `@effect/atom-react` receives the same React-to-Preact alias as view code.
 
 ## Template Workbench package boundaries
-
-The Workbench test host supplies the view services the package reads and
-accepts additional services from app tests. Setting row tests stub only the
-services the package's rows can read. Test query fakes provide both real Item
-Match results and the field vocabulary. Preserve the write boundary in the
-view fixture: a started write completes and its rejection reaches the note
-operation.
 
 Lint enforces the direction of imports: desktop can use Node and Electron,
 Obsidian loads on desktop and mobile, and core loads on any host. The base
@@ -75,9 +62,7 @@ and Workbench links, and fills the launch port from Notes. The Citation
 Template and the Profile dialogs use that port. A refused link reports the
 failure, while an ignored link or a successful open needs no notice.
 
-The Workbench state, scheduler, and hooks use Effect Atom APIs, so the
-TypeScript configuration allows those unstable imports. The library
-configuration excludes core fixture helpers from its typecheck inputs.
+The Workbench state, scheduler, and hooks use Effect Atom APIs, so the TypeScript configuration allows those unstable imports.
 
 ## Testing editor parsing
 

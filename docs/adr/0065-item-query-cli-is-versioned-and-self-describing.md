@@ -30,7 +30,7 @@ Generate one static catalog per plugin version from the same dataset descriptors
 
 Derive each path's filter capability by planning its text. List index samples use index zero. A path with an Item-dependent filter type reports `any`, and a path that cannot be filtered reports null. A filter-only name that matches an already-described nested projection path keeps that path's projection and grouping capabilities. Report dates and durations as ISO strings in JSON rows. Include bounds on typed parameters, such as nullability and a closed set of string values, and publish the names that element-expression methods bind.
 
-Schema tests run the advertised capabilities through real query validation against a scenario shared by read-only cases. Supply valid literals for the registry parameter types and closed sets so each advertised call is checked with legal arguments. Function, method, and property descriptions are single sentences.
+Function, method, and property descriptions are single sentences.
 
 Use the same function signature formatter in the reference, completion list, and Signature Hint. Render required, optional, and rest parameters in order. Show closed text values or the accepted types, including null when allowed. Show a varying return type as `any`.
 
@@ -46,20 +46,4 @@ The Template Workbench CLI shares selector vocabulary between request validation
 
 ### Desktop command and export proof
 
-Dispatch through Obsidian's registered CLI, including its required flags
-and normalization of format aliases. The omitted Library argument reads
-the available Library Scope. A named range can arrive in any order.
-Exercise regex and Creator element expressions through installed Bases
-helpers. A held Snapshot can coexist with a new query of the changed
-source, including an integer beyond JavaScript's exact range.
-
-Check a file export against the same query and preserve an existing file.
-A grouped CSV places the group column first and uses a BOM with CRLF.
-TSV uses LF without a BOM. A response without a file uses JSON. A failed
-projection produces an Error Value cell, while a failed filter excludes
-the Item. A multi-tag Item can appear in multiple groups. Own this
-case's Fixture Vault so linked Attachment paths remain valid. Verify
-corrections, ordered suggestions, successful warnings, and the legacy
-report boundary in serialized output. Use the same lexical collation
-in Electron and Node.
-[Desktop Query cases](../../packages/e2e/src/query-cli.e2e.ts)
+A held Snapshot can coexist with a new query of the changed source, including an integer beyond JavaScript's exact range. A grouped CSV places the group column first and uses a BOM with CRLF. A failed projection produces an Error Value cell, while a failed filter excludes the Item. Use the same lexical collation in Electron and Node.

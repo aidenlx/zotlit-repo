@@ -4,7 +4,7 @@ The Citation Index also indexes every Durable Annotation Link in the vault, so "
 
 [ADR 0073](0073-the-citation-index-reads-in-the-zoteroreads-worker.md) owns citation reads. The parse worker yields through bounded in-flight requests, not the 20-file chunks that follow [ADR 0050](0050-chunked-work-yields-via-messagechannel.md).
 
-The layer starts the parse worker at workspace layout-ready and owns it through its Scope. Keep requests untraced because the index sends one per note. In tests, drive layout readiness through the in-memory workspace and substitute the worker boundary so the harness needs no host bundle. The test owns the ManagedRuntime and disposes it through its Promise API. Fork the parse request as a child so a caller can cancel its own request while the worker continues serving other callers. [Parse service](../../packages/citations/src/obsidian/citation-parse/service.ts) · [Parse fixture](../../packages/citations/src/__fixtures__/citation-parse.ts)
+The layer starts the parse worker at workspace layout-ready and owns it through its Scope. Keep requests untraced because the index sends one per note. Fork the parse request as a child so a caller can cancel its own request while the worker continues serving other callers. [Parse service](../../packages/citations/src/obsidian/citation-parse/service.ts)
 
 ## Why
 
@@ -33,7 +33,7 @@ Code (fenced, indented, inline), math (`$…$`, `$$…$$`), `%%` comments and fr
 
 ### The parser
 
-- **Trimmed `@lezer/markdown`,** already a dependency of `apps/obsidian`.
+- **Trimmed `@lezer/markdown`,** already a dependency of `packages/citations`.
   - Remove only the inline presentation parsers `Emphasis`, `HardBreak`, and `Entity`. Keep every block parser so headings, rules, and reference definitions preserve the boundary before indented code.
   - Keep `HTMLBlock` so a wikilink in raw HTML stays unindexed, as in the remark-obsidian parity corpus. Keep `HTMLTag` to parse `<url>` autolinks.
   - GFM stays off, so bare URLs are not links.
@@ -50,7 +50,7 @@ Index delimiter runs per paragraph to avoid rescanning a suffix for repeated unm
 
 Decode Markdown link punctuation and character references in one pass so an escaped ampersand cannot start a new reference. Leave invalid percent encoding literal. Treat a no-break space before a quoted title as a separator. Give the shared Annotation classifier the destination after the caller parses the Markdown syntax. Keep a link label masked while recording any nested images or wikilinks.
 
-Return unresolved occurrences with half-open UTF-16 positions. Retain raw links before Citation eligibility and complete Pandoc groups for author-in-text rendering. Export-only ranges are transient. Preserve container prefixes when export adds a blank line before a fence. Mask code before pairing `%%` markers across quote and list boundaries, and merge overlapping ranges before copying the text so each span appears once. [Citation scanner](../../packages/citations/src/worker/citation-index/scan-note.ts)
+Return unresolved occurrences with half-open UTF-16 positions. Retain raw links before Citation eligibility and complete Pandoc groups for author-in-text rendering. Export-only ranges are transient. Preserve container prefixes when export adds a blank line before a fence. Mask code before pairing `%%` markers across quote and list boundaries, and merge overlapping ranges before copying the text so each span appears once.
 
 ### Who owns what
 
@@ -77,11 +77,6 @@ Use one IndexedDB database per Obsidian app ID and update one path record at a t
 
 ### Evidence
 
-- **Tests.**
-  - `createCitationIndexHarness` stays the main seam, with an in-process twin of the parse worker, as ZoteroReads already has.
-  - A conformance table, text in and occurrences out, covers the parse rules, with cases from `remark-obsidian`'s parity corpus.
-  - One end-to-end smoke test runs the real worker.
-  - The grammar fix gets a scaling test: doubling the citation count must not quadruple the time.
 - **Performance gate.** A committed benchmark (10k, 100k and 1M characters; dense and sparse; with and without links) must show:
   - linear parse time
   - under about 100 ms in the worker for a 1M-character note
@@ -110,63 +105,10 @@ Use one IndexedDB database per Obsidian app ID and update one path record at a t
 
 The worker serves the same stateless RPC parse handler as the in-process path. Keep the service span and skip transport spans because the latter add work during backfill. Launch the server at the worker lifetime boundary.
 
-Encode the scanner's record once as JSON. RPC carries the string in its success envelope, and the plain client decodes it once. Citation Index requests collect and return citekeys, Wikilink Citations, Annotation Occurrences, and malformed Citations. Full parse requests also collect links, source ranges, and Pandoc citation details. The in-process fixture uses the real handlers on an in-memory protocol pair and closes both ends with the call's Scope.
+Encode the scanner's record once as JSON. RPC carries the string in its success envelope, and the plain client decodes it once. Citation Index requests collect and return citekeys, Wikilink Citations, Annotation Occurrences, and malformed Citations. Full parse requests also collect links, source ranges, and Pandoc citation details.
 
 Each connection owns one worker and one RPC client. RPC owns request IDs, replies, and interruption. Parse requests transfer no owned buffers. The connection Scope revokes its object URL and terminates the dedicated worker, since the platform layer only sends a port close message. Observe worker errors and message errors as connection death even when no parse is waiting. Buffer early messages until the RPC listener is attached.
 
-On death, publish the new availability wait before releasing requests from the old connection so retries join the replacement. Keep the attempt and its deadline in the client lifetime Scope, so a caller that abandons a note cannot prevent recovery from a stalled worker. Instrument codec encoding in the send fiber for benchmarks. Leave the unobserved codec on the production path. [Parse RPC client](../../packages/citations/src/core/citation-parse/worker-client.ts) · [Worker connection](../../packages/citations/src/core/citation-parse/worker-host.ts) · [Recovery](../../packages/citations/src/core/citation-parse/recovering-client.ts)
+On death, publish the new availability wait before releasing requests from the old connection so retries join the replacement. Keep the attempt and its deadline in the client lifetime Scope, so a caller that abandons a note cannot prevent recovery from a stalled worker. Instrument codec encoding in the send fiber for benchmarks. Leave the unobserved codec on the production path.
 
-The Node harness builds the RPC client through Vite as well as the embedded worker. The synthetic client receives the Effect renderer entry. The embedded worker receives the production Effect worker entry. The build checks both entries. Start the Node worker inside the RPC spawner so its ready message cannot run ahead of listener attachment. Test malformed input through the RPC decoder and then send valid input to check recovery. Warm the worker before measuring reply posting to avoid counting readiness buffering. The clock fixture separates client encoding from the actual post. [Production worker entry parity](https://github.com/aidenlx/zotlit-repo/issues/98)
-
-Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotlit/obsidian bench src/services/citation-parse/scan-pipeline.bench.ts`. Each cell uses three warm-ups and 15 measured samples. A 10x increase in note size permits a 15x increase in median parse time. The benchmark writes each sample, hardware and Node details, and gate outcomes to `.scratch/scan-pipeline-bench/results.json` before reporting a failure. Dense and sparse paragraphs repeat the same sentence two or 30 times, with a citation per paragraph, a callout every fifth paragraph, and a fence every 25th. The stated sizes count UTF-16 code units.
-
-The worker's parse duration excludes message transport. The round-trip sample includes transport. The host post-and-apply sample adds request encoding and posting to the time from reply receipt until the index returns the applied scan. It uses memory persistence and changes citation membership on every edit to exercise reverse-map updates. This sample is diagnostic. The desktop test measures renderer work with the real host and storage.
-
-Use the same CPU-time harness for unmatched math and dense Pandoc Citation scaling. Alternate input sizes and use the lowest of repeated samples to reduce timing noise. Compare the smallest input and an input eight times as large. The threshold of 20 separates the expected linear factor of eight from the quadratic factor of 64 with room for measurement variance. [Math scaling test](../../packages/citations/src/worker/citation-index/scan-note-scaling.test.ts) · [Pandoc Citation scaling test](../../packages/templates/src/pandoc-citation-scaling.test.ts)
-
-Generate the backfill Fixture in a Node process so the plugin TypeScript program stays outside the Fixture's Node-only dependencies. Both paths read the same warm files through the same host adapter and use memory persistence. Setup and filesystem cache warming take place before timing. Alternate the path order to reduce the effect of warm runs. The legacy loop follows the parent of `14d461b93`: read, scan, and store sequentially, yielding every 20 files. That loop read wikilinks from metadata at query time and did not maintain reverse maps or annotation records.
-
-The benchmark's legacy scanner is the citekey-only portion of `scan.ts` from `d19be4dbd`. Keep its behavior as a baseline. Its exclusions preserve offsets and line breaks, use four-column tab stops, and distinguish list indentation from code. Closed frontmatter and fences are masked. Inline exclusions advance the cursor to the last masked character, or past the opener when a span stays open. Single-dollar math stays within one line and requires text next to both delimiters, so the price pair `$5 and $6` stays prose. The host and desktop scan budgets share the same synthetic note generator and its fixed UTF-16 length. [Legacy scanner](../../packages/citations/src/__fixtures__/citation-index/legacy-citekey-scan.ts) · [Benchmark input](../../packages/citations/src/__fixtures__/citation-index/scan-pipeline-note.ts)
-
-## Parity corpus
-
-The fixture keeps Obsidian 1.14.4 Markdown verbatim and extracts the link and embed facts from each retained golden case. In a golden fact formatted `RAW=>TARGET|DISPLAY@L:C-L:C`, parse a Wikilink target up to the first pipe and a Markdown destination up to the last pipe. Mark embeds from the embed list, convert the line and column to UTF-16 offsets, and sort by start offset. Project the simple, unaliased, unembedded Wikilinks to record expectations. Those Wikilinks have a nonempty path and no subpath. Use the same normalized target for Citation identity as for link facts. [Pinned Obsidian goldens](https://github.com/quartz-community/remark-obsidian/blob/a80395a3d80f351e67a0afdb63b51a604e010c8e/test/parity/goldens/obsidian.json) · [Corpus fixture license](../../packages/citations/src/__fixtures__/citation-index/scan-note-corpus.LICENSE)
-
-Retain cases with at least one possible reference marker. The extraction omitted 836 rows without one. The corpus tests compare complete occurrence records for all retained rows. Explicit alternatives supply worked expectations for intentional differences, including hidden comment links, bare URLs, and a Pandoc Citation in the escaped email case. A record-only difference keeps the golden link facts. External URLs are absent from the Obsidian cache facts, so supplement them with Annotation cases. Insert reference payloads in upstream code and math examples to show that all forms remain hidden. Use worked coordinates and a visible tail after a closed hidden region so a test also checks where parsing resumes.
-
-The adapted scanner tests retain these source cases by topic. [Pinned parity cases](https://github.com/quartz-community/remark-obsidian/blob/a80395a3d80f351e67a0afdb63b51a604e010c8e/test/parity/corpus.ts) · [Scanner tests](../../packages/citations/src/worker/citation-index/scan-note.test.ts)
-
-- Containers and math boundaries use `probe/math-marker/dash-then-opener`, `probe/math-unclosed/callout-title`, `probe/math-unclosed/quote-same-line`, `math/in-blockquote`, `math/text-after-close`, and `probe/math/display-same-line`.
-- Nested references use `probe/cross/highlight-wikilink`, `probe/label-wikilink/after-plain-bracket`, `probe/footnote-embed/ref-wikilink`, `context/footnote-definition/wikilink`, `probe/footnote-embed/inline-wikilink`, and `probe/label-precedence/wikilink-inside`.
-- Link boundaries use `html/passthrough`, `token/wikilink/newline`, `probe/wikilink-destination/closer-before-paren`, `token/wikilink/escaped-close`, `probe/escape/wikilink-opener`, and `probe/wikilink-destination/paren-inside`. A backslash cannot escape the closing pair of Wikilink brackets.
-- Math delimiters use `probe/math/wikilink-inside`, `math/currency`, `probe/math/currency-pair`, `probe/math/inline-padded`, `probe/math/escaped-dollar`, `token/inline-math/escaped-close`, `probe/math/inline-across-line`, `probe/math/display-same-line`, `probe/math/display-own-lines`, `math/empty-block`, and `probe/math/display-open-only`.
-- Frontmatter uses `frontmatter/closing-line-trailing-text`, `frontmatter/wikilink-value`, `frontmatter/unclosed-fence`, and `frontmatter/indented-opener-is-not`. Require an exact closing delimiter so an unclosed block remains prose.
-- Comments use `comment/inline`, `comment/block`, `comment/unterminated`, and `probe/quote-comment/crossing-text`.
-
-Check legacy syntax cases to preserve Citations that should keep working. Assert the intended scanner differences with expected output from the current scanner. Keep export range checks for notes with no citation opener.
-
-### Desktop renderer measurement
-
-Measure the Citation Index's changed event intake. Start the request timer when the parse fiber starts and end it after the native Worker post. Start the apply timer before the renderer reads the reply and end it after the Citation Index publishes the change. Measure IndexedDB write scheduling and serialization inside that interval and remove their measured duration from the gate. The post and apply intervals include the RPC and recovery code that runs there. The timers stop while the worker parses the note. DevTools IPC, the test harness, and disk work happen outside the gate.
-
-Replace a citation with a same-width citation so the benchmark changes membership with stable offsets. Trigger the public metadata event and confirm the updated scan in the index and in IndexedDB. Save per-edit timings for intake, request encoding, Worker post and receipt, JSON decoding, scan comparison, reverse map updates, and persistence. Run the CPU profiler on separate edits.
-
-The reference machine gate uses the median of 15 samples after three warm-ups. Dense and sparse 100,000-character notes must each have a median below 2 ms. Record the 90th percentile and maximum to show the effect of garbage collection and other outliers. [Renderer timing issue](https://github.com/aidenlx/zotlit-repo/issues/181)
-
-On the reference M4 Pro, both densities pass with index-only requests. Dense reply decoding took 0.80 ms at the median, down from 1.40 ms before the projection. Dense persistence took 1.70 ms at the median, outside the gate.
-
-| 100,000-character note | Before projection median | Median  | 90th percentile | Maximum |
-| ---------------------- | ------------------------ | ------- | --------------- | ------- |
-| Dense                  | 2.20 ms                  | 1.60 ms | 1.80 ms         | 2.00 ms |
-| Sparse                 | 0.50 ms                  | 0.20 ms | 0.50 ms         | 0.60 ms |
-
-Test recovery by crossing the real worker boundary. After restart,
-check shifted occurrence offsets to prove that the new worker
-parsed the edited note.
-
-[Renderer measurement](../../packages/e2e/src/citation-scan-measure.ts) ·
-[Citation scan proof](../../packages/e2e/src/citation-scan.e2e.ts)
-
-## Scaling measurements
-
-The scanner scaling test measures thread CPU time. Runners can report that clock in whole milliseconds or coarser units. Repeat each sample until it has used the minimum CPU duration so a small input's timing remains measurable. The Pandoc citation scaling test uses the same method.
+Run the host benchmark on an idle machine with `mise exec -- pnpm --filter @zotlit/obsidian bench src/services/citation-parse/scan-pipeline.bench.ts`. A 10x increase in note size permits a 15x increase in median parse time.

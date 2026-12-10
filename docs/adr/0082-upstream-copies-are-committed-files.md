@@ -14,7 +14,7 @@ Commit `fbce37433` committed `packages/pdfjs-dist` once, and commit `676074aaf` 
 ## Decision
 
 - **Upstream copies are committed files.** `packages/zotero-types/zotero-schema/schema.json` and `packages/pdfjs-dist/types/` are byte-identical to their pinned upstream commits. A `provenance.json` next to each copy records the repository, the commit and the copied paths.
-- **One script refreshes them.** `node packages/scripts/scripts/vendor-upstream.ts <zotero-schema|zotero-client|pdfjs-dist> [ref]` resolves the ref to a commit through the GitHub API, downloads that commit's archive, replaces the copied paths and writes `provenance.json`. A refresh is a reviewed diff.
+- **One script refreshes them.** `node packages/scripts/scripts/vendor-upstream.ts <zotero-schema|zotero-client|pdfjs-dist|cloud-contract> [ref]` resolves the ref to a commit through the GitHub API, downloads that commit's archive, replaces the copied paths and writes `provenance.json`. `cloud-contract` resolves the ref and reads the files in a local checkout (`--checkout <path>`) in place of the GitHub API and archive. A refresh is a reviewed diff.
 - **`packages/pdfjs-dist/tsconfig.json` covers `types/`.** The scanner parses the files, and its error-level rules report 0 errors there. oxlint, oxfmt and knip skip the folder.
 
 ## Consequences

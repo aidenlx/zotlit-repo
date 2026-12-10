@@ -25,13 +25,4 @@ Equal Zotero timestamps keep the signal encountered first. The order is Attachme
 
 A new recorded Use invalidates open Query Views so a Last Activity sort reflects the current ledger. The subscription emits subsequent changes and skips its initial snapshot.
 
-Exercise Uses through note navigation, Recent, empty search, and the
-Query CLI. A dismissed chooser leaves typed input intact. A successful
-Citation insertion or Library row drag records a Use. Annotation follow,
-row selection, and the Reading Card do not. A document's cited Item
-leads the empty suggester even when another Item has a newer Use.
-Wait for the Document Citation Set before checking that priority.
-Invoke the registered Companion URI handlers to exercise its update
-navigation without activation. Verify that an already-open tab can
-be made active again without losing its order.
-[Recent Use cases](../../packages/e2e/src/recent-uses.ts)
+A dismissed chooser leaves typed input intact. A successful Citation insertion or Library row drag records a Use. Annotation follow, row selection, and the Reading Card do not. A document's cited Item leads the empty suggester even when another Item has a newer Use.

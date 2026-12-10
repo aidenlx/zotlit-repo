@@ -22,7 +22,7 @@ The Zotero clients make no search wait for a sync. Zotero desktop has one SQLite
 - **A Replica Driver is the seam under the store.** It gives `open(file)` (one `ZoteroDatabase`), `inTransaction()`, `checkpoint()`, `remove(file)` (the file, its `-journal` and its `-wal`) and `renew()`. It has three adapters: wasm on OPFS, wasm on memory storage, and `node:sqlite` (in `packages/zotero-reads/src/desktop/`). The `open` of each adapter sets the pragmas of its platform:
   - First, on both: `locking_mode=EXCLUSIVE`, before any read and before a WAL is set, because `opfs-sahpool` has no shared memory.
   - Desktop: `journal_mode=WAL`, `synchronous=NORMAL` and a `journal_size_limit`. The store runs a truncate `checkpoint()` after an apply is published, while the read gate is still closed, and when a download ends or stops. Staging writes in between rely on the WAL auto-checkpoint and the size limit. A failed checkpoint keeps the commit served and readable. The status names it as a storage problem of the replica file, next to the outcome of the sync, until a checkpoint succeeds or the file is removed.
-  - Mobile: `journal_mode=TRUNCATE` and `synchronous=NORMAL`. The replica has no WAL, so the `checkpoint()` of the wasm adapter does nothing. [Mobile journal mode](#mobile-journal-mode) gives the measurement.
+  - Mobile: `journal_mode=TRUNCATE` and `synchronous=NORMAL`. The replica has no WAL, so the `checkpoint()` of the wasm adapter does nothing.
   - Both: foreign keys off and temporary files in a file (`pragma temp_store = file`, `packages/zotero-reads/src/worker/replica-driver.ts:43`).
 - **One folder for each vault.** All vaults of a device share one file system: the one OPFS of the Obsidian origin on Mobile, the user's disk on desktop. The replica of a vault is a file in `zotlit/<app id>/` under the root of its platform (`zotero-replica.sqlite`, or `zotero-replica-b.sqlite` after a language rebuild swapped): the OPFS root, or Obsidian's user-data folder on desktop (`electron.remote.app.getPath("userData")`). The app id is the vault ID of Obsidian's vault registry. The desktop folder is outside the vault, so a vault sync tool never copies an open database. Exclusive locking stops a second process that opens the same file. In OPFS, the pool folder holds opaque slot files, and the replica is a name inside the pool. On both platforms, **Remove online library data** removes the folder of this vault: the Worker closes and removes the replica first, ZotLit stops the Worker, and the next sync creates the folder again. The removal uses the checks of the removal for other vaults: the vault ID has Obsidian's form, and `zotlit` and the folder are real folders, not links.
 - **Work that the user starts comes first.** A batch update of notes, a query export, a batch import, the `Snapshot` RPC and the stream RPCs keep their borrow to the end, and a sync waits for them. The Citation Lookup build and the item index scan take one borrow for each window or page, so a sync can run between them. A build that sees a new client discards its work and starts again, so it never publishes a mix of two library versions.
@@ -44,35 +44,17 @@ The Zotero clients make no search wait for a sync. Zotero desktop has one SQLite
 
 ### Before the batched apply
 
-Measured in #353 on the wasm root on OPFS, on the reference MacBook in the Run Container, with the cases of `online-library-sync.e2e.ts` (the sync cases of `pnpm e2e:performance`). The tree was the integration branch of #345 after #352 and #353 were merged. Each mode had one build and three runs, in the ordinary E2E run (no enforced limits). The runs of the three modes alternated, one at a time, while this ticket held the machine lock for timed runs. Another implementer used the machine at the same time. The third run of each mode started at a 1-minute load above 12 and was repeated once; the table uses runs 1, 2 and the repeat. Each cell gives the median and, after the slash, the maximum of the three runs.
+Measured in #353 on the wasm root on OPFS, on the reference MacBook in the Run Container, with the cases of `online-library-sync.e2e.ts` (the sync cases of `pnpm e2e:performance`).
 
-| Target or value                                 | Limit  | `TRUNCATE`      | `PERSIST`       | WAL             |
-| ----------------------------------------------- | ------ | --------------- | --------------- | --------------- |
-| Daily sync of 100 items: longest wait of a read | 250 ms | 113 / 115 ms    | 110 / 112 ms    | 104 / 123 ms    |
-| 5,000 changed items: apply time                 | 1.5 s  | 3.49 / 3.59 s   | 3.39 / 3.53 s   | 3.36 / 4.13 s   |
-| First build of 50,000 items: apply time         | 10 s   | 20.76 / 21.18 s | 20.00 / 20.62 s | 21.55 / 24.01 s |
-| Status answer during the first build            | 50 ms  | 55 / 74 ms      | 55 / 65 ms      | 132 / 361 ms    |
-| Status answer during the 5,000-item apply       | 50 ms  | 46 / 88 ms      | 50 / 54 ms      | 45 / 87 ms      |
-| Status answer during the daily sync             | 50 ms  | 60 / 60 ms      | 59 / 68 ms      | 57 / 59 ms      |
-| First build: sync time                          | none   | 30.89 / 41.20 s | 29.09 / 29.79 s | 31.67 / 33.06 s |
-| 5,000 changed items: sync time                  | none   | 5.85 / 5.99 s   | 5.57 / 6.04 s   | 5.46 / 7.56 s   |
-| Daily sync: sync time                           | none   | 615 / 663 ms    | 601 / 619 ms    | 640 / 821 ms    |
+The runs had a 1-minute load between 3.6 and 22.5, because other jobs ran on the machine. The difference between `TRUNCATE` and `PERSIST` is inside that noise.
 
-Load average (1, 5, 15 min) before → after each run used: `TRUNCATE` 3.79 6.99 7.92 → 6.13 6.87 7.77, 3.96 4.89 6.25 → 8.80 6.27 6.62, 4.62 10.39 10.38 → 5.47 9.38 10.00; `PERSIST` 3.88 5.36 6.83 → 3.63 5.02 6.56, 3.91 5.26 6.15 → 9.44 7.29 6.88, 5.47 9.38 10.00 → 4.88 8.40 9.57; WAL 3.58 4.93 6.50 → 5.58 5.31 6.51, 9.36 8.54 7.59 → 22.52 14.14 9.90, 4.88 8.40 9.57 → 6.59 8.01 9.30. The repeated third runs started at 22.52, 27.39 and 12.58 (`TRUNCATE`, `PERSIST`, WAL). An earlier session on an older integration tree, with more load, gave the same order: WAL had a status answer of 137 to 174 ms during the first build, and `TRUNCATE` and `PERSIST` tied.
-
-The runs had a 1-minute load between 3.6 and 22.5 (before and after the runs used), because other jobs ran on the machine. The difference between `TRUNCATE` and `PERSIST` is inside that noise.
-
-- All three modes pass `web-api-crash.test.ts`, the Web API source suite and the count guards on memory storage. `TRUNCATE` and WAL pass the Replica Store suite. `PERSIST` fails one case of it through its fixture: `leaveSidecars` cannot create a `-journal` where `PERSIST` already kept one (`SQLITE_NOTADB`). The fixture was not changed, and the case was not run again.
-- All three modes passed the case of `online-library-sync.e2e.ts` that stops the Worker during the apply of 5,000 changed items, on OPFS: the next Worker opens the file, and the old library is complete. The case that runs on both roots now (it stops the Worker when part of the apply is done) passed on the wasm root with `TRUNCATE`.
-- WAL is rejected for the size of its status-answer delay during the apply of a first build. The longest status answer in runs 1, 2 and the repeated run 3 was 132, 118 and 361 ms with WAL, 53, 74 and 55 ms with `TRUNCATE`, and 65, 55 and 54 ms with `PERSIST`. All three modes are above the 50 ms limit in each run. WAL is slower than both other modes in each run, and more than twice the limit in each run. The import path of the wasm driver also turns WAL off. The pool slot count of WAL was not measured; it is an open point of #356.
-- `TRUNCATE` and `PERSIST` tie: their difference on each target and on each sync time is inside the noise of the load, although the median sync time of `PERSIST` is lower in each case, in this session and in the first one. `TRUNCATE` is chosen because its journal file is empty after each transaction, so the pool keeps no copy of old pages on the device. A `PERSIST` journal keeps its largest size, which after a rebuild can be about the size of the replica; this size was not measured.
-- **`TRUNCATE` is the mode for now.** #355 cuts the statements of the apply about 40-fold in the shared code, so file I/O becomes a much larger part of the apply. #356 repeats the comparison of the three modes on the optimized apply, with other jobs stopped, and may change the mode.
+- WAL is rejected for the size of its status-answer delay during the apply of a first build. All three modes are above the 50 ms limit in each run. WAL is slower than both other modes in each run, and more than twice the limit in each run. The import path of the wasm driver also turns WAL off.
+- `TRUNCATE` and `PERSIST` tie: their difference on each sync time is inside the noise of the load, although the median sync time of `PERSIST` is lower in each case. `TRUNCATE` is chosen because its journal file is empty after each transaction, so the pool keeps no copy of old pages on the device. A `PERSIST` journal keeps its largest size, which after a rebuild can be about the size of the replica; this size was not measured.
 - **Chosen: `journal_mode=TRUNCATE`, set after `locking_mode=EXCLUSIVE`.** With exclusive locking the journal file stays in the pool, also after the replica closes. The pool has 12 slots (`REPLICA_POOL_CAPACITY` in `packages/zotero-reads/src/worker/serve-web.ts`). The replica and its `-journal` use 2 of them. The rebuild in a new Zotero language adds the second replica file and its `-journal`, and the journey asserts that the peak stays below the capacity; the `-journal` holds 0 bytes after a commit.
-- The first-build and 5,000-item apply times stay above their limits in each mode; #356 owns them.
 
 ### After the batched apply
 
-Ticket #356 repeated the comparison on the reference MacBook (Mac16,8), on the wasm Worker with real OPFS. The code was `6f2902442`, which combines the apply from #355 with the journal setting and recovery checks from #353. Only the journal pragma varied. All three modes used exclusive locking, normal synchronization and the same three enforced sync cases. WAL used its default automatic checkpoint. Each cell gives the three runs in order, in milliseconds. A run that started at a one-minute load above 12 was repeated once, and its repeat occupies that position.
+Ticket #356 repeated the comparison on the reference MacBook (Mac16,8), on the wasm Worker with real OPFS. Each cell gives the three runs in order, in milliseconds. A run that started at a one-minute load above 12 was repeated once, and its repeat occupies that position.
 
 | Measure (ms)                      | Limit (ms) |                 TRUNCATE |                  PERSIST |           WAL, exclusive |
 | --------------------------------- | ---------: | -----------------------: | -----------------------: | -----------------------: |
@@ -90,13 +72,7 @@ The median build times for TRUNCATE, PERSIST and WAL were 3,299, 4,311 and 3,215
 
 **Keep TRUNCATE.** It passed all six limits in two runs. In the third, only first-build status exceeded 50 ms. PERSIST exceeded 50 ms during all three 5,000-item updates. WAL exceeded 50 ms during all three first builds. TRUNCATE also leaves an empty journal after commit. The OPFS pool has 12 slots; the replica and its journal use two of them, and a language rebuild adds the second file and its journal.
 
-| Mode     | One-minute load before → after each retained run |
-| -------- | ------------------------------------------------ |
-| TRUNCATE | 8.86 → 6.80 · 6.80 → 5.90 · 5.90 → 8.15          |
-| PERSIST  | 8.15 → 19.13 · 14.79 → 26.24 · 30.07 → 23.75     |
-| WAL      | 15.94 → 41.86 · 34.09 → 15.43 · 14.42 → 10.28    |
-
-The store gives queued status requests a turn between the last write slice and commit. The read gate stays closed through publication and checkpoint. With TRUNCATE and this scheduling change, three enforced runs passed. First-build status took 32 / 32 / 31 ms, update status 37 / 36 / 21 ms and daily status 18 / 19 / 22 ms. The longest first build was 3,186 ms, the longest 5,000-item apply was 417 ms and the longest daily read wait was 55 ms.
+The store gives queued status requests a turn between the last write slice and commit. The read gate stays closed through publication and checkpoint. With TRUNCATE and this scheduling change, three enforced runs passed.
 
 ## Considered options
 
@@ -108,7 +84,7 @@ The store gives queued status requests a turn between the last write slice and c
 
 ## Consequences
 
-- During an apply, every borrow waits. Before #355, the measured baselines on the reference MacBook were a median apply of 3.34 s for 5,000 changed items in 50,000 on the wasm root on OPFS (#349) and 3.44 s on the `node:sqlite` root (#352). A first build waits as before, because readers have no data until it ends.
+- During an apply, every borrow waits. A first build waits as before, because readers have no data until it ends.
 - Each adapter runs the Replica Store suite and `describeDriverConformance`. The desktop runs prove the shared sync code, the wasm adapter with `TRUNCATE` on OPFS in Chromium (the development setting starts the web root on desktop, and the Run Container journey stops its Worker during an apply), and the Node tests on memory storage. They do not prove the Mobile host itself: its manifest, the WebView of Android and iOS, their OPFS and its quota, and a Worker that the system stops. These stay unverified until the check on a real Android or iOS device before each release.
 - Other tools can open the desktop replica only while Obsidian is closed.
 - With exclusive locking and `TRUNCATE`, the empty `-journal` file stays in the pool beside the replica.

@@ -28,7 +28,6 @@ The plugin base (ADR 0087), ZoteroReads (ADR 0088) and the platform services (AD
 
 - The largest folder-level value cycle loses the group's units that moved.
 - A host composes `readerSettings` into its settings definition, imports the cards' stylesheet where it registers the view, and provides `AnnotationNoteActions`.
-- A test fixture that a host's tests also use takes the host's unread view services as a parameter (`__fixtures__/annot-view/host.ts`).
 
 ## Palette, comment conversion, and highlight mappings
 

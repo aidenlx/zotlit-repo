@@ -21,7 +21,6 @@ The shared base of the Obsidian plugin is three layered packages (ADR 0087), and
 
 ## Consequences
 
-- The largest folder-level value cycle drops from 46 units to 35. Eleven units leave it.
 - A new feature key goes in the feature's slice and in the host's composition, not in the package.
 - Every consumer that bundles plugin code passes the package source to `effectEntry` and to Tailwind `@source`.
 
@@ -42,7 +41,7 @@ navigation result can descend the page path without an actual search. The
 path uses outermost-first IDs, with name fallback for native definitions
 without IDs. Scroll a definition only once its relevant page is rendered.
 Removing a tab closes it when active so render cleanup runs before hiding it
-and removing it from the search index. [Settings declarations](../../packages/obsidian-kit/src/typings/obsidian-ex.d.ts)
+and removing it from the search index.
 
 ## Declarative Settings tab boundary
 
@@ -69,14 +68,6 @@ return their interrupt as render cleanup. Late-bind tab rebuilds because the
 service exists before the tab. Request a rebuild when definition structure
 changes, outside the row's render, since a rebuild rerenders every render row.
 
-Each test program supplies its services over fail-fast stubs. A missing
-Effect member fails as a defect. An unused plain member throws on access.
-Run test fibers in the current Scope and Clock. Plain tests close their own
-Scope on finish. Record exits and labels separately from actual failure
-notice behavior. A test can observe rebuild requests and the Settings close
-callback. A test that supplies a view service merges it after the empty
-registry stand-ins. [Settings Tab runner](../../packages/plugin-services/src/obsidian/setting-tab/effect-tab.ts) · [Tab definition context](../../packages/plugin-services/src/obsidian/setting-tab/context.ts) · [Harness](../../packages/plugin-services/src/__fixtures__/setting-tab-harness.ts)
-
 ## Logging lifecycle and file actions
 
 Use a console sink at startup so services that start before log settings
@@ -86,13 +77,13 @@ settings change, and report configuration failures through the error logger.
 A null level disables ZotLit output and skips opening the file. Close the
 old file Scope before opening a replacement because both use the same
 truncate-on-open path. On unload, finish the current apply before draining
-the file and removing the sinks. [Logging layer](../../packages/plugin-services/src/obsidian/log/service.ts)
+the file and removing the sinks.
 
 Put desktop file actions under the logging toggle through the Settings
 Tab slot. Resolve the log's filesystem path through Vault for the desktop
 open action. Map an operating-system refusal to a typed port failure.
 Export reads the vault log and packages it in a downloadable ZIP. Report
-failures through the settings notices. [Desktop open](../../packages/plugin-services/src/desktop/log/open-file.ts) · [Export row](../../packages/plugin-services/src/obsidian/log/settings-rows.ts)
+failures through the settings notices.
 
 ## Library Scope resolution and repair
 
@@ -102,8 +93,7 @@ state even when the database is unreadable. Retain the library rows
 separately from their selected resolution so consumers can also list all
 available libraries. Ignore a queued Held Read settlement when it no longer
 matches the current entry, because a source degradation might already have
-removed it. Keep Zotero group ID ordering distinct from local database ID
-ordering in tests.
+removed it.
 
 Use the effective scope in Settings, including the My Library fallback for a
 broken saved value. A valid edit replaces that value and clears the inline
@@ -116,7 +106,6 @@ resolution exists. Under Selected Libraries, place the list beside the
 mode row's group because the group cannot contain a list. Suppress delete
 for the final entry. A new selection starts at My Library, and switching to
 All Libraries drops the previous selection.
-[Library Scope](../../packages/plugin-services/src/obsidian/library-scope/service.ts) · [Library Scope Settings](../../packages/plugin-services/src/obsidian/library-scope/settings-rows.ts) · [Notice](../../packages/plugin-services/src/obsidian/library-scope/notices.ts)
 
 ## Item Lookup lifecycle
 
@@ -141,7 +130,7 @@ handle owns the fiber, and transfer interrupt ownership between startup
 and waiting without a gap. When a new search supersedes an old one, make
 the replaced waiter follow the newest answer so its renderer cannot show
 an outdated list. Unload and session closure interrupt work and answer
-empty at the Promise edge. [Item Lookup](../../packages/plugin-services/src/obsidian/item-lookup/service.ts) · [Promise edge](../../packages/plugin-services/src/obsidian/item-lookup/handle.ts)
+empty at the Promise edge.
 
 ## Note Index startup and invalidation
 
@@ -182,21 +171,3 @@ Plain Literature Note and link resolution reads frontmatter directly so
 they work before the scan. Convert YAML Date values at the host edge.
 Parse timestamps with offsets directly and interpret a datetime without
 an offset in the local timezone.
-
-Fixtures model cold startup and runtime enablement, including the
-Metadata Cache listener's registration order. Recursive Properties can
-fail serialization and later input still needs to reach the consumer.
-The event benchmark measures the real Note Index over 50,000 events per
-burst, with acquisition and assertions outside the timed work.
-[Note Index](../../packages/plugin-services/src/obsidian/note-index/service.ts) · [Active note atoms](../../packages/plugin-services/src/obsidian/note-index/atoms.ts) · [Host fixture](../../packages/plugin-services/src/obsidian/note-index/__fixtures__.ts)
-
-For worker log verification, mark the file end before refresh and wait
-for its database-open record before counting worker-only debug categories.
-Debug includes snapshot and Item Index records. Info keeps the open
-record and drops debug output. Repeat the refresh while the new level
-propagates to the worker.
-
-Rename the saved destination while the plugin is disabled in the
-startup-scan test. This makes startup reconcile the saved setting
-instead of handling a live rename event.
-[Fresh destination case](../../packages/e2e/src/fresh-destination.e2e.ts)

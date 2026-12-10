@@ -21,7 +21,6 @@ After [ADR 0093](0093-the-query-views-and-the-library-view-are-two-layered-packa
 
 - A new service is one `serviceGroup` in its owner's feature. A new feature is one entry in `features.ts` plus its tab and menu ids in `host.ts`. The app holds no shared setting page and no `obsidian://` handler.
 - The service start order is derived from the tags, not hand-written strata, breaking ties base-first inside a feature (for example AnnotationRepository before ExcerptPreparation/ExcerptDisplays, GraphCitations before AnnotationPopover). Registration layers acquire concurrently after the service groups. Menu rows, tab pages, and editor-suggest order stay as the host declares them.
-- `packages/annotations/src/desktop/__fixtures__/reader-host.ts` tests the annotations' ports over the full `platform` with stubs (`ZoteroReads`, `FileSystem`, `ZoteroPref`, `ZoteroHttp`, `LocalServer`, `AnnotationNoteActions`, `AnnotationViewReveal`, `PdfTargetReader`, and `ShowInLibrary`), while ZotLit Reader's own composition lives in `apps/reader/src/features.ts`.
 - A feature that both ZotLit and ZotLit Reader need goes into a shared package and into each host's feature list; a feature of one plugin reaches the other only through `@zotlit/reader-api`.
 - Runtime-zone checks on the Mobile host follow [ADR 0117](0117-runtime-zones-are-checked-by-the-module-graph.md).
 
@@ -45,19 +44,7 @@ Use Obsidian's SecretStorage for remembered write authorization so the user can 
 
 ## Desktop host seams
 
-The desktop host supplies the embedded ZoteroReads and citation parsing worker bundles. Its Electron preflight checks the build-time minimum from package metadata before acquiring plugin resources and points users of older installers to the update notice. The End-to-end Run sees the composed service handle through a type-only entry. Tailwind scans the bundled packages through explicit sources. The repository lint checks that list against the plugin package manifest.
-
-Bundle-time declarations describe the worker source strings and the two Pandoc Lua variants. A host test can use a stub graph while checking composition.
-
-The mobile fixture lists each Obsidian feature value and replaces the Node-only ports with stubs. Its type program excludes desktop registrations so those open registry entries cannot require desktop-only services. The runtime proof supplies memory-backed Obsidian sources, an empty settings store, and no graph view. Keep the stub Profile registry unloaded to avoid reading documents. The feature and port checks show that the graph can compose with supplied host capabilities.
-
-Profiles leads the settings pages because it extends the default Profile controls on the top page. Tests exercise the composed definition tree, including sibling ids and row order across feature slots. A snapshot of the real tree catches an accidental slot reorder. A lower bound on visited ids guards against testing an empty tree. The deep-link cases use ids from that same tree because links can fail silently when a definition is renamed. When tests need only a subset of services, install stubs for the other ports that fail if they are read. A tab rebuild test changes the reminder flags, the Language Pack, and other settings through the subscriptions and verifies which changes affect definitions.
-
-## Protocol integration tests
-
-Tests register protocol handlers and Local Server request subscriptions against the same per-case service context, with the test Scope owning both lifetimes. A dispatch joins the registered handler's fiber before asserting on its effects. Modal fixtures permit a test to hold the dialog open until scope closure, or to run its callback within the test layer. Cases that only check the modal opening can leave that bridge stubbed. The app stub supplies an undefined React marker so Vitest can print an unexpected value without triggering the stub's missing-member error.
-
-The desktop annotations composition extends the Obsidian feature with filesystem-backed Excerpt Images and recovery, the Target Opener and attachment commands, and the `open-attachment` protocol. Its test host supplies the platform and stub ports so adding a port to annotations requires a corresponding provider in the fixture. The runtime test builds the graph over in-memory Obsidian storage. The fixture models a closed Local Server without Zotero pushes and an absent Annotation View. [Feature](../../packages/annotations/src/desktop/feature.ts) · [Host fixture](../../packages/annotations/src/desktop/__fixtures__/reader-host.ts)
+Profiles leads the settings pages because it extends the default Profile controls on the top page.
 
 ## Native leaf and window state
 
@@ -78,14 +65,6 @@ and review use that list. Review also includes the separately named
 static lists in Tailwind sources, Turbo review inputs, and the review
 TypeScript program against the derived list. The Resource Pack bundles
 no Plugin Packages.
-
-The reload regression cases observe unterminated workers, listeners and
-Live Updates servers by port. Cancel a startup while it still waits for
-its services. For the overlapping-start case, hold the old instance's
-settings read while creating the new instance, then check the App's
-release handoff. Read current services from the instance now running.
-The timing bound covers the internal waits and window restarts.
-[Reload cases](../../packages/e2e/src/window-reload.e2e.ts)
 
 ### Host entry and body
 
@@ -113,10 +92,6 @@ host supplies preferences, Local Server, Zotero HTTP, and ZoteroReads
 ports. Use one installed Resource Pack watch across Managed Binaries.
 Refresh Library Scope when the database updates or a Library changes.
 Each Feature file-menu entry supplies a section and the host orders
-entries inside the section. Settings tests keep unrelated subscriptions
-quiet while exercising Language Pack and settings updates.
+entries inside the section.
 [Entry](../../packages/plugin-shell/src/obsidian/entry.ts) ·
 [Desktop body](../../apps/obsidian/src/zt-body.ts)
-
-Host bundler definitions supply the Plugin Kernel build environment
-constants.

@@ -10,7 +10,7 @@ The Obsidian query adapter runs queries, schema reads, projection, and answer en
 
 Cooperative scheduling alone cannot bound renderer garbage-collection pauses, and transferring a complete large JSON string back into the renderer can itself block the interface. Worker isolation and chunked delivery address both causes. Responsiveness measurement checks renderer timer gaps throughout the worker call, including chunked transfer and file publication. Execution slices and encoding steps retain the spec's 16 ms p99 and 32 ms maximum limits in the worker; renderer gaps are an additional check against those limits. Total-time and cancellation budgets still apply.
 
-Cancellation is cooperative at the engine's scheduler yields and stream/file steps. A hung worker follows the shared ZoteroReads heartbeat and recovery path; a query does not terminate the worker used by the other readers. Measurement aggregates statement events and heap samples in the worker before returning compact diagnostics to the renderer.
+Cancellation is cooperative at the engine's scheduler yields and stream/file steps. A hung worker follows the shared ZoteroReads heartbeat and recovery path; a query does not terminate the worker used by the other readers.
 
 `consumeQuery` starts a consumer after ordering establishes the normalized request, count, and truncation. It hydrates and projects one chunk, awaits the consumer write, and then proceeds. A successful end returns the consumer's value; consumer failure or interruption stops further reads. `collectQuery` collects these same chunks into the complete Query Result. The CLI encodes them incrementally into UTF-8 byte chunks for the window delivery module ([ADR 0121](0121-the-window-delivers-a-zotlit-query-answer.md)), so an export retains one projected chunk rather than every projected value. Unlimited ordering still retains the compact matches and sort keys.
 
@@ -36,9 +36,7 @@ Load only filter, sort, and group fields in the scan pass. A match retains its s
 
 Order missing sort values last in both directions. Break final record ties by Indexed Key. A Zotero Key has a fixed length so comparing the bare keys first gives the same order, and matching keys from two Libraries then compare by Indexed Key. When distinct group strings collate equally, compare code units to keep group order independent of read order. Tuning changes the amount of work done per step and the plan chosen while preserving the Query Result.
 
-## Candidate plan verification
-
-Check candidate results against the evaluator, including long membership lists, sparse Libraries, literal wildcards, and Unicode folding. Use expected keys independent of the folding being tested. Use the production scheduler for the 10,000-argument membership test, because a per-operation pause would add many host tasks. The large Parent Record case has a longer timeout to accommodate fixture seeding and reading. Count work at the reader seam so unrelated children and children from other Libraries cannot silently exhaust a selective plan's budget.
+Count work at the reader seam so unrelated children and children from other Libraries cannot silently exhaust a selective plan's budget.
 
 ## Source reads and record hydration
 
@@ -54,22 +52,8 @@ Read the Query Clock once. Take the instant from Effect's Clock and the time zon
 
 Give each run its own scheduler because it holds the current slice. Use a 4 ms budget to leave margin for the next synchronous reader under the 16 ms responsiveness target. An operation-count scheduler can let a query block the renderer because a small count can include expensive synchronous reads. Resume in a MessageChannel task to avoid timer clamping and return to the host between slices. Close the channel once no resume waits. An open listener can keep a Node process alive. A test or measurement can observe both sides of each pause with the scheduler's monotonic time. The default observer has no side effects.
 
-## Integration test boundaries
-
-Use `packages/item-query/src/query-items.test.ts` to compare candidate and forced-scan results for large integers and a SQLite REAL whose JavaScript string denotes a different exact integer. Read the bound ID slots when testing hydration. The page cursor is a separate parameter. A projection-only relation loads only returned IDs, and a requested sort field can load before projection. Test a failed reader after a successful layout check so the failure exercises the statement path.
-
-Test the candidate cap against each Library's total rows, including rows that the universe drops. Keep fixture cases whose candidate count fits one Library's cap and exceeds another's to verify independent plan selection. Include a valid candidate set that spans multiple universe and hydration chunks.
-
-Incremental consumption supplies the full match count to the consumer summary. The collected Query Result omits that count. Keep each execution's row state separate, including a repeated execution of the same Effect. Await each write and end the operation on a failed write without starting another projection read.
-
 ## Parity and resource tests
-
-Use the statements and pauses from the two observer services to test execution bounds without a wall-clock assertion. Warm the layout check before comparing statement indices on a shared database copy. Count distinct Item IDs for hydration because one row can carry one field value of an Item. Test candidate statements at the cap plus one look-ahead row. The resource fixtures include thousands of Annotations under one parent to distinguish the child page size from the distinct-parent cap. Check that candidate fallback stops the candidate read and that hydration reads every needed child. Compare merge steps by their observed pauses and check the same sorted result for every step size. For cancellation, abort in the statement step or in the host task that ends a pause. The interrupted fiber may take one final pause, and it must start no further statement.
-
-Use the forced Library scan to compare complete wire results and typed failures for each plan and chunk size, including Libraries on opposite sides of their caps. The cases in `packages/item-query/src/__fixtures__/scenario-queries.ts` also pin Indexed Keys derived independently from the scenario seed so a regression shared with the scan can fail the suite. Exercise pause methods separately from semantic parity. Run a parity check after dropping the Tag and field-value indexes to show those indexes affect only the plan's cost.
-
-Count retained rows through `WeakRef` in `packages/item-query/src/retention.test.ts`. Keep V8's optimizing compilers off for that file. A pending compilation can temporarily keep a page or chunk alive through its closure. Collect twice at a statement boundary because the first collection can finish marking that started while the previous page was live. Take the projection sample after the scan releases pages and retains matches. Grouped queries retain up to the limit plus one per group. After a run resolves, yield a bounded number of host tasks and collect again to check that the runtime releases the last chunk.
 
 Limit static Query Schema values to the build entry and its description modules. The runtime entry can export schema types. It supplies function definitions to in-process editors, and the generated Query Schema supplies the agent contract. Read custom-field capabilities from the active source. Use the database readers' typed failures on the public query operations.
 
-Use equality or membership in a literal list to lower an Indexed Key selection for one Library. A computed or invalid member leaves selection to the evaluator. Check those paths and shared semantics on both the highest and lowest supported Zotero layouts. Read-only tests can share a scenario copy. A mutating test opens its own. Test suspension across reader boundaries with a deterministic cost per statement. A pause callback can abort while the fiber is still waiting to resume. Observers can omit recorded statements so the test harness releases observed rows. Capability sweeps use the production scheduler because yielding after every operation adds a host task per step. Large relation-budget fixtures have a longer timeout because they seed and read up to 10,000 records.
+Use equality or membership in a literal list to lower an Indexed Key selection for one Library. A computed or invalid member leaves selection to the evaluator.

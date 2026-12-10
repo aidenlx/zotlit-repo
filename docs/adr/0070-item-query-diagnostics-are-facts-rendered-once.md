@@ -6,7 +6,7 @@ In the Item Query CLI Contract ([ADR 0065](0065-item-query-cli-is-versioned-and-
 
 A request can set `onFormulaFault: "leave-out"` ([#1503](https://github.com/aidenlx/zotlit/issues/1503)). The query then leaves out each Formula with a mistake and each Formula that reads one, and gives the Diagnostic of each in `formulaDiagnostics` beside the rows; a Formula that nothing reads gives no warning. The Query View uses this policy, and it shows the engine's sentences for these Diagnostics, `reads-faulted-formula` included, in place of a sentence from its own message catalog. The CLI keeps `"fail"`: the first root Fault fails the request, and its answer does not change. The leave-out policy needs no poison node.
 
-The base diagnostic builder and the rejection adapter that four `zotlit:*` namespaces share live in one shared module of the Obsidian app, with no wire change. The rich part stays in the engine with one adapter; it lifts into the shared module when a second CLI reports a fault in caller-written text from a span ZotLit computes, which the Template Workbench is first to need ([#1392](https://github.com/aidenlx/zotlit/issues/1392)).
+The base diagnostic builder and the rejection adapter that four `zotlit:*` namespaces share live in one shared module of `@zotlit/obsidian-kit`, with no wire change. The rich part stays in the engine with one adapter; it lifts into the shared module when a second CLI reports a fault in caller-written text from a span ZotLit computes, which the Template Workbench is first to need ([#1392](https://github.com/aidenlx/zotlit/issues/1392)).
 
 Considered and rejected: sentences composed at each fault site, which gave sixteen sites their own prose and one generic hint for most argument faults, and which four blinded agents scored between 3.1 and 3.9 of 5 while reporting five of eight never-matching filters to the user as true empty results; rendering in the Obsidian adapter, which would put the renderer and the registries it reads in two packages; a shared diagnostic package upfront, which would be a seam with one adapter; a multi-error accumulator in the validator for the CLI, which needs a poison node and stays deferred, with the wire shape ready for a `diagnostics` list; list element types and closed value sets, which arrive as additions and are out of this decision.
 
@@ -25,8 +25,6 @@ Serialize Formula lists element by element. A scalar can flow directly, a calend
 ## Excerpts and regression tests
 
 Use UTF-16 offsets with an exclusive end. Keep excerpts bounded and account for escape characters when placing the caret. Show a visible mark for a zero-width span. An unmatched delimiter gets a second mark. If that opener is outside the fault excerpt, use its own bounded excerpt. Keep Query Context when checking a suggested correction. Offer a correction only when it preserves the comparison and surrounding text and can be validated. A warning marks operands without changing their evaluation. Render adapter rejections from their structured facts through the same report path, independent of the adapter or validation library.
-
-Formula policy tests generate reproducible requests with a fixed seed, and add a named regression case when a generated request fails. The oracle plans each Formula alone with its reads stubbed where any value type is legal. It uses strongly connected components to find cycles independently of the planner. Shuffle projection fields to vary planning order. Compare original text order for the first fault while allowing the source check to select any implicated Formula where order is unspecified. Golden diagnostic cases exercise the full report, excerpt and caret, while decoder tests keep the structured input facts. Reuse read-only scenarios and open a separate database for a case that mutates the source.
 
 The query reports warnings for the filter and each reached Formula in their own source text order.
 
@@ -65,38 +63,9 @@ shared by Query View and the Match editors. Omit a hint that only repeats the
 expected forms, and show a correction list when there is more than the one a
 hint can name. Keep only the line where the fault starts and count code
 points in that displayed line. Mark a zero-width fault with one character.
-[View diagnostic](../../packages/obsidian-kit/src/reader-diagnostic.ts)
 
-The Workbench CLI renders golden Diagnostic Reports from fixed Fault
-values so the contract check does not depend on a template engine.
-[Workbench envelope tests](../../packages/template-workbench/src/desktop/cli/envelope.test.ts)
+Keep a wavy fault underline and omit the gutter and hover tooltip. The Name field has initial focus. Block saves for text that fails syntax checking. New Formulas save through Add Formula, and an existing Formula saves as it is edited or its page closes. Show an engine fault only for the saved expression that produced it.
 
-### Formula field and dependent results proof
+When one Formula is invalid, report separate diagnostics for it and its dependents in one run while preserving other columns. A filter that reads a failed Formula clears the rows, and a removed Formula leaves its filter reference with a diagnostic. For a per-record Error Value, draw a mark without placeholder text and keep the other row values.
 
-Wait for the expression field's input update and subsequent
-diagnostic frame. Use `aria-invalid` from that frame to confirm
-a previous underline cleared. Keep a wavy fault underline and
-omit the gutter and hover tooltip. Check focus chrome against
-the native text input. The Name field has initial focus. Block
-saves for text that fails syntax checking. New Formulas save
-through Add Formula, and an existing Formula saves as it is
-edited or its page closes. Show an engine fault only for the
-saved expression that produced it.
-
-Compare Formula results with ZotLit Query across a tab, embed,
-Query Block, and List. When one Formula is invalid, report
-separate diagnostics for it and its dependents in one run while
-preserving other columns. A filter that reads a failed Formula
-clears the rows, and a removed Formula leaves its filter
-reference with a diagnostic. For a per-record Error Value, draw
-a mark without placeholder text and keep the other row values.
-
-[Formula cases](../../packages/e2e/src/query-view-properties.e2e.ts)
-
-A malformed filter can keep the previous cards and their count
-while the view reports the fault. Lint marks may finish after the
-row renders, so wait for the expected span and check that there is
-no empty hover tooltip. Report the expected syntax tokens once at
-the offending location.
-
-[Filter diagnostic cases](../../packages/e2e/src/query-view.e2e.ts)
+A malformed filter can keep the previous cards and their count while the view reports the fault. Report the expected syntax tokens once at the offending location.

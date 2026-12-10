@@ -4,17 +4,6 @@ The borrowed client of ZoteroReads ([ADR 0068](0068-the-zotero-database-runs-in-
 
 `ZoteroDatabase` (`packages/db/src/client/database.ts`, exported from `@zotlit/db`) is Drizzle's `SQLiteAsyncDatabase<"sync", unknown, typeof relations>`: the SQLite database of Drizzle in the synchronous result mode, over the Zotero relations. Every query, reader, layout read and template context of `@zotlit/db`, the Item Query engine, the Template Workbench snapshot and the ZoteroReads handlers take it as a value.
 
-```text
-desktop host / Node test                 mobile host (later)
-  @zotlit/db/client/node                   SQLite-WASM adapter in a Web Worker
-  (node:sqlite, DatabaseSync)              (opfs-sahpool, synchronous)
-          \                                 /
-           ──────── ZoteroDatabase ─────────
-                        │
-     @zotlit/db queries · layout · contexts · item-query readers
-     @zotlit/item-query · ZoteroReads handlers · workbench snapshot
-```
-
 - **The Drizzle type is the port.** The engine calls only Drizzle: `db.query.*` (RQB v2), `db.select`, `db.$count`, and `.prepare()` with `.all` / `.get`. It opens no transaction, registers no SQL function or collation, and reads no raw handle. So the Drizzle database type is the whole contract, and a raw-statement port would add a seam that nothing calls. The run result stays `unknown`, because each driver has its own (`StatementResultingChanges` for `node:sqlite`, `void` for sql.js) and the engine writes nothing.
 - **Adapters are leaves.** `@zotlit/db/client/node` is the one module that imports `node:sqlite`. Its `NodeDatabaseClient` is `ZoteroDatabase` plus the `$client` handle; only the code that opens or closes a connection names it: the desktop source and connection lifecycle of ZoteroReads, and Node tests.
 - **One synchronous variant.** The asynchronous `sqlocal` client and the `…Async` query twins had no reader and are gone. The asynchronous boundary stays the ZoteroReads RPC.

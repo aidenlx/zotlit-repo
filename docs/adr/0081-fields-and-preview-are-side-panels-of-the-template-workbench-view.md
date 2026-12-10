@@ -25,7 +25,7 @@ Note Preview is never used without its editor, and Template Data Explorer is rar
 
 ### One Fields Panel, in the Fields popover or docked
 
-One Fields Panel (`FieldsPanel` in `packages/template-workbench/src/obsidian/workbench-ui/fields-panel.tsx`) provides the same content and action at every width, in two presentations (spec [#1962](https://github.com/aidenlx/zotlit/issues/1962), tickets [#1963](https://github.com/aidenlx/zotlit/issues/1963)–[#1969](https://github.com/aidenlx/zotlit/issues/1969)):
+One Fields Panel (`FieldsPanel` in `packages/template-workbench/src/desktop/view/fields-panel.tsx`) provides the same content and action at every width, in two presentations (spec [#1962](https://github.com/aidenlx/zotlit/issues/1962), tickets [#1963](https://github.com/aidenlx/zotlit/issues/1963)–[#1969](https://github.com/aidenlx/zotlit/issues/1969)):
 
 - **Fields popover and docked panel.** The Fields action ("Fields", lucide `braces`, also "Show fields" in the pane menu) opens the Fields Panel. Unpinned, it stands in a non-modal `PinnedPopover` inset at the right edge of the view (as tall as the view minus `--size-4-2` on top, right, and bottom), following resizes with no scrim, no inert background, and no Tab trap so editor and Preview stay usable. Opening focuses field search; a second press, outside press, close button, or Escape closes it (returning focus to the action except on outside press). Insert closes it and leaves focus in the editor after the inserted field; Shift on Insert keeps it open with focus on that row's Insert button. Repair commands close it and move focus to the revealed target.
 - **Pinning and docking.** Pinning from the panel header docks the panel as a non-modal leading column before the editor (width 240–480 px, resizable by drag, keys, and the "Resize fields" size menu) while room leaves the editor 360 px beside a 240 px panel and handle (`canPin`). When docked, the Fields action hides or shows it while keeping the pin (`hidden`); where the view lacks room, the pin is disabled with "Widen the view to pin" and a pinned panel notes "Pinned · opens over the editor in narrow views". Pinning focuses the docked search; unpinning opens the popover; a restored or widened dock takes no focus; hiding or collapsing a focused dock returns focus to the Fields action.
@@ -88,14 +88,7 @@ positions to the current draft. Drop the value of a removed row but
 keep its diagnostic without a row number. Memoize the result for the
 same attempt and draft so an unchanged read keeps its identity.
 
-The Preview, Properties example, and Name example share the pending
-state mapping. A pending live check shows rendering when there is no
-output yet. On demand can leave a result waiting for Run. A host hold
-blocks a new render and can leave previous output visible. An invalid
-draft uses the failure state, with retained output only when that
-surface produced it. An empty surface has no previous preview to
-describe.
-[Render scheduler](../../packages/template-workbench/src/obsidian/workbench-ui/scheduler-atoms.ts) · [Pending view](../../packages/template-workbench/src/obsidian/workbench-ui/pending-view.ts)
+The Preview, Properties example, and Name example share the pending state mapping. A pending live check shows rendering when there is no output yet. On demand can leave a result waiting for Run. A host hold blocks a new render and can leave previous output visible. An invalid draft uses the failure state, with retained output only when that surface produced it. An empty surface has no previous preview to describe.
 
 ### Per-editor view state
 
@@ -115,12 +108,7 @@ popover, so a later resize cannot reopen it. Only reader actions open
 the undocked popup. Keep the Fields live region across popup closure
 and count repeated announcements.
 
-Scope clipboard, chooser, and partial creation commands to their
-surfaces. A failed choice acts as dismissal, and failed creation leaves
-the text alone. Retry Match reads through their revision and retry
-signals. Treat a failed Match evaluation as failed even if its cause
-was a defect.
-[Workbench model](../../packages/template-workbench/src/obsidian/workbench-ui/model.ts)
+Scope clipboard, chooser, and partial creation commands to their surfaces. A failed choice acts as dismissal, and failed creation leaves the text alone. Retry Match reads through their revision and retry signals. Treat a failed Match evaluation as failed even if its cause was a defect.
 
 ### Placement and sizing
 
@@ -144,26 +132,9 @@ the drag ends. Use the current model size for each key press so rapid
 presses each count. The size menu reaches every handle without a drag
 and disables actions at their limit or default.
 
-Use a labeled separator for each handle. Its orientation describes
-the line it draws. Report the drawn size on the handle and announce a
-menu resize separately because it leaves focus in the menu. If a dock
-that held focus disappears, return focus to the Fields action. A
-development cleanup replay on a dock that still stands keeps its
-focus. Keep insertion announcements outside the Fields popup so
-closing it does not hide them from the live region.
-[Panel placement](../../packages/template-workbench/src/obsidian/workbench-ui/panel-layout.ts) · [Panel handles](../../packages/template-workbench/src/obsidian/workbench-ui/panels.tsx) · [Panel size menu](../../packages/template-workbench/src/obsidian/workbench-ui/panel-menu.ts)
+Use a labeled separator for each handle. Its orientation describes the line it draws. Report the drawn size on the handle and announce a menu resize separately because it leaves focus in the menu. If a dock that held focus disappears, return focus to the Fields action. A development cleanup replay on a dock that still stands keeps its focus. Keep insertion announcements outside the Fields popup so closing it does not hide them from the live region.
 
-Name the docked panel and popup by their visible title. The Fields
-action discloses the region currently open. A user-opened panel
-focuses search and falls back to its pin button before there is an
-Item. A restored dock leaves focus alone. An unavailable pin uses
-`aria-disabled` so it retains focus and can explain its state.
-In the panel, Escape closes details, then clears search, then passes
-to the host. An active input method owns Escape. The panel's live
-region describes insertion and explains when there is no insertion
-target. Name field rows by their label and describe them by their
-value.
-[Fields Panel](../../packages/template-workbench/src/obsidian/workbench-ui/fields-panel.tsx)
+Name the docked panel and popup by their visible title. The Fields action discloses the region currently open. A user-opened panel focuses search and falls back to its pin button before there is an Item. A restored dock leaves focus alone. An unavailable pin uses `aria-disabled` so it retains focus and can explain its state. In the panel, Escape closes details, then clears search, then passes to the host. An active input method owns Escape. The panel's live region describes insertion and explains when there is no insertion target. Name field rows by their label and describe them by their value.
 
 ### Item row and result display
 
@@ -176,13 +147,7 @@ that row. A whole-surface failure can retain the last output from
 that surface. A failure earlier in the pipeline can leave a surface
 unavailable without blaming its template.
 
-Keep stale and failure notices visible while the host's Markdown
-renderer works. Only the output waits for that renderer. Leave the
-file name to a host header if it already shows it. Show the final
-Properties fold in the note preview. Offer Show problem when the
-editor is available. A parser failure opens the editor's findings
-because no render diagnostic exists.
-[Example state](../../packages/template-workbench/src/obsidian/workbench-ui/example-state.tsx) · [Item row](../../packages/template-workbench/src/obsidian/workbench-ui/item-row.tsx) · [Preview result](../../packages/template-workbench/src/obsidian/workbench-ui/result-column.tsx)
+Keep stale and failure notices visible while the host's Markdown renderer works. Only the output waits for that renderer. Leave the file name to a host header if it already shows it. Show the final Properties fold in the note preview. Offer Show problem when the editor is available. A parser failure opens the editor's findings because no render diagnostic exists.
 
 Use one list item formatter for the tree preview, list shape, and insertion snippets. A list property uses the joined form. A loop snippet emits Markdown list lines. The Workbench Item selection carries either the built-in Sample Item ID or an Item key supplied by the host.
 
@@ -240,10 +205,6 @@ from current editor space. An older Fields column without a pin carries no
 dock state. Restore transient selection and scroll only for the document and
 Item that saved them, with independent decoding once that context is known.
 
-[Desktop model](../../packages/template-workbench/src/desktop/view/model.ts) ·
-[Fields panel](../../packages/template-workbench/src/desktop/view/fields-panel.tsx) ·
-[Window layout](../../packages/template-workbench/src/desktop/view/layout.ts)
-
 Close the native Item and annotation choosers when their Effect is
 interrupted. A reader dismissal returns an empty choice to the caller.
 
@@ -253,12 +214,7 @@ placeholders in Preview without reporting valid Query text as a problem.
 
 ### Desktop layout and input proof
 
-In the desktop cases, switch one Item and verify the editor, Fields,
-and Preview together. Keep one chooser beside the Item name even
-when the name truncates. A popout chooser belongs to its requesting
-view even if the main window last had focus. Label the panels by
-reference so Obsidian's tooltip handling leaves them alone. Check
-consistent space around the tabs with and without docked Fields.
+Keep one chooser beside the Item name even when the name truncates. A popout chooser belongs to its requesting view even if the main window last had focus. Label the panels by reference so Obsidian's tooltip handling leaves them alone.
 
 Measure Preview against the panels' container below the Item row.
 The side column can exceed forty percent while the editor keeps
@@ -292,7 +248,4 @@ the reader's editor hotkey. Collapsing a section holds its header in
 place, including at the end of the list. Re-expansion leaves a
 previously selected row where it would appear without scrolling to it.
 
-The Help menu opens at its view action. Preview and Fields own
-their header actions. Preview contains its own settings and Fields
-contains Item and Template Data actions.
-[Template Workbench cases](../../packages/e2e/src/template-workbench.e2e.ts)
+The Help menu opens at its view action. Preview and Fields own their header actions. Preview contains its own settings and Fields contains Item and Template Data actions.

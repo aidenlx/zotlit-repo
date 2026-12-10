@@ -13,8 +13,7 @@ Package boundaries keep `@zotlit/db` driver-neutral (usable in a mobile SQLite-W
 ## Fixture and driver contracts
 
 - Query tests can build the shared hand-written table subset; scenario tests copy the pristine Zotero 10 database (in memory by default, or in a disposable temporary directory for file-based tests) so Zotero supplies lookup tables, triggers, and foreign keys. Seeds resolve lookups by name, identify cross-library rows by Indexed Key, and bind SQLite INTEGER values as `bigint`.
-- Optional lowest-layout tests (`ZOTLIT_SCENARIO_LAYOUT`) drop normalized columns (migration 126) and client version columns (migration 129) and stamp userdata 125 / compatibility 7. The pristine template path resolves relative to the workspace package without adding a package edge back to `@zotlit/scripts`. A failing client factory releases the connection and directory.
-- Statement and compile counters wrap preparation before the first query. The bulk library stays separate from the small exact-row scenario (which covers field aliases, custom-name collisions, date precision, case-sensitive tags, repeated leaf collection names, trashed ancestors, identical bare keys across libraries, and trashed child rows).
+- The pristine template path resolves relative to the workspace package without adding a package edge back to `@zotlit/scripts`. A failing client factory releases the connection and directory.
 - The driver conformance suite imports no `node:*` modules so it runs identically against Node SQLite and SQLite-WASM in a Worker.
 
 ## Considered Options
