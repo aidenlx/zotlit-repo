@@ -17,6 +17,7 @@ import {
   floorWorker,
   ROOTS,
 } from "../floor-worker.ts";
+import { FLOOR_FILL } from "../../web-worker.ts";
 import type { PassAnswers, PassJob, PassQuery, PassResult } from "./pass.ts";
 
 const HERE = import.meta.dirname;
@@ -34,7 +35,7 @@ export async function passFiles(): Promise<PassFiles> {
       entry: join(HERE, "worker.ts"),
       runtime: RUNTIMES.webWorker,
       form: "string",
-      scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
+      fill: FLOOR_FILL,
       config: {
         ...root!.config,
         plugins: [
@@ -187,10 +188,10 @@ export const pageExpression = (base: string, job: PageJob): string => `(async ()
   const floorUrl = URL.createObjectURL(new Blob([floor], { type: "text/javascript" }));
   const url = URL.createObjectURL(new Blob([${JSON.stringify(`self[${JSON.stringify(FLOOR_PIECE_URL_GLOBAL)}] = `)} + JSON.stringify(floorUrl) + ";\\n", text], { type: "text/javascript" }));
   const worker = new Worker(url);
+  const job = { ...${JSON.stringify(job)}, base, wasm: new Uint8Array(wasm), queries };
   const answer = await new Promise((resolve) => {
-    worker.onmessage = (e) => resolve(e.data);
+    worker.onmessage = (e) => e.data.listening ? worker.postMessage(job, [wasm]) : resolve(e.data);
     worker.onerror = (e) => resolve({ error: "The Worker failed: " + (e.message || "no message") + " at " + (e.filename || "?") + ":" + e.lineno + ":" + e.colno });
-    worker.postMessage({ ...${JSON.stringify(job)}, base, wasm: new Uint8Array(wasm), queries }, [wasm]);
   });
   worker.terminate();
   if (!answer.result) return answer;
@@ -225,17 +226,14 @@ export async function passInNode(
   try {
     const answer = await new Promise<{ result?: PassResult; error?: string }>(
       (resolve) => {
-        worker.addEventListener("message", (event: MessageEvent) =>
-          resolve(event.data as never),
-        );
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if ((event.data as { listening?: true }).listening)
+            worker.postMessage({ ...job, base: server.base, wasm });
+          else resolve(event.data as never);
+        });
         worker.addEventListener("error", (event: ErrorEvent) =>
           resolve({ error: String(event.message) }),
         );
-        worker.postMessage({
-          ...job,
-          base: server.base,
-          wasm,
-        });
       },
     );
     if (!answer.result) throw new Error(answer.error);

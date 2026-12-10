@@ -28,7 +28,8 @@ it("deletes and rebuilds a store that a newer version wrote", async () => {
   const name = `${appId}-zotlit-citation-index`;
   await writeNewerStore(name);
   try {
-    using store = await openRebuiltCitekeyStore(appId);
+    const store = await openRebuiltCitekeyStore(appId);
+    using _close = { [Symbol.dispose]: () => store.close() };
     await store.put({
       path: "draft.md",
       mtime: 1,

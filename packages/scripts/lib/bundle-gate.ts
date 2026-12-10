@@ -6,9 +6,16 @@ import type { Selector } from "lightningcss";
 import { transform } from "lightningcss";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { createContext, runInContext } from "node:vm";
+import type { ESTree } from "vite";
 import { parseSync } from "vite";
 
+import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
+import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
+
 import {
+  apiOf,
   isGlobalRequire,
   isGuardedByTypeof,
   isReference,
@@ -76,30 +83,40 @@ export function checkModuleLevelRequires(
   return [...failures].toSorted();
 }
 
+/** `globalThis.Buffer` gives undefined where the runtime lacks it, and `?.` stops there. */
+const allowsMissing = (
+  api: string,
+  parent: ESTree.Node | undefined,
+  key: string,
+) =>
+  key === "object" || key === "callee"
+    ? parent !== undefined && "optional" in parent && parent.optional === true
+    : !api.includes(".");
+
 export function checkFreeGlobals(
   file: string,
   code: string,
   runtime: Runtime,
 ): string[] {
-  const lacking = new Set(runtime.withoutGlobals);
+  const lacking = new Set(runtime.withoutApis);
   const first = new Map<string, string>();
   if (lacking.size === 0) return [];
   walkScopes(
     parseSync(file, code).program,
     ({ node, parent, key, path, resolve }) => {
+      if (node.type === "Identifier" && !isReference(parent, key)) return;
+      const api = apiOf(node, resolve);
       if (
-        node.type === "Identifier" &&
-        lacking.has(node.name) &&
-        !first.has(node.name) &&
-        isReference(parent, key) &&
+        api !== undefined &&
+        lacking.has(api) &&
+        !first.has(api) &&
         !(parent?.type === "UnaryExpression" && parent.operator === "typeof") &&
-        resolve(node.name) === undefined &&
-        !isGuardedByTypeof(path, node.name)
+        !(
+          node.type === "MemberExpression" && allowsMissing(api, parent, key)
+        ) &&
+        !isGuardedByTypeof(path, api)
       )
-        first.set(
-          node.name,
-          code.slice(Math.max(0, node.start - 40), node.end + 40),
-        );
+        first.set(api, code.slice(Math.max(0, node.start - 40), node.end + 40));
     },
   );
   return [...first.keys()]
@@ -162,6 +179,126 @@ export function checkBundleRuntime(
       ...developmentOnlyFailures(file, code, developmentOnly),
     ],
   };
+}
+
+const MOBILE_OBSIDIAN: unknown = new Proxy(function () {}, {
+  apply: () => MOBILE_OBSIDIAN,
+  get(target, key) {
+    if (key === "prototype") return target.prototype as unknown;
+    if (key === "Platform") return { isMobile: true, isMobileApp: true };
+    return key === "floor" || typeof key === "symbol"
+      ? undefined
+      : MOBILE_OBSIDIAN;
+  },
+});
+
+async function loadMain(
+  code: string,
+  onScope: (scope: Record<string, object>) => void = () => {},
+): Promise<{ readonly floor?: Floor; readonly errors: readonly unknown[] }> {
+  const module = { exports: {} as { readonly floor?: Floor } };
+  const context = createContext();
+  const scope = runInContext("globalThis", context) as Record<string, object>;
+  for (const name of Object.getOwnPropertyNames(globalThis))
+    if (!(name in scope))
+      Object.defineProperty(scope, name, {
+        ...Object.getOwnPropertyDescriptor(globalThis, name),
+        configurable: true,
+      });
+  Object.assign(scope, { window: scope, self: scope });
+  onScope(scope);
+  const load = runInContext(
+    `(function (module, exports, require) {${code}\n})`,
+    context,
+  ) as (module: object, exports: object, require: () => unknown) => void;
+  const errors: unknown[] = [];
+  const onError = (error: unknown) => errors.push(error);
+  process.on("unhandledRejection", onError);
+  try {
+    load(module, module.exports, () => MOBILE_OBSIDIAN);
+  } catch (error) {
+    onError(error);
+  }
+  // An import() that the entry starts while it loads runs in a later microtask.
+  await setImmediate();
+  process.off("unhandledRejection", onError);
+  return { floor: module.exports.floor, errors };
+}
+
+function recordReads(
+  scope: Record<string, object>,
+  api: string,
+  read: Set<string>,
+): void {
+  const path = api.split(".");
+  const name = path.pop()!;
+  const [global, prototype] = path;
+  if (global !== undefined && prototype === undefined) {
+    scope[global] = new Proxy(scope[global]!, {
+      get(target, key, receiver) {
+        if (key === name) read.add(api);
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    return;
+  }
+  const holder =
+    global === undefined
+      ? scope
+      : (Reflect.get(scope[global]!, "prototype") as object);
+  const value: unknown = Reflect.get(holder, name);
+  Object.defineProperty(holder, name, {
+    configurable: true,
+    get() {
+      read.add(api);
+      return value;
+    },
+    set(next: unknown) {
+      Object.defineProperty(this, name, { value: next, writable: true });
+    },
+  });
+}
+
+const LOAD_THE_REST =
+  "import the module that does it inside `load` of shellEntry (packages/plugin-shell/src/obsidian/entry.ts)";
+
+/** A `typeof` test of a floor API answers as it does at the floor, so it counts as no read. */
+function withoutTypeofTests(code: string, apis: readonly string[]): string {
+  let next = "";
+  let end = 0;
+  walkScopes(parseSync("main.js", code).program, ({ node, resolve }) => {
+    if (node.type !== "UnaryExpression" || node.operator !== "typeof") return;
+    if (!apis.includes(apiOf(node.argument, resolve) ?? "")) return;
+    next += `${code.slice(end, node.start)}"undefined"`;
+    end = node.end;
+  });
+  return next + code.slice(end);
+}
+
+export async function checkFloorLoad(
+  file: string,
+  code: string,
+): Promise<string[]> {
+  const { floor, errors } = await loadMain(code);
+  if (errors.length > 0)
+    return errors.map(
+      (error) =>
+        `${file} runs more than its entry while it loads, before the floor fill (${String(error)}): ${LOAD_THE_REST}`,
+    );
+  if (!floor)
+    return [
+      `${file} exports a plugin class with no floor, and its package.json names a Mobile floor: make the class with shellEntry (packages/plugin-shell/src/obsidian/entry.ts)`,
+    ];
+  const read = new Set<string>();
+  const apis = floorApis(floor);
+  await loadMain(withoutTypeofTests(code, apis), (scope) => {
+    for (const api of apis) recordReads(scope, api, read);
+    read.clear();
+  });
+  return [...read].map(
+    (api) =>
+      `${file} reads ${api} while it loads, before the floor fill: ${LOAD_THE_REST}`,
+  );
 }
 
 function sizeLine(
@@ -304,11 +441,10 @@ export async function checkBundle(
   const styles = profile.builtFiles.includes("styles.css")
     ? await readFile(join(distDir, "styles.css"), "utf8")
     : "";
-  const pack = await profile.checkMain(
-    mainJs,
-    JSON.parse(await readFile(join(appDir, "package.json"), "utf8")),
-    appDir,
-  );
+  const packageJson = JSON.parse(
+    await readFile(join(appDir, "package.json"), "utf8"),
+  ) as { obsidian?: { mobileFloor?: unknown } };
+  const pack = await profile.checkMain(mainJs, packageJson, appDir);
   const sizes = [
     sizeLine("main.js", Buffer.byteLength(mainJs), plugin.budget.mainJsBytes),
     sizeLine(
@@ -326,6 +462,9 @@ export async function checkBundle(
       ...checkSelectors("styles.css", styles),
       ...requires.failures,
       ...nodeWorkerFailures("main.js", mainJs),
+      ...(packageJson.obsidian?.mobileFloor
+        ? await checkFloorLoad("main.js", mainJs)
+        : []),
       ...(plugin.moduleLevelRuntime
         ? checkModuleLevelRequires("main.js", mainJs, plugin.moduleLevelRuntime)
         : []),

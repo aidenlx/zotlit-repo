@@ -696,7 +696,7 @@ export class MemoryStore implements CitekeyStore {
     return Promise.resolve();
   }
 
-  [Symbol.dispose](): void {}
+  close(): void {}
 }
 
 export interface CitationIndexHarness extends AsyncDisposable {

@@ -119,6 +119,7 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
+    "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
     "@zotlit/shared": "workspace:*",

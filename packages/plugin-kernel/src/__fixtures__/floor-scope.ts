@@ -1,6 +1,7 @@
 import { createContext, runInContext } from "node:vm";
 
 import type { Floor } from "#worker/fills.ts";
+import { floorApis } from "#worker/fills.ts";
 
 export interface FloorScope {
   readonly scope: object;
@@ -27,10 +28,21 @@ export function floorScope(
   const run = (source: string): unknown => runInContext(source, context);
   const scope = run("globalThis") as object;
   const get = (name: string) => Reflect.get(scope, name) as object;
-  for (const name of floor.globals) Reflect.deleteProperty(scope, name);
-  for (const [owner, name] of floor.statics)
-    Reflect.set(scope, owner, withoutStatic(get(owner), name));
-  for (const [owner, name] of floor.methods)
-    Reflect.deleteProperty(Reflect.get(get(owner), "prototype") as object, name);
+  const paths = floorApis(floor).map(
+    (api) => api.split(".") as [string, string?, string?],
+  );
+  // A global goes after its own methods.
+  for (const [owner, member, method] of paths.toSorted(
+    (a, b) => b.length - a.length,
+  )) {
+    if (member === undefined) Reflect.deleteProperty(scope, owner);
+    else if (method === undefined)
+      Reflect.set(scope, owner, withoutStatic(get(owner), member));
+    else
+      Reflect.deleteProperty(
+        Reflect.get(get(owner), "prototype") as object,
+        method,
+      );
+  }
   return { scope, run };
 }

@@ -31,10 +31,12 @@ async function workerModule(
     fixture = "scheduler-worker.ts",
     runtime = RUNTIMES.desktopWorker,
     notices,
+    fill,
   }: {
     fixture?: string;
     runtime?: Runtime;
     notices?: EmbeddedWorkerOptions["notices"];
+    fill?: EmbeddedWorkerOptions["fill"];
   } = {},
 ): Promise<string> {
   const plugin = embeddedWorker({
@@ -43,6 +45,7 @@ async function workerModule(
     runtime,
     form,
     notices,
+    fill,
     config: {
       mode: "production",
       define: {},
@@ -63,8 +66,11 @@ async function workerModule(
   );
 }
 
-async function workerSource(minify: boolean): Promise<string> {
-  const module = await workerModule(minify);
+async function workerSource(
+  minify: boolean,
+  options?: Parameters<typeof workerModule>[2],
+): Promise<string> {
+  const module = await workerModule(minify, "string", options);
   return JSON.parse(
     module.replace(/^export default /, "").replace(/;$/, ""),
   ) as string;
@@ -142,6 +148,43 @@ describe("embeddedWorker", () => {
     ).rejects.toThrow(
       "worker.js refers to require, which a Web Worker does not give",
     );
+  });
+
+  it.each([
+    ["Temporal", "floor-global-worker.ts"],
+    ["RegExp.escape", "floor-static-worker.ts"],
+  ])(
+    "stops the build of a Web Worker root that reads %s with no fill before it",
+    async (api, fixture) => {
+      const failure = await workerModule(false, "deflated", {
+        fixture,
+        runtime: RUNTIMES.webWorker,
+      }).catch(String);
+      expect(failure).toContain(
+        `worker.js reads the free global "${api}", which a Web Worker does not give`,
+      );
+      expect(failure).toContain(
+        "; give the root `fill` in its EmbeddedWorkerOptions, which starts it after the floor fill, or write the code without this API",
+      );
+    },
+  );
+
+  it("runs no module of a root with a fill before the fill loads it", async () => {
+    const source = await workerSource(false, {
+      fixture: "floor-global-worker.ts",
+      runtime: RUNTIMES.webWorker,
+      fill: {
+        start: resolve(import.meta.dirname, "__fixtures__/start-after-fill.ts"),
+        scriptUrlGlobal: "pieceUrl",
+      },
+    });
+    const instant = vi.fn();
+    const scope = createContext({});
+    runInContext("delete globalThis.Temporal", scope);
+    runInContext(source, scope);
+    scope.Temporal = { Now: { instant } };
+    await (scope.loadRest as () => Promise<unknown>)();
+    expect(instant).toHaveBeenCalledOnce();
   });
 
   it("stops the build of a root that bundles a package with no licence file", async () => {
