@@ -55,18 +55,32 @@ it.skipIf(!testElectron)(
     expect(report.source).toEqual({
       offered: {
         title: "first.pdf",
+        header: "first.pdf",
         close: false,
         shown: "first.pdf",
         log: ["mount:first.pdf"],
       },
-      kept: { title: "first.pdf", close: false, shown: "first.pdf", log: [] },
+      kept: {
+        title: "first.pdf",
+        header: "first.pdf",
+        close: false,
+        shown: "first.pdf",
+        log: [],
+      },
       replaced: {
         title: "second.pdf",
+        header: "second.pdf",
         close: false,
         shown: "second.pdf",
         log: ["release:first.pdf", "mount:second.pdf"],
       },
-      fresh: { title: "PDF", close: true, shown: null, log: [] },
+      fresh: {
+        title: "PDF",
+        header: "",
+        close: true,
+        shown: null,
+        log: [],
+      },
     });
   },
   120_000,

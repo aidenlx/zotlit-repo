@@ -272,6 +272,7 @@ interface Shown {
 }
 
 export abstract class PdfSourceView extends ItemView {
+  declare titleEl: HTMLElement;
   #shown: Shown | null = null;
 
   constructor(leaf: WorkspaceLeaf) {
@@ -312,6 +313,7 @@ export abstract class PdfSourceView extends ItemView {
       this.#release();
       const mounted = layer.mountSource(this.contentEl, source);
       this.#shown = mounted && { source, mounted };
+      this.titleEl.setText(this.getDisplayText());
     }
     if (!this.#shown) result.close = true;
   }

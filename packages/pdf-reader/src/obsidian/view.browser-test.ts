@@ -14,6 +14,7 @@ export interface ViewStateReport {
 
 interface SourceStep {
   readonly title: string;
+  readonly header: string | null;
   readonly close: boolean;
   readonly shown: string | null;
   readonly log: readonly string[];
@@ -79,6 +80,7 @@ async function sourceView(): Promise<SourceViewReport> {
     const { reader } = on;
     return {
       title: on.getDisplayText(),
+      header: on.titleEl.textContent,
       close: result.close === true,
       shown: reader ? (names.get(reader) ?? null) : null,
       log: log.splice(0),
