@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 
-import { BUMP_KINDS } from "./bump.ts";
+import { BUMP_KINDS, STABLE_ONLY_BUMPS } from "./bump.ts";
 import type { Product } from "./lines.ts";
 import { RELEASE_BASES } from "./prepare.ts";
 
@@ -68,8 +68,9 @@ Release PR. With no app named, the script asks for each.
 Options:
 ${columns(optionRows)}
 
-${BUMP} is a version greater than the current one, or a bump that the current
-version offers: ${BUMP_KINDS.join(", ")}.
+${BUMP} is a version greater than the current one, or a bump:
+${BUMP_KINDS.join(", ")}.
+A current pre-release version does not offer ${STABLE_ONLY_BUMPS.join(" and ")}.
 
 Examples:
 ${columns(RELEASE_EXAMPLES.map(([args, gives]) => [`pnpm release ${args}`, gives]))}

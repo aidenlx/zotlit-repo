@@ -11,7 +11,7 @@ import { $ } from "zx";
 import { RELEASE_REPOSITORY, SOURCE_BRANCH } from "@zotlit/config/repositories";
 
 import { getWorkspaceRoot } from "#package-roots";
-import { githubTokenConfig, releaseRepoToken } from "#release/credentials";
+import { githubTokenConfig, takeReleaseRepoToken } from "#release/credentials";
 import { ghReleaseHost, gitSourceTags } from "#release/github";
 import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
 import { startLocalRegistry } from "#release/local-registry";
@@ -29,6 +29,7 @@ import { offBranchRelease, onBranchRelease } from "#release/source";
 import { publishZotero } from "#release/zotero";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
+const token = takeReleaseRepoToken();
 const root = await getWorkspaceRoot(import.meta.dirname);
 const PRODUCT_NAMES = Object.keys(PRODUCTS).join(", ");
 const publishUrl = (plugin: PublishedPluginName) =>
@@ -95,7 +96,6 @@ const version = argv.version ?? committed;
 const line = releaseLine(version);
 const sourceCommit = (await git`git rev-parse HEAD`).stdout.trim();
 const outward = makeOutward({ dryRun, say });
-const token = releaseRepoToken();
 
 if ((await git`git status --porcelain`).stdout.trim()) {
   if (!dryRun) {
@@ -158,7 +158,7 @@ async function checkSource(): Promise<
       (await git({ nothrow: true })`git merge-base --is-ancestor HEAD ${ref}`)
         .exitCode === 0
     ) {
-      await git`git fetch -q --tags origin`;
+      await git`git fetch --tags origin`;
       const tags = (await git`git tag --merged HEAD`).stdout.split("\n");
       const onBranch = onBranchRelease({ product, version, tags });
       return onBranch.ok ? { ok: true, hotfix: false } : onBranch;

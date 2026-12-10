@@ -27,6 +27,8 @@ export const BUMP_KINDS = [
 
 export type BumpKind = (typeof BUMP_KINDS)[number];
 
+export const STABLE_ONLY_BUMPS: readonly BumpKind[] = ["patch", "prepatch"];
+
 export function preidOf(current: string): string {
   return prerelease(current)?.[0]?.toString() ?? "beta";
 }
@@ -36,7 +38,7 @@ export function bumpOptions(
   line?: ReleaseLine,
 ): { kind: BumpKind; version: NextVersion }[] {
   const hidden = new Set<BumpKind>(
-    prerelease(current) !== null ? ["patch", "prepatch"] : [],
+    prerelease(current) !== null ? STABLE_ONLY_BUMPS : [],
   );
   return BUMP_KINDS.filter((kind) => !hidden.has(kind)).flatMap((kind) => {
     const version = nextVersion(current, inc(current, kind, preidOf(current)));

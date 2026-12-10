@@ -127,7 +127,7 @@
     "//#lint:release-workflow": {
       "dependsOn": ["@zotlit/scripts#transit"],
       "inputs": [
-        ".github/**",
+        ".github/workflows/release.yml",
         "packages/scripts/lib/**",
         "packages/scripts/scripts/check-release-workflow.ts"
       ],

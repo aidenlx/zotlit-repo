@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  credentialProblems,
   productProblems,
   releaseWorkflowProblems,
+  runExpressionProblems,
+  SHELL_RUN_VALUES,
 } from "./workflow.ts";
 
 const isNew = (product: string) =>
   `\${{ needs.plan.outputs.${product} == 'true' }}`;
 const publish = (product: string, condition = isNew(product)) => ({
+  needs: ["plan", "verify"],
   if: condition,
   steps: [
     {
@@ -78,6 +80,15 @@ describe("releaseWorkflowProblems", () => {
     ]);
   });
 
+  it("names a job that does not wait for the jobs its condition reads", () => {
+    const text = workflow(["reader"], {
+      reader: { ...publish("reader"), needs: "verify" },
+    });
+    expect(releaseWorkflowProblems(text, ["reader"])).toEqual([
+      "the needs of the job reader lacks plan.",
+    ]);
+  });
+
   it("names a job of a product that PRODUCTS does not have", () => {
     expect(releaseWorkflowProblems(READER, [])).toEqual([
       "the job reader publishes reader, which PRODUCTS does not have.",
@@ -85,28 +96,45 @@ describe("releaseWorkflowProblems", () => {
   });
 });
 
-describe("credentialProblems", () => {
+describe("runExpressionProblems", () => {
+  const steps = (run: string) =>
+    JSON.stringify({ jobs: { release: { steps: [{ run }] } } });
+
   it("takes a credential in the env of a step", () => {
-    expect(credentialProblems(READER)).toEqual([]);
+    expect(runExpressionProblems(READER)).toEqual([]);
+  });
+
+  it("refuses each expression in release.yml, whatever it holds", () => {
+    expect(
+      runExpressionProblems(steps("echo ${{ github.sha }} ${{ env.X }}")),
+    ).toHaveLength(2);
+  });
+
+  it("takes the named values in a shell, and a choice between two texts", () => {
+    expect(
+      runExpressionProblems(
+        steps(
+          "gh release edit ${{ steps.meta.outputs.version }} ${{ steps.meta.outputs.prerelease == 'true' && '--prerelease' || '' }}",
+        ),
+        SHELL_RUN_VALUES,
+      ),
+    ).toEqual([]);
   });
 
   it.each([
-    "git push https://x:${{ secrets.RELEASE_REPO_TOKEN }}@github.com/a/b",
-    "gh auth login --with-token ${{ github.token }}",
-    'tool --token "$RELEASE_REPO_TOKEN"',
-    "echo ${PUSH}",
-  ])("refuses the command %s", (command) => {
+    "${{ secrets.RELEASE_REPO_TOKEN }}",
+    "${{ secrets['RELEASE_REPO_TOKEN'] }}",
+    "${{ github.token }}",
+    "${{ github['token'] }}",
+    "${{ env.GH_TOKEN }}",
+    "${{ format('https://x:{0}@github.com', secrets.RELEASE_REPO_TOKEN) }}",
+    "${{ toJSON(github) }}",
+    "${{ github.sha && github.token }}",
+  ])("refuses %s in a shell", (expression) => {
     expect(
-      credentialProblems(
-        JSON.stringify({
-          jobs: {
-            a: {
-              env: { PUSH: "${{ secrets.RELEASE_REPO_TOKEN }}" },
-              steps: [{ run: command }],
-            },
-          },
-        }),
-      ),
-    ).toEqual([expect.stringContaining("set the credential in the env")]);
+      runExpressionProblems(steps(`tool ${expression}`), SHELL_RUN_VALUES),
+    ).toEqual([
+      expect.stringContaining("set the value in the env of the step"),
+    ]);
   });
 });

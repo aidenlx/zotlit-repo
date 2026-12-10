@@ -2,11 +2,11 @@ import { parse } from "yaml";
 
 import { regex } from "@zotlit/config/regex";
 
-export const GITHUB_DIR = ".github";
-export const RELEASE_WORKFLOW = "workflows/release.yml";
+export const RELEASE_WORKFLOW = ".github/workflows/release.yml";
 
 interface Job {
   if?: string;
+  needs?: string | string[];
   outputs?: Record<string, string>;
   steps?: { run?: string }[];
 }
@@ -52,9 +52,13 @@ export function releaseWorkflowProblems(
       problems.push(
         `${own.length} jobs publish ${product}: give it one job that runs pnpm release:publish ${product}.`,
       );
-    for (const [name, job] of own)
+    for (const [name, job] of own) {
       if (!job?.if?.includes(isNew))
         problems.push(`the if of the job ${name} needs ${isNew}.`);
+      for (const needed of ["plan", "verify"])
+        if (![job?.needs].flat().includes(needed))
+          problems.push(`the needs of the job ${name} lacks ${needed}.`);
+    }
     if (
       jobs.plan?.outputs?.[product] !== `\${{ steps.plan.outputs.${product} }}`
     )
@@ -73,36 +77,38 @@ export function releaseWorkflowProblems(
   return problems;
 }
 
-const CREDENTIAL =
-  /\$\{\{[^}]*(?:secrets\.(?:RELEASE_REPO_TOKEN|GITHUB_TOKEN)|github\.token)\b/;
-const EXPANDED = regex("\\$\\{?(\\w+)", "g");
+export const SHELL_RUN_VALUES = [
+  "github.sha",
+  "steps.meta.outputs.name",
+  "steps.meta.outputs.prerelease",
+  "steps.meta.outputs.res_tag",
+  "steps.meta.outputs.resources",
+  "steps.meta.outputs.version",
+] as const;
 
-export function credentialProblems(text: string): string[] {
-  const commands: string[] = [];
-  const credentials = new Set([
-    "RELEASE_REPO_TOKEN",
-    "GITHUB_TOKEN",
-    "GH_TOKEN",
-  ]);
-  const visit = (node: unknown, parent?: string): void => {
-    if (typeof node !== "object" || node === null) return;
-    for (const [key, value] of Object.entries(node) as [string, unknown][]) {
-      if (typeof value === "string") {
-        if (key === "run") commands.push(value);
-        if (parent === "env" && CREDENTIAL.test(value)) credentials.add(key);
-      }
-      visit(value, key);
-    }
-  };
-  visit(parse(text));
-  return commands.flatMap((command) => {
-    const names = [...command.matchAll(EXPANDED)]
-      .map(([, name = ""]) => name)
-      .filter((name) => credentials.has(name));
-    if (CREDENTIAL.test(command)) names.push("a credential expression");
-    return names.map(
-      (name) =>
-        `a run step has ${name} in its text: set the credential in the env of the step, and let the tool read it there.`,
+const EXPRESSION = regex("\\$\\{\\{([\\s\\S]*?)}}", "g");
+
+function runSteps(node: unknown): string[] {
+  if (typeof node !== "object" || node === null) return [];
+  return (Object.entries(node) as [string, unknown][]).flatMap(([key, value]) =>
+    key === "run" && typeof value === "string" ? [value] : runSteps(value),
+  );
+}
+
+export function runExpressionProblems(
+  text: string,
+  allowed: readonly string[] = [],
+): string[] {
+  return runSteps(parse(text))
+    .flatMap((run) => [...run.matchAll(EXPRESSION)])
+    .filter(([, expression = ""]) =>
+      expression
+        .replaceAll(/'[^']*'/g, "")
+        .split(/[\s=!&|]+/)
+        .some((name) => name !== "" && !allowed.includes(name)),
+    )
+    .map(
+      ([expression]) =>
+        `a run step has ${expression} in its text: set the value in the env of the step, and let the command read it there.`,
     );
-  });
 }

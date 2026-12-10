@@ -59,7 +59,7 @@ export default defineConfig({
     ],
   },
   overrides: [
-    secretAtSource,
+    { ...secretAtSource, files: ["{src,scripts}/**/*.{ts,tsx}"] },
     {
       // Zotero's Firefox 140 ESR ships no Temporal.
       files: ["src/**"],

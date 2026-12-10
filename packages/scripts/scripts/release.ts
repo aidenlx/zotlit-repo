@@ -110,7 +110,7 @@ if (branch !== releaseBranch) {
   );
 }
 await assertInSyncWithOrigin(releaseBranch);
-await git`git fetch -q --tags origin`;
+await git`git fetch --tags origin`;
 
 const targets: AppMeta[] = interactive
   ? await pickApps()

@@ -2,10 +2,14 @@ import { Redacted } from "effect";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { $ } from "zx";
 
-import { githubTokenConfig, processEnv } from "./credentials.ts";
+import {
+  githubTokenConfig,
+  processEnv,
+  takeReleaseRepoToken,
+} from "./credentials.ts";
 import { makeOutward } from "./outward.ts";
 import { gitConfigEnv } from "./publish-repo.ts";
 
@@ -51,6 +55,21 @@ describe("a release credential", () => {
     expect(stdout.trim()).toBe(
       `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${SECRET}`).toString("base64")}`,
     );
+  });
+
+  it("leaves the environment when the script takes it, so no other command inherits it", async () => {
+    vi.stubEnv("RELEASE_REPO_TOKEN", SECRET);
+    try {
+      const taken = takeReleaseRepoToken();
+      const { stdout } = await $({
+        quiet: true,
+      })`echo "\${RELEASE_REPO_TOKEN-absent}"`;
+
+      expect(taken && Redacted.value(taken)).toBe(SECRET);
+      expect(stdout.trim()).toBe("absent");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("is <redacted> in the arguments of a command", async () => {

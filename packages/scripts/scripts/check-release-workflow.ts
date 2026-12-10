@@ -1,30 +1,36 @@
 #!/usr/bin/env node
-import { readdirSync, readFileSync } from "node:fs";
+import type { PublishedPlugin } from "#shell/plugins";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { getWorkspaceRoot } from "#package-roots";
 import { PRODUCTS } from "#release/lines";
 import {
-  credentialProblems,
-  GITHUB_DIR,
   productProblems,
   RELEASE_WORKFLOW,
   releaseWorkflowProblems,
+  runExpressionProblems,
+  SHELL_RUN_VALUES,
 } from "#release/workflow";
+import { shellReleaseWorkflow } from "#shell/generate";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
 
-const github = join(await getWorkspaceRoot(import.meta.dirname), GITHUB_DIR);
-const read = (name: string) => readFileSync(join(github, name), "utf8");
-const at = (name: string) => (problem: string) =>
-  `${GITHUB_DIR}/${name}: ${problem}`;
+const root = await getWorkspaceRoot(import.meta.dirname);
+const release = await readFile(join(root, RELEASE_WORKFLOW), "utf8");
 const problems = [
   ...productProblems(PUBLISHED_PLUGINS, PRODUCTS),
-  ...releaseWorkflowProblems(read(RELEASE_WORKFLOW), Object.keys(PRODUCTS)).map(
-    at(RELEASE_WORKFLOW),
-  ),
-  ...readdirSync(github, { recursive: true, encoding: "utf8" })
-    .filter((name) => /\.ya?ml$/.test(name))
-    .flatMap((name) => credentialProblems(read(name)).map(at(name))),
+  ...[
+    ...releaseWorkflowProblems(release, Object.keys(PRODUCTS)),
+    ...runExpressionProblems(release),
+  ].map((problem) => `${RELEASE_WORKFLOW}: ${problem}`),
 ];
+for (const [name, plugin] of Object.entries<PublishedPlugin>(PUBLISHED_PLUGINS))
+  for (const problem of runExpressionProblems(
+    await shellReleaseWorkflow(plugin),
+    SHELL_RUN_VALUES,
+  ))
+    problems.push(
+      `the release workflow of the ${name} shell (packages/scripts/lib/shell/generate.ts, templates/${plugin.profile.templates.releaseWorkflow}): ${problem}`,
+    );
 for (const problem of problems) console.error(problem);
 if (problems.length > 0) process.exitCode = 1;
