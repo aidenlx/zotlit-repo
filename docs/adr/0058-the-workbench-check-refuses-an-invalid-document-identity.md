@@ -1,63 +1,13 @@
 # The Workbench check refuses an invalid document identity
 
-`zotlit:template-check` answers one question: what happens when this source is
-used. A document whose identity the vault rejects can never be used, so the
-check refuses it instead of reporting a check that passed. Two identities are
-refused. A Template Draft whose manifest ID is neither `default` nor a Profile
-ID of 12 letters or digits returns `INVALID_PROFILE_ID`, the same rule the
-saved Profile scan applies. A saved Shared Partial whose filename is a Reserved
-Partial Name returns `RESERVED_PARTIAL_NAME`, the same rule partial
-reconciliation applies. Before this decision both cases reported success, so an
-agent could check a draft, save it, and watch the vault reject the source the
-check had just approved.
+`zotlit:template-check` predicts what happens when a source is used, and an agent reads a passing answer as permission to save. So a document whose identity the vault rejects (a Template Draft whose Profile ID is not 12 letters or digits, or a Shared Partial with a Reserved Partial Name) is refused, not reported as a check that passed. A refusal raised before parsing carries no `checks` map, and one raised from parsing carries the check that failed, because one shape for both would make one of the two answers untrue.
 
-A refusal is not a failed check, and the answer says which one it is. A refusal
-raised before the source is parsed carries no `checks` field, because no check
-ran: the reserved name is read from the filename. A refusal raised from parsing
-carries the `checks` map with the check that failed, because that check did run.
-Forcing one shape on both would make one of the two answers untrue, so the two
-shapes stand and the `check` guide topic states the rule.
+## Considered Options
 
-## Considered options
-
-- **Report the invalid identity as a failed check.** Rejected. It claims a check
-  ran against a document the vault does not accept, and it puts the identity
-  rule inside the check results, where an output selector could hide it.
-- **Report a diagnostic and check the source anyway**, which is what ADR 0039
-  does for an unevaluable Profile Match. Rejected here, and the difference is
-  the point: ADR 0039 governs configuration that must never block note creation,
-  so an unevaluable match is a nonmatch with a diagnostic. The check is the
-  surface whose whole purpose is to predict the saved result, and a passing
-  answer there is read as permission to save.
-- **Leave both cases passing** and rely on the agent to notice. Rejected. A
-  false success is the one answer this command must never give.
+- **Report the invalid identity as a failed check.** Rejected: it claims that a check ran against a document the vault does not accept, and an output selector could hide it.
+- **Report a diagnostic and check the source anyway**, as ADR 0039 does for an unevaluable Profile Match. Rejected here: ADR 0039 governs configuration that must not block note creation, while the check exists to predict the saved result.
 
 ## Consequences
 
-- The 12-letters-or-digits rule stays a plugin rule in
-  `packages/obsidian-kit/src/profile-stamp.ts`, not a Template Document schema rule. The manifest
-  schema still accepts any non-empty ID, so the rule applies where Profiles are
-  resolved.
-- The Note Preview keeps rendering a draft whose ID fails the rule, with the
-  draft's own bindings. It is a human surface, so ADR 0031 and ADR 0039 apply
-  there: an invalid document is diagnosed where it lives and blocks nothing.
-  `bindDraftProfile` therefore exposes a validated entry point and a separately
-  named unvalidated one, rather than one entry point with a cast inside it.
-- Both refusals were added while Template Workbench CLI Contract 7 was
-  unreleased, so the version does not move for them. A refusal added to a
-  published contract would move it, because a call that used to succeed now
-  fails.
-
-### Check Attempt and source evidence
-
-Retain the latest finished attempts and evict the oldest at the limit. Apply output and evidence selectors
-after the attempt finishes, to a separate response copy. A subsequent lookup
-can disclose evidence omitted from the original response. Always include the
-top-level Diagnostic Report when represented as lines.
-
-### Inspect the requested revision
-
-Verify the complete installed Shared Partial registry and the Citation
-Template because a dynamic Eta include can select a dependency at render time.
-Inspection can report a registry diagnostic, a Profile scan problem, a manifest
-error, or a compile error. A compile error can lack a diagnostic code.
+- The Note Preview is a human surface, so it keeps rendering a draft with an invalid Profile ID (ADR 0031, ADR 0039). The Profile binding therefore has a validated entry point and a separate unvalidated one.
+- A refusal added to a published Template Workbench CLI Contract moves its version, because a call that used to succeed now fails.
