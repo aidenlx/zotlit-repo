@@ -31,6 +31,23 @@ describe("styleFileOf", () => {
 
     expect(styleFileOf("dependent.csl", xml)?.parentId).toBe(parentId);
   });
+
+  it.each([
+    { name: "no title", title: "" },
+    { name: "an empty title", title: "<title>  </title>" },
+  ])("titles a style with $name by its ID, not its file name", ({ title }) => {
+    const xml = `<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0">
+      <info>
+        ${title}
+        <id>http://www.zotero.org/styles/lab-house-style</id>
+      </info>
+    </style>`;
+
+    expect(
+      styleFileOf("/Users/researcher/Zotero/styles/private-draft.csl", xml)
+        ?.title,
+    ).toBe("http://www.zotero.org/styles/lab-house-style");
+  });
 });
 
 describe("isStandaloneCslStyle", () => {

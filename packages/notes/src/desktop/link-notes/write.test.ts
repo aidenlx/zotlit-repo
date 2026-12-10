@@ -90,4 +90,15 @@ describe("linkNote", () => {
       expect(text).toBe(before);
     }),
   );
+  it.effect("leaves an Imported Note, so it never holds both keys", () =>
+    Effect.gen(function* () {
+      const before = "---\nzotero-note-key: NOTE2345\n---\nBody";
+      const { result, text } = yield* linked(before);
+      expect(
+        text,
+        "zotero-key and zotero-note-key must not appear on the same file",
+      ).toBe(before);
+      expect(result).toBe(false);
+    }),
+  );
 });

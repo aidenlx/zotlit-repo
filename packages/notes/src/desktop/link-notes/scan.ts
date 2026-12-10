@@ -13,7 +13,10 @@ import {
 } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
+import {
+  FIELD_ZOTERO_KEY,
+  FIELD_ZOTERO_NOTE_KEY,
+} from "@zotlit/plugin-kernel/constants.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -71,7 +74,11 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
     (file) =>
       Effect.gen(function* () {
         const frontmatter = (yield* metadata.fileCache(file))?.frontmatter;
-        if (frontmatter && Object.hasOwn(frontmatter, FIELD_ZOTERO_KEY))
+        if (
+          frontmatter &&
+          (Object.hasOwn(frontmatter, FIELD_ZOTERO_KEY) ||
+            Object.hasOwn(frontmatter, FIELD_ZOTERO_NOTE_KEY))
+        )
           return { file, clues: null };
         const text = yield* vault.cachedRead(file);
         return {

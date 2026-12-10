@@ -976,16 +976,26 @@ const rewriteNote = Effect.fnUntraced(function* (
   const template = yield* syncTemplate;
   const warn = yield* composeWarn;
   let changed: "key" | "profile" | undefined;
+  let failed: { itemKey: string; fields: string[] } | undefined;
   yield* rewriteLiveText(file, (content) => {
     const fm = parseFrontMatter(content);
     changed = undefined;
+    failed = undefined;
     if (fm[FIELD_ZOTERO_KEY] !== input.itemKey) changed = "key";
     else if (stampedSelector(fm) !== input.profile.selector)
       changed = "profile";
     if (changed) return content;
     input.beforeWrite?.();
     applyComposedFrontmatter(
-      { template, warn, events: composeEvents(ctx) },
+      {
+        template,
+        warn,
+        events: {
+          emit: (_event, payload) => {
+            failed = payload;
+          },
+        },
+      },
       fm,
       input,
     );
@@ -995,6 +1005,7 @@ const rewriteNote = Effect.fnUntraced(function* (
       input.body(content.slice(contentStart))
     );
   });
+  if (failed) composeEvents(ctx).emit("frontmatter-eval-failed", failed);
   if (changed === "key") {
     const diagnostic: NoteKeyChangedDiagnostic = {
       code: "literature-note-key-changed",

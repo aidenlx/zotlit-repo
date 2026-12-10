@@ -4,7 +4,7 @@ The Item Snapshot exporter spread every Zotero field and custom field of the sel
 
 ## Consequences
 
-- The `unavailable` list covers every root in the snapshot, including standalone annotation roots, and a citation style whose CSL carries no title falls back to its id rather than its file name.
+- The `unavailable` list covers every root in the snapshot, including standalone annotation roots.
 - A template that prints `zt.weblink` previews the same link that the note written in Obsidian holds. The Fixture has no account username, so a bundled Sample Item has a null `weblink`, and a test checks that no Sample Item holds an account segment.
 
 ## Snapshot export boundary
