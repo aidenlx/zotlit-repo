@@ -224,6 +224,7 @@
   "note_parser_legacy_format_callout": "> [!warning] 不支持的笔记格式\n> 此 Zotero 笔记使用架构版本 {version}，ZotLit 无法转换。请在 Zotero 中打开以查看内容。",
   "notice_open_log_file_failed": "无法打开日志文件",
   "notice_export_log_file_failed": "导出日志存档失败",
+  "notice_file_saved_in_vault": "已将 {file} 保存到仓库。",
   "command_refresh_db_name": "刷新 Zotero 数据库",
   "notice_db_refreshing": "正在刷新 Zotero 数据库…",
   "notice_db_refreshed": "Zotero 数据库已刷新。",
