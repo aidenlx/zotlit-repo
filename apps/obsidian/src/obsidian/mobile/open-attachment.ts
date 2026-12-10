@@ -42,11 +42,26 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 
-/** Why Open on Mobile shows a notice in place of the ZotLit Reader. */
+/**
+ * Why Open on Mobile shows a notice in place of the ZotLit Reader, in the
+ * order `open` checks: the user hears the first one that holds.
+ *
+ * | Refusal | Why it stands here |
+ * |---|---|
+ * | `no-cloud` | A build with no ZotLit Cloud; no step of the user helps. |
+ * | `group-library` | ZotLit Cloud holds no group file; signing in would not help. |
+ * | `signed-out` | Only a signed-in account can ask ZotLit Cloud. |
+ * | the answer of ZotLit Cloud | Offline, no plan, no file or a web snapshot. |
+ * | `reader` | A free step, worth it only once ZotLit Cloud holds the file. |
+ */
 export type OpenRefusal =
-  | Exclude<FileUnavailableReason, { readonly kind: "over-size-limit" }>
-  | { readonly kind: "signed-out" }
   | { readonly kind: "no-cloud" }
+  | { readonly kind: "group-library" }
+  | { readonly kind: "signed-out" }
+  | Exclude<
+      FileUnavailableReason,
+      { readonly kind: "over-size-limit" | "group-library" }
+    >
   | {
       readonly kind: "reader";
       readonly status: Exclude<ReaderStatus, "connected">;
@@ -212,16 +227,10 @@ export const layerMobileTargetOpener = Layer.effect(
     ) {
       const attachment = parseIndexedKey(target.attachmentKey);
       if (attachment === null) return { kind: "unknown" } satisfies OpenOutcome;
-      if (attachment.groupID !== null)
-        return yield* refused({ kind: "group-library" }, attachment);
-      const state = yield* connection.current;
-      if (state.status !== "connected")
-        return yield* refused(
-          { kind: "reader", status: readerStatus(state, readerInstalled(app)) },
-          attachment,
-        );
       if (Option.isNone(cloud))
         return yield* refused({ kind: "no-cloud" }, attachment);
+      if (attachment.groupID !== null)
+        return yield* refused({ kind: "group-library" }, attachment);
       if (Option.isSome(plan) && (yield* plan.value.current) === "signed-out")
         return yield* refused({ kind: "signed-out" }, attachment);
       const answer = yield* openCloudFile(cloud.value, attachment.key).pipe(
@@ -229,6 +238,12 @@ export const layerMobileTargetOpener = Layer.effect(
       );
       if (answer.kind === "unavailable")
         return yield* refused(answer.reason, attachment);
+      const state = yield* connection.current;
+      if (state.status !== "connected")
+        return yield* refused(
+          { kind: "reader", status: readerStatus(state, readerInstalled(app)) },
+          attachment,
+        );
       const subpath = subpathOf(target);
       const reader = yield* Effect.tryPromise({
         try: () =>

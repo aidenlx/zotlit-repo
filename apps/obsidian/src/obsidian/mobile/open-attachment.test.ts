@@ -352,22 +352,101 @@ it.effect(
 );
 
 it.effect(
-  "refuses with no request to ZotLit Cloud an attachment of a group library, a missing or too old ZotLit Reader, a signed-out account and a build with no ZotLit Cloud",
+  "refuses with no request to ZotLit Cloud a build with no ZotLit Cloud before any other check, then an attachment of a group library, then a signed-out account",
+  () =>
+    Effect.gen(function* () {
+      const group = {
+        kind: "attachment",
+        attachmentKey: "ABCD2345g7",
+      } as const;
+      const cases = {
+        noCloud: yield* openWith(ANNOTATION, { cloud: false }),
+        noCloudNoReader: yield* openWith(ANNOTATION, {
+          cloud: false,
+          reader: "absent",
+        }),
+        noCloudGroup: yield* openWith(group, { cloud: false }),
+        group: yield* openWith(group, { plan: "signed-out", reader: "absent" }),
+        signedOut: yield* openWith(ANNOTATION, {
+          plan: "signed-out",
+          reader: "absent",
+        }),
+      };
+
+      expect(
+        Object.fromEntries(
+          Object.entries(cases).map(
+            ([name, { titles, locates, opened, outcome, notices }]) => [
+              name,
+              {
+                titles,
+                actions: notices[0]?.actions?.length ?? 0,
+                locates: locates.length,
+                opened: opened.length,
+                outcome,
+              },
+            ],
+          ),
+        ),
+      ).toEqual({
+        noCloud: {
+          titles: [m.notice_open_mobile_unsupported()],
+          actions: 1,
+          locates: 0,
+          opened: 0,
+          outcome: { kind: "failed" },
+        },
+        noCloudNoReader: {
+          titles: [m.notice_open_mobile_unsupported()],
+          actions: 1,
+          locates: 0,
+          opened: 0,
+          outcome: { kind: "failed" },
+        },
+        noCloudGroup: {
+          titles: [m.notice_open_mobile_unsupported()],
+          actions: 1,
+          locates: 0,
+          opened: 0,
+          outcome: { kind: "failed" },
+        },
+        group: {
+          titles: [m.notice_open_mobile_group_library()],
+          actions: 1,
+          locates: 0,
+          opened: 0,
+          outcome: { kind: "failed" },
+        },
+        signedOut: {
+          titles: [m.notice_open_mobile_signed_out()],
+          actions: 1,
+          locates: 0,
+          opened: 0,
+          outcome: { kind: "failed" },
+        },
+      });
+    }),
+);
+
+it.effect(
+  "names a missing, off or too old ZotLit Reader only after ZotLit Cloud answers that it holds the file",
   () =>
     Effect.gen(function* () {
       const cases = {
-        group: yield* openWith({
-          kind: "attachment",
-          attachmentKey: "ABCD2345g7",
-        }),
         install: yield* openWith(ANNOTATION, { reader: "absent" }),
         turnOn: yield* openWith(ANNOTATION, {
           reader: "absent",
           installed: true,
         }),
         update: yield* openWith(ANNOTATION, { reader: "incompatible" }),
-        signedOut: yield* openWith(ANNOTATION, { plan: "signed-out" }),
-        noCloud: yield* openWith(ANNOTATION, { cloud: false }),
+        notInCloud: yield* openWith(ANNOTATION, {
+          reader: "absent",
+          locate: () =>
+            Effect.succeed({
+              kind: "unavailable",
+              reason: { kind: "not-in-source" },
+            }),
+        }),
       };
 
       expect(
@@ -385,21 +464,15 @@ it.effect(
           ),
         ),
       ).toEqual({
-        group: {
-          titles: [m.notice_open_mobile_group_library()],
-          locates: 0,
-          opened: 0,
-          outcome: { kind: "failed" },
-        },
         install: {
           titles: [m.notice_open_mobile_reader_install()],
-          locates: 0,
+          locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
         },
         turnOn: {
           titles: [m.notice_open_mobile_reader_turn_on()],
-          locates: 0,
+          locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
         },
@@ -407,24 +480,17 @@ it.effect(
           titles: [
             m.notice_open_mobile_reader_update({ plugin: "ZotLit Reader" }),
           ],
-          locates: 0,
+          locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
         },
-        signedOut: {
-          titles: [m.notice_open_mobile_signed_out()],
-          locates: 0,
-          opened: 0,
-          outcome: { kind: "failed" },
-        },
-        noCloud: {
-          titles: [m.notice_open_mobile_unsupported()],
-          locates: 0,
+        notInCloud: {
+          titles: [m.notice_open_mobile_not_in_cloud()],
+          locates: 1,
           opened: 0,
           outcome: { kind: "failed" },
         },
       });
-      expect(cases.group.notices[0]?.actions?.length).toBe(1);
     }),
 );
 
