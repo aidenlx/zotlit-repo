@@ -32,6 +32,7 @@ import {
   DEFAULT_ANNOTATION_LIQUID as annotationTemplate,
   TemplateFacade,
 } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -146,7 +147,7 @@ async function setupFixture(
       read: async () => bluePng,
     }),
   );
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   const renderAnnotation = vi.fn((data: object) =>
     facade.render("annotation", data, {
       source: annotationTemplate,

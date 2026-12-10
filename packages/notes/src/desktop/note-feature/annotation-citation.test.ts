@@ -16,6 +16,7 @@ import {
 import { inlineCitation } from "@zotlit/templates";
 import { TemplateFacade } from "@zotlit/templates/facade";
 import type { TemplateLanguage } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import {
   inProcessClient,
   sharedClientOpener,
@@ -65,7 +66,7 @@ function citationTemplate(
   source = CITATION_TEMPLATE_SOURCE,
   language: TemplateLanguage = "liquid",
 ): RenderCitation {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   facade.define("citation", source, language);
   return (refs, variant) =>
     inlineCitation(

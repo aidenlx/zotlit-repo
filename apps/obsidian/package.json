@@ -55,7 +55,6 @@
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "effect": "catalog:",
-    "eta": "catalog:",
     "preact": "catalog:",
     "react-textarea-autosize": "^8.5.9",
     "scheduler": "catalog:",

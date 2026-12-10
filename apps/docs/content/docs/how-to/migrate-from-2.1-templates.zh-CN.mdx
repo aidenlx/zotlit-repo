@@ -51,9 +51,9 @@ import { m } from "#paraglide/messages.js";
 
 ZotLit 会在内存中构建新文档，并对照 Zotero 文库中的一个条目进行渲染。它会将笔记、更新、笔记名称、标注以及两种引文输出与你的 2.1 文件生成的结果进行逐字节比对。只有当每一项输出都完全一致时，它才会写入文件。
 
-输出匹配时，ZotLit 会写入 `zotlit-profile.default.md`、`zotlit-citation.md` 以及每个片段对应的文件。然后，它会将你的 2.1 文件移至 Obsidian 配置的回收站。该回收站是唯一的备份：ZotLit 不会保留旧文件的额外副本。如果某个文件无法移动到回收站，转换依然有效，转换后的文档也会生效。系统会弹出通知列出遗留的文件：<UiLabel name={m.notice_literature_note_template_conversion_pending_cleanup({ files: "…" })} />设置横幅也会显示相同的列表，标题为 <UiLabel name={m.welcome_template_cleanup_body()} />在横幅中选择 <UiLabel name={m.welcome_template_cleanup_retry()} /> 可再次尝试移动它们。仍无法移动的文件会保留在列表中。
+输出匹配时，ZotLit 会写入 `zotlit-profile.default.md`、`zotlit-citation.md` 以及每个片段对应的文件。然后，它会按 Obsidian 中已删除文件的设置删除你的 2.1 文件。ZotLit 不会保留旧文件的副本；如果该设置为永久删除，则不会留下任何副本，因此如需备份，请先复制这些文件。如果某个文件无法移动到回收站，转换依然有效，转换后的文档也会生效。系统会弹出通知列出遗留的文件：<UiLabel name={m.notice_literature_note_template_conversion_pending_cleanup({ files: "…" })} />设置横幅也会显示相同的列表，标题为 <UiLabel name={m.welcome_template_cleanup_body()} />在横幅中选择 <UiLabel name={m.welcome_template_cleanup_retry()} /> 可再次尝试移动它们。仍无法移动的文件会保留在列表中。
 
-有一种情况会保留原文件。如果你的两个引文文件使用了不同的模板语言，引文文本将转换为 Liquid，而 Eta 文件会保留在原位；ZotLit 会通过 <UiLabel name={m.notice_literature_note_template_conversion_kept({ files: "…" })} /> 提示相关文件。
+部分 Eta 文件会保留在仓库中。如果同一个模板既有 Liquid 文件又有 Eta 文件，例如一个分别用两种语言编写的片段模板，或两个使用不同模板语言的引文文件，ZotLit 会转换 Liquid 文件，并将 Eta 文件保留在原位且不再使用；ZotLit 会通过 <UiLabel name={m.notice_literature_note_template_conversion_kept({ files: "…" })} /> 提示相关文件。
 
 ## 哪些情况会被拒绝，以及你会看到什么 [#what-is-refused-and-what-you-see]
 
@@ -83,7 +83,7 @@ ZotLit 会在内存中构建新文档，并对照 Zotero 文库中的一个条�
 
 ## 预期结果 [#expected-result]
 
-你的 2.1 文件已被移入 Obsidian 配置的回收站，且转换后的文档可渲染出完全相同的输出。系统会显示通知：<UiLabel name={m.notice_literature_note_template_conversion_success()} />。所有配置方案均恢复正常使用。
+ZotLit 已按 Obsidian 中已删除文件的设置删除你转换过的 2.1 文件，且转换后的文档可渲染出完全相同的输出。系统会显示通知：<UiLabel name={m.notice_literature_note_template_conversion_success()} />。所有配置方案均恢复正常使用。
 
 ## 另请参阅 [#see-also]
 

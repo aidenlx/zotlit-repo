@@ -13,6 +13,7 @@ import {
   literatureNoteTemplateManifestRange,
   TemplateFacade,
 } from "./facade.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 import { formatManagedRegion } from "./obsidian.ts";
 
 function documentWithFrontmatter(frontmatter: string): string {
@@ -30,7 +31,7 @@ Body\n--- zotlit:annotation ---\nAnnotation`;
 }
 
 function expectInvalidFrontmatter(frontmatter: string, target: string): void {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   expect(() =>
     facade.parseLiteratureNoteTemplate(documentWithFrontmatter(frontmatter)),
   ).toThrow(
@@ -46,7 +47,9 @@ describe("Literature Note Template document", () => {
   it.each(["liquid", "eta"] as const)(
     "splits the final %s Annotation Section without changing source bytes",
     (language) => {
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       const source = `---\r\nid: section\r\nname: Section\r\nversion: 1.0.0\r\ncontract: 2\r\nfilename: note\r\nlanguage: ${language}\r\n---\r\nNote\r\n\r\n--- zotlit:annotation ---\r\n\r\nAnnotation\r\n`;
       const document = facade.parseLiteratureNoteTemplate(source);
 
@@ -88,6 +91,7 @@ describe("Literature Note Template document", () => {
     "converts legacy $language templates with byte-identical renders",
     ({ language, note, content, filename }) => {
       const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
         transformRender: (name, output) =>
           name === "content" ? formatManagedRegion(output) : output,
       });
@@ -120,7 +124,9 @@ describe("Literature Note Template document", () => {
   );
 
   it("refuses a conversion when the legacy note has no supported content insertion", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("note", "User-owned body", "liquid");
     facade.define("content", "Managed", "liquid");
     facade.define("filename", "note", "liquid");
@@ -145,6 +151,7 @@ describe("Literature Note Template document", () => {
 
   it("converts a frontmatter field that fails to evaluate and names it", () => {
     const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
       transformRender: (name, output) =>
         name === "content" ? formatManagedRegion(output) : output,
     });
@@ -188,6 +195,7 @@ describe("Literature Note Template document", () => {
 
   it("moves legacy frontmatter fields structurally and evaluates only the converted entries", () => {
     const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
       transformRender: (name, output) =>
         name === "content" ? formatManagedRegion(output) : output,
     });
@@ -218,7 +226,7 @@ describe("Literature Note Template document", () => {
         filename: { source: "note", language: "liquid" },
       },
       { note: data, filename: {} },
-      { frontmatter: fields, javascript: true },
+      { frontmatter: fields },
     );
 
     expect(converted.document.manifest.frontmatter).toEqual([
@@ -268,6 +276,7 @@ describe("Literature Note Template document", () => {
 
     for (const [merge, expr, expected] of combinations) {
       const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
         transformRender: (name, output) =>
           name === "content" ? formatManagedRegion(output) : output,
       });
@@ -285,7 +294,6 @@ describe("Literature Note Template document", () => {
         { note: {}, filename: {} },
         {
           frontmatter: [{ key: "field", expr, merge, language: "javascript" }],
-          javascript: true,
         },
       );
 
@@ -294,7 +302,9 @@ describe("Literature Note Template document", () => {
   });
 
   it("refuses a conversion when note and content use different languages", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("note", '{% render "content" with zt as zt %}', "liquid");
     facade.define("content", "Managed", "eta");
     facade.define("filename", "note", "liquid");
@@ -321,6 +331,7 @@ describe("Literature Note Template document", () => {
 
   it("folds an ejected annotation template with byte-identical output", () => {
     const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
       transformRender: (name, output) =>
         name === "content" ? formatManagedRegion(output) : output,
     });
@@ -355,6 +366,7 @@ describe("Literature Note Template document", () => {
     "checks the %s conversion baseline with generic annotation lookup",
     (language) => {
       const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
         transformRender: (name, output) =>
           name === "content" ? formatManagedRegion(output) : output,
       });
@@ -414,6 +426,7 @@ describe("Literature Note Template document", () => {
 
   it("refuses an annotation fold whose rendered bytes differ", () => {
     const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
       transformRender: (name, output) =>
         name === "content" ? formatManagedRegion(output) : output,
     });
@@ -459,6 +472,7 @@ describe("Literature Note Template document", () => {
     "seeds the embedded default as a trailing $language Annotation Section for an un-ejected annotation slot",
     ({ language, note, defaultAnnotation }) => {
       const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
         transformRender: (name, output) =>
           name === "content" ? formatManagedRegion(output) : output,
       });
@@ -495,7 +509,8 @@ describe("Literature Note Template document", () => {
     "importAnnotationsAsTemplate: true",
   ])("rejects default Profile bindings: %s", (binding) => {
     expect(() =>
-      new TemplateFacade().parseLiteratureNoteTemplate(`---
+      new TemplateFacade({ javascript: grantJavaScriptTemplates() })
+        .parseLiteratureNoteTemplate(`---
 id: default
 name: Default
 version: 1.0.0
@@ -516,7 +531,9 @@ contract: 2
 filename: note
 ---
 Body\n--- zotlit:annotation ---\nAnnotation`;
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     expect(facade.parseLiteratureNoteTemplate(source).manifest.name).toBe(
       "Books",
     );
@@ -528,7 +545,9 @@ Body\n--- zotlit:annotation ---\nAnnotation`;
   });
 
   it("parses the manifest, body, and Managed Block", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.paper-note
 name: Paper note
@@ -577,7 +596,9 @@ language: liquid
   it.each(["liquid", "eta"] as const)(
     "parses and renders an isolated %s Annotation Section",
     (language) => {
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       const outside =
         language === "liquid"
           ? '{% assign outside = "leak" %}'
@@ -613,7 +634,9 @@ ${outside}BeforeAfter\n--- zotlit:annotation ---\n${annotation}`);
   );
 
   it("refuses a document without an Annotation Section", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() =>
       facade.parseLiteratureNoteTemplate(`---
@@ -636,7 +659,9 @@ Body`),
   });
 
   it("keeps the Annotation Section out of the Managed Block", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.nested-annotation
 name: Nested annotation
@@ -658,7 +683,9 @@ Before{% managed %}AB{% endmanaged %}After\n--- zotlit:annotation ---\nANNOTATIO
   });
 
   it("renders an isolated Liquid Managed Block identically for create and update", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.liquid
 name: Liquid note
@@ -684,7 +711,9 @@ language: liquid
   });
 
   it("renders an isolated Eta Managed Block identically for create and update", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.eta
 name: Eta note
@@ -710,7 +739,9 @@ language: eta
   });
 
   it("preserves rendered text that matches the internal block placeholder", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.placeholder
 name: Placeholder note
@@ -730,7 +761,9 @@ filename: note
   });
 
   it("uses the canonical Managed Region whitespace on create and update", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.region
 name: Region note
@@ -763,7 +796,9 @@ Before{% managed %}
       "{% for value in (1..2) %}{% managed %}Repeated{% endmanaged %}{% endfor %}",
     ],
   ])("refuses a Managed Block placed inside a Liquid %s", (_name, body) => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.placement
 name: Placement note
@@ -786,7 +821,9 @@ ${body}\n--- zotlit:annotation ---\nAnnotation`);
   });
 
   it("treats Managed Block tags inside Liquid raw and comment blocks as literals", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.literal
 name: Literal tags
@@ -806,7 +843,9 @@ filename: note
   });
 
   it("uses Liquid defaults and returns no update for a static body", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.static
 name: Static note
@@ -829,7 +868,9 @@ Static body\n--- zotlit:annotation ---\nAnnotation`);
   });
 
   it("rejects a duplicate Managed Block before rendering", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() =>
       facade.parseLiteratureNoteTemplate(`---
@@ -853,7 +894,9 @@ filename: note
   });
 
   it("rejects a duplicate Annotation Section before rendering", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() =>
       facade.parseLiteratureNoteTemplate(`---
@@ -875,7 +918,9 @@ filename: note
   });
 
   it("parses an ordered Managed Frontmatter section", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(
       documentWithFrontmatter(`
   - key: citekey
@@ -964,7 +1009,9 @@ ${members}`,
   });
 
   it("rejects a document language outside Liquid and Eta", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() =>
       facade.parseLiteratureNoteTemplate(`---
@@ -986,7 +1033,9 @@ Body`),
   });
 
   it("rejects unknown manifest fields instead of dropping a typo", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() =>
       facade.parseLiteratureNoteTemplate(`---
@@ -1008,7 +1057,9 @@ Body`),
   });
 
   it("accepts an explicit null citation-style Profile default", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.null-style
 name: Null citation style
@@ -1025,7 +1076,9 @@ Body\n--- zotlit:annotation ---\nAnnotation`);
   });
 
   it("renders the filename rule in the document language", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: example.filename
 name: Filename note
@@ -1071,7 +1124,7 @@ function rendersForCreate(
 }
 
 describe("Annotation Section boundary", () => {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
 
   it.each(["liquid", "eta"] as const)(
     "accepts an empty %s section at EOF or after a line break",
@@ -1224,7 +1277,9 @@ describe("Annotation Section boundary", () => {
 
 describe("Line-Owning Tags", () => {
   it("ends the created body with exactly one line break", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(
       blockDocument(
         "Body\n--- zotlit:annotation ---\nA\n\n",
@@ -1238,7 +1293,9 @@ describe("Line-Owning Tags", () => {
   });
 
   it("renders a line-owning Managed Block onto its own lines", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(
       blockDocument(
         [
@@ -1269,7 +1326,9 @@ describe("Line-Owning Tags", () => {
   });
 
   it("renders the glued and line-owning layouts to the same bytes", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const inner = "{% if true %}\nIn\n{% endif %}\n";
     const glued = facade.parseLiteratureNoteTemplate(
       blockDocument(
@@ -1295,7 +1354,9 @@ describe("Line-Owning Tags", () => {
   });
 
   it("terminates the Managed Region line when body text follows the block", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(
       blockDocument(
         "Head\n{% managed %}\nX\n{% endmanaged %}\nTail\n--- zotlit:annotation ---\nA\n",
@@ -1317,6 +1378,7 @@ describe("Line-Owning Tags", () => {
       const note = `Head\n${indent}{% render "content" with zt as zt %}\nTail\n`;
       const content = "Managed {{ zt.title }}\n";
       const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
         transformRender: (name, output) =>
           name === "content" ? formatManagedRegion(output) : output,
       });
@@ -1340,7 +1402,9 @@ describe("Line-Owning Tags", () => {
   );
 
   it("owns a CRLF line break like a bare line feed", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(
       blockDocument(
         "Head\r\n{% managed %}\r\nX\r\n{% endmanaged %}\r\nTail\r\n--- zotlit:annotation ---\r\nA\r\n",
@@ -1357,7 +1421,7 @@ describe("Line-Owning Tags", () => {
 });
 
 describe("where a Profile document is repaired", () => {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
 
   function parseFailure(source: string): LiteratureNoteTemplateError {
     try {
@@ -1536,7 +1600,9 @@ Body
 Annotation`;
 
   it("accepts nested string leaves with structural validation and preserves absent match", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     expect(
       facade.parseLiteratureNoteTemplate(source("")).manifest,
     ).not.toHaveProperty("match");
@@ -1566,7 +1632,9 @@ Annotation`;
     "match: {and: [23]}",
   ])("rejects a structurally invalid match: %s", (match) => {
     expect(() =>
-      new TemplateFacade().parseLiteratureNoteTemplate(source(match)),
+      new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      }).parseLiteratureNoteTemplate(source(match)),
     ).toThrow(expect.objectContaining({ code: "invalid-manifest" }));
   });
 
@@ -1578,7 +1646,9 @@ Annotation`;
     "match: {not: []}",
   ])("excludes Default when it carries %s", (match) => {
     expect(() =>
-      new TemplateFacade().parseLiteratureNoteTemplate(
+      new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      }).parseLiteratureNoteTemplate(
         source(match).replace("id: Bk3Qn7XvT2Lp", "id: default"),
       ),
     ).toThrow(

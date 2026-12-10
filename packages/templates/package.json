@@ -13,6 +13,7 @@
     "./facade": "./src/facade.ts",
     "./frontmatter": "./src/frontmatter.ts",
     "./frontmatter-merge": "./src/frontmatter-merge.ts",
+    "./javascript-consent": "./src/javascript-consent.ts",
     "./liquid": "./src/liquid.ts",
     "./literature-note-pack": "./src/literature-note-pack.ts",
     "./obsidian": "./src/obsidian.ts",

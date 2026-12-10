@@ -7,6 +7,7 @@ import {
   evalFrontmatterFields,
   evalManagedFrontmatterEntries,
 } from "./frontmatter.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 import { createLiquidEngine } from "./liquid.ts";
 import type { ManagedFrontmatterEntry } from "./literature-note-template.ts";
 
@@ -20,7 +21,8 @@ function evalFields(
 ): Record<string, unknown> {
   const { compiled } = compileFrontmatterFields(fields, {
     liquid: createLiquidEngine(),
-    javascript: options.javascript ?? true,
+    javascript:
+      (options.javascript ?? true) ? grantJavaScriptTemplates() : undefined,
   });
   return evalFrontmatterFields(compiled, zt, options.onError);
 }
@@ -145,7 +147,7 @@ describe("evalFrontmatterFields (javascript fields)", () => {
           language: "javascript",
         },
       ],
-      { liquid: createLiquidEngine(), javascript: true },
+      { liquid: createLiquidEngine(), javascript: grantJavaScriptTemplates() },
     );
     expect(evalFrontmatterFields(compiled, { title: "First" })).toEqual({
       title: "First",
@@ -165,7 +167,7 @@ describe("evalFrontmatterFields (javascript fields)", () => {
           language: "javascript",
         },
       ],
-      { liquid: createLiquidEngine(), javascript: true },
+      { liquid: createLiquidEngine(), javascript: grantJavaScriptTemplates() },
     );
     expect(compiled).toMatchObject([{ key: "tags", merge: "append" }]);
   });
@@ -220,7 +222,7 @@ describe("document Managed Frontmatter entries", () => {
   ) {
     return compileManagedFrontmatterEntries(entries, {
       liquid: createLiquidEngine(),
-      javascript,
+      javascript: javascript ? grantJavaScriptTemplates() : undefined,
     });
   }
 
@@ -434,7 +436,7 @@ describe("evalFrontmatterFields (liquid fields)", () => {
           language: "liquid",
         },
       ],
-      { liquid: createLiquidEngine(), javascript: false },
+      { liquid: createLiquidEngine(), javascript: undefined },
     );
 
     expect(inertKeys).toEqual(["broken"]);
@@ -454,7 +456,7 @@ describe("evalFrontmatterFields (liquid fields)", () => {
           language: "liquid",
         },
       ],
-      { liquid: createLiquidEngine(), javascript: true },
+      { liquid: createLiquidEngine(), javascript: grantJavaScriptTemplates() },
     );
 
     expect(

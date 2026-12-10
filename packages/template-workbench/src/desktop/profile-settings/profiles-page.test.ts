@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Effect, Layer, Queue } from "effect";
 import type {
   App,
+  ConfirmationModal,
   ExtraButtonComponent as ObsidianExtraButton,
   SettingDefinitionItem,
   SettingDefinitionList,
@@ -39,6 +40,10 @@ import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import {
+  failureOf,
+  recordingRuns,
+} from "@zotlit/plugin-services/__fixtures__/setting-tab-harness.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type {
   SettingsKey,
@@ -48,6 +53,7 @@ import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/servic
 
 import {
   defaultDocumentItem,
+  ExcludedDocumentChanged,
   partialItems,
   profilesPage,
 } from "./profiles-page.ts";
@@ -346,9 +352,10 @@ it.effect(
       const banner = banners[0]!;
       const desc = (banner as { desc: DocumentFragment }).desc;
       expect(desc.textContent).toBe(m.settings_profile_duplicate_banner());
-      expect(desc.querySelector(".mod-warning")?.textContent).toBe(
-        m.settings_profile_duplicate_banner(),
-      );
+      expect(
+        desc.querySelector(".mod-warning")?.textContent,
+        "the duplicate-ID banner is a warning, so it reads as a fix",
+      ).toBe(m.settings_profile_duplicate_banner());
 
       const excluded = list(page, m.settings_profile_excluded_heading());
       renderRow(excluded.items![0]!)
@@ -372,6 +379,187 @@ it.effect(
       );
       expect(confirmation.opened).toHaveBeenCalledOnce();
     }),
+);
+
+function trackDisabledButtons() {
+  const disabled = new WeakMap<ButtonComponent, boolean>();
+  const spy = vi
+    .spyOn(ButtonComponent.prototype, "setDisabled")
+    .mockImplementation(function (this: ButtonComponent, value: boolean) {
+      disabled.set(this, value);
+      return this;
+    });
+  return {
+    disabled: (button: ButtonComponent) => disabled.get(button) ?? false,
+    [Symbol.dispose]: () => spy.mockRestore(),
+  };
+}
+
+const PROFILE_ACTION_STATES = [
+  { state: "ready", locked: false, fakes: {} },
+  {
+    state: "loading the Profile registry",
+    locked: true,
+    fakes: { profile: { loaded: Effect.succeed(false) } },
+  },
+  {
+    state: "a legacy template conversion is pending",
+    locked: true,
+    fakes: {
+      settings: { ...defaults, "note.template-conversion-pending": true },
+    },
+  },
+];
+
+describe("Profile actions", () => {
+  for (const { state, locked, fakes } of PROFILE_ACTION_STATES)
+    it.effect(`${locked ? "wait" : "are offered"} while ${state}`, () =>
+      Effect.gen(function* () {
+        using buttons = trackDisabledButtons();
+        const { ctx } = yield* tabOver({
+          ...fakes,
+          profile: { profiles: Effect.succeed([BOOKS]), ...fakes.profile },
+          vault: everyFile,
+        });
+        const profiles = list(
+          profilesPage(ctx),
+          m.settings_profile_other_heading(),
+        );
+        const { defaultRow, profileRow } = pageRows(ctx);
+        const offered = (row: SettingDefinitionItem) =>
+          renderRow(row).components.flatMap((control) => {
+            if (control instanceof ButtonComponent)
+              return [
+                { action: control.tooltip, waits: buttons.disabled(control) },
+              ];
+            if (
+              !(control instanceof ExtraButtonComponent) ||
+              control.icon !== "more-horizontal"
+            )
+              return [];
+            if (control.disabled)
+              return [{ action: control.tooltip, waits: true }];
+            Object.assign(control, {
+              extraSettingsEl: document.createElement("button"),
+            });
+            control.click();
+            return Menu.instances.at(-1)!.items.map((item) => ({
+              action: item.title,
+              waits: item.disabled,
+            }));
+          });
+        const actions = [
+          ...offered(defaultRow),
+          ...offered(documentRow(ctx)),
+          ...offered(profileRow),
+        ];
+
+        expect(actions.length).toBeGreaterThan(5);
+        expect(
+          actions.filter(({ waits }) => waits !== locked),
+          locked
+            ? "a Profile action can race the Profile registry"
+            : "a Profile action waits while nothing is pending",
+        ).toEqual([]);
+        expect(profiles.addItem === undefined).toBe(locked);
+        expect(profiles.extraButtons === undefined).toBe(locked);
+      }),
+    );
+});
+
+it.effect(
+  "trashes an excluded document only while it is still refused after the confirmation",
+  () =>
+    Effect.gen(function* () {
+      using confirmation = answerConfirmation(true);
+      const [fixed, refused] = [
+        "templates/zotlit-profile.fixed.md",
+        "templates/zotlit-profile.refused.md",
+      ];
+      let repaired = false;
+      const press = confirmation.opened.getMockImplementation()!;
+      confirmation.opened.mockImplementation(function (
+        this: ConfirmationModal,
+      ) {
+        repaired = true;
+        press.call(this);
+      });
+      const diagnostic = (path: string) => ({
+        code: "invalid-profile-document" as const,
+        path,
+        message: "Unreadable manifest",
+      });
+      const trashFile = vi.fn(() => Effect.void);
+      const { ctx } = yield* tabOver({
+        profile: {
+          diagnostics: Effect.sync(() =>
+            (repaired ? [refused] : [fixed, refused]).map(diagnostic),
+          ),
+        },
+        vault: everyFile,
+        fileManager: { trashFile },
+      });
+      const recorded = recordingRuns(ctx.tab);
+      const excluded = list(
+        profilesPage(
+          stubService<SettingTabContext>("SettingTabContext", {
+            tab: recorded.tab,
+            app: ctx.app,
+          }),
+        ),
+        m.settings_profile_excluded_heading(),
+      );
+
+      excluded.onDelete!(0);
+      yield* recorded.ran(1);
+      expect(
+        trashFile,
+        "a document the reader repaired during the confirmation went to the trash",
+      ).not.toHaveBeenCalled();
+      expect(failureOf(recorded.runs[0]!)).toBeInstanceOf(
+        ExcludedDocumentChanged,
+      );
+
+      excluded.onDelete!(1);
+      yield* recorded.ran(2);
+      expect(trashFile).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ path: refused }),
+      );
+    }),
+);
+
+it.effect("trashes no excluded document when the reader cancels", () =>
+  Effect.gen(function* () {
+    using _answer = answerConfirmation(false);
+    const path = "templates/zotlit-profile.refused.md";
+    const trashFile = vi.fn(() => Effect.void);
+    const { ctx } = yield* tabOver({
+      profile: {
+        diagnostics: Effect.succeed([
+          { code: "invalid-profile-document" as const, path, message: "x" },
+        ]),
+      },
+      vault: everyFile,
+      fileManager: { trashFile },
+    });
+    const recorded = recordingRuns(ctx.tab);
+    const excluded = list(
+      profilesPage(
+        stubService<SettingTabContext>("SettingTabContext", {
+          tab: recorded.tab,
+          app: ctx.app,
+        }),
+      ),
+      m.settings_profile_excluded_heading(),
+    );
+
+    excluded.onDelete!(0);
+    yield* recorded.ran(1);
+    expect(
+      trashFile,
+      "Cancel put the document in the trash",
+    ).not.toHaveBeenCalled();
+  }),
 );
 
 const opening = (prototype: { open: () => void }) =>

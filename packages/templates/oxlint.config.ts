@@ -1,9 +1,25 @@
 import { defineConfig } from "oxlint";
 
-import { nodeGlobals, nonEffectConfig } from "@zotlit/config/oxlint";
+import {
+  baseImports,
+  nodeGlobals,
+  nonEffectConfig,
+} from "@zotlit/config/oxlint";
+import { etaEnginePaths } from "@zotlit/config/oxlint-plugin-code";
 
 export default defineConfig({
   overrides: [
+    {
+      // Only the engine module constructs Eta, and it takes a JavaScriptConsent.
+      files: ["src/**/*.ts"],
+      excludeFiles: ["src/index.ts", "src/**/*.test.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          { ...baseImports, paths: [...baseImports.paths, ...etaEnginePaths] },
+        ],
+      },
+    },
     {
       // Date adapters: LiquidJS's `date` filter and template output can hold a Date.
       files: ["src/liquid-date.ts", "src/coerce.ts", "src/coerce.test.ts"],

@@ -84,6 +84,7 @@ import type {
   CompiledFrontmatterField,
   CompiledManagedFrontmatter,
 } from "@zotlit/templates/frontmatter";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import { createLiquidEngine } from "@zotlit/templates/liquid";
 import {
   formatManagedRegion,
@@ -732,7 +733,7 @@ describe("createNote", () => {
     };
     deps.excerptResolver = resolver;
     if (mode === "write-failure") await writeFile(`${root}/Images`, "occupied");
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define(
       "note",
       mode === "unused"
@@ -3948,7 +3949,10 @@ describe("updateNote", () => {
             language: "liquid",
           },
         ],
-        { liquid: createLiquidEngine(), javascript: true },
+        {
+          liquid: createLiquidEngine(),
+          javascript: grantJavaScriptTemplates(),
+        },
       ).compiled,
     });
     harness.host.metadataCache.hold();
@@ -4103,7 +4107,10 @@ describe("updateNote", () => {
             language: "liquid",
           },
         ],
-        { liquid: createLiquidEngine(), javascript: true },
+        {
+          liquid: createLiquidEngine(),
+          javascript: grantJavaScriptTemplates(),
+        },
       ).compiled,
     });
 
@@ -4131,7 +4138,10 @@ describe("updateNote", () => {
             language: "javascript",
           },
         ],
-        { liquid: createLiquidEngine(), javascript: true },
+        {
+          liquid: createLiquidEngine(),
+          javascript: grantJavaScriptTemplates(),
+        },
       ).compiled,
     });
 
@@ -4159,7 +4169,10 @@ describe("updateNote", () => {
             language: "javascript",
           },
         ],
-        { liquid: createLiquidEngine(), javascript: true },
+        {
+          liquid: createLiquidEngine(),
+          javascript: grantJavaScriptTemplates(),
+        },
       ).compiled,
     });
     const file = harness.file("Literature/Root.md");
@@ -4189,7 +4202,10 @@ describe("updateNote", () => {
             language: "liquid",
           },
         ],
-        { liquid: createLiquidEngine(), javascript: true },
+        {
+          liquid: createLiquidEngine(),
+          javascript: grantJavaScriptTemplates(),
+        },
       ).compiled,
     });
     const feature = createNoteFeature(harness.deps);
@@ -4685,9 +4701,9 @@ function compileDocumentFrontmatter(
   entries: Parameters<TemplateFacade["compileManagedFrontmatterEntries"]>[0],
   javascript = true,
 ): CompiledManagedFrontmatter {
-  return new TemplateFacade().compileManagedFrontmatterEntries(entries, {
-    javascript,
-  });
+  return new TemplateFacade(
+    javascript ? { javascript: grantJavaScriptTemplates() } : {},
+  ).compileManagedFrontmatterEntries(entries);
 }
 
 let caseFixtures = new AsyncDisposableStack();

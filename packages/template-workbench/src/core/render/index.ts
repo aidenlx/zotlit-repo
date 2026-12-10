@@ -110,7 +110,7 @@ export const SAMPLE_ITEMS = SAMPLE_SNAPSHOTS as readonly ItemSnapshot[];
 export function renderProfile(
   source: string,
   snapshot: ItemSnapshot,
-  options: RenderOptions = {},
+  { javascript, ...options }: RenderOptions = {},
 ): TemplateRenderResult {
   const { annotation: example } = options;
   const identity = renderIdentity({ source, snapshot, ...options });
@@ -121,7 +121,7 @@ export function renderProfile(
     });
   }
 
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript });
   let document;
   try {
     document = facade.parseLiteratureNoteTemplate(source);
@@ -350,9 +350,7 @@ function evaluateFrontmatter(
   fold: readonly RenderedProperty[];
   diagnostics: readonly RenderDiagnostic[];
 } {
-  const { compiled } = facade.compileManagedFrontmatterEntries(authored, {
-    javascript: false,
-  });
+  const { compiled } = facade.compileManagedFrontmatterEntries(authored);
   const { values, errors } = evalManagedFrontmatterEntries(
     compiled,
     note,

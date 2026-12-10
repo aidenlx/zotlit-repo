@@ -253,23 +253,48 @@ function warning(text: string): DocumentFragment {
   return desc;
 }
 
-function deleteExcludedProfileDocument(ctx: SettingTabContext, path: string) {
+/** The reader's confirmation to delete one excluded Profile document. */
+class ConfirmedDeletion {
+  readonly #path: string;
+  constructor(path: string) {
+    this.#path = path;
+  }
+  get path(): string {
+    return this.#path;
+  }
+}
+
+function confirmDeletion(ctx: SettingTabContext, path: string) {
+  return awaitConfirm(
+    {
+      title: m.settings_profile_excluded_delete(),
+      content: m.settings_profile_delete_confirm_body(),
+      action: m.settings_profile_delete(),
+      destructive: true,
+    },
+    ctx.app,
+  ).pipe(
+    Effect.map((accepted) =>
+      accepted ? new ConfirmedDeletion(path) : undefined,
+    ),
+  );
+}
+
+/** Trashes the document only while the diagnostics read after the confirmation still refuse it. */
+function trashStillRefused({ path }: ConfirmedDeletion) {
   return Effect.gen(function* () {
-    const accepted = yield* awaitConfirm(
-      {
-        title: m.settings_profile_excluded_delete(),
-        content: m.settings_profile_delete_confirm_body(),
-        action: m.settings_profile_delete(),
-        destructive: true,
-      },
-      ctx.app,
-    );
-    if (!accepted) return;
     const diagnostics = yield* (yield* Profile).diagnostics;
     if (!diagnostics.some((diagnostic) => diagnostic.path === path))
       return yield* ExcludedDocumentChanged.make({ path });
     const file = yield* (yield* Vault).getFileByPath(path);
     if (file) yield* (yield* FileManager).trashFile(file);
+  });
+}
+
+function deleteExcludedProfileDocument(ctx: SettingTabContext, path: string) {
+  return Effect.gen(function* () {
+    const confirmed = yield* confirmDeletion(ctx, path);
+    if (confirmed) yield* trashStillRefused(confirmed);
   });
 }
 

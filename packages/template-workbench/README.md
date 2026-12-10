@@ -60,11 +60,12 @@ The complete source is the authority ([ADR 0032](../../docs/adr/0032-the-templat
 - `manifestNodeRange(source, path)` — the source range one manifest node covers,
   so a host can tell which manifest value an editor position sits in.
 - `manifestScalarSlice(source, path)` — the region a pane edits a manifest
-  scalar through, so the note-name template is edited as template source. A
-  block scalar's one content line is `literal`, which YAML holds as written;
-  any other scalar is the whole scalar, quotes included, which the pane shows
-  through the scalar codec. It answers null for a value that is not a scalar or
-  one of several lines, which leaves that value to Advanced. The
+  scalar through, so the note-name template is edited as template source. The
+  region is the whole scalar: a block scalar from its header to its last
+  content line (`block: true`), which the pane shows through the block codec,
+  and any other scalar with its quotes, which the pane shows through the scalar
+  codec. It answers null for a value that is not a scalar or one of several
+  lines, which leaves that value to Advanced. The
   controller keeps it as the `filename` slice and reports it through
   `filenameSlice`.
 - `managedFrontmatterEntries(source)` — every Managed Frontmatter entry the

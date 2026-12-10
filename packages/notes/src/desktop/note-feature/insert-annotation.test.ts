@@ -49,6 +49,7 @@ import {
   DEFAULT_ANNOTATION_LIQUID as annotationTemplate,
   TemplateFacade,
 } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -173,7 +174,7 @@ async function openFixture(mode: string, library: LibrarySourceKind = "file") {
       },
     ),
   };
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   const render = vi.fn((data: object) =>
     facade.render("annotation", data, {
       source: annotationTemplate,
@@ -462,7 +463,9 @@ it.effect(
           ],
         },
       };
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       f.render.mockImplementation((data) =>
         facade.render("annotation", data, {
           source:

@@ -1,6 +1,9 @@
 import { defineConfig } from "oxlint";
 
-import baseConfig, { promiseBridge } from "@zotlit/config/oxlint";
+import baseConfig, {
+  promiseBridge,
+  withoutFileSystemAdapter,
+} from "@zotlit/config/oxlint";
 import {
   pluginCodeJsPlugins,
   pluginCodeOverrides,
@@ -8,6 +11,7 @@ import {
   pluginCodeSettings,
   pluginTestImports,
   runtimeImports,
+  withJavaScriptConsent,
   withPatterns,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -52,6 +56,16 @@ export default defineConfig({
     {
       files: [NOTE_IDENTITY],
       rules: { "no-restricted-imports": ["error", runtimeImports] },
+    },
+    {
+      // The JavaScript Templates gate grants the consent that compiles template code.
+      files: ["src/obsidian/template/service.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          withJavaScriptConsent(withoutFileSystemAdapter(noteImports)),
+        ],
+      },
     },
   ],
 });

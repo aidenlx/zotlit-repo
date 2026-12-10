@@ -59,6 +59,54 @@ export const noNodeBuiltin: Rule = {
   },
 };
 
+export const noDynamicModule: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report a dynamic import or a require of a module that only one module may load.",
+    },
+    messages: { module: "`{{name}}` is loaded dynamically. {{message}}" },
+    schema: [
+      {
+        type: "object",
+        properties: {
+          modules: { type: "array", items: { type: "string" } },
+          message: { type: "string" },
+        },
+        required: ["modules", "message"],
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const { modules, message } = context.options[0] as {
+      modules: string[];
+      message: string;
+    };
+    const check = (source: Source) => {
+      const name = staticSource(source);
+      if (source && name !== undefined && modules.includes(name))
+        context.report({
+          node: source,
+          messageId: "module",
+          data: { name, message },
+        });
+    };
+    return {
+      ImportExpression: (node) => check(node.source),
+      CallExpression: (node) => {
+        if (
+          node.callee.type === "Identifier" &&
+          node.callee.name === "require" &&
+          node.arguments.length === 1
+        )
+          check(node.arguments[0] as Source);
+      },
+    };
+  },
+};
+
 const APP_KINDS = new Set(["isDesktopApp", "isMobileApp"]);
 
 export const noAppKindBranch: Rule = {
@@ -146,6 +194,7 @@ export default {
   meta: { name: "zotlit-runtime" },
   rules: {
     "no-node-builtin": noNodeBuiltin,
+    "no-dynamic-module": noDynamicModule,
     "no-app-kind-branch": noAppKindBranch,
     "no-file-url-pathname": noFileUrlPathname,
   },

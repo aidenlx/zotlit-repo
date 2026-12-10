@@ -3,6 +3,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 
 import {
   noAppKindBranch,
+  noDynamicModule,
   noFileUrlPathname,
   noNodeBuiltin,
 } from "./oxlint-plugin-runtime.ts";
@@ -103,6 +104,31 @@ tester.run("no-file-url-pathname", noFileUrlPathname, {
     {
       code: "const here = new URL(import.meta.url).pathname;",
       errors: [pathname],
+    },
+  ],
+});
+
+const only = { modules: ["eta", "eta/core"], message: "Use the engine." };
+const loaded = (name: string) => ({
+  messageId: "module",
+  data: { name, message: only.message },
+});
+
+tester.run("no-dynamic-module", noDynamicModule, {
+  valid: [
+    { code: 'await import("liquidjs"); require("yaml");', options: [only] },
+    { code: "await import(specifier);", options: [only] },
+  ],
+  invalid: [
+    {
+      code: 'const { Eta } = await import("eta");',
+      options: [only],
+      errors: [loaded("eta")],
+    },
+    {
+      code: 'await import(`eta/core`); require("eta");',
+      options: [only],
+      errors: [loaded("eta/core"), loaded("eta")],
     },
   ],
 });

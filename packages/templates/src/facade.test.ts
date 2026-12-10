@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ANNOTATION_ETA as annotation } from "./default-annotation.ts";
 import { TemplateError, TemplateFacade } from "./facade.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 import {
   managedRegionTransform,
   MARKER_END,
@@ -23,14 +24,18 @@ function errorLinks(error: unknown): Error[] {
 
 describe("eta suite through the facade", () => {
   it("renders templates registered by name", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("note", "# <%= zt.title %>", "eta");
 
     expect(facade.render("note", { title: "Paper" })).toBe("# Paper");
   });
 
   it("resolves eta->eta includes by registered name", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotation, "eta");
     facade.define(
       "content",
@@ -61,7 +66,9 @@ describe("eta suite through the facade", () => {
 
 describe("liquid define/render through the facade", () => {
   it("renders a liquid template with data at zt", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("note", "Hello {{ zt.name }}", "liquid");
 
     expect(facade.render("note", { name: "World" })).toBe("Hello World");
@@ -70,7 +77,9 @@ describe("liquid define/render through the facade", () => {
 
 describe("source override", () => {
   it("renders an unregistered liquid source against the live registry", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("heading", "# Registered heading", "liquid");
 
     expect(
@@ -89,7 +98,9 @@ describe("source override", () => {
   });
 
   it("renders an unregistered eta source against the live registry", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("heading", "# Registered heading", "liquid");
 
     expect(
@@ -109,7 +120,9 @@ describe("source override", () => {
 
 describe("cross-language includes", () => {
   it("includes an eta template from liquid via with...as zt", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("etaLeaf", "<%= zt %> via eta", "eta");
     facade.define(
       "parent",
@@ -121,7 +134,9 @@ describe("cross-language includes", () => {
   });
 
   it("includes an eta template from liquid via the named-arg zt: form", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("etaLeaf", "<%= zt %> via eta", "eta");
     facade.define("parent", '{% render "etaLeaf", zt: zt.who %}', "liquid");
 
@@ -129,7 +144,9 @@ describe("cross-language includes", () => {
   });
 
   it("includes a liquid template from eta via include()", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("liquidLeaf", "{{ zt.who }} via liquid", "liquid");
     facade.define("parent", '<%~ include("liquidLeaf", zt) %>', "eta");
 
@@ -137,7 +154,9 @@ describe("cross-language includes", () => {
   });
 
   it("renders a three-deep mixed liquid -> eta -> liquid chain", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("leaf", "leaf:{{ zt.v }}", "liquid");
     facade.define("middle", '<%~ include("leaf", zt) %>-mid', "eta");
     facade.define(
@@ -152,7 +171,9 @@ describe("cross-language includes", () => {
 
 describe("precedence when both languages register the same name", () => {
   it("renders the liquid source when both eta and liquid are defined", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("dup", "<%= zt.v %> (eta)", "eta");
     facade.define("dup", "{{ zt.v }} (liquid)", "liquid");
 
@@ -160,7 +181,9 @@ describe("precedence when both languages register the same name", () => {
   });
 
   it("falls back to eta after the liquid slot is removed", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("dup", "<%= zt.v %> (eta)", "eta");
     facade.define("dup", "{{ zt.v }} (liquid)", "liquid");
     facade.remove("dup", "liquid");
@@ -169,7 +192,9 @@ describe("precedence when both languages register the same name", () => {
   });
 
   it("leaves an eta-only template unaffected by removing its (nonexistent) liquid slot", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("etaOnly", "<%= zt.v %>", "eta");
     facade.remove("etaOnly", "liquid");
 
@@ -177,7 +202,9 @@ describe("precedence when both languages register the same name", () => {
   });
 
   it("leaves a liquid-only template unaffected by removing its (nonexistent) eta slot", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("liquidOnly", "{{ zt.v }}", "liquid");
     facade.remove("liquidOnly", "eta");
 
@@ -189,7 +216,10 @@ describe("transform uniformity", () => {
   const wrapContent = managedRegionTransform("content");
 
   it("wraps a liquid-sourced 'content' identically direct, eta-included, and liquid-included", () => {
-    const facade = new TemplateFacade({ transformRender: wrapContent });
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+      transformRender: wrapContent,
+    });
     facade.define("content", "BODY", "liquid");
     facade.define("etaParent", '<%~ include("content", zt) %>', "eta");
     facade.define("liquidParent", '{% render "content" %}', "liquid");
@@ -201,7 +231,10 @@ describe("transform uniformity", () => {
   });
 
   it("wraps an eta-sourced 'content' identically direct, eta-included, and liquid-included", () => {
-    const facade = new TemplateFacade({ transformRender: wrapContent });
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+      transformRender: wrapContent,
+    });
     facade.define("content", "<%= 'BODY' %>", "eta");
     facade.define("etaParent", '<%~ include("content", zt) %>', "eta");
     facade.define("liquidParent", '{% render "content" %}', "liquid");
@@ -215,7 +248,9 @@ describe("transform uniformity", () => {
 
 describe("errors", () => {
   it("throws a name+line+col error for a liquid define-time parse error", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() =>
       facade.define("badLiquidParse", "{% if x %}dangling", "liquid"),
@@ -223,7 +258,9 @@ describe("errors", () => {
   });
 
   it("throws a name+line+col error for a liquid render-time error", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("badLiquidRender", "{{ zt.item | file_link }}", "liquid");
 
     expect(() =>
@@ -238,7 +275,9 @@ describe("errors", () => {
   });
 
   it("throws a name+line+col error for an eta define-time bad expression", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() =>
       facade.define("badEta", "line one\nbad: <%= 1 + + %>\n", "eta"),
@@ -246,7 +285,9 @@ describe("errors", () => {
   });
 
   it("throws a name+line error for an eta runtime error", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("badEtaRuntime", "line1\n<%= zt.foo.bar %>\nline3", "eta");
 
     expect(() => facade.render("badEtaRuntime", { foo: undefined })).toThrow(
@@ -255,20 +296,26 @@ describe("errors", () => {
   });
 
   it("throws naming the template on a direct render of an unregistered name", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
 
     expect(() => facade.render("nope", {})).toThrow(/nope/);
   });
 
   it("throws naming the template when a liquid parent includes an unregistered name", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("parent", '{% render "nope" %}', "liquid");
 
     expect(() => facade.render("parent", {})).toThrow(/nope/);
   });
 
   it("carries a named TemplateError in the chain for an unregistered liquid include", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("parent", '{% render "nope" %}', "liquid");
 
     let failure: unknown;
@@ -287,7 +334,9 @@ describe("errors", () => {
   });
 
   it("throws naming the template when an eta parent includes an unregistered name", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("parent", '<%~ include("nope", zt) %>', "eta");
 
     expect(() => facade.render("parent", {})).toThrow(/nope/);
@@ -296,18 +345,17 @@ describe("errors", () => {
 
 describe("frontmatter fields through the facade", () => {
   it("compiles a liquid field with the shared vocabulary, including the note_links error fallback", () => {
-    const facade = new TemplateFacade();
-    const { compiled } = facade.compileFrontmatterFields(
-      [
-        {
-          key: "related",
-          expr: "zt.relatedItems | note_links",
-          merge: "replace",
-          language: "liquid",
-        },
-      ],
-      { javascript: true },
-    );
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
+    const { compiled } = facade.compileFrontmatterFields([
+      {
+        key: "related",
+        expr: "zt.relatedItems | note_links",
+        merge: "replace",
+        language: "liquid",
+      },
+    ]);
 
     expect(compiled).toHaveLength(1);
     expect(
@@ -325,23 +373,20 @@ describe("frontmatter fields through the facade", () => {
 
   it("filters out javascript fields into inertKeys when the gate is off", () => {
     const facade = new TemplateFacade();
-    const { compiled, inertKeys } = facade.compileFrontmatterFields(
-      [
-        {
-          key: "js",
-          expr: "zt.title",
-          merge: "replace",
-          language: "javascript",
-        },
-        {
-          key: "liq",
-          expr: "zt.title",
-          merge: "replace",
-          language: "liquid",
-        },
-      ],
-      { javascript: false },
-    );
+    const { compiled, inertKeys } = facade.compileFrontmatterFields([
+      {
+        key: "js",
+        expr: "zt.title",
+        merge: "replace",
+        language: "javascript",
+      },
+      {
+        key: "liq",
+        expr: "zt.title",
+        merge: "replace",
+        language: "liquid",
+      },
+    ]);
 
     expect(inertKeys).toEqual(["js"]);
     expect(compiled.map((f) => f.key)).toEqual(["liq"]);
@@ -350,7 +395,9 @@ describe("frontmatter fields through the facade", () => {
 
 describe("analyzeRootVariables", () => {
   it("reports root variables, excluding loop vars, forloop, and assign locals", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define(
       "tpl",
       "{% assign x = zt.title %}{% for a in items %}{{ forloop.index }}{{ a.text }}{{ x }}{% endfor %}{{ oops.deep }}",
@@ -370,19 +417,25 @@ describe("analyzeRootVariables", () => {
   });
 
   it("returns null for an eta-only template", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("etaOnly", "<%= zt.title %>", "eta");
 
     expect(facade.analyzeRootVariables("etaOnly")).toBeNull();
   });
 
   it("returns null for an unregistered name", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     expect(facade.analyzeRootVariables("missing")).toBeNull();
   });
 
   it("does not traverse partials: an unregistered render target does not throw", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define(
       "tpl",
       '{{ zt.title }}{% render "not-registered" %}',
@@ -396,7 +449,9 @@ describe("analyzeRootVariables", () => {
   });
 
   it("analyzes the liquid source when a name is defined in both languages", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("both", "<%= zt.etaOnlyVar %>", "eta");
     facade.define("both", "{{ zt.liquidOnlyVar }}", "liquid");
 
@@ -409,7 +464,9 @@ describe("analyzeRootVariables", () => {
 
 describe("reset", () => {
   it("clears both languages' registered templates, allowing re-definition after", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("etaOne", "<%= zt.v %> (eta)", "eta");
     facade.define("liquidOne", "{{ zt.v }} (liquid)", "liquid");
 

@@ -191,7 +191,11 @@ class SliceSync implements PluginValue {
     const source = this.controller.sliceText(this.id);
     if (codec !== sourceCodec) {
       const display = transaction.newDoc.toString();
-      const stored = codec.store(display, source);
+      const stored = codec.store(
+        display,
+        source,
+        this.controller.slicePrefix(this.id),
+      );
       let left = 0;
       while (
         left < source.length &&
