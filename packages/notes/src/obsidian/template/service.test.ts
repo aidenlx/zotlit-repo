@@ -24,6 +24,7 @@ import {
   evalFrontmatterFields,
   evalManagedFrontmatterEntries,
 } from "@zotlit/templates/frontmatter";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import { exportLiteratureNotePack } from "@zotlit/templates/literature-note-pack";
 
 import { resolveProfile } from "#__fixtures__/profile/reader.ts";
@@ -393,8 +394,9 @@ filename: "{{ zt.title }}"
           ),
         );
         expect(
-          new TemplateFacade().parseLiteratureNoteTemplate(exported).manifest
-            .partials,
+          new TemplateFacade({
+            javascript: grantJavaScriptTemplates(),
+          }).parseLiteratureNoteTemplate(exported).manifest.partials,
         ).toBeUndefined();
         expect(
           service.bridge
@@ -541,7 +543,9 @@ partials:
           makeHarness({ vault }, context),
         );
 
-        const facade = new TemplateFacade();
+        const facade = new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        });
         const exportLiteratureNotePackResult = yield* Effect.promise(() =>
           service.bridge.runPromise(
             service.exportLiteratureNotePack("zotlit-profile.books.md"),
@@ -925,7 +929,9 @@ partials:
       const { service } = yield* Effect.promise(() =>
         makeHarness({ vault }, context),
       );
-      const eta = new TemplateFacade();
+      const eta = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       eta.define("parent", '<%~ include("citation", zt) %>', "eta");
       const data = {
         get citation(): string {
@@ -990,7 +996,9 @@ partials:
         const { service } = yield* Effect.promise(() =>
           makeHarness({ vault }, context),
         );
-        const eta = new TemplateFacade();
+        const eta = new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        });
         eta.define("parent", '<%~ include("citation", zt) %>', "eta");
         const data = {
           get citation(): string {
@@ -1662,9 +1670,9 @@ partials:
           "templates/zotlit-filename.liquid.md",
           "templates/zotlit-note.liquid.md",
           "templates/zotlit-annotation.liquid.md",
-          "templates/zotlit-annotation.eta.md",
           "templates/zotlit-content.liquid.md",
         ]);
+        expect(converted.kept).toEqual(["templates/zotlit-annotation.eta.md"]);
         expect(converted.document.annotationSection.source).toBe(
           "Annotation {{ zt.text }}",
         );
@@ -2017,7 +2025,9 @@ partials:
           makeHarness({ vault }, context),
         );
 
-        const facade = new TemplateFacade();
+        const facade = new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        });
         const exportLiteratureNotePackSourceResult = yield* Effect.promise(() =>
           service.bridge.runPromise(
             service.exportLiteratureNotePackSource(

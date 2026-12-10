@@ -98,6 +98,10 @@ const nodeExemptFiles = [
     .map(([folder]) => `**/src/${folder}/**`),
 ];
 
+/** Eta compiles a template to JavaScript; only the engine of @zotlit/templates, which takes a JavaScriptConsent, may construct it. */
+export const etaEngineFix =
+  "Render Eta through TemplateEngine of @zotlit/templates (packages/templates/src/index.ts), which takes the JavaScriptConsent of the JavaScript Templates gate.";
+
 export function jsPlugin(name: string): string {
   return join(import.meta.dirname, name);
 }
@@ -479,6 +483,10 @@ const baseConfig = defineConfig({
     "zotlit-runtime/no-node-builtin": ["error", { message: nodeImportFix }],
     "zotlit-runtime/no-app-kind-branch": "error",
     "zotlit-runtime/no-file-url-pathname": "error",
+    "zotlit-runtime/no-dynamic-module": [
+      "error",
+      { modules: ["eta", "eta/core"], message: etaEngineFix },
+    ],
     "typescript/no-restricted-types": ["error", dateTypes],
     ...effectRules,
     "typescript/prefer-promise-reject-errors": "error",

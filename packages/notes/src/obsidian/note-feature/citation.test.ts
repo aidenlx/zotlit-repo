@@ -11,6 +11,7 @@ import type { CiteRef, Item } from "@zotlit/db";
 import { rowInstant } from "@zotlit/db-testing";
 import { inlineCitation } from "@zotlit/templates";
 import { TemplateFacade } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import { renderCitation } from "./citation.ts";
@@ -34,7 +35,7 @@ function citationLayer(
 }
 
 function citationTemplate(source = CITATION_TEMPLATE_SOURCE) {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   facade.define("citation", source, "liquid");
   return (refs: readonly CiteRef[], variant: "main" | "alt") =>
     inlineCitation(

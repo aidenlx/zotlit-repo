@@ -56,7 +56,12 @@ import type { NoteRegions } from "./regions.ts";
 import { noteRegions, RESERVED_CALL_NAMES } from "./regions.ts";
 import { yamlValue } from "./scalar-source.ts";
 import type { SliceCodec } from "./slice-codec.ts";
-import { jsonCodec, scalarCodec, sourceCodec } from "./slice-codec.ts";
+import {
+  blockCodec,
+  jsonCodec,
+  scalarCodec,
+  sourceCodec,
+} from "./slice-codec.ts";
 
 import { pairingState, pairingHistory } from "#core/language/pairing-state.ts";
 
@@ -645,7 +650,7 @@ export class WorkbenchDocumentController {
     this.#codecs.clear();
     if (filename) {
       this.#ranges.set("filename", { from: filename.from, to: filename.to });
-      if (!filename.literal) this.#codecs.set("filename", scalarCodec);
+      this.#codecs.set("filename", filename.block ? blockCodec : scalarCodec);
     } else this.#ranges.delete("filename");
     const entries = list.status === "rows" ? list.entries : null;
     this.#entries = entries;

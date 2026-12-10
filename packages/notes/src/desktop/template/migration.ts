@@ -205,7 +205,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
     if ("outcome" in converted) return converted;
     const documents = [...converted.documents];
     const legacyFiles = [...converted.trashed];
-    const kept = converted.kept;
+    const kept = [...converted.kept];
     const frontmatterFailures: string[] = [];
     if (profilePath) {
       const profile = yield* template
@@ -222,6 +222,7 @@ const makeMigrationEngine = Effect.fnUntraced(function* (options: {
       if ("outcome" in profile) return profile;
       documents.unshift({ path: profilePath, source: profile.source });
       legacyFiles.push(...profile.legacyFiles);
+      kept.push(...profile.kept);
       frontmatterFailures.push(...profile.frontmatterFailures);
     }
     for (const { path } of documents) {

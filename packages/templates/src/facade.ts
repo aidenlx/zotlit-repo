@@ -32,6 +32,7 @@ import {
 } from "./frontmatter.ts";
 import { TemplateEngine } from "./index.ts";
 import { inlineCitation } from "./inline-citation.ts";
+import type { JavaScriptConsent } from "./javascript-consent.ts";
 import type { LegacyCitationSources } from "./legacy-citation.ts";
 import {
   DEFAULT_CITATION_BRANCHES,
@@ -122,7 +123,6 @@ export interface ConvertLegacyCitationTemplateOptions {
 
 export interface ConvertLegacyLiteratureNoteTemplateOptions {
   readonly frontmatter?: readonly FrontmatterField[];
-  readonly javascript?: boolean;
   readonly operationTimestamp?: Temporal.Instant;
   readonly managed?: boolean;
 }
@@ -142,6 +142,15 @@ export interface TemplateSourceOverride {
 export interface TemplateFacadeOptions {
   autoTrim?: readonly [AutoTrim, AutoTrim];
   transformRender?: (name: string, output: string) => string;
+  /** Without it the facade compiles and runs no Eta template and no JavaScript field. */
+  javascript?: JavaScriptConsent;
+}
+
+export type { JavaScriptConsent } from "./javascript-consent.ts";
+
+interface EtaRuntime {
+  readonly engine: TemplateEngine;
+  readonly baseRender: OmitThisParameter<TemplateEngine["render"]>;
 }
 
 export class TemplateError extends Error {
@@ -177,30 +186,59 @@ export class TemplateFacade {
   readonly #registry = new Map<string, TemplateSlot>();
   #hiddenNames: ReadonlySet<string> | undefined;
   readonly #transform: (name: string, output: string) => string;
-  readonly #eta: TemplateEngine;
+  #eta: EtaRuntime | undefined;
+  #javascript: JavaScriptConsent | undefined;
+  #autoTrim: readonly [AutoTrim, AutoTrim] | undefined;
   readonly #liquid: Liquid;
-  readonly #etaBaseRender: OmitThisParameter<TemplateEngine["render"]>;
   #annotationSource: TemplateSourceOverride | undefined;
 
-  constructor({ autoTrim, transformRender }: TemplateFacadeOptions = {}) {
+  constructor({
+    autoTrim,
+    transformRender,
+    javascript,
+  }: TemplateFacadeOptions = {}) {
     this.#transform = transformRender ?? ((_name, output) => output);
-    this.#eta = new TemplateEngine({ autoTrim, debug: true });
+    this.#autoTrim = autoTrim;
     this.#liquid = createLiquidEngine({ fs: this.#makeFs() });
+    this.#liquid.registerTag(BRIDGE_TAG_NAME, this.#createBridgeTag());
+    this.permitJavaScript(javascript);
+  }
 
-    this.#etaBaseRender = this.#eta.render.bind(this.#eta);
-
-    this.#eta.render = (template, data, meta) =>
+  /** Sets the consent that Eta templates and JavaScript fields need; without one, removes every Eta template. */
+  permitJavaScript(javascript: JavaScriptConsent | undefined): void {
+    this.#javascript = javascript;
+    if (!javascript) {
+      for (const [name, slot] of this.#registry)
+        if (slot.eta) this.remove(name, "eta");
+      this.#eta = undefined;
+      return;
+    }
+    if (this.#eta) return;
+    const engine = new TemplateEngine(javascript, {
+      autoTrim: this.#autoTrim,
+      debug: true,
+    });
+    const baseRender = engine.render.bind(engine);
+    engine.render = (template, data, meta) =>
       typeof template === "string"
         ? this.#renderByName(template, data)
-        : this.#etaBaseRender(template, data, meta);
+        : baseRender(template, data, meta);
+    this.#eta = { engine, baseRender };
+  }
 
-    this.#liquid.registerTag(BRIDGE_TAG_NAME, this.#createBridgeTag());
+  #requireEta(name: string): EtaRuntime {
+    if (this.#eta) return this.#eta;
+    throw new TemplateError(
+      `${name}: Eta templates need JavaScript Templates, which are off on this device`,
+      name,
+    );
   }
 
   define(name: string, source: string, language: TemplateLanguage): void {
     if (language === "eta") {
+      const { engine } = this.#requireEta(name);
       try {
-        this.#eta.define(name, source);
+        engine.define(name, source);
       } catch (error) {
         throw new TemplateError(`${name}: ${(error as Error).message}`, name, {
           cause: error,
@@ -222,7 +260,7 @@ export class TemplateFacade {
     if (!slot) return;
 
     if (language === "eta") {
-      this.#eta.remove(name);
+      this.#eta?.engine.remove(name);
       const { eta: _eta, ...rest } = slot;
       this.#setOrDelete(name, rest);
     } else {
@@ -233,7 +271,7 @@ export class TemplateFacade {
 
   reset(): void {
     this.#registry.clear();
-    this.#eta.reset();
+    this.#eta?.engine.reset();
   }
 
   render<T extends object>(
@@ -351,7 +389,6 @@ export class TemplateFacade {
     );
     const frontmatter = this.compileManagedFrontmatterEntries(
       document.manifest.frontmatter ?? [],
-      { javascript: options.javascript ?? false },
     );
     if (frontmatter.inertKeys.length > 0) {
       throw new LegacyTemplateConversionError(
@@ -482,25 +519,24 @@ export class TemplateFacade {
   }
 
   setAutoTrim(autoTrim: readonly [AutoTrim, AutoTrim]): void {
-    this.#eta.setAutoTrim(autoTrim);
+    this.#autoTrim = autoTrim;
+    this.#eta?.engine.setAutoTrim(autoTrim);
   }
 
   compileFrontmatterFields(
     fields: readonly FrontmatterField[],
-    options: { javascript: boolean },
   ): CompiledFrontmatter {
     return compileFrontmatterFieldsImpl(fields, {
-      ...options,
+      javascript: this.#javascript,
       liquid: this.#liquid,
     });
   }
 
   compileManagedFrontmatterEntries(
     entries: readonly ManagedFrontmatterEntry[],
-    options: { javascript: boolean },
   ): CompiledManagedFrontmatter {
     return compileManagedFrontmatterEntriesImpl(entries, {
-      ...options,
+      javascript: this.#javascript,
       liquid: this.#liquid,
     });
   }
@@ -509,7 +545,10 @@ export class TemplateFacade {
     expr: string,
     language: FrontmatterLanguage,
   ): string | null {
-    return validateFrontmatterExprImpl(expr, language, this.#liquid);
+    return validateFrontmatterExprImpl(expr, language, {
+      liquid: this.#liquid,
+      javascript: this.#javascript,
+    });
   }
 
   analyzeRootVariables(name: string): RootVariableUse[] | null {
@@ -563,7 +602,7 @@ export class TemplateFacade {
 
     const out = slot.liquid
       ? (this.#liquid.renderSync(slot.liquid, { zt: data }) as string)
-      : this.#etaBaseRender(name, data, { filepath: name });
+      : this.#requireEta(name).baseRender(name, data, { filepath: name });
     return this.#transform(name, out);
   }
 
@@ -582,15 +621,16 @@ export class TemplateFacade {
       return this.#transform(name, out);
     }
 
+    const eta = this.#requireEta(name);
     let template;
     try {
-      template = this.#eta.compile(source);
+      template = eta.engine.compile(source);
     } catch (error) {
       throw new TemplateError(`${name}: ${(error as Error).message}`, name, {
         cause: error,
       });
     }
-    const out = this.#etaBaseRender(template, data, { filepath: name });
+    const out = eta.baseRender(template, data, { filepath: name });
     return this.#transform(name, out);
   }
 

@@ -48,10 +48,6 @@ shapes stand and the `check` guide topic states the rule.
   published contract would move it, because a call that used to succeed now
   fails.
 
-### CLI request and fault boundaries
-
-Data discovery parses accessors without evaluating arbitrary expressions.
-
 ### Check Attempt and source evidence
 
 Retain the latest finished attempts and evict the oldest at the limit. Apply output and evidence selectors

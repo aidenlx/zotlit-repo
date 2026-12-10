@@ -9,6 +9,7 @@ import { PROFILE_ID_LENGTH } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TemplateFacade } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
 import { updateDefaultLiteratureNoteProfileBindings } from "./settings.ts";
 
@@ -16,7 +17,9 @@ import { profileServiceFixture as harness } from "#__fixtures__/profile/service.
 
 const BOOKS = "Bk3Qn7XvT2Lp" as ProfileId;
 const parseLiteratureNoteTemplate = (source: string) =>
-  new TemplateFacade().parseLiteratureNoteTemplate(source);
+  new TemplateFacade({
+    javascript: grantJavaScriptTemplates(),
+  }).parseLiteratureNoteTemplate(source);
 
 function document(id = BOOKS as string, bindings = "", label = "Books") {
   return `---

@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { TemplateFacade } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
 import { engineFaultSpan, reportedFaultSpan } from "./errors.ts";
 
 function compileFault(source: string, language: "liquid" | "eta"): unknown {
   try {
-    new TemplateFacade().define("note", source, language);
+    new TemplateFacade({ javascript: grantJavaScriptTemplates() }).define(
+      "note",
+      source,
+      language,
+    );
   } catch (error) {
     return error;
   }

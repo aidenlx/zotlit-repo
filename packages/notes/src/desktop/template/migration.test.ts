@@ -149,6 +149,7 @@ async function makeHarness(
         {
           source: "converted source",
           frontmatterFailures: [],
+          kept: [],
           legacyFiles: [
             "templates/zotlit-filename.liquid.md",
             "templates/zotlit-note.liquid.md",
@@ -691,6 +692,7 @@ describe("LiteratureNoteTemplateMigrationService", () => {
           stubService<ConvertedLegacyProfileDocument>(
             "ConvertedLegacyProfileDocument",
             {
+              kept: [],
               source: "converted source",
               legacyFiles: ["templates/zotlit-note.liquid.md"],
               frontmatterFailures: ["Date Added"],
@@ -1140,6 +1142,10 @@ language: liquid
         expect(harness.vault.files.has("templates/zotlit-cite2.eta.md")).toBe(
           true,
         );
+        expect(
+          harness.vault.contents.get("templates/zotlit-cite2.eta.md"),
+          "the converter changed the Eta source it keeps",
+        ).toBe('<%= pandocCite(zt.citations, "prefer-author-in-text") %>?\n');
         expect(harness.vault.contents.get("templates/zotlit-citation.md")).toBe(
           `---
 language: liquid
@@ -1153,6 +1159,102 @@ language: liquid
         );
       }),
   );
+
+  it.effect(
+    "folds a mixed-language pair as Liquid when the Eta file is the main variant",
+    () =>
+      Effect.gen(function* () {
+        const eta = "<%= pandocCite(zt.citations) %>\n";
+        const context = yield* Effect.context<never>();
+        const harness = yield* Effect.acquireDisposable(
+          Effect.promise(() =>
+            makeVaultHarness(
+              {
+                "templates/zotlit-cite.eta.md": eta,
+                "templates/zotlit-cite2.liquid.md": CITE2_LIQUID,
+              },
+              undefined,
+              context,
+            ),
+          ),
+        );
+
+        const result = yield* Effect.promise(() =>
+          harness.service.bridge.runPromise(harness.service.convert),
+        );
+
+        expect(result).toMatchObject({
+          outcome: "converted",
+          trashed: ["templates/zotlit-cite2.liquid.md"],
+          kept: ["templates/zotlit-cite.eta.md"],
+        });
+        expect(
+          harness.vault.contents.get("templates/zotlit-cite.eta.md"),
+          "the converter changed the Eta source it keeps",
+        ).toBe(eta);
+        expect(
+          harness.vault.contents.get("templates/zotlit-citation.md"),
+        ).toMatch(/^---\nlanguage: liquid\n---\n[^]*prefer-author-in-text/);
+      }),
+  );
+
+  for (const { slot, liquid, eta } of [
+    {
+      slot: "the Citation Template",
+      liquid: { "templates/zotlit-cite.liquid.md": CITE_LIQUID },
+      eta: [
+        "templates/zotlit-cite.eta.md",
+        "<%= pandocCite(zt.citations) %>\n",
+      ],
+    },
+    {
+      slot: "a Shared Partial",
+      liquid: { "templates/zotlit-authors.liquid.md": AUTHORS_LIQUID },
+      eta: ["templates/zotlit-authors.eta.md", "<%= zt.creators.length %>\n"],
+    },
+    {
+      slot: "a note slot",
+      liquid: {
+        "templates/zotlit-note.liquid.md":
+          '# {{ zt.title }}\n{% render "content" with zt as zt %}',
+      },
+      eta: ["templates/zotlit-note.eta.md", "# <%= zt.title %>\n"],
+    },
+  ] as const)
+    it.effect(
+      `keeps the Eta edition that Liquid shadows for ${slot} in the vault`,
+      () =>
+        Effect.gen(function* () {
+          const [etaPath, etaSource] = eta;
+          const context = yield* Effect.context<never>();
+          const harness = yield* Effect.acquireDisposable(
+            Effect.promise(() =>
+              makeVaultHarness(
+                { ...liquid, [etaPath]: etaSource },
+                undefined,
+                context,
+              ),
+            ),
+          );
+
+          const result = yield* Effect.promise(() =>
+            harness.service.bridge.runPromise(harness.service.convert),
+          );
+
+          expect(result).toMatchObject({
+            outcome: "converted",
+            trashed: Object.keys(liquid),
+            kept: [etaPath],
+          });
+          expect(
+            harness.trashFile,
+            "the converter put the unconverted Eta source in the trash",
+          ).not.toHaveBeenCalledWith(
+            expect.objectContaining({ path: etaPath }),
+          );
+          expect(harness.vault.contents.get(etaPath)).toBe(etaSource);
+        }),
+    );
 
   it.effect(
     "refuses a fold whose branch renders a legacy name the pass trashes",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TemplateFacade } from "./facade.ts";
 import { TemplateEngine } from "./index.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 import { createLiquidEngine } from "./liquid.ts";
 
 const callers = [
@@ -22,6 +23,7 @@ describe.each(callers)("$language annotation shortcut", (caller) => {
     "binds only the supplied annotation as zt in a %s partial",
     (language) => {
       const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
         transformRender: (name, output) =>
           name === "annotation" ? `[${output}]` : output,
       });
@@ -45,7 +47,9 @@ describe.each(callers)("$language annotation shortcut", (caller) => {
   );
 
   it("uses the current named partial and preserves Liquid precedence", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", "Eta <%= zt.text %>", "eta");
     facade.define("annotation", "Liquid {{ zt.text }}", "liquid");
     facade.define("caller", caller.source, caller.language);
@@ -65,7 +69,9 @@ describe.each(callers)("$language annotation shortcut", (caller) => {
   it.each([null, undefined])(
     "rejects %s instead of using parent zt",
     (value) => {
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       facade.define("annotation", "Wrong fallback", "liquid");
       facade.define("caller", caller.source, caller.language);
 
@@ -76,7 +82,9 @@ describe.each(callers)("$language annotation shortcut", (caller) => {
   );
 
   it("uses the Profile section for shortcuts, native calls, and shared partials", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", "Global {{ zt.text }}", "liquid");
     facade.define(
       "shared",
@@ -130,7 +138,9 @@ Profile ${annotation}`;
   });
 
   it("renders an empty Profile section and needs no global annotation partial", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const document = facade.parseLiteratureNoteTemplate(`---
 id: empty
 name: Empty
@@ -154,7 +164,9 @@ ${caller.source}|${caller.native}
   it.each(callers)(
     "keeps the Profile source through a $language shared partial",
     (shared) => {
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       facade.define("shared", shared.source, shared.language);
       const call =
         caller.language === "liquid"
@@ -180,7 +192,9 @@ Local ${caller.language === "liquid" ? "{{ zt.text }}" : "<%= zt.text %>"}`);
   );
 
   it("restores generic lookup after a Profile render fails", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", "Global {{ zt.text }}", "liquid");
     facade.define("generic", caller.source, caller.language);
     const document = facade.parseLiteratureNoteTemplate(`---
@@ -225,7 +239,9 @@ describe("Liquid annotation shortcut", () => {
   });
 
   it("preserves native isolated scope and exposes its input to analysis", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define(
       "annotation",
       '{{ outside }}{{ zt.text }}{% assign outside = "child" %}',
@@ -254,7 +270,9 @@ describe("Liquid annotation shortcut", () => {
   });
 
   it("supports liquid statement blocks and native whitespace controls", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", "{{ zt.text }}", "liquid");
     facade.define(
       "caller",
@@ -268,7 +286,9 @@ describe("Liquid annotation shortcut", () => {
   });
 
   it("keeps native custom aliases and named arguments available", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", "{{ other.text }}{{ suffix }}", "liquid");
     facade.define(
       "caller",
@@ -282,7 +302,7 @@ describe("Liquid annotation shortcut", () => {
 
 describe("Eta annotation shortcut", () => {
   it("rejects a missing argument", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("caller", "<%~ renderAnnotation() %>");
 
     expect(() => engine.render("caller", {})).toThrow(
@@ -291,7 +311,7 @@ describe("Eta annotation shortcut", () => {
   });
 
   it("works in the standalone engine's synchronous and asynchronous renders", async () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("annotation", "<%= zt.text %>");
     engine.define("caller", "<%~ renderAnnotation(zt.annotation) %>");
     const data = { annotation: { text: "**A**\n> B" } };
@@ -305,7 +325,9 @@ describe("Eta annotation shortcut", () => {
 
 describe("Nested Profile rendering", () => {
   it("restores each Profile binding across a nested render and generic render", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", "Global <%= zt.text %>", "eta");
     const source = `---
 id: nested

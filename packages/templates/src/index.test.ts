@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ANNOTATION_ETA as annotation } from "./default-annotation.ts";
 import { basename, formatBlockquote, TemplateEngine } from "./index.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 import {
   formatManagedRegion,
   managedRegionTransform,
@@ -15,7 +16,7 @@ const wrapContent = managedRegionTransform("content");
 
 describe("TemplateEngine", () => {
   it("lets a prepared unavailable excerpt render text through embed", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("note", "<%= embed(zt.imgLink) %>");
     const imgLink = Object.assign(() => "Unused ordinary link", {
       renderEmbed: () =>
@@ -26,14 +27,14 @@ describe("TemplateEngine", () => {
     );
   });
   it("renders templates registered by name", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("note", "# <%= zt.title %>");
 
     expect(engine.render("note", { title: "Paper" })).toBe("# Paper");
   });
 
   it("renders templates registered by name asynchronously", async () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("note", "# <%= zt.title %>");
 
     await expect(engine.renderAsync("note", { title: "Paper" })).resolves.toBe(
@@ -42,7 +43,7 @@ describe("TemplateEngine", () => {
   });
 
   it("resolves async includes by registered name", async () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("child", "<%= Array.isArray(zt) %>:<%= zt.length %>");
 
     const parent = engine.compile(
@@ -55,7 +56,7 @@ describe("TemplateEngine", () => {
 
   describe("includeDataPlugin", () => {
     it("passes include data through directly so arrays survive", () => {
-      const engine = new TemplateEngine();
+      const engine = new TemplateEngine(grantJavaScriptTemplates());
       engine.define("child", "<%= Array.isArray(zt) %>:<%= zt.length %>");
       engine.define("parent", '<%~ include("child", [1, 2, 3]) %>');
 
@@ -72,12 +73,14 @@ describe("TemplateEngine", () => {
   };
 
   it("wraps content includes in managed-region markers via transformRender", () => {
-    const engine = new TemplateEngine({ transformRender: wrapContent });
+    const engine = new TemplateEngine(grantJavaScriptTemplates(), {
+      transformRender: wrapContent,
+    });
     engine.define("annotation", annotation);
     engine.define("content", content);
     engine.define("note", note);
 
-    const plain = new TemplateEngine();
+    const plain = new TemplateEngine(grantJavaScriptTemplates());
     plain.define("content", content);
 
     expect(engine.render("note", noteContext)).toContain(
@@ -86,11 +89,13 @@ describe("TemplateEngine", () => {
   });
 
   it('wraps a direct render("content") identically to the include path', () => {
-    const engine = new TemplateEngine({ transformRender: wrapContent });
+    const engine = new TemplateEngine(grantJavaScriptTemplates(), {
+      transformRender: wrapContent,
+    });
     engine.define("annotation", annotation);
     engine.define("content", content);
 
-    const plain = new TemplateEngine();
+    const plain = new TemplateEngine(grantJavaScriptTemplates());
     plain.define("content", content);
 
     expect(engine.render("content", { annotations: [], notes: [] })).toBe(
@@ -101,7 +106,7 @@ describe("TemplateEngine", () => {
   });
 
   it("does not wrap content without a transformRender", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("annotation", annotation);
     engine.define("content", content);
     engine.define("note", note);
@@ -110,7 +115,7 @@ describe("TemplateEngine", () => {
   });
 
   it("replaces and removes registered templates", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("x", "first <%= zt.value %>");
     engine.define("x", "second <%= zt.value %>");
 
@@ -123,7 +128,7 @@ describe("TemplateEngine", () => {
   });
 
   it("recompiles registered templates when autoTrim changes", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("x", "<%= zt.value %>\n");
 
     expect(engine.render("x", { value: "A" })).toBe("A\n");
@@ -134,13 +139,13 @@ describe("TemplateEngine", () => {
   });
 
   it("renders literal template strings without name lookup", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
 
     expect(engine.renderString("<%= zt.x %>", { x: 1 })).toBe("1");
   });
 
   it("points a syntax error at the offending expression line and column", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
 
     expect(() =>
       engine.renderString("line one\nbad: <%= 1 + + %>\n", {}),
@@ -155,13 +160,13 @@ describe("TemplateEngine", () => {
   });
 
   it("compiles expressions referencing unbound template identifiers", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
 
     expect(() => engine.renderString("<%~ zt.missing %>", {})).not.toThrow();
   });
 
   it("injects basename into Eta templates", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
 
     expect(
       engine.renderString(
@@ -174,7 +179,7 @@ describe("TemplateEngine", () => {
   });
 
   it("injects suffix into Eta templates as a deferred marker", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
 
     expect(
       engine.renderString("<%= zt.key %><%= suffix(8) %>", { key: "k" }),
@@ -228,7 +233,7 @@ describe("formatBlockquote", () => {
 
 describe("default value filtering", () => {
   const render = (source: string, data: object): string => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("t", source);
     return engine.render("t", data);
   };

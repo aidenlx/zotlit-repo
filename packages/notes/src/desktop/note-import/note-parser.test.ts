@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import TurndownService from "turndown";
@@ -18,6 +17,8 @@ import { getPackageRoot } from "@zotlit/scripts/package-roots";
 import { inlineCitation, TemplateEngine } from "@zotlit/templates";
 import defaultCitation from "@zotlit/templates/defaults/citation.liquid?raw";
 import { TemplateFacade } from "@zotlit/templates/facade";
+// @vitest-environment happy-dom
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { ParseNoteDeps } from "./note-parser.ts";
@@ -666,7 +667,9 @@ describe("annotation template mode", () => {
   });
 
   it("carries zt.citation onto a subsumed annotation paragraph via the real render path (9.2-CSL #05)", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("citation", defaultCitation, "liquid");
     facade.define("annotation", "> [!note]\n>\n> <%= zt.citation %>", "eta");
     const renderAnnotationParagraph = (keys: readonly string[]) =>
@@ -895,7 +898,9 @@ describe("citation resolution", () => {
   });
 
   it("threads locator/label/suppress-author through the production renderCite glue (citekeysToCiteTemplateData + the built-in Citation Template)", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("citation", defaultCitation, "liquid");
     mockDbCitekeys({ XMPLITM3: "Hensher2011" });
     const md = parseNote(
@@ -1018,7 +1023,7 @@ describe("citation resolution — DB item data (9.2-CSL #03)", () => {
   });
 
   it("exposes the DB-resolved item's title/date to a custom author-year cite template through the production renderCite glue", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define(
       "citation",
       "<%= zt.citations.map(c => `${c.item.title} (${c.item.date?.year ?? 'n.d.'})`).join('; ') %>",
@@ -1040,7 +1045,7 @@ describe("citation resolution — DB item data (9.2-CSL #03)", () => {
   });
 
   it("still uses the note's embedded snapshot citekey when the DB item carries none, while keeping the DB item's other data", () => {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define(
       "citation",
       "<%= zt.citations.map(c => `${c.item.citekey}: ${c.item.title}`).join('; ') %>",
@@ -1089,7 +1094,7 @@ describe("citation resolution — embedded item data (9.2-CSL #04)", () => {
   });
 
   function withDataTemplate(): ParseNoteDeps {
-    const engine = new TemplateEngine();
+    const engine = new TemplateEngine(grantJavaScriptTemplates());
     engine.define("citation", dataDrivenCite);
     return {
       ...deps,

@@ -17,6 +17,7 @@ import {
 } from "./frontmatter-json-e.ts";
 import type { EvaluatedFrontmatterField } from "./frontmatter-merge.ts";
 import { FRONTMATTER_ABSENT } from "./frontmatter-merge.ts";
+import type { JavaScriptConsent } from "./javascript-consent.ts";
 import type { ManagedFrontmatterEntry } from "./literature-note-template.ts";
 
 export {
@@ -76,7 +77,7 @@ export interface ManagedFrontmatterEvaluation {
 
 export interface CompileFrontmatterOptions {
   liquid: Liquid;
-  javascript: boolean;
+  javascript: JavaScriptConsent | undefined;
 }
 
 export interface CompiledFrontmatter {
@@ -92,23 +93,30 @@ export function compileManagedFrontmatterEntries(
   const inertKeys: string[] = [];
   for (const [index, entry] of entries.entries()) {
     const position = index + 1;
-    if ("js" in entry && !options.javascript) {
-      inertKeys.push(entry.key ?? `entry #${position}`);
-      continue;
-    }
-
-    if (entry.key === undefined && "js" in entry) {
-      const evaluator = toEvaluator(entry.js);
-      compiled.push({
-        key: undefined,
-        position,
-        merge: entry.merge,
-        fn: (zt) => {
-          const value = evaluator(zt, basename);
-          assertFrontmatterSpreadOutput(value, position);
-          return value;
-        },
-      });
+    if ("js" in entry) {
+      if (!options.javascript) {
+        inertKeys.push(entry.key ?? `entry #${position}`);
+        continue;
+      }
+      const evaluator = toEvaluator(entry.js, options.javascript);
+      if (entry.key === undefined)
+        compiled.push({
+          key: undefined,
+          position,
+          merge: entry.merge,
+          fn: (zt) => {
+            const value = evaluator(zt, basename);
+            assertFrontmatterSpreadOutput(value, position);
+            return value;
+          },
+        });
+      else
+        compiled.push({
+          key: entry.key,
+          position,
+          merge: entry.merge,
+          fn: (zt) => evaluator(zt, basename),
+        });
       continue;
     }
     if (entry.key === undefined && "value" in entry) {
@@ -129,9 +137,6 @@ export function compileManagedFrontmatterEntries(
     let fn: ManagedFrontmatterEvaluator;
     if ("expr" in entry) {
       const evaluator = toLiquidEvaluator(entry.expr, options.liquid);
-      fn = (zt) => evaluator(zt, basename);
-    } else if ("js" in entry) {
-      const evaluator = toEvaluator(entry.js);
       fn = (zt) => evaluator(zt, basename);
     } else {
       fn = (zt, operationTimestamp) =>
@@ -219,7 +224,7 @@ export function compileFrontmatterFields(
       }
       compiled.push({
         key: field.key,
-        fn: toEvaluator(field.expr),
+        fn: toEvaluator(field.expr, options.javascript),
         merge: field.merge,
       });
     } else {
@@ -233,7 +238,10 @@ export function compileFrontmatterFields(
   return { compiled, inertKeys };
 }
 
-function compileExpr(expr: string): FrontmatterEvaluator {
+function compileExpr(
+  expr: string,
+  _consent: JavaScriptConsent,
+): FrontmatterEvaluator {
   // oxlint-disable-next-line no-implied-eval -- frontmatter expressions are JavaScript that the user writes in the template, and compiling them is the feature
   return new Function(
     "zt",
@@ -242,9 +250,12 @@ function compileExpr(expr: string): FrontmatterEvaluator {
   ) as FrontmatterEvaluator;
 }
 
-function toEvaluator(expr: string): FrontmatterEvaluator {
+function toEvaluator(
+  expr: string,
+  consent: JavaScriptConsent,
+): FrontmatterEvaluator {
   try {
-    return compileExpr(expr);
+    return compileExpr(expr, consent);
   } catch (error) {
     return () => {
       throw error;
@@ -267,11 +278,11 @@ function toLiquidEvaluator(expr: string, liquid: Liquid): FrontmatterEvaluator {
 export function validateFrontmatterExpr(
   expr: string,
   language: FrontmatterLanguage,
-  liquid: Liquid,
+  { liquid, javascript }: CompileFrontmatterOptions,
 ): string | null {
   try {
-    if (language === "javascript") compileExpr(expr);
-    else new Value(expr, liquid);
+    if (language === "liquid") new Value(expr, liquid);
+    else if (javascript) compileExpr(expr, javascript);
     return null;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);

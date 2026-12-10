@@ -1,3 +1,9 @@
+import {
+  blockDisplay,
+  blockSource,
+  blockToDisplay,
+  blockToSource,
+} from "./block-source.ts";
 import { jsonLayout, jsonPosition, ruleDisplay } from "./json-source.ts";
 import {
   scalarDisplay,
@@ -9,7 +15,7 @@ import {
 
 export interface SliceCodec {
   show(stored: string, prefix: string): string;
-  store(shown: string, stored: string): string;
+  store(shown: string, stored: string, prefix: string): string;
   toStored(shown: string, stored: string, position: number): number;
   toShown(stored: string, shown: string, position: number): number;
 }
@@ -33,4 +39,11 @@ export const scalarCodec: SliceCodec = {
   store: (shown, stored) => scalarSource(shown, scalarStyle(stored)),
   toStored: scalarToSource,
   toShown: scalarToDisplay,
+};
+
+export const blockCodec: SliceCodec = {
+  show: blockDisplay,
+  store: blockSource,
+  toStored: blockToSource,
+  toShown: blockToDisplay,
 };

@@ -7,6 +7,7 @@ import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import { secretAtSource } from "./oxlint-secrets.ts";
 import {
   datePattern,
+  etaEngineFix,
   zustandPattern,
   fileSystemAdapterPath,
   itemQuerySchemaPaths,
@@ -118,9 +119,34 @@ const scanPattern: ImportPattern = {
   message: "Read document citations through the citation parse worker.",
 };
 
+/** Only the JavaScript Templates gate grants the consent that compiles a researcher's Eta template or JavaScript field. */
+export const javascriptConsentPath = {
+  name: "@zotlit/templates/javascript-consent",
+  message:
+    "Take the JavaScriptConsent from the JavaScript Templates gate of the Template service (packages/notes/src/obsidian/template/service.ts), which alone grants it.",
+};
+
+export function withJavaScriptConsent<
+  T extends { readonly paths: readonly object[] },
+>(options: T): T {
+  return {
+    ...options,
+    paths: options.paths.filter((path) => path !== javascriptConsentPath),
+  };
+}
+
+/** Eta compiles a template to JavaScript; only the engine of @zotlit/templates, which takes a JavaScriptConsent, may construct it. */
+export const etaEnginePaths = ["eta", "eta/core"].map((name) => ({
+  name,
+  importNames: ["Eta"],
+  message: etaEngineFix,
+}));
+
 export const commonImports: RestrictedImports = {
   patterns: [parentImportPattern, datePattern, zustandPattern, scanPattern],
   paths: [
+    javascriptConsentPath,
+    ...etaEnginePaths,
     ...obsidianImportPaths,
     ...itemQuerySchemaPaths,
     fileSystemAdapterPath,

@@ -8,6 +8,7 @@ import type { AutoTrim } from "./constants.ts";
 import { DEFAULT_AUTO_TRIM } from "./constants.ts";
 import { embed } from "./embed.ts";
 import { filenameSuffix } from "./filename-suffix.ts";
+import type { JavaScriptConsent } from "./javascript-consent.ts";
 import { formatTemplatePandocCitation } from "./pandoc-citation-adapter.ts";
 import { replaceHelper } from "./replace-helper.ts";
 import { formatTemplateTexCitation } from "./tex-citation-adapter.ts";
@@ -18,6 +19,7 @@ export interface TemplateEngineOptions {
   transformRender?: (name: string, output: string) => string;
 }
 
+/** The Eta engine. Eta compiles a template to a JavaScript function, so it takes a JavaScriptConsent. */
 export class TemplateEngine extends Eta {
   readonly #sources = new Map<string, string>();
 
@@ -28,11 +30,14 @@ export class TemplateEngine extends Eta {
   readonly pandocCiteHelper = formatTemplatePandocCitation;
   readonly texCiteHelper = formatTemplateTexCitation;
 
-  constructor({
-    autoTrim = [DEFAULT_AUTO_TRIM.leading, DEFAULT_AUTO_TRIM.trailing],
-    debug = false,
-    transformRender,
-  }: TemplateEngineOptions = {}) {
+  constructor(
+    _consent: JavaScriptConsent,
+    {
+      autoTrim = [DEFAULT_AUTO_TRIM.leading, DEFAULT_AUTO_TRIM.trailing],
+      debug = false,
+      transformRender,
+    }: TemplateEngineOptions = {},
+  ) {
     super({
       cache: true,
       varName: "zt",

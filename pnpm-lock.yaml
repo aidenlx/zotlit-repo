@@ -717,9 +717,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.0
-      eta:
-        specifier: 'catalog:'
-        version: 4.6.0
       preact:
         specifier: 'catalog:'
         version: 11.0.0-rc.2

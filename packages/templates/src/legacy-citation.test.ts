@@ -5,6 +5,7 @@ import {
   LegacyTemplateConversionError,
   TemplateFacade,
 } from "./facade.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 
 function data(variant: "main" | "alt", ...citationKeys: string[]) {
   const citations = citationKeys.map((citationKey) => ({
@@ -47,7 +48,9 @@ describe("foldLegacyCitationTemplates", () => {
 
 describe("TemplateFacade.convertLegacyCitationTemplates", () => {
   it("keeps both gestures on the text their legacy file rendered", () => {
-    const converted = new TemplateFacade().convertLegacyCitationTemplates(
+    const converted = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    }).convertLegacyCitationTemplates(
       {
         language: "liquid",
         main: "<{{ zt.citations | pandoc_cite }}>\n",
@@ -63,7 +66,9 @@ describe("TemplateFacade.convertLegacyCitationTemplates", () => {
   });
 
   it("keeps the gesture whose legacy file the vault never held on the built-in text", () => {
-    const converted = new TemplateFacade().convertLegacyCitationTemplates(
+    const converted = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    }).convertLegacyCitationTemplates(
       { language: "liquid", main: "<{{ zt.citations | pandoc_cite }}>\n" },
       both,
     );
@@ -75,7 +80,9 @@ describe("TemplateFacade.convertLegacyCitationTemplates", () => {
   });
 
   it("folds an Eta pair through the Eta helper", () => {
-    const converted = new TemplateFacade().convertLegacyCitationTemplates(
+    const converted = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    }).convertLegacyCitationTemplates(
       {
         language: "eta",
         main: "<%= pandocCite(zt.citations) %>.\n",
@@ -91,7 +98,9 @@ describe("TemplateFacade.convertLegacyCitationTemplates", () => {
   });
 
   it("collapses a multi-line legacy source to the same inline citation", () => {
-    const converted = new TemplateFacade().convertLegacyCitationTemplates(
+    const converted = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    }).convertLegacyCitationTemplates(
       {
         language: "liquid",
         main: "{% for c in zt.citations %}\n@{{ c.item.citationKey }}\n{% endfor %}\n",
@@ -107,7 +116,9 @@ describe("TemplateFacade.convertLegacyCitationTemplates", () => {
 
   it("refuses a legacy source that calls a partial the vault never registered", () => {
     expect(() =>
-      new TemplateFacade().convertLegacyCitationTemplates(
+      new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      }).convertLegacyCitationTemplates(
         { language: "liquid", main: '{% render "authors" %}\n' },
         both,
       ),
@@ -115,7 +126,9 @@ describe("TemplateFacade.convertLegacyCitationTemplates", () => {
   });
 
   it("verifies the fold against the registry the removed names have left", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("cite", "@{{ zt.citations[0].item.citationKey }}", "liquid");
     const legacy = {
       language: "liquid",
@@ -138,7 +151,9 @@ describe("TemplateFacade.convertLegacyCitationTemplates", () => {
   });
 
   it("names the differing variant when a folded branch drifts", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const drift = () =>
       facade.convertLegacyCitationTemplates(
         { language: "liquid", alt: "{{ zt.variant }}\n" },

@@ -65,6 +65,7 @@ import {
 } from "@zotlit/templates/facade";
 import type {
   ConvertedLegacyLiteratureNoteTemplate,
+  JavaScriptConsent,
   LiteratureNoteTemplateDocument,
   LiteratureNoteTemplateErrorCode,
   LiteratureNoteTemplateManifest,
@@ -77,6 +78,7 @@ import type {
   CompiledManagedFrontmatter,
   FrontmatterField,
 } from "@zotlit/templates/frontmatter";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import {
   exportLiteratureNotePack as formatLiteratureNotePack,
   LiteratureNotePackError,
@@ -235,6 +237,7 @@ export interface LiteratureNoteTemplateStatus {
 
 export interface ConvertedLegacyProfileDocument extends ConvertedLegacyLiteratureNoteTemplate {
   readonly legacyFiles: readonly string[];
+  readonly kept: readonly string[];
 }
 
 export interface LegacyTemplateFile {
@@ -401,11 +404,19 @@ export type SettleOutcome = "settled" | "timeout" | "init-failed";
 
 const wrapManagedContent = managedRegionTransform(MANAGED_CONTENT_TEMPLATE);
 
+/** The JavaScript Templates gate: the one place that grants JavaScript to template code. */
+function javascriptConsent(enabled: boolean): JavaScriptConsent | undefined {
+  return enabled ? grantJavaScriptTemplates() : undefined;
+}
+
 function makeTemplateEngine(options: TemplateEngineOptions) {
+  const javascriptTemplatesEnabled =
+    options.app.loadLocalStorage(JS_TEMPLATES_STORAGE_KEY) === "1";
   const state = {
     facade: new TemplateFacade({
       transformRender: (name, output) =>
         coreContentIsVaultBacked() ? wrapManagedContent(name, output) : output,
+      javascript: javascriptConsent(javascriptTemplatesEnabled),
     }),
     closed: false,
     initFailed: false,
@@ -443,8 +454,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     intakePending: options.intakePending,
     schedule: options.schedule,
     changed: options.changed,
-    javascriptTemplatesEnabled:
-      options.app.loadLocalStorage(JS_TEMPLATES_STORAGE_KEY) === "1",
+    javascriptTemplatesEnabled,
   };
   function readCompileErrors(): ReadonlyMap<string, CompileError> {
     return state.compileErrors;
@@ -577,6 +587,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     const facade = document.manifest.partials
       ? new TemplateFacade({
           transformRender: managedRegionTransform(MANAGED_CONTENT_TEMPLATE),
+          javascript: javascriptConsent(state.javascriptTemplatesEnabled),
         })
       : state.facade;
     if (facade !== state.facade) {
@@ -596,9 +607,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
       facade.define(partial.name, partial.source, partial.language);
     }
     const frontmatter = document.manifest.frontmatter
-      ? facade.compileManagedFrontmatterEntries(document.manifest.frontmatter, {
-          javascript: state.javascriptTemplatesEnabled,
-        })
+      ? facade.compileManagedFrontmatterEntries(document.manifest.frontmatter)
       : undefined;
     return {
       reference,
@@ -863,10 +872,8 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
     inertKeys: readonly string[];
   } {
     coreRequireLoaded("evaluateFrontmatterFields");
-    const { compiled, inertKeys } = state.facade.compileFrontmatterFields(
-      fields,
-      { javascript: state.javascriptTemplatesEnabled },
-    );
+    const { compiled, inertKeys } =
+      state.facade.compileFrontmatterFields(fields);
     const errors: Record<string, string> = {};
     const values = evalFrontmatterFields(compiled, zt, (key, error) => {
       errors[key] = error instanceof Error ? error.message : String(error);
@@ -1177,6 +1184,25 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   function getLegacyLiteratureNoteTemplateFiles(): readonly string[] {
     return coreLegacyLiteratureNoteSlots().flatMap(({ paths }) => paths);
   }
+  function coreLegacyLiteratureNoteFolds(): {
+    legacyFiles: string[];
+    kept: string[];
+  } {
+    const statuses = coreGetTemplateFileStatuses(TEMPLATE_NAMES).filter(
+      (status) => LEGACY_LITERATURE_NOTE_TEMPLATE_NAMES.has(status.name),
+    );
+    return {
+      legacyFiles: statuses.flatMap((status) =>
+        status.winner.source.kind === "vault"
+          ? [status.winner.source.path]
+          : [],
+      ),
+      kept: statuses.flatMap((status) => [
+        ...status.shadowedFiles,
+        ...status.inertFiles,
+      ]),
+    };
+  }
   function coreLegacyLiteratureNoteSlots(): {
     name: TemplateName;
     paths: string[];
@@ -1257,7 +1283,8 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
         }
         legacy[file.name === "cite" ? "main" : "alt"] =
           yield* coreReadLegacyTemplateFile(file.path);
-        trashed.push(file.path, ...file.shadowed);
+        trashed.push(file.path);
+        kept.push(...file.shadowed);
         removedNames.push(file.name);
       }
       const { source } = yield* attempt(() =>
@@ -1287,7 +1314,8 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
           file.language,
         ),
       });
-      trashed.push(file.path, ...file.shadowed);
+      trashed.push(file.path);
+      kept.push(...file.shadowed);
     }
     state.log("debug", "Planned the legacy Template Document conversion", {
       documents: documents.map(({ path }) => path),
@@ -1399,12 +1427,11 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
           {
             frontmatter:
               state.settings.current?.["note.frontmatter-fields"] ?? [],
-            javascript: state.javascriptTemplatesEnabled,
             managed: coreContentIsVaultBacked(),
           },
         ),
       )),
-      legacyFiles: getLegacyLiteratureNoteTemplateFiles(),
+      ...coreLegacyLiteratureNoteFolds(),
     };
   });
   function validateFrontmatterExpr(
@@ -1426,6 +1453,7 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
 
     state.app.saveLocalStorage(JS_TEMPLATES_STORAGE_KEY, enabled ? "1" : null);
     state.javascriptTemplatesEnabled = enabled;
+    state.facade.permitJavaScript(javascriptConsent(enabled));
     state.log("info", "JavaScript templates flag changed", { enabled });
 
     if (state.lastFrontmatterFields) {
@@ -2097,10 +2125,8 @@ function makeTemplateEngine(options: TemplateEngineOptions) {
   function coreCompileFrontmatter(fields: readonly FrontmatterField[]): void {
     state.lastFrontmatterFields = fields;
     const filtered = fields.filter((field) => !RESERVED_KEYS.has(field.key));
-    const { compiled, inertKeys } = state.facade.compileFrontmatterFields(
-      filtered,
-      { javascript: state.javascriptTemplatesEnabled },
-    );
+    const { compiled, inertKeys } =
+      state.facade.compileFrontmatterFields(filtered);
     state.compiledFrontmatterFields = compiled;
     state.inertFrontmatterKeys = inertKeys;
 
