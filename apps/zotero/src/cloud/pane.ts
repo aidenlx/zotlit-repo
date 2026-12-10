@@ -5,6 +5,7 @@ import { Redacted } from "effect";
 
 import { PRICING_URL } from "@zotlit/cloud-contract";
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+import { lineOrigins } from "@zotlit/cloud-contract/lines";
 
 import { credentialName } from "./cloud-api.ts";
 import type { FailReason, Flow, FlowEvent } from "./device-flow.ts";
@@ -30,6 +31,7 @@ const FAILURE_TEXT = {
   denied: "zotlit-prefs-cloud-failed-denied",
   expired: "zotlit-prefs-cloud-failed-expired",
   "plan-required": "zotlit-prefs-cloud-failed-plan",
+  "not-saved": "zotlit-prefs-cloud-failed-not-saved",
   failed: "zotlit-prefs-cloud-failed",
 } as const satisfies Record<FailReason, FluentMessageId>;
 
@@ -68,6 +70,7 @@ function paneElements(doc: Document) {
     failed: get("zotlit-cloud-failed"),
     error: get("zotlit-cloud-error"),
     pricing: get("zotlit-cloud-pricing"),
+    account: get("zotlit-cloud-account"),
     idle: get("zotlit-cloud-idle"),
     use: get("zotlit-cloud-use"),
     status: get("zotlit-cloud-status"),
@@ -167,6 +170,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     if (flow._tag === "Failed") {
       setText(ui.error, FAILURE_TEXT[flow.reason]);
       ui.pricing.hidden = flow.reason !== "plan-required";
+      ui.account.hidden = flow.reason !== "not-saved";
     }
     if (flow._tag === "Code") ui.userCode.value = flow.userCode;
     if (flow._tag === "InUse") renderInUse(flow.justMade);
@@ -179,8 +183,8 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     return flow;
   }
 
-  async function refresh(): Promise<void> {
-    const state = await readFileSyncState(port);
+  function refresh(): void {
+    const state = readFileSyncState(port);
     if ((flow._tag === "InUse") === (state._tag === "InUse")) return;
     if (flow._tag !== "Idle" && flow._tag !== "Failed" && flow._tag !== "InUse")
       return;
@@ -197,7 +201,7 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   async function start(): Promise<void> {
-    const state = await readFileSyncState(port);
+    const state = readFileSyncState(port);
     if (state._tag === "InUse") {
       flow = initialFlow(state);
       render();
@@ -231,8 +235,14 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     );
     running = undefined;
     if (!login) return;
+    if (
+      (await useCloudFileSync(port, options.line, login)) ===
+      "password-not-saved"
+    ) {
+      dispatch({ _tag: "Failed", reason: "not-saved" });
+      return;
+    }
     made = login.password;
-    await useCloudFileSync(port, options.line, login);
     dispatch({ _tag: "Written" });
     await port.verify(window);
     dispatch({ _tag: "Verified" });
@@ -278,6 +288,12 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
       }),
     ],
     [ui.pricing, act("pricing", () => launchExternalUrl(PRICING_URL))],
+    [
+      ui.account,
+      act("account", () =>
+        launchExternalUrl(`${lineOrigins(options.line).accountOrigin}/account`),
+      ),
+    ],
     [ui.stop, act("stop", stop)],
     [
       ui.showPassword,
@@ -319,8 +335,8 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
 
   ui.group.hidden = false;
   render();
-  act("open-pane", async () => {
-    flow = initialFlow(await readFileSyncState(port));
+  act("open-pane", () => {
+    flow = initialFlow(readFileSyncState(port));
     render();
   })();
   return pane;

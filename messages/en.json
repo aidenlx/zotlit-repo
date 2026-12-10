@@ -2464,6 +2464,10 @@
     "prefs_cloud_failed_expired": "The sign-in code expired. Try again to get a new code.",
     "prefs_cloud_failed_plan": "Zotero file sync comes with a plan. Get a plan to connect Zotero.",
     "prefs_cloud_failed": "Couldn't set up file sync with ZotLit Cloud. Try again.",
+    "prefs_cloud_failed_not_saved": "ZotLit Cloud made a connection for this Zotero, but Zotero couldn't save its password, so your file sync settings are unchanged. The connection is listed under Connected Zotero apps on your ZotLit account page. Remove it there, then try again.",
+    "prefs_cloud_account": {
+      "label": "Open account page"
+    },
     "prefs_cloud_pricing": {
       "label": "See plans"
     },

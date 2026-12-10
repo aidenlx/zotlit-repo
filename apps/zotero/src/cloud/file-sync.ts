@@ -117,24 +117,11 @@ export function fileSyncState(
   return { _tag: "Off" };
 }
 
-export async function readFileSyncState(
-  port: ZoteroFileSyncPort,
-): Promise<FileSyncState> {
-  const record = decodeRecord(port.readRecord());
-  const state = fileSyncState(record, port.read());
-  if (record && state._tag !== "InUse") {
-    await forget(port, record);
-    logger.info("dropped the file sync record: the settings changed since");
-  }
-  return state;
-}
-
-async function forget(
-  port: ZoteroFileSyncPort,
-  record: FileSyncRecord,
-): Promise<void> {
-  await port.removeLogin(record.username);
-  port.saveRecord("");
+// A record whose settings the researcher changed by hand stays, with its
+// login, so that changing them back uses ZotLit Cloud again. Stop, or the
+// next Use, removes it.
+export function readFileSyncState(port: ZoteroFileSyncPort): FileSyncState {
+  return fileSyncState(decodeRecord(port.readRecord()), port.read());
 }
 
 function serverChanged(from: ZoteroFileSync, to: ZoteroFileSync): boolean {
@@ -145,20 +132,26 @@ export async function useCloudFileSync(
   port: ZoteroFileSyncPort,
   line: WorkerLine,
   login: WebdavLogin,
-): Promise<FileSyncRecord> {
-  const state = await readFileSyncState(port);
+): Promise<"in-use" | "password-not-saved"> {
+  const earlier = decodeRecord(port.readRecord());
   const current = port.read();
-  const prior = state._tag === "InUse" ? state.record.prior : current;
-  if (state._tag === "InUse") await port.removeLogin(state.record.username);
-  const record: FileSyncRecord = { line, username: login.username, prior };
+  const prior = earlier && isOurs(earlier, current) ? earlier.prior : current;
+  try {
+    await port.addLogin(login);
+  } catch (error) {
+    logger.error("Zotero did not save the WebDAV password", { error });
+    return "password-not-saved";
+  }
+  if (earlier && earlier.username !== login.username) {
+    await port.removeLogin(earlier.username);
+  }
   const next: ZoteroFileSync = {
     enabled: true,
     protocol: "webdav",
     ...lineAddress(line),
     username: login.username,
   };
-  port.saveRecord(encodeRecord(record));
-  await port.addLogin(login);
+  port.saveRecord(encodeRecord({ line, username: login.username, prior }));
   port.write({ ...next, verified: false });
   if (serverChanged(current, next)) await port.resetSyncStates();
   port.dropController();
@@ -166,7 +159,7 @@ export async function useCloudFileSync(
     line,
     from: current.protocol,
   });
-  return record;
+  return "in-use";
 }
 
 export async function stopCloudFileSync(
@@ -183,5 +176,6 @@ export async function stopCloudFileSync(
       to: record.prior.protocol,
     });
   }
-  await forget(port, record);
+  await port.removeLogin(record.username);
+  port.saveRecord("");
 }

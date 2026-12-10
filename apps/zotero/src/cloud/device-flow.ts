@@ -13,6 +13,8 @@ export type FailReason =
   | "denied"
   | "expired"
   | "plan-required"
+  // ZotLit Cloud made a credential, and Zotero did not save its password.
+  | "not-saved"
   | "failed";
 
 export interface UserCode {

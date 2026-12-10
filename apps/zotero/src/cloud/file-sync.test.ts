@@ -39,7 +39,11 @@ const OWN_WEBDAV: ZoteroFileSync = {
   username: "researcher",
 };
 
-function fakeZotero(settings: ZoteroFileSync, logins: Record<string, string>) {
+function fakeZotero(
+  settings: ZoteroFileSync,
+  logins: Record<string, string>,
+  { refusesLogins = false } = {},
+) {
   const zotero = {
     settings: { ...settings, verified: true },
     logins: { ...logins },
@@ -62,6 +66,7 @@ function fakeZotero(settings: ZoteroFileSync, logins: Record<string, string>) {
       zotero.record = json;
     },
     async addLogin(login) {
+      if (refusesLogins) throw new Error("User canceled OS unlock entry");
       zotero.logins[login.username] = Redacted.value(login.password);
     },
     async removeLogin(username) {
@@ -132,7 +137,7 @@ describe("using ZotLit Cloud for file sync", () => {
       prior: ZOTERO_STORAGE,
     });
     expect(zotero.resets).toBe(1);
-    expect(await readFileSyncState(port)).toMatchObject({ _tag: "InUse" });
+    expect(readFileSyncState(port)).toMatchObject({ _tag: "InUse" });
   });
 
   it("keeps the login of the researcher's own WebDAV server and records its settings", async () => {
@@ -145,6 +150,44 @@ describe("using ZotLit Cloud for file sync", () => {
     expect(JSON.parse(zotero.record)).toMatchObject({ prior: OWN_WEBDAV });
     expect(zotero.resets).toBe(1);
     expect(zotero.drops).toBe(1);
+  });
+
+  it("changes nothing and says so when Zotero does not save the password", async () => {
+    const { zotero, port } = fakeZotero(
+      OWN_WEBDAV,
+      { researcher: "theirs" },
+      { refusesLogins: true },
+    );
+
+    expect(await useCloudFileSync(port, "beta", OURS)).toBe(
+      "password-not-saved",
+    );
+
+    expect(zotero.settings).toEqual({ ...OWN_WEBDAV, verified: true });
+    expect(zotero.writes).toEqual([]);
+    expect(zotero.record).toBe("");
+    expect(zotero.logins).toEqual({ researcher: "theirs" });
+    expect(JSON.stringify(logs)).not.toContain(PASSWORD);
+  });
+
+  it("replaces its earlier login when it is used again after a change by hand", async () => {
+    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
+    await useCloudFileSync(port, "beta", OURS);
+    Object.assign(zotero.settings, OWN_WEBDAV);
+    zotero.logins.researcher = "theirs";
+
+    expect(
+      await useCloudFileSync(port, "beta", {
+        username: "wd_second",
+        password: Redacted.make("pw-second-secret"),
+      }),
+    ).toBe("in-use");
+
+    expect(zotero.logins).toEqual({
+      researcher: "theirs",
+      wd_second: "pw-second-secret",
+    });
+    expect(JSON.parse(zotero.record)).toMatchObject({ prior: OWN_WEBDAV });
   });
 
   it("resets the sync states only when the protocol or the url changes", async () => {
@@ -180,6 +223,7 @@ describe("stopping ZotLit Cloud file sync", () => {
     const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
     await useCloudFileSync(port, "beta", OURS);
     Object.assign(zotero.settings, { url: "dav.example.org" });
+    readFileSyncState(port);
     const writes = zotero.writes.length;
 
     await stopCloudFileSync(port);
@@ -209,16 +253,17 @@ describe("the file sync state", () => {
     });
   });
 
-  it("drops a record whose settings the researcher changed since", async () => {
+  it("keeps its login and record while the researcher has changed the settings by hand, and is in use again after they change back", async () => {
     const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
     await useCloudFileSync(port, "beta", OURS);
-    Object.assign(zotero.settings, OWN_WEBDAV);
+    Object.assign(zotero.settings, { protocol: "zotero" });
 
-    expect(await readFileSyncState(port)).toMatchObject({
-      _tag: "OtherServer",
-    });
-    expect(zotero.record).toBe("");
-    expect(zotero.logins).toEqual({});
+    expect(readFileSyncState(port)._tag).toBe("Off");
+    expect(zotero.logins).toEqual({ wd_ours: PASSWORD });
+    expect(zotero.record).not.toBe("");
+
+    Object.assign(zotero.settings, { protocol: "webdav" });
+    expect(readFileSyncState(port)._tag).toBe("InUse");
   });
 });
 

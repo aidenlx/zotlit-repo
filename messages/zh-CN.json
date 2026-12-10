@@ -1600,6 +1600,10 @@
     "prefs_cloud_failed_expired": "登录代码已过期。请重试以获取新代码。",
     "prefs_cloud_failed_plan": "Zotero 文件同步需要订阅方案。订阅方案后即可连接 Zotero。",
     "prefs_cloud_failed": "无法设置 ZotLit Cloud 文件同步。请重试。",
+    "prefs_cloud_failed_not_saved": "ZotLit Cloud 已为此 Zotero 创建连接，但 Zotero 无法保存其密码，因此您的文件同步设置没有改变。该连接列在您 ZotLit 账户页面的 Connected Zotero apps 下。请在那里移除它，然后重试。",
+    "prefs_cloud_account": {
+      "label": "打开账户页面"
+    },
     "prefs_cloud_pricing": {
       "label": "查看方案"
     },
