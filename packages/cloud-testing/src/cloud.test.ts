@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Clock, DateTime, Duration, Effect, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient, HttpApiMiddleware } from "effect/http-api";
+import { TestClock } from "effect/testing";
 import { createHash, randomBytes } from "node:crypto";
 
 import {
@@ -34,6 +35,8 @@ const cloudStandIn = Effect.acquireRelease(
   Effect.promise(() => startCloud()),
   (cloud) => Effect.promise(() => cloud.stop()),
 );
+
+const serverTime = TestClock.withLive(Clock.currentTimeMillis);
 
 const audienceOf = (cloud: Cloud) => `${cloud.apiOrigin}/`;
 const issuerOf = (cloud: Cloud) => `${cloud.accountOrigin}/api/auth`;
@@ -164,43 +167,45 @@ const apiClient = (cloud: Cloud, token: string, version = "1.0.0") =>
   );
 
 describe("the cloud stand-in", () => {
-  it.live("returns api tokens from the authorization-code flow with PKCE", () =>
-    Effect.gen(function* () {
-      const cloud = yield* cloudStandIn;
-      yield* Effect.promise(() => cloud.createAccount(ADA));
+  it.effect(
+    "returns api tokens from the authorization-code flow with PKCE",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* cloudStandIn;
+        yield* Effect.promise(() => cloud.createAccount(ADA));
 
-      const { verifier, state, callback } = yield* authorize(cloud);
+        const { verifier, state, callback } = yield* authorize(cloud);
 
-      assert.isTrue(callback.href.startsWith(OAUTH_REDIRECT_URI));
-      assert.strictEqual(callback.searchParams.get("state"), state);
-      assert.strictEqual(callback.searchParams.get("iss"), issuerOf(cloud));
+        assert.isTrue(callback.href.startsWith(OAUTH_REDIRECT_URI));
+        assert.strictEqual(callback.searchParams.get("state"), state);
+        assert.strictEqual(callback.searchParams.get("iss"), issuerOf(cloud));
 
-      const { status, body } = yield* tokenRequest(cloud, {
-        grant_type: "authorization_code",
-        code: callback.searchParams.get("code") ?? "",
-        redirect_uri: OAUTH_REDIRECT_URI,
-        code_verifier: verifier,
-        resource: audienceOf(cloud),
-      });
+        const { status, body } = yield* tokenRequest(cloud, {
+          grant_type: "authorization_code",
+          code: callback.searchParams.get("code") ?? "",
+          redirect_uri: OAUTH_REDIRECT_URI,
+          code_verifier: verifier,
+          resource: audienceOf(cloud),
+        });
 
-      assert.strictEqual(status, 200);
-      assert.isString(body.refresh_token);
-      assert.isString(body.id_token);
-      assert.strictEqual(body.expires_in, ACCESS_TOKEN_SECONDS);
-      const accessToken = String(body.access_token);
-      assert.strictEqual(jwtPart(accessToken, 0).typ, "at+jwt");
-      const claims = jwtPart(accessToken, 1);
-      assert.strictEqual(
-        Number(claims.exp) - Number(claims.iat),
-        ACCESS_TOKEN_SECONDS,
-      );
-      assert.strictEqual(claims.iss, issuerOf(cloud));
-      assert.strictEqual(claims.azp, OAUTH_CLIENT_ID);
-      assert.include(claims.aud, audienceOf(cloud));
-    }),
+        assert.strictEqual(status, 200);
+        assert.isString(body.refresh_token);
+        assert.isString(body.id_token);
+        assert.strictEqual(body.expires_in, ACCESS_TOKEN_SECONDS);
+        const accessToken = String(body.access_token);
+        assert.strictEqual(jwtPart(accessToken, 0).typ, "at+jwt");
+        const claims = jwtPart(accessToken, 1);
+        assert.strictEqual(
+          Number(claims.exp) - Number(claims.iat),
+          ACCESS_TOKEN_SECONDS,
+        );
+        assert.strictEqual(claims.iss, issuerOf(cloud));
+        assert.strictEqual(claims.azp, OAUTH_CLIENT_ID);
+        assert.include(claims.aud, audienceOf(cloud));
+      }),
   );
 
-  it.live(
+  it.effect(
     "returns access_denied to the redirect URI when consent is refused",
     () =>
       Effect.gen(function* () {
@@ -215,7 +220,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "answers /v1/account and /v1/plan with the account and its current plan",
     () =>
       Effect.gen(function* () {
@@ -252,7 +257,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "Tokens-neg-noWindow: exchanges a refresh token for a new access token, answers a resend of it within the reuse window with the same answer, and keeps the access tokens of the account",
     () =>
       Effect.gen(function* () {
@@ -282,7 +287,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "revokes a refresh token for the page of Obsidian and refuses a refresh with it",
     () =>
       Effect.gen(function* () {
@@ -312,7 +317,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "answers 200 to a second revocation of a refresh token and leaves another sign-in of the account able to refresh",
     () =>
       Effect.gen(function* () {
@@ -345,7 +350,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live("refuses the opaque token of an exchange without a resource", () =>
+  it.effect("refuses the opaque token of an exchange without a resource", () =>
     Effect.gen(function* () {
       const cloud = yield* cloudStandIn;
       yield* Effect.promise(() => cloud.createAccount(ADA));
@@ -369,7 +374,7 @@ describe("the cloud stand-in", () => {
     }),
   );
 
-  it.live("refuses a token that another stand-in issued", () =>
+  it.effect("refuses a token that another stand-in issued", () =>
     Effect.gen(function* () {
       const cloud = yield* cloudStandIn;
       const other = yield* cloudStandIn;
@@ -384,7 +389,7 @@ describe("the cloud stand-in", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "refuses a token of its own keys for another audience or issuer",
     () =>
       Effect.gen(function* () {
@@ -438,7 +443,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "answers client_update_required to a client below its minimum client version",
     () =>
       Effect.gen(function* () {
@@ -464,7 +469,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live("answers the device-authorization endpoints", () =>
+  it.effect("answers the device-authorization endpoints", () =>
     Effect.gen(function* () {
       const cloud = yield* cloudStandIn;
 
@@ -493,7 +498,7 @@ describe("the cloud stand-in", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "takes the answer to a code through the native device routes and keeps /device/token closed",
     () =>
       Effect.gen(function* () {
@@ -526,7 +531,7 @@ describe("the cloud stand-in", () => {
         yield* Effect.promise(() =>
           answerCode(cloud.accountOrigin, userCode, ADA),
         );
-        yield* Effect.sleep("1100 millis");
+        yield* TestClock.withLive(Effect.sleep("1100 millis"));
         const poll = yield* tokenRequest(cloud, {
           grant_type: DEVICE_CODE_GRANT,
           device_code: String(device.body.device_code),
@@ -540,7 +545,7 @@ describe("the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "refuses the sixth review, approval and denial of a code from one address within 600 s, with Retry-After",
     () =>
       Effect.gen(function* () {
@@ -591,7 +596,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
       headers: { origin, "access-control-request-method": method },
     });
 
-  it.live("answers the preflight of Obsidian for the token endpoint", () =>
+  it.effect("answers the preflight of Obsidian for the token endpoint", () =>
     Effect.gen(function* () {
       const cloud = yield* cloudStandIn;
 
@@ -611,7 +616,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "answers the preflight of Obsidian for an api route, and names its origin on a refusal of the api",
     () =>
       Effect.gen(function* () {
@@ -648,7 +653,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "answers the three pages of Obsidian, and refuses a near miss, another origin, and Obsidian when the option names another",
     () =>
       Effect.gen(function* () {
@@ -715,7 +720,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
       }),
   );
 
-  it.live("refuses a token request of Obsidian that carries a cookie", () =>
+  it.effect("refuses a token request of Obsidian that carries a cookie", () =>
     Effect.gen(function* () {
       const cloud = yield* cloudStandIn;
 
@@ -740,7 +745,7 @@ describe("the cross-origin answers of the cloud stand-in", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "gives no cross-origin answer for a route or a method outside the rule",
     () =>
       Effect.gen(function* () {
@@ -791,7 +796,7 @@ async function tokenRefusal(cloud: Cloud, params: Record<string, string>) {
 }
 
 describe("the sign-ins that the cloud stand-in ends", () => {
-  it.live(
+  it.effect(
     "refuses each access token issued up to the end, answers each refresh with invalid_grant, and accepts a sign-in of a later second",
     () =>
       Effect.gen(function* () {
@@ -802,7 +807,7 @@ describe("the sign-ins that the cloud stand-in ends", () => {
         const endedAt = yield* Effect.promise(() =>
           cloud.endSignIns(account.id),
         );
-        const now = yield* Clock.currentTimeMillis;
+        const now = yield* serverTime;
 
         assert.isAtMost(endedAt, Math.floor(now / 1000));
         for (const { accessToken, refreshToken } of vaults) {
@@ -815,46 +820,50 @@ describe("the sign-ins that the cloud stand-in ends", () => {
           });
           assert.strictEqual(refresh.body.error, "invalid_grant");
         }
-        const left = (endedAt + 1) * 1000 - (yield* Clock.currentTimeMillis);
-        yield* Effect.sleep(Duration.millis(Math.max(0, left)));
+        const left = (endedAt + 1) * 1000 - (yield* serverTime);
+        yield* TestClock.withLive(
+          Effect.sleep(Duration.millis(Math.max(0, left))),
+        );
         const later = yield* signIn(cloud);
         const read = yield* meAnswer(cloud, later.accessToken);
         assert.strictEqual(read.status, 200);
       }),
   );
 
-  it.live("ends an approved device code, so a poll of it gets no tokens", () =>
-    Effect.gen(function* () {
-      const cloud = yield* Effect.acquireRelease(
-        Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
-        (cloud) => Effect.promise(() => cloud.stop()),
-      );
-      const account = yield* Effect.promise(() => cloud.createAccount(ADA));
-      const device = yield* Effect.promise(() =>
-        postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
-          scope: OAUTH_SCOPES.join(" "),
+  it.effect(
+    "ends an approved device code, so a poll of it gets no tokens",
+    () =>
+      Effect.gen(function* () {
+        const cloud = yield* Effect.acquireRelease(
+          Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
+          (cloud) => Effect.promise(() => cloud.stop()),
+        );
+        const account = yield* Effect.promise(() => cloud.createAccount(ADA));
+        const device = yield* Effect.promise(() =>
+          postForm(`${cloud.accountOrigin}/api/auth/device/code`, {
+            scope: OAUTH_SCOPES.join(" "),
+            resource: audienceOf(cloud),
+          }),
+        );
+        yield* Effect.promise(() =>
+          answerCode(cloud.accountOrigin, String(device.body.user_code), ADA),
+        );
+
+        yield* Effect.promise(() => cloud.endSignIns(account.id));
+        const poll = yield* tokenRequest(cloud, {
+          grant_type: DEVICE_CODE_GRANT,
+          device_code: String(device.body.device_code),
           resource: audienceOf(cloud),
-        }),
-      );
-      yield* Effect.promise(() =>
-        answerCode(cloud.accountOrigin, String(device.body.user_code), ADA),
-      );
+        });
 
-      yield* Effect.promise(() => cloud.endSignIns(account.id));
-      const poll = yield* tokenRequest(cloud, {
-        grant_type: DEVICE_CODE_GRANT,
-        device_code: String(device.body.device_code),
-        resource: audienceOf(cloud),
-      });
-
-      assert.deepStrictEqual(poll, {
-        status: 400,
-        body: {
-          error: "invalid_grant",
-          error_description: "Invalid device code",
-        },
-      });
-    }),
+        assert.deepStrictEqual(poll, {
+          status: 400,
+          body: {
+            error: "invalid_grant",
+            error_description: "Invalid device code",
+          },
+        });
+      }),
   );
 });
 
@@ -907,7 +916,7 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
     otherRefresh: "invalid_grant",
   };
 
-  it.live(
+  it.effect(
     "Tokens-design: answers invalid_grant after the reuse window of the cloud, and the api refuses the access tokens that each vault of the account had",
     () =>
       Effect.gen(function* () {
@@ -921,7 +930,7 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
       }),
   );
 
-  it.live(
+  it.effect(
     "ends each sign-in of the account at the reuse of a retired token that has expired",
     () =>
       Effect.gen(function* () {
@@ -935,7 +944,7 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
       }),
   );
 
-  it.live(
+  it.effect(
     "ends each sign-in of the account, approved device codes included, at the revocation of a retired token",
     () =>
       Effect.gen(function* () {
@@ -984,7 +993,7 @@ describe("a refresh token that the cloud stand-in finds sent again after its reu
 });
 
 describe("the answers of the api stand-in", () => {
-  it.live(
+  it.effect(
     "answers an unknown api path with a route_missing problem and a Request-Id",
     () =>
       Effect.gen(function* () {
@@ -1005,7 +1014,7 @@ describe("the answers of the api stand-in", () => {
 });
 
 describe("the refusals that the cloud stand-in is given", () => {
-  it.live(
+  it.effect(
     "answers the next request of the route with the refusal and the Retry-After of the served api, then answers as before",
     () =>
       Effect.gen(function* () {

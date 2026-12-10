@@ -20,9 +20,11 @@ import { advanceOccurrence, shiftedOccurrence } from "./model.ts";
 
 import { changeSignal } from "#__fixtures__/change-signal.ts";
 import { makeReferencesHost } from "#__fixtures__/references.ts";
+import { citationLookupStateAtom } from "#obsidian/citation-index/atoms.ts";
 import { bibliographyRevisionsAtom } from "#obsidian/pandoc/atoms.ts";
 import {
   engineHintDismissedAtom,
+  metadataRevisionAtom,
   openIndexedKeyCommand,
   openReferenceLinkCommand,
   revealReferenceOccurrenceCommand,
@@ -210,44 +212,49 @@ it.effect(
     }),
 );
 
-it.live("follows a shift of the followed note without a read or a render", () =>
-  Effect.gen(function* () {
-    const host = yield* hostEffect();
-    host.follow("draft.md");
-    const session = yield* open(host);
-    yield* ready(host, session);
-    const state = session.state();
-    const runs = [{ from: 0, delta: 3, line: 1, column: 0 }];
-    host.index.emit({
-      type: "changed",
-      path: "draft.md",
-      shifts: { from: "before", to: "after", runs },
-    });
-    yield* Effect.promise(() =>
-      settled(host, session.model.shifts, (shifts) => shifts.length === 1),
-    );
-    host.metadataCache.change(host.vault.add("other.md"), {});
-    yield* Effect.sleep(10);
-    expect(host.scans).toHaveLength(1);
-    expect(host.renders).toHaveLength(1);
-    expect(session.state()).toBe(state);
-    expect(
-      shiftedOccurrence(host.registry.get(session.model.shifts), {
-        kind: "citekey",
-        raw: "rivers2020",
-        position: {
-          start: { line: 2, col: 4, offset: 10 },
-          end: { line: 2, col: 15, offset: 21 },
-        },
-      }).position,
-    ).toEqual({
-      start: { line: 3, col: 4, offset: 13 },
-      end: { line: 3, col: 15, offset: 24 },
-    });
-  }),
+it.effect(
+  "follows a shift of the followed note without a read or a render",
+  () =>
+    Effect.gen(function* () {
+      const host = yield* hostEffect();
+      host.follow("draft.md");
+      const session = yield* open(host);
+      yield* ready(host, session);
+      const state = session.state();
+      const runs = [{ from: 0, delta: 3, line: 1, column: 0 }];
+      host.index.emit({
+        type: "changed",
+        path: "draft.md",
+        shifts: { from: "before", to: "after", runs },
+      });
+      yield* Effect.promise(() =>
+        settled(host, session.model.shifts, (shifts) => shifts.length === 1),
+      );
+      const revision = host.registry.get(metadataRevisionAtom);
+      host.metadataCache.change(host.vault.add("other.md"), {});
+      yield* Effect.promise(() =>
+        settled(host, metadataRevisionAtom, (current) => current > revision),
+      );
+      expect(host.scans).toHaveLength(1);
+      expect(host.renders).toHaveLength(1);
+      expect(session.state()).toBe(state);
+      expect(
+        shiftedOccurrence(host.registry.get(session.model.shifts), {
+          kind: "citekey",
+          raw: "rivers2020",
+          position: {
+            start: { line: 2, col: 4, offset: 10 },
+            end: { line: 2, col: 15, offset: 21 },
+          },
+        }).position,
+      ).toEqual({
+        start: { line: 3, col: 4, offset: 13 },
+        end: { line: 3, col: 15, offset: 24 },
+      });
+    }),
 );
 
-it.live("reads once when the followed note's citation style changes", () =>
+it.effect("reads once when the followed note's citation style changes", () =>
   Effect.gen(function* () {
     const host = yield* hostEffect();
     const file = host.follow("draft.md")!;
@@ -258,13 +265,16 @@ it.live("reads once when the followed note's citation style changes", () =>
       frontmatter: { [FIELD_CITATION_STYLE]: "new-style" },
     });
     yield* until(host.changed, () => expect(host.scans).toHaveLength(2));
-    yield* Effect.sleep(10);
+    host.scans.at(-1)!.resolve(set);
+    yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
+    yield* Effect.promise(() => finishRender(host, session));
+    yield* Effect.yieldNow;
 
     expect(host.scans).toHaveLength(2);
   }),
 );
 
-it.live(
+it.effect(
   "reads nothing on a Zotero change or a lookup revalidation that keeps its revision",
   () =>
     Effect.gen(function* () {
@@ -274,15 +284,24 @@ it.live(
       yield* ready(host, session);
 
       host.changeZotero();
-      host.setLookup("revalidating");
-      host.setLookup("fresh");
-      yield* Effect.sleep(20);
+      yield* until(host.changed, () => expect(host.renders).toHaveLength(2));
+      for (const status of ["revalidating", "fresh"] as const) {
+        host.setLookup(status);
+        yield* Effect.promise(() =>
+          settled(
+            host,
+            citationLookupStateAtom,
+            (lookup) => lookup.status === status,
+          ),
+        );
+      }
+      yield* Effect.promise(() => finishRender(host, session));
 
       expect(host.scans).toHaveLength(1);
     }),
 );
 
-it.live(
+it.effect(
   "reads again on a new lookup revision and on a lookup that recovers",
   () =>
     Effect.gen(function* () {

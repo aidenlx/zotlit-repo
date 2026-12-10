@@ -19,6 +19,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { TestClock } from "effect/testing";
 import { chmod, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { CliData } from "obsidian";
@@ -255,7 +256,7 @@ const files = (directory: string) => Effect.promise(() => readdir(directory));
 const temporary = (names: readonly string[]) =>
   names.filter((name) => name.endsWith(".zotlit-partial"));
 const readText = (path: string) => Effect.promise(() => readFile(path, "utf8"));
-const nextTurn = Effect.sleep("1 millis");
+const nextTurn = TestClock.withLive(Effect.sleep("1 millis"));
 
 const bulk = {
   library: `group:${BULK_LIBRARY.groupID}`,
@@ -1208,7 +1209,7 @@ describe("Item Query worker jobs", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "settles each race of completion and cancel with one outcome and a free ID",
     () =>
       Effect.gen(function* () {

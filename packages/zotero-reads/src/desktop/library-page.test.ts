@@ -93,7 +93,7 @@ const page = (
 });
 
 describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
-  it.live(
+  it.effect(
     "orders the search rows and the Uses as the scan does",
     () =>
       Effect.gen(function* () {
@@ -166,7 +166,7 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "takes the scan for a filter, a group, no limit, another order, or a source that does not hold current search rows",
     () =>
       Effect.gen(function* () {
@@ -216,7 +216,7 @@ describe.skipIf(LIBRARY === null)("the library page on the replica", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "holds the order of the scan after each later sync of a child note, a new annotation, a trashed item and its restore",
     () =>
       Effect.gen(function* () {

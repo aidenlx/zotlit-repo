@@ -30,11 +30,16 @@ export const testRules = {
     on(
       TESTS,
       "zotlit-effect-tests/no-effect-run-in-test",
-      "zotlit-effect-tests/no-real-timer-in-effect-test",
       "zotlit-tests/no-markup-assertion",
     ),
     on(["**/*.{ts,tsx,mts}"], "zotlit-effect-tests/service-stub"),
-    on([...TESTS, ...FIXTURES], "zotlit-effect-tests/typed-fake"),
+    on(
+      [...TESTS, ...FIXTURES],
+      "zotlit-effect-tests/no-live-test",
+      "zotlit-effect-tests/no-real-timer-in-effect-test",
+      "zotlit-effect-tests/typed-fake",
+    ),
+    on(["**/*.bench.ts"], "zotlit-effect-tests/no-live-test"),
     on(
       ["**/*.test.{ts,tsx,mts,mjs,js}"],
       "zotlit-tests/no-mounted-view-test",

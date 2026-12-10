@@ -2,6 +2,7 @@ import type { Writer } from "#__fixtures__/zotero-writer-process.ts";
 import type { WriterCommand, WriterForm } from "#__fixtures__/zotero-writer.ts";
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -145,12 +146,12 @@ const cloneSequence = (
 ) =>
   Effect.scoped(
     Effect.map(prepareRead(mode, dbPath), (read) => lastSequence(read.path)),
-  ).pipe(Effect.provide(fileSystem));
+  ).pipe(Effect.provide(fileSystem), TestClock.withLive);
 
 describe.each<WriterForm>(["zotero9", "zotero10"])(
   "change detection of a %s database",
   (form) => {
-    it.live(
+    it.effect(
       "sees each write at the first observation, also with the timestamps masked",
       () =>
         Effect.scoped(
@@ -205,7 +206,7 @@ describe.each<WriterForm>(["zotero9", "zotero10"])(
                 let lagMs: number | null = null;
                 const start = performance.now();
                 while (!seen && performance.now() - start < 5_000) {
-                  yield* Effect.sleep("10 millis");
+                  yield* TestClock.withLive(Effect.sleep("10 millis"));
                   const later = yield* snapshotSource(dbPath);
                   if (!sourceFingerprintsEqual(previous, later)) {
                     lagMs = Math.round(performance.now() - start);
@@ -238,7 +239,7 @@ describe.each<WriterForm>(["zotero9", "zotero10"])(
       120_000,
     );
 
-    it.live(
+    it.effect(
       "clones the held database with its last commit in each Read Mode",
       () =>
         Effect.scoped(
@@ -256,7 +257,7 @@ describe.each<WriterForm>(["zotero9", "zotero10"])(
       60_000,
     );
 
-    it.live(
+    it.effect(
       "gives a whole clone with the last commit when a commit lands during the copy",
       () =>
         Effect.scoped(

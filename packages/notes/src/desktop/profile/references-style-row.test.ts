@@ -237,7 +237,7 @@ describe("References style row", () => {
     };
   });
 
-  it.live("lists the styles Zotero installed and selects the saved one", () =>
+  it.effect("lists the styles Zotero installed and selects the saved one", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
@@ -251,7 +251,7 @@ describe("References style row", () => {
     }),
   );
 
-  it.live("reads the folder again on Refresh", () =>
+  it.effect("reads the folder again on Refresh", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
@@ -267,7 +267,7 @@ describe("References style row", () => {
     }),
   );
 
-  it.live("keeps the last list when a Refresh cannot read the folder", () =>
+  it.effect("keeps the last list when a Refresh cannot read the folder", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
@@ -283,7 +283,7 @@ describe("References style row", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "lists the newest data folder's styles when the folder moves twice",
     () =>
       Effect.gen(function* () {
@@ -318,7 +318,7 @@ describe("References style row", () => {
       }),
   );
 
-  it.live("follows a References style that vault sync rewrites", () =>
+  it.effect("follows a References style that vault sync rewrites", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
@@ -331,7 +331,7 @@ describe("References style row", () => {
     }),
   );
 
-  it.live("saves the chosen style to the default Profile", () =>
+  it.effect("saves the chosen style to the default Profile", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
       yield* install(dir, APA);
@@ -354,7 +354,7 @@ describe("References style row", () => {
     }),
   );
 
-  it.live("fails the style save under its label when the save fails", () =>
+  it.effect("fails the style save under its label when the save fails", () =>
     Effect.gen(function* () {
       const dir = yield* dataFolder;
       const failure = SettingsMutationError.make({

@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Scheduler } from "effect";
 
-import { ItemQueryScheduler, ItemQuerySliceObserver } from "./scheduler.ts";
+import {
+  ItemQueryScheduler,
+  ItemQuerySliceObserver,
+  messageChannelPause,
+} from "./scheduler.ts";
 
 function work(steps: number, stepMs: number, clock: { now: number }) {
   return Effect.gen(function* () {
@@ -15,21 +19,21 @@ function work(steps: number, stepMs: number, clock: { now: number }) {
 }
 
 describe("ItemQueryScheduler", () => {
-  it.live("pauses a fiber when a slice has used its 8 ms time budget", () =>
+  it.effect("pauses a fiber when a slice has used its 8 ms time budget", () =>
     Effect.gen(function* () {
       const clock = { now: 0 };
       const slices: number[] = [];
       let sliceStart = 0;
+      const hostPause = messageChannelPause();
       const scheduler = new ItemQueryScheduler({
         budgetMs: 8,
         now: () => clock.now,
         pause: (resume) => {
           slices.push(clock.now - sliceStart);
-          const timer = setImmediate(() => {
+          return hostPause(() => {
             sliceStart = clock.now;
             resume();
           });
-          return () => clearImmediate(timer);
         },
       });
 
@@ -44,13 +48,10 @@ describe("ItemQueryScheduler", () => {
     }),
   );
 
-  it.live("runs a short query as one slice", () =>
+  it.effect("runs a short query as one slice", () =>
     Effect.gen(function* () {
       const clock = { now: 0 };
-      const pause = vi.fn((resume: () => void) => {
-        const timer = setImmediate(resume);
-        return () => clearImmediate(timer);
-      });
+      const pause = vi.fn(messageChannelPause());
       const scheduler = new ItemQueryScheduler({ now: () => clock.now, pause });
 
       yield* Effect.provideService(
@@ -63,7 +64,7 @@ describe("ItemQueryScheduler", () => {
     }),
   );
 
-  it.live("pauses with a MessageChannel task by default", () =>
+  it.effect("pauses with a MessageChannel task by default", () =>
     Effect.gen(function* () {
       const clock = { now: 0 };
       using post = vi.spyOn(MessagePort.prototype, "postMessage");
@@ -84,22 +85,21 @@ describe("ItemQueryScheduler", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "reports each pause and each resume to the slice observer of the run",
     () =>
       Effect.gen(function* () {
         const clock = { now: 0 };
         const events: [string, number][] = [];
+        const hostPause = messageChannelPause();
         const scheduler = new ItemQueryScheduler({
           budgetMs: 8,
           now: () => clock.now,
-          pause: (resume) => {
-            const timer = setImmediate(() => {
+          pause: (resume) =>
+            hostPause(() => {
               clock.now += 5;
               resume();
-            });
-            return () => clearImmediate(timer);
-          },
+            }),
         });
 
         yield* work(7, 3, clock).pipe(
@@ -119,7 +119,7 @@ describe("ItemQueryScheduler", () => {
       }),
   );
 
-  it.live("closes each MessageChannel it opens when no resume waits", () =>
+  it.effect("closes each MessageChannel it opens when no resume waits", () =>
     Effect.gen(function* () {
       const clock = { now: 0 };
       let opened = 0;
