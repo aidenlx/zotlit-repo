@@ -1,14 +1,5 @@
 import { it } from "@effect/vitest";
-import {
-  Effect,
-  Exit,
-  Fiber,
-  Logger,
-  Option,
-  Queue,
-  Scope,
-  Stream,
-} from "effect";
+import { Effect, Exit, Fiber, Option, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { TFile } from "obsidian";
 import { expect } from "vitest";
@@ -16,8 +7,8 @@ import { expect } from "vitest";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { MemoryMetadataCache } from "@zotlit/obsidian-kit/__fixtures__/obsidian-metadata-cache.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
-import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import { ledgerHost, useLedgerOf } from "./__fixtures__.ts";
 
@@ -131,19 +122,16 @@ it.effect(
   "starts empty and logs a warning when the saved Uses cannot be read",
   () =>
     Effect.gen(function* () {
-      const logged: { level: string; category: readonly string[] }[] = [];
-      const capture = Logger.make(({ logLevel, fiber }) => {
-        logged.push({ level: logLevel, category: fiber.getRef(LogCategory) });
-      });
+      using logs = captureLogRecords();
       const host = ledgerHost({ deviceStorage: new UnreadableStorage() });
 
-      const ledger = yield* useLedgerOf(host).pipe(
-        Effect.provide(Logger.layer([capture])),
-      );
+      const ledger = yield* useLedgerOf(host);
 
       const current = yield* ledger.current;
       expect(current).toEqual({});
-      expect(logged).toEqual([{ level: "Warn", category: ["use-ledger"] }]);
+      expect(logs.records).toMatchObject([
+        { level: "warning", category: ["zotlit", "obsidian", "use-ledger"] },
+      ]);
     }),
 );
 

@@ -61,7 +61,7 @@ const BROKEN_DEPENDENT = "http://www.zotero.org/styles/journal-broken";
 const MISSING = "http://www.zotero.org/styles/uninstalled";
 
 describe("zotlit:csl", () => {
-  effectIt.live("answers a materialized file for an independent style", () =>
+  effectIt.effect("answers a materialized file for an independent style", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -83,7 +83,7 @@ describe("zotlit:csl", () => {
     }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "names the independent parent a dependent style resolved through",
     () =>
       Effect.gen(function* () {
@@ -105,7 +105,7 @@ describe("zotlit:csl", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "answers one path for identical content and another for changed content",
     () =>
       Effect.gen(function* () {
@@ -151,7 +151,7 @@ describe("zotlit:csl", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
-  effectIt.live("never exposes a partial file to a concurrent run", () =>
+  effectIt.effect("never exposes a partial file to a concurrent run", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -174,7 +174,7 @@ describe("zotlit:csl", () => {
     }),
   );
 
-  effectIt.live("reports an uninstalled requested style", () =>
+  effectIt.effect("reports an uninstalled requested style", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -195,7 +195,7 @@ describe("zotlit:csl", () => {
     }),
   );
 
-  effectIt.live("reports an uninstalled independent parent", () =>
+  effectIt.effect("reports an uninstalled independent parent", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -214,7 +214,7 @@ describe("zotlit:csl", () => {
     }),
   );
 
-  effectIt.live("reports a CSL file that refuses to be read", () =>
+  effectIt.effect("reports a CSL file that refuses to be read", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -228,7 +228,7 @@ describe("zotlit:csl", () => {
     }),
   );
 
-  effectIt.live("reports content that is no standalone CSL style", () =>
+  effectIt.effect("reports content that is no standalone CSL style", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -247,7 +247,7 @@ describe("zotlit:csl", () => {
     }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "reports a dependent style whose own file is no CSL style",
     () =>
       Effect.gen(function* () {
@@ -274,7 +274,7 @@ describe("zotlit:csl", () => {
       }),
   );
 
-  effectIt.live("reports a materialization that fails", () =>
+  effectIt.effect("reports a materialization that fails", () =>
     Effect.gen(function* () {
       const zotero = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),

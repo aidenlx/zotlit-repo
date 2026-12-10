@@ -1,6 +1,7 @@
 import { defineConfig } from "oxlint";
 
 import { baseImports, nonEffectConfig } from "@zotlit/config/oxlint";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 export default defineConfig({
   extends: [nonEffectConfig],
@@ -14,9 +15,8 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          {
-            patterns: [
-              ...baseImports.patterns,
+          restrictImports(baseImports, {
+            add: [
               {
                 group: [
                   "@zotlit/db",
@@ -32,8 +32,7 @@ export default defineConfig({
                   "This package holds no SQL. Return the value that the Zotero client stores, and let the importer of @zotlit/db/replica write it.",
               },
             ],
-            paths: baseImports.paths,
-          },
+          }),
         ],
       },
     },

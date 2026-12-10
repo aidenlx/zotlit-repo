@@ -5,7 +5,7 @@ A host (`apps/obsidian`) gives the shell a list of features and a host declarati
 ## Layout
 
 - `src/obsidian/` — Obsidian, no Node:
-  - `entry.ts` — `shellEntry(load, when, linkActions)`, the plugin class Obsidian loads: it imports no Effect and no feature code, and starts the body that `load` gives inside `onload` (`"onload"`) or once the layout is ready (`"layout-ready"`). When the start waits for the layout, it registers the body's `linkActions` in `onload` and holds each link until the start has finished, then hands it to the body's handler. The `linkActions` the entry gets are the list that `shellStart` type-checks.
+  - `entry.ts` — `shellEntry(body, when, linkActions)`, the plugin class Obsidian loads: it imports no Effect and no feature code, fills the APIs of `body.floor` (`floor.ts`), and starts the body that `body.load` gives inside `onload` (`"onload"`) or once the layout is ready (`"layout-ready"`). When the start waits for the layout, it registers the body's `linkActions` in `onload` and holds each link until the start has finished, then hands it to the body's handler. The `linkActions` the entry gets are the list that `shellStart` type-checks.
   - `protocol.ts` — the registration of every feature's `obsidian://` handlers. The checks every link shares (parsing, source id, database ready, item) and the shared outcomes and notices live in `@zotlit/plugin-services/obsidian/protocol/`.
 
 ## A feature

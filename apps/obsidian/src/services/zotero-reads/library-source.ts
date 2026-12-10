@@ -48,7 +48,7 @@ const layerNodeReplicaRoot = Layer.effect(
           Promise.all([
             import("@zotlit/zotero-reads/client/web-worker.ts"),
             Promise.all([
-              import("#obsidian/zotero-reads/embedded-text.ts"),
+              import("@zotlit/plugin-kernel/worker/embedded-text.ts"),
               import("virtual:zotero-reads-worker"),
             ]).then(([{ inflateEmbedded }, deflated]) =>
               inflateEmbedded(deflated.default()),

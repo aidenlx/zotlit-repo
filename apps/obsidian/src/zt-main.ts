@@ -1,9 +1,9 @@
 import { Platform } from "obsidian";
 
 import type { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { shellEntry } from "@zotlit/plugin-shell/obsidian/entry.ts";
 
-import { fillWindow } from "./obsidian/floor.ts";
 import { linkActions, mobileLinkActions } from "./obsidian/link-actions.ts";
 import "./zt-main.css";
 
@@ -18,16 +18,19 @@ const body = Platform.isDesktopApp
     };
 
 export default class ZotLitPlugin extends shellEntry(
-  async () => {
-    if (!(await fillWindow()))
-      return (await import("./obsidian/below-floor.ts")).start;
-    const start = await body.load();
-    if (__DEV__) {
-      const { withMobileFixtureSetup } =
-        await import("./obsidian/mobile-fixture-setup.ts");
-      return withMobileFixtureSetup(start);
-    }
-    return start;
+  {
+    floor: ZOTLIT_FLOOR,
+    piece: async () => (await import("virtual:floor-piece")).default(),
+    belowFloor: async () => (await import("./obsidian/below-floor.ts")).start,
+    load: async () => {
+      const start = await body.load();
+      if (__DEV__) {
+        const { withMobileFixtureSetup } =
+          await import("./obsidian/mobile-fixture-setup.ts");
+        return withMobileFixtureSetup(start);
+      }
+      return start;
+    },
   },
   "layout-ready",
   body.linkActions,

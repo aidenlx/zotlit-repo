@@ -211,6 +211,22 @@ export const isGlobalRequire = (callee: Operand) =>
       GLOBAL_SCOPES.has(callee.object.name) &&
       nameOf(callee) === "require";
 
+/** The API that a node names by its path from the global scope: `RegExp.escape` and `globalThis.RegExp.escape` give "RegExp.escape". */
+export function apiOf(
+  node: Node,
+  resolve: Resolve = () => undefined,
+): string | undefined {
+  if (node.type === "Identifier") {
+    if (resolve(node.name)) return undefined;
+    return GLOBAL_SCOPES.has(node.name) ? "" : node.name;
+  }
+  if (node.type !== "MemberExpression") return undefined;
+  const owner = apiOf(node.object, resolve);
+  const name = nameOf(node);
+  if (owner === undefined || name === undefined) return undefined;
+  return owner === "" ? name : `${owner}.${name}`;
+}
+
 const NAME_KEYS: Readonly<Record<string, readonly string[]>> = {
   MemberExpression: ["property"],
   Property: ["key"],
@@ -232,20 +248,19 @@ export const isReference = (parent: ESTree.Node | undefined, key: string) =>
   !NAME_KEYS[parent.type]?.includes(key) ||
   ("computed" in parent && parent.computed === true);
 
-const mentionsTypeof = (node: unknown, name: string): boolean =>
+const mentionsTypeof = (node: unknown, api: string): boolean =>
   isNode(node)
     ? (node.type === "UnaryExpression" &&
         node.operator === "typeof" &&
-        node.argument.type === "Identifier" &&
-        node.argument.name === name) ||
+        apiOf(node.argument) === api) ||
       Object.values(node).some((value: unknown) =>
         Array.isArray(value)
-          ? value.some((item) => mentionsTypeof(item, name))
-          : mentionsTypeof(value, name),
+          ? value.some((item) => mentionsTypeof(item, api))
+          : mentionsTypeof(value, api),
       )
     : false;
 
-export function isGuardedByTypeof(path: readonly Node[], name: string) {
+export function isGuardedByTypeof(path: readonly Node[], api: string) {
   for (let index = path.length - 2; index >= 0; index--) {
     const parent = path[index]!;
     const child = path[index + 1]!;
@@ -257,7 +272,7 @@ export function isGuardedByTypeof(path: readonly Node[], name: string) {
             child !== parent.test
           ? parent.test
           : undefined;
-    if (guard && mentionsTypeof(guard, name)) return true;
+    if (guard && mentionsTypeof(guard, api)) return true;
   }
   return false;
 }

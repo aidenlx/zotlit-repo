@@ -34,17 +34,15 @@ const startReads = (api: ReturnType<typeof seededApi>, replicaFolder: string) =>
   });
 
 describe("the desktop Worker root of the online library", () => {
-  it.live(
+  it.effect(
     "keeps the replica in a SQLite file in the folder of its initial message and reads the libraries of the account from it",
     () =>
       Effect.gen(function* () {
         const api = seededApi(SEED, { userID: 42, username: "reader" });
         const folder = join(root, "zotlit", "vault-id");
         const reads = yield* startReads(api, folder);
-        yield* reads.Refresh().pipe(Effect.timeout("10 seconds"));
-        const libraries = yield* reads
-          .Libraries({})
-          .pipe(Effect.timeout("10 seconds"));
+        yield* reads.Refresh();
+        const libraries = yield* reads.Libraries({});
         expect(
           libraries.map(({ type, groupID, name }) => ({ type, groupID, name })),
         ).toEqual([

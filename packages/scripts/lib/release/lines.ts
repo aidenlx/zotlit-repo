@@ -1,3 +1,5 @@
+import type { PublishedPluginName } from "#shell/plugins";
+
 export type ReleaseLine = "beta" | "stable";
 
 export function releaseLine(version: string): ReleaseLine {
@@ -41,7 +43,12 @@ export const PRODUCTS = {
   },
 } as const satisfies Record<
   string,
-  { app: string; tagPrefix: string; plugin?: string; publish: boolean }
+  {
+    app: string;
+    tagPrefix: string;
+    plugin?: PublishedPluginName;
+    publish: boolean;
+  }
 >;
 
 export type Product = keyof typeof PRODUCTS;

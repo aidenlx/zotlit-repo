@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Logger, References, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import {
@@ -19,6 +19,7 @@ import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import type { AttachmentImportFixtureOptions } from "./__fixtures__.ts";
 import { attachmentImportFixture } from "./__fixtures__.ts";
@@ -157,27 +158,21 @@ describe("AttachmentImport", () => {
           source: batch.decide(outside, "linked-absolute"),
           vaultName: "elsewhere.pdf",
         })();
-        const records: {
-          message: unknown;
-          annotations: Record<string, unknown>;
-        }[] = [];
-        const capture = Logger.make(({ message, fiber }) => {
-          records.push({
-            message,
-            annotations: fiber.getRef(References.CurrentLogAnnotations),
-          });
-        });
+        using logs = captureLogRecords();
 
-        yield* batch.flush.pipe(Effect.provide(Logger.layer([capture])));
+        yield* batch.flush;
 
-        const blocked = records.filter((record) =>
-          JSON.stringify(record.message).includes("Blocked attachment source"),
+        const blocked = logs.records.filter((record) =>
+          record.rawMessage.includes("Blocked attachment source"),
         );
-        const annotations: unknown = expect.objectContaining({
-          origin: "linked-absolute",
-          reason: "no-trusted-root",
-        });
-        expect(blocked).toEqual([expect.objectContaining({ annotations })]);
+        expect(blocked).toMatchObject([
+          {
+            properties: {
+              origin: "linked-absolute",
+              reason: "no-trusted-root",
+            },
+          },
+        ]);
         expect(JSON.stringify(blocked)).not.toContain(outside);
       }),
   );
@@ -737,31 +732,19 @@ describe("AttachmentImport approved folders", () => {
           Effect.promise(() => chmod(locked, 0o000)),
           () => Effect.promise(() => chmod(locked, 0o755)),
         );
-        const records: {
-          message: unknown;
-          annotations: Record<string, unknown>;
-        }[] = [];
-        const capture = Logger.make(({ message, fiber }) => {
-          records.push({
-            message,
-            annotations: fiber.getRef(References.CurrentLogAnnotations),
-          });
-        });
+        using logs = captureLogRecords();
 
         const { service } = yield* makeService({
           baseAttachmentPath: join(locked, "base"),
-        }).pipe(Effect.provide(Logger.layer([capture])));
+        });
         const linked = join(locked, "base", "paper.pdf");
 
         expect(
           (yield* service.prepare("Notes/A.md")).decide(linked, "linked-base")
             .approved,
         ).toBe(false);
-        const annotations: unknown = expect.objectContaining({
-          reason: "PermissionDenied",
-        });
-        expect(records).toContainEqual(
-          expect.objectContaining({ annotations }),
+        expect(logs.records.map(({ properties }) => properties)).toContainEqual(
+          expect.objectContaining({ reason: "PermissionDenied" }),
         );
       }),
   );

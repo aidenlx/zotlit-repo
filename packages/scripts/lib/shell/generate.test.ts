@@ -86,7 +86,7 @@ describe("generateShell", () => {
     const manifest = await json("manifest.json");
     expect(manifest).toMatchObject({
       id: "zotlit-reader",
-      isDesktopOnly: true,
+      isDesktopOnly: false,
       version: "1.0.0-beta.0",
     });
     expect(field(await json("package.json"), "dependencies")).toEqual({

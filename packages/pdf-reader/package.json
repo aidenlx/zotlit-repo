@@ -8,6 +8,7 @@
   "sideEffects": false,
   "imports": {
     "#/*": "./src/*",
+    "#build/*": "./build/*",
     "#test/*": "./test/*"
   },
   "exports": {
@@ -38,7 +39,9 @@
     "@zotlit/electron-renderer": "workspace:*",
     "@zotlit/obsidian-kit": "workspace:*",
     "@zotlit/pdfjs": "workspace:*",
+    "@zotlit/plugin-kernel": "workspace:*",
     "@zotlit/scripts": "workspace:*",
+    "core-js": "catalog:",
     "lightningcss": "catalog:",
     "obsidian": "catalog:",
     "oxlint": "catalog:",

@@ -23,7 +23,7 @@ it.effect("disposes a store opened during runtime disposal exactly once", () =>
     const release = Promise.withResolvers<void>();
     let disposals = 0;
     const store = new MemoryStore();
-    store[Symbol.dispose] = () => {
+    store.close = () => {
       disposals += 1;
     };
     await using h = await createCitationIndexHarness(
@@ -62,7 +62,7 @@ it.effect("aborts a scan before closing its store during restoration", () =>
       loading.resolve();
       return restore.promise;
     };
-    store[Symbol.dispose] = () => {
+    store.close = () => {
       disposals += 1;
       abortedAtDisposal = parseSignal?.aborted;
     };

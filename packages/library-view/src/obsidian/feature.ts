@@ -1,13 +1,30 @@
 import { Effect, Stream } from "effect";
 
+import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
+import { citationTemplateOf } from "@zotlit/notes/obsidian/note-feature/citation-template.ts";
+import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { Template } from "@zotlit/notes/obsidian/template/service.ts";
+import { openSettingsTab } from "@zotlit/obsidian-kit/open-settings.ts";
+import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
+import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import {
   defineFeature,
   registration,
+  serviceGroup,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { advancedPageSlots } from "@zotlit/plugin-shell/obsidian/setting-pages/advanced.ts";
+import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import { queryViews } from "@zotlit/query-views/obsidian/feature.ts";
+import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 
-import { layerShowInLibraryActions } from "./library/show-in-library-actions.ts";
+import { LibraryViewHost } from "./library/host-port.ts";
+import { itemActions } from "./library/item-actions.ts";
+import { layerShowInLibrary, registerLibraryView } from "./library/register.ts";
+import {
+  layerShowInLibraryActions,
+  showInLibraryFileMenu,
+} from "./library/show-in-library-actions.ts";
 import { showInLibraryLink } from "./library/show-in-library-link.ts";
 import { layerReleaseActions } from "./release/actions.ts";
 import { updateNoticesItem } from "./release/settings-row.ts";
@@ -19,6 +36,13 @@ import { welcomeSettings } from "#core/welcome/settings.ts";
 export const libraryView = defineFeature({
   name: "library view",
   settings: [librarySettings, welcomeSettings, releaseSettings],
+  services: [
+    serviceGroup(
+      "ShowInLibrary",
+      { provides: [ShowInLibrary] },
+      layerShowInLibrary,
+    ),
+  ],
   registrations: [
     registration("ReleaseActions", layerReleaseActions),
     registration("ShowInLibraryActions", layerShowInLibraryActions),
@@ -35,5 +59,39 @@ export const libraryView = defineFeature({
         ),
       ),
     ],
+  },
+  handles: ({ read }) => ({ showInLibrary: read(ShowInLibrary) }),
+  onload: (ctx) => {
+    const { plugin, app, manifest, bridge, read } = ctx;
+    const registry = read(ViewRegistry);
+    const { welcome, recovery } = read(LibraryViewHost);
+    registerLibraryView(plugin, {
+      ...ctx.handlesOf(queryViews).queryViewDeps,
+      annotationView: read(AnnotationViewLink),
+      welcome,
+      setupActions: {
+        recovery,
+        openSettings: () =>
+          openSettingsTab(app, manifest.id, ["settings_page_zotero"]),
+      },
+      items: itemActions({
+        navigation: read(LiteratureNoteNavigation),
+        registry,
+        app,
+        citationTemplate: citationTemplateOf(
+          bridge,
+          read(Effect.context<Template | Profile>()),
+        ),
+        opener: read(TargetOpener),
+      }),
+    });
+    const show = read(ShowInLibrary);
+    return {
+      fileMenu: {
+        "show-in-library": showInLibraryFileMenu((indexedKey) =>
+          bridge.runAndForget(show.show(indexedKey)),
+        ),
+      },
+    };
   },
 });

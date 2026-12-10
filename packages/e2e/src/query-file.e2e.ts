@@ -196,7 +196,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       const view = app.workspace.getMostRecentLeaf()!.view as QueryFileView;
       view.query.document.addView("Saved edit");
       await view.query.flush();
-      return app.vault.cachedRead(view.file!);
+      return app.vault.read(view.file!);
     });
     expect(edited).toContain("name: Saved edit");
     await obRun(run.vaultId, async ({ app }) => {
@@ -282,35 +282,23 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       });
     }
     const folderMenu = await obRun(run.vaultId, async ({ app, page }) => {
-      const { until } = page;
       app.workspace.leftSplit.expand();
       const explorer = app.workspace.getLeavesOfType("file-explorer")[0]!;
       await app.workspace.revealLeaf(explorer);
       const title = explorer.view.containerEl.querySelector(
         '.nav-folder-title[data-path="query-files"]',
       );
-      title!.dispatchEvent(
-        new MouseEvent("contextmenu", {
-          bubbles: true,
-          clientX: 10,
-          clientY: 10,
-        }),
+      const menu = await page.menu("folder menu", () =>
+        title!.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            clientX: 10,
+            clientY: 10,
+          }),
+        ),
       );
-      await until("folder menu opens", () =>
-        activeDocument.querySelector(".menu .menu-item-title"),
-      );
-      const titles = [
-        ...activeDocument.querySelectorAll(".menu .menu-item-title"),
-      ].map((n) => n.textContent);
-      await page.menuReady();
-      activeDocument.body.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-      );
-      await until(
-        "folder menu closes",
-        () => !activeDocument.querySelector(".menu"),
-      );
-      return titles;
+      await menu.close();
+      return menu.rows.map((row) => row.label);
     });
     expect(folderMenu).toContain(run.m.query_file_new());
   }, 180000);

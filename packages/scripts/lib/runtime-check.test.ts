@@ -633,6 +633,20 @@ describe("checkZone", () => {
     ]);
   });
 
+  it("reads a JSON module as data that loads in any zone", async () => {
+    await using ws = await workspace({
+      feature: {
+        files: {
+          "data.json": '{ "floor": "133" }\n',
+          "src/core/view.ts":
+            'import { floor } from "../../data.json";\nexport const f = floor;\n',
+        },
+      },
+    });
+    const report = await checkZone(ws.root, "host-free");
+    expect(report.violations).toEqual([]);
+  });
+
   it("lets a package's layers entry override a shared layer folder", async () => {
     await using ws = await workspace({
       engine: {

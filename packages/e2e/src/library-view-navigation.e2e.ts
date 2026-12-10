@@ -4,8 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { WorkspaceLeaf, MarkdownView, FileView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
-import type { StoredLibraryViewDocument } from "@zotlit/library-view/desktop/library/document.ts";
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { StoredLibraryViewDocument } from "@zotlit/library-view/obsidian/library/document.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import type { AnnotationView as AnnotView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
@@ -18,6 +17,7 @@ import {
 } from "@zotlit/scripts/fixture";
 import type { FixtureItem } from "@zotlit/scripts/fixture";
 
+import type { LibraryView } from "./desktop-library-view.ts";
 import { reachable } from "./e2e-run-fixture.ts";
 import {
   MY_LIBRARY_DOCUMENT,
@@ -3307,7 +3307,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const menu = await obRun(
       run.vaultId,
       async ({ app, page }, { unwrittenkey }) => {
-        const { until } = page;
         const leaf = (
           app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
             view: LibraryView;
@@ -3330,20 +3329,17 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         try {
           const target = row(unwrittenkey);
           const r = target!.getBoundingClientRect();
-          target!.dispatchEvent(
-            new MouseEvent("contextmenu", {
-              bubbles: true,
-              cancelable: true,
-              clientX: r.left + 20,
-              clientY: r.top + 10,
-            }),
+          const menu = await page.menu("row menu", () =>
+            target!.dispatchEvent(
+              new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+                clientX: r.left + 20,
+                clientY: r.top + 10,
+              }),
+            ),
           );
-          const menu = await until("row menu", () =>
-            activeDocument.querySelector<HTMLElement>(".menu"),
-          );
-          return [...menu.querySelectorAll<HTMLElement>(".menu-item")].map(
-            (item) => item.textContent,
-          );
+          return menu.rows.map(({ label }) => label);
         } finally {
           app.workspace.offref(ref);
         }
@@ -3361,7 +3357,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRun(
       run.vaultId,
       async ({ app, page }, { libraryViewMenuInsertCitationLabel }) => {
-        const { press } = page;
         const leaf = (
           app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
             view: LibraryView;
@@ -3371,14 +3366,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         app.workspace.setActiveLeaf(leaf!, { focus: true });
         await leaf!.view.query.settled;
 
-        press(
-          [
-            ...activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item"),
-          ].find(
-            (item) => item.textContent === libraryViewMenuInsertCitationLabel,
-          ),
-          "Insert citation",
-        );
+        (await page.menu("row menu")).press(libraryViewMenuInsertCitationLabel);
       },
       {
         libraryViewMenuInsertCitationLabel:

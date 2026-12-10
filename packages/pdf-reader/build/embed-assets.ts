@@ -3,13 +3,32 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { constants, deflateRawSync } from "node:zlib";
-import { build } from "vite";
+import { build, parseSync } from "vite";
+
+import {
+  mobileFloorTargets,
+  parseMobileFloor,
+} from "@zotlit/scripts/obsidian-manifest";
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
+import { floorApis, missingAtFloor } from "@zotlit/scripts/shell/floor-apis";
+import { aboveFloorSyntax } from "@zotlit/scripts/shell/floor-syntax";
+
+import { WORKER_ALLOW, WORKER_FLOOR } from "./worker-floor.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const output = join(packageRoot, "src/generated");
 const require = createRequire(join(packageRoot, "package.json"));
 const workerEntry = require.resolve("@zotlit/pdfjs/worker");
 const entryId = join(import.meta.dirname, "pdfjs-worker-entry.js");
+const mobileFloor = parseMobileFloor(
+  JSON.parse(
+    await readFile(
+      join(await getWorkspaceRoot(packageRoot), "apps/reader/package.json"),
+      "utf8",
+    ),
+  ),
+);
+const readerFloor = mobileFloorTargets(mobileFloor);
 
 const FORBIDDEN = regex(
   `\\brequire\\(\\s*["'](?<module>obsidian|electron)["']\\s*\\)|(?<script>document\\.currentScript)`,
@@ -24,8 +43,17 @@ async function workerSource(): Promise<string> {
         name: "pdfjs-worker-entry",
         resolveId: (id) => (id === entryId ? id : null),
         load: (id) =>
-          id === entryId ? `import ${JSON.stringify(workerEntry)};` : null,
+          id === entryId
+            ? [...Object.keys(WORKER_FLOOR), workerEntry]
+                .map((module) => `import ${JSON.stringify(module)};`)
+                .join("\n")
+            : null,
       },
+      floorApis({
+        missing: missingAtFloor(mobileFloor),
+        floor: WORKER_FLOOR,
+        allow: WORKER_ALLOW,
+      }),
     ],
     build: {
       write: false,
@@ -33,7 +61,7 @@ async function workerSource(): Promise<string> {
       emptyOutDir: false,
       copyPublicDir: false,
       minify: true,
-      target: "esnext",
+      target: readerFloor,
       lib: { entry: entryId, formats: ["iife"], name: "zprPdfjsWorker" },
       rolldownOptions: {
         transform: { define: { "import.meta": "{}" } },
@@ -50,6 +78,14 @@ async function workerSource(): Promise<string> {
   if (forbidden) {
     throw new Error(
       `The PDF.js worker bundle contains ${forbidden.groups.module ? `require("${forbidden.groups.module}")` : forbidden.groups.script}, which a classic blob worker cannot run`,
+    );
+  }
+  const above = aboveFloorSyntax(
+    parseSync("pdf.worker.js", chunk.code).program,
+  );
+  if (above.length > 0) {
+    throw new Error(
+      `The PDF.js worker bundle holds syntax that the Mobile floor cannot parse:\n${above.join("\n")}`,
     );
   }
   return chunk.code;

@@ -1,0 +1,34 @@
+/* Outranks Obsidian's unlayered .view-content padding. On a phone, the floating
+   navigation bar covers the last --view-bottom-spacing of a view. */
+.view-content.zt-library-view {
+  padding: 0 0 var(--view-bottom-spacing, 0);
+  overflow: hidden;
+  --zt-query-toolbar-inset-start: var(--size-4-2);
+  --zt-query-toolbar-inset-end: var(--size-4-2);
+}
+
+.zt-library-view {
+  --zt-font-display:
+    ui-serif, "Iowan Old Style", "Charter", Georgia, "Noto Serif", "Songti SC",
+    "Noto Serif CJK SC", serif;
+}
+
+body.zt-is-resizing-library-card,
+body.zt-is-resizing-library-card * {
+  cursor: col-resize !important;
+}
+
+body.zt-is-resizing-library-card-height,
+body.zt-is-resizing-library-card-height * {
+  cursor: row-resize !important;
+}
+
+.zt-root a.zt-library-welcome-tile {
+  color: var(--text-normal);
+  text-decoration: none;
+}
+
+.zt-root a.zt-library-welcome-link {
+  color: var(--text-normal);
+  text-decoration-line: underline;
+}

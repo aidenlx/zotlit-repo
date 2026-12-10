@@ -23,8 +23,6 @@ import { answerStream } from "#worker/item-query/job.ts";
 
 const CHUNK = 256 * 1024;
 
-const readerTurn = Effect.sleep("1 millis");
-
 const IDENTITY = {
   vault: { name: "Research", path: "/vaults/research" },
   source: {
@@ -45,7 +43,7 @@ const job: QueryJob = {
 };
 
 describe("the answer stream over the Worker channel", () => {
-  it.live(
+  it.effect(
     "keeps the Worker at most one chunk ahead of a slow reader",
     () =>
       Effect.gen(function* () {
@@ -85,7 +83,7 @@ describe("the answer stream over the Worker channel", () => {
               Effect.gen(function* () {
                 consumed++;
                 seen.push(bytes.byteLength, bytes[0]!);
-                yield* readerTurn;
+                yield* Effect.yieldNow;
               }),
             ).pipe(Effect.map(() => consumed * CHUNK)),
         };

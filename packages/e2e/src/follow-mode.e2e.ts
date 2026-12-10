@@ -75,14 +75,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
 
     const report = await obRun(
       run.vaultId,
-      async ({ app }) => {
-        const popup = (
-          app.workspace.getLeavesOfType("zotero-annotation-view")[0]?.view as
-            | AnnotationView
-            | undefined
-        )?.contentEl.doc.querySelector<HTMLElement>(".menu");
-        if (!popup) throw new Error("no menu popup");
-        const box = popup.getBoundingClientRect();
+      async ({ app, page }) => {
+        const menu = await page.menu("the header menu");
+        const box = menu.el.getBoundingClientRect();
         const anchor = (
           app.workspace.getLeavesOfType("zotero-annotation-view")[0]?.view as
             | AnnotationView
@@ -91,13 +86,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           .querySelector<HTMLElement>("button.zt-annot-header")!
           .getBoundingClientRect();
         if (!anchor) throw new Error("no menu trigger");
-        const items = Array.from(popup.querySelectorAll(".menu-item"));
         return {
-          labels: items.map(function (item) {
-            return item.textContent.trim();
-          }),
-          covered: items.filter(function (item) {
-            const rect = item.getBoundingClientRect();
+          labels: menu.rows.map((row) => row.label),
+          covered: menu.rows.filter((row) => {
+            const rect = row.el.getBoundingClientRect();
             return (
               rect.height > 0 &&
               rect.top >= box.top - 1 &&

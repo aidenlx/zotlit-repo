@@ -1,5 +1,7 @@
 import { $ } from "zx";
 
+import type { Credential } from "./credentials.ts";
+import { processEnv } from "./credentials.ts";
 import type { SourceTags } from "./obsidian.ts";
 import type { Outward } from "./outward.ts";
 import { parseRemoteTags } from "./plan.ts";
@@ -8,11 +10,11 @@ import type { ReleaseHost } from "./zotero.ts";
 export function ghReleaseHost(options: {
   repo: string;
   outward: Outward;
-  token?: string;
+  token?: Credential;
 }): ReleaseHost {
   const { repo, outward } = options;
   const env = options.token ? { GH_TOKEN: options.token } : undefined;
-  const gh = $({ quiet: true, env: { ...process.env, ...env } });
+  const gh = $({ quiet: true, env: processEnv(env) });
   return {
     async assets(tag) {
       const view = await gh({

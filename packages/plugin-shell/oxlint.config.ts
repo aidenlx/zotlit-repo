@@ -6,7 +6,6 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -18,13 +17,14 @@ export default defineConfig({
   overrides: [
     // The plugin unload hook races a window timer against a Promise.
     promiseBridge(["src/obsidian/lifecycle.ts"]),
+    // floor.ts loads a script element, which reports through DOM load and error events.
+    promiseBridge(["src/obsidian/floor.ts"]),
     {
       // plain code throws these; startup reports them through Effect.die and plain notice code, never as a typed failure
       files: ["src/core/graph.ts", "src/core/startup-failure.ts"],
       rules: { "effecttsgo/extends-native-error": "off" },
     },
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
       services: ["src/**"],
     }),
     {

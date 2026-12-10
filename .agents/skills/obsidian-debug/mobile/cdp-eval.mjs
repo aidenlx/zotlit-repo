@@ -1,13 +1,10 @@
 import { readFile } from "node:fs/promises";
+import { obsidianPage } from "./held-device.mjs";
 const [file, timeoutArg] = process.argv.slice(2);
-const targets = await fetch("http://127.0.0.1:9224/json/list").then((r) => r.json());
-const page =
-  targets.find((t) => t.type === "page" && t.url.startsWith("http://localhost")) ??
-  targets.find((t) => t.type === "page");
-if (!page) throw new Error("no WebView page");
+const timer = setTimeout(() => { console.log("TIMEOUT"); process.exit(1); }, Number(timeoutArg ?? 120) * 1000);
+const page = await obsidianPage();
 const code = file === "-" ? await new Response(process.stdin).text() : await readFile(file, "utf8");
-const socket = new WebSocket(page.webSocketDebuggerUrl);
-const timer = setTimeout(() => { console.log("TIMEOUT"); socket.close(); process.exitCode = 1; }, Number(timeoutArg ?? 120) * 1000);
+const socket = new WebSocket(page);
 socket.addEventListener("open", () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: code, returnByValue: true, awaitPromise: true } })));
 socket.addEventListener("message", ({ data }) => {
   const r = JSON.parse(data);

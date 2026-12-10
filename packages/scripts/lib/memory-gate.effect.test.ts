@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
@@ -118,6 +118,62 @@ it.effect(
         "Memory Gate: warning: macOS memory pressure is warning, with no other admitted run to wait for; this run starts.",
       ]);
     }),
+);
+
+it.effect(
+  "keeps a run that measures alone waiting for a running run, and lets a later run start",
+  () =>
+    Effect.gen(function* () {
+      pressure(1);
+      rmSync(join(dir, "memory-running"), { recursive: true });
+      const older = join(dir, "memory-queue", "0-older.json");
+      mkdirSync(join(dir, "memory-queue"));
+      writeFileSync(
+        older,
+        JSON.stringify({ pid: process.ppid, deadline: 1000, token: "older" }),
+      );
+      const logs = yield* Queue.unbounded<string>();
+      const fiber = yield* Effect.forkChild(
+        Effect.exit(
+          passMemoryGate({
+            alone: true,
+            dir,
+            deadline: 1000,
+            pollMs: 100,
+            log: (message) => {
+              Queue.offerUnsafe(logs, message);
+            },
+          }),
+        ),
+      );
+      const queued = yield* Queue.take(logs);
+      expect(queued).toContain("waiting behind pid");
+      rmSync(older);
+      recordAdmittedRun(dir, process.ppid);
+      yield* TestClock.adjust(100);
+      const item = yield* Queue.take(logs);
+      expect(item).toBe(
+        "Memory Gate: waiting: 1 admitted run is still running, and this run measures alone",
+      );
+      const later = yield* passMemoryGate({ dir, deadline: 500 });
+      expect(later).toBe(true);
+      yield* TestClock.adjust(1000);
+      const fiberResult = yield* Fiber.join(fiber);
+      expect(Exit.isFailure(fiberResult)).toBe(true);
+    }),
+);
+
+it.effect("starts a run that measures alone when no other run is running", () =>
+  Effect.gen(function* () {
+    pressure(1);
+    rmSync(join(dir, "memory-running"), { recursive: true });
+    const admitted = yield* passMemoryGate({
+      alone: true,
+      dir,
+      deadline: 1000,
+    });
+    expect(admitted).toBe(true);
+  }),
 );
 
 it.effect(

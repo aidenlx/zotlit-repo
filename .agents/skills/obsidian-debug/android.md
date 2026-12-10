@@ -1,6 +1,8 @@
 # Obsidian on Android
 
-The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device). Other sessions use the same phones and emulators. Before you write to a device, install a build or relaunch Obsidian, message the peer sessions with the device, vault and ports you need, and tell them when the device is free. Pass `-s <serial>` to every adb call, `adb forward` included.
+The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device).
+
+**Hold the device first.** Every session on this Mac shares the phones and the running emulators, and each runs one Obsidian. `pnpm device-slot status` shows whether a device is reachable and who uses it. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold. Outside the `run` command, pass `-s <serial>` to every adb call. Restart adb only with `pnpm device-slot repair`.
 
 ## Tools, installed globally
 
@@ -48,22 +50,16 @@ The owner does what only a hand can do: settings on the phone, a prompt, the unl
 
 1. **Prepare the phone (owner, once).** Settings → About phone → tap Build number 7 times. Then Settings → System → Developer options → turn on USB debugging and Stay awake, which keeps the screen on while the cable is in. Install Obsidian from the Play Store.
 2. **Authorize.** Connect the cable. `adb devices -l` lists the serial as `unauthorized` until the owner accepts "Allow USB debugging?" with "Always allow from this computer". Continue when it reads `device`.
-3. **Keep Obsidian in front.** The WebView pauses when the screen locks or Obsidian leaves the foreground, and CDP calls stall. When a call hangs, ask the owner to unlock and bring Obsidian forward.
-4. **Give Obsidian a vault folder.** Obsidian opens only folders it holds file access for, and the auto-mode classifier refuses an `adb shell appops` grant. Have the owner create a vault in `Documents` through the app, which grants the access. Then `adb push <local vault>/. /sdcard/Documents/<vault>/` and reload with `app.commands.executeCommandById("app:reload")`. The PID, and so the forward, stay the same across that reload.
+3. **Keep Obsidian in front.** The WebView pauses when the screen locks or Obsidian leaves the foreground, and CDP calls end with `TIMEOUT`. Then ask the owner to unlock and bring Obsidian forward.
+4. **Give Obsidian a vault folder.** Obsidian opens only folders it holds file access for, and the auto-mode classifier refuses an `adb shell appops` grant. Have the owner create a vault in `Documents` through the app, which grants the access. Then `adb push <local vault>/. /sdcard/Documents/<vault>/` and reload with `app.commands.executeCommandById("app:reload")`. The PID stays the same across that reload.
 5. **Attach** as below, and report the device model beside the three versions.
 
 Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, then open the PNG: it shows the settings modal, native dialogs and states that the page DOM hides.
 
 ## Attach
 
-1. Launch and forward the app's DevTools socket. Repeat after every force-stop, because the PID changes:
-
-   ```sh
-   pid=$(adb shell pidof md.obsidian | tr -d '\r')   # empty: adb shell am start -W -n md.obsidian/.MainActivity
-   adb forward --remove tcp:9224; adb forward tcp:9224 localabstract:webview_devtools_remote_$pid
-   ```
-
-2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node mobile/cdp-eval.mjs <file|-> [seconds]`). It sends `Runtime.evaluate` with `awaitPromise` to the `http://localhost` page and prints the value or `ERROR <exceptionDetails>`.
+1. Start Obsidian when `adb shell pidof md.obsidian` prints nothing: `adb shell am start -W -n md.obsidian/.MainActivity`.
+2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node mobile/cdp-eval.mjs <file|-> [seconds]`). It finds the held device, forwards a free port for the call, sends `Runtime.evaluate` with `awaitPromise` to the `http://localhost` page, and prints the value or `ERROR <exceptionDetails>`.
 3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`. With a vault already open, `app.openVaultChooser()` reloads the page to "Manage vaults": attach again, click "Create new vault", and continue as above.
 
 ## Move files and run a plugin build
@@ -80,9 +76,9 @@ A view's own state is the source of truth for a load: a Reader can resolve `when
 
 ## Start-up time and memory
 
-- **Start-up:** relaunch from the Mac (`adb shell am force-stop md.obsidian`, then `am start -W -n md.obsidian/.MainActivity`), re-forward, and read the breakdown with [`mobile/startup-time.js`](mobile/startup-time.js). Emulator times run on a software GPU; compare them with each other, not with a device.
+- **Start-up:** relaunch from the Mac (`adb shell am force-stop md.obsidian`, then `am start -W -n md.obsidian/.MainActivity`), and read the breakdown with [`mobile/startup-time.js`](mobile/startup-time.js). Emulator times run on a software GPU; compare them with each other, not with a device.
 - **Memory:** the page runs in the WebView renderer process, not in `md.obsidian`. Find it with `adb shell ps -A | grep sandboxed_process` and read `adb shell dumpsys meminfo <pid>` (TOTAL PSS / RSS). `performance.memory` gives the JS heap only.
 
 ## Clean up
 
-`adb forward --remove-all`, `adb emu kill`, and stop the file server. Keep the global SDK and AVD for the next run. Report the target (emulator or device), the Android and WebView versions, and the results.
+Remove the forwards that you made, stop the file server and an emulator that you started (`adb -s <serial> emu kill`), and end the hold. Keep the global SDK and AVD for the next run. Report the target (emulator or device), the Android and WebView versions, and the results.

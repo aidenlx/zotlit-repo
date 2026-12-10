@@ -5,6 +5,8 @@ import { IconButton } from "@zotlit/obsidian-kit/components/obsidian/icon-button
 import { tooltipAttrs } from "@zotlit/obsidian-kit/utils.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { TOUCH_TARGET_CLASS } from "#core/library/touch.ts";
+
 export class DetailsToggle {
   readonly #root: Root;
   readonly #toggle: () => void;
@@ -18,6 +20,7 @@ export class DetailsToggle {
     this.#root.render(
       <IconButton
         icon="panel-right"
+        className={TOUCH_TARGET_CLASS}
         data-library-details-toggle=""
         pressed={on}
         {...tooltipAttrs(m.library_view_details_toggle())}

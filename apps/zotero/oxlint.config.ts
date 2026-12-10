@@ -7,6 +7,7 @@ import {
   nonEffectConfig,
 } from "@zotlit/config/oxlint";
 import { secretAtSource } from "@zotlit/config/oxlint-secrets";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 const companionNodeFix =
   "The Companion runs in Zotero, where Node is absent. Take the value from the Zotero API or a parameter.";
@@ -55,11 +56,11 @@ export default defineConfig({
     "no-restricted-properties": ["error", zoteroPrefs, zoteroDebug, zoteroHttp],
     "no-restricted-imports": [
       "error",
-      { ...baseImports, paths: [...baseImports.paths, monkeyAround] },
+      restrictImports(baseImports, { add: [monkeyAround] }),
     ],
   },
   overrides: [
-    secretAtSource,
+    { ...secretAtSource, files: ["{src,scripts}/**/*.{ts,tsx}"] },
     {
       // Zotero's Firefox 140 ESR ships no Temporal.
       files: ["src/**"],

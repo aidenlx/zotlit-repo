@@ -41,7 +41,7 @@ const startReads = (api: ReturnType<typeof seededApi>) =>
   });
 
 describe("the Web Worker client", () => {
-  it.live(
+  it.effect(
     "answers other requests while a Changes stream is open",
     () =>
       Effect.gen(function* () {
@@ -51,27 +51,23 @@ describe("the Web Worker client", () => {
         yield* Stream.runForEach(reads.Changes(), () =>
           Deferred.succeed(opened, undefined),
         ).pipe(Effect.forkScoped({ startImmediately: true }));
-        yield* Deferred.await(opened).pipe(Effect.timeout("10 seconds"));
-        const status = yield* reads
-          .SyncStatus()
-          .pipe(Effect.timeout("10 seconds"));
+        yield* Deferred.await(opened);
+        const status = yield* reads.SyncStatus();
         expect(status.state).toBeDefined();
-        yield* reads.Refresh().pipe(Effect.timeout("10 seconds"));
-        const libraries = yield* reads
-          .Libraries({})
-          .pipe(Effect.timeout("10 seconds"));
+        yield* reads.Refresh();
+        const libraries = yield* reads.Libraries({});
         expect(libraries.length).toBeGreaterThan(0);
       }).pipe(Effect.scoped),
     30_000,
   );
 
-  it.live(
+  it.effect(
     "pushes the download progress of a sync and stops it with StopSync",
     () =>
       Effect.gen(function* () {
         const api = seededApi(SEED, { userID: 42, username: "reader" });
         const reads = yield* startReads(api);
-        yield* reads.Refresh().pipe(Effect.timeout("10 seconds"));
+        yield* reads.Refresh();
         api.api
           .library({ type: "user", id: 42 })
           .updateItem("MAIN2345", { title: "Changed before the stop" });
@@ -96,22 +92,14 @@ describe("the Web Worker client", () => {
             startImmediately: true,
           },
         );
-        yield* Deferred.await(downloading).pipe(Effect.timeout("10 seconds"));
+        yield* Deferred.await(downloading);
         expect(pushed).toContainEqual(expected);
-        const { syncId } = yield* reads
-          .SyncStatus()
-          .pipe(Effect.timeout("10 seconds"));
-        const stopSync = yield* reads
-          .StopSync({ syncId: syncId! })
-          .pipe(Effect.timeout("10 seconds"));
+        const { syncId } = yield* reads.SyncStatus();
+        const stopSync = yield* reads.StopSync({ syncId: syncId! });
         expect(stopSync).toBe(true);
-        const stopped = yield* Fiber.join(refreshing).pipe(
-          Effect.timeout("10 seconds"),
-        );
+        const stopped = yield* Fiber.join(refreshing);
         expect(stopped._tag).toBe("Failure");
-        const status = yield* reads
-          .SyncStatus()
-          .pipe(Effect.timeout("10 seconds"));
+        const status = yield* reads.SyncStatus();
         expect(status).toMatchObject({
           syncing: false,
           problem: { _tag: "stopped" },

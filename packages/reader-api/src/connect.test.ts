@@ -12,6 +12,7 @@ function readerApi(major: number, minor: number): ReaderApi {
     viewType: "zotlit-pdf",
     addExtension: () => () => {},
     open: async () => "opened",
+    openSource: async () => null,
     readerOf: () => null,
     loadDocument: () => Promise.reject(new Error("not loaded in this test")),
     onClose: () => () => {},

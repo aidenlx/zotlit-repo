@@ -1,18 +1,23 @@
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 // @vitest-environment happy-dom
-import type { App, PluginManifest } from "obsidian";
+import type { App, PluginManifest, WorkspaceLeaf } from "obsidian";
 import { Events } from "obsidian";
 import { vi } from "vitest";
 
 import { AnnotationRepository } from "@zotlit/annotations/obsidian/annotation-repository/service.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { CitationIndex } from "@zotlit/citations/obsidian/citation-index/service.ts";
+import { ZOTLIT_MARK_ICON } from "@zotlit/library-view/core/library/icon.ts";
+import { LIBRARY_VIEW_TYPE } from "@zotlit/library-view/obsidian/library/view.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import {
   noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
+import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
@@ -25,6 +30,7 @@ import {
 } from "@zotlit/plugin-shell/obsidian/compose.ts";
 import type {
   FeatureContext,
+  ServiceGroup,
   ShellPluginInstance,
 } from "@zotlit/plugin-shell/obsidian/feature.ts";
 import { shellProvided } from "@zotlit/plugin-shell/obsidian/feature.ts";
@@ -38,6 +44,16 @@ import { mobileFeatures } from "./features.ts";
 import { mobileHost } from "./host.ts";
 
 const base = mobileHostBase(mobileFeatures);
+
+const layerOf = <I>(
+  tag: Context.Key<I, unknown>,
+): Layer.Layer<I, never, ObsidianApp | Notifier> => {
+  const groups = mobileFeatures
+    .flatMap(({ services }): readonly ServiceGroup[] => services)
+    .filter(({ provides }) => provides.includes(tag));
+  expect(groups).toHaveLength(1);
+  return groups[0]!.layer as Layer.Layer<I>;
+};
 
 it("orders a Node-free host's services after the library reads they use", () => {
   const order = serviceOrder(mobileFeatures);
@@ -106,6 +122,34 @@ it.effect(
   },
 );
 
+it.effect("opens the Library View for Show in Library, with no notice", () => {
+  const notifier = testNotifier();
+  const opened: unknown[] = [];
+  const leaf = stubService<WorkspaceLeaf>("WorkspaceLeaf", {
+    view: stubService<WorkspaceLeaf["view"]>("View", {}),
+    setViewState: async (state) => {
+      opened.push(state);
+    },
+  });
+  const app = stubService<App>("App", {
+    workspace: Object.assign(new Events() as App["workspace"], {
+      getLeavesOfType: () => [],
+      getLeaf: () => leaf,
+      revealLeaf: async () => {},
+    }),
+  });
+  return Effect.gen(function* () {
+    const context = yield* Layer.build(
+      layerOf(ShowInLibrary).pipe(
+        Layer.provide([Layer.succeed(ObsidianApp, app), notifier.layer]),
+      ),
+    );
+    yield* Context.get(context, ShowInLibrary).show("ABCD2345");
+    expect(opened).toEqual([{ type: LIBRARY_VIEW_TYPE, active: true }]);
+    expect(notifier.notices).toEqual([]);
+  }).pipe(Effect.scoped);
+});
+
 it.effect(
   "starts the commands, views, protocol handlers and setting tab of the Mobile host on its services",
   () =>
@@ -132,6 +176,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   const bridge = effectBridge(runtime);
   const handles = new Map<unknown, unknown>();
   const commands: string[] = [];
+  const ribbons: string[] = [];
   const views: string[] = [];
   const extensions: string[] = [];
   const blocks: string[] = [];
@@ -159,6 +204,10 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
     addCommand: (command) => {
       commands.push(command.id);
       return command;
+    },
+    addRibbonIcon: (icon) => {
+      ribbons.push(icon);
+      return document.createElement("div");
     },
     registerEditorSuggest: (suggest) => {
       editorSuggests.push(suggest);
@@ -193,11 +242,13 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   const menus = runFeatureHooks(mobileHost, context);
   expect(commands.length).toBeGreaterThan(0);
   expect(commands).toContain("insert-citation");
+  expect(commands).toContain("open-library-view");
+  expect(ribbons).toEqual([ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);
   expect(menus.folderMenu).toHaveLength(mobileHost.folderMenu.length);
   expect(blocks).toEqual([QUERY_FILE_EXTENSION]);
-  expect(views).toEqual([QUERY_FILE_VIEW_TYPE]);
+  expect(views).toEqual([QUERY_FILE_VIEW_TYPE, LIBRARY_VIEW_TYPE]);
   expect(extensions).toEqual([QUERY_FILE_EXTENSION]);
   expect(embeds).toEqual([QUERY_FILE_EXTENSION]);
 });

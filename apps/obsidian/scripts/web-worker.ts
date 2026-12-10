@@ -2,12 +2,17 @@ import { fileURLToPath } from "node:url";
 import type { Plugin, UserConfig } from "vite";
 
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
+import { NO_FILLS } from "@zotlit/scripts/shell/floor-apis";
 import { FLOOR_PIECE_URL_GLOBAL } from "@zotlit/zotero-reads/contract/web-worker.ts";
 
 import { contractIRAlias, workerContractIR } from "./contract-ir.ts";
-import type { EmbeddedWorkerOptions } from "./embedded-worker.ts";
-import { MOBILE_FLOOR_TARGETS } from "./floor-targets.ts";
+import {
+  MOBILE_FLOOR_TARGETS,
+  ZOTLIT_WORKER_FLOOR_APIS,
+} from "./floor-targets.ts";
 
 const sourceDir = (module: string) =>
   fileURLToPath(new URL(".", import.meta.resolve(module)));
@@ -20,9 +25,12 @@ const WEB_SOURCES = [
   sourceDir("@zotlit/query-views/worker/item-query/job.ts"),
   sourceDir("@zotlit/zotero-reads/worker/serve-web.ts"),
 ];
-const FLOOR_PIECE = fileURLToPath(
-  import.meta.resolve("@zotlit/plugin-kernel/worker/floor-piece.ts"),
-);
+export const FLOOR_FILL: EmbeddedWorkerOptions["fill"] = {
+  start: fileURLToPath(
+    new URL("../src/worker/start-after-fill.ts", import.meta.url),
+  ),
+  scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
+};
 
 const NOTICES = {
   fallbacks: fileURLToPath(
@@ -62,7 +70,8 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
       runtime: RUNTIMES.webWorker,
       form: "deflated",
       notices: NOTICES,
-      scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
+      fill: FLOOR_FILL,
+      floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: ZOTLIT_FLOOR },
       config: {
         ...config,
         resolve: { alias: contractIRAlias },
@@ -76,13 +85,48 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
     },
     {
       id: "virtual:floor-piece",
-      entry: FLOOR_PIECE,
+      entry: {
+        fills: ZOTLIT_FLOOR,
+        from: fileURLToPath(
+          import.meta.resolve("@zotlit/plugin-kernel/worker/zotlit-floor.ts"),
+        ),
+      },
       runtime: RUNTIMES.webWorker,
       form: "deflated",
       notices: NOTICES,
       config,
     },
   ];
+}
+
+export function attachmentStoreRoot(mode: string): EmbeddedWorkerOptions {
+  const isProd = mode === "production";
+  return {
+    id: "virtual:attachment-store-worker",
+    entry: fileURLToPath(
+      new URL("../src/worker/attachment-store-root.ts", import.meta.url),
+    ),
+    runtime: RUNTIMES.webWorker,
+    floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
+    config: {
+      mode,
+      define: { "process.env.NODE_ENV": JSON.stringify(mode) },
+      plugins: [
+        effectEntry("worker", {
+          scopes: [
+            fileURLToPath(new URL("../src/worker/", import.meta.url)),
+            sourceDir(
+              "@zotlit/plugin-services/worker/attachment-file/serve.ts",
+            ),
+          ],
+        }),
+        effectEntryCheck("worker"),
+      ],
+      minify: isProd,
+      sourcemap: isProd ? false : "inline",
+      target: MOBILE_FLOOR_TARGETS,
+    },
+  };
 }
 
 export function citationParseRoot(
@@ -98,6 +142,7 @@ export function citationParseRoot(
       new URL("../src/worker/citation-parse-root.ts", import.meta.url),
     ),
     runtime: RUNTIMES.webWorker,
+    floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: NO_FILLS },
     config: {
       mode,
       define: base.define,

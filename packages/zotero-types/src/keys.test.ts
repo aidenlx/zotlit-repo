@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatIndexedKey,
+  INDEXED_KEY_RE,
   isIndexedKey,
   isItemKey,
   parseIndexedKey,
@@ -67,5 +68,51 @@ describe("isIndexedKey", () => {
   it("rejects malformed values", () => {
     expect(isIndexedKey("lowercase")).toBe(false);
     expect(isIndexedKey("ABCD2345g")).toBe(false);
+  });
+});
+
+describe("the Indexed Key grammar", () => {
+  const read = (key: string) => [
+    INDEXED_KEY_RE.test(key),
+    isIndexedKey(key),
+    parseIndexedKey(key) !== null,
+  ];
+
+  it.each([
+    "ABCD2345",
+    "ZZZZZZZZ",
+    "22222222",
+    "ABCD2345g0",
+    "ABCD2345g17",
+    "ABCD2345g007",
+    "ABCD2345g5749126",
+    "ABCD2345g999999999999999",
+  ])("reads %j in the pattern, the guard and the parser", (key) => {
+    expect(read(key)).toEqual([true, true, true]);
+  });
+
+  it.each([
+    "",
+    "ABCD234",
+    "ABCD23456",
+    "abcd2345",
+    "ABCD2340",
+    "ABCD2341",
+    "ABCDO345",
+    " ABCD2345",
+    "ABCD2345\n",
+    "ABCD2345g",
+    "ABCD2345G17",
+    "ABCD2345g-1",
+    "ABCD2345g1.5",
+    "ABCD2345g1e3",
+    "ABCD2345g17 ",
+    "ABCD2345g17\n",
+    "ABCD2345g17g1",
+    "ABCD2345g٣",
+    "g17",
+    "ABCD2345g9007199254740993",
+  ])("refuses %j in the pattern, the guard and the parser", (key) => {
+    expect(read(key)).toEqual([false, false, false]);
   });
 });

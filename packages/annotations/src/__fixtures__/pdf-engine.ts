@@ -41,6 +41,7 @@ export function fakeReaderApi(
     viewType: "zotlit-pdf",
     addExtension: () => () => {},
     open: async () => "file-missing",
+    openSource: async () => null,
     readerOf: () => null,
     loadDocument: (source, options) => engine.load(source, options),
     onClose: () => () => {},

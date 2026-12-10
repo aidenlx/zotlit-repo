@@ -79,7 +79,7 @@ import { literatureNoteSlots } from "#obsidian/profile/main-page-rows.ts";
 import { layerProfile, Profile } from "#obsidian/profile/service.ts";
 import { Template } from "#obsidian/template/service.ts";
 
-export function noteFeatureHandle({
+function noteFeatureHandle({
   app,
   bridge,
   read,

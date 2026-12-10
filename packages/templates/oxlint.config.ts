@@ -6,6 +6,7 @@ import {
   nonEffectConfig,
 } from "@zotlit/config/oxlint";
 import { etaEnginePaths } from "@zotlit/config/oxlint-plugin-code";
+import { restrictImports } from "@zotlit/config/restrict-imports";
 
 export default defineConfig({
   overrides: [
@@ -16,7 +17,7 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          { ...baseImports, paths: [...baseImports.paths, ...etaEnginePaths] },
+          restrictImports(baseImports, { add: etaEnginePaths }),
         ],
       },
     },

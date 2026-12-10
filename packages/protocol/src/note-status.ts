@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 
-import { isIndexedKey } from "@zotlit/zotero-types/keys";
+import { INDEXED_KEY_RE } from "@zotlit/zotero-types/keys";
 
-const indexedKeyValue = Schema.String.check(Schema.makeFilter(isIndexedKey));
+const indexedKeyValue = Schema.String.check(Schema.isPattern(INDEXED_KEY_RE));
 
 export const noteStatusResponseSchema = Schema.Struct({
   keys: Schema.Array(indexedKeyValue),

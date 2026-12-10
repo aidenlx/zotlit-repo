@@ -1,8 +1,9 @@
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Logger, Queue } from "effect";
-import { beforeEach, describe, expect, vi } from "vitest";
+import { Effect, Fiber, Queue } from "effect";
+import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 
 import { updateDefaultLiteratureNoteProfileBindings } from "@zotlit/notes/obsidian/profile/settings.ts";
+import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { subscribe } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { highlightEmoji } from "@zotlit/plugin-kernel/highlight-mapping.ts";
 import { RESET_SETTING } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -74,16 +75,7 @@ const makeService = Effect.fnUntraced(function* (
     migrateV8: noopMigrateV8,
     migrateV9: migrateV9ToV10,
     ...overrides,
-  }).pipe(
-    Effect.provide(
-      Logger.layer([
-        Logger.make(({ logLevel, message }) => {
-          if (logLevel === "Warn") warnSpy(message);
-          if (logLevel === "Error") errorSpy(message);
-        }),
-      ]),
-    ),
-  );
+  });
   return {
     plugin,
     service: {
@@ -143,6 +135,7 @@ function migratedSettings(
 
 const warnSpy = vi.fn();
 const errorSpy = vi.fn();
+let forwarding: Disposable;
 
 it.effect(
   "preserves the completed template conversion across a settings reload",
@@ -176,7 +169,12 @@ it.effect(
 beforeEach(() => {
   warnSpy.mockClear();
   errorSpy.mockClear();
+  forwarding = forwardLogRecords(({ level, rawMessage }) => {
+    if (level === "warning") warnSpy(rawMessage);
+    if (level === "error") errorSpy(rawMessage);
+  });
 });
+afterEach(() => forwarding[Symbol.dispose]());
 
 describe("PluginSettings loading", () => {
   it.effect.each([false, true])(

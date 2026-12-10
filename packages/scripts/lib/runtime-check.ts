@@ -105,6 +105,7 @@ function zoneOf(
   file: string,
 ): FileZone | "none" | undefined {
   if (file.includes(`${sep}node_modules${sep}`)) return undefined;
+  if (file.endsWith(".json")) return undefined;
   const pkg = workspace.packages.find(({ dir }) => file.startsWith(dir + sep));
   if (!pkg) return undefined;
   const path = relative(pkg.dir, file).split(sep);

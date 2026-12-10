@@ -1,0 +1,136 @@
+{
+  "version": 9,
+  "headers": {
+    "X-Zotlit-Protocol-Version": "required",
+    "X-Zotlit-Source-Id": "required"
+  },
+  "bodies": {
+    "GET /literature-notes answer": {
+      "fields": {
+        "keys": {
+          "items": {
+            "type": "string isPattern {\"source\":\"^([23456789A-NP-Z]{8})(?:g(\\\\d{1,15}))?$\",\"flags\":\"\"}"
+          }
+        }
+      }
+    },
+    "POST /notify": {
+      "oneOf": {
+        "db/updated": {
+          "fields": {
+            "dataPath": {
+              "type": "string",
+              "optional": true
+            },
+            "event": {
+              "type": "\"db/updated\""
+            },
+            "profilePath": {
+              "type": "string",
+              "optional": true
+            }
+          }
+        },
+        "reader/active": {
+          "fields": {
+            "attachmentID": {
+              "type": "number"
+            },
+            "dataPath": {
+              "type": "string",
+              "optional": true
+            },
+            "event": {
+              "type": "\"reader/active\""
+            },
+            "itemID": {
+              "type": "number"
+            },
+            "profilePath": {
+              "type": "string",
+              "optional": true
+            },
+            "selected": {
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "reader/annot-select": {
+          "fields": {
+            "attachmentID": {
+              "type": "number"
+            },
+            "dataPath": {
+              "type": "string",
+              "optional": true
+            },
+            "event": {
+              "type": "\"reader/annot-select\""
+            },
+            "itemID": {
+              "type": "number"
+            },
+            "profilePath": {
+              "type": "string",
+              "optional": true
+            },
+            "selected": {
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "reader/inactive": {
+          "fields": {
+            "dataPath": {
+              "type": "string",
+              "optional": true
+            },
+            "event": {
+              "type": "\"reader/inactive\""
+            },
+            "profilePath": {
+              "type": "string",
+              "optional": true
+            }
+          }
+        }
+      }
+    },
+    "PUT /literature-notes": {
+      "fields": {
+        "items": {
+          "items": {
+            "type": "number isInt"
+          },
+          "checks": "isMinLength {\"minLength\":1}"
+        },
+        "profile": {
+          "type": "string isPattern {\"source\":\"^[A-Za-z0-9]{12}$\",\"flags\":\"u\"}",
+          "optional": true
+        },
+        "scope": {
+          "type": "\"full\" | \"metadata\"",
+          "optional": true,
+          "whenAbsent": "full"
+        }
+      }
+    },
+    "PUT /zotero-notes": {
+      "fields": {
+        "items": {
+          "items": {
+            "type": "number isInt"
+          },
+          "checks": "isMinLength {\"minLength\":1}"
+        },
+        "mode": {
+          "type": "\"child\" | \"note\""
+        }
+      }
+    }
+  }
+}

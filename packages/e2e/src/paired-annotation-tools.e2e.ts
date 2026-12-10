@@ -742,46 +742,36 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           const inkMenu = (pick?: number) =>
             obRun(
               vaultId!,
-              (
+              async (
                 { page: pageHelpers },
                 {
                   attachmentPath,
                   pick,
                 }: { attachmentPath: string; pick: number | null },
               ) => {
-                pageHelpers.press(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      '[data-zt-tool="ink-color"]',
-                    ),
-                  "Ink color",
+                const menu = await pageHelpers.menu("Ink color", () =>
+                  pageHelpers.press(
+                    pageHelpers
+                      .pdfView(attachmentPath)!
+                      .containerEl.querySelector<HTMLElement>(
+                        '[data-zt-tool="ink-color"]',
+                      ),
+                    "Ink color",
+                  ),
                 );
-                const items = [
-                  ...document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-                ];
-                const label = items.findIndex((item) =>
-                  item.classList.contains("is-label"),
+                const heading = menu.rows.findIndex(({ el }) =>
+                  el.classList.contains("is-label"),
                 );
-                const word = (item: HTMLElement) =>
-                  item.textContent.trim().split(/\s/)[0];
-                const checked = items
-                  .slice(label + 1)
-                  .find((item) => item.querySelector(".mod-checked"));
+                const sizes = menu.rows.slice(heading + 1);
+                const word = (row: (typeof sizes)[number]) =>
+                  row.label.split(/\s/)[0];
+                const checked = sizes.find((row) => row.checked);
                 if (pick !== null)
                   pageHelpers.press(
-                    items
-                      .slice(label + 1)
-                      .find((item) => word(item) === String(pick)),
+                    sizes.find((row) => word(row) === String(pick))?.el,
                     `colour ${pick}`,
                   );
-                else
-                  window.dispatchEvent(
-                    new KeyboardEvent("keydown", {
-                      key: "Escape",
-                      bubbles: true,
-                    }),
-                  );
+                else await menu.close();
                 return checked ? word(checked) : "none";
               },
               { attachmentPath, pick: pick ?? null },
@@ -2376,37 +2366,33 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
           const textMenu = (pick?: number) =>
             obRun(
               vaultId!,
-              (
+              async (
                 { page: pageHelpers },
                 {
                   attachmentPath,
                   pick,
                 }: { attachmentPath: string; pick: number | null },
               ) => {
-                pageHelpers.press(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      '[data-zt-tool="text-color"]',
-                    ),
-                  "Text color",
+                const menu = await pageHelpers.menu("Text color", () =>
+                  pageHelpers.press(
+                    pageHelpers
+                      .pdfView(attachmentPath)!
+                      .containerEl.querySelector<HTMLElement>(
+                        '[data-zt-tool="text-color"]',
+                      ),
+                    "Text color",
+                  ),
                 );
-                const items = [
-                  ...document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-                ];
-                const label = items.findIndex((item) =>
-                  item.classList.contains("is-label"),
+                const heading = menu.rows.findIndex(({ el }) =>
+                  el.classList.contains("is-label"),
                 );
-                const word = (item: HTMLElement) =>
-                  item.textContent.trim().split(/\s/)[0];
-                const checked = items
-                  .slice(label + 1)
-                  .find((item) => item.querySelector(".mod-checked"));
+                const sizes = menu.rows.slice(heading + 1);
+                const word = (row: (typeof sizes)[number]) =>
+                  row.label.split(/\s/)[0];
+                const checked = sizes.find((row) => row.checked);
                 if (pick !== null)
                   pageHelpers.press(
-                    items
-                      .slice(label + 1)
-                      .find((item) => word(item) === String(pick)),
+                    sizes.find((row) => word(row) === String(pick))?.el,
                     `colour ${pick}`,
                   );
                 return checked ? word(checked) : "none";
@@ -2592,22 +2578,22 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 }: { attachmentPath: string; green: "#5fb236" },
               ) => {
                 const { press } = pageHelpers;
-                press(
-                  pageHelpers
-                    .pdfView(attachmentPath)!
-                    .containerEl.querySelector<HTMLElement>(
-                      '[data-zt-tool="text-color"]',
-                    ),
-                  "Text color",
+                const menu = await pageHelpers.menu("Text color", () =>
+                  press(
+                    pageHelpers
+                      .pdfView(attachmentPath)!
+                      .containerEl.querySelector<HTMLElement>(
+                        '[data-zt-tool="text-color"]',
+                      ),
+                    "Text color",
+                  ),
                 );
-                const item = [
-                  ...document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-                ].find((one) =>
-                  one.querySelector<HTMLElement>(
+                const item = menu.rows.find(({ el }) =>
+                  el.querySelector<HTMLElement>(
                     `[style*=${JSON.stringify(green)}]`,
                   ),
                 );
-                press(item, "Green");
+                press(item?.el, "Green");
                 return !!item;
               },
               { attachmentPath, green },

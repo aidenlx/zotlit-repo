@@ -6,7 +6,6 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -19,7 +18,6 @@ export default defineConfig({
     // The settings handoff slot stores a Promise that callers outside Effect await.
     promiseBridge(["src/obsidian/settings/service.ts"]),
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
       services: ["src/**"],
     }),
     {
@@ -32,6 +30,11 @@ export default defineConfig({
         "effecttsgo/global-date": "off",
         "no-restricted-globals": ["error", nodeGlobals],
       },
+    },
+    {
+      // The page client of the attachment store spawns its Worker for RpcClient.
+      files: ["src/core/attachment-file/worker-host.ts"],
+      rules: { "zotlit-services/worker-rpc": "off" },
     },
     {
       // The tab runner forks each fiber into the tab layer's Scope, so closing it ends its runs.

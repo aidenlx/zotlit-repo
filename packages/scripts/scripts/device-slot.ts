@@ -1,0 +1,185 @@
+#!/usr/bin/env node
+
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
+
+import {
+  ADMISSION_DEADLINE_MS,
+  DesktopSlotBlockedError,
+  EXIT_ADMISSION_BLOCKED,
+  EXIT_LEASE_ENDED,
+  formatDuration,
+  MAX_LEASE_MS,
+  NOTICE_MS,
+  parseDuration,
+} from "#desktop-slot";
+import {
+  acquireDeviceSlot,
+  describeDevices,
+  DEVICE_DIR_ENV,
+  DEVICE_SLOT_ENV,
+  deviceStateDir,
+  DeviceUnreachableError,
+  evictDeviceSlot,
+  EXIT_DEVICE_UNREACHABLE,
+  linkProblem,
+  MEASURE_SILENCE_MS,
+  readDeviceStatus,
+  repairAdb,
+} from "#device-slot";
+import { runHeld } from "#slot-run";
+
+const EXIT_USAGE = 2;
+
+const epilogue = `A phone or an emulator runs one Obsidian, with one open vault and one set of plugin builds. One task holds the device from its first write to its last read, and every other session on this Mac waits in that device's queue, in first-in, first-out order.
+
+Device: a part of the name (pixel, iphone), or a serial that status prints (emulator-5554).
+
+Hold a device around one script:
+  pnpm device-slot run --device pixel -- node .scratch/check.mjs
+Hold it while you make single calls: run this as a background task, read the token that it prints, and put ${DEVICE_SLOT_ENV}=<token> before each call. End with evict <token>.
+  pnpm device-slot run --device pixel -- sleep 86400
+
+Exit codes of run:
+  ${EXIT_DEVICE_UNREACHABLE}   the Mac cannot reach the device; the message names the cause and who repairs it.
+  ${EXIT_ADMISSION_BLOCKED}   another session has the device; the message names it. Run again later, or give a longer --wait.
+  ${EXIT_LEASE_ENDED}   the hold ended before the command did: a waiter's notice ran out, or a --measure command was silent or too long.
+  ${EXIT_USAGE}    usage error.
+  otherwise the command's code, or 128 plus the signal number.
+
+A hold ends when its command ends or its process is gone. While another session waits, a hold gets ${formatDuration(NOTICE_MS)} of notice and then ends. With --measure it never yields: each line of output keeps it, ${formatDuration(MEASURE_SILENCE_MS)} of silence ends it, and it lasts ${formatDuration(MAX_LEASE_MS)} at most.
+
+Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.
+
+Environment:
+  ${DEVICE_SLOT_ENV}   the holder's token; the scripts in .agents/skills/obsidian-debug/mobile find the device by it
+  ${DEVICE_DIR_ENV}    the state directory (now ${deviceStateDir()})`;
+
+function fail(message: string, code: number): never {
+  console.error(message);
+  process.exit(code);
+}
+
+function usage(message: string): never {
+  return fail(`device-slot: ${message}`, EXIT_USAGE);
+}
+
+function duration(text: string): number {
+  try {
+    return parseDuration(text);
+  } catch (error) {
+    return usage((error as Error).message);
+  }
+}
+
+function failed(error: unknown): never {
+  if (
+    error instanceof DeviceUnreachableError ||
+    error instanceof DesktopSlotBlockedError
+  ) {
+    return fail(error.message, error.exitCode);
+  }
+  throw error;
+}
+
+await yargs(hideBin(process.argv))
+  .scriptName("device-slot")
+  .usage("pnpm device-slot <command>")
+  .command(
+    "status",
+    "show each phone and emulator: whether the Mac reaches it, whether Obsidian is in front (Android), who uses it, and who waits",
+    (y) =>
+      y.option("json", {
+        type: "boolean",
+        default: false,
+        describe: "print JSON",
+      }),
+    async ({ json }) => {
+      const statuses = await readDeviceStatus();
+      console.log(
+        json
+          ? JSON.stringify(statuses, null, 2)
+          : describeDevices(statuses, Temporal.Now.instant().epochMilliseconds),
+      );
+    },
+  )
+  .command(
+    "run",
+    "hold a device around a command: run --device <device> [--measure] [--wait <dur>] -- <command...>",
+    (y) =>
+      y
+        .option("device", {
+          type: "string",
+          demandOption: true,
+          describe: "a part of the name, or the serial",
+        })
+        .option("measure", {
+          type: "boolean",
+          default: false,
+          describe:
+            "an unattended measurement: keep the device while others wait",
+        })
+        .option("wait", {
+          type: "string",
+          describe: `how long to wait for the device (default ${formatDuration(ADMISSION_DEADLINE_MS)})`,
+        }),
+    async (argv) => {
+      const command = ((argv["--"] as unknown[] | undefined) ?? []).map(String);
+      if (command.length === 0) usage("name the command after --.");
+      const waitMs = argv.wait === undefined ? undefined : duration(argv.wait);
+      await runHeld({
+        command,
+        slotName: "Device Slot",
+        outputRenews: argv.measure,
+        acquire: (hold) =>
+          acquireDeviceSlot(argv.device, {
+            ...hold,
+            waitMs,
+            ...(argv.measure
+              ? { silenceMs: MEASURE_SILENCE_MS }
+              : { manual: true, insideOwnHold: true }),
+          }),
+      }).catch(failed);
+    },
+  )
+  .command(
+    "evict <holder>",
+    "end the hold named by its token or pid",
+    (y) => y.positional("holder", { type: "string", demandOption: true }),
+    async ({ holder }) => {
+      const owner = await evictDeviceSlot(holder).catch((error: unknown) =>
+        fail((error as Error).message, 1),
+      );
+      console.log(`Device Slot: ended pid ${owner.pid} (${owner.command}).`);
+    },
+  )
+  .command(
+    "repair",
+    "restart the adb server when it lost a phone that is on the cable; it runs only while no session holds an Android device, and puts the port forwards back",
+    (y) => y,
+    async () => {
+      const devices = await repairAdb().catch(failed);
+      const lost = devices.filter(
+        (device) =>
+          device.platform === "android" && linkProblem(device) !== undefined,
+      );
+      for (const device of lost) {
+        console.error(
+          `${device.name} (${device.serial}): ${linkProblem(device)}.`,
+        );
+      }
+      if (lost.length > 0) process.exit(EXIT_DEVICE_UNREACHABLE);
+      console.log("Device Slot: adb lists every connected Android device.");
+    },
+  )
+  .demandCommand(1)
+  .parserConfiguration({ "populate--": true })
+  .epilogue(epilogue)
+  .strict()
+  .version(false)
+  .wrap(null)
+  .fail((message, error) => {
+    if (error != null) throw error;
+    usage(message);
+  })
+  .parseAsync();

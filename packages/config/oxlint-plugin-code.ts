@@ -5,16 +5,20 @@ import type { DummyRuleMap, OxlintOverride } from "oxlint";
 import { obsidianHostClasses } from "./oxlint-host-classes.ts";
 import type { RestrictedModule } from "./oxlint-plugin-imports.ts";
 import { secretAtSource } from "./oxlint-secrets.ts";
+import { testRules } from "./oxlint-test-rules.ts";
 import {
-  datePattern,
+  baseImports,
   etaEngineFix,
-  zustandPattern,
   fileSystemAdapterPath,
   itemQuerySchemaPaths,
-  parentImportPattern,
-  uniqueIdPaths,
-  withoutFileSystemAdapter,
 } from "./oxlint.base.ts";
+import type {
+  ImportPath,
+  ImportPattern,
+  ImportRestriction,
+  RestrictedImports,
+} from "./restrict-imports.ts";
+import { restrictImports } from "./restrict-imports.ts";
 
 const plugin = (name: string) => join(import.meta.dirname, name);
 
@@ -29,7 +33,6 @@ export const pluginCodeJsPlugins: string[] = [
   plugin("oxlint-plugin-obsidian-css.ts"),
   plugin("oxlint-plugin-private-api.ts"),
   plugin("oxlint-plugin-services.ts"),
-  plugin("oxlint-plugin-effect-tests.ts"),
   plugin("oxlint-plugin-logging.ts"),
   plugin("oxlint-plugin-effect-style.ts"),
   plugin("oxlint-plugin-keyboard.ts"),
@@ -45,41 +48,20 @@ export const pluginCodeSettings = {
   },
 };
 
-type ImportPath = {
-  name: string;
-  importNames?: string[];
-  allowImportNames?: string[];
-  allowTypeImports?: boolean;
-  message?: string;
-};
-type ImportPattern = {
-  group?: string[];
-  regex?: string;
-  importNames?: string[];
-  allowTypeImports?: boolean;
-  message?: string;
-};
-export type RestrictedImports = {
-  patterns: ImportPattern[];
-  paths: ImportPath[];
+const semverPath: ImportPath = {
+  name: "semver",
+  allowTypeImports: true,
+  message:
+    "Import from semver/functions/<name> to keep unused semver code out of the plugin bundle.",
 };
 
-export const obsidianImportPaths: ImportPath[] = [
-  {
-    name: "semver",
-    allowTypeImports: true,
-    message:
-      "Import from semver/functions/<name> to keep unused semver code out of the plugin bundle.",
-  },
-  {
-    name: "obsidian",
-    importNames: ["HoverPopover"],
-    allowTypeImports: true,
-    message:
-      "Extend HoverPopover from @zotlit/obsidian-kit/hover-popover.ts; it cancels Obsidian's popover timers on the window that armed them and keeps a popover in its own window (see policies/hover-popover.md).",
-  },
-  ...uniqueIdPaths,
-];
+export const hoverPopoverPath: ImportPath = {
+  name: "obsidian",
+  importNames: ["HoverPopover"],
+  allowTypeImports: true,
+  message:
+    "Extend HoverPopover from @zotlit/obsidian-kit/hover-popover.ts; it cancels Obsidian's popover timers on the window that armed them and keeps a popover in its own window (see policies/hover-popover.md).",
+};
 
 export const effectWrapperModules: RestrictedModule[] = [
   {
@@ -107,7 +89,7 @@ export const effectWrapperModules: RestrictedModule[] = [
   },
 ];
 
-const scanPattern: ImportPattern = {
+export const scanPattern: ImportPattern = {
   group: ["**/citation-index/scan.ts", "./scan.ts"],
   importNames: [
     "scanDocumentCitations",
@@ -126,15 +108,6 @@ export const javascriptConsentPath = {
     "Take the JavaScriptConsent from the JavaScript Templates gate of the Template service (packages/notes/src/obsidian/template/service.ts), which alone grants it.",
 };
 
-export function withJavaScriptConsent<
-  T extends { readonly paths: readonly object[] },
->(options: T): T {
-  return {
-    ...options,
-    paths: options.paths.filter((path) => path !== javascriptConsentPath),
-  };
-}
-
 /** Eta compiles a template to JavaScript; only the engine of @zotlit/templates, which takes a JavaScriptConsent, may construct it. */
 export const etaEnginePaths = ["eta", "eta/core"].map((name) => ({
   name,
@@ -142,86 +115,83 @@ export const etaEnginePaths = ["eta", "eta/core"].map((name) => ({
   message: etaEngineFix,
 }));
 
-export const commonImports: RestrictedImports = {
-  patterns: [parentImportPattern, datePattern, zustandPattern, scanPattern],
-  paths: [
+export const commonImports = restrictImports(baseImports, {
+  add: [
+    scanPattern,
     javascriptConsentPath,
     ...etaEnginePaths,
-    ...obsidianImportPaths,
-    ...itemQuerySchemaPaths,
-    fileSystemAdapterPath,
+    semverPath,
+    hoverPopoverPath,
   ],
+});
+
+export const effectIndexPath: ImportPath = {
+  name: "effect",
+  importNames: ["ManagedRuntime", "Scheduler"],
+  allowTypeImports: true,
+  message:
+    "Run Effects with the run functions of Effect from effect instead; they supply the browser scheduler.",
 };
 
-export const runtimeImports: RestrictedImports = {
-  ...commonImports,
-  paths: [
-    {
-      name: "effect",
-      importNames: ["ManagedRuntime", "Scheduler"],
-      allowTypeImports: true,
-      message:
-        "Run Effects with the run functions of Effect from effect instead; they supply the browser scheduler.",
-    },
-    {
-      name: "effect/Effect",
-      allowTypeImports: true,
-      message: "Import Effect from effect.",
-    },
-    {
-      name: "effect/ManagedRuntime",
-      allowTypeImports: true,
-      message:
-        "Use the Effect entry points from effect for Chromium scheduling.",
-    },
-    {
-      name: "effect/Scheduler",
-      allowTypeImports: true,
-      message:
-        "Obsidian scheduling is owned by @zotlit/plugin-kernel/effect-runtime.ts and @zotlit/plugin-kernel/browser-scheduler.ts.",
-    },
-    ...commonImports.paths,
-  ],
+export const effectSchedulerPath: ImportPath = {
+  name: "effect/Scheduler",
+  allowTypeImports: true,
+  message:
+    "Obsidian scheduling is owned by @zotlit/plugin-kernel/effect-runtime.ts and @zotlit/plugin-kernel/browser-scheduler.ts.",
 };
 
-export function withPatterns(
-  options: RestrictedImports,
-  patterns: ImportPattern[],
-): RestrictedImports {
-  return { ...options, patterns: [...options.patterns, ...patterns] };
-}
-
-export const readerImports: RestrictedImports = withPatterns(runtimeImports, [
+export const effectRuntimePaths: ImportPath[] = [
+  effectIndexPath,
   {
-    group: [
-      "@zotlit/annotations",
-      "@zotlit/annotations/**",
-      "@zotlit/citations",
-      "@zotlit/citations/**",
-      "@zotlit/db",
-      "@zotlit/db/**",
-      "@zotlit/item-query",
-      "@zotlit/item-query/**",
-      "@zotlit/library-view",
-      "@zotlit/library-view/**",
-      "@zotlit/notes",
-      "@zotlit/notes/**",
-      "@zotlit/protocol",
-      "@zotlit/protocol/**",
-      "@zotlit/query-views",
-      "@zotlit/query-views/**",
-      "@zotlit/template-workbench",
-      "@zotlit/template-workbench/**",
-      "@zotlit/zotero-reads",
-      "@zotlit/zotero-reads/**",
-      "@zotlit/zotero-types",
-      "@zotlit/zotero-types/**",
-      "@zotlit/plugin-shell/obsidian/platform.ts",
-    ],
-    message:
-      "ZotLit Reader works without Zotero: it composes platformBase, and ZotLit adds its Zotero features through the reader's extensions.",
+    name: "effect/Effect",
+    allowTypeImports: true,
+    message: "Import Effect from effect.",
   },
-]);
+  {
+    name: "effect/ManagedRuntime",
+    allowTypeImports: true,
+    message: "Use the Effect entry points from effect for Chromium scheduling.",
+  },
+  effectSchedulerPath,
+];
+
+export const runtimeImports = restrictImports(commonImports, {
+  add: effectRuntimePaths,
+});
+
+export const readerImports = restrictImports(runtimeImports, {
+  add: [
+    {
+      group: [
+        "@zotlit/annotations",
+        "@zotlit/annotations/**",
+        "@zotlit/citations",
+        "@zotlit/citations/**",
+        "@zotlit/db",
+        "@zotlit/db/**",
+        "@zotlit/item-query",
+        "@zotlit/item-query/**",
+        "@zotlit/library-view",
+        "@zotlit/library-view/**",
+        "@zotlit/notes",
+        "@zotlit/notes/**",
+        "@zotlit/protocol",
+        "@zotlit/protocol/**",
+        "@zotlit/query-views",
+        "@zotlit/query-views/**",
+        "@zotlit/template-workbench",
+        "@zotlit/template-workbench/**",
+        "@zotlit/zotero-reads",
+        "@zotlit/zotero-reads/**",
+        "@zotlit/zotero-types",
+        "@zotlit/zotero-types/**",
+        "@zotlit/plugin-shell/obsidian/platform.ts",
+      ],
+      message:
+        "ZotLit Reader works without Zotero: it composes platformBase, and ZotLit adds its Zotero features through the reader's extensions.",
+    },
+  ],
+});
 
 export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
   return {
@@ -268,21 +238,39 @@ const TESTS = [
   "**/__fixtures__.ts",
 ];
 
+/** No plugin bundle holds a test, so it can reach the engines, the Effect runtime, the schema and the file-system adapter. */
+const testAllowances: ImportRestriction[] = [
+  scanPattern,
+  javascriptConsentPath,
+  ...etaEnginePaths,
+  ...effectRuntimePaths,
+  ...itemQuerySchemaPaths,
+  fileSystemAdapterPath,
+];
+
+export const pluginTestImports = restrictImports(runtimeImports, {
+  allow: testAllowances,
+});
+
 export function pluginCodeOverrides({
-  testImports,
+  testAllow = [],
   services = ["src/services/**"],
   imports = runtimeImports,
 }: {
-  testImports: RestrictedImports;
+  /** Restrictions of `imports` that the tests of this package lift. */
+  testAllow?: readonly ImportRestriction[];
   services?: string[];
   imports?: RestrictedImports;
-}): OxlintOverride[] {
+} = {}): OxlintOverride[] {
   return [
     {
       // Desktop files run where the vault has a folder on disk.
       files: ["src/desktop/**"],
       rules: {
-        "no-restricted-imports": ["error", withoutFileSystemAdapter(imports)],
+        "no-restricted-imports": [
+          "error",
+          restrictImports(imports, { allow: [fileSystemAdapterPath] }),
+        ],
       },
     },
     {
@@ -362,20 +350,7 @@ export function pluginCodeOverrides({
       excludeFiles: ["src/**/*.test.{ts,tsx}"],
       rules: { "zotlit-errors/no-message-match": "error" },
     },
-    {
-      files: ["src/**/*.test.{ts,tsx}"],
-      rules: { "zotlit-effect-tests/no-notice-mock": "error" },
-    },
-    {
-      files: [
-        "src/**/*.test.{ts,tsx}",
-        "src/**/__fixtures__.ts",
-        "src/**/__fixtures__/**",
-      ],
-      rules: {
-        "zotlit-effect-tests/typed-fake": ["error", { stubService: true }],
-      },
-    },
+    ...testRules.pluginCode,
     {
       files: ["src/**"],
       excludeFiles: ["**/*.test.{ts,tsx}"],
@@ -484,17 +459,19 @@ export function pluginCodeOverrides({
       },
     },
     {
-      // Tests and configs can import the schema; the other import rules stay.
+      // Tests and configs, which no plugin bundle holds.
       files: [
         "src/**/*.{test,spec}.{ts,tsx,js,jsx}",
         "*.{config,setup}.{ts,js,mjs,cjs}",
       ],
-      rules: { "no-restricted-imports": ["error", testImports] },
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(imports, {
+            allow: [...testAllowances, ...testAllow],
+          }),
+        ],
+      },
     },
   ];
 }
-
-export const pluginTestImports: RestrictedImports = {
-  patterns: [parentImportPattern, datePattern, zustandPattern],
-  paths: obsidianImportPaths,
-};

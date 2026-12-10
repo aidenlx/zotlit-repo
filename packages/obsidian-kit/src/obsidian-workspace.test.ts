@@ -1,14 +1,5 @@
 import { it } from "@effect/vitest";
-import {
-  Context,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Logger,
-  Scope,
-  Stream,
-} from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import type {
   Editor,
   Workspace as WorkspaceApi,
@@ -18,6 +9,7 @@ import type {
 import { MarkdownView, TextFileView, TFile } from "obsidian";
 import { expect, vi } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
@@ -307,22 +299,19 @@ it.effect(
 
 it.effect("logs a failed menu handler and keeps the menu", () =>
   Effect.gen(function* () {
-    const logged: string[] = [];
-    const capture = Logger.make(({ logLevel, message }) => {
-      logged.push(`${logLevel}: ${String(message)}`);
-    });
+    using logs = captureLogRecords();
     const source = new MemoryWorkspace();
     const { workspace } = yield* open(layerWorkspaceFrom(source));
-    yield* workspace
-      .onFileMenu(() =>
-        cannotFail("The test menu handler dies on purpose", new Error("boom")),
-      )
-      .pipe(Effect.provide(Logger.layer([capture])));
+    yield* workspace.onFileMenu(() =>
+      cannotFail("The test menu handler dies on purpose", new Error("boom")),
+    );
     const menu = new Menu();
     expect(() =>
       source.trigger("file-menu", menu, file("a.md"), "more-options"),
     ).not.toThrow();
-    expect(logged).toEqual(["Error: Menu handler failed"]);
+    expect(logs.records).toMatchObject([
+      { level: "error", text: "Menu handler failed" },
+    ]);
   }),
 );
 

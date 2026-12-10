@@ -1,10 +1,13 @@
 import { builtinModules } from "node:module";
 
+import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
+
 export interface Runtime {
   readonly title: string;
   readonly modules: readonly string[];
   readonly conditions: readonly string[];
-  readonly withoutGlobals?: readonly string[];
+  readonly withoutApis?: readonly string[];
 }
 
 export const PLATFORM_MODULES: Readonly<
@@ -80,11 +83,12 @@ export const RUNTIMES = {
     title: "the Obsidian Mobile renderer",
     modules: ["obsidian", ...EDITOR_MODULES],
     conditions: BROWSER_CONDITIONS,
-    withoutGlobals: ["process", "Buffer"],
+    withoutApis: ["process", "Buffer"],
   },
   webWorker: {
     title: "a Web Worker",
     modules: [],
     conditions: BROWSER_CONDITIONS,
+    withoutApis: floorApis(ZOTLIT_FLOOR),
   },
 } as const satisfies Record<string, Runtime>;

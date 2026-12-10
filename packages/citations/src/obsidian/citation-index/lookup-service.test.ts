@@ -932,52 +932,44 @@ it.effect(
     }),
 );
 
-it.live(
-  "pins an open view and collects its query after disposal and the finite retention time",
-  () =>
-    Effect.promise(async () => {
-      let requested = 0;
-      const source = await fixture({
-        wrap: (client) => ({
-          ...client,
-          CitationLookup: (payload, options) => {
-            if ((payload.citekeys?.length ?? 0) > 0) requested += 1;
-            return client.CitationLookup(payload, options);
-          },
-        }),
-      });
-      await using lookup = source.reads;
-      const changed = changeSignal();
-      const view = lookup.bridge.runSync(lookup.observe(changed.notify));
-      view.set(request);
-      await changed.until(() => view.current?.status === "fresh");
-      vi.useFakeTimers();
-      try {
-        await vi.advanceTimersByTimeAsync(
-          Duration.toMillis(Duration.minutes(6)),
-        );
-        expect(view.current?.status).toBe("fresh");
-        expect(requested).toBe(1);
-        view[Symbol.dispose]();
-        await vi.advanceTimersByTimeAsync(
-          Duration.toMillis(Duration.minutes(6)),
-        );
-        const delivered = Promise.withResolvers<void>();
-        using reopened = lookup.bridge.runSync(
-          lookup.observe(() => {
-            if (reopened.current?.status === "fresh") delivered.resolve();
-          }),
-        );
-        reopened.set(request);
-        expect(reopened.current).toBeNull();
-        await delivered.promise;
-        expect(requested).toBe(2);
-      } finally {
-        view[Symbol.dispose]();
-        vi.useRealTimers();
-      }
+it("pins an open view and collects its query after disposal and the finite retention time", async () => {
+  let requested = 0;
+  const source = await fixture({
+    wrap: (client) => ({
+      ...client,
+      CitationLookup: (payload, options) => {
+        if ((payload.citekeys?.length ?? 0) > 0) requested += 1;
+        return client.CitationLookup(payload, options);
+      },
     }),
-);
+  });
+  await using lookup = source.reads;
+  const changed = changeSignal();
+  const view = lookup.bridge.runSync(lookup.observe(changed.notify));
+  view.set(request);
+  await changed.until(() => view.current?.status === "fresh");
+  vi.useFakeTimers();
+  try {
+    await vi.advanceTimersByTimeAsync(Duration.toMillis(Duration.minutes(6)));
+    expect(view.current?.status).toBe("fresh");
+    expect(requested).toBe(1);
+    view[Symbol.dispose]();
+    await vi.advanceTimersByTimeAsync(Duration.toMillis(Duration.minutes(6)));
+    const delivered = Promise.withResolvers<void>();
+    using reopened = lookup.bridge.runSync(
+      lookup.observe(() => {
+        if (reopened.current?.status === "fresh") delivered.resolve();
+      }),
+    );
+    reopened.set(request);
+    expect(reopened.current).toBeNull();
+    await delivered.promise;
+    expect(requested).toBe(2);
+  } finally {
+    view[Symbol.dispose]();
+    vi.useRealTimers();
+  }
+});
 
 it.effect(
   "delivers a changed selection even when both answers have the same worker revision",

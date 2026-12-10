@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 4 } as const;
+export const READER_API = { major: 1, minor: 6 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -12,6 +12,10 @@ export interface ReaderApi {
   readonly viewType: string;
   addExtension(extension: ReaderExtension<ReaderHostContext>): () => void;
   open(file: TFile, options?: OpenOptions): Promise<"opened" | "file-missing">;
+  openSource(
+    source: DocumentSource,
+    options?: OpenOptions,
+  ): Promise<PdfReader | null>;
   readerOf(view: View | null | undefined): PdfReader | null;
   loadDocument(
     source: DocumentSource,
@@ -47,12 +51,27 @@ export interface LoadOptions {
   readonly ownerDocument?: Document;
 }
 
-export interface DocumentSource {
+export interface WholeDocumentSource {
+  readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
 }
+
+export interface RangedDocumentSource {
+  readonly kind: "ranged";
+  readonly key: string;
+  readonly name: string;
+  readonly size: number;
+  read(
+    offset: number,
+    length: number,
+    signal: AbortSignal,
+  ): Promise<Uint8Array>;
+}
+
+export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 
 export interface PageViewport {
   readonly width: number;
@@ -241,6 +260,14 @@ export interface ReaderHostContext {
   unloading(): boolean;
 }
 
+export interface ReaderSourceContext {
+  readonly kind: SurfaceKind;
+  readonly source: { readonly key: string; readonly name: string };
+  readonly view: View | null;
+  readonly restored: boolean;
+  unloading(): boolean;
+}
+
 export interface ExtensionContext<H> {
   readonly reader: PdfReader;
   readonly host: H;
@@ -251,6 +278,9 @@ export interface ReaderExtension<H = ReaderHostContext> {
   readonly id: string;
   readonly kinds?: readonly SurfaceKind[];
   attach?(context: ExtensionContext<H>): Disposable | void;
+  attachSource?(
+    context: ExtensionContext<ReaderSourceContext>,
+  ): Disposable | void;
 }
 
 export {

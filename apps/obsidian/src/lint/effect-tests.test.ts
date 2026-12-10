@@ -4,6 +4,8 @@ import { describe, it } from "vitest";
 
 import {
   noEffectRunInTest,
+  noLiveTest,
+  noLocalLogger,
   noNoticeMock,
   noRealTimerInEffectTest,
   serviceStub,
@@ -26,7 +28,6 @@ const run = [{ messageId: "run" }];
 tester.run("no-effect-run-in-test", noEffectRunInTest, {
   valid: [
     `${effect}it.effect("reads", () => Effect.gen(function* () { yield* read; }))`,
-    `${effect}it.live("waits", () => Effect.sleep(1))`,
     `${effect}export const ledger = () => Effect.runSync(make);`,
     `${effect}it("renders", () => { expect(render()).toBe("x"); })`,
     `${effect}it("records", () => { runtime.runSync(Effect.void); })`,
@@ -43,7 +44,6 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
     `import { it as fx } from "@effect/vitest";\n${effect}fx.effect("reads", () => Effect.sync(() => Effect.runSync(read)))`,
     `import { effect as fx } from "@effect/vitest";\n${effect}fx("reads", () => Effect.sync(() => Effect.runSync(read)))`,
     `${effect}const fx = it.effect;\nfx("reads", () => Effect.sync(() => Effect.runSync(read)))`,
-    `${effect}const live = it.live;\nlive("reads", () => Effect.sync(() => Effect.runSync(read)))`,
     `${effect}const fx = (name: string, body: () => unknown) => it.effect(name, body);\nfx("reads", () => Effect.sync(() => Effect.runSync(read)))`,
     `import { describe as it } from "vitest";\n${effect}it("suite", () => { const ledger = Effect.runSync(make); })`,
     `${effect}const run = Effect.runSync;\nconst ledger = run(make);`,
@@ -156,6 +156,63 @@ tester.run("no-effect-run-in-test", noEffectRunInTest, {
   ],
 });
 
+const live = [{ messageId: "live" }];
+
+tester.run("no-live-test", noLiveTest, {
+  valid: [
+    'it.effect("waits", () => TestClock.withLive(Effect.sleep("10 millis")))',
+    'import { live } from "./queries.ts";\nit("reads", () => { live(query); })',
+    'it("reads", () => { expect(source.live).toBe(true); })',
+    'it("reads", () => { const { live } = source; })',
+    'it("reads", () => { rows.filter((it) => it.live); })',
+    'import { describe } from "@effect/vitest";\ndescribe("live", () => {})',
+  ],
+  invalid: [
+    { code: 'it.live("waits", () => Effect.sleep(1))', errors: live },
+    { code: 'it.live.each([1])("waits", () => Effect.sleep(1))', errors: live },
+    { code: 'it["live"]("waits", () => Effect.sleep(1))', errors: live },
+    { code: "const waits = it.live;", errors: live },
+    {
+      code: 'describe.skip("suite", (it) => { it.live("waits", () => Effect.sleep(1)); })',
+      errors: live,
+    },
+    {
+      code: 'const suite = (it: Methods) => { it.live("waits", () => Effect.sleep(1)); };',
+      errors: live,
+    },
+    { code: "const { live: waits } = it;", errors: live },
+    {
+      code: 'import { it as spec } from "@effect/vitest";\nspec.live("waits", () => Effect.sleep(1))',
+      errors: live,
+    },
+    {
+      code: 'import { live as waits } from "@effect/vitest";\nwaits("waits", () => Effect.sleep(1))',
+      errors: live,
+    },
+    {
+      code: 'import * as Spec from "@effect/vitest";\nSpec.live("waits", () => Effect.sleep(1))',
+      errors: live,
+    },
+    {
+      code: 'const { live } = await import("@effect/vitest");',
+      errors: live,
+    },
+    {
+      code: 'layer(Probe)("probe", (spec) => { spec.live("waits", () => Effect.sleep(1)); })',
+      errors: live,
+    },
+    {
+      code: 'layer(Probe)("probe", ({ live }) => { live("waits", () => Effect.sleep(1)); })',
+      errors: live,
+    },
+    {
+      code: 'import { live } from "./effect-vitest.ts";\nlive("waits", () => Effect.sleep(1))',
+      filename: kernelTest("effect-log.test.ts"),
+      errors: live,
+    },
+  ],
+});
+
 const timer = [{ messageId: "timer" }];
 const poll = [{ messageId: "poll" }];
 const flush = [{ messageId: "flush" }];
@@ -165,8 +222,7 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
   valid: [
     'it.effect("waits", () => Effect.gen(function* () { yield* Effect.sleep("1 second"); yield* TestClock.adjust("1 second"); }))',
     'it("waits", async () => { await delay(50); })',
-    'it.live("waits", () => Effect.promise(() => delay(50)))',
-    'it.effect.live("waits", () => Effect.promise(() => new Promise((r) => setTimeout(r, 5))))',
+    'it.effect("waits", () => TestClock.withLive(Effect.sleep("10 millis")))',
     "const wait = () => delay(5);",
     'it("shows", async () => { await vi.waitFor(() => expect(row).toBeDefined()); })',
     'it("shows", async () => { await expect.poll(() => rows.length).toBe(1); })',
@@ -176,8 +232,6 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
     },
     'it.effect("expires", () => Effect.gen(function* () { yield* TestClock.adjust("1 millis"); yield* TestClock.adjust(500); }))',
     'it("expires", async () => { await vi.advanceTimersByTimeAsync(1); await vi.waitFor(() => expect(row).toBeDefined()); })',
-    `const live = it.live;\nlive("waits", () => Effect.promise(() => delay(50)))`,
-    `import { live } from "@effect/vitest";\nlive("waits", () => Effect.promise(() => delay(50)))`,
     `const spec = it;\nspec("waits", async () => { await delay(50); })`,
   ],
   invalid: [
@@ -187,6 +241,10 @@ tester.run("no-real-timer-in-effect-test", noRealTimerInEffectTest, {
     },
     {
       code: 'it.effect("waits", () => Effect.promise(() => new Promise((r) => setTimeout(r, 50))))',
+      errors: timer,
+    },
+    {
+      code: 'it.live("waits", () => Effect.promise(() => delay(50)))',
       errors: timer,
     },
     {
@@ -500,6 +558,41 @@ tester.run("typed-fake", typedFake, {
     {
       code: "format([{ citationKey } as never]);",
       errors: [{ messageId: "neverTyped" }],
+    },
+  ],
+});
+
+const local = [{ messageId: "local" }];
+
+tester.run("no-local-logger", noLocalLogger, {
+  valid: [
+    'import { Logger } from "effect";\nconst sink = Logger.make(() => {});',
+    'import type { Logger } from "effect";\nlet loggers: typeof Logger.CurrentLoggers;',
+    'import { Layer as Logger } from "./layers.ts";\nconst wide = Logger.layer;',
+    'import { References } from "effect";\nreadsLevel(References.MinimumLogLevel);',
+    {
+      code: 'import { Logger } from "effect";\nconst logs = Logger.layer([sink]);',
+      filename: kernelTest("worker/effect-log-port.test.ts"),
+    },
+  ],
+  invalid: [
+    ...[
+      'import { Logger } from "effect";\nrun.pipe(Effect.provide(Logger.layer([sink])));',
+      'import { Logger } from "effect";\nrun.pipe(Effect.provideService(Logger.CurrentLoggers, new Set([sink])));',
+      'import { References } from "effect";\nrun.pipe(Effect.provideService(References.CurrentLoggers, new Set([sink])));',
+      'import { Logger as L } from "effect";\nconst logs = L.layer([sink]);',
+      'import { Logger } from "effect";\nconst logs = Logger["layer"]([sink]);',
+      'import * as Logger from "effect/Logger";\nconst logs = Logger.layer([sink]);',
+      'import * as Fx from "effect";\nconst logs = Fx.Logger.layer([sink]);',
+      'import { layer } from "effect/Logger";\nconst logs = layer([sink]);',
+      'import { CurrentLoggers as Loggers } from "effect/References";\nconst tag = Loggers;',
+      'import { Logger } from "effect";\nconst L = Logger;\nconst logs = L.layer([sink]);',
+      'import { Logger } from "effect";\nconst { layer: over } = Logger;\nconst logs = over([sink]);',
+    ].map((code) => ({ code, errors: local })),
+    {
+      code: 'import { Logger } from "effect";\nconst logs = Logger.layer([sink]);',
+      filename: kernelTest("effect-stream.test.ts"),
+      errors: local,
     },
   ],
 });

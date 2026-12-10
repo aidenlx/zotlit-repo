@@ -384,15 +384,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   .ownerDocument !== document,
               10000,
             );
-            (leaf.view as import("obsidian").ItemView).contentEl.win.focus();
-            await until(
-              "the popout holding the focus",
-              () =>
-                (
-                  leaf.view as import("obsidian").ItemView
-                ).contentEl.ownerDocument.hasFocus(),
-              5000,
-            );
+            await pageHelpers.activateLeafWindow(leaf);
           }
         },
         {
@@ -966,15 +958,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   .ownerDocument !== document,
               10000,
             );
-            (leaf.view as import("obsidian").ItemView).contentEl.win.focus();
-            await until(
-              "popout focused",
-              () =>
-                (
-                  leaf.view as import("obsidian").ItemView
-                ).contentEl.doc.hasFocus(),
-              5000,
-            );
+            await pageHelpers.activateLeafWindow(leaf);
           }
           const formula = await (async () => {
             const view = leaf.view;
@@ -1206,15 +1190,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   .ownerDocument !== document,
               10000,
             );
-            (leaf.view as import("obsidian").ItemView).contentEl.win.focus();
-            await until(
-              "popout focused",
-              () =>
-                (
-                  leaf.view as import("obsidian").ItemView
-                ).contentEl.doc.hasFocus(),
-              5000,
-            );
+            await pageHelpers.activateLeafWindow(leaf);
           }
           const el = (leaf.view as import("obsidian").ItemView).contentEl;
           const input = trusted(el.win);

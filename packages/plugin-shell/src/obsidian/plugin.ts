@@ -11,7 +11,6 @@ import { startI18n } from "@zotlit/plugin-services/obsidian/language-pack/start.
 
 import type { HostDeclaration, LinkActionsCheck } from "./compose.ts";
 import type { StartShell } from "./entry.ts";
-import { shellEntry } from "./entry.ts";
 import type { Feature, LinkActionsOf } from "./feature.ts";
 import { logLateRelease } from "./late-release.ts";
 import { createShellRuntime, runFeatureHooks } from "./runtime.ts";
@@ -79,10 +78,4 @@ export function shellStart<
       },
     };
   };
-}
-
-export function shellPlugin<const F extends readonly Feature[]>(
-  host: HostDeclaration<F>,
-) {
-  return shellEntry(() => Promise.resolve(shellStart(host)), "onload");
 }

@@ -1,6 +1,8 @@
 import { it } from "@effect/vitest";
-import { Effect, Logger } from "effect";
+import { Effect } from "effect";
 import { expect } from "vitest";
+
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { shiftedPosition } from "./citation-anchors.ts";
 import type { IndexRequest } from "./index-store.ts";
@@ -27,7 +29,7 @@ function memoryStore(): CitekeyStore {
       records.clear();
       return Promise.resolve();
     },
-    [Symbol.dispose]() {},
+    close() {},
   };
 }
 
@@ -102,9 +104,9 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-it.effect("logs one warning for a store that was rebuilt", () => {
-  const warnings: unknown[] = [];
-  return Effect.gen(function* () {
+it.effect("logs one warning for a store that was rebuilt", () =>
+  Effect.gen(function* () {
+    using logs = captureLogRecords("warning");
     const index = yield* makeIndexStore(
       () => Promise.resolve({ ...memoryStore(), rebuilt: true }),
       (request: IndexRequest) => Effect.sync(() => scanNote(request.text)),
@@ -112,20 +114,16 @@ it.effect("logs one warning for a store that was rebuilt", () => {
     );
     yield* index.records(["draft.md"]);
     yield* index.records(["draft.md"]);
-    expect(warnings).toEqual([
-      ["Rebuilt the citation index store that a newer ZotLit version wrote"],
+    expect(logs.records).toEqual([
+      expect.objectContaining({
+        level: "warning",
+        rawMessage:
+          "Rebuilt the citation index store that a newer ZotLit version wrote",
+        properties: {},
+      }),
     ]);
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      Logger.layer([
-        Logger.make(({ logLevel, message }) => {
-          if (logLevel === "Warn") warnings.push(message);
-        }),
-      ]),
-    ),
-  );
-});
+  }).pipe(Effect.scoped),
+);
 
 const indexTwice = (before: string, after: string) =>
   Effect.gen(function* () {

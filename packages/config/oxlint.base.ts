@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import type { OxlintOverride } from "oxlint";
 import { defineConfig } from "oxlint";
 
+import { testRules } from "./oxlint-test-rules.ts";
+import { restrictImports } from "./restrict-imports.ts";
 import { FOLDER_ZONES, ZONES } from "./runtime-zones.ts";
 
 export const parentImportPattern = {
@@ -43,15 +45,6 @@ export const uniqueIdPaths = ["react", "preact/compat", "preact/hooks"].map(
       "Use useUniqueId from @zotlit/ui: useId counts within one Preact root, so two views in one window share its ids.",
   }),
 );
-
-export function withoutFileSystemAdapter<
-  T extends { readonly paths: readonly object[] },
->(options: T): T {
-  return {
-    ...options,
-    paths: options.paths.filter((path) => path !== fileSystemAdapterPath),
-  };
-}
 
 const dateFix =
   "Use Temporal outside Effect and DateTime in Effect code (DateTime.now or Clock for the current time). A library that takes or gives a Date converts in its adapter module.";
@@ -131,10 +124,29 @@ export const zustandPattern = {
     "Keep view state in Effect Atom (effect/reactivity) and read it through view atoms, so each fact has one owner and a read stops when its leaf closes (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
 };
 
-export const baseImports = {
-  patterns: [parentImportPattern, datePattern, zustandPattern],
-  paths: [...itemQuerySchemaPaths, ...uniqueIdPaths, fileSystemAdapterPath],
-};
+export const baseImports = restrictImports(
+  { patterns: [], paths: [] },
+  {
+    add: [
+      parentImportPattern,
+      datePattern,
+      zustandPattern,
+      ...itemQuerySchemaPaths,
+      ...uniqueIdPaths,
+      fileSystemAdapterPath,
+    ],
+  },
+);
+
+/** Tests, configs and scripts can import the build-only schema, and no Mobile host loads them. */
+const buildFileImports = restrictImports(baseImports, {
+  allow: [...itemQuerySchemaPaths, fileSystemAdapterPath],
+});
+
+/** Node runs these scripts from source, where a relative path reaches src/ and the @/ alias does not resolve. */
+export const scriptImports = restrictImports(buildFileImports, {
+  allow: [parentImportPattern],
+});
 
 const effectV3Reason = "Effect v3 API";
 
@@ -645,8 +657,11 @@ const baseConfig = defineConfig({
       rules: { "zotlit-regex/capture-group": "off" },
     },
     {
-      // the publish-shell build; apps/obsidian and apps/reader turn the rule on for their own builds
-      files: ["**/shell/templates/scripts/build.mjs"],
+      // the publish-shell build and the embedded Worker build; apps/obsidian and apps/reader turn the rule on for their own builds
+      files: [
+        "**/shell/templates/scripts/build.mjs",
+        "**/scripts/lib/shell/embedded-worker.ts",
+      ],
       rules: { "zotlit-build/strict-execution-order": "error" },
     },
     {
@@ -711,54 +726,7 @@ const baseConfig = defineConfig({
         "zotlit-services/no-legacy-service": "error",
       },
     },
-    {
-      files: ["**/*.test.{ts,tsx}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
-      rules: {
-        "zotlit-effect-tests/no-effect-run-in-test": "error",
-        "zotlit-effect-tests/no-real-timer-in-effect-test": "error",
-      },
-    },
-    {
-      files: ["**/*.{ts,tsx,mts}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
-      rules: { "zotlit-effect-tests/service-stub": "error" },
-    },
-    {
-      files: ["**/*.test.{ts,tsx}", "**/__fixtures__.ts", "**/__fixtures__/**"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-effect-tests.ts")],
-      rules: { "zotlit-effect-tests/typed-fake": "error" },
-    },
-    {
-      files: ["**/*.test.{ts,tsx,mts,mjs,js}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: {
-        "zotlit-tests/no-mounted-view-test": "error",
-        "zotlit-tests/no-mutation-observer": "error",
-        "zotlit-tests/no-source-text": "error",
-        "zotlit-tests/no-internal-mock": "error",
-        "zotlit-tests/no-test-output": "error",
-      },
-    },
-    {
-      files: ["**/__fixtures__/**", "**/__fixtures__.ts"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: {
-        "zotlit-tests/no-internal-mock": "error",
-        "zotlit-tests/no-mounted-view-test": "error",
-        "zotlit-tests/no-mutation-observer": "error",
-      },
-    },
-    {
-      files: ["**/*.{test,spec}.{ts,tsx}", "**/*.e2e.ts"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: { "zotlit-tests/no-class-assertion": "error" },
-    },
-    {
-      files: ["**/*.test.{ts,tsx}"],
-      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-tests.ts")],
-      rules: { "zotlit-tests/no-markup-assertion": "error" },
-    },
+    ...testRules.base,
     {
       // Tests, configs and scripts can import the build-only schema.
       files: [
@@ -767,13 +735,7 @@ const baseConfig = defineConfig({
         "**/scripts/**",
       ],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          {
-            patterns: [parentImportPattern, datePattern, zustandPattern],
-            paths: uniqueIdPaths,
-          },
-        ],
+        "no-restricted-imports": ["error", buildFileImports],
       },
     },
     {
@@ -790,10 +752,7 @@ const baseConfig = defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          {
-            patterns: [parentImportPattern, datePattern, zustandPattern],
-            paths: itemQuerySchemaPaths,
-          },
+          restrictImports(baseImports, { allow: uniqueIdPaths }),
         ],
       },
     },

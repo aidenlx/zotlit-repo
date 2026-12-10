@@ -9,6 +9,12 @@ import { normalizePath, parseSync } from "vite";
 import { regex } from "@zotlit/config/regex";
 import fullContract from "@zotlit/db/contract/ir.json" with { type: "json" };
 import runtimeContract from "@zotlit/db/contract/ir.runtime.json" with { type: "json" };
+import { floorScope } from "@zotlit/plugin-kernel/__fixtures__/floor-scope.ts";
+import {
+  floorApis,
+  missingFloorApis,
+} from "@zotlit/plugin-kernel/worker/fills.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { workerQuery } from "@zotlit/query-views/__fixtures__/item-query/worker-query.ts";
 import { visibleText } from "@zotlit/query-views/core/item-query/visible-text.ts";
 import {
@@ -29,6 +35,7 @@ import {
 import { LIBRARIES, SEEDED_CITATION_KEYS } from "@zotlit/scripts/fixture/spec";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import { checkLoads } from "@zotlit/scripts/shell/worker-loads";
 import { stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { openScenarioApi } from "@zotlit/web-library/fake-zotero-api/scenario";
 import {
@@ -55,7 +62,6 @@ import {
 import { pluginBuildBase } from "./build-base.ts";
 import { fullContractIRPath } from "./contract-ir.ts";
 import { desktopReadsRoot } from "./desktop-worker.ts";
-import { checkLoads } from "./worker-loads.ts";
 
 const inflated = (base64: string) =>
   new Blob([inflateRawSync(Buffer.from(base64, "base64"))]);
@@ -177,11 +183,24 @@ describe("the Web Worker root of main.js", () => {
     FOUR_VITE_BUILDS_UNDER_LOAD_MS,
   );
 
+  it("fills every API of ZOTLIT_FLOOR from the floor piece", async () => {
+    const { floor } = await plainTexts;
+    const { scope, run } = floorScope(ZOTLIT_FLOOR);
+    expect(missingFloorApis(scope, ZOTLIT_FLOOR)).toEqual(
+      floorApis(ZOTLIT_FLOOR),
+    );
+    run(floor);
+    expect(missingFloorApis(scope, ZOTLIT_FLOOR)).toEqual([]);
+  });
+
   it("holds the built roots to one importScripts call of the piece URL and no require", async () => {
     const { source, floor } = await plainTexts;
     const [root, piece] = ROOTS;
     const loads = (code: string) =>
-      checkLoads(parseSync("worker.js", code).program, root!);
+      checkLoads(parseSync("worker.js", code).program, {
+        runtime: root!.runtime,
+        ...root!.fill,
+      });
     expect(loads(source)).toEqual([]);
     expect(checkLoads(parseSync("piece.js", floor).program, piece!)).toEqual(
       [],
@@ -211,7 +230,7 @@ describe("the Web Worker root of main.js", () => {
     ]);
   });
 
-  it.live(
+  it.effect(
     "syncs a library and answers each kind of read with the globals, statics, prototype methods and iterator helpers that Chrome 133 or Safari 18.6 lack removed",
     () =>
       Effect.gen(function* () {
@@ -425,7 +444,7 @@ describe("the Web Worker root of main.js", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "syncs the built Fixture, resolves its seeded citation keys and annotations, and reads a change in one more sync",
     () =>
       Effect.scoped(
@@ -527,7 +546,7 @@ describe("the Web Worker root of main.js", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "answers searches of the full-text index with no growth of the SQLite engine's memory",
     () =>
       Effect.gen(function* () {
@@ -588,7 +607,7 @@ describe("the Web Worker root of main.js", () => {
     60_000,
   );
 
-  it.live(
+  it.effect(
     "reports an opfs-sahpool storage that cannot install as a failed read",
     () =>
       Effect.gen(function* () {
@@ -614,7 +633,7 @@ describe("the Web Worker root of main.js", () => {
     30_000,
   );
 
-  it.live(
+  it.effect(
     "on a host with every floor API, holds no polyfill code and requests no floor piece",
     () =>
       Effect.gen(function* () {
@@ -664,7 +683,7 @@ describe("the Web Worker root of main.js", () => {
     );
   });
 
-  it.live(
+  it.effect(
     "fails the first request and stops the Worker when the floor piece does not load",
     () =>
       Effect.gen(function* () {

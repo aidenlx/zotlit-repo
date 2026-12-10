@@ -1,4 +1,6 @@
 import type {
+  DocumentSource,
+  ExtensionContext,
   LiveExtensions,
   PdfEngine,
   PdfReader,
@@ -6,10 +8,10 @@ import type {
   ReaderHost,
   SurfaceKind,
 } from "#/core/index.ts";
-import type { PdfReaderView } from "#/obsidian/view.ts";
+import type { PdfReaderView, PdfSourceView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
-import type { KeptValues } from "@zotlit/reader-api";
+import type { KeptValues, ReaderSourceContext } from "@zotlit/reader-api";
 
 import { mountExtensible } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
@@ -25,6 +27,12 @@ export interface ObsidianHostContext {
   readonly restored: boolean;
   readonly kept: KeptValues;
   unloading(): boolean;
+}
+
+export interface ObsidianExtension extends ReaderExtension<ObsidianHostContext> {
+  attachSource?(
+    context: ExtensionContext<ReaderSourceContext>,
+  ): Disposable | void;
 }
 
 export interface MountRequest {
@@ -53,7 +61,13 @@ export interface ReaderLayer {
   readonly report: ReaderHost["report"];
   unloading(): boolean;
   claimRestored(leaf: WorkspaceLeaf): boolean;
+  claimSource(leaf: WorkspaceLeaf): DocumentSource | null;
   mount(request: MountRequest): Mounted | null;
+  mountSource(
+    element: HTMLElement,
+    source: DocumentSource,
+    view: PdfSourceView,
+  ): Mounted | null;
 }
 
 export interface LayerOptions {
@@ -62,25 +76,59 @@ export interface LayerOptions {
   readonly displayName: string;
   readonly icon: string;
   readonly engine: PdfEngine;
-  readonly extensions: readonly ReaderExtension<ObsidianHostContext>[];
+  readonly extensions: readonly ObsidianExtension[];
   readonly t: ReaderHost["t"];
   readonly report: ReaderHost["report"];
   readonly foundOpen: ReadonlySet<WorkspaceLeaf>;
 }
 
 export interface OwnedLayer extends ReaderLayer, Disposable {
-  addExtension(extension: ReaderExtension<ObsidianHostContext>): () => void;
+  addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
+  offerSource(leaf: WorkspaceLeaf, source: DocumentSource): () => void;
 }
 
-interface LiveReader {
-  readonly extensions: LiveExtensions<ObsidianHostContext>;
-  readonly hostContext: ObsidianHostContext;
+interface LiveReader<H> {
+  readonly extensions: LiveExtensions<H>;
+  readonly hostContext: H;
+}
+
+function attachLate<H>(
+  readers: ReadonlyMap<PdfReader, LiveReader<H>>,
+  extension: ReaderExtension<H>,
+): void {
+  for (const live of readers.values()) {
+    live.extensions.add(extension, {
+      host: { ...live.hostContext, restored: true },
+      subpath: null,
+    });
+  }
+}
+
+function sourceSide(
+  extension: ObsidianExtension,
+): ReaderExtension<ReaderSourceContext> | null {
+  if (!extension.attachSource) return null;
+  return {
+    id: extension.id,
+    ...(extension.kinds ? { kinds: extension.kinds } : {}),
+    attach: (context) => extension.attachSource?.(context),
+  };
 }
 
 export function makeLayer(options: LayerOptions): OwnedLayer {
-  const readers = new Map<PdfReader, LiveReader>();
+  const readers = new Map<PdfReader, LiveReader<ObsidianHostContext>>();
+  const sourceReaders = new Map<PdfReader, LiveReader<ReaderSourceContext>>();
+  const offers = new Map<WorkspaceLeaf, DocumentSource>();
   const extensions = new Set(options.extensions);
+  const sourceSides = new Map<
+    ObsidianExtension,
+    ReaderExtension<ReaderSourceContext>
+  >();
+  for (const extension of extensions) {
+    const side = sourceSide(extension);
+    if (side) sourceSides.set(extension, side);
+  }
   const closeListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
   let unloading = false;
@@ -94,6 +142,11 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     report: options.report,
     unloading: () => unloading,
     claimRestored: (leaf) => foundOpen.delete(leaf),
+    claimSource: (leaf) => {
+      const source = offers.get(leaf) ?? null;
+      offers.delete(leaf);
+      return source;
+    },
     mount: (request) => {
       if (unloading) return null;
       const { app } = options;
@@ -132,18 +185,58 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         },
       };
     },
+    mountSource: (element, source, view) => {
+      if (unloading) return null;
+      const hostContext: ReaderSourceContext = {
+        kind: "view",
+        source: { key: source.key, name: source.name },
+        view,
+        restored: false,
+        unloading: () => unloading,
+      };
+      const mounted = mountExtensible<ReaderSourceContext>(element, {
+        engine: options.engine,
+        source,
+        host: obsidianHost(layer, { file: null, sourcePath: null, element }),
+        hostContext,
+        kind: "view",
+        extensions: [...sourceSides.values()],
+        deferUntilVisible: true,
+      });
+      const { reader } = mounted;
+      sourceReaders.set(reader, {
+        extensions: mounted.extensions,
+        hostContext,
+      });
+      return {
+        reader,
+        [Symbol.dispose]: () => {
+          sourceReaders.delete(reader);
+          reader[Symbol.dispose]();
+        },
+      };
+    },
+    offerSource: (leaf, source) => {
+      offers.set(leaf, source);
+      return () => {
+        if (offers.get(leaf) === source) offers.delete(leaf);
+      };
+    },
     addExtension: (extension) => {
       if (extensions.has(extension)) return () => {};
       extensions.add(extension);
-      for (const live of readers.values()) {
-        live.extensions.add(extension, {
-          host: { ...live.hostContext, restored: true },
-          subpath: null,
-        });
+      attachLate(readers, extension);
+      const side = sourceSide(extension);
+      if (side) {
+        sourceSides.set(extension, side);
+        attachLate(sourceReaders, side);
       }
       return () => {
         if (!extensions.delete(extension)) return;
+        sourceSides.delete(extension);
         for (const live of readers.values()) live.extensions.remove(extension);
+        if (!side) return;
+        for (const live of sourceReaders.values()) live.extensions.remove(side);
       };
     },
     onClose: (listener) => {
@@ -164,7 +257,9 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       closeListeners.clear();
       using stack = new DisposableStack();
       for (const reader of readers.keys()) stack.use(reader);
+      for (const reader of sourceReaders.keys()) stack.use(reader);
       readers.clear();
+      sourceReaders.clear();
     },
   };
   return layer;

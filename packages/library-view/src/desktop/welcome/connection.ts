@@ -1,3 +1,4 @@
+import type { ConnectionState } from "#core/welcome/connection-state.ts";
 import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -7,7 +8,8 @@ import { held, viewRuntime } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { QueryClients } from "@zotlit/plugin-services/core/query-client/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
-import type { ZoteroReadsState } from "@zotlit/zotero-reads/client/service.ts";
+
+import { refreshFailed, unavailable } from "#core/welcome/connection-state.ts";
 
 export type ConnectionReadout =
   | { status: "checking" }
@@ -15,19 +17,6 @@ export type ConnectionReadout =
   | { status: "connected"; path: string; itemCount: number };
 
 const ITEM_COUNT_KEY = ["welcome", "connection-readout"] as const;
-
-type ConnectionState = Pick<ZoteroReadsState, "state" | "error" | "moved">;
-
-export function unavailable(deps: { reads: ConnectionState }): boolean {
-  return (
-    deps.reads.state === "degraded" ||
-    (deps.reads.error !== null && deps.reads.moved)
-  );
-}
-
-export function refreshFailed(deps: { reads: ConnectionState }): boolean {
-  return !unavailable(deps) && deps.reads.error !== null;
-}
 
 const missing = (reads: ConnectionState) =>
   unavailable({ reads }) || refreshFailed({ reads });

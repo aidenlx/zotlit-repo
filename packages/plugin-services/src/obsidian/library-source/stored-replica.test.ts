@@ -228,6 +228,21 @@ describe("the replica pools of other folders in the origin private file system",
   );
 
   it.effect(
+    "removes the replica of this vault and keeps the other entries of its folder, also when the replica is already gone",
+    () =>
+      Effect.gen(function* () {
+        const files = { "0123abcd.pdf": slotFile };
+        const tree: OriginTree = {
+          zotlit: { [THIS_VAULT]: { ".opaque": { a1: slotFile }, files } },
+        };
+        const open = originPools(tree);
+        yield* removeOriginDirectory(replicaDirectory(THIS_VAULT), open);
+        yield* removeOriginDirectory(replicaDirectory(THIS_VAULT), open);
+        expect(tree).toEqual({ zotlit: { [THIS_VAULT]: { files } } });
+      }),
+  );
+
+  it.effect(
     "removes one of two iOS vaults under documents and keeps the other whole, also when it is already gone",
     () =>
       Effect.gen(function* () {

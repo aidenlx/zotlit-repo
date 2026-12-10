@@ -1,5 +1,8 @@
 export { obsidianFetchData } from "#/obsidian/fetch-data.ts";
-export type { ObsidianHostContext } from "#/obsidian/layer.ts";
+export type {
+  ObsidianExtension,
+  ObsidianHostContext,
+} from "#/obsidian/layer.ts";
 export { registerPdfReader } from "#/obsidian/register.ts";
 export type {
   OpenOptions,
@@ -7,4 +10,8 @@ export type {
   PdfReaderRegistration,
 } from "#/obsidian/register.ts";
 export type { TakeoverState } from "#/obsidian/takeover.ts";
-export { isPdfReaderView, PdfReaderView } from "#/obsidian/view.ts";
+export {
+  isPdfReaderView,
+  PdfReaderView,
+  PdfSourceView,
+} from "#/obsidian/view.ts";

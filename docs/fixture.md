@@ -168,14 +168,8 @@ helper clears the derived excerpt cache, records cold rendering time, reads the
 same cases from the warm cache, clears the cache again, and proves that a new
 render succeeds. It also checks the corrupt and encrypted outcomes. The files
 stay outside the Zotero database, so they do not change Item, Attachment, or
-Annotation count assertions.
-
-Use a disposable Fixture for manual host checks. Keep every PDF reader closed,
-run `pnpm e2e`, then repeat with a PDF reader open. On each supported host,
-record the Obsidian version, Zotero version, PDF.js version, foreground or
-minimized state, cold and warm times, and the final test result. A completed
-check has explicit test output. A missing host or application version is an
-unrun baseline, not a pass.
+Annotation count assertions. The nightly End-to-end Run checks these files in
+Obsidian on Linux, macOS and Windows.
 
 `mark-landing-test.md` is generated rather than committed, because it holds real `file://` links and the Fixture learns its own absolute paths only at build time. It walks Mark Landing: an Attachment File Link carrying an Annotation Anchor, the wikilink spelling of the same Anchor, the degradation cases, and the Durable Annotation Link.
 

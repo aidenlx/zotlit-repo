@@ -3,7 +3,12 @@ import type { RuleTester } from "oxlint/plugins-dev";
 import { regex } from "@zotlit/config/regex";
 
 import type { Context } from "./oxlint-ast.ts";
-import { declaredName, resolveSource } from "./oxlint-ast.ts";
+import {
+  constOf,
+  declaredName,
+  definitionOf,
+  resolveSource,
+} from "./oxlint-ast.ts";
 import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
 import { isHostClass } from "./oxlint-host-classes.ts";
 
@@ -701,6 +706,9 @@ export const noInternalMock: Rule = {
   },
 };
 
+/** The functions that send their second argument to the page; no-eval-capture checks that argument at each call. */
+const pageTransports = new Set(["obRun", "obRunUntil", "readQueryViewUntil"]);
+
 export const noEvalCapture: Rule = {
   meta: {
     type: "problem",
@@ -713,7 +721,7 @@ export const noEvalCapture: Rule = {
       capture:
         "Pass '{{name}}' through args; a serialized page callback cannot capture host bindings.",
       callback:
-        "Use an arrow or function expression for a serialized page callback.",
+        "Use an arrow or function expression for a serialized page callback. In place of a helper that only forwards a callback, call obRun at each place; a new transport is a function declaration that takes the callback as its second parameter and has its name in pageTransports (packages/config/oxlint-plugin-tests.ts).",
       thisValue:
         "Use the callback context instead of this in serialized page code.",
     },
@@ -721,22 +729,40 @@ export const noEvalCapture: Rule = {
   create(context) {
     const callbacks = new Set<AnyNode>();
     const thisNodes: AnyNode[] = [];
-    function resolve(node: AnyNode, seen = new Set<AnyNode>()): AnyNode {
-      if (node.type !== "Identifier" || seen.has(node)) return node;
-      seen.add(node);
+    function variableOf(node: AnyNode) {
+      if (node.type !== "Identifier") return undefined;
       for (
         let scope = context.sourceCode.getScope(node);
         scope != null;
         scope = scope.upper!
       ) {
         const variable = scope.set.get(node.name);
-        if (!variable) continue;
-        const declaration = variable.defs[0]?.node;
-        if (declaration?.type === "VariableDeclarator" && declaration.init)
-          return resolve(declaration.init, seen);
-        return declaration ?? node;
+        if (variable) return variable;
       }
-      return node;
+      return undefined;
+    }
+    function resolve(node: AnyNode, seen = new Set<AnyNode>()): AnyNode {
+      if (seen.has(node)) return node;
+      seen.add(node);
+      const definition = variableOf(node)?.defs[0];
+      // The node of a parameter is the function that takes it, which is not its value.
+      if (!definition || definition.type === "Parameter") return node;
+      const declaration = definition.node;
+      return declaration.type === "VariableDeclarator" && declaration.init
+        ? resolve(declaration.init, seen)
+        : declaration;
+    }
+    /** Whether a transport passes on its own callback, which this rule checks where the transport is called. */
+    function isForwarded(argument: AnyNode): boolean {
+      const variable = variableOf(argument);
+      const definition = variable?.defs[0];
+      return (
+        definition?.type === "Parameter" &&
+        definition.node.type === "FunctionDeclaration" &&
+        pageTransports.has(definition.node.id?.name ?? "") &&
+        definition.node.params[1] === definition.name &&
+        variable!.references.every((reference) => !reference.isWrite())
+      );
     }
     return {
       CallExpression(node) {
@@ -746,14 +772,9 @@ export const noEvalCapture: Rule = {
             : node.callee.type === "MemberExpression"
               ? staticName(node.callee)
               : undefined;
-        if (
-          name !== "obRun" &&
-          name !== "obRunUntil" &&
-          name !== "readQueryViewUntil"
-        )
-          return;
+        if (!pageTransports.has(name ?? "")) return;
         const argument = node.arguments[1];
-        if (!argument) return;
+        if (!argument || isForwarded(argument)) return;
         const callback = resolve(argument);
         if (
           callback.type !== "ArrowFunctionExpression" &&
@@ -1046,6 +1067,116 @@ export const noStringTransport: Rule = {
   },
 };
 
+const MENU_ITEM_CLASS = /(?<![\w-])menu-item(?![a-z\d])/;
+/** page.menu finds the items, and the locator of a walk lists them among the controls that a step can name. */
+const menuItemOwner =
+  /(?:^|[\\/])packages[\\/]e2e[\\/]src[\\/](?:page-helpers|walk[\\/]locator)\.ts$/;
+
+export const noRawMenuItem: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects the class of Obsidian's menu items, menu-item, in a string of the End-to-end Run. page.menu of page-helpers.ts owns it.",
+    },
+    schema: [],
+    messages: {
+      menuItem:
+        "Open the menu with 'const menu = await page.menu(what, () => press(button, what))', then use 'menu.press(label)', 'menu.rows', 'menu.submenu(label)' or 'menu.close()'. An item found by its class can be pressed before Obsidian binds the menu's keys, and the keys then stay bound with no menu.",
+    },
+  },
+  create(context) {
+    if (menuItemOwner.test(context.filename)) return {};
+    const check = (node: Node, text: string) => {
+      if (MENU_ITEM_CLASS.test(text))
+        context.report({ node, messageId: "menuItem" });
+    };
+    return {
+      Literal(node) {
+        if (typeof node.value === "string") check(node, node.value);
+      },
+      TemplateElement(node) {
+        check(node, node.value.cooked ?? node.value.raw);
+      },
+    };
+  },
+};
+
+const WINDOW_NAME = /^(?:win|window|popout|\w+(?:Win|Window|Popout))$/;
+const windowProperties = new Set([
+  "win",
+  "window",
+  "activeWindow",
+  "defaultView",
+  "rootSplit",
+  "electronWindow",
+  "webContents",
+]);
+const windowGetters = new Set([
+  "getContainer",
+  "getPopoutWindow",
+  "getCurrentWindow",
+  "getCurrentWebContents",
+]);
+
+function isWindow(
+  context: Context,
+  node: AnyNode,
+  seen = new Set<AnyNode>(),
+): boolean {
+  if (seen.has(node)) return false;
+  seen.add(node);
+  switch (node.type) {
+    case "TSNonNullExpression":
+    case "TSAsExpression":
+    case "ChainExpression":
+    case "ParenthesizedExpression":
+      return isWindow(context, node.expression, seen);
+    case "MemberExpression":
+      return windowProperties.has(staticName(node) ?? "");
+    case "CallExpression":
+      return windowGetters.has(calledName(node) ?? "");
+    case "Identifier": {
+      if (WINDOW_NAME.test(node.name)) return true;
+      const alias = constOf(definitionOf(context, node));
+      return (
+        alias?.id.type === "Identifier" &&
+        isWindow(context, alias.init as AnyNode, seen)
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+export const noRawWindowFocus: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects focus() on a window or a window container in the End-to-end Run.",
+    },
+    schema: [],
+    messages: {
+      windowFocus:
+        "Switch windows with 'await page.activateLeafWindow(leaf)' or 'await page.activateMainWindow()'. focus() returns before the window has the focus, and Obsidian opens a modal in the window that is active at that moment.",
+    },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee } = node;
+        if (
+          callee.type === "MemberExpression" &&
+          staticName(callee) === "focus" &&
+          isWindow(context, callee.object)
+        )
+          context.report({ node, messageId: "windowFocus" });
+      },
+    };
+  },
+};
+
 const CONSOLE_OUTPUT = new Set([
   "log",
   "info",
@@ -1204,6 +1335,8 @@ export default {
     "no-poll-wrapper": noPollWrapper,
     "no-generated-poll-label": noGeneratedPollLabel,
     "no-string-transport": noStringTransport,
+    "no-raw-menu-item": noRawMenuItem,
+    "no-raw-window-focus": noRawWindowFocus,
     "no-test-output": noTestOutput,
   },
 };

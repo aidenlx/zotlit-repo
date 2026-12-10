@@ -4,6 +4,7 @@ import workerSource from "virtual:zotero-reads-worker";
 import { requireElectronRemote } from "@zotlit/obsidian-desktop/require.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { inflateEmbedded } from "@zotlit/plugin-kernel/worker/embedded-text.ts";
 import type { ZoteroReadMode } from "@zotlit/plugin-services/core/database/settings.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -26,8 +27,6 @@ import {
   reapReadClones,
   reapWorkerSnapshots,
 } from "@zotlit/zotero-reads/desktop/reap-temps.ts";
-
-import { inflateEmbedded } from "#obsidian/zotero-reads/embedded-text.ts";
 
 type Expect<T extends true> = T;
 type Equals<A, B> = [A, B] extends [B, A] ? true : false;

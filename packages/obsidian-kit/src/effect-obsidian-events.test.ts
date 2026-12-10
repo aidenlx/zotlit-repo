@@ -1,18 +1,9 @@
 import { it } from "@effect/vitest";
-import {
-  Cause,
-  Effect,
-  Exit,
-  Fiber,
-  Logger,
-  Queue,
-  Scope,
-  Stream,
-} from "effect";
+import { Cause, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
 import type { Events } from "obsidian";
 import { expect } from "vitest";
 
-import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { obsidianEvents } from "#effect-obsidian-events.ts";
@@ -24,10 +15,7 @@ it.effect.each(["failure", "defect", "throw"] as const)(
       const events = yield* obsidianEvents<{ changed: [number] }>();
       const received = yield* Queue.unbounded<number>();
       const error = new Error("event failed");
-      const logs: {
-        cause: Cause.Cause<unknown>;
-        category: readonly string[];
-      }[] = [];
+      using logs = captureLogRecords();
       yield* events
         .consume((event) => {
           if (event.args[0] === 1) {
@@ -38,24 +26,19 @@ it.effect.each(["failure", "defect", "throw"] as const)(
           }
           return Queue.offer(received, event.args[0]);
         })
-        .pipe(
-          Effect.provide(
-            Logger.layer([
-              Logger.make(({ cause, fiber }) => {
-                logs.push({ cause, category: fiber.getRef(LogCategory) });
-              }),
-            ]),
-          ),
-          Effect.forkScoped,
-        );
+        .pipe(Effect.forkScoped);
       events.callback("changed")(1);
       events.callback("changed")(2);
       const item = yield* Queue.take(received);
       expect(item).toBe(2);
-      expect(logs).toHaveLength(1);
-      const logged = Cause.squash(logs[0]!.cause);
+      expect(logs.records).toHaveLength(1);
+      const logged = Cause.squash(logs.records[0]!.cause);
       expect(mode === "defect" ? (logged as Error).cause : logged).toBe(error);
-      expect(logs[0]!.category).toEqual(["obsidian-events"]);
+      expect(logs.records[0]!.category).toEqual([
+        "zotlit",
+        "obsidian",
+        "obsidian-events",
+      ]);
     }),
 );
 

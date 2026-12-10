@@ -1,3 +1,4 @@
+import type { LibraryWelcome } from "#obsidian/library/host-port.ts";
 // @vitest-environment happy-dom
 import { Context, Effect } from "effect";
 import type { SettingGroup, WorkspaceLeaf } from "obsidian";
@@ -21,7 +22,7 @@ import { resourcesGroup } from "./settings-resources.ts";
 
 import { testSettingTab } from "#__fixtures__/setting-tab.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { LIBRARY_VIEW_TYPE, LibraryView } from "#desktop/library/view.ts";
+import { LIBRARY_VIEW_TYPE, LibraryView } from "#obsidian/library/view.ts";
 import { Release } from "#obsidian/release/service.ts";
 
 function renderResources(
@@ -76,7 +77,7 @@ function libraryWorkspace() {
     Object.create(LibraryView.prototype) as LibraryView,
     {
       arrive: () => {},
-      welcome: stubService<LibraryView["welcome"]>("WelcomeBanner", {
+      welcome: stubService<LibraryWelcome>("WelcomeBanner", {
         request: () => welcomeRequested.resolve(),
       }),
     },

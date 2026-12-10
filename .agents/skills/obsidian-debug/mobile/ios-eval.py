@@ -1,5 +1,6 @@
 import asyncio
 import fcntl
+import glob
 import json
 import os
 import sys
@@ -12,7 +13,18 @@ from pymobiledevice3.lockdown import create_using_usbmux
 BUNDLE = "md.obsidian"
 CALL_SECONDS = 15.0
 LOCK_PATH = os.path.join(tempfile.gettempdir(), "obsidian-ios-inspector.lock")
-EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY = 1, 2, 3, 4
+EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY, EXIT_NO_HOLD = 1, 2, 3, 4, 5
+
+
+def held_device() -> str:
+    token = os.environ.get("ZOTLIT_DEVICE_SLOT")
+    root = os.environ.get("ZOTLIT_DEVICE_DIR") or f"/tmp/zotlit-device-{os.getuid()}"
+    for path in glob.glob(os.path.join(root, "*", "slot-0", "owner.json")):
+        with open(path) as owner:
+            if json.load(owner)["token"] == token:
+                return path.split(os.sep)[-3]
+    print("NO HOLD: take the Device Slot first; pnpm device-slot --help tells how")
+    raise SystemExit(EXIT_NO_HOLD)
 
 
 def take_device(wait: float):
@@ -38,8 +50,8 @@ async def evaluate(session, expression: str):
     return await asyncio.wait_for(session.runtime_evaluate(expression, return_by_value=True), CALL_SECONDS)
 
 
-async def run(source: str, timeout: float) -> int:
-    lockdown = await create_using_usbmux()
+async def run(udid: str, source: str, timeout: float) -> int:
+    lockdown = await create_using_usbmux(serial=udid)
     async with webinspector_service(lockdown) as inspector:
         page = await InspectorJsShell.query_page(inspector, bundle_identifier=BUNDLE)
         if page is None:
@@ -78,11 +90,12 @@ async def run(source: str, timeout: float) -> int:
 
 
 def main() -> None:
+    udid = held_device()
     source = open(sys.argv[1]).read() if len(sys.argv) > 1 and sys.argv[1] != "-" else sys.stdin.read()
     timeout = float(sys.argv[2]) if len(sys.argv) > 2 else 120.0
     device = take_device(wait=timeout)
     try:
-        code = asyncio.run(asyncio.wait_for(run(source, timeout), timeout + 3 * CALL_SECONDS))
+        code = asyncio.run(asyncio.wait_for(run(udid, source, timeout), timeout + 3 * CALL_SECONDS))
     except (asyncio.TimeoutError, TimeoutError):
         print("NO ANSWER: the inspector did not reply; the page was replaced, the phone is locked, or Obsidian is in the background")
         code = EXIT_NO_ANSWER

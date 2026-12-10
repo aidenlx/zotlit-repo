@@ -1,4 +1,6 @@
-import type { AstNode, Context, Rule } from "./oxlint-ast.ts";
+import { sep } from "node:path";
+
+import type { AstNode, Context, Definition, Rule } from "./oxlint-ast.ts";
 import {
   constOf,
   declaredName,
@@ -111,7 +113,7 @@ function isEffectRun(
 const TEST_MODULES = new Set(["vitest", "@effect/vitest"]);
 const VITEST_WRAPPER = "/plugin-kernel/src/effect-vitest.ts";
 
-type CaseKind = "plain" | "effect" | "live";
+type CaseKind = "plain" | "effect";
 
 interface Tester {
   readonly module?: boolean;
@@ -147,14 +149,12 @@ function exported(name: string | undefined, testModule: boolean): Tester {
   if (!testModule) return {};
   if (name === "*") return { module: true };
   if (name === "layer") return { suite: true };
-  if (name === "live") return { kind: "live" };
   return EFFECT_TESTERS.has(name!) ? { kind: "effect" } : {};
 }
 
 function member(base: Tester, name: string | undefined): Tester {
   if (base.module) return exported(name, true);
   if (!base.kind) return base;
-  if (name === "live") return { kind: "live" };
   if (!EFFECT_TESTERS.has(name!)) return base;
   return {
     suite: base.suite || name === "layer",
@@ -174,12 +174,13 @@ function onlyCall(node: Expression): Expression | undefined {
   return call?.type === "CallExpression" ? call : undefined;
 }
 
+const isTestModule = (context: Context, source: unknown) =>
+  typeof source === "string" &&
+  (TEST_MODULES.has(source) ||
+    resolveSource(source, context.filename).endsWith(VITEST_WRAPPER));
+
 function tester(context: Context, expression: AstNode | undefined): Tester {
   const seen = new Set<AstNode>();
-  const isTestModule = (source: unknown) =>
-    typeof source === "string" &&
-    (TEST_MODULES.has(source) ||
-      resolveSource(source, context.filename).endsWith(VITEST_WRAPPER));
   const named = (node: Expression): Tester => {
     const definition = definitionOf(context, node);
     if (!definition)
@@ -190,7 +191,7 @@ function tester(context: Context, expression: AstNode | undefined): Tester {
     if (imported)
       return exported(
         imported.name === "default" ? (node.name as string) : imported.name,
-        isTestModule(imported.source),
+        isTestModule(context, imported.source),
       );
     let traced: Tester = {};
     const alias = constOf(definition);
@@ -206,10 +207,16 @@ function tester(context: Context, expression: AstNode | undefined): Tester {
       const call = definition.node.parent;
       if (
         call?.type === "CallExpression" &&
-        call.arguments?.includes(definition.node) &&
-        resolve(call.callee).suite
-      )
-        traced = { kind: "plain" };
+        call.arguments?.includes(definition.node)
+      ) {
+        if (resolve(call.callee).suite) traced = { kind: "plain" };
+        // The callback of rows.filter((it) => …) takes a value; a suite has its name before the callback.
+        else if (
+          call.callee?.type === "MemberExpression" &&
+          call.arguments[0] === definition.node
+        )
+          return {};
+      }
     }
     return traced.kind || traced.module || traced.suite
       ? traced
@@ -225,7 +232,7 @@ function tester(context: Context, expression: AstNode | undefined): Tester {
     if (node.type === "AwaitExpression") return resolve(node.argument);
     if (TRANSPARENT.has(node.type)) return resolve(node.expression);
     if (node.type === "ImportExpression")
-      return isTestModule(node.source?.value) ? { module: true } : {};
+      return isTestModule(context, node.source?.value) ? { module: true } : {};
     if (FUNCTIONS.has(node.type)) return resolve(onlyCall(node)?.callee);
     return {};
   };
@@ -254,10 +261,10 @@ export const noEffectRunInTest: Rule = {
     type: "suggestion",
     docs: {
       description:
-        "Rejects a call of an Effect run function in a plain test case; it.effect and it.live run the Effect. The rule reads the test function and the run function through their bindings: an import under another name, a const alias, a destructured name, a function that only calls a test function, and the parameter of a layer block. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
+        "Rejects a call of an Effect run function in a plain test case; it.effect runs the Effect. The rule reads the test function and the run function through their bindings: an import under another name, a const alias, a destructured name, a function that only calls a test function, and the parameter of a layer block. The test of a module that exports the run functions (X.test.ts beside X.ts) calls the run functions it imports from that module.",
     },
     messages: {
-      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock. A case on real external async is an it.live case.",
+      run: "Write this case with it.effect from @effect/vitest and yield* the Effect; it runs on the TestClock.",
     },
     schema: [],
   },
@@ -281,6 +288,53 @@ export const noEffectRunInTest: Rule = {
           enclosingCase(context, node) === "plain"
         )
           context.report({ node, messageId: "run" });
+      },
+    };
+  },
+};
+
+export const noLiveTest: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects the live test function of @effect/vitest: it.live, an import of live, and live taken from a test function or from the parameter of a layer block.",
+    },
+    messages: {
+      live: "Write it.effect: the case can await real servers, files and processes. Put only the step that sleeps or reads the time for one of them in TestClock.withLive(step) from effect/testing (policies/test-timing.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      ImportDeclaration(node) {
+        if (!isTestModule(context, node.source.value)) return;
+        for (const specifier of node.specifiers)
+          if (
+            specifier.type === "ImportSpecifier" &&
+            keyName(specifier.imported) === "live"
+          )
+            context.report({ node: specifier, messageId: "live" });
+      },
+      MemberExpression(node) {
+        if (keyName(node.property) !== "live") return;
+        const { kind, module } = tester(context, node.object);
+        if (kind || module) context.report({ node, messageId: "live" });
+      },
+      ObjectPattern(node) {
+        const live = node.properties.find(
+          (property) =>
+            property.type === "Property" && keyName(property.key) === "live",
+        );
+        const holder = node.parent as Definition["node"];
+        if (!live) return;
+        const { kind, module } = tester(context, holder.init ?? undefined);
+        const inLayer =
+          FUNCTIONS.has(holder.type) &&
+          holder.parent?.type === "CallExpression" &&
+          tester(context, holder.parent.callee).suite;
+        if (kind || module || inLayer)
+          context.report({ node: live, messageId: "live" });
       },
     };
   },
@@ -358,8 +412,8 @@ export const noRealTimerInEffectTest: Rule = {
     },
     messages: {
       timer:
-        "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. Real external async belongs in it.live.",
-      poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. Real external async belongs in it.live.",
+        "An it.effect case runs on the TestClock: sleep with Effect.sleep and advance with TestClock.adjust, or await a Queue or Deferred the code signals. A step that waits on a real server, file or process sleeps with TestClock.withLive(Effect.sleep(…)).",
+      poll: "An it.effect case waits on a signal: take a Deferred, Queue, Latch or SubscriptionRef that the fake offers, then assert. A step that polls a real server, file or process repeats an Effect in TestClock.withLive(step).",
       timerFlush:
         "A zero timer advance or an empty vi.waitFor flushes the scheduler instead of waiting for completion: await the promise or event the operation signals, or advance the fake timers past the deadline the code armed.",
       flush:
@@ -668,10 +722,103 @@ export const noNoticeMock: Rule = {
   },
 };
 
+/** The tests whose subject is the logger of a runtime. */
+const LOGGER_TESTS = [
+  "effect-log.test.ts",
+  "effect-runtime.test.ts",
+  "effect-worker-runtime.test.ts",
+  "worker/effect-log-port.test.ts",
+].map((name) => `/packages/plugin-kernel/src/${name}`);
+
+function memberKey(node: AstNode): string | undefined {
+  return node.computed && node.property?.type !== "Literal"
+    ? undefined
+    : keyName(node.property);
+}
+
+/** The module of Effect that the expression names, and "" for Effect's root namespace. */
+function effectModule(
+  context: Context,
+  node: AstNode | undefined,
+  seen = new Set<AstNode>(),
+): string | undefined {
+  if (!node || seen.has(node)) return undefined;
+  seen.add(node);
+  if (node.type === "MemberExpression")
+    return effectModule(context, node.object, seen) === ""
+      ? memberKey(node)
+      : undefined;
+  if (node.type !== "Identifier") return undefined;
+  const definition = definitionOf(context, node);
+  const alias = constOf(definition);
+  if (alias?.id.type === "Identifier")
+    return effectModule(context, alias.init, seen);
+  const imported = importOf(definition);
+  if (imported?.source === "effect")
+    return imported.name === "*" ? "" : imported.name;
+  return imported?.name === "*" && imported.source.startsWith("effect/")
+    ? imported.source.slice("effect/".length)
+    : undefined;
+}
+
+const setsLoggers = (module: string | undefined, name: string | undefined) =>
+  (module === "Logger" && (name === "layer" || name === "CurrentLoggers")) ||
+  (module === "References" && name === "CurrentLoggers");
+
+export const noLocalLogger: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects Logger.layer and CurrentLoggers in a test or a fixture of plugin code, through an import under another name, a const alias and a destructured name. Logger.make passes: a fake sink needs it. The four tests of packages/plugin-kernel whose subject is the logger of a runtime set it.",
+    },
+    messages: {
+      local:
+        "Capture plugin logs with captureLogRecords, forwardLogRecords or capturedLogQueue from @zotlit/plugin-kernel/__fixtures__/log-capture.ts. A local logger sees only the Effect that it is supplied to, so it misses the records of callbacks and other runtimes.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const filename = context.filename.split(sep).join("/");
+    if (LOGGER_TESTS.some((test) => filename.endsWith(test))) return {};
+    return {
+      ImportDeclaration(node) {
+        const source = node.source.value;
+        if (node.importKind === "type" || !source.startsWith("effect/")) return;
+        const specifiers: readonly ImportSpecifier[] = node.specifiers;
+        for (const { imported } of specifiers)
+          if (
+            setsLoggers(
+              source.slice("effect/".length),
+              imported?.name ?? imported?.value,
+            )
+          )
+            context.report({ node, messageId: "local" });
+      },
+      MemberExpression(node) {
+        const member = node as AstNode;
+        if (
+          setsLoggers(effectModule(context, member.object), memberKey(member))
+        )
+          context.report({ node, messageId: "local" });
+      },
+      VariableDeclarator(node) {
+        const { id, init } = node as { id: Expression; init: AstNode | null };
+        if (id.type !== "ObjectPattern" || !init) return;
+        const module = effectModule(context, init);
+        if (id.properties?.some(({ key }) => setsLoggers(module, keyName(key))))
+          context.report({ node, messageId: "local" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-effect-tests" },
   rules: {
     "no-effect-run-in-test": noEffectRunInTest,
+    "no-live-test": noLiveTest,
+    "no-local-logger": noLocalLogger,
     "no-notice-mock": noNoticeMock,
     "no-real-timer-in-effect-test": noRealTimerInEffectTest,
     "service-stub": serviceStub,
