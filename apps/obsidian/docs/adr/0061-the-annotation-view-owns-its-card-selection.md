@@ -19,3 +19,13 @@ Under the mirror, a card could be selected only while an Obsidian PDF view was b
 - Pinned and a Literature Note tab bind no reader. Two views bound to the same Obsidian PDF view share a selection through that reader.
 - Multi-selection uses Zotero's gestures: Cmd/Ctrl-click toggles a card, Shift-click takes a range in list order, and Cmd/Ctrl+A takes every visible card. Keys go through the view's `Scope`.
 - The card list is a multi-select `grid` of `row`s that carry `aria-selected`, not a `listbox`, because each card holds controls and a `listbox` option cannot.
+
+Give the grid a hidden accessible name so Obsidian does not show a tooltip across the list.
+
+## Keyboard ownership and reader synchronization
+
+Text fields and composite widgets own their own keys. Delete and Backspace both erase the selection when the list owns the key because some Mac keyboards use Backspace for the key labeled Delete.
+
+Ignore the immediate echo of a selection the layout just sent so it keeps the Card Selection anchor and focus. When a filter, group change, or list update hides selected cards, prune them and share the reduced selection through the bound ZotLit PDF Reader, except while the reader has a selection waiting. Showing a pruned card again does not restore its selection.
+
+A group key can contain arbitrary characters, so locate a Card Place by comparing its identity instead of interpolating it into a CSS selector.

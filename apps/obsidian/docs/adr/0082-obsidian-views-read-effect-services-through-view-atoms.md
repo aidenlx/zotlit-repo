@@ -21,11 +21,18 @@ Each of these broke the first migrations.
 - **Failure before the previous value.** `AsyncResult.value` returns the previous success from a Failure. Check `AsyncResult.isFailure` first when a failed read must show.
 - **Interruptible reads.** `Effect.tryPromise` interrupts its Promise only when the try function takes the `signal` parameter. A test fake that ignores the signal holds a shared permit after its leaf closes.
 - **Stream atoms.** A Stream atom's error type includes `NoSuchElementError`, and its result stays `waiting` until the Stream ends. `Stream.scan` takes its initial value as a function.
+- **Service methods.** Each method of a view service's tag is `Effect.fn("<Tag>.<method>")`, as for every Effect service.
 - **Test timing.** A test waits on a completion signal: a model's `loaded` result no longer `waiting`, the previews out of `loading`, a fake's `cancelled` list. Counted `yieldToMain` turns break when the scheduler changes.
+- **Test registries.** A test makes its registry with `makeExplorerHost`, `makeCitedByHost` or `scopedViewRegistry`. Each sets the zero idle delay with a 1 ms timeout resolution, and a zero resolution makes every node timeout `NaN`. `scopedViewRegistry` disposes the registry with the test's scope, a failed assertion included.
 - **Reading after release.** `registry.get` on a released atom builds its node again and keeps it alive. A test checks a closed leaf through what its close interrupted, not through its state.
+- **Unread services.** A test host merges `layerUnreadViewServices` first, so its registry context holds every `ViewServices` tag; a service the test reads, merged after it, takes its place.
 
 ## Consequences
 
 - A view's reads stop when its leaf closes, and one service Stream serves every leaf.
 - `effect/reactivity` and `@effect/atom-react` are unstable APIs; `effecttsgo/unstable-api-usage` reports each use, and an Effect upgrade may change them.
 - Code outside the view atoms, such as the platform layer, the popovers, and the PDF annotation binding, keeps `bridge.subscribe` as its seam to the services.
+
+## Host test context
+
+Keep the registry's seeded service context alive so a later view cannot fall back to an unseeded runtime. Retain unobserved nodes briefly to bridge the time between render and Preact's subscription after paint. Use a positive timer resolution so the registry can schedule expiry. Dispose the registry before the services it reads.

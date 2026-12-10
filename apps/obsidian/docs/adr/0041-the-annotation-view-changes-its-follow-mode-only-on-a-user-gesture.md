@@ -15,3 +15,17 @@ An Annotation View instance shows the Attachment its Follow Mode selects: Active
 - Active Tab adds to the view only what the active leaf cannot show. With a Literature Note or an Obsidian PDF view in front, the Item title and creators stay hidden, and the attachment picker appears only when a note's Item has more than one attachment. Zotero Reader and Pinned show the identity block, because nothing else on screen names the Item.
 - "Zotero reader closed" uses the Companion event `reader/inactive`, sent when the focused Zotero tab or window is no longer a reader. The Obsidian side keeps the last Reader Session target and flags it closed.
 - Mode and pin persist in the view's workspace state, so each Annotation View instance keeps its own choice across restarts; no plugin setting holds a default.
+
+Expose the same Follow Mode gestures in the view and command palette. Commands target the focused Annotation View, or the first open one, and appear only when the gesture applies. Give each command a unique ID and name because the host keys registration by ID. Returning from a non-file pane can reactivate the same note key, so activation and note identity are separate signals.
+
+Save the workspace when a user gesture changes Follow Mode. On restore, keep a supported mode even if its source is temporarily unavailable. Fall back to the default for an unknown mode or a pin without an Item. Subscribe to the active PDF's Reader Session only while following Active Tab. Read the session from the view itself because two tabs can show the same file for different Attachments. Zotero Reader follow needs live updates and can offer to turn them on.
+
+A mode change clears Card Selection before the new reader publishes its own.
+
+Refresh remains a user gesture when the source stops answering.
+
+A standalone Attachment can show without an Item, so in that state offer the Item picker instead of pinning the current view. Keep the current pin when its Item cannot resolve, and give that state its own message.
+
+## Resolve and restore a Follow Mode
+
+Restore the workspace's mode and pin when they parse. Accept the former mode names and `linkedIndexedKey` for linked pins.

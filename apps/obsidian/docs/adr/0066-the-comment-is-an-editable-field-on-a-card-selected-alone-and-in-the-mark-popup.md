@@ -17,6 +17,22 @@ An earlier design gave each field an explicit control — a pencil in a gutter b
 - The creation Mark Popup keeps one primary button, named for what it creates (**Highlight** or **Underline**), because creation is a commit the user must see.
 - A held draft continues with a click on its text, the same gesture as a comment with no draft.
 
+Use a separate accessible label for the field because Obsidian displays an element's `aria-label` as a pointer tooltip.
+
+When an event can come from a pop-out window, use Obsidian's cross-window `instanceOf` to check whether its target lies in the open field.
+
+Open one card editor at a time. Select the card alone and save and close the previous editor before opening the next one.
+
 ## Shared editor sheet and field behavior
 
+A click on resting text starts editing at its pointer location only if it did not follow a link or select text in that field. Read the selection through the field's own document to support pop-outs.
+
+CodeMirror stores Zotero's inline syntax verbatim. Send small formatting edits and mark external text replacements so they preserve the local caret and do not count as user edits or enter undo history.
+
+Keep the rendered comment's node when a card becomes selected alone so its text selection survives.
+
+A closing editor clears the editing target only while it still owns it. This lets a late unmount leave the replacement editor open.
+
 Interpret the attribute-free `b`, `i`, `sub`, and `sup` pairs and line feeds from Zotero's stored syntax. The parser is intended to find the earliest opening tag with a closing partner, parse its contents recursively, and leave unmatched or crossing tags as literal text. Keep ordinary angle brackets in prose. Use the same complete pairs for copying plain text. [Zotero formatting and parsing](https://github.com/zotero/zotero/blob/9.0.3/reader/src/common/components/common/editor.js#L66)
+
+Create-mode comment entry submits with the named create button or Ctrl/Command+Enter. The text travels with the create and has no independent draft or manual save action.

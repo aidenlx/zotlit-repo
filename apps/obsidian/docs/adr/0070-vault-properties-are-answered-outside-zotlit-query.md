@@ -15,6 +15,34 @@ A Query View property `vault.<name>` is a vault property: the value of the front
 - A vault sort over a large library stops at a fixed cap of engine rows and shows the truncation indicator.
 - Later work on `@zotlit/item-query` keeps `vault.` out of its own namespace.
 
+## Planning and sort order
+
+Treat unsupported values such as maps as null.
+
+A layout that cannot show it keeps its saved position for a switch back. Reserve Obsidian and ZotLit system keys from editable vault properties. Name a vault property by its frontmatter key and identify it as coming from the note, since the database may hold a newer value.
+
+Use bracket access for conditions on Vault Properties so names with hyphens remain valid.
+
+Share one Profile-managed key read by note path across its cells. Key the atom family by path so structural hashing does not traverse the cyclic Obsidian file object.
+
+## Editing Vault Properties
+
+Use the enclosing Literature Note for its own Item. Other rows use the most recently modified note for that Item. Read its modification time live because a body edit can change the rank without an index event.
+
+Opening an editor does not create a note. Write only the selected frontmatter key through the active editor when the note is open. Keep the key with a null value when clearing it. A Profile-managed key stays read-only because an update would replace it. The cell can render before its Profile lookup finishes, but the write waits for the lookup before updating the note.
+
+Give the cell and its fields an accessible name from a hidden element so Obsidian does not draw that name as a tooltip across the next row. List items use position because values can repeat.
+
+An invalid draft leaves the value alone. Keep existing repeated list items, and skip an edit or addition that would introduce a duplicate.
+
+Use the current textarea value because the host's suggester treats the textarea as contenteditable. Leave the list unhighlighted until typing and wait for typing when the host cannot clear its highlight.
+
+While a menu is open, let the menu receive navigation and Enter, and consume Escape and unhandled keys so they do not edit the pill beneath it. Move focus before removing a focused pill so the change does not end the edit through blur. Observe truncation in the chip's current window so it can show the full value as a tooltip after migration to a pop-out.
+
 ## Benchmark
 
-The benchmark can also copy `ZOTLIT_BENCH_REAL` into scratch storage with a read-only connection. Shut down Zotero before measuring its database because the immutable connection cannot read pending WAL writes.
+Run `pnpm --filter @zotlit/query-views bench` for mixed Vault Property and Zotero queries. Its Map of fixture notes gives a lower bound for planning time because the real view reads the Note Index and metadata cache.
+
+Set `ZOTLIT_BENCH_SIZES` for Item counts, `ZOTLIT_BENCH_RUNS` for measured repetitions, and `ZOTLIT_BENCH_OUT` for the JSON output path. The benchmark can also copy `ZOTLIT_BENCH_REAL` into scratch storage with a read-only connection. Shut down Zotero before measuring its database because the immutable connection cannot read pending WAL writes.
+
+The plugin exposes the live query measurement port only in development builds.

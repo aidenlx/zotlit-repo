@@ -20,3 +20,9 @@ A long Table mounts only the rows near the screen (PR [#2023](https://github.com
 - **Hold the widths of the first window, long Tables only.** Later, longer text is cut, it needs a new measurement on pane resize and on a change of columns, and short and long Tables follow different rules.
 - **Measure each column's longest value, as Bases does.** Bases measures the header and the value with the most characters across all rows, clamped to 40–300 px. For a Query View that means rendering a measuring row for every column after each result and each change of columns, and the widest-looking value is not always the one with the most characters.
 - **One half of `--bases-table-column-max-width` (150 px) for later columns** (dropped): too narrow to show the full header of a Literature Note Property column such as "reading-status (note)".
+
+Measure the default gutter from the header's expand-button space, so virtualization cannot move it.
+
+Follow the drag in the source window so it can leave the Table and still clean up. Accept only drops inside the Table with an on-screen order that still matches the live view. Show the width while dragging, save it on release, and restore the old width on cancellation. Suppress the click from the release so a mobile resize cannot open the column menu. Start the desktop scrollbar track below the header and enable the browser's styled scrollbar parts so the track cannot take a press from the resize handle.
+
+When rows follow host rank, leave header sorting unavailable and hide sort marks.

@@ -18,10 +18,15 @@ A single-use key pays for one write request. Supporting it took its own capabili
 
 - Allow's key stays in Zotero's key store. An unused single-use key has no expiry, and the Local API has no revoke; Zotero's **Clear** removes it. The key permits only writes to a database every local process can already read, the reasoning of [ADR 0037](0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md).
 - When the key from Always Allow cannot be saved to SecretStorage, ZotLit discards it too and says **ZotLit could not save the permission on this device.** Zotero keeps that remembered key until it is cleared.
+- Every **Allow editing** entry reports the answer the same way: a saved grant, an Allow, or a failed save each show their notice. When the researcher denies or declines a grant, the capability returns to **Allow editing** without a notice.
 - Comment drafts always save automatically. A held draft still waits for an explicit **Save comment** ([ADR 0087](0087-annotation-drafts-and-pending-writes-stay-in-memory-per-field.md)).
 - Closing ZotLit's confirmation keeps ZotLit read-only and leaves Zotero's remembered key unused. The Local API has no revoke route. Zotero's **Clear** removes this key as it does an unused Allow key.
 
 A grant requires confirmation and a successful save. A grant discarded at either step leaves the capability at authorization required, as a denial or an Allow does. [Capability mapping](../../../../packages/annotations/src/obsidian/annotation-repository/capability.ts)
+
+An already armed tool must recheck capability when the pointer releases, since editing can become unavailable after the press.
+
+If editing already works, let the gesture act without a blocked notice. Otherwise probe and send a report for the Attachment. A report never invokes authorization. Allow editing remains an explicit action in settings.
 
 When the researcher closes Zotero's dialog, Gecko returns button index 1.
 Zotero records that answer as Always Allow and sends a remembered grant.

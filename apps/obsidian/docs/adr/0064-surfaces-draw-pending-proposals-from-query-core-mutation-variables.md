@@ -25,3 +25,25 @@ A comment saved behind a comment save in flight coalesces: a waiting comment mut
 - One signal carries everything the repository holds about one Annotation beside its record. `annotation-changed` replaces `mutation-changed`, `comment-draft-changed`, `comment-draft-hidden`, and `annotation-deleted`. A surface re-reads one snapshot, `annotationState(key)`: the `MutationState`, the comment draft, the tag draft, `hidden` (a database switch hid a draft, so its editor closes with nothing to save), and `gone`. The record stays on `annotations-changed`.
 - `gone` is true for every Annotation that a complete read no longer answers, with a draft or without, so the Annotation View and the Reader Surface State use one rule to close its editors and drop its record.
 - One rule decides the tag names and the comment text that every surface draws (`shownTagNames`, `shownComment`): the draft's value while it is edited, held, or failed, and the record's value, which holds the Pending Proposal, from the moment the draft saves.
+
+When a blur starts a text save and Escape closes the editor, keep the typed text visible while the save is pending.
+
+Submit an editor's closing write on the plugin-lifetime command so closing the editor or its view leaves the write running until completion or plugin unload.
+
+Retrying starts from the value Zotero holds. Discard keeps that value and drops the draft.
+
+## Shared editor and conflict presentation
+
+Use the text draft in an open editor even during a save because later typing can be newer.
+
+Preserve the panel DOM for equal content, reasons and actions so an update cannot remove a button between pointer press and release.
+
+Resolve a rejected write silently when the fresh value already equals what the edit asked for.
+
+A queued command sends nothing if the repository closes before the command starts. Keep the Annotation visible until Zotero acknowledges its deletion. Leave high-frequency card state accessors untraced because the Annotation View calls them per Annotation or per field.
+
+Run Annotation mutations with Query Core's network mode set to always because the Local API is on the same device.
+
+Keep the Pending Proposal on a refresh that returns the old value while the write is in flight. The proposal expires on refusal and the read-back value supplies both the card and the conflict.
+
+A plugin unload interrupt passes through without a write notice.

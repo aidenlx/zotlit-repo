@@ -14,9 +14,22 @@ Only Zotero's reader computes a PDF Annotation's Sort Index and Page Label; the 
 - A Sort Index is computed at creation and recomputed on a Geometry Edit, the one edit Zotero's own reader recomputes it for. The new value comes from the moved position through the same text structure call a creation makes, from the unrounded geometry, and travels in the same patch as the position and, for a highlight or underline, the quoted text. The Page Label is not recomputed, because a Geometry Edit keeps the page. Colour and comment edits send no Sort Index.
 - Parity means parity with the pinned fork. Drift across Zotero versions is accepted, as Zotero's own import worker already produces it.
 
+## Mapping the browser selection
+
+`selection-capture.ts` reads the existing browser text layers and passes
+UTF-16 offsets, layer text, and rectangles to the text structure port. It
+clamps the selected range to each text layer. Measuring only selected text
+nodes prevents a range across a page break from capturing whole-page boxes
+for the canvas or end-of-content elements. The code uses the constants on
+the Range instance so clipping also works in pop-out windows.
+
 ## Text structure, labels, and range parity
 
-Two caches hold a
+Each Reader Session shares an in-flight page extraction and keeps successful
+results for synchronous text rotation. The close signal releases pending
+Sort Index and Page Label requests when PDF.js stops answering. A blocked
+Sort Index read rejects and a blocked label read can use the page number.
+The host starts one shared Page Label pass when idle. Two caches hold a
 page's text: the page memo of the text structure session and the Reader's
 per-document text map, which the session reads through. Each cache deletes an
 entry when its read rejects so the next request reads the page again (evicting
@@ -33,3 +46,19 @@ Accepted limits:
 - The Page Label heuristic, a verbatim copy of Zotero's code, catches a page failure and returns no labels. The session then uses physical page numbers until it ends.
 
 The failure is rare and unmeasured: it needs a temporary extraction error in the PDF worker on a live document.
+
+The golden oracle loads the pinned Zotero sources directly.
+The test requires clean checkouts of the pinned root, Reader, and
+pdf.js revisions, and reports why it skips when those are unavailable.
+The special Fixture PDFs must still cover the rotated and multi-column
+layouts they were generated to exercise.
+
+A geometry undo restores both the position and its Sort Index. A restore supplies the stored index because the Zotero create request requires it.
+
+Normalize color values to lower-case hexadecimal as required by Zotero's shared color setter.
+
+A save from the Quoted Text editor sends only the text and version. A Zotero-side Geometry Edit can change that text, so a draft can conflict even when the researcher made no geometry change.
+
+### Geometry edit input
+
+A reply from a drag cancelled with Escape must leave a new drag on the same handle alone. A view that closes before placement completes sends no write.

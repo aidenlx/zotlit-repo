@@ -14,3 +14,17 @@ The Companion offers "Open PDF in Obsidian" on an item row, an attachment row, a
 - The `file:` prefix is undocumented. It is read from the 1.14.2 bundle and confirmed live on that version alone, so an Obsidian upgrade is a place this can break silently; the feature fails to a notice rather than to a wrong file.
 - An Attachment already inside the vault opens by its vault-relative path. `Vault.fileMap` is keyed that way, so the `file:` spelling would miss it and build a second representation of one file, and the PDF annotation editor binds per path.
 - The two readers disagree on what qualifies, and the glossary says so: a Zotero-Openable Attachment is any file the path names, an Obsidian-Openable Attachment is a PDF. One seam carries both rules.
+
+## Attachment lookup and picker
+
+Read the Item and its Attachments from one ZoteroReads Snapshot so a database swap cannot mix an Item ID from one database with rows from another.
+
+Use a vault-relative path for files inside the vault and prefix a normalized external path with `file:`. Include a separator in the containment check so a sibling directory with the same prefix stays outside. On case-insensitive platforms compare case-folded paths and return the original normalized spelling, which the vault's file map needs. Split the label at either path separator because synced rows can come from another operating system.
+
+Resolve the file through the Vault immediately before opening it. Report a missing file to the caller so it can show a notice or use a Zotero fallback. Append the encoded Attachment key to the original subpath so the reader can distinguish Attachments that share a file and preserve the host's page and annotation parameters. Run any follow-up only after the reader reports an open. At the Promise boundary, use an empty result for a failed database lookup and `undefined` for unload so cancellation does not trigger an empty-attachment notice.
+
+Take a button's bounds and owner document before an asynchronous refresh because the event's current target becomes null after dispatch.
+
+When the explicit protocol pane is present, use it for the open even if the picker selection uses a modifier.
+
+The Attachment suggester overrides Obsidian's single-line clipping so users can compare the full filenames of similarly named Attachments. [Annotation View stylesheet](../../../../packages/annotations/src/obsidian/annot-view/style.css)

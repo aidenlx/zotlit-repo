@@ -17,3 +17,7 @@ Zotero's reader, its canvas renderer, its Excerpt Image renderer, and its PDF ex
 - A stroke whose rounded position would pass the sixty-five-thousand-character ceiling ends there: the finished part is created as its own Annotation, and the stroke continues with the pointer and the tool held, as a new part that begins at the finished part's last point and takes the next sample, so the two Annotations meet. The new part is measured afresh. The length is measured in full only near the ceiling, because one more sample adds at most seven smoothed points.
 - The width is one value per Annotation, chosen from a short set of Zotero's own width steps (0.4, 1, 2, 3, 5, 8, and 12 points) before the press, and fixed for the stroke. Colour is fixed at the press too.
 - Handwriting one word gives several Annotations.
+
+A sent stroke can finish when the view closes, while queued strokes cancel with the view. Remove a refused pending stroke.
+
+Disable touch panning over pages while ink is armed, because the browser decides touch handling at contact.

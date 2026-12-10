@@ -22,7 +22,10 @@ Zotero's reader works the other way: it creates an empty text Annotation at the 
 
 ## Textarea behavior
 
-The textarea uses the exact width of the fitted box, with no minimum
+`text-draft.ts` uses a plain textarea at one CSS pixel per PDF point and
+scales the whole box to the page. This avoids per-glyph rounding at small
+zoom. The same box, font, rotation, and darkened color guide the saved
+mark. The textarea uses the exact width of the fitted box, with no minimum
 width so a narrow fitted box shows at its own width, and the saved mark
 wraps at that same width so saved lines stay inside the stored box. When
 the fit sizes a multiline box to its widest line, it adds one point to
@@ -34,3 +37,17 @@ Accepted limits:
 
 - A box that the fit sizes to its widest line is one point wider than Zotero's fit of the same text.
 - The DOM measures the textarea and the canvas measures the saved mark. A line whose two measures fall on different sides of the box width can wrap differently after save. The difference is below one pixel.
+
+While focused, the textarea holds its own Scope above the PDF view. During IME composition the key stays with the input method. A page re-render can detach it briefly, so blur finishes only if it is still on the page when the microtask runs. Removal releases the Scope even if no blur fires.
+
+## Geometry and fitting
+
+The normal single-line width caps at 300 points.
+
+## Host font and text draft styles
+
+The draft textarea uses its fitted box and font through CSS properties. Its selectors cover the interactive states where Obsidian applies unlayered textarea styles, so the draft looks like page text throughout editing.
+
+Retain the Text Draft's document structure and start its page and Page Label reads when the draft opens, since the Reader can release the document before disposing its surfaces. Run placement and submission to completion during disposal because the typed text has no other copy.
+
+Keep the Text Draft textarea through page repaints and reattach it with focus when its page rebuilds. Skip the binding's focus-triggered refresh for this textarea, since opening the draft would race its eventual create.

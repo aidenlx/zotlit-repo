@@ -18,5 +18,12 @@ The search box of the Library View asks the worker search (`SearchItems`, throug
 - A search of only `tag:` tokens asks `SearchItems` nothing: the tags become `tags.contains("…")` filters and the rows keep the view's sort.
 - The search asks for at most 500 hits (`LIBRARY_SEARCH_LIMIT`), under the row limit of 1,000 (ADR 0071), so the limit never cuts a hit before the host puts the rows in rank order. The host reorders through the `rank` hook of the Query View.
 - "Search all libraries" searches every Library the Library Scope can reach in this database, the set the quick switcher searches, and drops the Collection condition. It lasts until a tree node is picked or the search is cleared, and is not part of the document. On Recent, which already reads the Library Scope, it is not offered, and the header reads "N matches in Recent".
+- The search text is saved after a 500 ms pause and on close. The command and the ribbon put the cursor in the search box; a tab restored at startup does not take it from the editor. Escape clears the box, and on an empty box goes on to the view.
 - The Query View's own toolbar search, a text filter of the rows on screen, is a second search behaviour beside this one; the Library View does not offer it: `QueryView.can` has a `search` flag that `displayOnly` turns off ([#1543](https://github.com/aidenlx/zotlit/issues/1543)).
 - The key set is asked again whenever the database changes, not only when the text or the Libraries change, so a renamed Item joins or leaves the results like any other row.
+
+Export keeps the tree node's Library restriction as a filter because a Query File tab already supplies its own Library Scope. The save dialog reports the search and vault-only facets that a Query File cannot represent.
+
+## Search controls and results
+
+Skip unavailable groups in a saved scope when some Libraries remain. If all are unavailable, keep the saved scope so the query can name the missing Library.

@@ -4,7 +4,7 @@ Zotero can remove an Excerpt Image after an ink colour or position change, and i
 
 This contract covers image and ink Excerpt Images in the Annotation View, annotation insertion, and Literature Note creation and update, with neither reader open. Imported Notes use it where annotation-template mode already requests live Annotation data; ordinary Child Note image snapshots retain their existing meaning.
 
-Rendering targets equivalent PDF content, crop geometry, and ink appearance. Differences in antialiasing and other engine-specific pixels are acceptable.
+Rendering targets equivalent PDF content, crop geometry, and ink appearance. Differences in antialiasing and other engine-specific pixels are acceptable. This replaces the coupling of derived-image generation to future image and ink creation in [Scope derived excerpt images for this milestone](https://github.com/aidenlx/zotlit/issues/826#issuecomment-5694174793).
 
 Durable vault images refresh during note update or re-import. Existing notes retain their saved images between those operations; the Annotation View refreshes independently. Durable generated embeds require Attachment Import to be enabled. With it disabled, note output retains a source link and an explicit unavailable-image fallback.
 
@@ -23,3 +23,19 @@ When the PDF is unavailable, ZotLit can reuse its own cached image if the Annota
 On-demand rendering must complete with neither PDF reader open and while Obsidian is minimized or in the background. Runtime verification must prove this behavior, including the installed PDF.js animation-frame scheduling. The source-based feasibility research does not yet establish that acceptance criterion.
 
 The subsequent trial on Obsidian 1.14.2 with PDF.js 5.3.34 rendered image and ink excerpts with zero PDF readers open. Ordinary display rendering timed out in a minimized window; switching only the matching internal render task to promise scheduling completed while minimized and produced byte-identical PNGs to foreground display rendering for the tested excerpts. Production integration must guard this private scheduling seam and retain display intent. This evidence covers the tested runtime and fixtures; compatibility and broader PDF coverage remain implementation checks.
+
+## Annotation Card image ownership
+
+A committed image keeps its object URL through reads or failed replacement attempts.
+
+Separate the stable display identity of an Annotation and source from the fingerprint of the required pixels. This keeps the previous image visible during pixel changes and avoids new demands when a refresh changes only tags, comment or record version. If an image passes the format check and fails to decode, show the unavailable message until another image arrives.
+
+### Durable assets and note preparation
+
+Keep an earlier referenced asset on a failed refresh only when its path stays within the vault after resolving symlinks and the source can claim it. Accept the current and previous ownership identities. A legacy filename contains no source identity, so require a byte match with the current source's Zotero image.
+
+Hold one publication gate per destination. Write complete bytes to a hidden temporary file so Obsidian's watcher does not index it. Use an exclusive hard link to publish without overwriting an existing asset. Link creation and recording ownership are one uninterruptible step. Verify the destination and reconcile it into the vault before returning the link so the first embed can resolve it. On interruption or a stale target, remove only the destination this call created. A mixed interrupt and failure still triggers rollback. An ordinary registration failure leaves the immutable content for a later caller. [Materialization](../../../../packages/annotations/src/desktop/excerpt-image/materialize.ts) · [Preparation](../../../../packages/annotations/src/desktop/excerpt-image/prepare.ts)
+
+Read the loaded note's text or the vault copy when finding links to an existing Excerpt Image. The asynchronous metadata cache can still describe the old note.
+
+The local Annotation Image command retains its own envelope and uses Item Query diagnostic codes. Its caller receives PNG even when the shared cache uses WebP. Wait for a native write to finish before removing the stage because the write can outlast its caller's wait.

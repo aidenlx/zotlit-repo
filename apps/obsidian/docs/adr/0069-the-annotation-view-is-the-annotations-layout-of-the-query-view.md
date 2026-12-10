@@ -16,6 +16,8 @@ One Query View draws a Query File in its tab, a Query File embed, a Query Block 
 - The query reads the Zotero database and can lag behind a Local API write. The Annotations Layout shows live records from the Annotation Repository in the order and groups the query gives, so a card edit shows at once.
 - [ADR 0047](0047-annotation-reading-is-continuous-and-editing-is-an-added-capability.md) still holds in every host: reading never waits for the Editing Capability.
 
+The Annotation Suggester reserves triggers that overlap the Citation Suggester or Obsidian's link suggester. Whitespace and the At Trigger marker are also unavailable.
+
 Search the readable content of Zotero annotation text and comments. Paired inline formatting contributes its contents, and ordinary angle brackets remain searchable. Each surface reads Zotero's stored formatting by its own rule ([#149](https://github.com/aidenlx/zotlit-repo/issues/149)):
 
 - **Display.** The resting card converts the comment through Turndown with an HTML DOM, and the Quoted Text goes through `sanitizeHTMLToDom`. An unmatched tag becomes formatting.
@@ -23,3 +25,43 @@ Search the readable content of Zotero annotation text and comments. Paired inlin
 - **Search.** The sidebar search and the Annotation Suggester remove each recognized `b`, `i`, `sub` and `sup` tag on its own ([visible text](../../../../packages/query-views/src/core/item-query/visible-text.ts)). A search for a literal unmatched tag, such as `<sub>`, finds nothing.
 
 Accepted limit: the three surfaces disagree on a literal unmatched formatting tag, and a change to search alone cannot make them agree. Literal formatting tags in comments and Quoted Text are rare.
+
+## Sidebar filters, export, and reveal
+
+Keep the followed Attachment filter outside the dialog's editable Match tree. The Attachment can change while the dialog is open.
+
+## Suggester search and insertion
+
+Cancel the previous search on a new keystroke. A superseded request returns null, which Obsidian skips. An empty list would instead close the popup.
+
+## Staging the next Item
+
+Dispose the old Item's save subscriptions before updating state for a different Item. Store subscriptions fire synchronously, so the old listener could otherwise save the new state under the old Item's key. A reload of the same Item keeps the subscriptions so a choice made while loading is retained.
+
+Closing the view saves an open card editor and unmounts its cards.
+
+## Annotation Card styling in Obsidian
+
+Align task checkboxes with the card's list indentation because Obsidian's checkbox alignment targets Reading view.
+
+## Annotation View presentation
+
+Read stable slices from the store and derive header and body with memoized values. The external store compares snapshot references, so a selector that constructs each result at read time cannot settle.
+
+Give it a hidden label and use a text input so the browser does not consume Escape to clear a native search field.
+
+Leave bottom padding and scroll padding so the last or newly focused card can clear Obsidian's fixed status bar.
+
+## Insertion placement and lifetime
+
+Capture the editor and destination before asynchronous preparation. Track the range as unrelated edits move it. Remove the range tracker before the commit so the edit cannot cancel itself. Use CodeMirror's nearest drop position, which can locate a drop over an empty line.
+
+Other citation forms leave a trailing space so a bare key cannot reopen the Citation Suggester.
+
+## Annotation Filter and header presentation
+
+Key Tags by name because the Local API provides no numeric Tag identifier. Prune saved values that no longer occur in the loaded Annotations so a filter cannot act invisibly. Reject the old numeric Tag shape on load.
+
+## View model lifetime
+
+Mount each leaf's writable atoms from construction to close because a registry can release unread atom state on a later task. Keep the Query View's store exports available over this model for existing consumers.

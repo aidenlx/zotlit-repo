@@ -13,3 +13,9 @@ The Papers Layout is a fifth Layout of the Query View for the Items dataset, nex
 
 - The Query View host contract gains the list of Layouts it offers; a host that names none offers every Layout of the dataset, as today. Under `displayOnly` (ADR 0071) a host that offers one Layout shows no view menu at all. A host that gives `saveAs` shows "Save as query file" as a toolbar button ([#1553](https://github.com/aidenlx/zotlit/issues/1553)); the saved file uses the Papers Layout, so it opens on the rows the Library View showed, with the Table and every other control one click away.
 - A row has no reading-state line: three lines per paper with an Annotation count read as noise in a list meant for finding a paper. The row reads only the title, creators, date, Venue and Attachment kinds, not the Annotation colours. The reason the host gives the row, when it gives one (ADR 0076), ends the second line. The Literature Note shows as the note icon at the end of the row; the Annotated facet and the Reading Card carry the rest of the Reading State.
+
+Choose a Lucide icon included in Obsidian for each top-level Zotero Item type.
+Reserve the PDF icon for a PDF attachment indicator, so articles use their
+periodical icon. Use a document icon for unknown types. Keep Show in Library
+behind a capability provided by the Library View so other surfaces can
+request it without the App.

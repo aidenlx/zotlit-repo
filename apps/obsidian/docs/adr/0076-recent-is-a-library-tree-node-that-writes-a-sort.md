@@ -14,4 +14,7 @@ Recent, at the top of the Library Tree, writes a sort, not a filter: it selects 
 - The quick switcher's empty query and Recent share one last-activity sort ([#1532](https://github.com/aidenlx/zotlit/issues/1532)).
 - The reason is text the host gives each row through `QueryViewHost.reason(row)`, not a filter, a sort, a Formula or a Visible Property: the [#1532](https://github.com/aidenlx/zotlit/issues/1532) ledger reason has no Formula form. The second line of a Papers row ends with it; the Table shows none.
 - Recent reads the Libraries of the Library Scope that the database holds; "Show all libraries" does not widen it.
+- Selecting Recent writes its sort (`RECENT_SORT`, `lastActivity DESC`). A later sort change is saved and Recent stays selected; selecting Recent again writes its sort again. Leaving Recent clears its own sort, so the next node opens unsorted; a sort the researcher changed while on Recent is theirs and stays.
 - "Save as query file" on Recent writes no `library ==` filter, so the file reads the Library Scope as Recent does.
+
+Read the ledger's Use kind only if it has the same instant as the query result. A replaced ledger entry is reflected after the query reruns.

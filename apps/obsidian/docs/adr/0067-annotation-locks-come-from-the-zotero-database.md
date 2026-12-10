@@ -12,4 +12,18 @@ The lock facts sit beside the record set, so [ADR 0034](0034-the-annotation-sour
 
 ## Consequences
 
+- The rule follows Zotero's reader verb by verb: `external` refuses every edit and delete; `another-user` refuses every edit, tags included, but allows delete.
+- Unknown facts mean not locked — the database was never read for the Attachment, the Annotation is not yet in the copy ZotLit reads, or no account `userID` exists. Zotero itself counts a missing creator or current user as the author. A new External Annotation stays editable until the copy is read again. A read of the database that fails keeps the locks the last read gave the Attachment, so a known lock does not fall away.
+- A group verb on a Card Selection is all or nothing, as in Zotero's reader: it is refused when any selected Annotation refuses it.
+- An undo or redo whose History Step targets a Locked Annotation is refused with the Lock Reason, and the step stays. Undoing the delete of another user's Annotation restores it under a new key with the current user as creator, so it is no longer locked.
 - A `500` from a missed lock keeps its `invalid-response` mapping; ZotLit does not infer a lock from it.
+
+Apply the Attachment's Editing Capability before checking individual Lock Reasons so the user can see and resolve an authorization requirement first.
+
+When a lock appears during editing, keep the existing draft and stop new input and automatic or explicit saves. The read-only editor shows the reason and a held draft can be discarded. A blocked group action leaves the other drafts and records alone.
+
+A generation change leaves the prior locks in place until the new read can refresh them.
+
+Read the lock before sending a write. The lock can disappear from the database as soon as Zotero deletes the Annotation. A lock refusal preserves any standing conflict and publishes no Pending Proposal. A single refusal prevents every request and preserves every draft.
+
+When a lock blocks a text edit, keep the draft already held and refuse the save before it becomes pending, including a save queued behind an earlier write.

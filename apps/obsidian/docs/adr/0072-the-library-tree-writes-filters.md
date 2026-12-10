@@ -20,3 +20,11 @@ Selecting a node in the Library Tree changes the query of the Library View; the 
 - The vault conditions run before the row limit (ADR 0071), so Has note and Unread never hide a match that a smaller page would have shown.
 - The facets stay on during a search and during "Search all libraries", which drops the Collection condition but not the facets (ADR 0073). Facets combine with Recent as with any node.
 - The list heading is a title block: the node's icon in a soft tile, the Collection path above the name as a breadcrumb, the name in the interface face, semibold and one step above the body text rather than a display size, with a smaller icon tile (the list heading is chrome a researcher glances at, and the serif is kept for paper titles), and under it the papers shown and the unread count, "3 papers · 1 unread" ("3 of 44 papers" while facets or tags narrow it; "N matches for “…”" as the title during a search, still a status for screen readers). The active facets and selected tags show under the block as chips that remove themselves, with "Clear all", so the reason the list is narrowed is always on screen.
+
+Use an element with `role="button"` for the filter chip because Obsidian's unlayered button rules override the chip utilities.
+
+## Tree and heading controls
+
+Toggle a wrapper at each breakpoint because Obsidian controls display on the clickable icon. Name the tree, active filters, and facet groups with `aria-labelledby` to avoid host tooltips from `aria-label`.
+
+Text actions and chips use `role="button"` where Obsidian's unlayered button styles would override their utilities.

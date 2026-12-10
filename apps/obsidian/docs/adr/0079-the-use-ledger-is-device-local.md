@@ -13,3 +13,17 @@ The Use Ledger, which records the last Use of each Item for Last Activity, lives
 - A Literature Note opened or a citation inserted on one device does not move the Item in Recent on another; reading in Zotero, or in Obsidian with write-back, does.
 - A new device starts with an empty Use Ledger; Zotero activity orders its list until Uses accrue.
 - The ledger has no settings schema entry, version or migration.
+
+A restored Reader tab records no use for startup or for moving to its saved page. The same applies after a vault modification reloads its PDF.
+
+Skip standalone Attachments with no parent item.
+
+## Local activity and storage
+
+Keep only the newest Use for each Indexed Key and the 300 most recent Items. Keep the existing storage key and Temporal ISO timestamp format so older saved Uses still load. Save before publishing the next state so a write failure leaves the prior ledger available to callers. Load valid entries and skip unreadable ones. If storage access throws during startup, log it and start with an empty ledger.
+
+Record opens only after layout-ready and consume native file-open events without replaying the already-active file.
+
+Write back only the live read, and only when its resolved Zotero Server ID matches both the authorized Local API and the current database snapshot. Skip group Attachments. Log a failed write-back without failing the local Read Use.
+
+Run the work on the session Scope with a deadline, so a caller leaving still lets the write-back settle. Drop a queue when no operation uses it and do not replay completed or failed Uses. Background refusals update session state without showing edit notices.
