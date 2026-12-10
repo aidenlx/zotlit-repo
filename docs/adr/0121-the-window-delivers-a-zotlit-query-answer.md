@@ -11,5 +11,5 @@ The Query Job in the ZoteroReads Worker ran the ZotLit Query, encoded the answer
 ## Consequences
 
 - Each file adapter keeps one contract: the file appears complete or not at all, an existing file stays, and a failed or interrupted document leaves no file.
-- The desktop adapter creates the staging file with exclusive access and owner-only permissions (`wx`, `0o600`); the export is a hard link of it, so only the researcher's account can read the export.
+- The desktop adapter creates the staging file with exclusive access and owner-only permissions (`wx`, `0o600`); the export is a hard link of it, so on macOS and Linux only the researcher's account can read the export; on Windows, Node applies only the write bit of the mode, and the export has the permissions that it inherits from its folder.
 - A process that stops during an export leaves its staging file, which has a name until the commit on every platform. A later export into the same folder sweeps it, and until then its name (`<output>.<pid>-<uuid>.zotlit-partial`) tells the researcher what it is.

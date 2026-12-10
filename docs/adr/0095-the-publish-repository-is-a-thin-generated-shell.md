@@ -11,5 +11,5 @@ The source lives in `aidenlx/zotlit-repo`, and `aidenlx/zotlit` keeps what users
 ## Consequences
 
 - The release `main.js` is proved by the byte comparison, not by an End-to-end Run of the shell's build.
-- The plugin release workflow starts only on a tag that begins with a digit, so `res-`, `zt-` and `reader-` tags do not start it. A beta publishes with `--prerelease --latest=false`. The workflow downloads each resource anonymously and compares its bytes with the packaged resource before it publishes the release.
+- The plugin release workflow starts only on a tag that begins with a digit, so `res-` and `zt-` tags do not start it. A beta publishes with `--prerelease --latest=false`. The workflow downloads each resource anonymously and compares its bytes with the packaged resource before it publishes the release.
 - The shell exempts the bundle package from the minimum release age, because the shell builds just after the package is published.
