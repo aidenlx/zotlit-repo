@@ -81,6 +81,7 @@
     "./memory-admission": "./lib/memory-admission.ts",
     "./obsidian-cli": "./lib/obsidian-cli.ts",
     "./obsidian-cdp": "./lib/obsidian-cdp.ts",
+    "./docs-site-url": "./lib/docs-site-url.ts",
     "./obsidian-manifest": "./lib/obsidian-manifest.ts",
     "./obsidian-runtime": "./lib/obsidian-runtime.ts",
     "./package-roots": "./lib/package-roots.ts",

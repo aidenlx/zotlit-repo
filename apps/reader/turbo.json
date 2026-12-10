@@ -19,10 +19,10 @@
         "@zotlit/pdf-reader#generate"
       ],
       "cache": false,
-      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
+      "env": ["DOCS_SITE_URL", "MIN_APP_VERSION", "ZT_VAULT_CASE"]
     },
     "dev": {
-      "env": ["MIN_APP_VERSION", "ZT_VAULT_CASE"]
+      "env": ["DOCS_SITE_URL", "MIN_APP_VERSION", "ZT_VAULT_CASE"]
     },
     "test": {
       "tags": ["ci-shard-5"],

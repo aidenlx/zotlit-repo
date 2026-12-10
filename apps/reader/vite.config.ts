@@ -53,7 +53,7 @@ export default defineConfig(({ mode }) => {
       conditions: [...PUBLISHED_PLUGINS.reader.runtime.conditions],
     },
     define: {
-      ...buildDefines(isDev),
+      ...buildDefines(isDev, process.env.DOCS_SITE_URL),
       "process.env.NODE_ENV": JSON.stringify(mode),
     },
     build: {
