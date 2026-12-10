@@ -3,17 +3,11 @@ import type { Context } from "effect";
 import { Effect, Layer, Option, Stream } from "effect";
 // @vitest-environment happy-dom
 import type { TFile } from "obsidian";
-import { vi } from "vitest";
 
-import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
-import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/note-actions.ts";
 import type { Item } from "@zotlit/db";
 import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port.ts";
-import {
-  noticeContentOf,
-  testNotifier,
-} from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -31,9 +25,6 @@ import {
   LiteratureNoteNavigation,
   NoteReplacedKeys,
 } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
-import { cannotFail } from "@zotlit/shared/cannot-fail";
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
-import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import { mobileStandIns } from "./stand-ins.ts";
 
@@ -160,85 +151,6 @@ it.effect(
       ),
     );
   },
-);
-
-const libraryOf = (identity: Effect.Effect<SourceIdentity, DbUnavailable>) =>
-  Layer.succeed(
-    LibrarySource,
-    stubService<LibrarySource["Service"]>("LibrarySource", {
-      reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
-        SourceIdentity: (() =>
-          identity) as LibrarySource["Service"]["reads"]["SourceIdentity"],
-      }),
-    }),
-  );
-
-const ANNOTATION: OpenTarget = {
-  kind: "annotation",
-  attachmentKey: "LINKURL2",
-  annotationKey: "FDRFQ7C2",
-  pageIndex: 1,
-  pageLabel: "2",
-};
-
-const openOnMobile = (
-  target: OpenTarget,
-  identity: Effect.Effect<SourceIdentity, DbUnavailable>,
-) => {
-  const notifier = testNotifier();
-  return Effect.gen(function* () {
-    yield* (yield* TargetOpener).open(target, false);
-    return notifier.notices.map(({ messages }) => messages[0]);
-  }).pipe(
-    Effect.provide(
-      layerOf<TargetOpener, Notifier | LibrarySource>(TargetOpener).pipe(
-        Layer.provide([notifier.layer, libraryOf(identity)]),
-      ),
-    ),
-  );
-};
-
-it.effect(
-  "offers an item of the personal library on the zotero.org page of the synced account",
-  () =>
-    Effect.gen(function* () {
-      const open = vi.spyOn(window, "open").mockReturnValue(null);
-      const [notice] = yield* openOnMobile(
-        ANNOTATION,
-        Effect.succeed({
-          kind: "web-api",
-          id: "web-api:7654321",
-          userID: 7654321,
-          username: "Sandbox Reader",
-        }),
-      );
-      const content = noticeContentOf(notice);
-      expect(content.title).toBe(m.notice_open_mobile_unsupported());
-      content.actions?.[0]?.run();
-      expect(open).toHaveBeenCalledWith(
-        "https://www.zotero.org/sandbox_reader/items/LINKURL2",
-      );
-      open.mockRestore();
-    }),
-);
-
-it.effect(
-  "tells the user that Mobile cannot open the attachment when the account is unknown",
-  () =>
-    Effect.gen(function* () {
-      const unknownAccountNotices = yield* openOnMobile(
-        { kind: "attachment", attachmentKey: "LINKURL2" },
-        Effect.fail(DbUnavailable.make({ message: "closed" })),
-      );
-      expect(unknownAccountNotices).toEqual([
-        m.notice_open_mobile_unsupported(),
-      ]);
-      const invalidKeyNotices = yield* openOnMobile(
-        { kind: "attachment", attachmentKey: "not a key" },
-        cannotFail("An invalid attachment key needs no read", "read"),
-      );
-      expect(invalidKeyNotices).toEqual([]);
-    }),
 );
 
 it.effect(

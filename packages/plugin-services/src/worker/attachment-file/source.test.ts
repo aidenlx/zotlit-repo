@@ -55,6 +55,7 @@ describe("AttachmentFileAnswer", () => {
     answer({
       kind: "file",
       source: wholeSource,
+      name: "Paper.pdf",
       // @ts-expect-error a file answer has no reason
       reason: { kind: "offline" },
     });

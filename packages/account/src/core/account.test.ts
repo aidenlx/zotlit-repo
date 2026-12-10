@@ -1513,6 +1513,10 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
           otherTotal: partial(PDF.slice(10, 110), "bytes 10-109/99999"),
           noContentRange: partial(PDF.slice(10, 110)),
           unparsable: partial(PDF.slice(10, 110), "bytes 10-109/*"),
+          wholeStatus: new Response(PDF.slice(10, 110), {
+            status: 200,
+            headers: { "content-range": "bytes 10-109/4096" },
+          }),
         };
 
         const reasons: Record<string, SourceReadFailed["reason"]> = {};
@@ -1628,7 +1632,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
   );
 
   it.effect(
-    "fails a read as refused when R2 no longer holds the address and ZotLit Cloud no longer holds the file, with one request for a new address",
+    "fails a read as gone when R2 no longer holds the address and ZotLit Cloud no longer holds the file, with one request for a new address",
     () =>
       Effect.gen(function* () {
         const { cloud, account, source, locates } = yield* sourceOf;
@@ -1638,7 +1642,7 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
 
         assert.deepStrictEqual(
           { removed, locates: locates() },
-          { removed: "refused", locates: 2 },
+          { removed: "gone", locates: 2 },
         );
       }),
   );

@@ -15,12 +15,13 @@ export class SourceReadFailed extends Schema.TaggedError<
   SourceReadFailed,
   { readonly brand: unique symbol }
 >()("SourceReadFailed", {
-  reason: Schema.Literals(["offline", "refused", "changed", "failed"]),
+  reason: Schema.Literals(["offline", "refused", "gone", "changed", "failed"]),
   message: Schema.String,
 }) {}
 
 export interface RangedSource extends FileIdentity {
   readonly kind: "ranged";
+  /** `offset` and `length` name a range inside the file: `length > 0` and `offset + length <= size`. */
   read(
     offset: number,
     length: number,
@@ -46,6 +47,12 @@ export type FileUnavailableReason =
   | { readonly kind: "offline" }
   | { readonly kind: "group-library" };
 
-export type AttachmentFileAnswer =
-  | { readonly kind: "file"; readonly source: AttachmentSource }
-  | { readonly kind: "unavailable"; readonly reason: FileUnavailableReason };
+export type AttachmentFileAnswer<
+  Reason extends FileUnavailableReason = FileUnavailableReason,
+> =
+  | {
+      readonly kind: "file";
+      readonly source: AttachmentSource;
+      readonly name: string;
+    }
+  | { readonly kind: "unavailable"; readonly reason: Reason };
