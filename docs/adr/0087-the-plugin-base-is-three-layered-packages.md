@@ -123,7 +123,7 @@ Wait for layout-ready before treating a clean metadata cache at startup as ready
 
 Deliver Vault and Metadata Cache events in host order from the consumer's subscription. An idle consumer receives the event before Obsidian runs its next callback, so an intake that joins multiple sources preserves their order.
 
-## Host registration and fixtures
+## Host registration and native events
 
 Tie command registration to the caller's Scope so an interrupted startup removes commands it already added. Capture the unprefixed ID before `Plugin.addCommand` changes it in place because removal takes the original ID. Hook the native view creator only when the private registry method exists. Run the callback after creation and before Obsidian loads the view. Release the hook at Scope close. Remove a settings tab at Scope close so the native close path can run render cleanup while its services are available. Close Settings before opening a view from a settings row.
 

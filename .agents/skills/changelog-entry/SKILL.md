@@ -115,10 +115,6 @@ Write the entry and its Chinese edition beside the recent entries, named as thei
 
 Print the resulting path back to the user.
 
-### 9. Slop check
-
-Load the `slop-check` skill and run it on the finished file. Fix high- and medium-severity flags. Re-run until clean.
-
 ## Out of scope
 
 - Bumping versions in `package.json`.

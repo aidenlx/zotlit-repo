@@ -46,8 +46,4 @@ Section rules:
 
 Write the draft to `.scratch/discord-<version>.md` at the repository root. The complete Discord message must be at most 2,000 characters, including whitespace, Markdown, links, headings, and the companion line. Count the file contents after drafting. If it exceeds the limit, shorten the summary and bullets while keeping every changelog section represented. Verify the final count is at most 2,000 characters before reporting the file.
 
-### 5. Slop check
-
-Run the `slop-check` skill on the written file. Fix high and medium flags in place. Em dashes are the most common hit; split into two sentences or use a period instead.
-
 Print the file path back to the user.

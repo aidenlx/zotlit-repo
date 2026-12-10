@@ -18,7 +18,7 @@ makes per-PR ESLint runs mostly noise, and makes the moment before submission
 the moment that matters. `release-check.yml` runs `pnpm review` on
 the Release PR, and the `verify` job in `release.yml` runs `pnpm verify --release`
 after merge and before anything publishes
-([ADR 0126](0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md)).
+([ADR 0126](0126-checks-split-between-pull-request-ci-local-verify-and-the-release-gate.md)).
 
 Because the community directory scanner reports more than the `obsidianmd/*`
 rules alone, `eslint.config.js` mirrors its inherited rule blocks and severity
@@ -69,7 +69,7 @@ once typescript-eslint supports it.
   settings.
 - **Separate `plugin-review.yml` workflow on `release/**` PRs** — originally
   used as the CI backstop; removed when release verification consolidated into
-  the `verify` job in `release.yml` ([ADR 0126](0126-land-gates-split-between-local-checks-record-pr-ci-and-release-verify.md)).
+  the `verify` job in `release.yml` ([ADR 0126](0126-checks-split-between-pull-request-ci-local-verify-and-the-release-gate.md)).
 
 ## Shared review program
 

@@ -81,7 +81,6 @@ that runs it:
 - Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the S3 key pair of
   the media upload (`pnpm --filter @zotlit/docs upload:media`)
 - Variable `CF_BEACON_TOKEN` — the production line's Web Analytics site token
-- Variable `CF_BEACON_TOKEN_BETA` — the Pre-release Docs line's site token
 
 The `GITHUB_TOKEN` Worker secret is configured separately for each Worker with
 `cf workers secrets update GITHUB_TOKEN --worker <name>`.

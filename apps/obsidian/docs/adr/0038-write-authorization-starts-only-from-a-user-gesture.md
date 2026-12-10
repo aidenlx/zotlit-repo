@@ -2,7 +2,7 @@
 
 Zotero grants Write Authorization through its own modal dialog: Allow, Always Allow, and Deny, with Deny the default. ZotLit requests it through the explicit **Allow editing** action in the Annotation View or settings, when the Zotero Local API is available and authorization is needed. Editing controls stay disabled until authorization is available. This separates approval from changing an Annotation, so selecting an editing tool has a predictable result.
 
-One authorization request belongs to the plugin and survives navigation between views. The Annotation View and settings show **Waiting for approval in Zotero** and prevent duplicate requests. The user completes or declines the request in Zotero. A denial or connection failure ends that attempt; another request requires Allow editing. A write that reports expired authorization also returns to this explicit action. Approval makes editing available; a subsequent editing action submits a change.
+One authorization request belongs to the plugin and survives navigation between views. The Annotation View and settings show **Waiting for approval in Zotero** and prevent duplicate requests. The user completes or declines the request in Zotero. A denial or connection failure ends that attempt; another request requires Allow editing. A write that reports expired authorization also returns to this explicit action. Always Allow in Zotero, then a confirmation in Obsidian ([ADR 0062](0062-editing-requires-a-remembered-authorization-and-allow-leaves-zotlit-read-only.md)), makes editing available; a subsequent editing action submits a change.
 
 ## Considered Options
 

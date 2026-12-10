@@ -8,7 +8,7 @@ The flow is a one-way ticket from Zotero to Obsidian. A Literature Note body and
 
 The Template Data Explorer builds its data with display-only resolvers, so browsing an Item writes nothing to the vault.
 
-The shared reason: **the body is the user's, and rendering has no side effects.** The research on branch `research/note-refresh-user-needs` (`docs/research/note-refresh-user-needs.md`, sections "Copy versus live view, after D1 and D2", "Zotero child notes: does anyone need the implicit import?" and "What the needs imply for the managed region") found that:
+The shared reason: **the body is the user's, and rendering has no side effects.** The [research on note refresh](https://github.com/aidenlx/zotlit/blob/research/note-refresh-user-needs/docs/research/note-refresh-user-needs.md) (sections "Copy versus live view, after D1 and D2", "Zotero child notes: does anyone need the implicit import?" and "What the needs imply for the managed region") found that:
 
 - users who write in Obsidian do not want ZotLit to rewrite the part of the note that they own;
 - the implicit import created files silently, froze them after the first render, and had no setting to turn it off;

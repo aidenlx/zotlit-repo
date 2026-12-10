@@ -42,7 +42,7 @@ Group the navigable pages below the top-level rows. The Zotero page follows the 
 
 Use Obsidian's SecretStorage for remembered write authorization so the user can inspect or delete it in Keychain. See [the authorization decision](../../apps/obsidian/docs/adr/0037-a-remembered-authorization-is-a-per-device-secret-bound-to-the-zotero-server-id.md).
 
-## Desktop host seams
+## Settings page order
 
 Profiles leads the settings pages because it extends the default Profile controls on the top page.
 

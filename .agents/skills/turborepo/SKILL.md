@@ -21,6 +21,6 @@ If the package manager uses a non-flat `node_modules` layout or a workspace link
 node -p "require.resolve('turbo/package.json')"
 ```
 
-Then read `docs/README.md` relative to the resolved package directory.
+Then read `<package directory>/docs/README.md`.
 
 If `turbo` is not installed, inspect the repository's package manager and existing version constraints before adding it. After installation, use the bundled docs rather than guidance for a different release.
