@@ -4,7 +4,7 @@ An `obsidian://zotlit/*` link is a public artifact users can embed in notes, web
 
 ## Consequences
 
-- **URL wire format is additive-only.** Existing action ids and their required fields are a frozen contract; future changes may only add optional fields with safe defaults (as `scope` already does). A genuine breaking change requires a **new** action id, with the old handler preserved indefinitely. There is no runtime gate to catch a violation — the discipline is the only guardrail.
+- **URL wire format is additive-only.** Existing action ids and their required fields are a frozen contract; future changes may only add optional fields with safe defaults (as `scope` already does). A genuine breaking change requires a **new** action id, with the old handler preserved indefinitely. There is no runtime gate to catch a violation.
 - **Structural validation is the sole URL gate** (alongside the version-independent `source-id` install check). A link that no longer parses degrades to the existing "invalid link" notice rather than a "please update" one.
 - **A new-Zotero + not-yet-updated-Obsidian pairing briefly rejects v-less links** as "missing version" until the plugin updates. This self-heals and already broke on any prior version bump, so it is an accepted transient, not a regression.
 

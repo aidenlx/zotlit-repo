@@ -1,0 +1,44 @@
+[
+  {
+    "savedBy": "the first release with sign-in: a session with no ID token",
+    "text": "{\"version\":1,\"refreshToken\":\"saved-refresh\",\"issuer\":\"https://account.zotlit.com/api/auth\"}",
+    "reads": {
+      "refreshToken": "saved-refresh",
+      "idToken": null,
+      "issuer": "https://account.zotlit.com/api/auth",
+      "unsettled": null
+    }
+  },
+  {
+    "savedBy": "the first release with sign-in: a session with an ID token",
+    "text": "{\"version\":1,\"refreshToken\":\"saved-refresh\",\"idToken\":\"saved-id\",\"issuer\":\"https://account.zotlit.com/api/auth\"}",
+    "reads": {
+      "refreshToken": "saved-refresh",
+      "idToken": "saved-id",
+      "issuer": "https://account.zotlit.com/api/auth",
+      "unsettled": null
+    }
+  },
+  {
+    "savedBy": "the first release with sign-in: a refresh with no answer",
+    "text": "{\"version\":1,\"refreshToken\":\"saved-refresh\",\"idToken\":\"saved-id\",\"issuer\":\"https://account.zotlit.com/api/auth\",\"unsettled\":{\"firstSentAt\":1765000000000}}",
+    "reads": {
+      "refreshToken": "saved-refresh",
+      "idToken": "saved-id",
+      "issuer": "https://account.zotlit.com/api/auth",
+      "unsettled": {
+        "firstSentAt": 1765000000000
+      }
+    }
+  },
+  {
+    "savedBy": "a later release that adds an optional key, read after a downgrade",
+    "text": "{\"version\":1,\"refreshToken\":\"saved-refresh\",\"issuer\":\"https://account.zotlit.com/api/auth\",\"futureField\":1}",
+    "reads": {
+      "refreshToken": "saved-refresh",
+      "idToken": null,
+      "issuer": "https://account.zotlit.com/api/auth",
+      "unsettled": null
+    }
+  }
+]

@@ -105,14 +105,34 @@ export interface ProtocolHandler<
 > {
   readonly action: A;
   readonly handle: (data: ObsidianProtocolData) => Effect.Effect<unknown>;
+  readonly query?: (data: Record<string, unknown>) => unknown;
   readonly "~requires"?: () => R;
 }
 
 export function protocolHandler<R, E, const A extends string>(
-  action: A,
+  action: A & (A extends `zotlit/${string}` ? never : unknown),
   handle: (data: ObsidianProtocolData) => Effect.Effect<unknown, E, R>,
 ): ProtocolHandler<Exclude<R, ShellBase | Scope.Scope>, A> {
   return { action, handle: shellProvided(handle) };
+}
+
+export function linkHandler<R, E, const A extends string, Q>(
+  link: {
+    readonly action: A;
+    readonly query: (data: Record<string, unknown>) => Q;
+  },
+  handle: (
+    data: ObsidianProtocolData,
+    query: (data: Record<string, unknown>) => Q,
+  ) => Effect.Effect<unknown, E, R>,
+): ProtocolHandler<Exclude<R, ShellBase | Scope.Scope>, A> {
+  return {
+    action: link.action,
+    query: link.query,
+    handle: shellProvided((data: ObsidianProtocolData) =>
+      handle(data, link.query),
+    ),
+  };
 }
 
 export type ShellPluginInstance = Plugin & CliHost;
