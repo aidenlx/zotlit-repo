@@ -39,9 +39,10 @@ try {
     releasedPath.set(renames[i + 2]!, renames[i + 1]!);
   const errors: string[] = [];
   for (const entry of formatVersions) {
-    const released = releasedFiles.has(entry.file)
-      ? entry.file
-      : releasedPath.get(entry.file);
+    const released =
+      [entry.file, entry.movedFrom].find(
+        (file) => file !== undefined && releasedFiles.has(file),
+      ) ?? releasedPath.get(entry.file);
     const head = readFormatVersion(
       git("show", `HEAD:${entry.file}`),
       entry.constant,

@@ -8,6 +8,7 @@ import { writePack } from "@zotlit/resource-pack/writer.ts";
 
 import {
   checkBundle,
+  checkFloorLoad,
   checkFreeGlobals,
   checkModuleLevelRequires,
   checkRequires,
@@ -502,6 +503,74 @@ describe("checkModuleLevelRequires", () => {
   });
 });
 
+describe("checkFloorLoad", () => {
+  const entry = `module.exports = class extends require("obsidian").Plugin {
+    static floor = { fills: ["Temporal", "Symbol.dispose", "Set.prototype.union", "Iterator", "Iterator.prototype.map"] };
+    async onload() { Temporal.Now.instant(); }
+  };`;
+
+  it("passes an entry that reads the floor APIs after it loads", async () => {
+    await expect(checkFloorLoad("main.js", entry)).resolves.toEqual([]);
+  });
+
+  it("passes an entry that only tests for a floor API while it loads", async () => {
+    const code = 'if (typeof Temporal === "object") Temporal.Now.instant();';
+    await expect(checkFloorLoad("main.js", code + entry)).resolves.toEqual([]);
+  });
+
+  it.each([
+    ["Temporal", "const at = Temporal.Now.instant();"],
+    ["Temporal", "const early = Promise.resolve().then(() => Temporal.Now);"],
+    [
+      "Temporal",
+      'if (!require("obsidian").Platform.isDesktopApp) window.Temporal;',
+    ],
+    ["Symbol.dispose", "class Store { [Symbol.dispose]() {} }"],
+    ["Set.prototype.union", "new Set().union(new Set());"],
+    ["Iterator.prototype.map", "[].values().map(String);"],
+  ])("fails an entry that reads %s while it loads: %s", async (api, code) => {
+    await expect(checkFloorLoad("main.js", code + entry)).resolves.toEqual([
+      expect.stringContaining(
+        `main.js reads ${api} while it loads, before the floor fill: import the module that does it inside \`load\` of shellEntry`,
+      ),
+    ]);
+  });
+
+  it("fails an entry that runs code of the body while it loads", async () => {
+    await expect(
+      checkFloorLoad("main.js", `document.createElement("div");${entry}`),
+    ).resolves.toEqual([
+      expect.stringContaining(
+        "main.js runs more than its entry while it loads",
+      ),
+    ]);
+  });
+
+  it("fails a plugin with a Mobile floor whose class shellEntry did not make", async () => {
+    const dir = await app(
+      "no-floor",
+      { obsidian: { mobileFloor: { androidWebView: 133, ios: "18.6" } } },
+      {
+        "main.js":
+          'module.exports = class extends require("obsidian").Plugin {};',
+        "styles.css": "",
+      },
+    );
+    const report = await checkBundle(
+      "no-floor",
+      {
+        profile: bundledPlugin({ resources: "Language Packs" }),
+        budget,
+        runtime: OBSIDIAN_MODULE_ONLY,
+      },
+      dir,
+    );
+    expect(report.failures).toContainEqual(
+      expect.stringContaining("exports a plugin class with no floor"),
+    );
+  });
+});
+
 describe("checkFreeGlobals", () => {
   const mobile = RUNTIMES.mobileRenderer;
 
@@ -529,6 +598,29 @@ describe("checkFreeGlobals", () => {
         /^main\.js reads the free global "process", which the Obsidian Mobile renderer does not give, in ".*process\.env/,
       ),
     ]);
+  });
+
+  it.each([
+    ["RegExp.escape", "RegExp.escape(text);"],
+    ["RegExp.escape", 'RegExp["escape"](text);'],
+    ["RegExp.escape", "globalThis.RegExp.escape(text);"],
+    ["Symbol.dispose", "store?.[Symbol.dispose]();"],
+    ["Temporal", "globalThis.Temporal.Now.instant();"],
+  ])("fails a Web Worker root that reads %s: %s", (api, code) => {
+    expect(checkFreeGlobals("worker.js", code, RUNTIMES.webWorker)).toEqual([
+      expect.stringContaining(`worker.js reads the free global "${api}"`),
+    ]);
+  });
+
+  it("lets a Web Worker root test a floor API before it reads it", () => {
+    const code = [
+      'if (typeof RegExp.escape === "function") RegExp.escape(text);',
+      "globalThis.Temporal?.Now.instant();",
+      "const temporal = globalThis.Temporal; use(temporal !== undefined);",
+      "function wrap(RegExp) { return RegExp.escape(text); }",
+      "use(own.Temporal, own.RegExp.escape);",
+    ].join("\n");
+    expect(checkFreeGlobals("worker.js", code, RUNTIMES.webWorker)).toEqual([]);
   });
 
   it("leaves a runtime that lists no missing global", () => {

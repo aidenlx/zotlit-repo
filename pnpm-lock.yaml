@@ -2979,6 +2979,9 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      '@zotlit/plugin-kernel':
+        specifier: workspace:*
+        version: link:../plugin-kernel
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack

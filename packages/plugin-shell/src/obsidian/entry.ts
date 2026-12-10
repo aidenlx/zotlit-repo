@@ -14,7 +14,9 @@ import {
   handlerCheckedFlags,
   printableCliHandler,
 } from "@zotlit/obsidian-kit/cli-rejection.ts";
+import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
+import { fillWindow } from "./floor.ts";
 import { UnloadAwarePlugin } from "./lifecycle.ts";
 
 export type ShellEntryPlugin = UnloadAwarePlugin & CliHost;
@@ -31,12 +33,22 @@ export type StartShell = (
 
 export type ShellStartTime = "onload" | "layout-ready";
 
+/** `load` gives the body once `piece` has filled the `floor` APIs that the window lacks, and `belowFloor` stands in where it cannot. */
+export interface ShellBody {
+  readonly floor: Floor;
+  readonly piece: () => Promise<string>;
+  readonly belowFloor: () => Promise<StartShell>;
+  readonly load: () => Promise<StartShell>;
+}
+
 export function shellEntry(
-  load: () => Promise<StartShell>,
+  body: ShellBody,
   when: ShellStartTime,
   linkActions: readonly string[] = [],
 ) {
   return class ShellEntry extends UnloadAwarePlugin implements CliHost {
+    static readonly floor = body.floor;
+
     #started?: StartedShell;
     readonly #linkHandlers = new Map<string, ObsidianProtocolHandler | null>();
     #heldLinks: ObsidianProtocolData[] = [];
@@ -99,7 +111,8 @@ export function shellEntry(
     }
 
     async #start(): Promise<void> {
-      const start = await load();
+      const filled = await fillWindow(body.floor, body.piece);
+      const start = await (filled ? body.load() : body.belowFloor());
       if (this.unloaded) return;
       this.#started = await start(this);
       if (!this.#started) return;

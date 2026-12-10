@@ -1,30 +1,21 @@
-export interface Floor {
-  readonly globals: readonly string[];
-  readonly statics: readonly (readonly [owner: string, name: string])[];
-  readonly methods: readonly (readonly [owner: string, name: string])[];
-}
+/** The APIs that each module fills, by their path from the global scope. */
+export type Floor = Readonly<
+  Record<string, readonly [string, ...(readonly string[])]>
+>;
 
-const present = (owner: unknown, name: string): boolean =>
-  (typeof owner === "object" || typeof owner === "function") &&
-  owner !== null &&
-  Reflect.get(owner, name) !== undefined;
+export const floorApis = (floor: Floor): string[] =>
+  Object.values(floor).flat();
 
-export function missingFloorApis(scope: object, floor: Floor): string[] {
-  const missing: string[] = [];
-  for (const name of floor.globals)
-    if (!present(scope, name)) missing.push(name);
-  for (const [owner, name] of floor.statics)
-    if (!present(Reflect.get(scope, owner), name))
-      missing.push(`${owner}.${name}`);
-  for (const [owner, name] of floor.methods) {
-    const ctor: unknown = Reflect.get(scope, owner);
-    const proto: unknown = present(ctor, "prototype")
-      ? Reflect.get(ctor as object, "prototype")
-      : undefined;
-    if (!present(proto, name)) missing.push(`${owner}.prototype.${name}`);
-  }
-  return missing;
-}
+const valueAt = (scope: object, api: string): unknown =>
+  api
+    .split(".")
+    .reduce<unknown>(
+      (owner, name) => (owner as Record<string, unknown> | undefined)?.[name],
+      scope,
+    );
+
+export const missingFloorApis = (scope: object, floor: Floor): string[] =>
+  floorApis(floor).filter((api) => valueAt(scope, api) === undefined);
 
 export interface FillPieces {
   readonly floor: () => void | Promise<void>;
