@@ -7,6 +7,7 @@ import {
   annotationPage,
   localApiDisabled,
   notFound,
+  patchedItemGone,
   rootOk,
   ROUGIER_ANNOTATIONS,
   staleVersion,
@@ -333,7 +334,7 @@ it.effect(
         writable(stack, {
           ...zotero.answers,
           write: (request) =>
-            deny ? notFound() : zotero.answers.write(request),
+            deny ? patchedItemGone() : zotero.answers.write(request),
         }),
       );
       yield* service.openHistory("RGRPDF24");

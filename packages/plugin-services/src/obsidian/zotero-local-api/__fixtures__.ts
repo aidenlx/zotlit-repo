@@ -198,7 +198,10 @@ export function fakeZotero(answers: ZoteroAnswers = {}): {
           url,
           headers: new Headers(init?.headers),
           method: init?.method ?? "GET",
-          body: typeof init?.body === "string" ? init.body : null,
+          body:
+            init?.body === undefined || init.body === null
+              ? null
+              : await new Response(init.body).text(),
         };
         requests.push(request);
         for (const check of arrivals) check();
@@ -314,7 +317,11 @@ export function createRefused(
     }),
     {
       status: 200,
-      headers: { ...API_HEADERS, "Content-Type": "application/json" },
+      headers: {
+        ...API_HEADERS,
+        "Content-Type": "application/json",
+        "Last-Modified-Version": "4",
+      },
     },
   );
 }

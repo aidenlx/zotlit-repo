@@ -2406,7 +2406,11 @@ async function installClosingPaneProbe(
       pageHelpers.scratch.__zotlitWriteOutcomeProbe = probe;
       api.authorizedSend = (...args) =>
         Effect.promise(async () => {
-          if (!args[0].endsWith(`/${annotationKey}`))
+          const [request] = args;
+          if (
+            request.endpoint === "createItems" ||
+            request.params.itemKey !== annotationKey
+          )
             return await services.bridge.runPromise(
               probe.authorizedSend(...args),
             );

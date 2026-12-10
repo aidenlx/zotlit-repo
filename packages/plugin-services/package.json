@@ -29,6 +29,7 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/templates": "workspace:*",
     "@zotlit/ui": "workspace:*",
+    "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-compat": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",

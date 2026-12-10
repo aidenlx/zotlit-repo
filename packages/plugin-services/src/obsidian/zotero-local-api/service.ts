@@ -2,7 +2,8 @@ import type {
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
-  ZoteroReply,
+  LocalWrite,
+  LocalWritten,
 } from "#core/zotero-local-api/wire.ts";
 import type { DateTime } from "effect";
 import { Context, Effect, Layer, PubSub, Stream } from "effect";
@@ -28,6 +29,8 @@ export type {
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
+  LocalWrite,
+  LocalWritten,
 } from "#core/zotero-local-api/wire.ts";
 export type {
   AuthorizedSendOptions,
@@ -54,9 +57,9 @@ export class ZoteroLocalApi extends Context.Service<
       WriteAuthorizationNotForgotten
     >;
     authorizedSend(
-      path: string,
-      options: AuthorizedSendOptions,
-    ): Effect.Effect<LocalApiResult<ZoteroReply>>;
+      request: LocalWrite,
+      options?: AuthorizedSendOptions,
+    ): Effect.Effect<LocalApiResult<LocalWritten>>;
     writeLastRead(
       attachmentKey: string,
       serverID: string,

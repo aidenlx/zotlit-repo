@@ -8,6 +8,7 @@ import type { OxlintOverride } from "oxlint";
 const secretAdapters = [
   "packages/web-library/src/api-client.ts",
   "packages/plugin-kernel/src/zotero-http.ts",
+  "packages/plugin-services/src/obsidian/zotero-local-api/client.ts",
   "packages/plugin-services/src/obsidian/zotero-local-api/write-authorization.ts",
   "packages/account/src/obsidian/storage.ts",
   "packages/account/src/core/session-record.ts",

@@ -1,11 +1,5 @@
-import {
-  Duration,
-  Effect,
-  Redacted,
-  Result,
-  Schema,
-  SchemaIssue,
-} from "effect";
+import { Duration, Predicate, Redacted, Schema, SchemaIssue } from "effect";
+import type { HttpClientError } from "effect/http";
 
 import { parseAnnotationPosition } from "@zotlit/db";
 import type {
@@ -13,19 +7,21 @@ import type {
   AnnotationPositionRaw,
   ResolvedAnnotationTypeName,
 } from "@zotlit/db";
-import { parseJson } from "@zotlit/plugin-kernel/zotero-http.ts";
+import {
+  isTransportAbort,
+  parseJson,
+} from "@zotlit/plugin-kernel/zotero-http.ts";
+import type {
+  AnnotationDraft,
+  Item,
+  ItemPatch,
+  WriteResult,
+} from "@zotlit/zotero-api";
 import { formatIndexedKey, isItemKey } from "@zotlit/zotero-types/keys";
 
 export const API_VERSION = "3";
 
-export const NO_CACHE_HEADERS: Readonly<Record<string, string>> = {
-  "Zotero-API-Version": API_VERSION,
-  "Cache-Control": "no-cache",
-};
-
 export const CLIENT_NAME = "ZotLit for Obsidian";
-
-export const AUTHORIZE_PATH = "/api/local/authorize";
 
 const SERVER_ID_RE = /^[0-9A-Za-z]{12}$/;
 
@@ -34,15 +30,6 @@ const API_KEY_RE = /^[0-9A-Za-z]{32}$/;
 const COLOR_RE = /^#[0-9a-f]{6}$/;
 
 const SORT_INDEX_RE = /^(?:\d{5}\|\d{6}\|\d{5}|\d{5}\|\d{8}|\d{7,8})$/;
-
-const ANNOTATION_TYPES = [
-  "highlight",
-  "underline",
-  "note",
-  "image",
-  "ink",
-  "text",
-] as const;
 
 export type LocalApiFailure =
   | { kind: "unreachable" }
@@ -66,11 +53,62 @@ export type LocalApiResult<T> = { value: T } | { failure: LocalApiFailure };
 
 const AUTHORIZE_RATE_LIMIT_WINDOW = Duration.seconds(60);
 
-export interface ZoteroReply {
-  status: number;
-  headers: Headers;
-  text: string;
+export type LocalItem = typeof Item.Type;
+
+export type LocalWriteResult = typeof WriteResult.Type;
+
+export type LocalItemPatch = typeof ItemPatch.Type;
+
+export interface LibraryParams {
+  readonly libraryType: "users" | "groups";
+  readonly libraryID: number;
 }
+
+export interface ItemParams extends LibraryParams {
+  readonly itemKey: string;
+}
+
+export type LocalWrite =
+  | {
+      readonly endpoint: "createItems";
+      readonly params: LibraryParams;
+      // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- an idempotency key for one write, not a secret
+      readonly writeToken: string;
+      readonly payload: readonly (typeof AnnotationDraft.Type)[];
+    }
+  | {
+      readonly endpoint: "updateItem";
+      readonly params: ItemParams;
+      readonly payload: LocalItemPatch;
+    }
+  | {
+      readonly endpoint: "deleteItem";
+      readonly params: ItemParams;
+      readonly version: number;
+    };
+
+export interface LocalWritten {
+  readonly version: number;
+  readonly created: LocalWriteResult | null;
+}
+
+export interface ServerHeaders {
+  readonly "zotero-server-id"?: string;
+  readonly "zotero-api-version"?: string;
+}
+
+export type LocalApiError =
+  | HttpClientError.HttpClientError
+  | Schema.SchemaError
+  | { readonly _tag: "Denied" }
+  | { readonly _tag: string; readonly text: string }
+  | {
+      readonly body: {
+        readonly _tag: "TooManyRequests";
+        readonly text: string;
+      };
+      readonly headers: { readonly "retry-after"?: string };
+    };
 
 export interface LocalApiAnnotation {
   key: string;
@@ -96,99 +134,100 @@ export interface WireTag {
   type?: number;
 }
 
-export function classifyReply(
-  reply: ZoteroReply,
+export function serverFailure(
+  headers: ServerHeaders,
   serverID: string | null,
 ): LocalApiFailure | null {
-  const answered = reply.headers.get("zotero-server-id");
-  if (serverID !== null && answered !== null && answered !== serverID) {
+  const answered = headers["zotero-server-id"];
+  if (serverID !== null && answered !== undefined && answered !== serverID) {
     return { kind: "server-changed" };
   }
-  const version = reply.headers.get("zotero-api-version");
-  if (version !== null && version !== API_VERSION) {
+  const version = headers["zotero-api-version"];
+  if (version !== undefined && version !== API_VERSION) {
     return { kind: "incompatible-zotero" };
   }
+  return serverID !== null && answered !== serverID
+    ? invalid(`server id ${answered ?? "absent"}`)
+    : null;
+}
 
-  const body = reply.text.trim();
-  switch (reply.status) {
-    case 200:
-    case 204:
-      return serverID !== null && answered !== serverID
-        ? invalid(`server id ${answered ?? "absent"}`)
-        : null;
-    case 400:
+export function failureOf(
+  error: Exclude<LocalApiError, HttpClientError.HttpClientError>,
+  label: string,
+): LocalApiFailure {
+  if (Predicate.hasProperty(error, "headers")) {
+    return { kind: "cooldown", retryAfter: retryAfter(error.headers) };
+  }
+  if (Schema.isSchemaError(error)) {
+    return invalid(`${label}: ${issueOf(error)}`);
+  }
+  if (!("text" in error)) return { kind: "denied" };
+  const body = error.text.trim();
+  switch (error._tag) {
+    case "BadRequest":
       return body === "itemType property not provided"
         ? { kind: "not-found" }
         : invalid(`400 ${body}`);
-    case 401:
+    case "Unauthorized":
       return { kind: "unauthorized" };
-    case 403:
+    case "Forbidden":
       if (body.includes("Local API is not enabled")) {
         return { kind: "local-api-disabled" };
       }
-      if (body.includes("Write access denied")) {
-        return { kind: "library-read-only" };
-      }
-      return isDenial(body) ? { kind: "denied" } : invalid(`403 ${body}`);
-    case 404:
+      return body.includes("Write access denied")
+        ? { kind: "library-read-only" }
+        : invalid(`403 ${body}`);
+    case "NotFound":
       return { kind: "not-found" };
-    case 412:
+    case "PreconditionFailed":
       if (body.includes("Write token already used")) {
         return { kind: "write-token-used" };
       }
       return body.includes("Zotero-Server-ID does not match")
         ? { kind: "server-changed" }
         : { kind: "conflict" };
-    case 429:
-      return { kind: "cooldown", retryAfter: retryAfter(reply.headers) };
-    case 501:
+    case "NotImplemented":
       return { kind: "incompatible-zotero" };
     default:
-      return invalid(`${reply.status} ${body}`);
+      return invalid(`${error._tag} ${body}`);
+  }
+}
+
+export function transportFailure(
+  error: HttpClientError.HttpClientError,
+  label: string,
+): LocalApiFailure | null {
+  if (isTransportAbort(error)) return { kind: "unknown-outcome" };
+  switch (error.reason._tag) {
+    case "StatusCodeError":
+    case "DecodeError":
+    case "EmptyBodyError":
+      return invalid(`${label}: ${error.reason.response.status}`);
+    default:
+      return null;
   }
 }
 
 export function readAnnotationPage(
-  body: string,
+  items: readonly LocalItem[],
   attachmentKey: string,
 ): LocalApiResult<LocalApiAnnotation[]> {
-  const parsed = Schema.decodeUnknownResult(itemPageSchema)(parseJson(body));
-  if (Result.isFailure(parsed)) {
-    return { failure: invalid(`annotation list: ${issueOf(parsed.failure)}`) };
-  }
-
   const annotations: LocalApiAnnotation[] = [];
-  for (const item of parsed.success) {
-    const record = toAnnotation(item, attachmentKey);
+  for (const item of items) {
+    const record = readAnnotationItem(item, attachmentKey);
     if ("failure" in record) return record;
     annotations.push(record.value);
   }
   return { value: annotations };
 }
 
-export function readAnnotationItem(
-  body: string,
-  attachmentKey: string,
-): LocalApiResult<LocalApiAnnotation> {
-  const parsed = Schema.decodeUnknownResult(itemSchema)(parseJson(body));
-  if (Result.isFailure(parsed)) {
-    return { failure: invalid(`annotation: ${issueOf(parsed.failure)}`) };
-  }
-  return toAnnotation(parsed.success, attachmentKey);
-}
-
 export function readCreateResult(
-  body: string,
+  { created }: LocalWritten,
   expected: { parentKey: string; type: ResolvedAnnotationTypeName },
 ): LocalApiResult<LocalApiAnnotation> {
-  const parsed = Schema.decodeUnknownResult(createResultSchema)(
-    parseJson(body),
-  );
-  if (Result.isFailure(parsed)) {
-    return { failure: invalid(`create result: ${issueOf(parsed.failure)}`) };
-  }
-  const { successful, success, failed } = parsed.success;
-
+  if (created === null)
+    return { failure: invalid("create answered no object") };
+  const { successful, success, failed } = created;
   const [refused] = Object.values(failed);
   if (refused) {
     return {
@@ -197,14 +236,14 @@ export function readCreateResult(
   }
 
   const key = success["0"];
-  const created = successful["0"];
-  if (key === undefined || created === undefined) {
+  const item = successful["0"];
+  if (key === undefined || item === undefined) {
     return { failure: invalid("create answered no object") };
   }
-  if (!isItemKey(key) || created.key !== key || created.data.key !== key) {
-    return { failure: invalid(`create answered key ${created.key}`) };
+  if (!isItemKey(key) || item.key !== key || item.data.key !== key) {
+    return { failure: invalid(`create answered key ${item.key}`) };
   }
-  const annotation = toAnnotation(created, expected.parentKey);
+  const annotation = readAnnotationItem(item, expected.parentKey);
   if ("failure" in annotation) return annotation;
   if (annotation.value.type !== expected.type) {
     return {
@@ -214,8 +253,19 @@ export function readCreateResult(
   return annotation;
 }
 
-export function libraryPath({ groupID }: { groupID: number | null }): string {
-  return groupID === null ? "users/0" : `groups/${groupID}`;
+export function libraryParams({
+  groupID,
+}: {
+  groupID: number | null;
+}): LibraryParams {
+  return groupID === null
+    ? { libraryType: "users", libraryID: 0 }
+    : { libraryType: "groups", libraryID: groupID };
+}
+
+export function libraryPath(library: { groupID: number | null }): string {
+  const { libraryType, libraryID } = libraryParams(library);
+  return `${libraryType}/${libraryID}`;
 }
 
 export interface AuthorizationGrant {
@@ -223,27 +273,19 @@ export interface AuthorizationGrant {
   remember: boolean;
 }
 
-export function readGrant(body: string): LocalApiResult<AuthorizationGrant> {
-  const parsed = Schema.decodeUnknownResult(grantSchema)(parseJson(body));
-  if (Result.isFailure(parsed)) {
-    return { failure: invalid(`authorization: ${issueOf(parsed.failure)}`) };
-  }
-  const { key, remember } = parsed.success;
+export function readGrant({
+  key,
+  remember,
+}: {
+  readonly key: string;
+  readonly remember: boolean;
+}): LocalApiResult<AuthorizationGrant> {
   if (!API_KEY_RE.test(key)) {
     return {
       failure: invalid(`authorization key of ${key.length} characters`),
     };
   }
   return { value: { apiKey: Redacted.make(key), remember } };
-}
-
-export function totalResults(headers: Headers): number | null {
-  const value = headers.get("total-results");
-  if (value === null || value.length === 0) return null;
-  const total = Number(value);
-  return Number.isSafeInteger(total) && total >= 0 && String(total) === value
-    ? total
-    : null;
 }
 
 export function isServerID(value: string): boolean {
@@ -254,70 +296,32 @@ export function invalid(issue: string): LocalApiFailure {
   return { kind: "invalid-response", issue };
 }
 
-const grantSchema = Schema.Struct({
-  key: Schema.String,
-  remember: Schema.Boolean,
-});
-
-const itemSchema = Schema.Struct({
-  key: Schema.String,
-  version: Schema.Natural,
-  library: Schema.Struct({
-    type: Schema.Literals(["user", "group"]),
-    id: Schema.Int,
-  }),
-  data: Schema.Struct({
-    key: Schema.String,
-    itemType: Schema.Literal("annotation"),
-    parentItem: Schema.String,
-    annotationType: Schema.Literals(ANNOTATION_TYPES),
-    annotationColor: Schema.optional(Schema.String),
-    annotationComment: Schema.optional(Schema.String),
-    annotationText: Schema.optional(Schema.String),
-    annotationSortIndex: Schema.String,
-    annotationPosition: Schema.String,
-    annotationPageLabel: Schema.optional(Schema.String),
-    dateAdded: Schema.optional(Schema.String),
-    dateModified: Schema.optional(Schema.String),
-    annotationAuthorName: Schema.optional(Schema.String),
-    annotationIsExternal: Schema.optional(Schema.Boolean),
-    tags: Schema.optional(
-      Schema.Array(
-        Schema.Struct({
-          tag: Schema.String,
-          type: Schema.Finite.pipe(
-            Schema.withDecodingDefault(Effect.succeed(0)),
-          ),
-        }),
-      ),
-    ),
-  }),
-});
-
-const itemPageSchema = Schema.Array(itemSchema);
-
-const createResultSchema = Schema.Struct({
-  successful: Schema.Record(Schema.String, itemSchema),
-  success: Schema.Record(Schema.String, Schema.String),
-  failed: Schema.Record(
-    Schema.String,
-    Schema.Struct({ code: Schema.Finite, message: Schema.String }),
-  ),
-});
-
-type WireItem = typeof itemSchema.Type;
-
-function toAnnotation(
-  item: WireItem,
+export function readAnnotationItem(
+  item: LocalItem,
   attachmentKey: string,
 ): LocalApiResult<LocalApiAnnotation> {
   const { data } = item;
   if (!isItemKey(item.key) || item.key !== data.key) {
     return { failure: invalid(`annotation key ${item.key}`) };
   }
+  const {
+    parentItem,
+    annotationType: type,
+    annotationSortIndex: sortIndex,
+    annotationPosition: rawPosition,
+  } = data;
+  if (
+    data.itemType !== "annotation" ||
+    typeof parentItem !== "string" ||
+    type === undefined ||
+    sortIndex === undefined ||
+    rawPosition === undefined
+  ) {
+    return { failure: invalid(`${item.key} is not an annotation`) };
+  }
 
   const groupID = item.library.type === "group" ? item.library.id : null;
-  const parent = formatIndexedKey(data.parentItem, groupID);
+  const parent = formatIndexedKey(parentItem, groupID);
   if (parent !== attachmentKey) {
     return { failure: invalid(`${item.key} belongs to ${parent}`) };
   }
@@ -327,44 +331,39 @@ function toAnnotation(
     return { failure: invalid(`${item.key} colour ${color}`) };
   }
 
-  if (!SORT_INDEX_RE.test(data.annotationSortIndex)) {
-    return {
-      failure: invalid(`${item.key} sort index ${data.annotationSortIndex}`),
-    };
+  if (!SORT_INDEX_RE.test(sortIndex)) {
+    return { failure: invalid(`${item.key} sort index ${sortIndex}`) };
   }
 
-  const position = narrowPosition(data.annotationPosition);
+  const position = narrowPosition(rawPosition);
   if (position.kind === "unknown") {
     return { failure: invalid(`${item.key} position`) };
   }
-  if (!pairsWithType(data.annotationType, position)) {
-    return {
-      failure: invalid(
-        `${item.key} is ${data.annotationType}, ${position.kind}`,
-      ),
-    };
+  if (!pairsWithType(type, position)) {
+    return { failure: invalid(`${item.key} is ${type}, ${position.kind}`) };
   }
 
+  const tags = data.tags ?? [];
   return {
     value: {
       key: formatIndexedKey(item.key, groupID),
-      type: data.annotationType,
+      type,
       color,
       comment: emptyToNull(data.annotationComment),
       text: emptyToNull(data.annotationText),
       position,
       version: item.version,
-      sortIndex: data.annotationSortIndex,
+      sortIndex,
       parentKey: parent,
       pageLabel: emptyToNull(data.annotationPageLabel),
       dateAdded: emptyToNull(data.dateAdded),
       dateModified: emptyToNull(data.dateModified),
       authorName: emptyToNull(data.annotationAuthorName),
-      isExternal: data.annotationIsExternal ?? null,
-      tags: (data.tags ?? []).map((entry) => entry.tag),
-      tagDetails: (data.tags ?? []).map((entry) => ({
+      isExternal: null,
+      tags: tags.map((entry) => entry.tag),
+      tagDetails: tags.map((entry) => ({
         name: entry.tag,
-        type: entry.type,
+        type: entry.type ?? 0,
       })),
     },
   };
@@ -408,13 +407,10 @@ function emptyToNull(value: string | undefined): string | null {
   return value === undefined || value === "" ? null : value;
 }
 
-function isDenial(body: string): boolean {
-  const denied = parseJson(body);
-  return typeof denied === "object" && denied !== null && "denied" in denied;
-}
-
-function retryAfter(headers: Headers): Duration.Duration {
-  const seconds = Number(headers.get("retry-after"));
+function retryAfter(headers: {
+  readonly "retry-after"?: string;
+}): Duration.Duration {
+  const seconds = Number(headers["retry-after"]);
   return Number.isSafeInteger(seconds) && seconds > 0
     ? Duration.seconds(seconds)
     : AUTHORIZE_RATE_LIMIT_WINDOW;

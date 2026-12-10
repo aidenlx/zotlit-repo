@@ -614,7 +614,28 @@ it.effect(
     }),
 );
 
-it.effect.each([null, "", "1e2"])(
+it.effect.each([null, ""])(
+  "refuses a write answered with no library version, header %j",
+  (header) =>
+    Effect.gen(function* () {
+      const stack = yield* scopedStack;
+      const accepted = writeAccepted(5);
+      if (header === null) accepted.headers.delete("Last-Modified-Version");
+      else accepted.headers.set("Last-Modified-Version", header);
+      const { service } = yield* Effect.promise(() =>
+        writable(stack, { write: () => accepted }),
+      );
+
+      const outcome = yield* service.patchColor("PUPR5FG5", "#ff6666");
+
+      expect(outcome).toMatchObject({
+        kind: "failed",
+        failure: { kind: "invalid-response" },
+      });
+    }),
+);
+
+it.effect.each(["1e2"])(
   "does not invent database coverage from revision header %j",
   (header) =>
     Effect.gen(function* () {

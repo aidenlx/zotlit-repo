@@ -14,6 +14,7 @@ interface Sent {
   readonly method: string;
   readonly url: string;
   readonly headers: Headers;
+  readonly body: string;
 }
 
 function serve(answer: (sent: Sent) => Response) {
@@ -24,6 +25,7 @@ function serve(answer: (sent: Sent) => Response) {
       method: request.method,
       url: request.url,
       headers: request.headers,
+      body: await request.text(),
     };
     sent.push(entry);
     return answer(entry);
@@ -221,6 +223,105 @@ describe("the client", () => {
               result: { "1:AAAAAAAA": null },
               id: 1,
             });
+          }),
+        );
+    },
+  );
+
+  it.effect(
+    "sends each field of a Geometry Edit in the PATCH, so a moved annotation reaches Zotero",
+    () => {
+      const server = serve(
+        () =>
+          new Response(null, {
+            status: 204,
+            headers: { "last-modified-version": "9" },
+          }),
+      );
+      const patch = {
+        version: 8,
+        annotationPosition: '{"pageIndex":0,"rects":[[1,2,3,4]]}',
+        annotationSortIndex: "00000|000040|00100",
+        annotationText: "moved",
+      };
+      return server
+        .run(
+          Effect.gen(function* () {
+            const client = yield* makeClient(ZoteroLocalApi, {
+              baseUrl: localOrigin(23119),
+            });
+            return yield* client.localWrite.updateItem({
+              params: {
+                libraryType: "users",
+                libraryID: 0,
+                itemKey: "AAAAAAAA",
+              },
+              headers: { "zotero-server-id": "zotlitserver" },
+              payload: patch,
+            });
+          }),
+        )
+        .pipe(
+          Effect.map((written) => {
+            expect(server.sent[0]!.method).toBe("PATCH");
+            expect(JSON.parse(server.sent[0]!.body)).toEqual(patch);
+            expect(written.headers["last-modified-version"]).toBe(9);
+          }),
+        );
+    },
+  );
+
+  it.effect(
+    "sends annotationType first in a created annotation, because Zotero applies the fields in key order",
+    () => {
+      const server = serve(
+        () =>
+          new Response(
+            JSON.stringify({ successful: {}, success: {}, failed: {} }),
+            {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "last-modified-version": "9",
+              },
+            },
+          ),
+      );
+      return server
+        .run(
+          Effect.gen(function* () {
+            const client = yield* makeClient(ZoteroLocalApi, {
+              baseUrl: localOrigin(23119),
+            });
+            return yield* client.localWrite.createItems({
+              params: { libraryType: "users", libraryID: 0 },
+              headers: {
+                "zotero-server-id": "zotlitserver",
+                "zotero-write-token": "0123456789abcdef",
+              },
+              payload: [
+                {
+                  itemType: "annotation",
+                  parentItem: "AAAAAAAA",
+                  annotationText: "quoted",
+                  annotationType: "highlight",
+                  annotationComment: "",
+                  annotationColor: "#ffd400",
+                  annotationPageLabel: "1",
+                  annotationSortIndex: "00000|000040|00100",
+                  annotationPosition: '{"pageIndex":0,"rects":[[1,2,3,4]]}',
+                },
+              ],
+            });
+          }),
+        )
+        .pipe(
+          Effect.map(() => {
+            const [created] = JSON.parse(server.sent[0]!.body) as Record<
+              string,
+              unknown
+            >[];
+            expect(Object.keys(created!)[0]).toBe("annotationType");
           }),
         );
     },

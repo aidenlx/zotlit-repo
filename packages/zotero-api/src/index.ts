@@ -9,7 +9,12 @@ export { BETTER_CSL_JSON, BetterBibtex } from "./better-bibtex.ts";
 export { WEB_API_ORIGIN, localOrigin, makeClient } from "./client.ts";
 export { supportedVersions } from "./compat.ts";
 export { LocalRead } from "./local-read.ts";
-export { LocalWrite } from "./local-write.ts";
+export {
+  AnnotationDraft,
+  ItemPatch,
+  LocalWrite,
+  WriteResult,
+} from "./local-write.ts";
 export {
   Collection,
   CslItem,

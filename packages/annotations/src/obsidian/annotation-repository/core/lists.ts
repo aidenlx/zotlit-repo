@@ -958,25 +958,13 @@ const canPublish = Effect.fnUntraced(function* (
 function rememberAcknowledgedRevision(
   core: CoreState,
   attachmentKey: string,
-  headers: Headers,
+  version: number,
 ): void {
   const source = core.databaseBindings.get(attachmentKey)?.source;
-  const header = headers.get("last-modified-version");
   if (!source) return;
   const key = databaseLibraryKey(source);
-  const value = Number(header);
-  if (
-    header === null ||
-    header === "" ||
-    !Number.isSafeInteger(value) ||
-    value < 0 ||
-    String(value) !== header
-  ) {
-    core.acknowledgedRevisions.set(key, Number.POSITIVE_INFINITY);
-    return;
-  }
   const held = core.acknowledgedRevisions.get(key) ?? -1;
-  if (value > held) core.acknowledgedRevisions.set(key, value);
+  if (version > held) core.acknowledgedRevisions.set(key, version);
 }
 
 function databaseLibraryKey(source: DatabaseAnnotationSource): string {

@@ -7,9 +7,13 @@ import type {
   TagType,
 } from "@zotlit/db";
 import { fromInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
-import type { ZoteroMethod } from "@zotlit/plugin-kernel/zotero-http.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
-import type { WireTag } from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
+import type {
+  ItemParams,
+  LibraryParams,
+  LocalItemPatch,
+  LocalWrite,
+} from "@zotlit/plugin-services/core/zotero-local-api/wire.ts";
 import type { LocalApiFailure } from "@zotlit/plugin-services/obsidian/zotero-local-api/service.ts";
 
 import type { CopyInstant } from "./capability-copy.ts";
@@ -68,38 +72,24 @@ export type MutationState =
 export const IDLE: MutationState = { kind: "idle" };
 
 export interface WriteTarget {
-  library: string;
+  library: LibraryParams;
   key: string;
   version: number;
 }
-
-export interface WriteRequest {
-  path: string;
-  method: ZoteroMethod;
-  headers?: Readonly<Record<string, string>>;
-  body?: string;
-}
-
-const JSON_CONTENT: Readonly<Record<string, string>> = {
-  "Content-Type": "application/json",
-};
 
 export function wireColor(color: string): string {
   return color.toLowerCase();
 }
 
-export function colorPatch(target: WriteTarget, color: string): WriteRequest {
+export function colorPatch(target: WriteTarget, color: string): LocalWrite {
   return patch(target, { annotationColor: wireColor(color) });
 }
 
-export function commentPatch(
-  target: WriteTarget,
-  comment: string,
-): WriteRequest {
+export function commentPatch(target: WriteTarget, comment: string): LocalWrite {
   return patch(target, { annotationComment: comment });
 }
 
-export function textPatch(target: WriteTarget, text: string): WriteRequest {
+export function textPatch(target: WriteTarget, text: string): LocalWrite {
   return patch(target, { annotationText: text });
 }
 
@@ -170,7 +160,7 @@ function typedTag(tag: string | AnnotationTag): AnnotationTag {
 export function tagsPatch(
   target: WriteTarget,
   tags: readonly AnnotationTag[],
-): WriteRequest {
+): LocalWrite {
   return patch(target, {
     tags: tags.map(({ name, type }) => ({ tag: name, type })),
   });
@@ -180,7 +170,7 @@ export function geometryPatch(
   target: WriteTarget,
   type: ResolvedAnnotationTypeName,
   edit: GeometryEdit,
-): WriteRequest {
+): LocalWrite {
   const quotes = type === "highlight" || type === "underline";
   return patch(target, {
     annotationPosition: writePosition(edit.position),
@@ -237,7 +227,7 @@ export interface GeometryEdit {
 
 export interface AnnotationDraft {
   parentKey: string;
-  type: ResolvedAnnotationTypeName;
+  type: Exclude<ResolvedAnnotationTypeName, "unknown">;
   color: string;
   comment: string;
   text: string;
@@ -247,27 +237,21 @@ export interface AnnotationDraft {
   tags?: readonly AnnotationTag[];
 }
 
-export interface CreateRequest extends WriteRequest {
-  // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- an idempotency key for one write, not a secret
-  writeToken: string;
-}
-
 export function newWriteToken(): string {
   return SecureRandom.uuidV4Unsafe().replaceAll("-", "");
 }
 
 export function createRequest(
-  library: string,
+  library: LibraryParams,
   draft: AnnotationDraft,
   writeToken: string = newWriteToken(),
-): CreateRequest {
+): LocalWrite & { endpoint: "createItems" } {
   const quotes = draft.type === "highlight" || draft.type === "underline";
   return {
-    path: `/api/${library}/items`,
-    method: "POST",
-    headers: { ...JSON_CONTENT, "Zotero-Write-Token": writeToken },
+    endpoint: "createItems",
+    params: library,
     writeToken,
-    body: JSON.stringify([
+    payload: [
       {
         annotationType: draft.type,
         itemType: "annotation",
@@ -283,7 +267,7 @@ export function createRequest(
             tags: draft.tags.map(({ name, type }) => ({ tag: name, type })),
           }),
       },
-    ]),
+    ],
   };
 }
 
@@ -348,11 +332,11 @@ export function textIdentity(
   ]);
 }
 
-export function eraseRequest(target: WriteTarget): WriteRequest {
+export function eraseRequest(target: WriteTarget): LocalWrite {
   return {
-    path: itemPath(target),
-    method: "DELETE",
-    headers: { "If-Unmodified-Since-Version": String(target.version) },
+    endpoint: "deleteItem",
+    params: itemParams(target),
+    version: target.version,
   };
 }
 
@@ -418,16 +402,15 @@ export function blockedReason(
 
 function patch(
   target: WriteTarget,
-  fields: Readonly<Record<string, string | readonly WireTag[]>>,
-): WriteRequest {
+  fields: Omit<LocalItemPatch, "version">,
+): LocalWrite {
   return {
-    path: itemPath(target),
-    method: "PATCH",
-    headers: JSON_CONTENT,
-    body: JSON.stringify({ version: target.version, ...fields }),
+    endpoint: "updateItem",
+    params: itemParams(target),
+    payload: { version: target.version, ...fields },
   };
 }
 
-function itemPath({ library, key }: WriteTarget): string {
-  return `/api/${library}/items/${key}`;
+function itemParams({ library, key }: WriteTarget): ItemParams {
+  return { ...library, itemKey: key };
 }

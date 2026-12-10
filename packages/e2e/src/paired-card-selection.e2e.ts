@@ -3753,10 +3753,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
             await clearNotices(vaultId!);
 
             expect(await undoKey()).toEqual({ handled: true });
-            const heldPath = await obRunUntil(
+            const heldKey = await obRunUntil(
               vaultId!,
               async ({ page: pageHelpers }) => {
-                return pageHelpers.scratch.__zotlitWriteOutcomeProbe!.heldPath;
+                return pageHelpers.scratch.__zotlitWriteOutcomeProbe!.heldKey;
               },
               undefined,
               {
@@ -3764,7 +3764,7 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                 what: "the second undo write of the group to reach the held write gate",
               },
             );
-            const deleted = made.find((key) => heldPath!.endsWith(`/${key}`))!;
+            const deleted = made.find((key) => key === heldKey)!;
             const kept = made.find((key) => key !== deleted)!;
             await eraseAnnotations(rdp, [deleted]);
             await obRun(
@@ -4021,9 +4021,14 @@ async function installSecondPatchGate(vaultId: string): Promise<void> {
       pageHelpers.scratch.__zotlitWriteOutcomeProbe = probe;
       api.authorizedSend = (...args) =>
         Effect.promise(async () => {
-          if (args[1].method === "PATCH") probe.calls += 1;
-          if (probe.calls === 2 && probe.heldPath === undefined) {
-            probe.heldPath = args[0];
+          const [request] = args;
+          if (request.endpoint === "updateItem") probe.calls += 1;
+          if (
+            probe.calls === 2 &&
+            probe.heldKey === undefined &&
+            request.endpoint === "updateItem"
+          ) {
+            probe.heldKey = request.params.itemKey;
             await gate.promise;
           }
           return await services.bridge.runPromise(

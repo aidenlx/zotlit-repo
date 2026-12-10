@@ -1,6 +1,12 @@
+import { Effect, Result } from "effect";
+import { HttpClientError } from "effect/http";
 import { expect, it } from "vitest";
 
-import { classifyReply, readCreateResult } from "./wire.ts";
+import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
+import { localOrigin, makeClient, ZoteroLocalApi } from "@zotlit/zotero-api";
+
+import type { LocalApiFailure } from "./wire.ts";
+import { failureOf, readCreateResult } from "./wire.ts";
 
 import {
   createAccepted,
@@ -28,12 +34,54 @@ const MADE = {
   position: { pageIndex: 0, rects: [[265.833, 611.202, 374.503, 620.019]] },
 };
 
-async function body(answer: Response): Promise<string> {
-  return await answer.text();
+const ITEM = {
+  libraryType: "users",
+  libraryID: 0,
+  itemKey: "MADE2345",
+} as const;
+
+const ASKING = { "zotero-server-id": "XmplSrv00Id1" };
+
+function answering(answer: Response) {
+  return makeClient(ZoteroLocalApi, { baseUrl: localOrigin(23119) }).pipe(
+    Effect.provide(layerFakeFetch(() => Promise.resolve(answer))),
+  );
+}
+
+async function created(answer: Response) {
+  const decoded = await Effect.runPromise(
+    answering(answer).pipe(
+      Effect.flatMap((client) =>
+        client.localWrite.createItems({
+          params: { libraryType: "users", libraryID: 0 },
+          headers: { ...ASKING, "zotero-write-token": "0123456789abcdef" },
+          payload: [],
+        }),
+      ),
+      Effect.result,
+    ),
+  );
+  if (Result.isSuccess(decoded)) {
+    return readCreateResult(
+      { version: 4, created: decoded.success.body },
+      EXPECTED,
+    );
+  }
+  if (HttpClientError.isHttpClientError(decoded.failure)) throw decoded.failure;
+  return { failure: failureOf(decoded.failure, "create result") };
+}
+
+function json(body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    headers: {
+      "Content-Type": "application/json",
+      "Last-Modified-Version": "4",
+    },
+  });
 }
 
 it("answers the complete Annotation Zotero created", async () => {
-  const result = readCreateResult(await body(createAccepted(MADE)), EXPECTED);
+  const result = await created(createAccepted(MADE));
 
   expect(result).toMatchObject({
     value: {
@@ -47,9 +95,8 @@ it("answers the complete Annotation Zotero created", async () => {
 });
 
 it("fails the create on any entry Zotero refused, even under a 200", async () => {
-  const result = readCreateResult(
-    await body(createRefused(400, "Invalid annotationSortIndex")),
-    EXPECTED,
+  const result = await created(
+    createRefused(400, "Invalid annotationSortIndex"),
   );
 
   expect(result).toEqual({
@@ -61,7 +108,7 @@ it("fails the create on any entry Zotero refused, even under a 200", async () =>
 });
 
 it("refuses an answer whose key is not the one it says it created", async () => {
-  const mismatched = JSON.stringify({
+  const mismatched = json({
     successful: {
       0: {
         key: "OTHR2345",
@@ -76,24 +123,20 @@ it("refuses an answer whose key is not the one it says it created", async () => 
     failed: {},
   });
 
-  expect(readCreateResult(mismatched, EXPECTED)).toMatchObject({
+  expect(await created(mismatched)).toMatchObject({
     failure: { kind: "invalid-response" },
   });
 });
 
 it("refuses an answer whose key is not a Zotero key", async () => {
-  const result = readCreateResult(
-    await body(createAccepted({ ...MADE, key: "MOOD2345" })),
-    EXPECTED,
-  );
+  const result = await created(createAccepted({ ...MADE, key: "MOOD2345" }));
 
   expect(result).toMatchObject({ failure: { kind: "invalid-response" } });
 });
 
 it("refuses an answer that hangs the Annotation from another Attachment", async () => {
-  const result = readCreateResult(
-    await body(createAccepted(MADE, { parentItem: "OTHERPDF" })),
-    EXPECTED,
+  const result = await created(
+    createAccepted(MADE, { parentItem: "OTHERPDF" }),
   );
 
   expect(result).toMatchObject({
@@ -105,10 +148,7 @@ it("refuses an answer that hangs the Annotation from another Attachment", async 
 });
 
 it("refuses an answer of another type than the one asked for", async () => {
-  const result = readCreateResult(
-    await body(createAccepted({ ...MADE, type: "underline" })),
-    EXPECTED,
-  );
+  const result = await created(createAccepted({ ...MADE, type: "underline" }));
 
   expect(result).toMatchObject({
     failure: {
@@ -118,16 +158,16 @@ it("refuses an answer of another type than the one asked for", async () => {
   });
 });
 
-it("refuses an answer that named no object at all", () => {
-  const empty = JSON.stringify({ successful: {}, success: {}, failed: {} });
+it("refuses an answer that named no object at all", async () => {
+  const empty = json({ successful: {}, success: {}, failed: {} });
 
-  expect(readCreateResult(empty, EXPECTED)).toEqual({
+  expect(await created(empty)).toEqual({
     failure: { kind: "invalid-response", issue: "create answered no object" },
   });
 });
 
-it("names the field when the answer is not the shape this client reads", () => {
-  expect(readCreateResult("{}", EXPECTED)).toMatchObject({
+it("names the field when the answer is not the shape this client reads", async () => {
+  expect(await created(json({}))).toMatchObject({
     failure: {
       kind: "invalid-response",
       issue: containing("create result:"),
@@ -135,17 +175,29 @@ it("names the field when the answer is not the shape this client reads", () => {
   });
 });
 
-const SERVER_ID = "XmplSrv00Id1";
-
-async function classify(answer: Response) {
-  return classifyReply(
-    {
-      status: answer.status,
-      headers: answer.headers,
-      text: await answer.text(),
-    },
-    SERVER_ID,
+async function classify(
+  answer: Response,
+  endpoint: "updateItem" | "deleteItem" = "updateItem",
+): Promise<LocalApiFailure> {
+  const refused = await Effect.runPromise(
+    answering(answer).pipe(
+      Effect.flatMap((client) =>
+        endpoint === "updateItem"
+          ? client.localWrite.updateItem({
+              params: ITEM,
+              headers: ASKING,
+              payload: { version: 4 },
+            })
+          : client.localWrite.deleteItem({
+              params: ITEM,
+              headers: { ...ASKING, "if-unmodified-since-version": 4 },
+            }),
+      ),
+      Effect.flip,
+    ),
   );
+  if (HttpClientError.isHttpClientError(refused)) throw refused;
+  return failureOf(refused, "write");
 }
 
 it("classifies each 412 by its body: a server, a spent token, a moved object", async () => {
@@ -158,7 +210,9 @@ it("classifies each 412 by its body: a server, a spent token, a moved object", a
 });
 
 it("classifies a 404 as the object being gone, not as an unreadable answer", async () => {
-  expect(await classify(notFound())).toEqual({ kind: "not-found" });
+  expect(await classify(notFound(), "deleteItem")).toEqual({
+    kind: "not-found",
+  });
 });
 
 it("classifies the 400 of a PATCH to an item Zotero erased as the object being gone", async () => {
