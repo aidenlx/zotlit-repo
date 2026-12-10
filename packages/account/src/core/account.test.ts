@@ -1414,11 +1414,14 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       readonly init: RequestInit;
     }[] = [];
     const r2Reaches = { now: true };
+    const forged: Response[] = [];
     const send: typeof fetch = (input, init = {}) => {
       reads.push({
         headers: Object.fromEntries(new Headers(init.headers)),
         init,
       });
+      const answer = forged.shift();
+      if (answer) return Promise.resolve(answer);
       return r2Reaches.now
         ? fetch(input, init)
         : Promise.reject(new TypeError("Failed to fetch"));
@@ -1436,7 +1439,15 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
       return assert.fail("ZotLit Cloud gave no ranged source");
     const locates = () =>
       vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
-    return { cloud, account, source: answer.source, reads, r2Reaches, locates };
+    return {
+      cloud,
+      account,
+      source: answer.source,
+      reads,
+      r2Reaches,
+      forged,
+      locates,
+    };
   });
 
   const failureOf = (read: Effect.Effect<Uint8Array, SourceReadFailed>) =>
@@ -1478,6 +1489,63 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
             credentials: "omit" as const,
             redirect: "error" as const,
           })),
+        );
+      }),
+  );
+
+  it.effect(
+    "fails a read as failed when R2 answers bytes that are not the asked range of the located file",
+    () =>
+      Effect.gen(function* () {
+        const { source, forged } = yield* sourceOf;
+        const partial = (bytes: Uint8Array, contentRange?: string) =>
+          new Response(bytes.slice(), {
+            status: 206,
+            headers:
+              contentRange === undefined
+                ? {}
+                : { "content-range": contentRange },
+          });
+        const answers = {
+          whole: new Response(PDF.slice(), { status: 200 }),
+          short: partial(PDF.slice(10, 109), "bytes 10-109/4096"),
+          otherRange: partial(PDF.slice(0, 100), "bytes 0-99/4096"),
+          otherTotal: partial(PDF.slice(10, 110), "bytes 10-109/99999"),
+          noContentRange: partial(PDF.slice(10, 110)),
+          unparsable: partial(PDF.slice(10, 110), "bytes 10-109/*"),
+        };
+
+        const reasons: Record<string, SourceReadFailed["reason"]> = {};
+        for (const [name, response] of Object.entries(answers)) {
+          forged.push(response);
+          reasons[name] = yield* failureOf(source.read(10, 100));
+        }
+
+        assert.deepStrictEqual(
+          reasons,
+          Object.fromEntries(
+            Object.keys(answers).map((name) => [name, "failed"]),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "reads a range that runs past the end up to the end, as R2 clamps it, and fails a read that starts at the end",
+    () =>
+      Effect.gen(function* () {
+        const { source, reads } = yield* sourceOf;
+
+        const tail = yield* source.read(PDF.byteLength - 96, 200);
+        const past = yield* failureOf(source.read(PDF.byteLength, 10));
+
+        assert.deepStrictEqual(
+          { tail, past, ranges: reads.map(({ headers }) => headers.range) },
+          {
+            tail: PDF.slice(-96),
+            past: "failed",
+            ranges: ["bytes=4000-4199", "bytes=4096-4105"],
+          },
         );
       }),
   );

@@ -94,12 +94,17 @@ export const openCloudFile = Effect.fnUntraced(function* (
       )
       .pipe(Effect.mapError((error) => readFailure(error)));
     if (response.status === 403) return EXPIRED;
-    if (response.status !== 206)
-      return yield* failed("failed", `R2 answered ${response.status}.`);
+    const end = Math.min(offset + length, size) - 1;
+    const contentRange = response.headers["content-range"];
+    if (contentRange !== `bytes ${offset}-${end}/${size}`)
+      return yield* failed(
+        "failed",
+        `R2 answered ${response.status} "${contentRange}" to bytes=${offset}-${end}.`,
+      );
     const buffer = yield* response.arrayBuffer.pipe(
       Effect.mapError((error) => readFailure(error)),
     );
-    if (buffer.byteLength !== Math.min(length, size - offset))
+    if (buffer.byteLength !== end - offset + 1)
       return yield* failed("failed", "R2 answered another number of bytes.");
     return new Uint8Array(buffer);
   });
