@@ -1,8 +1,11 @@
+import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 
-import type { WebdavLogin } from "./file-sync.ts";
+import type { Fetch } from "./cloud-api.ts";
+import { mintCredential, pollToken, requestDeviceCode } from "./cloud-api.ts";
+import type { FileSyncState, WebdavLogin } from "./file-sync.ts";
 
 export type FailReason =
   | "offline"
@@ -64,34 +67,132 @@ export type FlowEvent =
   | { readonly _tag: "Failed"; readonly reason: FailReason }
   | { readonly _tag: "Stopped" };
 
-export declare function step(flow: Flow, event: FlowEvent): Flow;
+const SLOW_DOWN_MS = 5000;
 
-export declare function decodeDeviceCode(
-  status: number,
-  body: unknown,
-):
-  | { readonly _tag: "Issued"; readonly code: DeviceCode }
-  | { readonly _tag: "Failed"; readonly reason: FailReason };
+const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
-export declare function decodeTokenPoll(
-  status: number,
-  body: unknown,
-): TokenPoll;
+export function initialFlow(state: FileSyncState): Flow {
+  return state._tag === "InUse"
+    ? { _tag: "InUse", justMade: false }
+    : { _tag: "Idle" };
+}
 
-export declare function decodeMint(status: number, body: unknown): MintAnswer;
+function afterPoll(
+  flow: Extract<Flow, { _tag: "Code" }>,
+  answer: TokenPoll,
+): Flow {
+  switch (answer._tag) {
+    case "Pending":
+      return flow;
+    case "SlowDown":
+      return { ...flow, intervalMs: flow.intervalMs + SLOW_DOWN_MS };
+    case "Approved":
+      return { _tag: "Minting" };
+    case "Failed":
+      return { _tag: "Failed", reason: answer.reason };
+  }
+}
+
+export function step(flow: Flow, event: FlowEvent): Flow {
+  switch (event._tag) {
+    case "Start":
+      if (flow._tag !== "Idle" && flow._tag !== "Failed") return flow;
+      return event.otherServer === undefined
+        ? { _tag: "Requesting" }
+        : { _tag: "Confirm", server: event.otherServer };
+    case "Confirmed":
+      return flow._tag === "Confirm" ? { _tag: "Requesting" } : flow;
+    case "Cancel":
+      return flow._tag === "Confirm" ||
+        flow._tag === "Requesting" ||
+        flow._tag === "Code"
+        ? { _tag: "Idle" }
+        : flow;
+    case "CodeIssued": {
+      if (flow._tag !== "Requesting") return flow;
+      const { deviceCode: _, expiresInMs, ...code } = event.code;
+      return { _tag: "Code", ...code, expiresAt: event.now + expiresInMs };
+    }
+    case "Polled":
+      return flow._tag === "Code" ? afterPoll(flow, event.answer) : flow;
+    case "Minted":
+      return flow._tag === "Minting" ? { _tag: "Writing" } : flow;
+    case "Written":
+      return flow._tag === "Writing" ? { _tag: "Verifying" } : flow;
+    case "Verified":
+      return flow._tag === "Verifying"
+        ? { _tag: "InUse", justMade: true }
+        : flow;
+    case "Failed":
+      return flow._tag === "Idle" || flow._tag === "InUse"
+        ? flow
+        : { _tag: "Failed", reason: event.reason };
+    case "Stopped":
+      return flow._tag === "InUse" ? { _tag: "Idle" } : flow;
+  }
+}
 
 export interface SignInDeps {
   readonly line: WorkerLine;
   readonly clientVersion: string;
   readonly credentialName: string;
-  readonly fetch: typeof fetch;
+  readonly fetch: Fetch;
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly now: () => number;
   readonly openPage: (url: string) => void;
   readonly signal: AbortSignal;
 }
 
-export declare function signInAndMint(
+// The access token lives only in this function: the add-on keeps no
+// token, because Zotero signs its WebDAV requests with the credential.
+export async function signInAndMint(
   deps: SignInDeps,
   dispatch: (event: FlowEvent) => Flow,
-): Promise<WebdavLogin | undefined>;
+): Promise<WebdavLogin | undefined> {
+  const http = { fetch: deps.fetch, signal: deps.signal };
+  try {
+    const issued = await requestDeviceCode(http, deps.line);
+    if (issued._tag === "Failed") {
+      logger.warning("device code refused");
+      dispatch(issued);
+      return undefined;
+    }
+    let flow = dispatch({
+      _tag: "CodeIssued",
+      code: issued.code,
+      now: deps.now(),
+    });
+    if (flow._tag !== "Code") return undefined;
+    logger.info("waiting for approval of the device code");
+    deps.openPage(flow.verificationUriComplete ?? flow.verificationUri);
+    while (flow._tag === "Code") {
+      await deps.sleep(flow.intervalMs, deps.signal);
+      if (deps.now() >= flow.expiresAt) {
+        dispatch({ _tag: "Failed", reason: "expired" });
+        return undefined;
+      }
+      const answer = await pollToken(http, deps.line, issued.code.deviceCode);
+      logger.debug("polled the token endpoint", { answer: answer._tag });
+      flow = dispatch({ _tag: "Polled", answer });
+      if (answer._tag === "Approved" && flow._tag === "Minting") {
+        const minted = await mintCredential(http, deps.line, {
+          accessToken: answer.accessToken,
+          name: deps.credentialName,
+          clientVersion: deps.clientVersion,
+        });
+        logger.info("asked for a WebDAV credential", { answer: minted._tag });
+        dispatch(minted._tag === "Minted" ? { _tag: "Minted" } : minted);
+        return minted._tag === "Minted" ? minted.login : undefined;
+      }
+    }
+    if (flow._tag === "Failed") {
+      logger.info("sign-in ended", { reason: flow.reason });
+    }
+    return undefined;
+  } catch (error) {
+    if (deps.signal.aborted) return undefined;
+    logger.warning("could not reach ZotLit Cloud", { error });
+    dispatch({ _tag: "Failed", reason: "offline" });
+    return undefined;
+  }
+}
