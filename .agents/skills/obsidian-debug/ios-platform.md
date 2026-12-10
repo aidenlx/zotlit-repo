@@ -1,6 +1,6 @@
 # What differs in Obsidian's iOS WebView
 
-Observed on iOS 18.6 with Obsidian 1.15.1 (2026-11). Desktop tests pass on all of these, because Node and Electron provide what the device lacks. Confirm a fact on the device with [`mobile/ios-eval.py`](mobile/ios-eval.py) or [`mobile/worker-probe.js`](mobile/worker-probe.js) when the system version moved, and make a device check an acceptance criterion of any ticket that depends on one.
+Observed on iOS 18.6 with Obsidian 1.15.1 (2026-11 and 2026-12). [android-platform.md](android-platform.md) holds the same facts for Android, and the two differ. Desktop tests pass on all of these, because Node and Electron provide what the device lacks. Confirm a fact on the device with [`mobile/ios-eval.py`](mobile/ios-eval.py) or [`mobile/worker-probe.js`](mobile/worker-probe.js) when the system version moved, and make a device check an acceptance criterion of any ticket that depends on one.
 
 ## Identity
 
@@ -21,8 +21,17 @@ A missing global at module load fails the whole bundle. A Worker that fails this
 
 - In the page: directories and `getFile` only. `createWritable` and `createSyncAccessHandle` are absent.
 - In a Worker: `createSyncAccessHandle` works and is fast (2,000 writes of 4 KB and a flush in about 26 ms).
+- In a Worker, `write(bytes, { at })` past the end of a file works, so one file can take the parts of a larger file in any order (64 MiB written and flushed in about 170 ms; a 1 MiB read reaches the page in about 1 ms).
 - `getDirectoryHandle` refuses a name with a slash ("Name is invalid"); nested handles work.
 - `navigator.storage.estimate().usage` only rises within a session, also after files are removed and after a page reload. To check what is stored, walk the OPFS tree and sum the file sizes.
+- `navigator.storage.persist()` answers `false`, so the storage stays best-effort: the system may clear it when the device runs short of space. Keep there only data that the plugin can fetch or build again.
+
+## Vault files
+
+- `app.vault.adapter` writes a whole file (`writeBinary`) or adds to its end (`appendBinary`). To write at an offset, use OPFS.
+- A `readBinary`, `writeBinary` or `appendBinary` call sends its bytes over the native bridge, which carries them as base64 ([Obsidian's statement](https://forum.obsidian.md/t/bug-mobile-requesturl-has-performance-issue/84177/4)): 1 MiB takes about 25 ms to read and 45 ms to write, against 1 ms and 3 ms in OPFS.
+- `fetch(app.vault.adapter.getResourcePath(path))` reads a vault file without the bridge (1 MiB in about 2 ms), and its body is a stream. It obeys a `Range` header only for a media extension: `.mp4` answers 206 with the range, and `.pdf` or `.bin` answers 200 with the whole file.
+- A file under the config folder (`.obsidian/`) stays out of the vault index: `app.vault.getAbstractFileByPath` answers `null` for it.
 
 ## Memory and process
 

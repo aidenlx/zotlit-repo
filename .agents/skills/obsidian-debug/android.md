@@ -2,6 +2,8 @@
 
 The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device). Other sessions use the same phones and emulators. Before you write to a device, install a build or relaunch Obsidian, message the peer sessions with the device, vault and ports you need, and tell them when the device is free. Pass `-s <serial>` to every adb call, `adb forward` included.
 
+Before you design or debug against a platform fact (the vault ID, storage), read [android-platform.md](android-platform.md): the Android WebView differs from the desktop renderer and from iOS.
+
 ## Tools, installed globally
 
 The SDK, the JDK and the AVD live in the standard global places, so every worktree shares one install:

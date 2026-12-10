@@ -16,7 +16,7 @@ Drive the running Obsidian app to verify plugin changes. The DOM is the source o
 **iOS** — for a real iPhone, follow [ios.md](ios.md) to attach to the Obsidian WebView, install a
 plugin build, run a long measurement, and read start-up time, memory and page kills from the Mac.
 Before code depends on an API, the vault ID, storage or memory on Mobile, read
-[ios-platform.md](ios-platform.md).
+[ios-platform.md](ios-platform.md) and [android-platform.md](android-platform.md).
 
 **Android** — follow [android.md](android.md) to set up the global emulator or a USB device, choose
 the emulator image for a WebView version (the Mobile floor), attach to the Obsidian WebView and its
