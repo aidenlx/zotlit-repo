@@ -74,6 +74,7 @@ export interface StoreFolder {
     name: string,
     mode: "existing" | "create",
   ): Effect.Effect<Option.Option<StoreFile>, StoreFailed>;
+  /** Removing a name that is absent succeeds. */
   remove(name: string): Effect.Effect<void, StoreFailed>;
 }
 
