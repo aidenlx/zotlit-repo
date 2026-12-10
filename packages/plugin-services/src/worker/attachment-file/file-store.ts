@@ -1,13 +1,7 @@
-import type {
-  StoreEntry,
-  StoreFile,
-  StoreFolder,
-} from "#core/attachment-file/layout.ts";
-import type { FileIdentity, Md5 } from "#core/attachment-file/source.ts";
-import type { AttachmentStore } from "#core/attachment-file/store.ts";
 import type { Scope } from "effect";
 import { Clock, Effect, Option, Schema, Semaphore } from "effect";
 
+import type { StoreEntry, StoreFile, StoreFolder } from "./layout.ts";
 import {
   decodeHead,
   decodeOwner,
@@ -19,13 +13,15 @@ import {
   parseEntryName,
   RANGE_RECORD_BYTES,
   ZoteroKey,
-} from "#core/attachment-file/layout.ts";
+} from "./layout.ts";
+import type { FileIdentity, Md5 } from "./source.ts";
+import type { AttachmentStore } from "./store.ts";
 import {
   missingRanges,
   presenceOf,
   presentBytes,
   StoreFailed,
-} from "#core/attachment-file/store.ts";
+} from "./store.ts";
 
 export function storeFailed(error: unknown): StoreFailed {
   return StoreFailed.make({

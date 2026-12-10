@@ -6,9 +6,9 @@ import { makeInMemoryRpcProtocols } from "@zotlit/plugin-kernel/worker/effect-rp
 
 import { layerAttachmentStoreHandlers } from "./handlers.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
+import { Md5 } from "./source.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
-import { Md5 } from "#core/attachment-file/source.ts";
 import { storeOverClient } from "#core/attachment-file/worker-host.ts";
 
 const file = { md5: Schema.decodeSync(Md5)("e".repeat(32)), size: 32 };

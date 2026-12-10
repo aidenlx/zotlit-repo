@@ -1,7 +1,7 @@
-import type { StoreFile, StoreFolder } from "#core/attachment-file/layout.ts";
 import { Effect, Option } from "effect";
 
 import { storeFailed } from "./file-store.ts";
+import type { StoreFile, StoreFolder } from "./layout.ts";
 
 declare global {
   interface FileSystemFileHandle {

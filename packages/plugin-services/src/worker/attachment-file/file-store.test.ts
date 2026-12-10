@@ -1,17 +1,14 @@
 import type { MemoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
-import type { FileIdentity } from "#core/attachment-file/source.ts";
-import type {
-  AttachmentStore,
-  StoreFailed,
-} from "#core/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeFileStore } from "./file-store.ts";
+import type { FileIdentity } from "./source.ts";
+import { Md5 } from "./source.ts";
+import type { AttachmentStore, StoreFailed } from "./store.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
-import { Md5 } from "#core/attachment-file/source.ts";
 
 type Store = AttachmentStore["Service"];
 

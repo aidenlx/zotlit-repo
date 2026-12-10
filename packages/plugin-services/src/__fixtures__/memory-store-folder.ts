@@ -1,6 +1,6 @@
 import { Effect, Option } from "effect";
 
-import type { StoreFile, StoreFolder } from "#core/attachment-file/layout.ts";
+import type { StoreFile, StoreFolder } from "#worker/attachment-file/layout.ts";
 import { storeFailed } from "#worker/attachment-file/file-store.ts";
 
 interface Entry {

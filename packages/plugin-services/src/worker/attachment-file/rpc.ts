@@ -2,8 +2,8 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Transferable } from "effect/workers";
 
-import { Md5 } from "#core/attachment-file/source.ts";
-import { StoreFailed } from "#core/attachment-file/store.ts";
+import { Md5 } from "./source.ts";
+import { StoreFailed } from "./store.ts";
 
 const Offset = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 

@@ -1,7 +1,8 @@
-import type { AttachmentStore } from "#core/attachment-file/store.ts";
 import { Effect, Schema } from "effect";
 
-import { Md5 } from "#core/attachment-file/source.ts";
+import { Md5 } from "./source.ts";
+import type { AttachmentStore } from "./store.ts";
+
 import { connectAttachmentStore } from "#core/attachment-file/worker-host.ts";
 
 declare const __ATTACHMENT_STORE_WORKER__: string;

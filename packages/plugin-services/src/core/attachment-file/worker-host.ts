@@ -1,3 +1,4 @@
+import type { AttachmentStore } from "#worker/attachment-file/store.ts";
 import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
 import { Effect, Layer, Option, Scope } from "effect";
 import type { RpcClientError } from "effect/rpc";
@@ -5,13 +6,11 @@ import { RpcClient, RpcWorker } from "effect/rpc";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
-import type { AttachmentStore } from "./store.ts";
-import { presenceOf, StoreFailed } from "./store.ts";
-
 import {
   AttachmentStoreInit,
   AttachmentStoreRpc,
 } from "#worker/attachment-file/rpc.ts";
+import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 
 export type AttachmentStoreClient = RpcClient.FromGroup<
   typeof AttachmentStoreRpc,

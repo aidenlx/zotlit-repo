@@ -103,7 +103,6 @@ export function attachmentStoreRoot(mode: string): EmbeddedWorkerOptions {
             sourceDir(
               "@zotlit/plugin-services/worker/attachment-file/serve.ts",
             ),
-            sourceDir("@zotlit/plugin-services/core/attachment-file/layout.ts"),
           ],
         }),
         effectEntryCheck("worker"),

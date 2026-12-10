@@ -1,10 +1,10 @@
 import { Effect, Schema } from "effect";
 
-import { storeFolderPath } from "@zotlit/plugin-services/core/attachment-file/layout.ts";
-import { Md5 } from "@zotlit/plugin-services/core/attachment-file/source.ts";
-import type { AttachmentStore } from "@zotlit/plugin-services/core/attachment-file/store.ts";
-import { presentBytes } from "@zotlit/plugin-services/core/attachment-file/store.ts";
 import { connectAttachmentStore } from "@zotlit/plugin-services/core/attachment-file/worker-host.ts";
+import { storeFolderPath } from "@zotlit/plugin-services/worker/attachment-file/layout.ts";
+import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import type { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import { presentBytes } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 
 import {
   PROBE_OWNER,

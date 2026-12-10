@@ -1,7 +1,7 @@
-import type { StoreFolder } from "#core/attachment-file/layout.ts";
 import { Effect, Option } from "effect";
 
 import { makeFileStore } from "./file-store.ts";
+import type { StoreFolder } from "./layout.ts";
 import { AttachmentStoreRpc } from "./rpc.ts";
 
 export const layerAttachmentStoreHandlers = (folder: StoreFolder) =>
