@@ -26,6 +26,8 @@
     "#component-registry": "./lib/component-registry.ts",
     "#desktop-paint": "./lib/desktop-paint.ts",
     "#desktop-slot": "./lib/desktop-slot.ts",
+    "#device-slot": "./lib/device-slot.ts",
+    "#slot-run": "./lib/slot-run.ts",
     "#fixture": "./lib/fixture/build.ts",
     "#fixture/*": "./lib/fixture/*.ts",
     "#obsidian-manifest": "./lib/obsidian-manifest.ts",
@@ -71,6 +73,7 @@
   "exports": {
     "./desktop-paint": "./lib/desktop-paint.ts",
     "./desktop-slot": "./lib/desktop-slot.ts",
+    "./device-slot": "./lib/device-slot.ts",
     "./linux-test": "./lib/linux-test.ts",
     "./fixture": "./lib/fixture/build.ts",
     "./fixture/paired-zotero": "./lib/fixture/paired-zotero.ts",

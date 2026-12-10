@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { networkInterfaces, tmpdir } from "node:os";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
 import { parseSysmon } from "./report.ts";
@@ -42,7 +42,6 @@ export function iosTransport(repo: string): PhoneTransport {
   );
   return {
     memory: "WebContent",
-    lock: join(tmpdir(), "zotlit-phone-search.lock"),
     host: async () =>
       process.env.PHONE_HOST ??
       Object.values(networkInterfaces())
