@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process";
 
 import {
   compareFormatVersion,
+  compareReleasedEntries,
   formatVersions,
   latestReleaseTag,
   readFormatVersion,
+  releasedEntries,
 } from "#format-versions";
 import { getWorkspaceRoot } from "#package-roots";
 
@@ -54,11 +56,31 @@ try {
     const error = compareFormatVersion(entry, head, releasedVersion);
     if (error) errors.push(error);
   }
+  const withoutBaseline: string[] = [];
+  for (const entry of releasedEntries) {
+    const released = releasedFiles.has(entry.file)
+      ? entry.file
+      : releasedPath.get(entry.file);
+    if (released === undefined) withoutBaseline.push(entry.file);
+    const head = git("ls-tree", "--name-only", "HEAD", "--", entry.file).trim()
+      ? git("show", `HEAD:${entry.file}`)
+      : null;
+    const error = compareReleasedEntries(
+      entry,
+      head,
+      released === undefined ? null : git("show", `${release}:${released}`),
+    );
+    if (error) errors.push(error);
+  }
   if (errors.length > 0)
     throw new Error(`Released baseline: ${release}\n${errors.join("\n")}`);
   console.log(
-    `check-format-versions: ${formatVersions.length} formats checked against ${release}.`,
+    `check-format-versions: ${formatVersions.length} formats and ${releasedEntries.length} released-entry files checked against ${release}.`,
   );
+  if (withoutBaseline.length > 0)
+    console.log(
+      `No released baseline yet in ${release}: ${withoutBaseline.join(", ")}`,
+    );
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;

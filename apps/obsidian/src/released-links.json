@@ -1,0 +1,54 @@
+[
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/update?item=42&source-id=a1b2c3d4&scope=metadata"
+  },
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/update-many?items=1%2C2%2C3&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/import-note?item=42&mode=note&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/import-notes?items=1%2C2%2C3&mode=child&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/explore?item=42&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "zt-2.0.0-beta.1",
+    "link": "obsidian://zotlit/explore?item=42&source-id=a1b2c3d4&annotation=ABCD2345"
+  },
+  {
+    "madeBy": "zt-2.0.0",
+    "link": "obsidian://zotlit/update-all?source-id=a1b2c3d4&library=7&collection=ABCD2345"
+  },
+  {
+    "madeBy": "zt-2.0.0",
+    "link": "obsidian://zotlit/import-all-notes?source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open?item=42&source-id=a1b2c3d4&profile=V1StGXR8Z5jd&paneType=tab"
+  },
+  {
+    "madeBy": "zt-2.2.0-beta.1",
+    "link": "obsidian://zotlit/open-attachment?item=9&source-id=a1b2c3d4"
+  },
+  {
+    "madeBy": "2.2.0-beta.5",
+    "link": "obsidian://zotlit/show-in-library?item-key=ABCD2345g7"
+  }
+]

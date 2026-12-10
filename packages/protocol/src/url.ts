@@ -416,3 +416,38 @@ export function parseProtocolQuery(
 ): ProtocolQuery {
   return Schema.decodeUnknownSync(protocolQuerySchema)(data);
 }
+
+export interface PublicLink<A extends string, Q> {
+  readonly action: A;
+  readonly query: (data: Record<string, unknown>) => Q;
+}
+
+const publicLink = <const A extends string, Q>(
+  action: A,
+  query: (data: Record<string, unknown>) => Q,
+): PublicLink<A, Q> => ({ action, query });
+
+export const publicLinks = {
+  open: publicLink(protocolActionId("open"), parseProtocolQuery),
+  update: publicLink(protocolActionId("update"), parseProtocolQuery),
+  updateMany: publicLink(batchProtocolActionId, parseProtocolBatchQuery),
+  updateAll: publicLink(updateAllProtocolActionId, parseUpdateAllProtocolQuery),
+  importNote: publicLink(importProtocolActionId, parseImportProtocolQuery),
+  importNotes: publicLink(
+    importManyProtocolActionId,
+    parseImportManyProtocolQuery,
+  ),
+  importAllNotes: publicLink(
+    importAllNotesProtocolActionId,
+    parseImportAllNotesProtocolQuery,
+  ),
+  explore: publicLink(exploreProtocolActionId, parseExploreProtocolQuery),
+  openAttachment: publicLink(
+    openAttachmentProtocolActionId,
+    parseOpenAttachmentProtocolQuery,
+  ),
+  showInLibrary: publicLink(
+    showInLibraryProtocolActionId,
+    parseShowInLibraryProtocolQuery,
+  ),
+} as const;

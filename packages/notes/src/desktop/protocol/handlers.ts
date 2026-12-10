@@ -46,23 +46,9 @@ import {
   resolveProtocolItem,
 } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
 import type { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
-import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import {
-  batchProtocolActionId,
-  importAllNotesProtocolActionId,
-  importManyProtocolActionId,
-  importProtocolActionId,
-  parseImportAllNotesProtocolQuery,
-  parseImportManyProtocolQuery,
-  parseImportProtocolQuery,
-  parseProtocolBatchQuery,
-  parseProtocolQuery,
-  parseUpdateAllProtocolQuery,
-  protocolActionId,
-  protocolActions,
-  updateAllProtocolActionId,
-} from "@zotlit/protocol";
-import type { ImportMode, ProtocolAction } from "@zotlit/protocol";
+import { linkHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { protocolActions, publicLinks } from "@zotlit/protocol";
+import type { ImportMode, ProtocolAction, PublicLink } from "@zotlit/protocol";
 import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
 import { showNoteLinkOutcome } from "./notices.ts";
@@ -120,32 +106,33 @@ export function noteLinks(
     ObsidianApp | Scope.Scope
   > = noteLinkPorts,
 ) {
-  const link = <const A extends string, E>(
-    action: A,
+  const link = <const A extends string, Q, E>(
+    publicLink: PublicLink<A, Q>,
     handle: (
       data: ObsidianProtocolData,
       deps: NoteLinkPorts,
+      parse: PublicLink<A, Q>["query"],
     ) => Effect.Effect<NoteLinkOutcome, E, NoteLinkServices>,
   ) =>
-    protocolHandler(action, (data) =>
+    linkHandler(publicLink, (data, parse) =>
       Effect.gen(function* () {
         const deps = yield* ports;
-        const outcome = yield* handle(data, deps);
+        const outcome = yield* handle(data, deps, parse);
         yield* showNoteLinkOutcome(outcome, deps);
         return outcome;
       }),
     );
   return [
     ...protocolActions.map((action) =>
-      link(protocolActionId(action), (data, deps) =>
-        handleProtocol(action, data, deps),
+      link(publicLinks[action], (data, deps, parse) =>
+        handleProtocol(data, deps, { action, parse }),
       ),
     ),
-    link(batchProtocolActionId, handleBatchProtocol),
-    link(importProtocolActionId, handleImportProtocol),
-    link(importManyProtocolActionId, handleImportManyProtocol),
-    link(updateAllProtocolActionId, handleUpdateAllProtocol),
-    link(importAllNotesProtocolActionId, handleImportAllNotesProtocol),
+    link(publicLinks.updateMany, handleBatchProtocol),
+    link(publicLinks.importNote, handleImportProtocol),
+    link(publicLinks.importNotes, handleImportManyProtocol),
+    link(publicLinks.updateAll, handleUpdateAllProtocol),
+    link(publicLinks.importAllNotes, handleImportAllNotesProtocol),
   ];
 }
 
@@ -268,14 +255,14 @@ const importNotes = Effect.fn("protocol.importNotes")(function* (
 });
 
 const handleProtocol = Effect.fn("protocol.handleProtocol")(function* (
-  action: ProtocolAction,
   data: ObsidianProtocolData,
   deps: NoteLinkPorts,
-) {
-  const query = yield* parseProtocolData(data, {
+  {
     action,
-    parse: parseProtocolQuery,
-  });
+    parse,
+  }: { action: ProtocolAction; parse: typeof publicLinks.open.query },
+) {
+  const query = yield* parseProtocolData(data, { action, parse });
   if (Result.isFailure(query)) return query.failure;
 
   const ref = yield* resolveProtocolItem(query.success, action);
@@ -304,11 +291,15 @@ function resolveRequestedProfile(
 }
 
 const handleBatchProtocol = Effect.fn("protocol.handleBatchProtocol")(
-  function* (data: ObsidianProtocolData, deps: NoteLinkPorts) {
+  function* (
+    data: ObsidianProtocolData,
+    deps: NoteLinkPorts,
+    parse: typeof publicLinks.updateMany.query,
+  ) {
     const action = "update-many";
     const query = yield* parseProtocolData(data, {
       action,
-      parse: parseProtocolBatchQuery,
+      parse,
     });
     if (Result.isFailure(query)) return query.failure;
     return yield* updateMany(deps, query.success.items, query.success);
@@ -316,11 +307,15 @@ const handleBatchProtocol = Effect.fn("protocol.handleBatchProtocol")(
 );
 
 const handleImportProtocol = Effect.fn("protocol.handleImportProtocol")(
-  function* (data: ObsidianProtocolData, deps: NoteLinkPorts) {
+  function* (
+    data: ObsidianProtocolData,
+    deps: NoteLinkPorts,
+    parse: typeof publicLinks.importNote.query,
+  ) {
     const action = "import-note";
     const query = yield* parseProtocolData(data, {
       action,
-      parse: parseImportProtocolQuery,
+      parse,
     });
     if (Result.isFailure(query)) return query.failure;
     return yield* importNotes(deps, query.success.mode, [query.success.item]);
@@ -328,11 +323,15 @@ const handleImportProtocol = Effect.fn("protocol.handleImportProtocol")(
 );
 
 const handleImportManyProtocol = Effect.fn("protocol.handleImportManyProtocol")(
-  function* (data: ObsidianProtocolData, deps: NoteLinkPorts) {
+  function* (
+    data: ObsidianProtocolData,
+    deps: NoteLinkPorts,
+    parse: typeof publicLinks.importNotes.query,
+  ) {
     const action = "import-notes";
     const query = yield* parseProtocolData(data, {
       action,
-      parse: parseImportManyProtocolQuery,
+      parse,
     });
     if (Result.isFailure(query)) return query.failure;
     return yield* importNotes(deps, query.success.mode, query.success.items);
@@ -340,10 +339,14 @@ const handleImportManyProtocol = Effect.fn("protocol.handleImportManyProtocol")(
 );
 
 const handleUpdateAllProtocol = Effect.fn("protocol.handleUpdateAllProtocol")(
-  function* (data: ObsidianProtocolData, deps: NoteLinkPorts) {
+  function* (
+    data: ObsidianProtocolData,
+    deps: NoteLinkPorts,
+    parse: typeof publicLinks.updateAll.query,
+  ) {
     const query = yield* parseProtocolData(data, {
       action: "update-all",
-      parse: parseUpdateAllProtocolQuery,
+      parse,
     });
     if (Result.isFailure(query)) return query.failure;
 
@@ -359,10 +362,14 @@ const handleUpdateAllProtocol = Effect.fn("protocol.handleUpdateAllProtocol")(
 
 const handleImportAllNotesProtocol = Effect.fn(
   "protocol.handleImportAllNotesProtocol",
-)(function* (data: ObsidianProtocolData, deps: NoteLinkPorts) {
+)(function* (
+  data: ObsidianProtocolData,
+  deps: NoteLinkPorts,
+  parse: typeof publicLinks.importAllNotes.query,
+) {
   const query = yield* parseProtocolData(data, {
     action: "import-all-notes",
-    parse: parseImportAllNotesProtocolQuery,
+    parse,
   });
   if (Result.isFailure(query)) return query.failure;
 

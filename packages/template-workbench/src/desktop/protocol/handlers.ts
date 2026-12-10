@@ -6,11 +6,8 @@ import {
   resolveProtocolItem,
 } from "@zotlit/plugin-services/obsidian/protocol/link.ts";
 import { LinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
-import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import {
-  exploreProtocolActionId,
-  parseExploreProtocolQuery,
-} from "@zotlit/protocol";
+import { linkHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { publicLinks } from "@zotlit/protocol";
 
 import { showWorkbenchLinkOutcome } from "./notices.ts";
 
@@ -18,19 +15,21 @@ import { openTemplateDataExplorer } from "#desktop/data-explorer/register.ts";
 
 export function workbenchLinks() {
   return [
-    protocolHandler(exploreProtocolActionId, (data) =>
-      handleExploreProtocol(data).pipe(Effect.tap(showWorkbenchLinkOutcome)),
+    linkHandler(publicLinks.explore, (data, parse) =>
+      handleExploreProtocol(data, parse).pipe(
+        Effect.tap(showWorkbenchLinkOutcome),
+      ),
     ),
   ];
 }
 
 const handleExploreProtocol = Effect.fn("protocol.handleExploreProtocol")(
-  function* (data: ObsidianProtocolData) {
+  function* (
+    data: ObsidianProtocolData,
+    parse: typeof publicLinks.explore.query,
+  ) {
     const action = "explore";
-    const query = yield* parseProtocolData(data, {
-      action,
-      parse: parseExploreProtocolQuery,
-    });
+    const query = yield* parseProtocolData(data, { action, parse });
     if (Result.isFailure(query)) return query.failure;
 
     const ref = yield* resolveProtocolItem(query.success, action);

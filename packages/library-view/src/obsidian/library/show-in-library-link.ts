@@ -5,11 +5,8 @@ import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { showLinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/notices.ts";
 import { LinkOutcome } from "@zotlit/plugin-services/obsidian/protocol/outcome.ts";
-import { protocolHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import {
-  parseShowInLibraryProtocolQuery,
-  showInLibraryProtocolActionId,
-} from "@zotlit/protocol";
+import { linkHandler } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import { publicLinks } from "@zotlit/protocol";
 
 class ProtocolQueryInvalid extends Schema.TaggedError<
   ProtocolQueryInvalid,
@@ -20,9 +17,12 @@ class ProtocolQueryInvalid extends Schema.TaggedError<
 
 const handleShowInLibraryProtocol = Effect.fn(
   "protocol.handleShowInLibraryProtocol",
-)(function* (data: ObsidianProtocolData) {
+)(function* (
+  data: ObsidianProtocolData,
+  parse: typeof publicLinks.showInLibrary.query,
+) {
   const query = yield* Effect.try({
-    try: () => parseShowInLibraryProtocolQuery(data),
+    try: () => parse(data),
     catch: (cause) => ProtocolQueryInvalid.make({ cause }),
   }).pipe(
     Effect.catch((error) =>
@@ -38,7 +38,8 @@ const handleShowInLibraryProtocol = Effect.fn(
   return LinkOutcome.Opened();
 });
 
-export const showInLibraryLink = protocolHandler(
-  showInLibraryProtocolActionId,
-  (data) => handleShowInLibraryProtocol(data).pipe(Effect.tap(showLinkOutcome)),
+export const showInLibraryLink = linkHandler(
+  publicLinks.showInLibrary,
+  (data, parse) =>
+    handleShowInLibraryProtocol(data, parse).pipe(Effect.tap(showLinkOutcome)),
 );

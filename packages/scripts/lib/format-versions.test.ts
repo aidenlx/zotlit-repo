@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   compareFormatVersion,
+  compareReleasedEntries,
   latestReleaseTag,
   readFormatVersion,
 } from "./format-versions.ts";
@@ -112,6 +113,27 @@ describe("persisted format versions", () => {
   it("explains how to obtain a missing baseline", () => {
     expect(() => latestReleaseTag(["res-2.2.0", "zt-2.2.0"])).toThrow(
       "git fetch origin --tags",
+    );
+  });
+});
+
+describe("entries that a release wrote", () => {
+  const fixture = { name: "Saved records", file: "records.released.json" };
+  const json = (...items: unknown[]) => JSON.stringify(items);
+
+  it("accepts a file with no released baseline and a new entry", () => {
+    expect(compareReleasedEntries(fixture, json({ a: 1 }), null)).toBeNull();
+    expect(
+      compareReleasedEntries(fixture, json({ a: 1 }, { b: 2 }), json({ a: 1 })),
+    ).toBeNull();
+  });
+
+  it("refuses a released entry that HEAD changed or removed", () => {
+    expect(
+      compareReleasedEntries(fixture, json({ a: 2 }), json({ a: 1 })),
+    ).toContain('{"a":1}');
+    expect(compareReleasedEntries(fixture, null, json({ a: 1 }))).toContain(
+      "leave it as it is",
     );
   });
 });
