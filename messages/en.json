@@ -3442,5 +3442,9 @@
   "reader_settings_open_all_pdfs_name": "Open all PDFs",
   "reader_settings_open_all_pdfs_desc": "Open every PDF in the vault in ZotLit Reader, with PDF embeds, hover previews and canvas cards. When off, PDFs open in Obsidian’s PDF viewer, and Zotero attachments open in ZotLit Reader while ZotLit is turned on.",
   "reader_view_name": "ZotLit Reader",
-  "reader_takeover_unavailable": "ZotLit Reader can’t open all PDFs in this version of Obsidian. PDFs keep opening in Obsidian’s PDF viewer."
+  "reader_takeover_unavailable": "ZotLit Reader can’t open all PDFs in this version of Obsidian. PDFs keep opening in Obsidian’s PDF viewer.",
+  "reader_below_floor_title": "Update your device to use ZotLit Reader",
+  "reader_below_floor_android": "ZotLit Reader needs Android System WebView 133 or later. Update Android System WebView in Google Play, then restart the Obsidian app.",
+  "reader_below_floor_ios": "ZotLit Reader needs iOS 18.6 or later. Update iOS in Settings → General → Software Update, then restart the Obsidian app.",
+  "reader_below_floor_other": "ZotLit Reader needs a newer version of the Obsidian app. Update the Obsidian app, then restart it."
 }

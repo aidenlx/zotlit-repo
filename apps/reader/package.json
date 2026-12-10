@@ -6,6 +6,8 @@
   "author": "AidenLx",
   "type": "module",
   "imports": {
+    "#package-manifest": "./package.json",
+    "#scripts/*": "./scripts/*",
     "#*": "./src/*"
   },
   "exports": {
@@ -28,6 +30,7 @@
     "@zotlit/reader-api": "workspace:*",
     "@zotlit/reader-feature": "workspace:*",
     "@zotlit/reader-messages": "workspace:*",
+    "core-js": "catalog:",
     "effect": "catalog:",
     "preact": "catalog:"
   },
@@ -53,7 +56,11 @@
     "id": "zotlit-reader",
     "name": "ZotLit Reader",
     "minAppVersion": "1.15.1",
-    "isDesktopOnly": true,
+    "mobileFloor": {
+      "androidWebView": "133",
+      "ios": "18.6"
+    },
+    "isDesktopOnly": false,
     "fundingUrl": {
       "GitHub Sponsor": "https://github.com/sponsors/aidenlx"
     }
