@@ -65,7 +65,7 @@ Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, t
 
 ## Working files
 
-Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory. Record accepted specs, progress, and handoffs on the owning [GitHub issue](docs/agents/issue-tracker.md), and private or cross-repository work on the issues of ZotLit Home (`aidenlx/zotlit-home`). Write an ADR when `/domain-modeling` calls for one; create any other maintained file under `docs/` only with explicit user permission.
+Keep probes, logs, drafts, and intermediate output in the relevant workspace’s ignored `.scratch/` directory. Record accepted specs, progress, and handoffs on the owning [GitHub issue](docs/agents/issue-tracker.md), and private or cross-repository work on the issues of ZotLit Home (`aidenlx/zotlit-home`). Write an ADR that `/domain-modeling` offers once the user accepts it, and any other maintained file under `docs/` only with explicit user permission.
 
 ## Worktrees
 

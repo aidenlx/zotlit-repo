@@ -11,8 +11,6 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { prerelease, valid } from "semver";
-import yargs from "yargs";
-import { hideBin } from "yargs/helpers";
 import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
@@ -20,6 +18,7 @@ import { sourceDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import { parseManifest as parseObsidianManifest } from "#obsidian-manifest";
 import { getWorkspaceRoot } from "#package-roots";
+import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
 import {
   bumpOptions,
   lineConflict,
@@ -37,6 +36,12 @@ import {
   releasePrBody,
 } from "#release/prepare";
 import { PUBLISHED_PLUGINS } from "#shell/plugins";
+
+const flags = parseReleaseArgs(process.argv.slice(2));
+if (flags.help) {
+  console.log(RELEASE_USAGE);
+  process.exit(0);
+}
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 
@@ -78,48 +83,6 @@ interface Bump {
   reason?: string;
 }
 
-const bumpHelp = (app: string) =>
-  `bump ${app}: a bump that the current version offers (prerelease, minor, …) or an explicit version`;
-const flags = await yargs(hideBin(process.argv))
-  .usage(
-    "pnpm release [--<app> <bump or version>]... [--base next|stable] [--dry-run]\n\nBump the named apps, commit on a local release branch, push it and open the Release PR. With no app named, the script asks for each.",
-  )
-  .option("obsidian", { describe: bumpHelp("ZotLit"), type: "string" })
-  .option("zotero", { describe: bumpHelp("the Zotero add-on"), type: "string" })
-  .option("reader", { describe: bumpHelp("the Reader"), type: "string" })
-  .option("resources", {
-    describe: bumpHelp("the Resource Pack"),
-    type: "string",
-  })
-  .option("base", {
-    describe: "the branch that the Release PR targets",
-    type: "string",
-    default: "next",
-  })
-  .option("dry-run", {
-    describe:
-      "stop after the local commit and write the PR body to .scratch/release-pr.md",
-    type: "boolean",
-    default: false,
-  })
-  .example(
-    "pnpm release --obsidian prerelease --zotero prerelease",
-    "the next beta",
-  )
-  .example(
-    "pnpm release --obsidian 2.3.0-beta.0 --zotero 2.3.0-beta.0",
-    "an explicit version",
-  )
-  .example("pnpm release --obsidian minor --zotero minor", "a stable release")
-  .example("pnpm release --reader prerelease", "the next Reader beta")
-  .example("pnpm release --resources prerelease", "the next Resource Pack beta")
-  .example(
-    "pnpm release --obsidian prerelease --resources prerelease",
-    "a ZotLit beta with a new pack",
-  )
-  .strict()
-  .version(false)
-  .parse();
 const base = flags.base;
 if (!isReleaseBase(base)) {
   console.error(
