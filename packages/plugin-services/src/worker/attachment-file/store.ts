@@ -65,6 +65,12 @@ export interface FileOwner {
   readonly itemKey: string;
 }
 
+/** An attachment whose file the store knows, read with no request. */
+export interface StoredAttachment {
+  readonly file: FileIdentity;
+  readonly owner: FileOwner;
+}
+
 export interface StoreUsage {
   readonly kept: number;
   readonly notKept: number;
