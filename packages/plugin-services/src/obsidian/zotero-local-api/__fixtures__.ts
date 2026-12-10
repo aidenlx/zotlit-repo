@@ -1,6 +1,6 @@
 import type { WireTag } from "#core/zotero-local-api/wire.ts";
 import type { ZoteroPrefSnapshot } from "#core/zotero-pref/service.ts";
-import { DateTime, Effect, Layer, PubSub, Stream } from "effect";
+import { DateTime, Effect, Layer, PubSub, Redacted, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 
@@ -439,8 +439,10 @@ export function inMemoryCredentials(initial: InMemoryRecord | null = null) {
     writes,
     read: vi.fn((serverID: string) =>
       Promise.resolve(
-        record && record.serverID === serverID && !record.unconfirmed
-          ? (record.key ?? null)
+        record?.key !== undefined &&
+          record.serverID === serverID &&
+          !record.unconfirmed
+          ? Redacted.make(record.key)
           : null,
       ),
     ),
@@ -460,8 +462,8 @@ export function inMemoryCredentials(initial: InMemoryRecord | null = null) {
       return Promise.resolve();
     }),
     has: vi.fn(() => Promise.resolve(record?.key !== undefined)),
-    remember: vi.fn((serverID: string, key: string) => {
-      record = { serverID, key };
+    remember: vi.fn((serverID: string, apiKey: Redacted.Redacted<string>) => {
+      record = { serverID, key: Redacted.value(apiKey) };
       writes.push({ ...record });
       return Promise.resolve();
     }),

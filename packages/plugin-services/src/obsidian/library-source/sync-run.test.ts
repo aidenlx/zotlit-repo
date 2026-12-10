@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Redacted, Scope } from "effect";
 
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 
@@ -64,7 +64,7 @@ it.effect(
       const scope = yield* Scope.make();
       const run = yield* runs.begin({
         worker,
-        key: "key",
+        key: Redacted.make("key"),
         scope,
         refresh: Effect.never,
       });

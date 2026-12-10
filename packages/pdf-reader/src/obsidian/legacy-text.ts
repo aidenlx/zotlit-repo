@@ -1,4 +1,5 @@
 import type { LegacyText, LegacyTextRequest } from "#/core/index.ts";
+import * as Redacted from "effect/Redacted";
 
 interface LegacyPage {
   getTextContent(options: {
@@ -51,7 +52,9 @@ export function legacyText(
     task = library.getDocument({
       ...OBSIDIAN_DOCUMENT_OPTIONS,
       data,
-      ...(request.password === undefined ? {} : { password: request.password }),
+      ...(request.password === undefined
+        ? {}
+        : { password: Redacted.value(request.password) }),
     });
     return task.promise;
   };

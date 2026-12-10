@@ -10,6 +10,7 @@ import baseConfig, {
   parentImportPattern,
   uniqueIdPaths,
 } from "@zotlit/config/oxlint";
+import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 
 const hostAgnostic =
   "The reader core imports @zotlit/pdfjs and @zotlit/ui (the key module ime.ts) and no other ZotLit package. Reach the host through ReaderHost (src/core/host.ts), and put the import in an adapter such as src/obsidian/.";
@@ -37,6 +38,7 @@ export default defineConfig({
     jsPlugin("oxlint-plugin-popout-windows.ts"),
   ],
   overrides: [
+    secretAtSource,
     // The disposal signal races the Promises of pdf.js tasks.
     promiseBridge(["src/core/engine/engine.ts"]),
     // Build scripts and test support run in Node.

@@ -4,6 +4,7 @@ import {
   Context,
   Deferred,
   Effect,
+  Equal,
   Exit,
   Layer,
   Option,
@@ -145,16 +146,20 @@ interface Running {
   readonly stopReads: Effect.Effect<void>;
   config: WebConfig;
   account: string | null;
-  checked: { readonly key: string; readonly sync: WebSyncStatus } | null;
+  checked: {
+    readonly key: Redacted.Redacted<string>;
+    readonly sync: WebSyncStatus;
+  } | null;
 }
 
-const keyOf = (now: Running) => Redacted.value(now.config.apiKey);
+const keyOf = (now: Running) => now.config.apiKey;
+
+const NO_KEY = Redacted.make("");
 
 const replaceTargetOf = (now: Running | null): number | null => {
-  const checked = now?.checked;
-  const problem = checked?.sync.problem;
-  return now &&
-    checked?.key === keyOf(now) &&
+  const problem = now?.checked?.sync.problem;
+  return now?.checked &&
+    Equal.equals(now.checked.key, keyOf(now)) &&
     problem?._tag === "account-changed"
     ? problem.keyUserID
     : null;
@@ -187,7 +192,7 @@ const asUnavailable = <A, R>(
 
 function sameConfig(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
   return (
-    Redacted.value(a.apiKey) === Redacted.value(b.apiKey) &&
+    Equal.equals(a.apiKey, b.apiKey) &&
     a.baseUrl === b.baseUrl &&
     a.poolDirectory === b.poolDirectory &&
     a.zoteroLocale === b.zoteroLocale &&
@@ -351,9 +356,10 @@ const makeLibrarySource = (
       const name = yield* keySecret;
       if (!name) return null;
       return yield* Effect.try({
-        try: () => ports.secrets.getSecret(name)?.trim() || null,
+        try: () => Redacted.make(ports.secrets.getSecret(name)?.trim() ?? ""),
         catch: (cause) => KeychainUnreadable.make({ cause }),
       }).pipe(
+        Effect.map((key) => (Equal.equals(key, NO_KEY) ? null : key)),
         Effect.catch((error) =>
           Effect.as(
             Effect.logWarning("Obsidian's keychain refused to answer").pipe(
@@ -562,9 +568,13 @@ const makeLibrarySource = (
           )
         : Effect.void;
 
-    const grantFirst = (now: Running, key: string, keyUserID: number) =>
+    const grantFirst = (
+      now: Running,
+      key: Redacted.Redacted<string>,
+      keyUserID: number,
+    ) =>
       Effect.suspend(() =>
-        keyOf(now) === key
+        Equal.equals(keyOf(now), key)
           ? Effect.andThen(
               consent.grantFirst(keyUserID),
               configureNow(now),
@@ -572,7 +582,7 @@ const makeLibrarySource = (
           : Effect.void,
       );
 
-    const refreshOnce = (now: Running, key: string) =>
+    const refreshOnce = (now: Running, key: Redacted.Redacted<string>) =>
       Effect.gen(function* () {
         const refreshed = yield* Effect.exit(
           asUnavailable(now.client.Refresh()),
@@ -580,7 +590,7 @@ const makeLibrarySource = (
         const checked = yield* Effect.exit(
           asUnavailable(now.client.SyncStatus()),
         );
-        if (Exit.isSuccess(checked) && keyOf(now) === key) {
+        if (Exit.isSuccess(checked) && Equal.equals(keyOf(now), key)) {
           now.checked = { key, sync: checked.value };
           yield* showView;
         }
@@ -744,9 +754,8 @@ const makeLibrarySource = (
         }
         const key = yield* readKey;
         if (!key) return yield* Effect.as(noKey, false);
-        const redacted = Redacted.make(key);
         const baseUrlResult = yield* baseUrl;
-        const config = yield* configOf(redacted, baseUrlResult);
+        const config = yield* configOf(key, baseUrlResult);
         const scope = yield* Scope.fork(lifetime);
         return yield* launch(reads, scope, config).pipe(
           Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
@@ -775,10 +784,8 @@ const makeLibrarySource = (
       if (!key) return yield* Effect.as(noKey, false);
       const now = running;
       if (!now) return yield* start;
-      if (Redacted.value(now.config.apiKey) === key) return false;
-      const configured = yield* Effect.exit(
-        configOf(Redacted.make(key), now.config.baseUrl),
-      );
+      if (Equal.equals(now.config.apiKey, key)) return false;
+      const configured = yield* Effect.exit(configOf(key, now.config.baseUrl));
       if (Exit.isFailure(configured))
         return yield* Effect.as(deviceRecord(configured.cause), false);
       const next = configured.value;

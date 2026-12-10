@@ -10,6 +10,7 @@ import type {
 } from "#/core/types.ts";
 import type * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as Redacted from "effect/Redacted";
 import { createContext } from "preact";
 import { useContext } from "preact/hooks";
 
@@ -38,7 +39,7 @@ export interface ChromeActions {
     canvas: HTMLCanvasElement,
     options: { readonly signal: AbortSignal; readonly theme: PageTheme },
   ): Promise<void>;
-  submitPassword(password: string): void;
+  submitPassword(password: Redacted.Redacted<string>): void;
   cancelPassword(): void;
   showMenu(target: ContextTarget, at: MouseEvent | HTMLElement): void;
 }

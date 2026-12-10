@@ -1,4 +1,11 @@
-import { Duration, Effect, Result, Schema, SchemaIssue } from "effect";
+import {
+  Duration,
+  Effect,
+  Redacted,
+  Result,
+  Schema,
+  SchemaIssue,
+} from "effect";
 
 import { parseAnnotationPosition } from "@zotlit/db";
 import type {
@@ -212,7 +219,7 @@ export function libraryPath({ groupID }: { groupID: number | null }): string {
 }
 
 export interface AuthorizationGrant {
-  key: string;
+  apiKey: Redacted.Redacted<string>;
   remember: boolean;
 }
 
@@ -227,7 +234,7 @@ export function readGrant(body: string): LocalApiResult<AuthorizationGrant> {
       failure: invalid(`authorization key of ${key.length} characters`),
     };
   }
-  return { value: { key, remember } };
+  return { value: { apiKey: Redacted.make(key), remember } };
 }
 
 export function totalResults(headers: Headers): number | null {

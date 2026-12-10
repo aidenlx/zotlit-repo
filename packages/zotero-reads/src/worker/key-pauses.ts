@@ -1,28 +1,34 @@
-import { Clock, Effect, Redacted } from "effect";
+import type { Redacted } from "effect";
+import { Clock, Effect, MutableHashMap, Option } from "effect";
 
 import type { RequestPause } from "@zotlit/web-library";
 
 export function makeKeyPauses() {
-  const deadlines = new Map<string, number>();
+  const deadlines = MutableHashMap.empty<
+    readonly [string, Redacted.Redacted<string>],
+    number
+  >();
+  const deadlineOf = (entry: readonly [string, Redacted.Redacted<string>]) =>
+    Option.getOrElse(MutableHashMap.get(deadlines, entry), () => 0);
   const of = (
     baseUrl: string,
     apiKey: Redacted.Redacted<string>,
   ): RequestPause => {
-    const entry = `${baseUrl}\n${Redacted.value(apiKey)}`;
+    const entry = [baseUrl, apiKey] as const;
     return {
       until: Effect.map(Clock.currentTimeMillis, (now) => {
-        const until = deadlines.get(entry) ?? 0;
+        const until = deadlineOf(entry);
         if (until > now) return until;
-        deadlines.delete(entry);
+        MutableHashMap.remove(deadlines, entry);
         return 0;
       }),
       extend: (until) =>
         Effect.sync(() => {
-          const next = Math.max(deadlines.get(entry) ?? 0, until);
-          deadlines.set(entry, next);
+          const next = Math.max(deadlineOf(entry), until);
+          MutableHashMap.set(deadlines, entry, next);
           return next;
         }),
     };
   };
-  return { of, size: () => deadlines.size };
+  return { of, size: () => MutableHashMap.size(deadlines) };
 }

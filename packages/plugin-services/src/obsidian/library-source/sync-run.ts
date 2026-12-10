@@ -1,5 +1,6 @@
 import type { Scope } from "effect";
-import { Cause, Deferred, Effect, Exit, Fiber } from "effect";
+import type { Redacted } from "effect";
+import { Cause, Deferred, Effect, Equal, Exit, Fiber } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
 import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
@@ -35,7 +36,7 @@ export const refreshOutcome = (
 
 interface Run<W extends SyncWorker> extends SyncRun {
   readonly worker: W;
-  readonly key: string;
+  readonly key: Redacted.Redacted<string>;
   fiber: Fiber.Fiber<void> | null;
   superseded: boolean;
 }
@@ -72,13 +73,13 @@ export const makeSyncRuns = <W extends SyncWorker>(options: {
     refresh,
   }: {
     readonly worker: W;
-    readonly key: string;
+    readonly key: Redacted.Redacted<string>;
     readonly scope: Scope.Scope;
     readonly refresh: Effect.Effect<void, DbUnavailable | UserCancelled>;
   }): Effect.Effect<SyncRun> =>
     Effect.suspend(() => {
       const before = run;
-      if (before?.worker === worker && before.key === key)
+      if (before?.worker === worker && Equal.equals(before.key, key))
         return Effect.succeed(before);
       const superseded = before?.worker === worker ? before : null;
       const entry: Run<W> = {

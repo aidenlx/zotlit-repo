@@ -8,6 +8,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Redacted,
   Stream,
 } from "effect";
 import { HttpClient } from "effect/http";
@@ -194,7 +195,7 @@ const authorizeShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
       case "YouAllow":
         issued = {
           state: attempt,
-          code: "CodeMarker",
+          code: Redacted.make("CodeMarker"),
           iss: SCRIPTED_CLOUD.issuer,
         };
         if (values["cbA"] === "code" || values["cbB"] === "code")
@@ -740,7 +741,7 @@ const signOutShown = Effect.fnUntraced(function* (trace: readonly Step[]) {
   yield* a.service.signIn;
   yield* a.service.receiveCallback({
     state: attemptOf(a),
-    code: "CodeMarker",
+    code: Redacted.make("CodeMarker"),
     iss: SCRIPTED_CLOUD.issuer,
   });
   let release: Deferred.Deferred<Scripted> = yield* Deferred.make<Scripted>();

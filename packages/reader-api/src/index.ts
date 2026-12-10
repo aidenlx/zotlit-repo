@@ -41,6 +41,7 @@ export interface OpenOptions {
 }
 
 export interface LoadOptions {
+  // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- the contract crosses to the other plugin, which has its own Effect, so it carries a plain value
   readonly password?: string;
   readonly signal?: AbortSignal;
   readonly ownerDocument?: Document;

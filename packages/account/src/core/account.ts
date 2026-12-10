@@ -6,7 +6,6 @@ import {
   FiberHandle,
   Layer,
   Option,
-  Redacted,
   Semaphore,
   Stream,
 } from "effect";
@@ -14,10 +13,6 @@ import { Digest, SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { HttpClient } from "effect/http";
 
-import {
-  OAUTH_CLIENT_ID,
-  OAUTH_POST_LOGOUT_REDIRECT_URI,
-} from "@zotlit/cloud-contract";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
@@ -25,7 +20,7 @@ import type { AccountApi } from "./api.ts";
 import { makeAccountApi } from "./api.ts";
 import type { CloudConfig, CloudPage } from "./cloud.ts";
 import { cloudPageUrl } from "./cloud.ts";
-import { oauthClient } from "./oauth.ts";
+import { endSessionUrl, oauthClient } from "./oauth.ts";
 import type { BrowserOpenFailed, PageEnd } from "./ports.ts";
 import { Browser, PendingStore } from "./ports.ts";
 import { failedRead } from "./read-failure.ts";
@@ -62,21 +57,6 @@ interface AccountOptions {
   readonly clientVersion: string;
   readonly config: Effect.Effect<CloudConfig>;
 }
-
-const endSessionUrl = (
-  { issuer }: CloudConfig,
-  idToken: Option.Option<Redacted.Redacted>,
-  state: string,
-) =>
-  `${issuer}/oauth2/end-session?${new URLSearchParams({
-    ...Option.match(idToken, {
-      onNone: () => ({}),
-      onSome: (token) => ({ id_token_hint: Redacted.value(token) }),
-    }),
-    client_id: OAUTH_CLIENT_ID,
-    post_logout_redirect_uri: OAUTH_POST_LOGOUT_REDIRECT_URI,
-    state,
-  })}`;
 
 const retryAtOf = (warning: Warning) =>
   warning._tag === "TooMany" || warning._tag === "Unavailable"
@@ -262,7 +242,7 @@ export const layerAccount = (options: AccountOptions) =>
             return Option.some({
               config,
               queued,
-              hint: Option.flatMap(record, ({ idToken }) => idToken),
+              hint: Option.flatMap(record, (stored) => stored.idToken),
             });
           }),
         );

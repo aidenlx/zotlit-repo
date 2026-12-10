@@ -5,6 +5,7 @@ import type {
   LocalApiResult,
   ZoteroReply,
 } from "#core/zotero-local-api/wire.ts";
+import type { Redacted } from "effect";
 import {
   Cause,
   Deferred,
@@ -227,6 +228,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       method?: ZoteroMethod;
       body?: string;
       headers?: Readonly<Record<string, string>>;
+      apiKey?: Redacted.Redacted<string>;
     },
   ): Effect.fn.Return<LocalApiResult<ZoteroReply>> {
     const port = yield* httpPort;
@@ -236,12 +238,13 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       );
       return { failure: { kind: "unreachable" } };
     }
-    const { serverID, method, body } = options;
+    const { serverID, method, body, apiKey } = options;
     return yield* exchangeWithZotero(http, {
       port,
       path,
       method,
       body,
+      apiKey,
       headers: {
         ...NO_CACHE_HEADERS,
         ...(serverID !== null && { "Zotero-Server-ID": serverID }),
@@ -258,7 +261,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
           : Effect.logDebug("Zotero's HTTP server did not answer").pipe(
               Effect.annotateLogs({
                 url: `${zoteroOrigin(port)}${path}`,
-                error,
+                error: error.message,
               }),
               Effect.as({ failure: { kind: "unreachable" } }),
             ),
@@ -502,7 +505,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       return { failure: { kind: "not-remembered" } };
     }
     return yield* confirmedAndSaved(serverID, () =>
-      credentials.remember(serverID, grant.key),
+      credentials.remember(serverID, grant.apiKey),
     );
   });
 
@@ -783,7 +786,8 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       serverID,
       method,
       body,
-      headers: { ...headers, "Zotero-API-Key": key },
+      headers,
+      apiKey: key,
     });
     if (
       "failure" in reply &&

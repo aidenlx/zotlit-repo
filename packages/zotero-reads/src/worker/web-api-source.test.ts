@@ -317,6 +317,61 @@ describe("the Web API source", () => {
   );
 
   it.effect(
+    "keeps the key out of the log, the status and the error when a request that carried it fails",
+    () =>
+      Effect.gen(function* () {
+        const api = seeded();
+        const records: unknown[] = [];
+        const capture = Logger.layer([
+          Logger.make(({ message, cause, fiber }) => {
+            records.push({
+              message,
+              annotations: fiber.getRef(References.CurrentLogAnnotations),
+              cause: Cause.pretty(cause),
+            });
+          }),
+        ]);
+        const failing: SeededApi = {
+          ...api,
+          fetch: () =>
+            Promise.reject(new TypeError(`Invalid header value: ${api.key}`)),
+        };
+        const texts = yield* Effect.gen(function* () {
+          const { connection, sync, sleeping, until } = yield* source(failing);
+          const refresh = yield* Effect.forkChild(
+            Effect.exit(connection.refresh),
+            {
+              startImmediately: true,
+            },
+          );
+          while (refresh.pollUnsafe() === undefined) {
+            yield* until(
+              () => sleeping.length > 0 || refresh.pollUnsafe() !== undefined,
+            );
+            yield* TestClock.adjust("5 minutes");
+          }
+          const failed = yield* Fiber.join(refresh);
+          const status = yield* sync.status;
+          return [
+            String(failed),
+            JSON.stringify(failed),
+            Exit.isFailure(failed) ? Cause.pretty(failed.cause) : "",
+            JSON.stringify(status),
+          ];
+        }).pipe(
+          Effect.provide(capture),
+          Effect.provideService(References.MinimumLogLevel, "Trace"),
+        );
+
+        expect(texts[0]).toContain("DbUnavailable");
+        expect(texts.join("\n")).toContain("TypeError");
+        expect(records.length).toBeGreaterThan(0);
+        expect(JSON.stringify(records)).not.toContain(api.key);
+        for (const text of texts) expect(text).not.toContain(api.key);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "reports a key that no header can carry as an invalid key with none of it in the status, and sends no request",
     () =>
       Effect.gen(function* () {

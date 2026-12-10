@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Duration, Effect, Layer } from "effect";
+import { Context, Duration, Effect, Layer, Redacted } from "effect";
 import { Base64Url } from "effect/encoding";
 import { TestClock } from "effect/testing";
 import { onTestFinished, vi } from "vitest";
@@ -87,14 +87,13 @@ describe("what the account writes to the console of the plugin", () => {
       const signInWith = Effect.gen(function* () {
         yield* service.signIn;
         verifiers.push(
-          ...Array.from(
-            pending.transactions.values(),
-            ({ codeVerifier }) => codeVerifier,
+          ...Array.from(pending.transactions.values(), ({ codeVerifier }) =>
+            Redacted.value(codeVerifier),
           ),
         );
         yield* service.receiveCallback({
           state: new URL(browser.opened.at(-1)!).searchParams.get("state")!,
-          code: SECRETS.code,
+          code: Redacted.make(SECRETS.code),
           iss: SCRIPTED_CLOUD.issuer,
         });
       });

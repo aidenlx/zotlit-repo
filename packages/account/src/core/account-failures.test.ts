@@ -9,6 +9,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Redacted,
   Result,
   Stream,
 } from "effect";
@@ -172,7 +173,7 @@ const vaultWith = Effect.fnUntraced(function* (
     const url = new URL(browser.opened.at(-1)!);
     return {
       state: url.searchParams.get("state")!,
-      code: SECRETS.code,
+      code: Redacted.make(SECRETS.code),
       iss: SCRIPTED_CLOUD.issuer,
     };
   };
@@ -344,7 +345,7 @@ const unknownProblem = (
       type: "https://zotlit.com/problems/later_code",
       status,
       title: SECRETS.body,
-      code: "later_code",
+      code: Redacted.make("later_code"),
     }),
     headers: { "content-type": "application/problem+json", ...headers },
   }) satisfies Scripted;
@@ -1326,7 +1327,7 @@ describe("the requests of the account", () => {
 describe("a callback for a state that the vault does not wait for", () => {
   const unknown = {
     state: "a-state-of-no-sign-in",
-    code: SECRETS.code,
+    code: Redacted.make(SECRETS.code),
     iss: SCRIPTED_CLOUD.issuer,
   };
 
@@ -3170,7 +3171,7 @@ describe("the poll of a sign-in with a code", () => {
 
           yield* service.receiveCallback({
             state: id,
-            code: SECRETS.code,
+            code: Redacted.make(SECRETS.code),
             iss: SCRIPTED_CLOUD.issuer,
           });
           yield* service.receiveSignedOut(id);
@@ -3330,7 +3331,7 @@ describe("the browser page of a sign-out", () => {
 
         const outcome = yield* service.receiveCallback({
           state,
-          code: SECRETS.code,
+          code: Redacted.make(SECRETS.code),
           iss: SCRIPTED_CLOUD.issuer,
         });
         const after = [...browser.calls];
@@ -3776,7 +3777,7 @@ describe("a refresh whose caller stops while it waits for the answer", () => {
         yield* service.signIn;
         yield* service.receiveCallback({
           state: new URL(browser.opened.at(-1)!).searchParams.get("state")!,
-          code: SECRETS.code,
+          code: Redacted.make(SECRETS.code),
           iss: SCRIPTED_CLOUD.issuer,
         });
         yield* accessExpires;

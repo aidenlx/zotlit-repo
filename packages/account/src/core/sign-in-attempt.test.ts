@@ -202,12 +202,14 @@ describe("the decision on a callback once its attempt resumed", () => {
   });
 });
 
+const CODE = Redacted.make("CodeMarker");
+
 describe("the decision on a callback after its transaction is checked", () => {
   it.each([
     {
       name: "exchanges the code of a callback that passes the checks",
-      checked: Result.succeed("CodeMarker"),
-      decision: CheckDecision.Exchange({ code: "CodeMarker" }),
+      checked: Result.succeed(CODE),
+      decision: CheckDecision.Exchange({ code: CODE }),
     },
     {
       name: "keeps the attempt when the callback names no issuer",

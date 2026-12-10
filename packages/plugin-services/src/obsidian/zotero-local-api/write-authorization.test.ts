@@ -1,3 +1,4 @@
+import { Redacted } from "effect";
 import { expect, it } from "vitest";
 
 import type { SecretStore } from "./write-authorization.ts";
@@ -12,7 +13,7 @@ const RECORD_ID = "zotlit-zotero-write-authorization";
 it("keeps one record under the id ADR 0037 names, bound to the granting server", async () => {
   const { store, secrets } = setup();
 
-  await store.remember(SERVER_ID, KEY);
+  await store.remember(SERVER_ID, Redacted.make(KEY));
 
   expect([...secrets.keys()]).toEqual([RECORD_ID]);
   expect(JSON.parse(secrets.get(RECORD_ID)!)).toEqual({
@@ -21,7 +22,7 @@ it("keeps one record under the id ADR 0037 names, bound to the granting server",
     key: KEY,
     confirmed: true,
   });
-  expect(await store.read(SERVER_ID)).toBe(KEY);
+  expect(await keyFor(store, SERVER_ID)).toBe(KEY);
   expect(await store.has()).toBe(true);
 });
 
@@ -45,7 +46,7 @@ it("holds a key saved without confirmation unused until it is confirmed", async 
     key: KEY,
     confirmed: true,
   });
-  expect(await store.read(SERVER_ID)).toBe(KEY);
+  expect(await keyFor(store, SERVER_ID)).toBe(KEY);
   expect(await store.holdsUnconfirmed(SERVER_ID)).toBe(false);
 });
 
@@ -75,7 +76,7 @@ it("reads the record fresh, so one deleted in the Keychain is gone at once", asy
     confirmed: true,
   });
 
-  expect(await store.read(SERVER_ID)).toBe(KEY);
+  expect(await keyFor(store, SERVER_ID)).toBe(KEY);
   secrets.delete(RECORD_ID);
 
   expect(await store.read(SERVER_ID)).toBeNull();
@@ -93,7 +94,7 @@ it("answers no key for another Zotero database, and leaves the record alone", as
   expect(await store.read(OTHER_SERVER_ID)).toBeNull();
 
   expect(JSON.parse(secrets.get(RECORD_ID)!)).toMatchObject({ key: KEY });
-  expect(await store.read(SERVER_ID)).toBe(KEY);
+  expect(await keyFor(store, SERVER_ID)).toBe(KEY);
 });
 
 it("invalidates by overwriting the record without a key", async () => {
@@ -158,4 +159,9 @@ function setup(record?: unknown) {
     store: new SecretWriteAuthorizationStore({ secrets: port }),
     secrets,
   };
+}
+
+async function keyFor(store: SecretWriteAuthorizationStore, serverID: string) {
+  const key = await store.read(serverID);
+  return key === null ? null : Redacted.value(key);
 }

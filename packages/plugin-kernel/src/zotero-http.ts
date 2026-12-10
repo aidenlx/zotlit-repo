@@ -1,5 +1,5 @@
 import type { EffectBridge } from "#effect-bridge.ts";
-import { Cause, Context, Effect, Exit, Layer, Option } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Option, Redacted } from "effect";
 import type { HttpMethod } from "effect/http";
 import {
   HttpBody,
@@ -54,6 +54,7 @@ export interface ZoteroRequest {
   readonly path: string;
   readonly method?: ZoteroMethod;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly apiKey?: Redacted.Redacted<string>;
   readonly body?: string;
 }
 
@@ -67,7 +68,7 @@ export interface ZoteroAnswer {
 
 export function exchangeWithZotero(
   http: ZoteroHttp["Service"],
-  { port, path, method = "GET", headers = {}, body }: ZoteroRequest,
+  { port, path, method = "GET", headers = {}, apiKey, body }: ZoteroRequest,
 ): Effect.Effect<ZoteroAnswer, HttpClientError.HttpClientError> {
   const request = HttpClientRequest.make(method)(
     `${zoteroOrigin(port)}${path}`,
@@ -79,7 +80,13 @@ export function exchangeWithZotero(
               contentLength: new TextEncoder().encode(body).byteLength,
             }),
     },
-  ).pipe(HttpClientRequest.setHeaders(headers));
+  ).pipe(
+    HttpClientRequest.setHeaders(
+      apiKey === undefined
+        ? headers
+        : { ...headers, "Zotero-API-Key": Redacted.value(apiKey) },
+    ),
+  );
   return Effect.flatMap(http.execute(request), (response) =>
     Effect.map(response.text, (text) => ({
       status: response.status,

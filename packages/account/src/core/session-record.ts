@@ -6,8 +6,8 @@ export const SESSION_RECORD_VERSION = 1;
 
 const SessionRecord = Schema.Struct({
   version: Schema.Literal(SESSION_RECORD_VERSION),
-  refreshToken: Schema.NonEmptyString,
-  idToken: Schema.optionalKey(Schema.NonEmptyString),
+  refreshToken: Schema.RedactedFromValue(Schema.NonEmptyString),
+  idToken: Schema.optionalKey(Schema.RedactedFromValue(Schema.NonEmptyString)),
   issuer: Schema.String,
   unsettled: Schema.optionalKey(Schema.Struct({ firstSentAt: Schema.Finite })),
 });
@@ -20,7 +20,7 @@ const RevocationList = Schema.Struct({
   version: Schema.Literal(SESSION_RECORD_VERSION),
   revocations: Schema.Array(
     Schema.Struct({
-      refreshToken: Schema.NonEmptyString,
+      refreshToken: Schema.RedactedFromValue(Schema.NonEmptyString),
       issuer: Schema.String,
     }),
   ),
@@ -46,17 +46,12 @@ export interface StoredSession extends Revocation {
 export const storedSession = (
   text: Redacted.Redacted,
 ): Option.Option<StoredSession> =>
-  Option.map(
-    decodeRecord(Redacted.value(text)),
-    ({ refreshToken, idToken, issuer, unsettled }) => ({
-      refreshToken: Redacted.make(refreshToken),
-      idToken: Option.map(Option.fromUndefinedOr(idToken), (token) =>
-        Redacted.make(token),
-      ),
-      issuer,
-      unsettled: Option.fromUndefinedOr(unsettled),
-    }),
-  );
+  Option.map(decodeRecord(Redacted.value(text)), (record) => ({
+    refreshToken: record.refreshToken,
+    idToken: Option.fromUndefinedOr(record.idToken),
+    issuer: record.issuer,
+    unsettled: Option.fromUndefinedOr(record.unsettled),
+  }));
 
 export const sessionText = ({
   refreshToken,
@@ -66,10 +61,10 @@ export const sessionText = ({
 }: StoredSession): Effect.Effect<Redacted.Redacted> =>
   encodeRecord({
     version: SESSION_RECORD_VERSION,
-    refreshToken: Redacted.value(refreshToken),
+    refreshToken,
     ...Option.match(idToken, {
       onNone: () => ({}),
-      onSome: (token) => ({ idToken: Redacted.value(token) }),
+      onSome: (token) => ({ idToken: token }),
     }),
     issuer,
     ...Option.match(unsettled, {
@@ -84,11 +79,7 @@ export const sessionText = ({
 export const revocationsOf = (text: Redacted.Redacted): readonly Revocation[] =>
   Option.match(decodeList(Redacted.value(text)), {
     onNone: () => [],
-    onSome: ({ revocations }) =>
-      revocations.map(({ refreshToken, ...rest }) => ({
-        ...rest,
-        refreshToken: Redacted.make(refreshToken),
-      })),
+    onSome: ({ revocations }) => revocations,
   });
 
 export const revocationsText = (
@@ -96,10 +87,7 @@ export const revocationsText = (
 ): Effect.Effect<Redacted.Redacted> =>
   encodeList({
     version: SESSION_RECORD_VERSION,
-    revocations: revocations.map(({ refreshToken, ...rest }) => ({
-      ...rest,
-      refreshToken: Redacted.value(refreshToken),
-    })),
+    revocations,
   }).pipe(
     Effect.map((text) => Redacted.make(text)),
     cannotFail("A revocation list is a struct of JSON values"),

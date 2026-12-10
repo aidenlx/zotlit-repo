@@ -1,0 +1,148 @@
+import { resolve } from "node:path";
+import { describe, it } from "node:test";
+import { RuleTester } from "oxlint/plugins-dev";
+
+import boundaries from "./oxlint-plugin-boundaries.ts";
+
+RuleTester.describe = (name, fn) => {
+  void describe(name, fn);
+};
+RuleTester.it = (name, fn) => {
+  void it(name, fn);
+};
+
+const tester = new RuleTester({
+  languageOptions: { parserOptions: { lang: "ts" } },
+});
+const rule = boundaries.rules["secret-at-source"];
+const error = (messageId: string) => [{ messageId }];
+
+tester.run("secret-at-source", rule, {
+  valid: [
+    'import { Redacted as R } from "effect"; R.make(env.API_KEY)',
+    'import { Redacted } from "effect"; Redacted.make(process.env.ZOTERO_API_KEY ?? "")',
+    "env.DEPLOY_LINE",
+    'import { Redacted } from "effect"; send(({ user, token }) => mail(user, Redacted.make(token)))',
+    'import { Redacted } from "effect"; (to: string, token: Redacted.Redacted<string>) => to',
+    'import { Schema } from "effect"; Schema.Struct({ token: Schema.RedactedFromValue(Schema.String) })',
+    'import { Schema } from "effect"; Schema.Struct({ token: Schema.optionalKey(Schema.RedactedFromValue(Schema.String)) })',
+    'import { Schema } from "effect"; Schema.Struct({ id_token: Schema.optional(Schema.RedactedFromValue(Schema.String)) })',
+    "send(({ cacheKey }) => cacheKey); (key: string) => key",
+    'import { Effect } from "effect"; const { secret } = Effect.runSync(settings)',
+    'import { Redacted } from "effect"; Redacted.make(app.secretStorage.getSecret(name))',
+    'import { Redacted } from "effect"; Redacted.make(secrets.getSecret(name)?.trim() ?? "")',
+    'import { Redacted } from "effect"; interface Config { readonly apiKey: Redacted.Redacted<string>; readonly keySecretName: string }',
+    'import { Schema } from "effect"; settingsSlice({ "zotero.language": Schema.String }, {})',
+    {
+      filename: resolve(
+        import.meta.dirname,
+        "../web-library/src/api-client.ts",
+      ),
+      options: [{ use: ["packages/web-library/src/api-client.ts"] }],
+      code: 'import { Redacted } from "effect"; headers["Zotero-API-Key"] = Redacted.value(apiKey)',
+    },
+  ],
+  invalid: [
+    {
+      code: 'import {env as bindings} from "cloudflare:workers"; const {AUTH_SECRET} = bindings',
+      errors: error("wrap"),
+    },
+    { code: "const config = env; config.API_KEY", errors: error("wrap") },
+    { code: "const key = process.env.ZOTERO_API_KEY", errors: error("wrap") },
+    { code: 'env["AUTH_SECRET"]', errors: error("wrap") },
+    {
+      code: "send(({ user, token }) => mail(user, token))",
+      errors: error("wrap"),
+    },
+    {
+      code: "send(({ resetToken: reset }) => mail(reset))",
+      errors: error("wrap"),
+    },
+    {
+      code: "const mail = (to: string, token: string) => to + token",
+      errors: error("wrap"),
+    },
+    {
+      code: "const key = app.secretStorage.getSecret(name); start({ apiKey: key })",
+      errors: error("wrap"),
+    },
+    {
+      code: "const key = ports.secrets.getSecret(name)?.trim() || null",
+      errors: error("wrap"),
+    },
+    {
+      code: "interface WebConfig { readonly apiKey: string }",
+      errors: error("type"),
+    },
+    {
+      code: "type Session = { refreshToken: string; userId: string }",
+      errors: error("type"),
+    },
+    {
+      code: 'import { Schema as S } from "effect"; S.Struct({ token: S.String })',
+      errors: error("decode"),
+    },
+    {
+      code: 'import { Schema as S } from "effect"; S.Struct({ token: S.optionalKey(S.String) })',
+      errors: error("decode"),
+    },
+    {
+      code: 'import { Schema } from "effect"; Schema.Struct({ code_verifier: Schema.String })',
+      errors: error("decode"),
+    },
+    {
+      code: 'import { Schema } from "effect"; settingsSlice({ "zotero.api-key": Schema.String }, { "zotero.api-key": "" })',
+      errors: error("setting"),
+    },
+    {
+      code: 'import { Schema } from "effect"; settingsSlice({ apiKey: Schema.RedactedFromValue(Schema.String) }, {})',
+      errors: error("setting"),
+    },
+    {
+      code: 'import * as R from "effect/Redacted"; R.value(secret)',
+      errors: error("unwrap"),
+    },
+    {
+      code: 'import { Redacted } from "effect"; const { value } = Redacted; value(secret)',
+      errors: error("unwrap"),
+    },
+    {
+      filename: resolve(
+        import.meta.dirname,
+        "../plugin-services/src/obsidian/library-source/service.ts",
+      ),
+      options: [{ use: ["packages/web-library/src/api-client.ts"] }],
+      code: 'import { Redacted } from "effect"; const same = Redacted.value(a) === Redacted.value(b)',
+      errors: [{ messageId: "unwrap" }, { messageId: "unwrap" }],
+    },
+  ].map((entry) => ({ filename: "test.ts", ...entry })),
+});
+
+tester.run("secret-at-source", rule, {
+  valid: [],
+  invalid: [
+    {
+      filename: resolve(import.meta.dirname, "consumer.ts"),
+      code: 'import {Secret} from "./__fixtures__/boundaries/effect-exports.ts"; Secret.value(key)',
+      errors: error("unwrap"),
+    },
+    {
+      filename: resolve(import.meta.dirname, "consumer.ts"),
+      code: 'import {value} from "./__fixtures__/boundaries/effect-exports.ts"; value(key)',
+      errors: error("unwrap"),
+    },
+    {
+      filename: resolve(import.meta.dirname, "consumer.ts"),
+      code: 'import {Codec} from "./__fixtures__/boundaries/effect-exports.ts"; Codec.Struct({ apiKey: Codec.String })',
+      errors: error("decode"),
+    },
+    {
+      filename: resolve(
+        import.meta.dirname,
+        "../plugin-services/src/consumer.ts",
+      ),
+      code: 'import { Redacted } from "@zotlit/plugin-kernel/effect.ts"; Redacted.value(key)',
+      errors: error("unwrap"),
+    },
+  ],
+});

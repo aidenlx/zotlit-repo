@@ -1,10 +1,12 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, { nodeFreeGlobals } from "@zotlit/config/oxlint";
+import { secretAtSource } from "@zotlit/config/oxlint-secrets";
 
 export default defineConfig({
   extends: [baseConfig],
   overrides: [
+    secretAtSource,
     {
       // a fixture throws it inside the fake HTTP server, never an Effect failure
       files: ["src/__fixtures__/workload-cases.ts"],

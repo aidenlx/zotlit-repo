@@ -37,6 +37,7 @@ export interface PdfEngine extends Disposable {
   load(
     source: DocumentSource,
     options?: {
+      // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- the LoadOptions of reader-api, which crosses to the other plugin as a plain value
       readonly password?: string;
       readonly signal?: AbortSignal;
       readonly ownerDocument?: Document;
@@ -137,6 +138,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
   const open = (
     source: DocumentSource,
     access: {
+      // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- load() hands the reader-api value to pdf.js here
       readonly password?: string;
       readonly ownerDocument?: Document;
     },

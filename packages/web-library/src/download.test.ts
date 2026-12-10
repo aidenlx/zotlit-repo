@@ -2233,7 +2233,10 @@ describe("downloadReplica", () => {
               texts.push(JSON.stringify(exit));
               if (Exit.isFailure(exit)) texts.push(Cause.pretty(exit.cause));
               else texts.push(JSON.stringify(exit.value));
-            }).pipe(Effect.provide(capture));
+            }).pipe(
+              Effect.provide(capture),
+              Effect.provideService(References.MinimumLogLevel, "Trace"),
+            );
 
           harness.api.inject({
             match: (request) => request.path === `${USER}/settings`,

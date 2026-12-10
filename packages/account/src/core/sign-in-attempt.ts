@@ -1,3 +1,4 @@
+import type { Redacted } from "effect";
 import {
   Clock,
   Data,
@@ -153,12 +154,15 @@ export const arrivalDecision = (
 export type CheckDecision = Data.TaggedEnum<{
   Issuer: object;
   Refused: object;
-  Exchange: { readonly code: string };
+  Exchange: { readonly code: Redacted.Redacted<string> };
 }>;
 export const CheckDecision = Data.taggedEnum<CheckDecision>();
 
 export const checkDecision = (
-  checked: Result.Result<string, CallbackRejected | AuthorizationRefused>,
+  checked: Result.Result<
+    Redacted.Redacted<string>,
+    CallbackRejected | AuthorizationRefused
+  >,
 ): CheckDecision => {
   if (Result.isSuccess(checked))
     return CheckDecision.Exchange({ code: checked.success });

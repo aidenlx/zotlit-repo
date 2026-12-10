@@ -1,4 +1,5 @@
 import type { ReaderStringKey } from "#/generated/strings.ts";
+import type * as Redacted from "effect/Redacted";
 
 export interface MenuItem {
   readonly id: string;
@@ -11,7 +12,7 @@ export interface MenuItem {
 }
 
 export interface LegacyTextRequest {
-  readonly password: string | undefined;
+  readonly password: Redacted.Redacted<string> | undefined;
   bytes(): Promise<Uint8Array | null>;
 }
 

@@ -16,6 +16,7 @@
     "./memory-gate": "./memory-gate.ts",
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
+    "./oxlint-secrets": "./oxlint-secrets.ts",
     "./runtime-zones": "./runtime-zones.ts"
   },
   "scripts": {

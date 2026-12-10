@@ -1,3 +1,4 @@
+import type { Redacted } from "effect";
 import { Data, Option, Schema } from "effect";
 
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
@@ -349,7 +350,7 @@ export const CallbackOutcome = Data.taggedEnum<CallbackOutcome>();
 
 export interface CallbackParams {
   readonly state?: string | undefined;
-  readonly code?: string | undefined;
+  readonly code?: Redacted.Redacted<string> | undefined;
   readonly error?: string | undefined;
   readonly iss?: string | undefined;
 }

@@ -12,11 +12,11 @@ import {
   DateTime,
   Deferred,
   Effect,
+  Equal,
   Exit,
   Fiber,
   Layer,
   PubSub,
-  Redacted,
   Scope,
   Semaphore,
   Stream,
@@ -178,10 +178,7 @@ function failedLibraries(report: DownloadReport): WebSyncProblem | null {
 }
 
 function sameRemote(a: WebApiReadsConfig, b: WebApiReadsConfig): boolean {
-  return (
-    a.baseUrl === b.baseUrl &&
-    Redacted.value(a.apiKey) === Redacted.value(b.apiKey)
-  );
+  return a.baseUrl === b.baseUrl && Equal.equals(a.apiKey, b.apiKey);
 }
 
 export function layerWebApiSource(
