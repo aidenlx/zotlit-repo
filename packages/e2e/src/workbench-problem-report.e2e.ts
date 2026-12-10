@@ -23,7 +23,8 @@ filename: paper
 Repaired note
 --- zotlit:annotation ---
 Repaired annotation.`;
-    const report = captureRenderReport({
+    // The report crosses to Obsidian as JSON; it holds no engine evidence.
+    const { evidence: _evidence, ...report } = captureRenderReport({
       diagnostic: {
         code: "missing-partial",
         part: "render",
@@ -103,6 +104,69 @@ Repaired annotation.`;
       { timeoutMs: 30000 },
     );
     expect(ok).toBe(true);
+  });
+  it("copies a report that masks the Item data an engine message quotes", async () => {
+    const path = "templates/Report with data-driven partial.md";
+    const source = `---
+id: tm4Rq8Lx2Wn6
+name: Data-driven partial
+version: 1.0.0
+contract: 2
+filename: paper
+---
+{% render zt.title %}
+--- zotlit:annotation ---
+Annotation.`;
+    const copied = await obRun(
+      run.vaultId,
+      async ({ app, page, require }, { path, source, item, copy }) => {
+        await using cleanup = new AsyncDisposableStack();
+        const file = cleanup.adopt(await app.vault.create(path, source), (f) =>
+          app.vault.delete(f),
+        );
+        const leaf = cleanup.adopt(app.workspace.getLeaf("tab"), (l) =>
+          l.detach(),
+        );
+        await leaf.setViewState({
+          type: "zotlit-template-workbench",
+          active: true,
+          state: { file: file.path },
+        });
+        await app.workspace.revealLeaf(leaf);
+        const view =
+          leaf.view as import("@zotlit/template-workbench/desktop/view/view.tsx").TemplateWorkbenchView;
+        view.setItem(item);
+        await page.until(
+          "the preview item to be available",
+          () => view.registry.get(view.model.read).status === "ready",
+        );
+        view.registry.set(view.workbench.scheduler.run, undefined);
+        const button = await page.until("Copy error report", () =>
+          [...view.contentEl.querySelectorAll("button")].find(
+            (b) => b.textContent === copy,
+          ),
+        );
+        const { clipboard } = require("electron");
+        clipboard.writeText("");
+        page.press(button, copy);
+        return await page.until("the report on the clipboard", () => {
+          const text = clipboard.readText();
+          return text === "" ? undefined : text;
+        });
+      },
+      {
+        path,
+        source,
+        item: { id: annotationItem.key, title: annotationItem.title },
+        copy: run.m.workbench_problems_copy(),
+      },
+      { timeoutMs: 30000 },
+    );
+    expect(copied).toContain('Template "[template data]" not found');
+    expect(copied).not.toContain(annotationItem.title);
+    expect(copied).toContain(
+      "Template document: Report with data-driven partial.md",
+    );
   });
   it("resolves the incoming Annotation error and opens the remaining Property error", async () => {
     const path = "templates/Report with broken property.md";

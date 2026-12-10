@@ -736,7 +736,7 @@ it("reports the attempt a failure came from, not the draft the reader moved on t
   );
   const text = formatRenderReport(captured);
   expect(text).toContain(`Source excerpt:\n${context}`);
-  expect(text).toContain("Template document: templates/paper.md");
+  expect(text).toContain("Template document: paper.md");
   expect(text).toContain("Attempt: 1");
 
   scheduler.set({ source: "Draft three" });

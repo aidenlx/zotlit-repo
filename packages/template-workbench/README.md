@@ -251,12 +251,15 @@ runs it; the End-to-end Run covers what a reader sees.
 
 ## Render
 
-`engineEvidence(error)` takes the engine's own account — message, name, stack,
+`engineEvidence(error, read)` takes the engine's own account — message, name, stack,
 the chain behind it, a caret excerpt, and the location the engine named — at
 the boundary that catches a failure, before a diagnostic reduces it to one
-message. The scheduler pairs it with that attempt through `captureRenderReport`
+message. `read` is the `AttemptData` of that attempt (`requestData(request)` for
+a render request), so the report can mask the template data that engine text
+quotes. The scheduler pairs it with that attempt through `captureRenderReport`
 and hands the result's diagnostics a `report`; `formatRenderReport` is the one
-serializer, so displayed and copied text are the same string. Its labels and
+serializer, so displayed and copied text are the same string; it prints only
+`ReportText`, which the mints of `render-report.ts` make. Its labels and
 its `unavailable` marker stay English: a report travels to an issue or the
 community, where one format keeps reports comparable. A scheduler's
 `reportContext` names the Template Document, language, rendering root, Item,

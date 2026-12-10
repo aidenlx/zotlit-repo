@@ -32,6 +32,7 @@ import { INSPECT_DIAGNOSTICS } from "./inspect-contract.ts";
 import { createInspectHandler, sourceRevision } from "./inspect.ts";
 import { TemplateDataRead } from "./template-data.ts";
 
+import { AttemptData } from "#core/render/index.ts";
 import { isCitationExampleId } from "#core/render/index.ts";
 import { checkDiagnostic } from "#obsidian/cli/check-profile.ts";
 
@@ -266,7 +267,13 @@ export const checkPlainDocument = Effect.fn(
         }),
         onFailure: (error): ProfileCheck => ({
           status: "failed",
-          diagnostics: [checkDiagnostic(plainTemplateError(error), caller)],
+          diagnostics: [
+            checkDiagnostic(
+              plainTemplateError(error),
+              caller,
+              AttemptData.of({ roots: [loaded.data], source }),
+            ),
+          ],
         }),
       }),
     );
@@ -323,7 +330,11 @@ export const checkPlainDocument = Effect.fn(
   }).pipe(
     Effect.catch((error) =>
       Effect.sync((): CheckOutcome => {
-        const diagnostic = checkDiagnostic(thrown(error), caller);
+        const diagnostic = checkDiagnostic(
+          thrown(error),
+          caller,
+          AttemptData.unknown,
+        );
         checks.structure = { status: "failed", diagnostics: [diagnostic] };
         return {
           context: documentContext,

@@ -19,6 +19,7 @@ import { previewBaseline } from "./preview-baseline.ts";
 import {
   engineEvidence,
   renderFailureDiagnosticWithCallSite,
+  AttemptData,
 } from "#core/render/index.ts";
 
 export const PROFILE_OUTPUTS = [
@@ -62,10 +63,14 @@ export function previewPropertyRows(
   });
 }
 
-export function checkDiagnostic(error: unknown, caller: RenderCallerSource) {
+export function checkDiagnostic(
+  error: unknown,
+  caller: RenderCallerSource,
+  read: AttemptData,
+) {
   return {
     ...renderFailureDiagnosticWithCallSite(error, caller),
-    evidence: engineEvidence(error),
+    evidence: engineEvidence(error, read),
     hint: "Repair the reported source, then run template-check again. Use attempt=<id> evidence=full to read this attempt's original engine report.",
   };
 }
@@ -95,6 +100,10 @@ export function checkComposedProfile(
     language: document.manifest.language ?? "liquid",
     profileId: document.manifest.id,
   } as const;
+  const read = AttemptData.of({
+    roots: [note, input.filename, ...input.annotations.map(({ data }) => data)],
+    source,
+  });
   const unchecked = (): ProfileCheck => ({
     status: "not-checked",
     diagnostics: [],
@@ -116,7 +125,7 @@ export function checkComposedProfile(
     } catch (error) {
       checks[name] = {
         status: "failed",
-        diagnostics: [checkDiagnostic(error, caller)],
+        diagnostics: [checkDiagnostic(error, caller, read)],
       };
     }
   };
@@ -151,7 +160,7 @@ export function checkComposedProfile(
         status: "failed",
         diagnostics: [
           {
-            ...checkDiagnostic(error, caller),
+            ...checkDiagnostic(error, caller, read),
             part: "annotation",
             annotation: {
               key: annotation.key,
@@ -260,7 +269,7 @@ export function checkComposedProfile(
       checks.properties.status = "failed";
       checks.properties.diagnostics = result.evaluation.errors.map(
         ({ error, key, position }) => ({
-          ...checkDiagnostic(error, caller),
+          ...checkDiagnostic(error, caller, read),
           key,
           position,
         }),

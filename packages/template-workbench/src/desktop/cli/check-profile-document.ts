@@ -38,6 +38,7 @@ import type {
 import { sourceRevision } from "./inspect.ts";
 import { TemplateDataRead } from "./template-data.ts";
 
+import { AttemptData } from "#core/render/index.ts";
 import {
   checkDiagnostic,
   checkComposedProfile,
@@ -373,7 +374,7 @@ export const checkProfileDocument = Effect.fn(
       Effect.sync((): CheckOutcome => {
         const diagnostic = attachReport(
           profileContext,
-          checkDiagnostic(thrown(error), caller),
+          checkDiagnostic(thrown(error), caller, AttemptData.unknown),
         );
         if (checks.structure?.status !== "passed")
           checks.structure = { status: "failed", diagnostics: [diagnostic] };

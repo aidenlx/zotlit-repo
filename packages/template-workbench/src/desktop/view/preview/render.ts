@@ -75,6 +75,7 @@ import {
   retainOutputs,
   sampleItemCitation,
   SAMPLE_ANNOTATIONS,
+  requestData,
 } from "#core/render/index.ts";
 import { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
 export { previewBaseline } from "#obsidian/cli/preview-baseline.ts";
@@ -252,7 +253,7 @@ const renderPreviewPartial = Effect.fn("NotePreview.renderPreviewPartial")(
           return previewResult(
             failedRender(
               identity,
-              renderFault(error, "render", callerSource(deps, request.source)),
+              renderFault(error, "render", previewAttempt(deps, request)),
             ),
           );
         }),
@@ -406,7 +407,7 @@ const renderPreviewCitation = Effect.fn("NotePreview.renderPreviewCitation")(
           return previewResult(
             failedRender(
               identity,
-              renderFault(error, "render", callerSource(deps, request.source)),
+              renderFault(error, "render", previewAttempt(deps, request)),
             ),
           );
         }),
@@ -503,6 +504,7 @@ const renderPreviewProfileEffect = Effect.fn(
       noteNameFailure = filenameErrorDiagnostic(
         Cause.squash(filenameResult.cause),
         callerSource(deps, request.source),
+        requestData(request),
       );
       diagnostics.push(noteNameFailure);
     }
@@ -536,6 +538,7 @@ const renderPreviewProfileEffect = Effect.fn(
           propertyErrorDiagnostic(
             error,
             manifest.frontmatter?.[error.position - 1],
+            requestData(request),
           ),
         );
     manifest.frontmatter?.forEach((entry, index) => {
@@ -618,11 +621,7 @@ const renderPreviewProfileEffect = Effect.fn(
           Effect.sync(() => {
             const error = Cause.squash(cause);
             diagnostics.push(
-              renderFault(
-                error,
-                "annotation",
-                callerSource(deps, request.source),
-              ),
+              renderFault(error, "annotation", previewAttempt(deps, request)),
             );
           }),
         ),
@@ -722,7 +721,7 @@ const renderPreviewProfileEffect = Effect.fn(
         const error = Cause.squash(cause);
         const failure = failedRender(
           identity,
-          renderFault(error, "render", callerSource(deps, request.source)),
+          renderFault(error, "render", previewAttempt(deps, request)),
         );
         return {
           ...failure,
@@ -741,12 +740,25 @@ const renderPreviewProfileEffect = Effect.fn(
   );
 });
 
+function previewAttempt(
+  deps: RenderEnvironment,
+  request: RenderRequest,
+): {
+  readonly caller: RenderCallerSource;
+  readonly read: ReturnType<typeof requestData>;
+} {
+  return {
+    caller: callerSource(deps, request.source),
+    read: requestData(request),
+  };
+}
+
 function renderFault(
   error: unknown,
   part: RenderDiagnostic["part"],
-  caller: RenderCallerSource,
+  { caller, read }: ReturnType<typeof previewAttempt>,
 ): RenderDiagnostic {
-  const evidence = engineEvidence(error);
+  const evidence = engineEvidence(error, read);
   const diagnostic = renderFailureDiagnosticWithCallSite(error, caller);
   return {
     ...diagnostic,

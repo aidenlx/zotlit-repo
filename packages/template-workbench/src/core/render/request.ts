@@ -2,6 +2,7 @@ import type { CitationPreviewSelection } from "@zotlit/notes/core/template-previ
 import type { PartialPreviewSelection } from "@zotlit/notes/core/template-preview/partial-preview.ts";
 import type { AnnotationExample } from "@zotlit/notes/core/template-preview/sample-annotations.ts";
 import type { JavaScriptConsent } from "@zotlit/templates/facade";
+import { AttemptData } from "@zotlit/notes/core/template/render-report.ts";
 import type { ItemSnapshot } from "@zotlit/zotero-reads/contract/snapshot/types.ts";
 
 export interface RenderOptions {
@@ -16,4 +17,12 @@ export interface RenderOptions {
 export interface RenderRequest extends RenderOptions {
   readonly source: string;
   readonly snapshot: ItemSnapshot;
+}
+
+/** The template data that a render of this request reads: the selected Item and Annotation. */
+export function requestData(request: RenderRequest): AttemptData {
+  return AttemptData.of({
+    roots: [request.snapshot.roots, request.annotation?.root],
+    source: request.source,
+  });
 }
