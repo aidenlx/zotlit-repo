@@ -219,8 +219,11 @@ class Reader<H> {
       host: options.hostContext,
       subpath: this.#mountSubpath,
     });
+    const { source } = options;
     this.#stopWatch =
-      options.source.watch?.(() => this.#reload()) ?? (() => {});
+      (source.kind === "ranged"
+        ? undefined
+        : source.watch?.(() => this.#reload())) ?? (() => {});
     this.#stopTheme =
       this.#host.watchTheme?.(() => this.#themeChanged()) ?? (() => {});
     this.#observeResize();

@@ -67,7 +67,7 @@ export interface RangedDocumentSource {
   ): Promise<Uint8Array>;
 }
 
-export type DocumentSource = WholeDocumentSource;
+export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
 
 export interface PageViewport {
   readonly width: number;
