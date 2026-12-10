@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import attachmentStoreWorker from "virtual:attachment-store-worker";
 
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -9,6 +10,7 @@ import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
+import { layerAttachmentStore } from "@zotlit/plugin-services/obsidian/attachment-file/service.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import {
   layerWebLibrarySource,
@@ -17,6 +19,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
 import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-binary/pack-platform.ts";
 import { UseLedger } from "@zotlit/plugin-services/obsidian/use-ledger/service.ts";
+import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
   extendFeature,
   serviceGroup,
@@ -79,6 +82,11 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       ),
     ),
     serviceGroup(
+      "AttachmentStore",
+      { provides: [AttachmentStore], requires: [] },
+      layerAttachmentStore(attachmentStoreWorker),
+    ),
+    serviceGroup(
       "TargetOpener",
       {
         provides: [TargetOpener],
@@ -88,6 +96,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
           AccountPlan,
           AccountEntry,
           CloudFiles,
+          AttachmentStore,
         ],
       },
       layerMobileTargetOpener,
