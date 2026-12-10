@@ -1,7 +1,6 @@
 import { Effect, Schema } from "effect";
 
 import { connectAttachmentStore } from "@zotlit/plugin-services/core/attachment-file/worker-host.ts";
-import { storeFolderPath } from "@zotlit/plugin-services/worker/attachment-file/layout.ts";
 import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { presentBytes } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
@@ -19,10 +18,11 @@ declare const __PROBE_MD5__: string;
 
 const MIB = 1024 * 1024;
 const ROUND_TRIPS = 20;
+/** The probe's own store folder, apart from the store of any vault, so its evict(0) removes only what the probe wrote. */
+const FOLDER = ["zotlit-attachment-store-probe", "files"];
 
 interface ProbeScope {
   readonly zotlitAttachmentStoreProbe?: unknown;
-  readonly app?: { readonly appId: string };
 }
 
 const hex = async (bytes: Uint8Array<ArrayBuffer>) =>
@@ -80,15 +80,13 @@ export async function run(): Promise<unknown> {
     throw new Error(
       'Set globalThis.zotlitAttachmentStoreProbe to "write" or "read" first',
     );
-  if (!scope.app) throw new Error("Run the probe in the page of Obsidian");
-  const folder = storeFolderPath(scope.app.appId);
   const inStore = <A, E>(
     run: (store: AttachmentStore["Service"]) => Effect.Effect<A, E>,
   ) =>
     Effect.runPromise(
       Effect.scoped(
         Effect.flatMap(
-          connectAttachmentStore(__ATTACHMENT_STORE_WORKER__, folder),
+          connectAttachmentStore(__ATTACHMENT_STORE_WORKER__, FOLDER),
           (store) => run(store),
         ),
       ),
@@ -98,7 +96,7 @@ export async function run(): Promise<unknown> {
     size: PROBE_SIZE,
   };
   const bytes = probeBytes();
-  const identity = { folder: folder.join("/"), md5: file.md5, size: file.size };
+  const identity = { folder: FOLDER.join("/"), md5: file.md5, size: file.size };
   if (phase === "write") {
     const counts = await inStore((store) => write(store, file, bytes));
     return {
