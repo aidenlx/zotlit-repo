@@ -36,7 +36,6 @@ import { ensureVaultFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
 import {
   FIELD_LITERATURE_NOTE_PROFILE,
   FIELD_ZOTERO_LASTMOD,
-  FIELD_ZOTERO_NOTE_KEY,
   stringifyInstant,
 } from "@zotlit/plugin-kernel/constants.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -69,6 +68,7 @@ import {
 } from "./note-parser.ts";
 
 import { randomFilenameId } from "#core/note-feature/filename.ts";
+import { stampNoteIdentity } from "#core/note-identity.ts";
 import { renderAnnotationSources } from "#desktop/template/annotation-render.ts";
 import { getProfileBinding } from "#obsidian/profile/bindings.ts";
 import { Profile } from "#obsidian/profile/service.ts";
@@ -422,14 +422,16 @@ const writeNote = Effect.fnUntraced(function* (
     });
   }
 
-  const frontmatter = {
+  const frontmatter: Record<string, unknown> = {
     date: stringifyInstant(note.dateAdded),
-    [FIELD_ZOTERO_NOTE_KEY]: note.indexedKey,
-    [FIELD_ZOTERO_LASTMOD]: stringifyInstant(note.dateModified),
-    ...(run.profile.stamp === undefined
-      ? {}
-      : { [FIELD_LITERATURE_NOTE_PROFILE]: run.profile.stamp }),
   };
+  stampNoteIdentity(frontmatter, {
+    kind: "imported-note",
+    key: note.indexedKey,
+  });
+  frontmatter[FIELD_ZOTERO_LASTMOD] = stringifyInstant(note.dateModified);
+  if (run.profile.stamp !== undefined)
+    frontmatter[FIELD_LITERATURE_NOTE_PROFILE] = run.profile.stamp;
   const content = `---\n${stringifyYaml(frontmatter)}---\n${body}`;
 
   return yield* Effect.uninterruptible(
