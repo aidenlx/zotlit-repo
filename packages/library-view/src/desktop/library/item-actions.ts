@@ -12,9 +12,8 @@ import {
 } from "@zotlit/annotations/obsidian/attachment-open/open-attachments.ts";
 import { viewTargetOpener } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
+import type { CitationTemplate } from "@zotlit/citations/obsidian/citation-suggest/register.ts";
 import type { Item } from "@zotlit/db";
-import { InertTemplateError } from "@zotlit/notes/core/template/errors.ts";
-import type { NoteFeatureHandle } from "@zotlit/notes/desktop/note-feature/operations.ts";
 import { Notifier, reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import type { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
@@ -59,7 +58,7 @@ export const libraryItemCommand = viewRuntime.fn(
 
 export type ItemActionsDeps = Pick<AttachmentOpenDeps, "app" | "opener"> & {
   registry: ViewRegistryHandle;
-  noteFeature: Pick<NoteFeatureHandle, "renderCitation">;
+  citationTemplate: CitationTemplate;
   navigation: Pick<LiteratureNoteNavigation["Service"], "openItem">;
   openUri?: (uri: string) => void;
 };
@@ -109,20 +108,13 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
         );
       const rendered = yield* Effect.try({
         try: () =>
-          deps.noteFeature.renderCitation([{ citationKey, item }], "main"),
-        catch: (cause) =>
-          Schema.is(InertTemplateError)(cause)
-            ? cause
-            : CitationRenderFailed.make({ cause }),
-      }).pipe(
-        Effect.catchIf(Schema.is(InertTemplateError), (error) =>
-          Effect.succeed(notice(error.message)),
-        ),
-      );
+          deps.citationTemplate.renderCitation([{ citationKey, item }], "main"),
+        catch: (cause) => CitationRenderFailed.make({ cause }),
+      });
       if (rendered === null) return notice(m.notice_template_not_ready());
       return typeof rendered === "string"
         ? { kind: "insert" as const, text: rendered }
-        : rendered;
+        : notice(rendered.inert);
     });
   return {
     openNote: (indexedKey, pane) =>

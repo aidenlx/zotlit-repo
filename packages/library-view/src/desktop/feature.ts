@@ -2,9 +2,11 @@ import { Effect, Layer } from "effect";
 
 import { literatureNoteAttachmentsOf } from "@zotlit/annotations/desktop/feature.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
-import { noteFeatureHandle } from "@zotlit/notes/desktop/feature.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { TemplateMigrationPrompt } from "@zotlit/notes/desktop/template/migration.ts";
+import { citationTemplateOf } from "@zotlit/notes/obsidian/note-feature/citation-template.ts";
+import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -117,7 +119,10 @@ export const libraryView = extendFeature(obsidianLibraryView, {
         navigation: read(LiteratureNoteNavigation),
         registry,
         app,
-        noteFeature: noteFeatureHandle(ctx),
+        citationTemplate: citationTemplateOf(
+          bridge,
+          read(Effect.context<Template | Profile>()),
+        ),
         opener,
       }),
     });
