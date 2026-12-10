@@ -53,6 +53,12 @@ which runs with its own `GITHUB_TOKEN`: the official Obsidian action
 (`mode: release`, `strict: true`), the Resource Release `res-<version>`, an
 anonymous download check, the attestation of the resources, and the release.
 
+The four publish jobs run in the GitHub environment `release`, so each waits
+for the maintainer's approval. The environment accepts the branches `next` and
+`stable`. It holds `RELEASE_REPO_TOKEN`, and npm trusted publishing names it, so
+a job outside the environment has no credential to publish with. A push
+with no new version starts no publish job and asks for no approval.
+
 `pnpm release:publish <product>` runs the same steps on a machine, with the npm
 login and the Git and `gh` login (or `RELEASE_REPO_TOKEN`). Its `--dry-run`
 packs into a local registry, commits into the bare clone
@@ -120,7 +126,7 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       scope, each npm command with an OTP:
 
       ```sh
-      npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --allow-publish -y
+      npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --env release --allow-publish -y
       npm access set mfa=publish <bundle package>
       ```
 
@@ -129,7 +135,8 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       `gh workflow enable Release -R aidenlx/zotlit-repo`. The workflow needs
       npm 11.5.1 or later; the Node of `mise.toml` brings it. Reader: done.
 
-- [ ] **`RELEASE_REPO_TOKEN`**: the fine-grained token needs **Contents: read
+- [ ] **`RELEASE_REPO_TOKEN`**, a secret of the environment `release` and not of
+      the repository: the fine-grained token needs **Contents: read
       and write** and **Workflows: read and write** on each publish
       repository (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`). Git
       refuses a push of a commit that adds or changes

@@ -84,8 +84,12 @@ binary with the same interface keeps it.
    syncs the root `manifest.json` and `versions.json` for a stable plugin
    release, refreshes the lockfile, commits on a local release branch, pushes
    it and opens the Release PR to the base: `next`, or `stable` with
-   `--base stable`. The maintainer
-   merges it. `pnpm release --help` lists the flags, with examples for a
+   `--base stable`. A Release PR merges like any other pull request to its
+   base. After the merge, the publish jobs of `release.yml` wait until the
+   maintainer approves them in the GitHub environment `release` ("Review
+   deployments" on the run's page). Approve or reject soon: later `Release`
+   runs wait behind this one. A rejected version stays unreleased, and the
+   next push to the base asks again. `pnpm release --help` lists the flags, with examples for a
    release without prompts. The release gate leaves out the start-up
    measurement; `mise run startup` runs it on a desktop host.
 
@@ -248,7 +252,7 @@ the lead's machine, logged in to npm as the owner of the scope, while the
    npm command with an OTP (docs/CI_SETUP.md):
 
    ```sh
-   npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --allow-publish -y
+   npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --env release --allow-publish -y
    npm access set mfa=publish <bundle package>
    ```
 
