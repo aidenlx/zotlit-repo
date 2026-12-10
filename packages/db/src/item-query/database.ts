@@ -16,6 +16,7 @@ import {
   columnsByTable,
   hasVersionStamps,
   knownLayout,
+  readLayoutStamps,
   recordLayout,
   selectLayoutColumns,
   selectLayoutVersions,
@@ -237,7 +238,10 @@ export const checkLayout: Effect.Effect<
   DatabaseLayout,
   ItemQueryLayoutError | ItemQueryDatabaseError,
   ItemQueryDatabase
-> = Effect.flatMap(readLayout, (layout) => {
-  const error = layoutErrorOf(layout);
-  return error ? Effect.fail(error) : Effect.succeed(layout);
+> = Effect.gen(function* () {
+  const layout = yield* readLayout;
+  const { client } = yield* ItemQueryDatabase;
+  const error = layoutErrorOf(layout, readLayoutStamps(client));
+  if (error) return yield* error;
+  return layout;
 });

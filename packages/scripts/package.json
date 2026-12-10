@@ -12,6 +12,7 @@
     "#bundle-gate": "./lib/bundle-gate.ts",
     "#style-recalc": "./lib/style-recalc.ts",
     "#test-electron": "./lib/test-electron.ts",
+    "#runtime-boundaries": "./lib/runtime-boundaries.ts",
     "#runtime-check": "./lib/runtime-check.ts",
     "#runtime-table": "./lib/runtime-table.ts",
     "#scope-walk": "./lib/scope-walk.ts",

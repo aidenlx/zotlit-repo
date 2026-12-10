@@ -61,35 +61,86 @@ const domError = (cause: unknown, ...names: string[]) =>
 
 const absent = (cause: unknown) => domError(cause, "NotFoundError");
 
-export async function deleteOriginDirectory(path: string): Promise<void> {
-  const parts = path.split("/").filter(Boolean);
-  const name = parts.pop();
-  if (!name) return;
+export type PoolRemoval = "removed" | "gone" | "outside" | "not-folder";
+
+/**
+ * The folder names of a pool directory that lies strictly inside `zotlit`,
+ * or null for the `zotlit` root, a path outside it, or a dot segment.
+ */
+export function poolPath(directory: string): readonly string[] | null {
+  const parts = directory.split("/").filter((part) => part !== "");
+  if (parts[0] !== "zotlit" || parts.length < 2) return null;
+  if (parts.some((part) => part === "." || part === "..")) return null;
+  return parts;
+}
+
+/**
+ * Removes the pool directory of this vault from the origin private file
+ * system. The directory comes from the same place that the store opens it
+ * from (`ReplicaRoot.poolDirectory`), so the removal takes no guess about the
+ * form of the vault ID; it removes only a folder strictly inside `zotlit`.
+ */
+export async function deleteVaultPool(
+  open: () => Promise<OriginDirectory>,
+  directory: string,
+): Promise<PoolRemoval> {
+  const parts = poolPath(directory);
+  if (!parts) return "outside";
+  const name = parts.at(-1)!;
+  let folder = await open();
+  for (const part of parts.slice(0, -1)) {
+    if (await absentIn(folder, part)) return "gone";
+    const next = await folderIn(folder, part);
+    if (!next) return "not-folder";
+    folder = next;
+  }
+  if (await absentIn(folder, name)) return "gone";
+  if (!(await folderIn(folder, name))) return "not-folder";
   try {
-    let directory = await navigator.storage.getDirectory();
-    for (const part of parts)
-      directory = await directory.getDirectoryHandle(part);
-    await directory.removeEntry(name, { recursive: true });
+    await folder.removeEntry(name, { recursive: true });
   } catch (cause) {
     if (!absent(cause)) throw cause;
   }
+  return "removed";
 }
 
 export const removeOriginDirectory = Effect.fn(
   "LibrarySource.removeOriginDirectory",
-)(function* (path: string) {
-  yield* Effect.tryPromise({
-    try: () => deleteOriginDirectory(path),
+)(function* (
+  directory: string,
+  open: () => Promise<OriginDirectory> = openOrigin,
+) {
+  const outcome = yield* Effect.tryPromise({
+    try: () => deleteVaultPool(open, directory),
     catch: originStorageFailed,
   }).pipe(
     Effect.catch((error) =>
       warnAndFail({
         message: () => m.settings_online_data_this_remove_failed(),
         log: "ZotLit could not remove the online library data of this vault",
-        path,
+        path: directory,
       })(error.cause),
     ),
   );
+  if (outcome === "outside")
+    return yield* warnAndFail({
+      message: () => m.settings_online_data_this_remove_failed(),
+      log: "ZotLit did not remove the online library data of this vault: its folder is not inside the zotlit folder",
+      path: directory,
+    })(null);
+  if (outcome === "not-folder")
+    return yield* Effect.andThen(
+      Effect.logWarning(
+        "ZotLit did not remove the online library data of this vault: its folder is not a folder",
+      ).pipe(Effect.annotateLogs({ path: directory })),
+      Effect.failSync(() =>
+        ReplicaFolderRefused.make({
+          message: m.settings_online_data_this_remove_refused({
+            id: poolPath(directory)!.slice(1).join("/"),
+          }),
+        }),
+      ),
+    );
 });
 
 export type OriginEntry =
