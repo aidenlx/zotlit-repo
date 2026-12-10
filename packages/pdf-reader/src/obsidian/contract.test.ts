@@ -1,10 +1,13 @@
 import type {
+  DocumentSource,
   ExtensionContext,
   HeadlessDocument,
   PdfEngine,
   PdfReader,
+  RangedDocumentSource,
   ReaderDocument,
   ReaderPage,
+  WholeDocumentSource,
 } from "#/core/index.ts";
 import type {
   ObsidianHostContext,
@@ -24,9 +27,12 @@ it("conforms to @zotlit/reader-api v1 in the direction each value crosses", () =
   expectTypeOf<ExtensionContext<ObsidianHostContext>>().toExtend<
     Contract.ExtensionContext<Contract.ReaderHostContext>
   >();
-  expectTypeOf<Contract.DocumentSource>().toExtend<
+  expectTypeOf<DocumentSource>().toEqualTypeOf<Contract.DocumentSource>();
+  expectTypeOf<WholeDocumentSource>().toEqualTypeOf<Contract.WholeDocumentSource>();
+  expectTypeOf<RangedDocumentSource>().toEqualTypeOf<Contract.RangedDocumentSource>();
+  expectTypeOf<
     Parameters<PdfEngine["load"]>[0]
-  >();
+  >().toEqualTypeOf<DocumentSource>();
   expectTypeOf<Contract.LoadOptions>().toExtend<
     NonNullable<Parameters<PdfEngine["load"]>[1]>
   >();

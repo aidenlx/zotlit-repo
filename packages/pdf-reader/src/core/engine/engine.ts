@@ -26,12 +26,27 @@ export interface PdfEngineOptions {
   ): Promise<Uint8Array>;
 }
 
-export interface DocumentSource {
+export interface WholeDocumentSource {
+  readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
 }
+
+export interface RangedDocumentSource {
+  readonly kind: "ranged";
+  readonly key: string;
+  readonly name: string;
+  readonly size: number;
+  read(
+    offset: number,
+    length: number,
+    signal: AbortSignal,
+  ): Promise<Uint8Array>;
+}
+
+export type DocumentSource = WholeDocumentSource;
 
 export interface PdfEngine extends Disposable {
   load(
