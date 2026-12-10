@@ -6,7 +6,7 @@ The interop contract between ZotLit Reader (the provider) and a plugin that exte
 
 The contract crosses between two plugins, each with its own Effect and Preact copy. Values that cross are plain: functions, promises, plain objects, DOM nodes and Obsidian objects. A failure is a rejected promise whose error has a `reason` string.
 
-`openSource` shows a `DocumentSource` with no vault file in a view of its own type; extensions attach to the views and embeds of vault files.
+`openSource` shows a `DocumentSource` with no vault file in a view of its own type. An extension's `attach` takes the context of a vault file, and its optional `attachSource` takes the context of a source view (`ReaderSourceContext`: the source's key and name, no file); an extension with no `attachSource` stays off source views.
 
 ## Structural types
 
