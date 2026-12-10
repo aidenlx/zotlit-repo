@@ -11,6 +11,8 @@ Run commands inside this clone so `gh` infers the repository from the `origin` r
 
 ## Query sub-issues and dependencies
 
+- **Search for children across the repo**: `gh issue list --search "parent-issue:aidenlx/zotlit-repo#<parent>"`. This qualifier needs the full `OWNER/REPO#NUMBER` form, and it combines with other qualifiers such as `state:open` and `no:assignee`.
+
 To select the frontier — each open sub-issue with no assignee and no open blocker, in sub-issue map order:
 
 ```sh

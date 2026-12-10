@@ -18,6 +18,20 @@ about research work.
 
 ## Development flow
 
+```text
+mise run init                                    once per clone: dependencies, generated types
+wt switch --create fix/<topic> --base origin/next   one worktree per change
+  edit, commit                                   pre-commit: format, lint, messages
+  pnpm verify                                    format, lint (the typecheck), tests of the
+                                                 changed packages and their dependents
+push, open a pull request against next          CI runs lint and tests; squash-merge
+                                                 after a PASS and green CI
+review the task worktree                         preserve local work and evidence
+wt remove fix/<topic>                            when the checkout is ready to retire
+```
+
+The local gate is `pnpm verify`.
+
 ### Merging a change
 
 Every commit that reaches `next` has a

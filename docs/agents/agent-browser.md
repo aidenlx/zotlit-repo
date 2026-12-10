@@ -12,6 +12,16 @@ export AGENT_BROWSER_RESTORE="$SESSION"
 
 Pass `--session "$SESSION" --restore` on `open`. Without these env vars or flags, agent-browser may use an empty default session or drop login state.
 
+## React introspection
+
+The docs app is TanStack Start (React). Launch with `--enable react-devtools`:
+
+```bash
+agent-browser --session "$SESSION" --restore --headed --enable react-devtools open <url>
+```
+
+React commands (`react tree`, `react inspect`, `react renders`, `react suspense`) require this flag. Output goes stale after navigation — re-run.
+
 ## Settle and verify
 
 After a click or navigation, settle before reading:

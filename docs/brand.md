@@ -15,7 +15,7 @@ A ZL ligature: a filled navy Z whose baseline extends right to become the L's fo
 
 The 16 px cut is a separate drawing, not a scaled master: every edge sits on a whole pixel and bars are exactly 3 device pixels, so the mark stays crisp where the master would anti-alias to grey. Use the master above ~24 px and the small cut at 16–20 px.
 
-`zotlit-mark-dark.svg` and `zotlit-mark-16-dark.svg` are the same drawings with the dark-theme inks, for UIs that swap image assets per theme (e.g. the docs navbar).
+`zotlit-mark-dark.svg` and `zotlit-mark-16-dark.svg` are the same drawings with the dark-theme inks from the palette below, for UIs that swap image assets per theme (e.g. the docs navbar).
 
 `zotlit-mark-auto.svg` is the master drawing with both inkings in one file: the light inks sit on the paths as `fill` attributes, and an embedded `@media (prefers-color-scheme: dark)` rule swaps them for the dark ones. Use it where the host takes a single icon file for both themes and cannot swap assets itself (e.g. the Zotero plugin manifest, which declares one `icons` path per size). A host that renders the SVG without its stylesheet still gets the light inking.
 
@@ -25,7 +25,7 @@ The 16 px cut is a separate drawing, not a scaled master: every edge sits on a w
 
 ## Wordmark
 
-"ZotLit" set in **Archivo SemiBold** (SIL Open Font License — free for commercial use, no restriction on logo usage; alternate face: Manrope, also OFL). "Zot" in ink, "Lit" in accent — both take the inks of the logo files, giving the wordmark a light and a dark rendering.
+"ZotLit" set in **Archivo SemiBold** (SIL Open Font License — free for commercial use, no restriction on logo usage; alternate face: Manrope, also OFL). "Zot" in ink, "Lit" in accent — both take the palette below, giving the wordmark a light and a dark rendering.
 
 Two rendering routes:
 
@@ -43,3 +43,15 @@ Shared proportions (the SVG lockups follow these; reuse them for any new lockup 
 - Tracking −1%, line-height 1. The mark reads as the first "letter" of the word; the gap is wider than the letter spacing but narrow enough that mark and word scan as one unit.
 
 CSS recipe at wordmark font-size `1em` (Archivo cap height ≈ 0.73 em): mark `0.875em` square, gap `0.25em`, flex row with centered items and `line-height: 1`. At navbar scale (18 px text) the mark lands on 16 px — exactly the pixel-fit 16 cut.
+
+## Palette
+
+| Token                | Light                                           | Dark                                      |
+| -------------------- | ----------------------------------------------- | ----------------------------------------- |
+| Ink (structure)      | `#1E3A5F` navy · `oklch(34.62% 0.0736 256.04)`  | `#D8E2F0` · `oklch(90.94% 0.0220 256.73)` |
+| Accent ("Lit", stem) | `#E8622C` orange · `oklch(65.74% 0.1789 40.45)` | `#F0793F` · `oklch(70.36% 0.1630 44.66)`  |
+| Tile knockout        | `#F5F2EA` · `oklch(96.13% 0.0111 89.72)`        | same (tile is navy in both themes)        |
+
+OKLCH values computed from the hex sources via sRGB → linear → OKLab → OKLCH (Björn Ottosson's reference matrices); regenerate with any OKLCH conversion tool (e.g. `culori`) if the hex sources change.
+
+The tile is theme-invariant: it carries its own navy ground, so one file serves light and dark UIs.

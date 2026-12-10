@@ -11,6 +11,11 @@ turbo runs hash apart from the others; run them under `mise exec --`.
 
 ## Turborepo cache for CI
 
+The test shards of CI restore and save their local `.turbo` cache through
+GitHub Actions. `remoteCache.enabled` is `false` in `turbo.json`, so every
+machine and job uses only its local cache. Only CI jobs write the caches that CI
+restores; a task result from a developer machine never reaches a CI job.
+
 The test shards of `CI` run the Electron renderer tests (`it.skipIf(!testElectron)`):
 `mise run test` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
 `apps/obsidian` and runs the tests under `xvfb-run` for a display, and the
@@ -32,7 +37,7 @@ repository `aidenlx/zotlit` (`RELEASE_REPOSITORY`), ZotLit Reader to
 | Job               | Runs                                                                 | Credential                                                                                                         |
 | ----------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `tokenizer`       | `tokenizer-build.yml`: the Tokenizer Build of the source digest      | none                                                                                                               |
-| `tokenizer-store` | `tokenizer-store.yml` on `next`, when no stored build has the digest | `GITHUB_TOKEN` (`contents: write`, `id-token: write`, attestations)                                                |
+| `tokenizer-store` | `tokenizer-store.yml` on `next`, when no stored build has the digest | `GITHUB_TOKEN` (`contents: write`, `id-token: write`, attestations, `artifact-metadata: write`)                    |
 | `plan`            | `release-plan.ts`: which products the push ships                     | none (reads the tags of `origin`)                                                                                  |
 | `verify`          | `pnpm verify --release`, the desktop checks skipped                  | `GITHUB_TOKEN` (`attestations: read`)                                                                              |
 | `obsidian`        | `pnpm release:publish obsidian`                                      | npm trusted publishing (`id-token: write`), `RELEASE_REPO_TOKEN`, `GITHUB_TOKEN` (`contents: write`, the tag here) |
@@ -53,6 +58,17 @@ login and the Git and `gh` login (or `RELEASE_REPO_TOKEN`). Its `--dry-run`
 packs into a local registry, commits into the bare clone
 `.scratch/publish-remote/<plugin>.git` of the plugin's publish repository, pushes no tag, and prints
 the commands a real run executes.
+
+## Docs deployment
+
+```sh
+gh workflow run docs-deploy.yml                    # Pre-release Docs from next
+gh workflow run docs-deploy.yml -f ref=<commit>
+```
+
+The docs build reads `GITHUB_SHA`, which GitHub Actions sets for every step and
+which the build declares in its Turbo task hash. This keeps commit-pinned
+generated URLs correct when an earlier `.turbo` directory is restored.
 
 ## Cloudflare configuration
 
@@ -145,3 +161,16 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       commit. Reader: not done.
 - [ ] **Directory listing**: submit the plugin to
       `obsidianmd/obsidian-releases` and answer the review. Reader: not done.
+
+## Verification
+
+For a CI cache change:
+
+1. Run a clean docs build.
+2. Run the same build again and confirm Turbo reports cache hits.
+3. Confirm a changed `GITHUB_SHA` gives `@zotlit/docs#build` a different hash.
+4. Record the GitHub Actions durations for checkout, setup, install, build, and
+   the complete job before and after the change.
+
+Hosted-runner durations are diagnostic data. They are not a fixed CI pass or
+fail threshold.

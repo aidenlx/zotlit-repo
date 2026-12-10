@@ -46,6 +46,13 @@ How to read the sources:
   - Memory per run (Obsidian + Zotero + Vitest) on a 24 GB Mac.
   - Apple `container`'s default of 1 GB RAM per VM, and memory that the VM does not give back to the host.
 
+## Current setup (what the suite depends on today)
+
+| Part    | How it works now                                                                                                                                   | Host-desktop bound? | Source                           |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------- |
+| Links   | `zotero://` / `obsidian://` appear as strings and as staged launch links (a test plugin reads them from `localStorage`); no OS URL handler is used | No                  | Local probe: `rg 'obsidian://    | zotero://' packages/e2e/src`; Repo: `packages/e2e/src/launch-link.ts`                        |
+| Dialogs | No `showOpenDialog`/`showSaveDialog`; Zotero `commonDialog` is driven over RDP                                                                     | No                  | Local probe: `rg 'showOpenDialog | showSaveDialog' packages/e2e/src`(no hits); Repo:`packages/e2e/src/paired-zotero.ts:300-374` |
+
 ## Existing solutions (the apps under test)
 
 | Tool                                      | What it isolates                                                                                                                        | Linux headless?                                                    | Docker?                       | Maintained? Last release        | Link                                                                |
@@ -197,6 +204,21 @@ Suite features that exist only because of the host desktop, and what happens to 
 | Tart Linux VM                              | Not measured                                             | Not measured                                                    | VM disk, not measured                                                                  | Same                                                 | Yes: `--suspendable` + `tart suspend`                                                              | Yes                                 | No: VM disk, not the CI container    | Strong H1; same H2 leaks                                                |
 | Firecracker / Cloud Hypervisor             | `<= 125 ms` to init (Firecracker spec, minimal guest)    | `<= 5 MiB` VMM overhead (Firecracker spec) + guest RAM          | Not measured                                                                           | Same (no GPU device)                                 | Yes (Firecracker full snapshots; Cloud Hypervisor snapshot/restore)                                | Linux/KVM hosts only, not macOS     | Needs KVM on the runner (unverified) | Strongest on a Linux host; not usable on the Mac                        |
 | krunvm / libkrun direct                    | Not measured                                             | Not measured                                                    | Not measured                                                                           | Same; virtio-gpu (venus) is possible                 | Not mentioned                                                                                      | Yes (HVF)                           | Yes, as plain OCI on Linux           | Same as a VM per run; small project                                     |
+
+## What must change in the suite
+
+### For the recommended container
+
+6. **Whole run in the guest.** `esbuild`, `workerd` and `lefthook` have native builds (Repo: `pnpm-workspace.yaml` `allowBuilds`), so the darwin `node_modules` cannot run in Linux. A unix socket on a macOS bind mount is unverified. So Vitest, the Fixture build, the CLI socket and the Zotero ports stay in the guest, with its own `pnpm install` and a named volume for the pnpm store.
+   - The source tree comes in through a mount or a copy.
+   - Only the results come out (Repo: `packages/e2e/src/results-dir.ts`).
+
+7. **Gaps against macOS results.**
+   - Fonts: San Francisco and Helvetica do not exist on Linux, so UI text metrics change. Non-embedded PDF fonts fall back to the image's fonts.
+   - Mod is Ctrl on Linux.
+   - GTK replaces the macOS chrome.
+   - Chromium runs with `--no-sandbox`.
+   - The suite uses no OS dialog and no OS URL handler (see the current-setup table), so neither needs a port.
 
 ## Open questions and probes
 
