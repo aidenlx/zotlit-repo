@@ -25,9 +25,12 @@ const WEB_SOURCES = [
   sourceDir("@zotlit/query-views/worker/item-query/job.ts"),
   sourceDir("@zotlit/zotero-reads/worker/serve-web.ts"),
 ];
-const FLOOR_PIECE = fileURLToPath(
-  import.meta.resolve("@zotlit/plugin-kernel/worker/floor-piece.ts"),
-);
+export const FLOOR_FILL: EmbeddedWorkerOptions["fill"] = {
+  start: fileURLToPath(
+    new URL("../src/worker/start-after-fill.ts", import.meta.url),
+  ),
+  scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
+};
 
 const NOTICES = {
   fallbacks: fileURLToPath(
@@ -67,7 +70,7 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
       runtime: RUNTIMES.webWorker,
       form: "deflated",
       notices: NOTICES,
-      scriptUrlGlobal: FLOOR_PIECE_URL_GLOBAL,
+      fill: FLOOR_FILL,
       floorApis: { ...ZOTLIT_WORKER_FLOOR_APIS, floor: ZOTLIT_FLOOR },
       config: {
         ...config,
@@ -82,7 +85,12 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
     },
     {
       id: "virtual:floor-piece",
-      entry: FLOOR_PIECE,
+      entry: {
+        fills: ZOTLIT_FLOOR,
+        from: fileURLToPath(
+          import.meta.resolve("@zotlit/plugin-kernel/worker/zotlit-floor.ts"),
+        ),
+      },
       runtime: RUNTIMES.webWorker,
       form: "deflated",
       notices: NOTICES,

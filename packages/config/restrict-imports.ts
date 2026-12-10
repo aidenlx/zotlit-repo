@@ -51,7 +51,8 @@ const nameOf = (restriction: ImportRestriction): string =>
     ? [restriction.name, ...(restriction.importNames ?? [])].join(" ")
     : (restriction.group?.[0] ?? restriction.regex ?? "");
 
-const layersOf = (config: OxlintConfig): OxlintConfig[] => [
+/** The config after the configs that it extends, in the order Oxlint applies them. */
+export const layersOf = (config: OxlintConfig): OxlintConfig[] => [
   ...(config.extends ?? []).flatMap(layersOf),
   config,
 ];

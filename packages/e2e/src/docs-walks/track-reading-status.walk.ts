@@ -1,7 +1,7 @@
 import type { WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import type { QueryFileView } from "@zotlit/query-views/obsidian/query-view/file-view.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 

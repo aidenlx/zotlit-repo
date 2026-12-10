@@ -13,14 +13,11 @@ import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
 import { makeConversionCommand } from "./atoms.ts";
-import {
-  connectionAtom,
-  connectionLoadAtom,
-  unavailable,
-} from "./connection.ts";
+import { connectionAtom, connectionLoadAtom } from "./connection.ts";
 import type { WelcomeState } from "./presentation.ts";
 import { bannerSections } from "./presentation.ts";
 
+import { unavailable } from "#core/welcome/connection-state.ts";
 import { releaseVersionAtom } from "#obsidian/release/atoms.ts";
 import { Release } from "#obsidian/release/service.ts";
 import { companionInstalledAtom } from "#obsidian/welcome/companion.ts";

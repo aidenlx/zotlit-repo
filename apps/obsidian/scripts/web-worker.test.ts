@@ -9,6 +9,12 @@ import { normalizePath, parseSync } from "vite";
 import { regex } from "@zotlit/config/regex";
 import fullContract from "@zotlit/db/contract/ir.json" with { type: "json" };
 import runtimeContract from "@zotlit/db/contract/ir.runtime.json" with { type: "json" };
+import { floorScope } from "@zotlit/plugin-kernel/__fixtures__/floor-scope.ts";
+import {
+  floorApis,
+  missingFloorApis,
+} from "@zotlit/plugin-kernel/worker/fills.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { workerQuery } from "@zotlit/query-views/__fixtures__/item-query/worker-query.ts";
 import { visibleText } from "@zotlit/query-views/core/item-query/visible-text.ts";
 import {
@@ -177,11 +183,24 @@ describe("the Web Worker root of main.js", () => {
     FOUR_VITE_BUILDS_UNDER_LOAD_MS,
   );
 
+  it("fills every API of ZOTLIT_FLOOR from the floor piece", async () => {
+    const { floor } = await plainTexts;
+    const { scope, run } = floorScope(ZOTLIT_FLOOR);
+    expect(missingFloorApis(scope, ZOTLIT_FLOOR)).toEqual(
+      floorApis(ZOTLIT_FLOOR),
+    );
+    run(floor);
+    expect(missingFloorApis(scope, ZOTLIT_FLOOR)).toEqual([]);
+  });
+
   it("holds the built roots to one importScripts call of the piece URL and no require", async () => {
     const { source, floor } = await plainTexts;
     const [root, piece] = ROOTS;
     const loads = (code: string) =>
-      checkLoads(parseSync("worker.js", code).program, root!);
+      checkLoads(parseSync("worker.js", code).program, {
+        runtime: root!.runtime,
+        ...root!.fill,
+      });
     expect(loads(source)).toEqual([]);
     expect(checkLoads(parseSync("piece.js", floor).program, piece!)).toEqual(
       [],

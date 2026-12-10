@@ -51,7 +51,7 @@ function showMenu(at: MouseEvent | HTMLElement, items: readonly MenuItem[]) {
 export function obsidianHost(
   layer: ReaderLayer,
   target: {
-    readonly file: TFile;
+    readonly file: TFile | null;
     readonly sourcePath: string | null;
     readonly element: HTMLElement;
   },
@@ -64,12 +64,14 @@ export function obsidianHost(
     menu: showMenu,
     copy: (text) => target.element.win.navigator.clipboard.writeText(text),
     link: (subpath, alias) =>
-      app.fileManager.generateMarkdownLink(
-        target.file,
-        target.sourcePath ?? "",
-        subpath,
-        alias,
-      ),
+      target.file
+        ? app.fileManager.generateMarkdownLink(
+            target.file,
+            target.sourcePath ?? "",
+            subpath,
+            alias,
+          )
+        : null,
     openExternal: (url) => {
       target.element.win.open(url);
     },

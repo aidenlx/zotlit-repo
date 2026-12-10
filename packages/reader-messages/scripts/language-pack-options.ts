@@ -6,6 +6,7 @@ export const INCLUDE_MESSAGE_PREFIXES = [
   "pdf_reader_",
   "reader_",
   "notice_startup_",
+  "notice_below_floor_",
   "notice_language_pack_",
   "settings_language_pack_",
   "settings_log_",

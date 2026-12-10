@@ -9,6 +9,7 @@ import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worke
 import type { AllowedUse } from "@zotlit/scripts/shell/floor-apis";
 import { missingAtFloor } from "@zotlit/scripts/shell/floor-apis";
 
+import { READER_FLOOR } from "#floor.ts";
 import packageJson from "#package-manifest" with { type: "json" };
 
 const mobileFloor = parseMobileFloor(packageJson);
@@ -52,7 +53,7 @@ export function floorPieceRoot(mode: string): EmbeddedWorkerOptions {
   const isProd = mode === "production";
   return {
     id: "virtual:floor-piece",
-    entry: fileURLToPath(new URL("../src/floor-piece.ts", import.meta.url)),
+    entry: { fills: READER_FLOOR, from: import.meta.filename },
     runtime: RUNTIMES.webWorker,
     form: "deflated",
     notices: {

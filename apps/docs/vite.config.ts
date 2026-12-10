@@ -25,6 +25,7 @@ import type { DocsLine } from "./src/lib/shared.ts";
 import { OG_IMAGE_ROOT } from "./src/lib/shared.ts";
 
 const packageRoot = import.meta.dirname;
+// oxlint-disable-next-line zotlit-build/no-undeclared-env -- the registry folder of the dev servers is no part of the build output
 process.env.CLOUDFLARE_DEV_REGISTRY_PATH ??= resolve(
   packageRoot,
   ".cloudflare/registry",

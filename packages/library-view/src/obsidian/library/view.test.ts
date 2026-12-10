@@ -1,7 +1,7 @@
 import type { WelcomeHostOptions } from "#__fixtures__/welcome.ts";
 // @vitest-environment happy-dom
 import type { SetupActions } from "#desktop/welcome/setup-actions.ts";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { App, WorkspaceLeaf } from "obsidian";
 import { Scope } from "obsidian";
 import { afterEach, expect, it, vi } from "vitest";
@@ -15,7 +15,9 @@ import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-captur
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { QueryService } from "@zotlit/query-views/obsidian/item-query/service.ts";
+import { QueryCardFocus } from "@zotlit/query-views/obsidian/query-view/card-focus.ts";
 import type {
+  QueryViewRequest,
   QueryViewResult,
   QueryViewRow,
 } from "@zotlit/query-views/worker/item-query/query-view.ts";
@@ -28,6 +30,7 @@ import { LibraryView } from "./view.ts";
 
 import { libraryScopeLayer, makeLibraryHost } from "#__fixtures__/library.ts";
 import { buildSettings } from "#__fixtures__/settings.ts";
+import { WelcomeBanner } from "#desktop/welcome/banner.tsx";
 
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
@@ -35,11 +38,26 @@ afterEach(async () => {
   cleanup = new AsyncDisposableStack();
 });
 
+class OpenedLibraryView extends LibraryView {
+  override onOpen(): Promise<void> {
+    return super.onOpen();
+  }
+}
+
 async function openView(
   services: Layer.Layer<never> = Layer.empty,
-  options: WelcomeHostOptions = {},
+  {
+    withWelcome = true,
+    ...options
+  }: WelcomeHostOptions & { withWelcome?: boolean } = {},
 ) {
-  const app = stubService<App>("App", { scope: new Scope() });
+  const app = stubService<App>("App", {
+    scope: new Scope(),
+    keymap: stubService<App["keymap"]>("Keymap", {
+      pushScope: () => {},
+      popScope: () => {},
+    }),
+  });
   const plugin = new PluginStub(app, { __VERSION__: 10 });
   const settings = cleanup.use(await buildSettings({ plugin }));
   await settings.bridge.runPromise(settings.loaded);
@@ -49,7 +67,7 @@ async function openView(
       services: Layer.merge(Layer.succeed(PluginSettings, settings), services),
     }),
   );
-  const view = new LibraryView(
+  const view = new OpenedLibraryView(
     stubService<WorkspaceLeaf & { app: App }>("WorkspaceLeaf", {
       app,
       updateHeader: () => {},
@@ -57,15 +75,27 @@ async function openView(
     stubService<LibraryViewDeps>("LibraryViewDeps", {
       app,
       registry: host.registry,
-      welcome: {
-        registry: host.registry,
-        setupActions: stubService<SetupActions>("SetupActions", {}),
-      },
+      welcome: withWelcome
+        ? Option.some(
+            ({ run, el, searchLibrary }) =>
+              new WelcomeBanner(
+                {
+                  registry: host.registry,
+                  run,
+                  setupActions: stubService<SetupActions>("SetupActions", {}),
+                },
+                { searchLibrary },
+                el,
+              ),
+          )
+        : Option.none(),
+      setupActions: { locateZotero: () => {}, openSettings: () => {} },
       items: stubService<ItemActions>("ItemActions", {}),
+      cardFocus: new QueryCardFocus(app),
       opener: stubService<LibraryViewDeps["opener"]>("Opener", {}),
       literatureNotes: stubService<LibraryViewDeps["literatureNotes"]>(
         "LiteratureNotes",
-        { on: () => () => {} },
+        { on: () => () => {}, propertyNames: () => [], find: () => null },
       ),
     }),
   );
@@ -192,4 +222,52 @@ it("settles the arrival's wait for the Welcome decision when the view closes", a
   await counting.promise;
   await view.close();
   await view.arrived;
+});
+
+it("opens on the Recent list, with no help action, where the host gives no Welcome", async () => {
+  const requests: QueryViewRequest[] = [];
+  const { view } = await openView(
+    Layer.merge(
+      libraryScopeLayer(),
+      Layer.mock(QueryService, {
+        run: (request) =>
+          Effect.sync(() => {
+            requests.push(request);
+            return {
+              kind: "result",
+              result: stubService<QueryViewResult>("QueryViewResult", {
+                rows: [],
+                groups: undefined,
+                formulaDiagnostics: undefined,
+                truncated: false,
+                matchedCount: 0,
+                returnedCount: 0,
+                warnings: [],
+              }),
+            };
+          }),
+      }),
+    ),
+    { withWelcome: false },
+  );
+  setMockPlatform({ isMacOS: true });
+  cleanup.defer(resetMockPlatform);
+  cleanup.defer(() => view.close());
+  const focus = vi.spyOn(view.search, "focus");
+  const addAction = vi.spyOn(view, "addAction");
+  await view.onOpen();
+  view.arrive();
+  await view.arrived;
+  await view.query.settled;
+
+  expect(view.tree.state.node).toEqual({ kind: "recent" });
+  expect(requests).toContainEqual(
+    objectContaining({
+      from: "items",
+      sort: [{ field: "lastActivity", direction: "desc" }],
+    }),
+  );
+  expect(view.query.state.getState().phase).toBe("ready");
+  expect(focus).toHaveBeenCalledOnce();
+  expect(addAction).not.toHaveBeenCalled();
 });

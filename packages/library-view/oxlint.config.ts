@@ -19,8 +19,8 @@ export default defineConfig({
   overrides: [
     // the item filters embed an Indexed Key list as a JSON array of strings
     jsonWireText([
-      "src/desktop/library/atoms.ts",
-      "src/desktop/library/card-model.ts",
+      "src/obsidian/library/atoms.ts",
+      "src/obsidian/library/card-model.ts",
     ]),
     ...pluginCodeOverrides({
       services: SERVICES,

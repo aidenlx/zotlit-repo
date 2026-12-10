@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import type { AllowedUse, FloorList } from "./floor-apis.ts";
+import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
+
+import type { AllowedUse } from "./floor-apis.ts";
 import {
   aboveFloorApis,
   floorApis,
@@ -12,7 +14,7 @@ const missing = missingAtFloor({ ios: "18.6", androidWebView: "133" });
 
 const check = (
   code: string,
-  floor: FloorList = NO_FILLS,
+  floor: Floor = NO_FILLS,
   allow: readonly AllowedUse[] = [],
 ) => aboveFloorApis("bundle.js", code, { missing, floor, allow }).failures;
 
@@ -88,8 +90,7 @@ describe("aboveFloorApis", () => {
   it("accepts an API that the chunk's floor fills", () => {
     expect(
       check("Math.sumPrecise(values);", {
-        ...NO_FILLS,
-        statics: [["Math", "sumPrecise"]],
+        "core-js/modules/es.math.sum-precise": ["Math.sumPrecise"],
       }),
     ).toEqual([]);
   });

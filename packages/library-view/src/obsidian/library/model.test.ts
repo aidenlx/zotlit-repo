@@ -33,16 +33,19 @@ import { readOnView, waitForRead } from "./model.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { defaults } from "#__fixtures__/settings.ts";
-import { itemNodeAtom } from "#desktop/library/atoms.ts";
-import { makeCardModel, patchCard } from "#desktop/library/card-model.ts";
-import { libraryItemCommand } from "#desktop/library/item-actions.ts";
-import { makeSearchModel, patchSearch } from "#desktop/library/search-model.ts";
-import { LibraryViewStorage } from "#desktop/library/storage.ts";
+import { itemNodeAtom } from "#obsidian/library/atoms.ts";
+import { makeCardModel, patchCard } from "#obsidian/library/card-model.ts";
+import { libraryItemCommand } from "#obsidian/library/item-actions.ts";
+import {
+  makeSearchModel,
+  patchSearch,
+} from "#obsidian/library/search-model.ts";
+import { LibraryViewStorage } from "#obsidian/library/storage.ts";
 import {
   makeTreeModel,
   patchTree,
   refreshTree,
-} from "#desktop/library/tree-model.ts";
+} from "#obsidian/library/tree-model.ts";
 
 const EMPTY: QueryViewOutcome = {
   kind: "result",

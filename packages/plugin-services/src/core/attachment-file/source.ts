@@ -1,0 +1,47 @@
+import type { Effect } from "effect";
+import { Schema } from "effect";
+
+export const Md5 = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{32}$/u),
+).pipe(Schema.brand("Md5"));
+export type Md5 = typeof Md5.Type;
+
+export interface FileIdentity {
+  readonly md5: Md5;
+  readonly size: number;
+}
+
+export class SourceReadFailed extends Schema.TaggedError<
+  SourceReadFailed,
+  { readonly brand: unique symbol }
+>()("SourceReadFailed", { message: Schema.String }) {}
+
+export interface RangedSource extends FileIdentity {
+  readonly kind: "ranged";
+  read(
+    offset: number,
+    length: number,
+  ): Effect.Effect<Uint8Array, SourceReadFailed>;
+}
+
+export interface WholeSource extends FileIdentity {
+  readonly kind: "whole";
+  readonly download: Effect.Effect<Uint8Array, SourceReadFailed>;
+}
+
+export type AttachmentSource = RangedSource | WholeSource;
+
+export type FileUnavailableReason =
+  | { readonly kind: "not-in-source" }
+  | {
+      readonly kind: "over-size-limit";
+      readonly size: number;
+      readonly limit: number;
+    }
+  | { readonly kind: "plan-required" }
+  | { readonly kind: "offline" }
+  | { readonly kind: "group-library" };
+
+export type AttachmentFileAnswer =
+  | { readonly kind: "file"; readonly source: AttachmentSource }
+  | { readonly kind: "unavailable"; readonly reason: FileUnavailableReason };

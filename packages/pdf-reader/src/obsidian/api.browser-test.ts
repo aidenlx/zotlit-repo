@@ -1,12 +1,22 @@
 import type { PdfReader } from "#/core/index.ts";
 import type {
+  ClosingViewStateResult,
   EmbedComponent,
   EmbedCreator,
   EmbedRegistry,
   ViewRegistry,
 } from "#/obsidian/private.ts";
 import type { PdfReaderRegistration } from "#/obsidian/register.ts";
-import type { App, PluginManifest, TFile, ViewCreator } from "obsidian";
+import type {
+  App,
+  ItemView,
+  PluginManifest,
+  TFile,
+  View,
+  ViewCreator,
+  ViewState,
+  WorkspaceLeaf,
+} from "obsidian";
 import { Plugin, TFile as StandInFile } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -44,6 +54,14 @@ export interface ApiReport {
   };
   readonly loaded: { readonly pages: number };
   readonly rejected: { readonly reason: unknown };
+  readonly openedSource: {
+    readonly status: string;
+    readonly pages: number | null;
+    readonly title: string | null;
+    readonly returned: boolean;
+    readonly reads: number;
+  };
+  readonly sourceAfterUnload: { readonly connected: boolean };
   readonly unload: readonly string[];
   readonly reports: readonly string[];
 }
@@ -103,6 +121,38 @@ function trialApp(): App {
     },
   };
   return Object.assign({} satisfies Partial<App> as App, app);
+}
+
+function trialLeaf(
+  app: App,
+  plugin: TrialPlugin,
+  host: HTMLElement,
+): WorkspaceLeaf {
+  const leaf = {} satisfies Partial<WorkspaceLeaf> as WorkspaceLeaf;
+  const show = (view: View | null) => Object.assign(leaf, { view });
+  Object.assign(leaf, {
+    app,
+    setViewState: async (state: ViewState, eState?: unknown) => {
+      const shown: View | undefined = leaf.view;
+      const view = (
+        shown?.getViewType() === state.type
+          ? shown
+          : plugin.views.get(state.type)!(leaf)
+      ) as ItemView;
+      addStyle(view.contentEl, "width: 100%; height: 100%;");
+      host.append(view.contentEl);
+      const result: ClosingViewStateResult = { history: false };
+      await view.setState(state.state ?? {}, result);
+      if (result.close) {
+        view.contentEl.remove();
+        show(null);
+        return;
+      }
+      show(view);
+      if (eState) view.setEphemeralState(eState);
+    },
+  });
+  return leaf;
 }
 
 function trialFile(): TFile {
@@ -268,6 +318,36 @@ export async function run(): Promise<ApiReport> {
       (error: unknown) => ({ reason: (error as { reason?: unknown }).reason }),
     );
 
+  const sourceHost = document.createElement("div");
+  addStyle(
+    sourceHost,
+    "position: fixed; top: 0; left: 0; width: 600px; height: 400px;",
+  );
+  document.body.append(sourceHost);
+  const leaf = trialLeaf(app, plugin, sourceHost);
+  Object.assign(app.workspace, { getLeaf: () => leaf });
+  let reads = 0;
+  const opened = await api.openSource({
+    kind: "ranged",
+    key: "cloud/navigation.pdf",
+    name: "navigation.pdf",
+    size: NAVIGATION.length,
+    read: async (offset, length) => {
+      reads++;
+      return NAVIGATION.slice(offset, offset + length);
+    },
+  });
+  const shown = registration.readerOf(leaf.view);
+  if (!shown) throw new Error("openSource showed no reader");
+  await within("source ready", shown.whenReady());
+  const openedSource = {
+    status: shown.state.get().status,
+    pages: shown.document.get()?.proxy.numPages ?? null,
+    title: leaf.view.getDisplayText(),
+    returned: opened === shown,
+    reads,
+  };
+
   api.onClose(() => {
     unload.push("close:throws");
     throw new Error("close listener fails");
@@ -284,6 +364,8 @@ export async function run(): Promise<ApiReport> {
     readerOfNull: api.readerOf(null) === null,
   };
   plugin.unload();
+  const sourceAfterUnload = { connected: shown.root.isConnected };
+  sourceHost.remove();
   first.containerEl.remove();
   second.containerEl.remove();
   return {
@@ -298,6 +380,8 @@ export async function run(): Promise<ApiReport> {
     },
     loaded,
     rejected,
+    openedSource,
+    sourceAfterUnload,
     unload,
     reports,
   };

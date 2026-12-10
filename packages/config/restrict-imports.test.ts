@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { join } from "node:path";
 import { describe, it } from "node:test";
-import { pathToFileURL } from "node:url";
-import type { OxlintConfig } from "oxlint";
 
+import { loadOxlintConfig, oxlintConfigFiles } from "./oxlint-configs.ts";
 import baseConfig, {
   baseImports,
   datePattern,
@@ -16,29 +13,10 @@ import {
   restrictImports,
 } from "./restrict-imports.ts";
 
-const root = join(import.meta.dirname, "../..");
-const configs = execFileSync(
-  "git",
-  [
-    "ls-files",
-    "--cached",
-    "--others",
-    "--exclude-standard",
-    "--deduplicate",
-    "oxlint.config.ts",
-    "**/oxlint.config.ts",
-  ],
-  { cwd: root, encoding: "utf8" },
-)
-  .split("\n")
-  .filter(Boolean);
-
 describe("each Oxlint config keeps the import restrictions it replaces", () => {
-  for (const file of configs)
+  for (const file of oxlintConfigFiles)
     it(file, async () => {
-      const { default: config } = (await import(
-        pathToFileURL(join(root, file)).href
-      )) as { default: OxlintConfig };
+      const config = await loadOxlintConfig(file);
       assert.deepEqual(importRestrictionErrors(config, baseImports), []);
     });
 });

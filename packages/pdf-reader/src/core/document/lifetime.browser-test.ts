@@ -1,8 +1,8 @@
 import type {
-  DocumentSource,
   PdfEngine,
   PdfReader,
   ReaderExtension,
+  WholeDocumentSource,
 } from "#/core/index.ts";
 import type { PDFPageProxy } from "#/pdfjs.ts";
 import type { FixturePdf } from "#test/fixtures.ts";
@@ -64,7 +64,7 @@ interface ThumbnailReport {
   readonly painted: number;
 }
 
-interface ReloadingSource extends DocumentSource {
+interface ReloadingSource extends WholeDocumentSource {
   readonly reloaded: Promise<void>;
   change(): void;
 }

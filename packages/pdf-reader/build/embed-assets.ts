@@ -13,7 +13,7 @@ import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { floorApis, missingAtFloor } from "@zotlit/scripts/shell/floor-apis";
 import { aboveFloorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 
-import { WORKER_ALLOW, WORKER_FILLS, WORKER_FLOOR } from "./worker-floor.ts";
+import { WORKER_ALLOW, WORKER_FLOOR } from "./worker-floor.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const output = join(packageRoot, "src/generated");
@@ -44,7 +44,7 @@ async function workerSource(): Promise<string> {
         resolveId: (id) => (id === entryId ? id : null),
         load: (id) =>
           id === entryId
-            ? [...WORKER_FILLS, workerEntry]
+            ? [...Object.keys(WORKER_FLOOR), workerEntry]
                 .map((module) => `import ${JSON.stringify(module)};`)
                 .join("\n")
             : null,

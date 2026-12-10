@@ -74,6 +74,7 @@ jobs:
       - name: Obsidian app archive of the renderer tests
         run: |
           version=$(sed -n 's/.*OBSIDIAN_RUNTIME_VERSION = "\(.*\)".*/\1/p' packages/scripts/lib/obsidian-runtime.ts)
+          sha=$(bash .github/scripts/obsidian-asar-sha256.sh)
           case "$RUNNER_OS" in
             Linux) dir="$HOME/.config/obsidian" ;;
             macOS) dir="$HOME/Library/Application Support/obsidian" ;;
@@ -84,7 +85,7 @@ jobs:
           bash .github/scripts/download-gz.sh \
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
             "$dir/obsidian-$version.asar"
-          echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $dir/obsidian-$version.asar" | $sha256 -c -
+          echo "$sha  $dir/obsidian-$version.asar" | $sha256 -c -
 
       - uses: ./.github/actions/setup-workspace
 

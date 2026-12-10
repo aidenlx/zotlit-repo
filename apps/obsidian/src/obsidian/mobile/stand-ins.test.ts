@@ -13,6 +13,7 @@ import {
   noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { layerHost } from "@zotlit/obsidian-kit/__fixtures__/obsidian-host-app.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import type { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
@@ -23,6 +24,7 @@ import * as m from "@zotlit/plugin-messages/messages.ts";
 import { LocalServer } from "@zotlit/plugin-services/core/local-server/service.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
   LiteratureNoteNavigation,
@@ -33,6 +35,8 @@ import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { SourceIdentity } from "@zotlit/zotero-reads/contract/source-identity.ts";
 
 import { mobileStandIns } from "./stand-ins.ts";
+
+import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
 
 const layerOf = <I, R = Notifier>(
   tag: Context.Key<I, unknown>,
@@ -233,6 +237,45 @@ it.effect(
       Effect.provide(
         layerOf<LiteratureNoteNavigation, never>(LiteratureNoteNavigation).pipe(
           Layer.provide(layerWorkspaceFrom(workspace)),
+        ),
+      ),
+    );
+  },
+);
+
+it.effect(
+  "opens the Literature Note of an Item key, and tells the user that creation needs the desktop app where the Item has none",
+  () => {
+    const workspace = new MemoryWorkspace();
+    const notifier = testNotifier();
+    const note = stubService<TFile>("TFile", { path: "Papers/Lovelace.md" });
+    return Effect.gen(function* () {
+      const navigation = yield* LiteratureNoteNavigation;
+      yield* navigation.openItem("ABCD2345", "tab");
+      expect(workspace.opened).toMatchObject([
+        { linktext: "Papers/Lovelace.md", sourcePath: "", newLeaf: "tab" },
+      ]);
+      expect(notifier.notices).toEqual([]);
+      yield* navigation.openItem("WXYZ2345", "tab");
+      expect(workspace.opened).toHaveLength(1);
+      expect(notifier.notices.map(({ messages }) => messages[0])).toEqual([
+        m.notice_note_creation_desktop_only(),
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerOf<LiteratureNoteNavigation, never>(LiteratureNoteNavigation).pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              layerUnreadViewServices,
+              layerHost({ workspace }),
+              notifier.layer,
+              Layer.mock(NoteIndex, {
+                whenIndexed: Effect.void,
+                getNotesByItemKey: (key) =>
+                  Effect.succeed(key === "ABCD2345" ? [note] : []),
+              }),
+            ),
+          ),
         ),
       ),
     );

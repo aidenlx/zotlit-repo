@@ -11,6 +11,7 @@ import {
   bundleFile,
   checkBundle,
   checkBundleRuntime,
+  checkResetLayer,
   checkSelectors,
   checkStyleSources,
   developmentOnlyFailures,
@@ -123,7 +124,7 @@ for (const { title, name, css } of rootSheets)
   reports.push({
     name: `${title} stylesheet`,
     lines: [`${name} ${Buffer.byteLength(css).toLocaleString("en-US")} B`],
-    failures: checkSelectors(name, css),
+    failures: [...checkSelectors(name, css), ...checkResetLayer(name, css)],
   });
 reports.push({
   name: "Tailwind sources",

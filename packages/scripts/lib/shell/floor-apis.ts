@@ -5,18 +5,13 @@ import type { ESTree, Plugin } from "vite";
 import { parseSync, Visitor } from "vite";
 
 import { regex } from "@zotlit/config/regex";
+import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import { MOBILE_FLOOR_APIS } from "./mobile-floor-apis.ts";
 
 import { walkScopes } from "#scope-walk";
 
-export interface FloorList {
-  readonly globals: readonly string[];
-  readonly statics: readonly (readonly [owner: string, name: string])[];
-  readonly methods: readonly (readonly [owner: string, name: string])[];
-}
-
-export const NO_FILLS: FloorList = { globals: [], statics: [], methods: [] };
+export const NO_FILLS: Floor = {};
 
 export interface AllowedUse {
   readonly api: string;
@@ -28,7 +23,7 @@ export type MissingApis = ReadonlyMap<string, readonly string[]>;
 
 export interface FloorApiGate {
   readonly missing: MissingApis;
-  readonly floor: FloorList;
+  readonly floor: Floor;
   readonly allow: readonly AllowedUse[];
 }
 
@@ -117,12 +112,8 @@ export function missingAtFloor(floor: MobileFloor): MissingApis {
   return missing;
 }
 
-export const floorKeys = (floor: FloorList): ReadonlySet<string> =>
-  new Set([
-    ...floor.globals,
-    ...floor.statics.map(([owner, name]) => `${owner}.${name}`),
-    ...floor.methods.map(([owner, name]) => `${owner}.prototype.${name}`),
-  ]);
+export const floorKeys = (floor: Floor): ReadonlySet<string> =>
+  new Set(Object.values(floor).flat());
 
 // A method name that a built-in of the floor also has (`map`, `includes`)
 // says nothing about its receiver, so the scan reads only the rest.

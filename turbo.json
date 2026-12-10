@@ -8,6 +8,8 @@
     "affectedUsingTaskInputs": true
   },
   "remoteCache": {
+    // Only CI jobs write the caches that CI restores, so a task result from a
+    // developer machine never reaches a CI job.
     "enabled": false
   },
   "globalPassThroughEnv": [
