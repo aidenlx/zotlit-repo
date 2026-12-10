@@ -61,26 +61,43 @@ const domError = (cause: unknown, ...names: string[]) =>
 
 const absent = (cause: unknown) => domError(cause, "NotFoundError");
 
-export type PoolRemoval = "removed" | "gone" | "not-vault-id" | "not-folder";
+export type PoolRemoval = "removed" | "gone" | "outside" | "not-folder";
 
 /**
- * Removes the replica pool of this vault from the origin private file system,
- * with the checks of the removal of another vault: the ID has the form of a
- * vault ID, and `zotlit` and the pool are folders.
+ * The folder names of a pool directory that lies strictly inside `zotlit`,
+ * or null for the `zotlit` root, a path outside it, or a dot segment.
+ */
+export function poolPath(directory: string): readonly string[] | null {
+  const parts = directory.split("/").filter((part) => part !== "");
+  if (parts[0] !== "zotlit" || parts.length < 2) return null;
+  if (parts.some((part) => part === "." || part === "..")) return null;
+  return parts;
+}
+
+/**
+ * Removes the pool directory of this vault from the origin private file
+ * system. The directory comes from the same place that the store opens it
+ * from (`ReplicaRoot.poolDirectory`), so the removal takes no guess about the
+ * form of the vault ID; it removes only a folder strictly inside `zotlit`.
  */
 export async function deleteVaultPool(
   open: () => Promise<OriginDirectory>,
-  vaultId: string,
+  directory: string,
 ): Promise<PoolRemoval> {
-  if (!isVaultId(vaultId)) return "not-vault-id";
-  const root = await open();
-  if (await absentIn(root, "zotlit")) return "gone";
-  const store = await folderIn(root, "zotlit");
-  if (!store) return "not-folder";
-  if (await absentIn(store, vaultId)) return "gone";
-  if (!(await folderIn(store, vaultId))) return "not-folder";
+  const parts = poolPath(directory);
+  if (!parts) return "outside";
+  const name = parts.at(-1)!;
+  let folder = await open();
+  for (const part of parts.slice(0, -1)) {
+    if (await absentIn(folder, part)) return "gone";
+    const next = await folderIn(folder, part);
+    if (!next) return "not-folder";
+    folder = next;
+  }
+  if (await absentIn(folder, name)) return "gone";
+  if (!(await folderIn(folder, name))) return "not-folder";
   try {
-    await store.removeEntry(vaultId, { recursive: true });
+    await folder.removeEntry(name, { recursive: true });
   } catch (cause) {
     if (!absent(cause)) throw cause;
   }
@@ -89,31 +106,38 @@ export async function deleteVaultPool(
 
 export const removeOriginDirectory = Effect.fn(
   "LibrarySource.removeOriginDirectory",
-)(function* (root: PoolRoot) {
-  const id = root.thisVault;
+)(function* (
+  directory: string,
+  open: () => Promise<OriginDirectory> = openOrigin,
+) {
   const outcome = yield* Effect.tryPromise({
-    try: () => deleteVaultPool(root.open, id),
+    try: () => deleteVaultPool(open, directory),
     catch: originStorageFailed,
   }).pipe(
     Effect.catch((error) =>
       warnAndFail({
         message: () => m.settings_online_data_this_remove_failed(),
         log: "ZotLit could not remove the online library data of this vault",
-        id,
+        path: directory,
       })(error.cause),
     ),
   );
-  if (outcome === "not-vault-id" || outcome === "not-folder")
+  if (outcome === "outside")
+    return yield* warnAndFail({
+      message: () => m.settings_online_data_this_remove_failed(),
+      log: "ZotLit did not remove the online library data of this vault: its folder is not inside the zotlit folder",
+      path: directory,
+    })(null);
+  if (outcome === "not-folder")
     return yield* Effect.andThen(
       Effect.logWarning(
-        "ZotLit did not remove the online library data of this vault",
-      ).pipe(Effect.annotateLogs({ reason: outcome, id })),
+        "ZotLit did not remove the online library data of this vault: its folder is not a folder",
+      ).pipe(Effect.annotateLogs({ path: directory })),
       Effect.failSync(() =>
         ReplicaFolderRefused.make({
-          message:
-            outcome === "not-vault-id"
-              ? m.settings_online_data_this_id_refused({ id })
-              : m.settings_online_data_this_remove_refused({ id }),
+          message: m.settings_online_data_this_remove_refused({
+            id: poolPath(directory)!.slice(1).join("/"),
+          }),
         }),
       ),
     );

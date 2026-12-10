@@ -11,6 +11,7 @@ import {
   openOrigin,
 } from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
 import type { StartShell } from "@zotlit/plugin-shell/obsidian/entry.ts";
+import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
 import { readMobileFixtureMarker } from "./mobile-fixture-marker.ts";
 import {
@@ -29,7 +30,7 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
         await adapter.read(marker),
       );
       if (reset) {
-        await deleteVaultPool(openOrigin, app.appId);
+        await deleteVaultPool(openOrigin, replicaDirectory(app.appId));
         app.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
         app.saveLocalStorage(PENDING_REMOVAL_KEY, null);
       }

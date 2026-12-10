@@ -51,14 +51,7 @@ export const layerWebReplicaRoot = Layer.effect(
       poolDirectory: Effect.map(replicaDirectoryOf, (directory) =>
         directory(app.appId),
       ).pipe(Effect.withSpan("ReplicaRoot.poolDirectory")),
-      removeStoredReplica: Effect.fn("ReplicaRoot.removeStoredReplica")(
-        function* () {
-          yield* removeOriginDirectory({
-            open: openOrigin,
-            thisVault: app.appId,
-          });
-        },
-      ),
+      removeStoredReplica: removeOriginDirectory,
       otherStoredReplicas: Effect.map(
         listOtherPools({ open: openOrigin, thisVault: app.appId }),
         (folders) => ({ scope: "other-folders", folders }) as const,

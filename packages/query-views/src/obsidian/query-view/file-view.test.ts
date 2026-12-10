@@ -3,6 +3,7 @@ import type { App, WorkspaceLeaf } from "obsidian";
 import { Scope } from "obsidian";
 import { afterEach, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import { makeViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewServices } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -87,7 +88,8 @@ async function openTab() {
   };
 }
 
-const limitOf = (text: string) => /limit: (\d+)/.exec(text)?.[1] ?? null;
+const LIMIT = regex("limit: (?<limit>\\d+)");
+const limitOf = (text: string) => LIMIT.exec(text)?.groups.limit ?? null;
 
 it("writes two fast changes of a Query File tab in edit order while the first write is slow, keeps the last change in the file, and answers after the last write", async () => {
   const { tab, log, nextWrite, saved } = await openTab();

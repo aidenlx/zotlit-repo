@@ -87,8 +87,8 @@ export interface LayoutVersions {
 }
 
 /**
- * What the readers can read in a copy, from its columns alone. The stamps are
- * apart, in {@link readLayoutStamps}, so no reader can choose its SQL by them.
+ * What the readers can read in a copy, from its columns alone. The layout
+ * value carries no stamp; the stamps are in {@link readLayoutStamps}.
  */
 export interface DatabaseLayout {
   readonly columns: ReadonlyMap<string, ReadonlySet<string>>;
