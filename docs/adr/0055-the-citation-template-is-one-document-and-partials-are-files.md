@@ -20,7 +20,7 @@ Serialize a manifest even for the default language so template source beginning 
 
 Keep the gesture names local to the fold because the database package depends on the template engine.
 
-A Shared Partial cannot take a registered template slot name because the facade has one namespace. Keep the Citation Template name and the legacy note slots reserved, including the Annotation Section's slot. Check duplicate names without case so manually created files cannot collide on a case-insensitive filesystem. Leave a bare legacy file named `zotlit-citation.liquid.md` unrecognized because it cannot become a partial of that name.
+The facade has one namespace for Shared Partials and template slots. Manually created partial files can differ only in case, and such files collide on a case-insensitive filesystem. Leave a bare legacy file named `zotlit-citation.liquid.md` unrecognized because it cannot become a partial of that name.
 
 Store the conversion result with a null document when there were no Literature Note slots to fold. Keep legacy files that failed to move to trash in the pending cleanup list so Welcome can retry. Read older results with an empty list.
 

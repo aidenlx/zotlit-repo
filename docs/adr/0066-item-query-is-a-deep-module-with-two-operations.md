@@ -18,7 +18,7 @@ Cancellation is cooperative at the engine's scheduler yields and stream/file ste
 
 The database package puts its Effect-based SQL readers behind `@zotlit/db/item-query`. Reuse a prepared statement per client. Chunked reads use fixed placeholder slots and bind unused slots to null so the statement shape stays constant. Execute a statement and notify its observer in one synchronous step. A test or measurement can count statements and rows without adding a cancellation point between the read and its report.
 
-Zotero copies lack SQLite planning statistics. On scans, candidate joins, and ID-list reads, keep the Library predicate outside the indexes with unary plus so SQLite starts from the requested IDs, leaf, or scan cursor. Check that a scan does not sort each Item ID page into a temporary B-tree. In exact field candidates, the untyped `itemData.valueID` joins to `+itemDataValues.valueID` so the planner can find a value first and use the `itemData.valueID` index. Apply the field-ID list after the value lookup.
+Zotero copies lack SQLite planning statistics. On scans, candidate joins, and ID-list reads, keep the Library predicate outside the indexes with unary plus so SQLite starts from the requested IDs, leaf, or scan cursor. In exact field candidates, the untyped `itemData.valueID` joins to `+itemDataValues.valueID` so the planner can find a value first and use the `itemData.valueID` index. Apply the field-ID list after the value lookup.
 
 Candidate sets can include Child Records and trashed Items. Restrict them to the Query Dataset's universe and evaluate the full predicate before returning a match. Request one more candidate than the cap to detect an over-budget set. Derive the cap from the count of all rows in the Target Library, including child and trashed rows. Bound Parent Record reads before expansion and report whether matches remain unchecked. Bound each text sweep statement by an Item ID window on the `itemData` primary key. Read the maximum Item ID once to terminate the sweep. The comparison excludes null IDs from a window.
 
@@ -54,6 +54,6 @@ Give each run its own scheduler because it holds the current slice. Use a 4 ms b
 
 ## Query Schema entries and Indexed Key selection
 
-Limit static Query Schema values to the build entry and its description modules. The runtime entry can export schema types. It supplies function definitions to in-process editors, and the generated Query Schema supplies the agent contract. Read custom-field capabilities from the active source. Use the database readers' typed failures on the public query operations.
+The runtime entry can export schema types. It supplies function definitions to in-process editors, and the generated Query Schema supplies the agent contract. Read custom-field capabilities from the active source. Use the database readers' typed failures on the public query operations.
 
 Use equality or membership in a literal list to lower an Indexed Key selection for one Library. A computed or invalid member leaves selection to the evaluator.

@@ -13,7 +13,3 @@
 ## Models
 
 `models/` holds the TLA+ models of the session (`Tokens`) and the sign-in attempt (`PluginAttempt`) with their configs.
-
-## Logs
-
-`core/oauth.ts` and `core/api.ts` each turn an HTTP client failure into its own error with a fixed category and the HTTP status, so the request and response, which hold the code, the verifier and the tokens, stay inside them. `TokenRequestFailed` also holds decisions and no text of the answer: `invalidGrant`, the device answer and the refusal.

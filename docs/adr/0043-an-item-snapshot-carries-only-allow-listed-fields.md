@@ -19,7 +19,6 @@ Report redacted values, such as attachment paths, as
 unavailable. A Child Note without a vault target
 still links to Zotero. Reject disallowed provenance and vault paths.
 
-Keep the snapshot schemas browser-safe: the host-free layer of `notes`
-validates its bundled sample Items with them. Keep the Item's filter row
+Keep the Item's filter row
 optional so older exports and Items outside the live top-level dataset can
 still load.

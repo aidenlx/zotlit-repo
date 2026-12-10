@@ -31,6 +31,6 @@ host-desktop tool
 
 ## Consequences
 
-- Exit code `75` means blocked at admission (not a test failure); exit code `76` means Lease silence or yielded manual hold.
+- Exit code `76` means Lease silence or yielded manual hold.
 - One-shot `obsidian-cli.ts` commands take no slot so debugging commands do not deadlock behind the active hold.
 - Implementation and tests live in [desktop-slot.ts](../../packages/scripts/lib/desktop-slot.ts), [desktop-paint.ts](../../packages/scripts/lib/desktop-paint.ts), [desktop-slot.ts script](../../packages/scripts/scripts/desktop-slot.ts), and [memory-gate.ts](../../packages/scripts/scripts/memory-gate.ts).

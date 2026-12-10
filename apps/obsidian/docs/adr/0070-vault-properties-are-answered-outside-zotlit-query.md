@@ -31,7 +31,7 @@ Share one Profile-managed key read by note path across its cells. Key the atom f
 
 Use the enclosing Literature Note for its own Item. Other rows use the most recently modified note for that Item. Read its modification time live because a body edit can change the rank without an index event.
 
-Opening an editor does not create a note. On commit, use normal Literature Note creation and honor cancellation of Profile selection. Write only the selected frontmatter key through the active editor when the note is open. Keep the key with a null value when clearing it. A Profile-managed key stays read-only because an update would replace it. The cell can render before its Profile lookup finishes, but the write waits for the lookup before updating the note.
+Opening an editor does not create a note. Write only the selected frontmatter key through the active editor when the note is open. Keep the key with a null value when clearing it. A Profile-managed key stays read-only because an update would replace it. The cell can render before its Profile lookup finishes, but the write waits for the lookup before updating the note.
 
 Commit on Enter, Tab, or focus leaving the whole editor. Escape drops a scalar edit or an edit inside a list chip. In the list add field it commits the list and the pending item, as in Bases. List items use position because values can repeat. Give the cell and its fields an accessible name from a hidden element so Obsidian does not draw that name as a tooltip across the next row.
 

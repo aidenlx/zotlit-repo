@@ -8,8 +8,6 @@ Rendering targets equivalent PDF content, crop geometry, and ink appearance. Dif
 
 Durable vault images refresh during note update or re-import. Existing notes retain their saved images between those operations; the Annotation View refreshes independently. Durable generated embeds require Attachment Import to be enabled. With it disabled, note output retains a source link and an explicit unavailable-image fallback.
 
-If every image source fails, the note operation continues. An existing vault image is preserved and reported as not refreshed; a new image is represented by an unavailable-image message and source link. Output must not introduce a broken embed.
-
 A Zotero-cache fallback is displayed normally in the Annotation View. Import reports its use in a summary notice per batch, because its freshness is uncertain. The next refresh or import retries the normal resolution order. A fallback stays distinct internally from a validated ZotLit cache entry.
 
 PDF freshness is determined by file size and modification time. Cache validity also includes the Annotation's rendering inputs and the renderer version. A PDF replacement that preserves both size and modification time can therefore reuse an earlier image; this is an accepted trade-off for avoiding a full-file hash on validation.

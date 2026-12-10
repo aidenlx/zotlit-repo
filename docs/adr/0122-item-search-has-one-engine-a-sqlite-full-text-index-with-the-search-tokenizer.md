@@ -8,6 +8,6 @@ The in-memory MiniSearch index with the Chinese Segmenter gave other results tha
 
 ## Consequences
 
-- **Search needs the Resource Pack on every source.** With no usable Search Tokenizer, search lists no items and shows one sentence for the state: pack not installed, pack too old or too new, pack damaged, a load that the system refuses, or a platform with no entry. An index that ZotLit could not complete shows its own sentence and names the **Search index** row. No second engine answers in its place.
+- **Search needs the Resource Pack on every source.** An index that ZotLit could not complete shows its own sentence and names the **Search index** row.
 - **The Chinese Segmenter leaves the pack.** ZotLit still removes the folder that versions before the Resource Pack downloaded it into (one-time cleanup; see [ADR 0132](0132-managed-binaries-ship-in-the-resource-pack-verified-by-accepted-hashes.md)).
 - **A change of the tokenizer version builds the index again** on the first start after the update.
