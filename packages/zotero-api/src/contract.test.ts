@@ -146,6 +146,29 @@ describe("the Web API captures", () => {
     expect(group.group.data.name).toBeTypeOf("string");
   });
 
+  it("keep each field that the contract does not name, at every level of a record, and check each named field", () => {
+    const [item] = (read("web-api-public-group.json") as { items: unknown[] })
+      .items as Record<string, unknown>[];
+    const data = item!.data as Record<string, unknown>;
+    const record = {
+      ...item,
+      unnamed: { nested: [1] },
+      data: {
+        ...data,
+        unnamed: "kept",
+        creators: [{ creatorType: "author", name: "Name", unnamed: 1 }],
+        tags: [{ tag: "tag", unnamed: true }],
+      },
+    };
+    expect(Schema.decodeSync(Schema.toCodecJson(Item))(record)).toEqual(record);
+    expect(
+      Schema.is(Item)({
+        ...record,
+        data: { ...record.data, creators: [{ creatorType: 5, name: "Name" }] },
+      }),
+    ).toBe(false);
+  });
+
   it("accept the empty answers of the public group", () => {
     expect(Schema.is(VersionMap)({})).toBe(true);
     expect(

@@ -1,9 +1,26 @@
-import { Schema } from "effect";
+import { Exit, Schema, SchemaParser } from "effect";
 
-const Rest = [Schema.Record(Schema.String, Schema.Unknown)] as const;
-
-const withRest = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), Rest);
+// A Web API record: the decode checks the named fields and keeps the record
+// whole, so every other field stays in it unread. No named field has a
+// transformation, so the record is its own decoded value.
+const withRest = <const Fields extends Schema.Struct.Fields>(
+  fields: Fields,
+) => {
+  type Kept = Schema.Struct.Type<Fields> & {
+    readonly [key: string]: unknown;
+  };
+  return Schema.declareConstructor<Kept>()(
+    [Schema.Struct(fields)],
+    ([named]) => {
+      const decode = SchemaParser.decodeUnknownExit(named);
+      return (input, _ast, options) => {
+        const exit = decode(input, options);
+        return Exit.isFailure(exit) ? exit : Exit.succeed(input as Kept);
+      };
+    },
+    { toCodecJson: () => undefined },
+  );
+};
 
 const optional = Schema.optionalKey;
 
