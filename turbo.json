@@ -145,6 +145,7 @@
       "outputLogs": "errors-only"
     },
     "//#lint:styles": {
+      "dependsOn": ["@zotlit/pdf-reader#generate"],
       "inputs": [
         "packages/scripts/scripts/check-styles.ts",
         "packages/scripts/lib/component-registry.ts",

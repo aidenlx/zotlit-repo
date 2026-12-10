@@ -1,61 +1,22 @@
-const FLOOR_GLOBALS = [
-  "Temporal",
-  "URLPattern",
-  "DisposableStack",
-  "AsyncDisposableStack",
-  "SuppressedError",
-  "Iterator",
-] as const;
-
-const FLOOR_STATICS = [
-  ["Symbol", "dispose"],
-  ["Symbol", "asyncDispose"],
-  ["RegExp", "escape"],
-  ["Error", "isError"],
-] as const;
-
-const FLOOR_METHODS = [
-  ...(
-    [
-      "union",
-      "intersection",
-      "difference",
-      "symmetricDifference",
-      "isSubsetOf",
-      "isSupersetOf",
-      "isDisjointFrom",
-    ] as const
-  ).map((name) => ["Set", name] as const),
-  ...(
-    [
-      "map",
-      "filter",
-      "take",
-      "drop",
-      "flatMap",
-      "reduce",
-      "toArray",
-      "forEach",
-      "some",
-      "every",
-      "find",
-    ] as const
-  ).map((name) => ["Iterator", name] as const),
-] as const;
+export interface Floor {
+  readonly globals: readonly string[];
+  readonly statics: readonly (readonly [owner: string, name: string])[];
+  readonly methods: readonly (readonly [owner: string, name: string])[];
+}
 
 const present = (owner: unknown, name: string): boolean =>
   (typeof owner === "object" || typeof owner === "function") &&
   owner !== null &&
   Reflect.get(owner, name) !== undefined;
 
-export function missingFloorApis(scope: object): string[] {
+export function missingFloorApis(scope: object, floor: Floor): string[] {
   const missing: string[] = [];
-  for (const name of FLOOR_GLOBALS)
+  for (const name of floor.globals)
     if (!present(scope, name)) missing.push(name);
-  for (const [owner, name] of FLOOR_STATICS)
+  for (const [owner, name] of floor.statics)
     if (!present(Reflect.get(scope, owner), name))
       missing.push(`${owner}.${name}`);
-  for (const [owner, name] of FLOOR_METHODS) {
+  for (const [owner, name] of floor.methods) {
     const ctor: unknown = Reflect.get(scope, owner);
     const proto: unknown = present(ctor, "prototype")
       ? Reflect.get(ctor as object, "prototype")
@@ -71,6 +32,7 @@ export interface FillPieces {
 
 export async function fillMissing(
   scope: object,
+  floor: Floor,
   pieces: FillPieces,
 ): Promise<void> {
   const error: unknown = Reflect.get(scope, "Error");
@@ -84,5 +46,5 @@ export async function fillMissing(
       configurable: true,
     });
   }
-  if (missingFloorApis(scope).length > 0) await pieces.floor();
+  if (missingFloorApis(scope, floor).length > 0) await pieces.floor();
 }

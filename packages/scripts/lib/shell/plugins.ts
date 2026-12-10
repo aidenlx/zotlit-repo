@@ -128,7 +128,7 @@ export const BUILT_ROOTS = {
   },
   floor: {
     title: "Mobile floor check",
-    app: "apps/obsidian",
+    app: "packages/plugin-shell",
     entry: "src/obsidian/floor.ts",
     zone: "obsidian",
     runtime: RUNTIMES.mobileRenderer,

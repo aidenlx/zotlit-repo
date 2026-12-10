@@ -5,6 +5,7 @@
     "generate": {
       "inputs": [
         "build/embed-assets.ts",
+        "build/worker-floor.ts",
         "build/gen-strings.ts",
         "build/gen-pdfjs-build.ts",
         "build/build-css.ts",
@@ -13,6 +14,9 @@
         "src/**/*.css",
         "!src/generated/**",
         "$TURBO_ROOT$/packages/scripts/lib/package-roots.ts",
+        "$TURBO_ROOT$/packages/scripts/lib/obsidian-manifest.ts",
+        "$TURBO_ROOT$/packages/scripts/lib/shell/floor-syntax.ts",
+        "$TURBO_ROOT$/apps/reader/package.json",
         "$TURBO_ROOT$/packages/scripts/package.json",
         "$TURBO_ROOT$/packages/pdfjs/provenance.json",
         "$TURBO_ROOT$/packages/pdfjs/dist/pdf.worker.mjs",

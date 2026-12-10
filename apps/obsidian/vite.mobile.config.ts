@@ -1,11 +1,11 @@
 import { dirname, resolve } from "node:path";
 import { defineConfig } from "vite";
 
+import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import { floorSyntax } from "@zotlit/scripts/shell/floor-syntax";
 import { BUILT_ROOTS } from "@zotlit/scripts/shell/plugins";
 
 import { pluginBuildBase, pluginCode } from "./scripts/build-base.ts";
-import { embeddedWorker } from "./scripts/embedded-worker.ts";
-import { floorSyntax } from "./scripts/floor-syntax.ts";
 import { MOBILE_FLOOR_TARGETS } from "./scripts/floor-targets.ts";
 import { citationParseRoot, webWorkerRoots } from "./scripts/web-worker.ts";
 

@@ -39,7 +39,7 @@ export class ZoteroReadsWebWorker extends Context.Service<
 const loadWebWorker = () =>
   Promise.all([
     import("@zotlit/zotero-reads/client/web-worker.ts"),
-    import("./embedded-text.ts"),
+    import("@zotlit/plugin-kernel/worker/embedded-text.ts"),
     import("virtual:zotero-reads-web-worker"),
     import("virtual:floor-piece"),
   ]).then(async ([{ startWebWorker }, { inflateEmbedded }, source, floor]) => ({

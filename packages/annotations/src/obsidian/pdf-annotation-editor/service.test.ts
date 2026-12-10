@@ -75,6 +75,25 @@ function pdfView(path: string | null, reader: FakeReader = pdfReader()) {
 
 type ReaderView = ReturnType<typeof pdfView>;
 
+function inWindowWithoutIdleCallbacks(view: ReaderView): ReaderView {
+  const missing = new Set<PropertyKey>([
+    "requestIdleCallback",
+    "cancelIdleCallback",
+  ]);
+  const win = new Proxy(view.containerEl.win, {
+    has: (target, key) => !missing.has(key) && key in target,
+    get: (target, key) => {
+      if (missing.has(key)) return undefined;
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function"
+        ? (value as () => unknown).bind(target)
+        : value;
+    },
+  });
+  Object.defineProperty(view.containerEl, "win", { value: win });
+  return view;
+}
+
 function asView(view: ReaderView): View {
   const members: Partial<View> = view;
   return members as View;
@@ -369,6 +388,52 @@ it("reads the text structure of a document the reader opened after the binding a
 
   expect(createPopup()).not.toBeNull();
   painted.cleanup();
+});
+
+it("reads the page labels of a view in a window without idle callbacks", async () => {
+  const reader = pdfReader();
+  const view = inWindowWithoutIdleCallbacks(
+    pdfView("attachments/rougier-2014.pdf", reader),
+  );
+  const { app } = workspace([]);
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments: attachmentReads(RESOLVED),
+    annotations: annotationReads(),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+
+  service.attach(view);
+  const labels = vi.spyOn(reader.document!.proxy, "getPageLabels");
+
+  await vi.waitFor(() => {
+    expect(labels).toHaveBeenCalledOnce();
+  });
+});
+
+it("drops the page label pass of a view closed before it ran, in a window without idle callbacks", async () => {
+  const reader = pdfReader();
+  const view = inWindowWithoutIdleCallbacks(
+    pdfView("attachments/rougier-2014.pdf", reader),
+  );
+  const { app } = workspace([]);
+  await using service = await PdfAnnotationEditor({
+    app,
+    attachments: attachmentReads(RESOLVED),
+    annotations: annotationReads(),
+    capabilityGestures: capabilityGestures(),
+    ...(await standingDeps()),
+  });
+  service.attach(view);
+  const labels = vi.spyOn(reader.document!.proxy, "getPageLabels");
+
+  service.detach(view);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(service.bindings).toEqual([]);
+  expect(labels).not.toHaveBeenCalled();
+  expect(reader.page.pdfPage.getTextContent).not.toHaveBeenCalled();
 });
 
 it("reads the text structure again once the view reopened its document", async () => {

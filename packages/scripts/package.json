@@ -94,8 +94,11 @@
     "./runtime-check": "./lib/runtime-check.ts",
     "./shell/build": "./lib/shell/templates/scripts/build.mjs",
     "./shell/bundle-package": "./lib/shell/bundle-package.ts",
+    "./shell/embedded-worker": "./lib/shell/embedded-worker.ts",
+    "./shell/floor-syntax": "./lib/shell/floor-syntax.ts",
     "./shell/host-build": "./lib/shell/host-build.ts",
-    "./shell/plugins": "./lib/shell/plugins.ts"
+    "./shell/plugins": "./lib/shell/plugins.ts",
+    "./shell/worker-loads": "./lib/shell/worker-loads.ts"
   },
   "scripts": {
     "release": "node scripts/release.ts",
@@ -107,6 +110,7 @@
     "@effect/vitest": "catalog:",
     "@hono/node-server": "catalog:",
     "@pnpm/find-workspace-dir": "catalog:",
+    "@sqlite.org/sqlite-wasm": "catalog:",
     "@tailwindcss/node": "catalog:",
     "@tailwindcss/oxide": "4.3.0",
     "@types/node": "catalog:",

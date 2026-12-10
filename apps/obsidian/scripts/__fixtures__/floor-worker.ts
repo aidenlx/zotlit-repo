@@ -9,8 +9,8 @@ import type { StartWebWorkerOptions } from "@zotlit/zotero-reads/client/web-work
 import { PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { WebApiReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { embeddedWorker } from "../embedded-worker.ts";
-import type { EmbeddedWorkerOptions } from "../embedded-worker.ts";
+import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
 import { webWorkerRoots } from "../web-worker.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 

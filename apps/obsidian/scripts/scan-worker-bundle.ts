@@ -6,9 +6,9 @@ import type { ParseRequest } from "@zotlit/citations/core/citation-parse/client.
 import { packageSource } from "@zotlit/obsidian-kit/vitest";
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
 
 import packageJson from "../package.json" with { type: "json" };
-import { embeddedWorker } from "./embedded-worker.ts";
 
 export interface BenchmarkParseClient<Reply> extends AsyncDisposable {
   parse(this: void, request: ParseRequest, signal: AbortSignal): Promise<Reply>;

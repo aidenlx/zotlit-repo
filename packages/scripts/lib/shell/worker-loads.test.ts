@@ -1,10 +1,10 @@
+import type { Runtime } from "#runtime-table";
 import { parseSync } from "vite";
 import { describe, expect, it } from "vitest";
 
-import { RUNTIMES } from "@zotlit/scripts/runtime-table";
-import type { Runtime } from "@zotlit/scripts/runtime-table";
-
 import { checkLoads } from "./worker-loads.ts";
+
+import { RUNTIMES } from "#runtime-table";
 
 const loads = (
   code: string,

@@ -6,7 +6,6 @@
   },
   "include": [
     "./src/obsidian/mobile/body.ts",
-    "./src/obsidian/floor.ts",
     "./src/obsidian/below-floor.ts",
     "./src/obsidian/mobile/host.check.ts",
     "./src/env.d.ts",

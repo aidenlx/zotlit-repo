@@ -1,7 +1,7 @@
+import type { Runtime } from "#runtime-table";
+import type { Binding, Operand, Resolve } from "#scope-walk";
 import type { ESTree } from "vite";
 
-import type { Runtime } from "@zotlit/scripts/runtime-table";
-import type { Binding, Operand, Resolve } from "@zotlit/scripts/scope-walk";
 import {
   GLOBAL_SCOPES,
   isGlobalRequire,
@@ -10,7 +10,7 @@ import {
   nameOf,
   patternNames,
   walkScopes,
-} from "@zotlit/scripts/scope-walk";
+} from "#scope-walk";
 
 type Node = Operand;
 
