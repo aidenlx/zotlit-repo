@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 import { Redacted } from "effect";
 import { resolveObjectURL } from "node:buffer";
 import { readFile } from "node:fs/promises";
@@ -342,7 +342,7 @@ export const builtModule = async (options: EmbeddedWorkerOptions) =>
 
 export const exported = (module: string) =>
   JSON.parse(
-    module.replace(/^export default (\(\) => )?/, "").replace(/;$/, ""),
+    module.replace(/^export default (?:\(\) => )?/, "").replace(/;$/, ""),
   ) as string;
 
 export const floorConfig = (key: string, baseUrl: string): WebApiReadsConfig => ({

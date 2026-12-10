@@ -70,7 +70,7 @@ describe("contract artifacts", () => {
   it("keeps emitter-only and documentation payloads out of the runtime IR", () => {
     expect(runtimeIr).not.toHaveProperty("itemTypes");
     const text = JSON.stringify(runtimeIr);
-    expect(text).not.toMatch(/"(description|examples)":/);
+    expect(text).not.toMatch(/"(?:description|examples)":/);
   });
 });
 
@@ -375,7 +375,7 @@ describe("docs data", () => {
 
   it("keeps docs-only fields out of the JSON Schemas", () => {
     for (const schema of Object.values(schemas)) {
-      expect(JSON.stringify(schema)).not.toMatch(/"(examples|filter)":/);
+      expect(JSON.stringify(schema)).not.toMatch(/"(?:examples|filter)":/);
     }
   });
 });

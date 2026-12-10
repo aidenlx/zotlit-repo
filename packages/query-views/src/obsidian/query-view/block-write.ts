@@ -1,6 +1,6 @@
-import { regex } from "arkregex";
 import type { MarkdownPostProcessorContext, Vault } from "obsidian";
 
+import { regex } from "@zotlit/config/regex";
 import { processLiveText } from "@zotlit/obsidian-kit/live-text.ts";
 import type { LiveTextApp } from "@zotlit/obsidian-kit/live-text.ts";
 
@@ -74,8 +74,8 @@ export async function writeBlockAt(
 
     const start = openingEnd + 1;
     const marker = RegExp.escape(fence.charAt(0));
-    const closing = new RegExp(
-      `(?<=^|\\n) {0,3}${RegExp.escape(fence)}${marker}*[ \\t]*(?=\\r?\\n|$)`,
+    const closing = regex(
+      `(?<=^|\n) {0,3}${RegExp.escape(fence)}${marker}*[ \t]*(?=\r?\n|$)`,
     ).exec(text.slice(start));
     if (closing === null) throw changed();
     const close = start + closing.index;

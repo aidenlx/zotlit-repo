@@ -1,7 +1,7 @@
 import type { LiquidRange } from "#core/language/liquid.ts";
 import type { SyntaxNode } from "@lezer/common";
-import { regex } from "arkregex";
 
+import { regex } from "@zotlit/config/regex";
 import { TEMPLATE_SLOT_ROOTS } from "@zotlit/db";
 import type { TemplateLanguage } from "@zotlit/templates/constants";
 
@@ -41,7 +41,7 @@ const PARTIAL_CALL_TAGS: readonly string[] = ["render", "include"];
 
 const ETA_PARTIAL_CALL = "include";
 
-const ETA_CALL_OPEN = new RegExp(
+const ETA_CALL_OPEN = regex(
   `^\\s*${RegExp.escape(ETA_PARTIAL_CALL)}\\s*\\(\\s*$`,
 );
 

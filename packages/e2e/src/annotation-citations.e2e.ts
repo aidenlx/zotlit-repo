@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import {
   annotationAttachment,
   attachmentAnnotations,
@@ -157,7 +159,7 @@ describe.skipIf(!reachable)("Annotation Citations", () => {
       const outcome = await look({ gesture, render: true });
 
       expect(outcome.shown).toMatch(
-        new RegExp(`\\(Rougier .*2014, ${FIRST_PAGE.pageLabel}\\)`),
+        regex(`\\(Rougier .*2014, ${RegExp.escape(FIRST_PAGE.pageLabel)}\\)`),
       );
       expect(outcome.shown).not.toContain("zotero://");
       expect(outcome.popover).toMatchObject({

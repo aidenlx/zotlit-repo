@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 import type { DatePatterns } from "./date-locale.ts";
 import { datePatterns } from "./date-locale.ts";
@@ -139,10 +139,10 @@ function strToDate(
   return date;
 }
 
-const EDTF_SHAPE_RE = /^-?[0-9]{4}[-0-9~?%]*(\/-?[0-9]{4}[-0-9~?%]*)?$/;
+const EDTF_SHAPE_RE = /^-?[0-9]{4}[-0-9~?%]*(?:\/-?[0-9]{4}[-0-9~?%]*)?$/;
 const BCE_MARKER = "B\\.?\\s?C\\.?(?:\\s?E\\.?)?";
 const CE_MARKER = "C\\.?\\s?E\\.?|A\\.?\\s?D\\.?";
-const BCE_MARKER_RE = new RegExp(`^${BCE_MARKER}$`, "i");
+const BCE_MARKER_RE = regex(`^${BCE_MARKER}$`, "i");
 const ERA_YEAR_RE = regex.as<
   string,
   { captures: [string | undefined, string, string | undefined] }
@@ -165,26 +165,18 @@ const ERA_RANGE_RE = regex.as<
   `^(?:(${CE_MARKER})\\s*)?([0-9]{1,4})(?:\\s*(${BCE_MARKER}|${CE_MARKER}))?\\s*-\\s*([0-9]{1,4})(?:\\s*(${BCE_MARKER}|${CE_MARKER}))?$`,
   "i",
 );
-const ERA_MARKER_RE = new RegExp(
+const ERA_MARKER_RE = regex(
   `[0-9]\\s*(?:${BCE_MARKER}|${CE_MARKER})|(?:${CE_MARKER})\\s*[0-9]`,
   "i",
 );
 const NEGATIVE_YEAR_RE = /(?:^|\/)-[0-9]/;
-const ERA_MARKERS_RE = new RegExp(`${BCE_MARKER}|${CE_MARKER}`, "gi");
+const ERA_MARKERS_RE = regex(`${BCE_MARKER}|${CE_MARKER}`, "gi");
 const CIRCA_PREFIX_RE = /^(?:~|circa |ca\.? ?|c\. ?|about |around )\s*/i;
 const EDTF_CHARS_RE = /^[-0-9T:+Z~?%/\s.]*$/i;
 const YEAR_RANGE_RE = regex("^([0-9]{4})-([0-9]{2}|[0-9]{4})$");
-const EDTF_DATE_RE = regex.as<
-  string,
-  {
-    captures: [
-      string,
-      string | undefined,
-      string | undefined,
-      string | undefined,
-    ];
-  }
->("^(-?[0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?([~?%])?$");
+const EDTF_DATE_RE = regex(
+  "^(-?[0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?([~?%])?$",
+);
 
 function toEDTFYear(year: string, marker: string | undefined): string {
   return (
@@ -259,7 +251,7 @@ function parseEdtfBegin(input: string): EdtfDate | false {
   if (era !== false && era !== "") value = era;
   if (!/^[-0-9]\S*$/.test(value)) return false;
   value = value.replaceAll(
-    /(^|\/)-([0-9]{1,3})(?=[-~?%/]|$)/g,
+    regex("(^|/)-([0-9]{1,3})(?=[-~?%/]|$)", "g"),
     (_, pre: string, year: string) => `${pre}-${year.padStart(4, "0")}`,
   );
   const range = YEAR_RANGE_RE.exec(value);

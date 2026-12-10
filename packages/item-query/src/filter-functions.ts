@@ -1,3 +1,5 @@
+import { regex } from "@zotlit/config/regex";
+
 import { compareStrings } from "./collation.ts";
 import type { DateValue } from "./filter-dates.ts";
 import {
@@ -422,7 +424,7 @@ const METHODS: Readonly<Record<FilterValueType, Registry<FunctionDefinition>>> =
         returns: "string",
         call: (subject) =>
           (subject as string).replaceAll(
-            /(^|\s)(\S)/gu,
+            regex("(^|\\s)(\\S)", "gu"),
             (_match, before: string, first: string) =>
               before + first.toUpperCase(),
           ),

@@ -28,7 +28,6 @@
   "dependencies": {
     "@zotlit/filter-expression": "workspace:*",
     "@zotlit/shared": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:",
     "eta": "catalog:",
     "json-e": "^4.8.4",

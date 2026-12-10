@@ -3460,7 +3460,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )
             .map((content) => content.cmTile?.root.view)
             .find((editor) =>
-              /\{% render "(book-details|missing-partial)"/.test(
+              /\{% render "(?:book-details|missing-partial)"/.test(
                 editor?.state.doc.toString() ?? "",
               ),
             );

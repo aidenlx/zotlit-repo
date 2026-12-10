@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 const ITEM_KEY_RE = regex("^[23456789A-NP-Z]{8}$");
 

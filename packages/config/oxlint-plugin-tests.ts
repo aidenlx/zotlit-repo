@@ -1,5 +1,7 @@
 import type { RuleTester } from "oxlint/plugins-dev";
 
+import { regex } from "@zotlit/config/regex";
+
 import type { Context } from "./oxlint-ast.ts";
 import { declaredName, resolveSource } from "./oxlint-ast.ts";
 import { isBoundaryAdapter } from "./oxlint-boundary-adapters.ts";
@@ -195,7 +197,7 @@ function selectorText(
 function isClassSelector(text: string): boolean {
   if (/\[\s*class\s*[\]~*^$|=]/.test(text)) return true;
   const bare = text.replaceAll(/"[^"]*"|'[^']*'|\[[^\]]*\]/g, "");
-  return [...bare.matchAll(/\.((?:\\.|[\w-])+)/g)].some(
+  return [...bare.matchAll(regex("\\.((?:\\\\.|[\\w-])+)", "g"))].some(
     ([, name = ""]) =>
       name !== THEME_HOOK_CLASS && !isHostClass(name.replaceAll("\\", "")),
   );

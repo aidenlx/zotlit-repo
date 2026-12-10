@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import type { LinkCache } from "obsidian";
 import { describe, expect, vi } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import type { CslItemData } from "@zotlit/db";
 import { lookupAnswer } from "@zotlit/zotero-reads/__fixtures__/citation-lookup.ts";
 import type { CitekeyResolution } from "@zotlit/zotero-reads/contract/citation-lookup.ts";
@@ -689,7 +690,7 @@ function docxParagraphs(
   const body = new TextDecoder().decode(unzipSync(docx)["word/document.xml"]);
   const strip = (xml: string) => xml.replaceAll(/<[^>]*>/g, "");
   return [...body.matchAll(/<w:p>[\s\S]*?<\/w:p>/g)].map(([paragraph]) => ({
-    style: /<w:pStyle w:val="([^"]+)"/.exec(paragraph)?.[1],
+    style: regex('<w:pStyle w:val="([^"]+)"').exec(paragraph)?.[1],
     text: strip(paragraph),
     bold: [
       ...paragraph.matchAll(

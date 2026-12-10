@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { regex } from "@zotlit/config/regex";
+
 import { listsComponent } from "#component-registry";
 import { unimportedStylesheets } from "#stylesheet-importers";
 
@@ -58,10 +60,13 @@ function isMerger(value: unknown): value is (classes: string) => string {
   return typeof value === "function";
 }
 
-const token = new RegExp(
-  `^\\s*--(${Object.keys(utilities).join("|")})-([a-z0-9-]+):`,
-  "gm",
-);
+const token = regex("^\\s*--([a-z0-9-]+):", "gm");
+const namespaceOf = (variable: string) =>
+  Object.keys(utilities).find(
+    (namespace) =>
+      variable.startsWith(`${namespace}-`) &&
+      variable.length > namespace.length + 1,
+  );
 for (const { merger, name, prefix, themes } of surfaces) {
   const loaded: unknown = await import(pathToFileURL(join(root, merger)).href);
   const merge: unknown =
@@ -70,7 +75,10 @@ for (const { merger, name, prefix, themes } of surfaces) {
       : undefined;
   if (!isMerger(merge)) throw new Error(`${merger} exports no ${name}()`);
   for (const theme of themes)
-    for (const [, namespace, value] of read(theme).matchAll(token)) {
+    for (const [, variable = ""] of read(theme).matchAll(token)) {
+      const namespace = namespaceOf(variable);
+      if (namespace === undefined) continue;
+      const value = variable.slice(namespace.length + 1);
       const [utility, probe] = utilities[namespace as keyof typeof utilities];
       const last = `${prefix}${utility}-${probe}`;
       if (merge(`${prefix}${utility}-${value} ${last}`) !== last)

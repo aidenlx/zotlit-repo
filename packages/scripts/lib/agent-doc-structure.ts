@@ -1,5 +1,6 @@
-import { regex } from "arkregex";
 import { posix } from "node:path";
+
+import { regex } from "@zotlit/config/regex";
 
 export const CLAUDE_IMPORT = "@AGENTS.md\n";
 

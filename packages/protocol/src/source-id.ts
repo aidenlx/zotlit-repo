@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { regex } from "@zotlit/config/regex";
+
 export const SOURCE_ID_HEADER = "X-Zotlit-Source-Id";
 export const SOURCE_MISMATCH_STATUS = 409;
 
@@ -24,7 +26,7 @@ export function normalizeFileUri(uri: string): string {
     .normalize("NFC")
     .replace(/\/+$/, "")
     .replace(
-      /^(file:\/\/\/)([a-z]):/i,
+      regex("^(file:///)([a-z]):", "i"),
       (_, prefix, drive) => `${prefix}${(drive as string).toUpperCase()}:`,
     );
 }

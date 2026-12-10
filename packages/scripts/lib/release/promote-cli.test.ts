@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import { git, makeGitRepos } from "#git-repos";
 
 const run = promisify(execFile);
@@ -70,7 +72,8 @@ describe("pnpm promote", () => {
 
     const next = await git(work, "rev-parse", "origin/next");
     const stable = await git(work, "rev-parse", "origin/stable");
-    const promotion = /Promotion commit ([0-9a-f]{40})/.exec(out)?.[1] ?? "";
+    const promotion =
+      regex("Promotion commit ([0-9a-f]{40})").exec(out)?.[1] ?? "";
     expect(code).toBe(0);
     expect(await git(work, "rev-parse", `${promotion}^{tree}`)).toBe(
       await git(work, "rev-parse", `${next}^{tree}`),
@@ -148,7 +151,8 @@ describe("pnpm promote", () => {
 
     const { code, out } = await promote(work, "--dry-run");
 
-    const promotion = /Promotion commit ([0-9a-f]{40})/.exec(out)?.[1] ?? "";
+    const promotion =
+      regex("Promotion commit ([0-9a-f]{40})").exec(out)?.[1] ?? "";
     expect(code).toBe(0);
     expect(await git(work, "rev-parse", `${promotion}^{tree}`)).toBe(
       await git(work, "rev-parse", "origin/next^{tree}"),

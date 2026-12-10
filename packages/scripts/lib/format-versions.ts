@@ -1,7 +1,8 @@
-import { regex } from "arkregex";
 import { rcompare, valid } from "semver";
 import type { ESTree } from "vite";
 import { parseSync } from "vite";
+
+import { regex } from "@zotlit/config/regex";
 
 export interface FormatVersion {
   name: string;

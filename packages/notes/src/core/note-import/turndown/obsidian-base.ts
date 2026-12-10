@@ -1,5 +1,6 @@
-import { regex } from "arkregex";
 import type TurndownService from "turndown";
+
+import { regex } from "@zotlit/config/regex";
 
 export const obsidianTurndownOptions: TurndownService.Options = {
   headingStyle: "atx",
@@ -19,7 +20,7 @@ export function createObsidianTurndown(
 }
 
 const ATTR_WS = /(?:\n+\s*)+/g;
-const PARENS = /([()])/g;
+const PARENS = regex("([()])", "g");
 const LEAD_NL = /^\n+/;
 const TRAIL_NL = /\n+$/;
 const INNER_NL = /\n/gm;

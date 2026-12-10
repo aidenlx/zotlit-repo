@@ -1,9 +1,10 @@
-import { regex } from "arkregex";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
 import postcss from "postcss";
+
+import { regex } from "@zotlit/config/regex";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -44,9 +45,8 @@ function classFragments(node: Node | null | undefined): string[] {
 }
 
 const whitespace = regex("\\s+");
-const physicalUtility = regex.as<string, { captures: [] }>(
-  "^(?:ml|mr|pl|pr|left|right|border-l|border-r|rounded-l|rounded-r|scroll-ml|scroll-mr)-",
-);
+const physicalUtility =
+  /^(?:ml|mr|pl|pr|left|right|border-l|border-r|rounded-l|rounded-r|scroll-ml|scroll-mr)-/;
 const physicalProperty = regex(
   "^(?:margin|padding|border)-(?:left|right)(?:-|$)|^(?:left|right)$",
 );

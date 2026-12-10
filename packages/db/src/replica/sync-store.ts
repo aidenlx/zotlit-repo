@@ -1,9 +1,9 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import type { ZoteroUserIdentity } from "#queries/account.ts";
-import { regex } from "arkregex";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
+import { regex } from "@zotlit/config/regex";
 import type {
   WebApiCollection,
   WebApiGroup,

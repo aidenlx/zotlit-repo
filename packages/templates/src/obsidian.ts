@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 export const MARKER_START = "%%zt-managed%%";
 export const MARKER_END = "%%/zt-managed%%";
@@ -15,10 +15,10 @@ export const managedRegionTransform =
   (name: string, output: string): string =>
     name === contentTemplate ? formatManagedRegion(output) : output;
 
-const MANAGED_REGION = new RegExp(
-  `${RegExp.escape(MARKER_START)}[\\s\\S]*?${RegExp.escape(MARKER_END)}`,
-);
-const MANAGED_REGION_GLOBAL = new RegExp(MANAGED_REGION, "g");
+const MANAGED_REGION_SOURCE =
+  `${RegExp.escape(MARKER_START)}[\\s\\S]*?(?:${RegExp.escape(MARKER_END)})` as const;
+const MANAGED_REGION = regex(MANAGED_REGION_SOURCE);
+const MANAGED_REGION_GLOBAL = regex(MANAGED_REGION_SOURCE, "g");
 
 export interface ManagedRegionReplacement {
   content: string;

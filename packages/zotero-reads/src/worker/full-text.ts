@@ -1,6 +1,6 @@
-import { regex } from "arkregex";
 import { Effect } from "effect";
 
+import { regex } from "@zotlit/config/regex";
 import { resolveIndexedKeyLibraryIn } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {

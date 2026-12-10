@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import type { DocumentHost } from "./query-file-document.ts";
 import { QueryFileDocument, SAVE_DELAY_MS } from "./query-file-document.ts";
 
@@ -384,7 +386,7 @@ describe("saving an edit", () => {
         }),
     });
     const limits = () =>
-      writes.map(({ text }) => text.match(/limit: (\d+)/)?.[1]);
+      writes.map(({ text }) => text.match(regex("limit: (\\d+)"))?.[1]);
     document.editView({ limit: 5 });
     document.editView({ limit: 6 });
     expect(limits()).toEqual(["5"]);

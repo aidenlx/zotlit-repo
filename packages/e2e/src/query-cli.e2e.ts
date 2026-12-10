@@ -2791,7 +2791,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               added.filter(function (record) {
                 return (
                   record.level === "DEBUG" &&
-                  /^zotlit\.(db|item-lookup|obsidian\.database)\./.test(
+                  /^zotlit\.(?:db|item-lookup|obsidian\.database)\./.test(
                     record.logger,
                   )
                 );

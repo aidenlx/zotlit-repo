@@ -37,7 +37,6 @@
     "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:",
     "monkey-around": "catalog:",
     "preact": "catalog:",

@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { execFile } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
@@ -7,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
 
+import { regex } from "@zotlit/config/regex";
 import type { Capability, ZoneName } from "@zotlit/config/runtime-zones";
 import { FOLDER_ZONES, ZONES } from "@zotlit/config/runtime-zones";
 

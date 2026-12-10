@@ -41,7 +41,7 @@ describe("a passing check prints only its summary", () => {
       "turbo",
       "run",
       ...shardTestArgs({ index: 1, total: 1 }),
-    ]).filter(({ taskId }) => /#test(:|$)/.test(taskId));
+    ]).filter(({ taskId }) => /#test(?::|$)/.test(taskId));
 
     expect(tests.length).toBeGreaterThan(20);
     expect(loud(tests)).toEqual([]);

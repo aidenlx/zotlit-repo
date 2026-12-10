@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -25,6 +24,7 @@ import {
   recordAdmittedRun,
   windowsVerdict,
 } from "@zotlit/config/memory-gate";
+import { regex } from "@zotlit/config/regex";
 
 const SCRIPT = join(import.meta.dirname, "../scripts/memory-gate.ts");
 const GiB = 1024 * 1024;

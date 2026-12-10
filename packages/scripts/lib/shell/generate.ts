@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { prerelease } from "semver";
 import { $ } from "zx";
 
+import { regex } from "@zotlit/config/regex";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
 import { workspaceLicense, writeShellEntry } from "./bundle-package.ts";
@@ -49,7 +50,7 @@ export function shellReadme(
 ): string {
   const assets = `https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/main/assets/`;
   const resolved = readme.replaceAll(
-    /(src|srcset)="assets\//g,
+    regex('(src|srcset)="assets/', "g"),
     `$1="${assets}`,
   );
   const source = `The source code, the

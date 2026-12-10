@@ -1,3 +1,4 @@
+import { regex } from "@zotlit/config/regex";
 import type { OperatingSystem } from "@zotlit/shared/platform";
 
 import type { AnnotationType, ResolvedAnnotationTypeName } from "./zt-annot.ts";
@@ -10,7 +11,7 @@ export { parseAttachmentPath, type AttachmentPath } from "./zt-attach.ts";
 const POSIX_SEPARATOR_RE = /\/+/;
 const WINDOWS_SEPARATOR_RE = /[\\/]+/;
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
-const WINDOWS_UNC_RE = /^\\\\([^\\/]+)[\\/]+([^\\/]+)/;
+const WINDOWS_UNC_RE = regex("^\\\\\\\\([^\\\\/]+)[\\\\/]+([^\\\\/]+)");
 
 function foldSegments(
   rest: string,

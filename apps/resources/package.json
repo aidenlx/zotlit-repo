@@ -19,7 +19,6 @@
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/scripts": "workspace:*",
     "@zotlit/search-tokenizer": "workspace:*",
-    "arkregex": "catalog:",
     "oxlint": "catalog:",
     "pandoc-wasm": "catalog:",
     "typescript": "catalog:",

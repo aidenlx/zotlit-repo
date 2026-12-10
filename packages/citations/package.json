@@ -39,7 +39,6 @@
     "@zotlit/ui": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:",
     "entities": "catalog:",
     "idb": "catalog:",

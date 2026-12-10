@@ -1,5 +1,6 @@
-import { regex } from "arkregex";
 import { describe, expect, it } from "vitest";
+
+import { regex } from "@zotlit/config/regex";
 
 import { renderProfile, SAMPLE_ITEMS } from "./index.ts";
 import { currentCallSite, currentSliceSite } from "./locate.ts";

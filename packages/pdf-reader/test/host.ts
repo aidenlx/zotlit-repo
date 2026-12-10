@@ -1,5 +1,6 @@
 import type { MenuItem, ReaderHost } from "#/core/index.ts";
-import { regex } from "arkregex";
+
+import { regex } from "@zotlit/config/regex";
 
 import { englishStrings } from "#/core/index.ts";
 

@@ -3,6 +3,8 @@ import { dirname, relative, resolve } from "node:path";
 import { glob } from "tinyglobby";
 import type { Plugin } from "vite";
 
+import { regex } from "@zotlit/config/regex";
+
 import { parsePrefsFile } from "./parse-prefs.ts";
 
 export interface PrefsPluginOpts {
@@ -13,7 +15,7 @@ export interface PrefsPluginOpts {
   typesOutput: string;
 }
 
-const PREFERENCE_RE = /\bpreference="([^"]+)"/g;
+const PREFERENCE_RE = regex('\\bpreference="([^"]+)"', "g");
 
 function emitTypesFile(keys: ReadonlyArray<string>): string {
   const sorted = [...keys].sort();

@@ -1,5 +1,7 @@
 import { inc, prerelease } from "semver";
 
+import { regex } from "@zotlit/config/regex";
+
 import type { ReleaseLine } from "./lines.ts";
 import { releaseLine } from "./lines.ts";
 
@@ -131,12 +133,15 @@ function messageText(value: unknown): string | undefined {
   return match === undefined ? undefined : Object.values(match).at(-1);
 }
 
-const MESSAGE_CALL = /m(?:\.(\w+)|\["([^"]+)"\])\((?:\{([^}]*)\})?\)/g;
+const MESSAGE_CALL = regex(
+  'm(?:\\.(\\w+)|\\["([^"]+)"\\])\\((?:\\{([^}]*)})?\\)',
+  "g",
+);
 
 function messageValues(args: string | undefined): Map<string, string> {
   const values = new Map<string, string>();
   for (const [, name = "", value = ""] of (args ?? "").matchAll(
-    /(\w+)\s*:\s*([^,]+)/g,
+    regex("(\\w+)\\s*:\\s*([^,]+)", "g"),
   ))
     values.set(name, value.trim().replaceAll(/^["']|["']$/g, ""));
   return values;
@@ -160,7 +165,7 @@ function resolveMessages(text: string, messages: Messages): string {
     if (template === undefined) return `\`${key}\``;
     const values = messageValues(args);
     return template.replaceAll(
-      /\{(\w+)\}/g,
+      regex("\\{(\\w+)}", "g"),
       (placeholder, name: string) => values.get(name) ?? placeholder,
     );
   });
@@ -173,13 +178,13 @@ export function changelogText(mdx: string, messages: Messages): string {
     messages,
   )
     .replaceAll(
-      /<(?:UiLabel|Command)\b[^>]*?name=\{([^}]*)\}[^>]*\/>/g,
+      regex("<(?:UiLabel|Command)\\b[^>]*?name=\\{([^}]*)}[^>]*/>", "g"),
       "**$1**",
     )
-    .replaceAll(/<Command\b[^>]*>([^<]*)<\/Command>/g, "**$1**")
-    .replaceAll(/<SettingsPath\b([^>]*)\/>/g, (_, props: string) => {
+    .replaceAll(regex("<Command\\b[^>]*>([^<]*)</Command>", "g"), "**$1**")
+    .replaceAll(regex("<SettingsPath\\b([^>]*)/>", "g"), (_, props: string) => {
       const prop = (name: string) =>
-        new RegExp(`${name}=(?:\\{([^}]*)\\}|"([^"]*)")`).exec(props);
+        regex(`${RegExp.escape(name)}=(?:\\{([^}]*)}|"([^"]*)")`).exec(props);
       const part = (name: string) => {
         const found = prop(name);
         return found ? (found[1] ?? found[2]) : undefined;
@@ -193,12 +198,12 @@ export function changelogText(mdx: string, messages: Messages): string {
         .filter((segment) => segment !== undefined)
         .join(" > ")}**`;
     })
-    .replaceAll(/<Callout\b[^>]*?title="([^"]*)"[^>]*>/g, "**$1**")
+    .replaceAll(regex('<Callout\\b[^>]*?title="([^"]*)"[^>]*>', "g"), "**$1**")
     .replaceAll(/<\/?Callout\b[^>]*>/g, "");
 }
 
 export function changeSubjects(log: string): string[] {
   return log
     .split("\n")
-    .filter((subject) => /^(feat|fix|perf)(\([^)]*\))?!?:/.test(subject));
+    .filter((subject) => /^(?:feat|fix|perf)(?:\([^)]*\))?!?:/.test(subject));
 }

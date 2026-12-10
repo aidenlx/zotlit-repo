@@ -13,6 +13,7 @@ import { describe, expect, vi } from "vitest";
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
 import { watchInsertionWorkspace } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
 import { resolveCitationTrigger } from "@zotlit/citations/obsidian/citation-suggest/editor-suggest.ts";
+import { regex } from "@zotlit/config/regex";
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -185,7 +186,7 @@ describe("AnnotationEditorSuggest", () => {
       signal,
     ) => {
       const word =
-        /contains\("([^"]*)"\)/.exec(request.filter ?? "")?.[1] ?? "";
+        regex('contains\\("([^"]*)"\\)').exec(request.filter ?? "")?.[1] ?? "";
       await gate(word).promise;
       if (signal.aborted) return { kind: "cancelled" };
       if (request.from === "items")

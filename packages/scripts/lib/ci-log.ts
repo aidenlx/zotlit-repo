@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 const ESCAPE = 0x1b;
 const BELL = 0x07;
@@ -8,7 +8,7 @@ const STORED_COLOR = /\[[0-9;]+m/g;
 const PASSED = /^\s*✓/;
 const FAILED_TESTS = /⎯ Failed Tests \d+ ⎯/;
 const FAILURE =
-  /^\s*(FAIL\b|×|✖|❯ .*\(\d+ tests? \| \d+ failed)|\berror TS\d+|AssertionError|^\s*Error:/;
+  /^\s*(?:FAIL\b|×|✖|❯ .*\(\d+ tests? \| \d+ failed)|\berror TS\d+|AssertionError|^\s*Error:/;
 const ERROR_LINE = "##[error]";
 const TURBO_FAILED = regex("^\\s*Failed:\\s+(?<tasks>.+)$");
 const VITEST_FAILED = regex("\\bFAIL\\s+(?<test>.+?)\\s*$");

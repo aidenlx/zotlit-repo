@@ -7,6 +7,8 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { regex } from "@zotlit/config/regex";
+
 import {
   ACCOUNT_ORIGIN,
   adb,
@@ -160,7 +162,7 @@ async function recordVersions(evidence: string) {
     ) as { obsidian: { mobileFloor: { androidWebView: string } } }
   ).obsidian.mobileFloor.androidWebView;
   const versionOf = async (pkg: string) =>
-    /versionName=(\S+)/.exec(
+    regex("versionName=(\\S+)").exec(
       await adb(["shell", "dumpsys", "package", pkg]),
     )?.[1] ?? "";
   const versions = {
@@ -168,9 +170,9 @@ async function recordVersions(evidence: string) {
       await adb(["shell", "getprop", "ro.build.version.release"])
     ).trim(),
     webView:
-      /Current WebView package \(name, version\): \(\S+, (\S+)\)/.exec(
-        await adb(["shell", "dumpsys", "webviewupdate"]),
-      )?.[1] ?? "",
+      regex(
+        "Current WebView package \\(name, version\\): \\(\\S+, (\\S+)\\)",
+      ).exec(await adb(["shell", "dumpsys", "webviewupdate"]))?.[1] ?? "",
     chrome: await versionOf("com.android.chrome"),
     obsidian: await versionOf(OBSIDIAN_PACKAGE),
   };

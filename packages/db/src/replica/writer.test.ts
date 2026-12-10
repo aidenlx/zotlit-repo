@@ -2341,7 +2341,7 @@ describe("applying records", () => {
     });
     sqlite.prepare = prepare;
     const purges = [...statements].filter((source) =>
-      /^delete from (itemDataValues|creators|tags) /.test(source),
+      /^delete from (?:itemDataValues|creators|tags) /.test(source),
     );
     expect(purges.length).toBe(3);
     const correlatedScans = [...statements].filter((source) => {

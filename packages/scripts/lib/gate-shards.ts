@@ -1,6 +1,7 @@
-import { regex } from "arkregex";
 import { relative } from "node:path";
 import { $ } from "zx";
+
+import { regex } from "@zotlit/config/regex";
 
 export interface GateShard {
   index: number;

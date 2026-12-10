@@ -491,9 +491,6 @@ importers:
       '@zotlit/item-query':
         specifier: workspace:*
         version: link:../../packages/item-query
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -717,9 +714,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../../packages/zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -959,9 +953,6 @@ importers:
       '@zotlit/search-tokenizer':
         specifier: workspace:*
         version: link:../../packages/search-tokenizer
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       oxlint:
         specifier: 'catalog:'
         version: 1.94.0(oxlint-tsgolint@7.0.2008)
@@ -1182,9 +1173,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -1330,9 +1318,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -1473,6 +1458,9 @@ importers:
 
   packages/config:
     dependencies:
+      arkregex:
+        specifier: 'catalog:'
+        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -1486,9 +1474,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.1.2
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       oxc-parser:
         specifier: 'catalog:'
         version: 0.158.0
@@ -1522,9 +1507,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.6(@cloudflare/workers-types@5.20261207.1)(effect@4.2.0)(valibot@1.5.0(typescript@7.0.2))(zod@4.4.3)
@@ -1574,9 +1556,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.6(@cloudflare/workers-types@5.20261207.1)(effect@4.2.0)(valibot@1.5.0(typescript@7.0.2))(zod@4.4.3)
@@ -1720,9 +1699,6 @@ importers:
       '@zotlit/web-library':
         specifier: workspace:*
         version: link:../web-library
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -1808,9 +1784,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -2020,9 +1993,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -2194,9 +2164,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -2359,9 +2326,6 @@ importers:
       '@zotlit/scripts':
         specifier: workspace:*
         version: link:../scripts
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       lightningcss:
         specifier: 'catalog:'
         version: 1.32.0
@@ -2565,9 +2529,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -2787,9 +2748,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -2955,9 +2913,6 @@ importers:
       '@zotlit/config':
         specifier: workspace:*
         version: link:../config
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       oxlint:
         specifier: 'catalog:'
         version: 1.94.0(oxlint-tsgolint@7.0.2008)
@@ -3027,9 +2982,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -3081,9 +3033,6 @@ importers:
       '@zotlit/resource-pack':
         specifier: workspace:*
         version: link:../resource-pack
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       oxlint:
         specifier: 'catalog:'
         version: 1.94.0(oxlint-tsgolint@7.0.2008)
@@ -3217,9 +3166,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       class-variance-authority:
         specifier: 'catalog:'
         version: 0.7.1
@@ -3302,9 +3248,6 @@ importers:
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -3421,9 +3364,6 @@ importers:
       '@zotlit/drizzle-sqlite-wasm':
         specifier: workspace:*
         version: link:../drizzle-sqlite-wasm
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       drizzle-orm:
         specifier: 'catalog:'
         version: 1.0.0-rc.6(@cloudflare/workers-types@5.20261207.1)(effect@4.2.0)(valibot@1.5.0(typescript@7.0.2))(zod@4.4.3)
@@ -3441,10 +3381,6 @@ importers:
         version: 18.1.0
 
   packages/zotero-compat:
-    dependencies:
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -3497,9 +3433,6 @@ importers:
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -3557,10 +3490,6 @@ importers:
         version: 18.1.0
 
   packages/zotero-types:
-    dependencies:
-      arkregex:
-        specifier: 'catalog:'
-        version: 0.0.5
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

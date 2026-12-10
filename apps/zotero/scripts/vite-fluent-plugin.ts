@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { glob } from "tinyglobby";
 import type { Plugin } from "vite";
 
+import { regex } from "@zotlit/config/regex";
 import {
   formatCompilerWarnings,
   loadMessageData,
@@ -21,7 +22,7 @@ export interface FluentPluginOpts extends FluentEmitOptions {
   typesOutput: string;
 }
 
-const DATA_L10N_RE = /\bdata-l10n-id="([^"]+)"/g;
+const DATA_L10N_RE = regex('\\bdata-l10n-id="([^"]+)"', "g");
 
 function extractDataL10nIds(text: string): string[] {
   const out: string[] = [];

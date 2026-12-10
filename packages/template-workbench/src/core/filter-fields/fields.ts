@@ -250,7 +250,7 @@ const COMPARISON: Partial<Record<FilterOperator, string>> = {
   "on-or-after": ">=",
 };
 
-const NUMBER = /^-?\d+(\.\d+)?$/;
+const NUMBER = /^-?\d+(?:\.\d+)?$/;
 
 function literal(field: FilterField, value: string): string {
   if (field.type === "number" && NUMBER.test(value)) return value;

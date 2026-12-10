@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 import { chinesePrefix, unlocalizedPath } from "./i18n.ts";
 import { htmlPagePath } from "./markdown-routes.ts";

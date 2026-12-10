@@ -463,7 +463,10 @@ const baseConfig = defineConfig({
     "import/namespace": ["error", { allowComputed: true }],
     "vitest/no-disabled-tests": "error",
     "no-eval": "error",
-    "zotlit-regex/untyped-named-group": "error",
+    "zotlit-regex/capture-group": "error",
+    "zotlit-regex/dynamic-pattern": "error",
+    "zotlit-regex/arkregex-import": "error",
+    "zotlit-regex/as-source": "error",
     "no-unused-expressions": "error",
     // Its reports were `.then(done, done)` calls or Effect code.
     "promise/no-callback-in-promise": "off",
@@ -628,6 +631,11 @@ const baseConfig = defineConfig({
       },
     },
     {
+      // plain JavaScript has no types for regex(...) to give its groups
+      files: ["**/*.{js,mjs,cjs}"],
+      rules: { "zotlit-regex/capture-group": "off" },
+    },
+    {
       // the publish-shell build; apps/obsidian and apps/reader turn the rule on for their own builds
       files: ["**/shell/templates/scripts/build.mjs"],
       rules: { "zotlit-build/strict-execution-order": "error" },
@@ -757,6 +765,14 @@ const baseConfig = defineConfig({
             paths: uniqueIdPaths,
           },
         ],
+      },
+    },
+    {
+      // The module that wraps arkregex and builds the pattern that is dynamic on purpose.
+      files: ["**/packages/config/src/worker/regex.ts"],
+      rules: {
+        "zotlit-regex/arkregex-import": "off",
+        "zotlit-regex/dynamic-pattern": "off",
       },
     },
     {

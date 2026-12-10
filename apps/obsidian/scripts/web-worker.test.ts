@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, it } from "@effect/vitest";
-import { regex } from "arkregex";
 import { Effect, Stream } from "effect";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -7,6 +6,7 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { normalizePath, parseSync } from "vite";
 
+import { regex } from "@zotlit/config/regex";
 import fullContract from "@zotlit/db/contract/ir.json" with { type: "json" };
 import runtimeContract from "@zotlit/db/contract/ir.runtime.json" with { type: "json" };
 import { workerQuery } from "@zotlit/query-views/__fixtures__/item-query/worker-query.ts";

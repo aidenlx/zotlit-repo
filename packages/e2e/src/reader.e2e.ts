@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import { discardFixture, getFixtureLayout } from "@zotlit/scripts/fixture";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
@@ -2524,7 +2525,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         { timeoutMs: 60_000 },
       );
       const link = text.copied["Copy link to selection"] ?? "";
-      const at = /#page=1&selection=(\d+),4,\1,15\|/.exec(link)?.[1];
+      const at = regex("#page=1&selection=(\\d+),4,\\1,15\\|").exec(link)?.[1];
       expect(at).toBeDefined();
       const expected = `[[chrome.pdf#page=1&selection=${at},4,${at},15|chrome, page 1]]`;
       expect(text).toEqual({

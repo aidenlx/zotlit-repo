@@ -1,7 +1,7 @@
 import type { RenderedProperty } from "#core/render/result.ts";
-import { regex } from "arkregex";
 import type { IconName } from "obsidian";
 
+import { regex } from "@zotlit/config/regex";
 import { Icon } from "@zotlit/obsidian-kit/components/obsidian/icon.tsx";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
