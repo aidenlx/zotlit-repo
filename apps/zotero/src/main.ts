@@ -36,7 +36,10 @@ export class ZotLitZotero {
       attachFluentToWindow(win);
     }
     await registerPrefPane(this.#data.id);
-    stack.use(registerCloud(this.#data.version));
+    // A build with no cloud line leaves the cloud code out of main.js.
+    if (__CLOUD_LINE__ !== null) {
+      stack.use(registerCloud(__CLOUD_LINE__, this.#data.version));
+    }
     stack.use(await registerMenus(this.#data.id));
     const notify = stack.use(await registerNotify());
     this.#databaseStatus = stack.use(registerDatabaseStatus(notify.checkpoint));

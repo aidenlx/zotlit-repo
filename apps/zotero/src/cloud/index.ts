@@ -1,5 +1,7 @@
 import { getLogger } from "@logtape/logtape";
 
+import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+
 import { attachPane } from "./pane.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
@@ -17,9 +19,10 @@ function isElement(subject: unknown): subject is Element {
   );
 }
 
-export function registerCloud(clientVersion: string): Disposable {
-  const line = __CLOUD_LINE__;
-  if (line === null) return { [Symbol.dispose]() {} };
+export function registerCloud(
+  line: WorkerLine,
+  clientVersion: string,
+): Disposable {
   const panes = new Set<Disposable>();
   const observer = {
     observe(subject: unknown) {
