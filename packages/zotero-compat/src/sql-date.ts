@@ -1,9 +1,10 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 const ISO_8601_RE = regex(
   "^([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})(?::([0-9]{2})(?:\\.([0-9]+))?)?(Z|[-+][0-9]{2}:[0-9]{2})?)?)?)?$",
 );
-const SQL_DATE_RE = /^-?[0-9]{4}-(0[1-9]|10|11|12)-(0[1-9]|[1-2][0-9]|30|31)$/;
+const SQL_DATE_RE =
+  /^-?[0-9]{4}-(?:0[1-9]|10|11|12)-(?:0[1-9]|[1-2][0-9]|30|31)$/;
 
 export function isoToSql(
   value: string | undefined,

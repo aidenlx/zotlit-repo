@@ -13,11 +13,11 @@ import { describe, expect, vi } from "vitest";
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
 import { watchInsertionWorkspace } from "@zotlit/annotations/obsidian/annot-view/async-insert.ts";
 import { resolveCitationTrigger } from "@zotlit/citations/obsidian/citation-suggest/editor-suggest.ts";
+import { regex } from "@zotlit/config/regex";
 import { defaults } from "@zotlit/notes/__fixtures__/settings.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { openScope } from "@zotlit/plugin-kernel/effect-scope.ts";
-import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 
@@ -185,7 +185,7 @@ describe("AnnotationEditorSuggest", () => {
       signal,
     ) => {
       const word =
-        /contains\("([^"]*)"\)/.exec(request.filter ?? "")?.[1] ?? "";
+        regex('contains\\("([^"]*)"\\)').exec(request.filter ?? "")?.[1] ?? "";
       await gate(word).promise;
       if (signal.aborted) return { kind: "cancelled" };
       if (request.from === "items")
@@ -302,70 +302,70 @@ describe("AnnotationEditorSuggest", () => {
     expect([...h.live]).toEqual([]);
   });
 
-  it.live("stays silent when unload ends the insert of a chosen result", () =>
+  it.effect("stays silent when unload ends the insert of a chosen result", () =>
     Effect.gen(function* () {
       const unload = openScope();
       const run = yield* FiberSet.makeRuntime<never>().pipe(
         Scope.provide(unload.scope),
       );
-      yield* Effect.promise(async () => {
-        const cm = stateEditor({ doc: "[>fig" });
-        const workspace = new MemoryWorkspace();
-        const editor = stubService<Editor>("Editor", {
-          cm,
-          posToOffset: ({ ch }) => ch,
-        });
-        const file = new TFile();
-        file.path = "Draft.md";
-        const info = stubService<MarkdownFileInfo>("MarkdownFileInfo", {
+      const cm = stateEditor({ doc: "[>fig" });
+      const workspace = new MemoryWorkspace();
+      const editor = stubService<Editor>("Editor", {
+        cm,
+        posToOffset: ({ ch }) => ch,
+      });
+      const file = new TFile();
+      file.path = "Draft.md";
+      const info = stubService<MarkdownFileInfo>("MarkdownFileInfo", {
+        editor,
+        file,
+      });
+      const notify = vi.fn();
+      const suggest = new AnnotationEditorSuggest(
+        stubService<AnnotationSuggestDeps>("AnnotationSuggestDeps", {
+          app: stubService<App>("App", {
+            workspace: stubService<App["workspace"]>("Workspace", {
+              activeEditor: info,
+              on: (name: string, callback: (...data: never[]) => unknown) =>
+                workspace.on(name, (...data: unknown[]) =>
+                  Reflect.apply(callback, undefined, data),
+                ),
+              offref: (ref) => workspace.offref(ref),
+            }),
+          }),
+          activeEditor: () => info,
+          watchChanges: watchInsertionWorkspace(workspace),
+          bridge: { runSync: Effect.runSync },
+          runner: { execute: () => Effect.never, run },
+          notify,
+        }),
+      );
+      suggest.context = stubService<EditorSuggestContext>(
+        "EditorSuggestContext",
+        {
           editor,
           file,
-        });
-        const notify = vi.fn();
-        const suggest = new AnnotationEditorSuggest(
-          stubService<AnnotationSuggestDeps>("AnnotationSuggestDeps", {
-            app: stubService<App>("App", {
-              workspace: stubService<App["workspace"]>("Workspace", {
-                activeEditor: info,
-                on: (name: string, callback: (...data: never[]) => unknown) =>
-                  workspace.on(name, (...data: unknown[]) =>
-                    Reflect.apply(callback, undefined, data),
-                  ),
-                offref: (ref) => workspace.offref(ref),
-              }),
-            }),
-            activeEditor: () => info,
-            watchChanges: watchInsertionWorkspace(workspace),
-            bridge: { runSync: Effect.runSync },
-            runner: { execute: () => Effect.never, run },
-            notify,
+          start: { line: 0, ch: 0 },
+          end: { line: 0, ch: 5 },
+          query: "fig",
+        },
+      );
+      const unhandled = vi.fn();
+      yield* Effect.acquireRelease(
+        Effect.sync(() => process.on("unhandledRejection", unhandled)),
+        () =>
+          Effect.sync(() => {
+            process.off("unhandledRejection", unhandled);
+            cm.destroy();
           }),
-        );
-        suggest.context = stubService<EditorSuggestContext>(
-          "EditorSuggestContext",
-          {
-            editor,
-            file,
-            start: { line: 0, ch: 0 },
-            end: { line: 0, ch: 5 },
-            query: "fig",
-          },
-        );
-        const unhandled = vi.fn();
-        process.on("unhandledRejection", unhandled);
-        try {
-          suggest.selectSuggestion(hit, new MouseEvent("click"));
-          await unload.close();
-          await yieldToMain();
-        } finally {
-          process.off("unhandledRejection", unhandled);
-          cm.destroy();
-        }
+      );
+      suggest.selectSuggestion(hit, new MouseEvent("click"));
+      yield* Effect.promise(() => unload.close());
+      yield* Effect.yieldNow;
 
-        expect(unhandled).not.toHaveBeenCalled();
-        expect(notify).not.toHaveBeenCalled();
-        expect(cm.state.doc.toString()).toBe("[>fig");
-      });
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+      expect(cm.state.doc.toString()).toBe("[>fig");
     }),
   );
 });

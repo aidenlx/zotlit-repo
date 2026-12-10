@@ -1,11 +1,14 @@
 import { defineConfig } from "oxlint";
 
+import { secretAtSource } from "./packages/config/oxlint-secrets.ts";
+import { testRules } from "./packages/config/oxlint-test-rules.ts";
 import baseConfig, {
   baseImports,
-  datePattern,
+  fileSystemAdapterPath,
   nodeAllowed,
-  withoutFileSystemAdapter,
+  scriptImports,
 } from "./packages/config/oxlint.base.ts";
+import { restrictImports } from "./packages/config/restrict-imports.ts";
 
 export default defineConfig({
   extends: [baseConfig],
@@ -102,6 +105,17 @@ export default defineConfig({
       },
     },
     {
+      // The scripts that release hold its credentials. The `token` of desktop-slot.ts is a lock owner, not a secret.
+      ...secretAtSource,
+      files: ["packages/scripts/{scripts,lib/release,lib/shell}/**/*.ts"],
+      rules: {
+        "zotlit-boundaries/secret-at-source": [
+          "error",
+          { use: ["packages/scripts/lib/release/credentials.ts"] },
+        ],
+      },
+    },
+    {
       // The skill scripts are Node CLIs and eval runners, not Effect programs; they wrap callback APIs in Promises.
       files: ["skills/**"],
       rules: { "effecttsgo/new-promise": "off" },
@@ -111,16 +125,10 @@ export default defineConfig({
       files: ["packages/e2e/**"],
       rules: { "effecttsgo/unnecessary-arrow-block": "off" },
     },
+    ...testRules.journeys,
     {
       files: ["packages/e2e/src/**/*.ts"],
-      jsPlugins: ["./packages/config/oxlint-plugin-tests.ts"],
       rules: {
-        "zotlit-tests/no-eval-capture": "error",
-        "zotlit-tests/no-typed-arg-name": "error",
-        "zotlit-tests/no-poll-adapter": "error",
-        "zotlit-tests/no-poll-wrapper": "error",
-        "zotlit-tests/no-generated-poll-label": "error",
-        "zotlit-tests/no-string-transport": "error",
         "typescript/await-thenable": "error",
         "typescript/no-unnecessary-type-conversion": "error",
       },
@@ -131,7 +139,7 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          withoutFileSystemAdapter(baseImports),
+          restrictImports(baseImports, { allow: [fileSystemAdapterPath] }),
         ],
       },
     },
@@ -145,7 +153,7 @@ export default defineConfig({
     {
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [datePattern] }],
+        "no-restricted-imports": ["error", scriptImports],
       },
     },
   ],

@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -13,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { regex } from "@zotlit/config/regex";
 
 import type { BuildPlaces } from "./libraries.ts";
 import { BINARIES, copiesDirectory, LIBRARY_TARGETS } from "./libraries.ts";

@@ -170,7 +170,7 @@ describe("listInstalledStyles", () => {
       }),
   );
 
-  effectIt.live("lists visible styles by style ID, sorted by title", () =>
+  effectIt.effect("lists visible styles by style ID, sorted by title", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -205,7 +205,7 @@ describe("listInstalledStyles", () => {
     }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "omits hidden styles, which serve only as independent parents",
     () =>
       Effect.gen(function* () {
@@ -233,7 +233,7 @@ describe("listInstalledStyles", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "omits a dependent style whose independent parent is unavailable",
     () =>
       Effect.gen(function* () {
@@ -253,7 +253,7 @@ describe("listInstalledStyles", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "decodes entities in a title and falls back to the style ID",
     () =>
       Effect.gen(function* () {
@@ -286,7 +286,7 @@ describe("listInstalledStyles", () => {
       }),
   );
 
-  effectIt.live("lists nothing when Zotero installed no styles", () =>
+  effectIt.effect("lists nothing when Zotero installed no styles", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -297,7 +297,7 @@ describe("listInstalledStyles", () => {
     }),
   );
 
-  effectIt.live("lists nothing when the styles folder is empty", () =>
+  effectIt.effect("lists nothing when the styles folder is empty", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -311,7 +311,7 @@ describe("listInstalledStyles", () => {
     }),
   );
 
-  effectIt.live("skips a CSL file it cannot read", () =>
+  effectIt.effect("skips a CSL file it cannot read", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -337,7 +337,7 @@ describe("listInstalledStyles", () => {
     }),
   );
 
-  effectIt.live("fails when the styles folder cannot be read", () =>
+  effectIt.effect("fails when the styles folder cannot be read", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -358,7 +358,7 @@ describe("listInstalledStyles", () => {
     }),
   );
 
-  effectIt.live("fails when the hidden styles folder cannot be read", () =>
+  effectIt.effect("fails when the hidden styles folder cannot be read", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -401,7 +401,7 @@ describe("resolveInstalledStyle", () => {
   const NATURE_NEUROSCIENCE =
     "http://www.zotero.org/styles/nature-neuroscience";
 
-  effectIt.live("resolves an independent style to its own content", () =>
+  effectIt.effect("resolves an independent style to its own content", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -422,7 +422,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "keeps a dependent style's identity, provenance, and default locale",
     () =>
       Effect.gen(function* () {
@@ -459,7 +459,7 @@ describe("resolveInstalledStyle", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "leaves a dependent style that declares no locale to its parent's",
     () =>
       Effect.gen(function* () {
@@ -492,7 +492,7 @@ describe("resolveInstalledStyle", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "reads a dependent style whichever way its XML writes attributes",
     () =>
       Effect.gen(function* () {
@@ -537,7 +537,7 @@ describe("resolveInstalledStyle", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "reads a dependent style written under a namespace prefix",
     () =>
       Effect.gen(function* () {
@@ -586,7 +586,7 @@ describe("resolveInstalledStyle", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "renders a Citation Locale into a style written under a namespace prefix",
     () =>
       Effect.gen(function* () {
@@ -617,38 +617,43 @@ describe("resolveInstalledStyle", () => {
       }),
   );
 
-  effectIt.live("names a style by the identity its encoded ID stands for", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      const ID = "http://example.com/styles?a=1&b=2";
-      yield* Effect.promise(() =>
-        library.writeCsl(
-          "encoded.csl",
-          [
-            '<?xml version="1.0" encoding="utf-8"?>',
-            '<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0">',
-            "  <info>",
-            "    <title>Encoded</title>",
-            "    <id>http://example.com/styles?a=1&amp;b=2</id>",
-            "  </info>",
-            '  <bibliography><layout><text value="encoded"/></layout></bibliography>',
-            "</style>",
-          ].join("\n"),
-        ),
-      );
+  effectIt.effect(
+    "names a style by the identity its encoded ID stands for",
+    () =>
+      Effect.gen(function* () {
+        const library = yield* Effect.acquireDisposable(
+          Effect.promise(() => installStyles()),
+        );
+        const ID = "http://example.com/styles?a=1&b=2";
+        yield* Effect.promise(() =>
+          library.writeCsl(
+            "encoded.csl",
+            [
+              '<?xml version="1.0" encoding="utf-8"?>',
+              '<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0">',
+              "  <info>",
+              "    <title>Encoded</title>",
+              "    <id>http://example.com/styles?a=1&amp;b=2</id>",
+              "  </info>",
+              '  <bibliography><layout><text value="encoded"/></layout></bibliography>',
+              "</style>",
+            ].join("\n"),
+          ),
+        );
 
-      const listedResult = yield* listed(library.dataDir);
-      expect(listedResult).toEqual([{ id: ID, title: "Encoded" }]);
-      const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
-        styleId: ID,
-      });
-      expect(installedStyle).toMatchObject({ kind: "installed", styleId: ID });
-    }),
+        const listedResult = yield* listed(library.dataDir);
+        expect(listedResult).toEqual([{ id: ID, title: "Encoded" }]);
+        const installedStyle = yield* resolveInstalledStyle(library.dataDir, {
+          styleId: ID,
+        });
+        expect(installedStyle).toMatchObject({
+          kind: "installed",
+          styleId: ID,
+        });
+      }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "renders an explicit Citation Locale over every style's own",
     () =>
       Effect.gen(function* () {
@@ -687,7 +692,7 @@ describe("resolveInstalledStyle", () => {
       }),
   );
 
-  effectIt.live("keeps Default and every unusable selection distinct", () =>
+  effectIt.effect("keeps Default and every unusable selection distinct", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -744,7 +749,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports a style whose file stops being readable", () =>
+  effectIt.effect("reports a style whose file stops being readable", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -765,7 +770,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports a style whose file stays out of reach", () =>
+  effectIt.effect("reports a style whose file stays out of reach", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -786,7 +791,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports an independent parent that stays out of reach", () =>
+  effectIt.effect("reports an independent parent that stays out of reach", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -814,7 +819,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports a styles directory that refuses to be listed", () =>
+  effectIt.effect("reports a styles directory that refuses to be listed", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -835,7 +840,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports a hidden directory that refuses to be listed", () =>
+  effectIt.effect("reports a hidden directory that refuses to be listed", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -863,7 +868,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports content that is no CSL style", () =>
+  effectIt.effect("reports content that is no CSL style", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -915,7 +920,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports a rendering element that formats nothing", () =>
+  effectIt.effect("reports a rendering element that formats nothing", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -952,7 +957,7 @@ describe("resolveInstalledStyle", () => {
     }),
   );
 
-  effectIt.live("reports CSL a processor cannot read", () =>
+  effectIt.effect("reports CSL a processor cannot read", () =>
     Effect.gen(function* () {
       const library = yield* Effect.acquireDisposable(
         Effect.promise(() => installStyles()),
@@ -1037,7 +1042,7 @@ describe("InstalledStyleCache", () => {
 
   const PINNED = 1_700_000_000;
 
-  effectIt.live(
+  effectIt.effect(
     "answers for changed content whatever timestamp the edit left",
     () =>
       Effect.gen(function* () {
@@ -1073,7 +1078,7 @@ describe("InstalledStyleCache", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "re-reads when the dependent style behind a held parent changes",
     () =>
       Effect.gen(function* () {
@@ -1126,29 +1131,31 @@ describe("InstalledStyleCache", () => {
       }),
   );
 
-  effectIt.live("applies a Citation Locale to the style it already holds", () =>
-    Effect.gen(function* () {
-      const library = yield* Effect.acquireDisposable(
-        Effect.promise(() => installStyles()),
-      );
-      yield* Effect.promise(() =>
-        library.writeStyle("apa.csl", { id: APA, title: "APA" }),
-      );
-      const styles = new InstalledStyleCache();
+  effectIt.effect(
+    "applies a Citation Locale to the style it already holds",
+    () =>
+      Effect.gen(function* () {
+        const library = yield* Effect.acquireDisposable(
+          Effect.promise(() => installStyles()),
+        );
+        yield* Effect.promise(() =>
+          library.writeStyle("apa.csl", { id: APA, title: "APA" }),
+        );
+        const styles = new InstalledStyleCache();
 
-      yield* styles.resolve(library.dataDir, { styleId: APA });
-      const resolveResult = yield* styles.resolve(library.dataDir, {
-        styleId: APA,
-        locale: "zh-CN",
-      });
-      expect(resolveResult).toMatchObject({
-        kind: "installed",
-        xml: stringContaining('default-locale="zh-CN"'),
-      });
-    }),
+        yield* styles.resolve(library.dataDir, { styleId: APA });
+        const resolveResult = yield* styles.resolve(library.dataDir, {
+          styleId: APA,
+          locale: "zh-CN",
+        });
+        expect(resolveResult).toMatchObject({
+          kind: "installed",
+          xml: stringContaining('default-locale="zh-CN"'),
+        });
+      }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "reads the style the setting names, and re-reads on a change of style",
     () =>
       Effect.gen(function* () {
@@ -1187,7 +1194,7 @@ describe("InstalledStyleCache", () => {
       }),
   );
 
-  effectIt.live(
+  effectIt.effect(
     "keeps Default and an unavailable style distinct without holding either",
     () =>
       Effect.gen(function* () {

@@ -14,6 +14,7 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import { layerNodeFileSystemWith } from "@zotlit/obsidian-desktop/__fixtures__/node-file-system.ts";
 import { ZOTERO_DB_READ_PARENT_DIRNAME } from "@zotlit/plugin-kernel/constants.ts";
 import { nodeFileSystemCall } from "@zotlit/plugin-kernel/errno.ts";
@@ -173,7 +174,9 @@ describe("prepareRead placement", () => {
       prepareRead("copy", source, { owner: "0123456789ab" }),
       (prepared) =>
         expect(basename(dirname(prepared.path))).toMatch(
-          new RegExp(`^zotlit-db-${process.pid}-0123456789ab-[^-]+$`),
+          regex(
+            `^zotlit-db-${RegExp.escape(String(process.pid))}-0123456789ab-[^-]+$`,
+          ),
         ),
     );
   });

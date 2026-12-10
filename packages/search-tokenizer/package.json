@@ -29,7 +29,7 @@
     "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/resource-pack": "workspace:*",
-    "arkregex": "catalog:",
+    "jsonc-parser": "catalog:",
     "oxlint": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

@@ -157,9 +157,9 @@ export function parseProtocolBatchQuery(
   return Schema.decodeUnknownSync(protocolBatchQuerySchema)(data);
 }
 
-const dedupedItemIDs = Schema.Array(Schema.Int).pipe(
-  Schema.decodeTo(nonEmptyItemIDs, dedupe),
-);
+const dedupedItemIDs = Schema.Array(Schema.Int)
+  .check(Schema.isMinLength(1))
+  .pipe(Schema.decodeTo(Schema.mutable(Schema.Array(Schema.Finite)), dedupe));
 
 export const batchUpdateRequestSchema = Schema.Struct({
   items: dedupedItemIDs,
@@ -416,3 +416,48 @@ export function parseProtocolQuery(
 ): ProtocolQuery {
   return Schema.decodeUnknownSync(protocolQuerySchema)(data);
 }
+
+export interface PublicLink<A extends string, Q> {
+  readonly action: A;
+  readonly schema: Schema.Top;
+  readonly query: (data: Record<string, unknown>) => Q;
+}
+
+const publicLink = <
+  const A extends string,
+  S extends Schema.Top & Schema.ConstraintDecoder<unknown>,
+>(
+  action: A,
+  schema: S,
+): PublicLink<A, S["Type"]> => {
+  const decode = Schema.decodeUnknownSync(schema);
+  return { action, schema, query: (data) => decode(data) };
+};
+
+export const publicLinks = {
+  open: publicLink(protocolActionId("open"), protocolQuerySchema),
+  update: publicLink(protocolActionId("update"), protocolQuerySchema),
+  updateMany: publicLink(batchProtocolActionId, protocolBatchQuerySchema),
+  updateAll: publicLink(
+    updateAllProtocolActionId,
+    updateAllProtocolQuerySchema,
+  ),
+  importNote: publicLink(importProtocolActionId, importProtocolQuerySchema),
+  importNotes: publicLink(
+    importManyProtocolActionId,
+    importManyProtocolQuerySchema,
+  ),
+  importAllNotes: publicLink(
+    importAllNotesProtocolActionId,
+    importAllNotesProtocolQuerySchema,
+  ),
+  explore: publicLink(exploreProtocolActionId, exploreProtocolQuerySchema),
+  openAttachment: publicLink(
+    openAttachmentProtocolActionId,
+    openAttachmentProtocolQuerySchema,
+  ),
+  showInLibrary: publicLink(
+    showInLibraryProtocolActionId,
+    showInLibraryProtocolQuerySchema,
+  ),
+} as const;

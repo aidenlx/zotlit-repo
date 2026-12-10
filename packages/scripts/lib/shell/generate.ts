@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { prerelease } from "semver";
 import { $ } from "zx";
 
+import { regex } from "@zotlit/config/regex";
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
 
 import { workspaceLicense, writeShellEntry } from "./bundle-package.ts";
@@ -49,7 +50,7 @@ export function shellReadme(
 ): string {
   const assets = `https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/main/assets/`;
   const resolved = readme.replaceAll(
-    /(src|srcset)="assets\//g,
+    regex('(src|srcset)="assets/', "g"),
     `$1="${assets}`,
   );
   const source = `The source code, the
@@ -76,7 +77,13 @@ function shellVersions(
     : versions;
 }
 
-function releaseWorkflow(template: string, plugin: PublishedPlugin): string {
+export async function shellReleaseWorkflow(
+  plugin: PublishedPlugin,
+): Promise<string> {
+  const template = await readFile(
+    join(TEMPLATES, plugin.profile.templates.releaseWorkflow),
+    "utf8",
+  );
   const title =
     '"${{ steps.meta.outputs.name }} v${{ steps.meta.outputs.version }}"';
   const notes = plugin.changelog
@@ -182,16 +189,7 @@ overrides:
   if (plugin.giscus) {
     await copyFile(join(TEMPLATES, "giscus.json"), join(outDir, "giscus.json"));
   }
-  await write(
-    SHELL_RELEASE_WORKFLOW,
-    releaseWorkflow(
-      await readFile(
-        join(TEMPLATES, profile.templates.releaseWorkflow),
-        "utf8",
-      ),
-      plugin,
-    ),
-  );
+  await write(SHELL_RELEASE_WORKFLOW, await shellReleaseWorkflow(plugin));
 }
 
 export function scopeRegistryNpmrc(

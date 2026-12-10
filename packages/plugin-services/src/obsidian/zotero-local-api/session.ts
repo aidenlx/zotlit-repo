@@ -1,9 +1,13 @@
 import type {
   AuthorizationGrant,
   LocalApiAnnotation,
+  LocalApiError,
   LocalApiFailure,
   LocalApiResult,
-  ZoteroReply,
+  LocalWrite,
+  LocalWriteResult,
+  LocalWritten,
+  ServerHeaders,
 } from "#core/zotero-local-api/wire.ts";
 import type { Redacted } from "effect";
 import {
@@ -14,43 +18,35 @@ import {
   Effect,
   Exit,
   Fiber,
-  Option,
   PubSub,
   Ref,
   Schema,
   Semaphore,
 } from "effect";
+import { HttpClientError } from "effect/http";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
-import {
-  exchangeWithZotero,
-  isTransportAbort,
-  parseJson,
-  zoteroOrigin,
-} from "@zotlit/plugin-kernel/zotero-http.ts";
-import type {
-  ZoteroHttp,
-  ZoteroMethod,
-} from "@zotlit/plugin-kernel/zotero-http.ts";
+import type { ZoteroHttp } from "@zotlit/plugin-kernel/zotero-http.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
-import { encodeJson } from "@zotlit/shared/json";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
+import type { LocalApiClient } from "./client.ts";
+import { localApiClientAt } from "./client.ts";
 import type { WriteAuthorizationStore } from "./write-authorization.ts";
 
 import {
   API_VERSION,
-  AUTHORIZE_PATH,
-  classifyReply,
   CLIENT_NAME,
+  failureOf,
   invalid,
   isServerID,
+  libraryParams,
   libraryPath,
-  NO_CACHE_HEADERS,
   readAnnotationItem,
   readAnnotationPage,
   readGrant,
-  totalResults,
+  serverFailure,
+  transportFailure,
 } from "#core/zotero-local-api/wire.ts";
 
 export type {
@@ -58,6 +54,8 @@ export type {
   LocalApiAnnotation,
   LocalApiFailure,
   LocalApiResult,
+  LocalWrite,
+  LocalWritten,
 } from "#core/zotero-local-api/wire.ts";
 export type { WriteAuthorizationStore } from "./write-authorization.ts";
 
@@ -128,12 +126,8 @@ export type LocalApiEvent =
   | { readonly _tag: "write-refusals-retired" };
 
 export interface AuthorizedSendOptions {
-  library: string;
   expectedServerID?: string;
   silent?: boolean;
-  method: ZoteroMethod;
-  body?: string;
-  headers?: Readonly<Record<string, string>>;
 }
 
 export interface LocalApiSessionDeps {
@@ -221,63 +215,44 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     if (changed) yield* publish({ _tag: "capability-changed" });
   });
 
-  const send = Effect.fnUntraced(function* (
-    path: string,
-    options: {
+  const send = <A extends { readonly headers: ServerHeaders }>(
+    {
+      label,
+      serverID,
+      apiKey,
+    }: {
+      label: string;
       serverID: string | null;
-      method?: ZoteroMethod;
-      body?: string;
-      headers?: Readonly<Record<string, string>>;
       apiKey?: Redacted.Redacted<string>;
     },
-  ): Effect.fn.Return<LocalApiResult<ZoteroReply>> {
-    const port = yield* httpPort;
-    if (port === null) {
-      yield* Effect.logDebug(
-        "Zotero runs on a port its profile cannot disclose",
+    call: (client: LocalApiClient) => Effect.Effect<A, LocalApiError>,
+  ): Effect.Effect<LocalApiResult<A>> =>
+    Effect.gen(function* () {
+      const port = yield* httpPort;
+      if (port === null) {
+        yield* Effect.logDebug(
+          "Zotero runs on a port its profile cannot disclose",
+        );
+        return { failure: { kind: "unreachable" } };
+      }
+      const client = yield* localApiClientAt(http, port, apiKey);
+      return yield* call(client).pipe(
+        Effect.map((answer): LocalApiResult<A> => {
+          const failure = serverFailure(answer.headers, serverID);
+          return failure ? { failure } : { value: answer };
+        }),
+        Effect.catch((error) => refusal(error, label)),
       );
-      return { failure: { kind: "unreachable" } };
-    }
-    const { serverID, method, body, apiKey } = options;
-    return yield* exchangeWithZotero(http, {
-      port,
-      path,
-      method,
-      body,
-      apiKey,
-      headers: {
-        ...NO_CACHE_HEADERS,
-        ...(serverID !== null && { "Zotero-Server-ID": serverID }),
-        ...options.headers,
-      },
-    }).pipe(
-      Effect.map((reply): LocalApiResult<ZoteroReply> => {
-        const failure = classifyReply(reply, serverID);
-        return failure ? { failure } : { value: reply };
-      }),
-      Effect.catch((error): Effect.Effect<LocalApiResult<ZoteroReply>> =>
-        isTransportAbort(error)
-          ? Effect.succeed({ failure: { kind: "unknown-outcome" } })
-          : Effect.logDebug("Zotero's HTTP server did not answer").pipe(
-              Effect.annotateLogs({
-                url: `${zoteroOrigin(port)}${path}`,
-                error: error.message,
-              }),
-              Effect.as({ failure: { kind: "unreachable" } }),
-            ),
-      ),
-    );
-  });
+    });
 
   const sessionFrom = Effect.fnUntraced(function* (
-    reply: ZoteroReply,
+    headers: ServerHeaders & { readonly "zotero-schema-version"?: string },
   ): Effect.fn.Return<ProbeState> {
-    const version = reply.headers.get("zotero-api-version");
-    if (version !== API_VERSION) {
+    if (headers["zotero-api-version"] !== API_VERSION) {
       return { kind: "unavailable", failure: { kind: "incompatible-zotero" } };
     }
-    const serverID = reply.headers.get("zotero-server-id");
-    if (serverID === null) {
+    const serverID = headers["zotero-server-id"];
+    if (serverID === undefined) {
       return { kind: "unavailable", failure: { kind: "incompatible-zotero" } };
     }
     if (!isServerID(serverID)) {
@@ -286,7 +261,7 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
     yield* Effect.logDebug("Zotero answered its local API").pipe(
       Effect.annotateLogs({
         serverID,
-        schemaVersion: reply.headers.get("zotero-schema-version"),
+        schemaVersion: headers["zotero-schema-version"] ?? null,
       }),
     );
     return {
@@ -312,19 +287,19 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* Ref.set(state, { kind: "probing" });
     yield* retireWriteRefusals;
     yield* Ref.update(probeSlot, (slot) => ({ ...slot, stale: false }));
-    const reply = yield* send("/api/", { serverID: null }).pipe(
+    const reply = yield* send({ label: "root", serverID: null }, (client) =>
+      client.localRead.root({}),
+    ).pipe(
       Effect.timeoutOrElse({
         duration: PROBE_TIMEOUT,
         orElse: () =>
-          Effect.succeed<LocalApiResult<ZoteroReply>>({
-            failure: { kind: "unknown-outcome" },
-          }),
+          Effect.succeed({ failure: { kind: "unknown-outcome" } } as const),
       }),
     );
     const next: ProbeState =
       "failure" in reply
         ? { kind: "unavailable", failure: probeFailure(reply.failure) }
-        : yield* sessionFrom(reply.value);
+        : yield* sessionFrom(reply.value.headers);
     if ((yield* Ref.get(probeSlot)).stale) {
       yield* Effect.logDebug(
         "Zotero Local API probe discarded: the resolved paths moved",
@@ -535,17 +510,17 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* Effect.logDebug("Asking Zotero for a write authorization").pipe(
         Effect.annotateLogs({ serverID }),
       );
-      const reply = yield* send(AUTHORIZE_PATH, {
-        serverID,
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: yield* encodeJson({ appName: CLIENT_NAME }).pipe(
-          cannotFail("the authorization request is plain data"),
-        ),
-      });
+      const reply = yield* send(
+        { label: "authorization", serverID },
+        (client) =>
+          client.localWrite.authorize({
+            headers: { "zotero-server-id": serverID },
+            payload: { appName: CLIENT_NAME },
+          }),
+      );
       if ("failure" in reply) return { failure: yield* refused(reply.failure) };
 
-      const grant = readGrant(reply.value.text);
+      const grant = readGrant(reply.value.body);
       if ("failure" in grant) return grant;
       return yield* granted(serverID, grant.value);
     },
@@ -693,9 +668,14 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       yield* writeBackSkipped(attachmentKey, "source changed");
       return;
     }
-    const path = `/api/users/0/items/${parsed.key}`;
+    const params = { ...libraryParams(parsed), itemKey: parsed.key };
     yield* Ref.set(phase, "reading");
-    const reply = yield* send(path, { serverID });
+    const reply = yield* send({ label: "attachment", serverID }, (client) =>
+      client.localRead.item({
+        params,
+        headers: { "zotero-server-id": serverID },
+      }),
+    );
     if ((yield* heldServerID) !== serverID) {
       yield* writeBackSkipped(attachmentKey, "source changed");
       return;
@@ -711,37 +691,29 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       }
       return;
     }
-    const item = Schema.decodeUnknownOption(
-      Schema.Struct({
-        key: Schema.Literal(parsed.key),
-        version: Schema.Natural,
-        library: Schema.Struct({ type: Schema.Literal("user") }),
-        data: Schema.Struct({
-          itemType: Schema.Literal("attachment"),
-          lastRead: Schema.optional(Schema.NullOr(Schema.Finite)),
-        }),
-      }),
-    )(parseJson(reply.value.text));
-    if (Option.isNone(item)) {
+    const item = reply.value.body;
+    if (
+      item.key !== parsed.key ||
+      item.library.type !== "user" ||
+      item.data.itemType !== "attachment"
+    ) {
       yield* writeBackSkipped(attachmentKey, "malformed attachment");
       return;
     }
     const lastRead = Math.floor(DateTime.toEpochMillis(instant) / 1000);
-    if ((item.value.data.lastRead ?? 0) >= lastRead) {
+    if ((item.data.lastRead ?? 0) >= lastRead) {
       yield* writeBackSkipped(attachmentKey, "stored read is newer or equal");
       return;
     }
     yield* Ref.set(phase, "writing");
-    const written = yield* authorizedSend(path, {
-      library: "users/0",
-      expectedServerID: serverID,
-      silent: true,
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: yield* encodeJson({ version: item.value.version, lastRead }).pipe(
-        cannotFail("the write-back request is plain data"),
-      ),
-    });
+    const written = yield* authorizedSend(
+      {
+        endpoint: "updateItem",
+        params,
+        payload: { version: item.version, lastRead },
+      },
+      { expectedServerID: serverID, silent: true },
+    );
     yield* Effect.logTrace("Read write-back outcome").pipe(
       Effect.annotateLogs({
         attachmentKey,
@@ -752,14 +724,14 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
   });
 
   const authorizedSend = Effect.fn("ZoteroLocalApi.authorizedSend")(function* (
-    path: string,
-    options: AuthorizedSendOptions,
-  ): Effect.fn.Return<LocalApiResult<ZoteroReply>> {
+    request: LocalWrite,
+    options: AuthorizedSendOptions = {},
+  ): Effect.fn.Return<LocalApiResult<LocalWritten>> {
     const current = yield* Ref.get(state);
     if (current.kind !== "available") {
       return { failure: noSessionFailure(current) };
     }
-    const { library, method, body, headers } = options;
+    const library = `${request.params.libraryType}/${request.params.libraryID}`;
     if ((yield* Ref.get(readOnlyLibraries)).has(library)) {
       return { failure: { kind: "library-read-only" } };
     }
@@ -782,21 +754,25 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       return { failure: { kind: "unauthorized" } };
     }
 
-    const reply = yield* send(path, {
-      serverID,
-      method,
-      body,
-      headers,
-      apiKey: key,
-    });
-    if (
-      "failure" in reply &&
-      (options.expectedServerID === undefined ||
-        (yield* heldServerID) === serverID)
-    ) {
-      yield* writeRefused(reply.failure, library, options.silent);
+    const reply = yield* send(
+      {
+        label: request.endpoint === "createItems" ? "create result" : "write",
+        serverID,
+        apiKey: key,
+      },
+      (client) => writeWith(client, request, serverID),
+    );
+    if ("failure" in reply) {
+      if (
+        options.expectedServerID === undefined ||
+        (yield* heldServerID) === serverID
+      ) {
+        yield* writeRefused(reply.failure, library, options.silent);
+      }
+      return reply;
     }
-    return reply;
+    const { headers, created } = reply.value;
+    return { value: { version: headers["last-modified-version"], created } };
   }, withLogCategory(LOG_CATEGORY));
 
   return {
@@ -921,11 +897,15 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
         return { failure: invalid(`annotation key ${annotationKey}`) };
       }
       const reply = yield* send(
-        `/api/${libraryPath(parsed)}/items/${parsed.key}`,
-        { serverID: current.source.serverID },
+        { label: "annotation", serverID: current.source.serverID },
+        (client) =>
+          client.localRead.item({
+            params: { ...libraryParams(parsed), itemKey: parsed.key },
+            headers: { "zotero-server-id": current.source.serverID },
+          }),
       );
       if ("failure" in reply) return reply;
-      return readAnnotationItem(reply.value.text, attachmentKey);
+      return readAnnotationItem(reply.value.body, attachmentKey);
     }, withLogCategory(LOG_CATEGORY)),
 
     listAnnotations: Effect.fn("ZoteroLocalApi.listAnnotations")(function* (
@@ -939,33 +919,32 @@ export const makeLocalApiSession = Effect.fnUntraced(function* ({
       if (!parsed) {
         return { failure: invalid(`attachment key ${attachmentKey}`) };
       }
-      const library = libraryPath(parsed);
+      const params = { ...libraryParams(parsed), itemKey: parsed.key };
 
       const annotations: LocalApiAnnotation[] = [];
       const keys = new Set<string>();
       let expectedTotal: number | null | undefined;
       for (;;) {
-        const query = new URLSearchParams({
-          itemType: "annotation",
-          limit: String(PAGE_SIZE),
-          start: String(annotations.length),
-          sort: "dateAdded",
-          direction: "asc",
-        });
         const reply = yield* send(
-          `/api/${library}/items/${parsed.key}/children?${query.toString()}`,
-          { serverID: current.source.serverID },
+          { label: "annotation list", serverID: current.source.serverID },
+          (client) =>
+            client.localRead.children({
+              params,
+              query: {
+                itemType: "annotation",
+                limit: PAGE_SIZE,
+                start: annotations.length,
+                sort: "dateAdded",
+                direction: "asc",
+              },
+              headers: { "zotero-server-id": current.source.serverID },
+            }),
         );
         if ("failure" in reply) return yield* report(reply);
 
-        const page = readAnnotationPage(reply.value.text, attachmentKey);
+        const page = readAnnotationPage(reply.value.body, attachmentKey);
         if ("failure" in page) return yield* report(page);
-        const total = totalResults(reply.value.headers);
-        if (total === null) {
-          return yield* report({
-            failure: invalid("annotation page named no valid total"),
-          });
-        }
+        const total = reply.value.headers["total-results"];
         if (expectedTotal === undefined) expectedTotal = total;
         if (expectedTotal !== total) {
           return yield* report({
@@ -1049,4 +1028,66 @@ function probeFailure(failure: LocalApiFailure): LocalApiFailure {
 
 function byReadingOrder(a: LocalApiAnnotation, b: LocalApiAnnotation): number {
   return a.sortIndex < b.sortIndex ? -1 : a.sortIndex > b.sortIndex ? 1 : 0;
+}
+
+function writeWith(
+  client: LocalApiClient,
+  request: LocalWrite,
+  serverID: string,
+): Effect.Effect<
+  {
+    readonly headers: ServerHeaders & {
+      readonly "last-modified-version": number;
+    };
+    readonly created: LocalWriteResult | null;
+  },
+  LocalApiError
+> {
+  const asking = { "zotero-server-id": serverID };
+  switch (request.endpoint) {
+    case "createItems":
+      return Effect.map(
+        client.localWrite.createItems({
+          params: request.params,
+          headers: { ...asking, "zotero-write-token": request.writeToken },
+          payload: request.payload,
+        }),
+        ({ headers, body }) => ({ headers, created: body }),
+      );
+    case "updateItem":
+      return Effect.map(
+        client.localWrite.updateItem({
+          params: request.params,
+          headers: asking,
+          payload: request.payload,
+        }),
+        ({ headers }) => ({ headers, created: null }),
+      );
+    case "deleteItem":
+      return Effect.map(
+        client.localWrite.deleteItem({
+          params: request.params,
+          headers: {
+            ...asking,
+            "if-unmodified-since-version": request.version,
+          },
+        }),
+        ({ headers }) => ({ headers, created: null }),
+      );
+  }
+}
+
+function refusal(
+  error: LocalApiError,
+  label: string,
+): Effect.Effect<{ failure: LocalApiFailure }> {
+  if (!HttpClientError.isHttpClientError(error)) {
+    return Effect.succeed({ failure: failureOf(error, label) });
+  }
+  const failure = transportFailure(error, label);
+  if (failure !== null) return Effect.succeed({ failure });
+  return Effect.logDebug("Zotero's HTTP server did not answer").pipe(
+    Effect.annotateLogs({ error: error.message }),
+    Effect.as({ failure: { kind: "unreachable" } }),
+  );
 }

@@ -230,6 +230,10 @@ export class MockVault implements VaultSource {
     return Promise.reject(new Error(`The harness writes no note: ${path}`));
   }
 
+  createBinary(path: string): Promise<TFile> {
+    return Promise.reject(new Error(`The harness writes no file: ${path}`));
+  }
+
   createFolder(path: string): Promise<TFolder> {
     return Promise.reject(new Error(`The harness writes no folder: ${path}`));
   }
@@ -696,7 +700,7 @@ export class MemoryStore implements CitekeyStore {
     return Promise.resolve();
   }
 
-  [Symbol.dispose](): void {}
+  close(): void {}
 }
 
 export interface CitationIndexHarness extends AsyncDisposable {

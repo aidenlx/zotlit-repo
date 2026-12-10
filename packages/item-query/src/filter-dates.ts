@@ -1,5 +1,4 @@
-import { regex } from "arkregex";
-
+import { regex } from "@zotlit/config/regex";
 import type { ItemDate } from "@zotlit/db";
 
 import type { QueryClock } from "./query-clock.ts";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TemplateFacade } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
 import { renderFailureDiagnosticWithCallSite } from "./call-attribution.ts";
 
@@ -23,7 +24,9 @@ describe("render failure attribution", () => {
     "{{ zt.title",
     "{% unknown_tag %}",
   ])("identifies Liquid syntax errors: %s", (source) => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     const diagnostic = diagnosticOf(source, () => {
       facade.define("note", source, "liquid");
       facade.render("note", {});
@@ -41,7 +44,9 @@ describe("render failure attribution", () => {
     (resolved) => {
       const source =
         '{% if false %}{% render "venue-line" %}{% endif %}\n{% render "venue-line" %}';
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       facade.define("note", source, "liquid");
       if (resolved)
         facade.define("venue-line", '{{ "bad" | pandoc_cite }}', "liquid");
@@ -66,7 +71,9 @@ describe("render failure attribution", () => {
     '{% assign zt = "bad" %}{{ zt.citations | pandoc_cite }}',
   ])("keeps invalid Citation text as a render error: %s", (citation) => {
     const source = '{% render "citation" with zt as zt %}';
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("note", source, "liquid");
     facade.define("citation", citation, "liquid");
 
@@ -81,7 +88,9 @@ describe("render failure attribution", () => {
   it.each(['{% render "citation" %}', '{% render "citation" with zt as zt %}'])(
     "identifies invalid caller data at the executed Citation call: %s",
     (source) => {
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       facade.define("note", source, "liquid");
       facade.define("citation", "{{ zt.citations | pandoc_cite }}", "liquid");
       const diagnostic = diagnosticOf(source, () =>
@@ -95,7 +104,9 @@ describe("render failure attribution", () => {
 
   it("identifies invalid caller data behind the LaTeX Citation filter", () => {
     const source = '{% render "citation" with zt as zt %}';
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("note", source, "liquid");
     facade.define("citation", "{{ zt.citations | tex_cite }}", "liquid");
     const diagnostic = diagnosticOf(source, () =>

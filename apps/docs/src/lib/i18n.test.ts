@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import { blogs, changelogs, docs } from "./collections.ts";
 import { fumadocsTranslations } from "./fumadocs-translations.ts";
 import { i18n, isSiteLocale, unlocalizedPath } from "./i18n.ts";
@@ -51,7 +53,10 @@ describe("native locale infrastructure", () => {
       );
       for (const english of collection.getPages("en")) {
         const chinese = collection.getPage(english.slugs, "zh-CN");
-        const nativePath = english.path.replace(/\.(mdx?)$/, ".zh-CN.$1");
+        const nativePath = english.path.replace(
+          regex("\\.(mdx?)$"),
+          ".zh-CN.$1",
+        );
         expect(chinese?.path).toBe(
           nativePaths.has(nativePath) ? nativePath : english.path,
         );

@@ -6,7 +6,10 @@ import {
   LIBRARY_SOURCE_KEY,
   WEB_API_KEY_SECRET_KEY,
 } from "@zotlit/plugin-services/obsidian/library-source/service.ts";
-import { deleteOriginDirectory } from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
+import {
+  deleteVaultPool,
+  openOrigin,
+} from "@zotlit/plugin-services/obsidian/library-source/stored-replica.ts";
 import type { StartShell } from "@zotlit/plugin-shell/obsidian/entry.ts";
 import { replicaDirectory } from "@zotlit/zotero-reads/client/web-worker.ts";
 
@@ -27,7 +30,7 @@ export function withMobileFixtureSetup(start: StartShell): StartShell {
         await adapter.read(marker),
       );
       if (reset) {
-        await deleteOriginDirectory(replicaDirectory(app.appId));
+        await deleteVaultPool(openOrigin, replicaDirectory(app.appId));
         app.saveLocalStorage(CONSENTED_ACCOUNT_KEY, null);
         app.saveLocalStorage(PENDING_REMOVAL_KEY, null);
       }

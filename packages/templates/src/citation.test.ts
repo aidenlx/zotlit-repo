@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TemplateFacade } from "./facade.ts";
 import { inlineCitation } from "./inline-citation.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 
 import citationEta from "#defaults/citation.eta?raw";
 import citationLiquid from "#defaults/citation.liquid?raw";
@@ -44,7 +45,7 @@ function dataFrom(
 }
 
 function renderCitation(source: string, language: "liquid" | "eta") {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   facade.define("citation", source, language);
   return (root: ReturnType<typeof dataFrom>) =>
     inlineCitation(facade.render("citation", root));
@@ -206,9 +207,11 @@ describe("the Liquid Citation Template default matches the Eta default byte-for-
   ]);
 
   it.each(matrix)("%s", (_label, fixture) => {
-    const eta = new TemplateFacade();
+    const eta = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
     eta.define("citation", citationEta, "eta");
-    const liquid = new TemplateFacade();
+    const liquid = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     liquid.define("citation", citationLiquid, "liquid");
 
     expect(liquid.render("citation", fixture)).toBe(

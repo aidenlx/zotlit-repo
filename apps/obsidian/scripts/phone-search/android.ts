@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -369,7 +368,6 @@ export function androidTransport({
     memory: "Renderer PSS + swap PSS",
     worker,
     ime,
-    lock: join(tmpdir(), `zotlit-phone-search-android-${serial}.lock`),
     host: async (port) => {
       await adb(["reverse", `tcp:${port}`, `tcp:${port}`]);
       reversed.push(port);

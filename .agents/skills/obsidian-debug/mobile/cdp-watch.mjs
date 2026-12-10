@@ -1,12 +1,12 @@
 import { readFile } from "node:fs/promises";
+import { obsidianPage } from "./held-device.mjs";
 const [file, secs] = process.argv.slice(2);
-const targets = await fetch("http://127.0.0.1:9224/json/list").then((r) => r.json());
-const page =
-  targets.find((t) => t.type === "page" && t.url.startsWith("http://localhost")) ??
-  targets.find((t) => t.type === "page");
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-let id = 0; const send = (method, params = {}, sessionId) => ws.send(JSON.stringify({ id: ++id, method, params, ...(sessionId ? { sessionId } : {}) }));
 const out = [];
+let id = 0;
+setTimeout(() => { const reached = id > 0; console.log(reached ? out.join("\n") : "TIMEOUT"); process.exit(reached ? 0 : 1); }, Number(secs ?? 20) * 1000);
+const page = await obsidianPage();
+const ws = new WebSocket(page);
+const send = (method, params = {}, sessionId) => ws.send(JSON.stringify({ id: ++id, method, params, ...(sessionId ? { sessionId } : {}) }));
 ws.addEventListener("message", ({ data }) => {
   const m = JSON.parse(data);
   if (m.method === "Target.attachedToTarget") { const s = m.params.sessionId; out.push("attached " + m.params.targetInfo.type + " " + m.params.targetInfo.url.slice(0, 60)); send("Runtime.enable", {}, s); send("Log.enable", {}, s); send("Runtime.runIfWaitingForDebugger", {}, s); }
@@ -19,5 +19,4 @@ ws.addEventListener("open", async () => {
   send("Runtime.enable"); send("Log.enable");
   const code = await readFile(file, "utf8");
   setTimeout(() => send("Runtime.evaluate", { expression: code, awaitPromise: true, returnByValue: true }), 500);
-  setTimeout(() => { console.log(out.join("\n")); ws.close(); }, Number(secs ?? 20) * 1000);
 });

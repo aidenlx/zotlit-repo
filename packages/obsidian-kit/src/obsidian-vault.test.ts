@@ -195,6 +195,23 @@ it.effect(
     }),
 );
 
+it.effect(
+  "creates a binary file, and fails with FileExists when the vault holds the path",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryVault();
+      const { vault } = yield* open(layerVaultFrom(source));
+      const bytes = new Uint8Array([1, 2, 3]).buffer;
+      const file = yield* vault.createBinary("logs.zip", bytes);
+      expect(file.path).toBe("logs.zip");
+      expect(source.binaries.get("logs.zip")).toBe(bytes);
+      const createBinary = vi.spyOn(source, "createBinary");
+      const error = yield* Effect.flip(vault.createBinary("logs.zip", bytes));
+      expect([error._tag, error.path]).toEqual(["FileExists", "logs.zip"]);
+      expect(createBinary).not.toHaveBeenCalled();
+    }),
+);
+
 it.effect("creates a file under the real path of a case-variant parent", () =>
   Effect.gen(function* () {
     const source = new MemoryVault();

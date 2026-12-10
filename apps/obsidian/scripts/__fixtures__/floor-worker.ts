@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 import { Redacted } from "effect";
 import { resolveObjectURL } from "node:buffer";
 import { readFile } from "node:fs/promises";
@@ -6,11 +6,13 @@ import { MessageChannel, Worker as NodeWorker } from "node:worker_threads";
 import type { MessagePort } from "node:worker_threads";
 
 import type { StartWebWorkerOptions } from "@zotlit/zotero-reads/client/web-worker.ts";
+import { floorApis } from "@zotlit/plugin-kernel/worker/fills.ts";
+import { ZOTLIT_FLOOR } from "@zotlit/plugin-kernel/worker/zotlit-floor.ts";
 import { PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { WebApiReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import { embeddedWorker } from "../embedded-worker.ts";
-import type { EmbeddedWorkerOptions } from "../embedded-worker.ts";
+import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
+import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
 import { webWorkerRoots } from "../web-worker.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
@@ -25,30 +27,26 @@ const statics = (of: string, names: readonly string[]): PostFloorApi[] =>
 const methods = (of: string, names: readonly string[]): PostFloorApi[] =>
   names.map((name) => ({ method: name, of }));
 
+function postFloorApi(api: string): PostFloorApi {
+  const [of, member, method] = api.split(".") as [string, string?, string?];
+  if (member === undefined) return { global: of };
+  if (method === undefined) return { static: member, of };
+  return of === "Iterator" ? { iteratorHelper: method } : { method, of };
+}
+
+// Node cannot delete the disposal symbols; "fills every API of ZOTLIT_FLOOR" of web-worker.test.ts removes them.
+const DELETABLE = floorApis(ZOTLIT_FLOOR).filter(
+  (api) => !api.startsWith("Symbol."),
+);
+
 export const POST_FLOOR_APIS: readonly PostFloorApi[] = [
-  { global: "Temporal" },
-  { global: "URLPattern" },
-  { global: "DisposableStack" },
-  { global: "AsyncDisposableStack" },
-  { global: "SuppressedError" },
   { global: "Float16Array" },
-  ...statics("Error", ["captureStackTrace", "isError"]),
-  ...statics("RegExp", ["escape"]),
+  ...statics("Error", ["captureStackTrace"]),
   ...statics("Math", ["f16round", "sumPrecise"]),
   ...statics("JSON", ["rawJSON", "isRawJSON"]),
   ...statics("Uint8Array", ["fromBase64", "fromHex"]),
   ...statics("Atomics", ["pause"]),
   ...statics("Iterator", ["from"]),
-  { global: "Iterator" },
-  ...methods("Set", [
-    "union",
-    "intersection",
-    "difference",
-    "symmetricDifference",
-    "isSubsetOf",
-    "isSupersetOf",
-    "isDisjointFrom",
-  ]),
   ...methods("Map", ["getOrInsert", "getOrInsertComputed"]),
   ...methods("Uint8Array", [
     "toBase64",
@@ -57,20 +55,8 @@ export const POST_FLOOR_APIS: readonly PostFloorApi[] = [
     "setFromHex",
   ]),
   ...methods("ReadableStream", ["values", "Symbol.asyncIterator"]),
-  ...[
-    "map",
-    "filter",
-    "take",
-    "drop",
-    "flatMap",
-    "reduce",
-    "toArray",
-    "forEach",
-    "some",
-    "every",
-    "find",
-    "Symbol.dispose",
-  ].map((name) => ({ iteratorHelper: name })),
+  { iteratorHelper: "Symbol.dispose" },
+  ...DELETABLE.map(postFloorApi),
 ];
 
 const FLOOR_ERROR = "floor-uncaught-error";
@@ -342,7 +328,7 @@ export const builtModule = async (options: EmbeddedWorkerOptions) =>
 
 export const exported = (module: string) =>
   JSON.parse(
-    module.replace(/^export default (\(\) => )?/, "").replace(/;$/, ""),
+    module.replace(/^export default (?:\(\) => )?/, "").replace(/;$/, ""),
   ) as string;
 
 export const floorConfig = (key: string, baseUrl: string): WebApiReadsConfig => ({

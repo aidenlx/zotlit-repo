@@ -13,6 +13,7 @@ import {
   compileManagedFrontmatterEntries,
 } from "@zotlit/templates/frontmatter";
 import type { FrontmatterField } from "@zotlit/templates/frontmatter";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import { createLiquidEngine } from "@zotlit/templates/liquid";
 
 import {
@@ -28,7 +29,11 @@ function compileFrontmatter(
 ) {
   return compileFrontmatterFields(
     fields.filter((field) => !RESERVED_KEYS.has(field.key)),
-    { liquid: createLiquidEngine(), javascript: options.javascript ?? true },
+    {
+      liquid: createLiquidEngine(),
+      javascript:
+        (options.javascript ?? true) ? grantJavaScriptTemplates() : undefined,
+    },
   ).compiled;
 }
 
@@ -395,7 +400,8 @@ describe("prepareManagedFrontmatter", () => {
   ) {
     return compileManagedFrontmatterEntries(entries, {
       liquid: createLiquidEngine(),
-      javascript: options.javascript ?? true,
+      javascript:
+        (options.javascript ?? true) ? grantJavaScriptTemplates() : undefined,
     });
   }
 

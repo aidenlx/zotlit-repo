@@ -25,10 +25,10 @@ const LIVE = "/docs/how-to/insert-citations";
 function problems(moves: Record<string, string>): string[] {
   const found: string[] = [];
   for (const [from, to] of Object.entries(moves)) {
-    if (!/^\/docs(\/[^/?#]+)*$/.test(from)) {
+    if (!/^\/docs(?:\/[^/?#]+)*$/.test(from)) {
       found.push(`${from} is not a bare /docs path`);
     }
-    if (!/^\/(docs|learn)(\/[^/?#]+)*$/.test(to)) {
+    if (!/^\/(?:docs|learn)(?:\/[^/?#]+)*$/.test(to)) {
       found.push(`${to} is not a bare /docs or /learn path`);
     }
     if (v1Destinations.has(from)) {

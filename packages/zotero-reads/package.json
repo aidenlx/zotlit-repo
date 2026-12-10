@@ -30,7 +30,6 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/web-library": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {

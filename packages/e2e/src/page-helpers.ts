@@ -1008,6 +1008,7 @@ export function createPageHelpers(
       };
     };
     const lines = view.data.split("\n");
+    // oxlint-disable-next-line zotlit-regex/dynamic-pattern -- page code has no imports, so the pattern of the note kind arrives as text
     const opens = new RegExp(kind.opens);
     const from = lines.flatMap((text, index) =>
       opens.test(text) ? [index] : [],
@@ -1016,6 +1017,7 @@ export function createPageHelpers(
       throw new Error(`Cannot reveal: no ${kind.name} in ${path}`);
     let to = from;
     if (kind.closes !== null) {
+      // oxlint-disable-next-line zotlit-regex/dynamic-pattern -- page code has no imports, so the pattern of the note kind arrives as text
       const closes = new RegExp(kind.closes);
       to = lines.findIndex((text, index) => index > from && closes.test(text));
       if (to === -1) to = lines.length - 1;

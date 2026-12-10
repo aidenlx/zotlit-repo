@@ -7,6 +7,8 @@ import type {
   ContractUnion,
 } from "#contract/ir.ts";
 
+import { regex } from "@zotlit/config/regex";
+
 import type { ContractRoot } from "../../src/contract/roots.ts";
 
 export interface JsonSchema {
@@ -284,7 +286,7 @@ function unionSchema(union: ContractUnion, context: SchemaContext): JsonSchema {
   return { anyOf: options, description };
 }
 
-const LINK_TAG = /\{@link\s+([^}\s]+)\}/g;
+const LINK_TAG = regex("\\{@link\\s+([^}\\s]+)}", "g");
 
 function normalizeDoc(text: string | undefined): string | undefined {
   return text

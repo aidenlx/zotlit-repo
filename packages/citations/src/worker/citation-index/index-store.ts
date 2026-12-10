@@ -152,7 +152,7 @@ export const makeIndexStore = Effect.fnUntraced(function* (
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
       const store = await opened?.catch(() => undefined);
-      store?.[Symbol.dispose]();
+      store?.close();
     }),
   );
 

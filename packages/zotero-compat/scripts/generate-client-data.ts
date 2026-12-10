@@ -1,6 +1,7 @@
-import { regex } from "arkregex";
 import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+
+import { regex } from "@zotlit/config/regex";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const clientRoot = join(packageRoot, "zotero-client");

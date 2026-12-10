@@ -23,6 +23,7 @@ import type {
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { TemplateFacade } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 
 import type { Profile, ProfileShareOptions } from "./service.ts";
 import type { ShareOutput } from "./share-profile-modal.ts";
@@ -138,7 +139,9 @@ effectIt.effect(
       controls.type(m.profile_share_description(), "Revised notes");
       yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
       const output = share.sent("clipboard")[0]!;
-      const parsed = new TemplateFacade().parseLiteratureNoteTemplate(output);
+      const parsed = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      }).parseLiteratureNoteTemplate(output);
       expect(parsed.manifest).toMatchObject({
         id,
         version: "1.2.4",
@@ -153,9 +156,9 @@ effectIt.effect(
       controls.toggle(m.profile_share_folders()).toggle(true);
       yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
       expect(
-        new TemplateFacade().parseLiteratureNoteTemplate(
-          share.sent("clipboard")[1]!,
-        ).manifest,
+        new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        }).parseLiteratureNoteTemplate(share.sent("clipboard")[1]!).manifest,
       ).toMatchObject({
         folder: "Books",
         importFolder: "Imported",
@@ -275,7 +278,7 @@ effectIt.effect(
       controls.toggle("venue-line").toggle(true);
       yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
       expect(
-        new TemplateFacade()
+        new TemplateFacade({ javascript: grantJavaScriptTemplates() })
           .parseLiteratureNoteTemplate(share.sent("clipboard")[0]!)
           .manifest.partials?.map(({ name }) => name),
       ).toEqual(["authors", "venue-line"]);
@@ -284,9 +287,10 @@ effectIt.effect(
       controls.toggle("authors").toggle(false);
       yield* Effect.promise(async () => controls.click(m.profile_share_copy()));
       expect(
-        new TemplateFacade().parseLiteratureNoteTemplate(
-          share.sent("clipboard")[1]!,
-        ).manifest.partials,
+        new TemplateFacade({
+          javascript: grantJavaScriptTemplates(),
+        }).parseLiteratureNoteTemplate(share.sent("clipboard")[1]!).manifest
+          .partials,
       ).toBeUndefined();
       modal.onClose();
     }),
@@ -306,7 +310,9 @@ effectIt.effect(
       );
 
       const plan = yield* sharePlan(f.profileService, id);
-      const shared = new TemplateFacade().parseLiteratureNoteTemplate(
+      const shared = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      }).parseLiteratureNoteTemplate(
         plan.render({
           version: "1.2.3",
           author: "",

@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { Clock, Config, Effect, Schema } from "effect";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -13,6 +12,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { regex } from "@zotlit/config/regex";
 
 export const DESKTOP_DIR_ENV = "ZOTLIT_DESKTOP_DIR";
 export const MEMORY_GATE_ENV = "ZOTLIT_MEMORY_GATE";

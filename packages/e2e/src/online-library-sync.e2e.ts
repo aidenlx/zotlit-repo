@@ -610,7 +610,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
               for (const item of items.values()) {
                 const { title } = item.fields as { title?: string };
                 const revision =
-                  /revision (\d+)$/.exec(title ?? "")?.[1] ?? "none";
+                  /(?<=revision )\d+$/.exec(title ?? "")?.[0] ?? "none";
                 const state = `${revision} ${item.dateModified.toString()}`;
                 counts[state] = (counts[state] ?? 0) + 1;
               }

@@ -78,6 +78,7 @@ jobs:
     needs: [plan, verify]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.obsidian == 'true' }}
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
       id-token: write
@@ -98,6 +99,7 @@ jobs:
     needs: [plan, verify]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.zotero == 'true' }}
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
       id-token: write
@@ -126,6 +128,7 @@ jobs:
     needs: [plan, verify]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.reader == 'true' }}
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
       id-token: write
@@ -146,6 +149,7 @@ jobs:
     needs: [plan, verify]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.outputs.resources == 'true' }}
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
       id-token: write

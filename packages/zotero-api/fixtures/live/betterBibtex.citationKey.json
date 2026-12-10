@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/better-bibtex/json-rpc",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Content-Type": "application/json"
+    },
+    "body": "{\"jsonrpc\":\"2.0\",\"method\":\"item.citationkey\",\"params\":[[\"1:RUGIER24\"]],\"id\":1}"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"jsonrpc\":\"2.0\",\"result\":{\"1:RUGIER24\":\"rougierTenSimpleRules2014\"},\"id\":1}"
+}

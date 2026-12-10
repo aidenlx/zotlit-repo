@@ -41,7 +41,6 @@
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
-    "arkregex": "catalog:",
     "drizzle-orm": "catalog:",
     "oxlint": "catalog:",
     "typescript": "catalog:",

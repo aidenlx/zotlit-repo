@@ -393,7 +393,9 @@ export function makeRenderSchedulerAtoms<
             failedRender(renderIdentity(request), {
               code: "render-error",
               message: error instanceof Error ? error.message : String(error),
-              evidence: engineEvidence(error),
+              evidence: engineEvidence(error, {
+                source: request.source,
+              }),
               part: "render",
             }),
           ),

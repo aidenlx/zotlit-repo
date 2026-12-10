@@ -1,5 +1,4 @@
-import { regex } from "arkregex";
-
+import { regex } from "@zotlit/config/regex";
 import { parseExpressionAst } from "@zotlit/filter-expression";
 import type { ExpressionNode } from "@zotlit/filter-expression";
 

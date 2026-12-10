@@ -13,10 +13,6 @@ import {
 } from "@zotlit/obsidian-kit/ensure-folder.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import {
-  FIELD_ZOTERO_KEY,
-  FIELD_ZOTERO_NOTE_KEY,
-} from "@zotlit/plugin-kernel/constants.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -25,6 +21,7 @@ import type { WorkLabelSource } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import { firstMatch, noteClues, planLinks } from "#core/link-notes/plan.ts";
+import { hasNoteIdentity } from "#core/note-identity.ts";
 
 export type LinkNotesServices =
   | CitationLookup
@@ -74,11 +71,7 @@ export const scanFolder = Effect.fn("LinkNotes.scanFolder")(function* (
     (file) =>
       Effect.gen(function* () {
         const frontmatter = (yield* metadata.fileCache(file))?.frontmatter;
-        if (
-          frontmatter &&
-          (Object.hasOwn(frontmatter, FIELD_ZOTERO_KEY) ||
-            Object.hasOwn(frontmatter, FIELD_ZOTERO_NOTE_KEY))
-        )
+        if (frontmatter && hasNoteIdentity(frontmatter))
           return { file, clues: null };
         const text = yield* vault.cachedRead(file);
         return {

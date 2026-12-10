@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -14,6 +13,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 
 import { EXIT_ADMISSION_BLOCKED } from "@zotlit/config/memory-gate";
+import { regex } from "@zotlit/config/regex";
 
 export const WORKTREE_VOLUME_PREFIX = "zotlit-e2e-worktree-";
 export const WORKTREE_PATH_LABEL = "org.zotlit.e2e.worktree-path";
@@ -257,7 +257,7 @@ export function removeDockerObject(
     return undefined;
   } catch (error) {
     const stderr = String((error as { stderr?: unknown }).stderr ?? error);
-    if (/no such (volume|image)/i.test(stderr)) return undefined;
+    if (/no such (?:volume|image)/i.test(stderr)) return undefined;
     return stderr.trim().split("\n")[0];
   }
 }

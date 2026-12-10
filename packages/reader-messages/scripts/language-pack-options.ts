@@ -6,6 +6,7 @@ export const INCLUDE_MESSAGE_PREFIXES = [
   "pdf_reader_",
   "reader_",
   "notice_startup_",
+  "notice_below_floor_",
   "notice_language_pack_",
   "settings_language_pack_",
   "settings_log_",
@@ -20,6 +21,7 @@ export const INCLUDE_MESSAGES = [
   "settings_advanced_logging_heading",
   "settings_advanced_recovery_heading",
   "notice_export_log_file_failed",
+  "notice_file_saved_in_vault",
   "notice_open_log_file_failed",
 ] as const;
 

@@ -77,6 +77,10 @@ export class MockVault implements VaultSource {
     return this.createFile(path, content);
   }
 
+  async createBinary(path: string): Promise<TFile> {
+    return Promise.reject(new Error(`The mock writes no binary file: ${path}`));
+  }
+
   getAbstractFileByPathInsensitive(path: string): TAbstractFile | null {
     return (
       this.getAbstractFileByPath(path) ??

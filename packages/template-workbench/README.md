@@ -60,11 +60,12 @@ The complete source is the authority ([ADR 0032](../../docs/adr/0032-the-templat
 - `manifestNodeRange(source, path)` — the source range one manifest node covers,
   so a host can tell which manifest value an editor position sits in.
 - `manifestScalarSlice(source, path)` — the region a pane edits a manifest
-  scalar through, so the note-name template is edited as template source. A
-  block scalar's one content line is `literal`, which YAML holds as written;
-  any other scalar is the whole scalar, quotes included, which the pane shows
-  through the scalar codec. It answers null for a value that is not a scalar or
-  one of several lines, which leaves that value to Advanced. The
+  scalar through, so the note-name template is edited as template source. The
+  region is the whole scalar: a block scalar from its header to its last
+  content line (`block: true`), which the pane shows through the block codec,
+  and any other scalar with its quotes, which the pane shows through the scalar
+  codec. It answers null for a value that is not a scalar or one of several
+  lines, which leaves that value to Advanced. The
   controller keeps it as the `filename` slice and reports it through
   `filenameSlice`.
 - `managedFrontmatterEntries(source)` — every Managed Frontmatter entry the
@@ -250,12 +251,26 @@ runs it; the End-to-end Run covers what a reader sees.
 
 ## Render
 
-`engineEvidence(error)` takes the engine's own account — message, name, stack,
+`engineEvidence(error, template)` takes the engine's own account — message, name, stack,
 the chain behind it, a caret excerpt, and the location the engine named — at
-the boundary that catches a failure, before a diagnostic reduces it to one
-message. The scheduler pairs it with that attempt through `captureRenderReport`
-and hands the result's diagnostics a `report`; `formatRenderReport` is the one
-serializer, so displayed and copied text are the same string. Its labels and
+the boundary that catches a render failure, before a diagnostic reduces it to
+one message; `parseEvidence` does the same at a call that parses a template
+document. Each also makes the public part that the copied report prints. It
+holds the engine message only for an error that a parse of a template source
+threw: a document parse, or a parse that `parseTemplateSource` of
+`@zotlit/templates` recorded with the source it read. After a JSON-e syntax
+error, the expressions of that property are parsed again by themselves, with no
+data in scope, and a parse that fails with json-e's own message is recorded. It also holds the error
+classes, the location where the engine gives a position, and lines that our code
+cuts from a template source: for a recorded parse, from the source it read; for
+a Liquid runtime failure, from the Profile document, when the whole source that
+Liquid parsed occurs in it exactly once. A body with a Managed Block or a partial
+written as an escaped YAML string gets no runtime excerpt. A missing partial, an
+Eta runtime failure and a JSON-e failure have no location and no excerpt. The scheduler pairs it with that attempt
+through `captureRenderReport` and hands the result's diagnostics a `report`;
+`formatRenderReport` is the one serializer, so displayed and copied text are
+the same string. It takes only the public part of a report, and each line it
+joins is `ReportText`. Its labels and
 its `unavailable` marker stay English: a report travels to an issue or the
 community, where one format keeps reports comparable. A scheduler's
 `reportContext` names the Template Document, language, rendering root, Item,

@@ -1,3 +1,4 @@
+import { dynamicRegExp } from "@zotlit/config/regex";
 import {
   isIdentifierName,
   parseExpressionAst,
@@ -844,7 +845,11 @@ class Validator<Item, Needs> {
 
   #regexp(ast: Extract<ExpressionNode, { type: "regexp" }>): RegExp {
     try {
-      return new RegExp(ast.source, ast.flags);
+      return dynamicRegExp(
+        "a pattern that the user wrote in the filter",
+        ast.source,
+        ast.flags,
+      );
     } catch (thrown) {
       const reason = thrown instanceof Error ? thrown.message : String(thrown);
       return fail({

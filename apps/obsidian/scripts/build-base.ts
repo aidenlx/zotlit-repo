@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import type { PluginOption } from "vite";
 
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
+import { parseDocsSiteUrl } from "@zotlit/scripts/docs-site-url";
 import { parseMinElectronVersion } from "@zotlit/scripts/obsidian-manifest";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 import type { Runtime } from "@zotlit/scripts/runtime-table";
@@ -85,16 +86,4 @@ function parseCloudLine(
     );
   }
   return value;
-}
-
-function parseDocsSiteUrl(value: string | undefined): string {
-  const fallback = "https://zotlit.com";
-  if (!value) return fallback;
-  const url = new URL(value);
-  if (url.pathname !== "/" || url.search || url.hash) {
-    throw new Error(
-      `DOCS_SITE_URL must be an origin with no path, got ${JSON.stringify(value)}`,
-    );
-  }
-  return url.origin;
 }

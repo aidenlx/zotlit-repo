@@ -6,6 +6,7 @@ import type {
 import { describe, expect, it } from "vitest";
 
 import { TemplateEngine as EtaEngine } from "@zotlit/templates";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import { createLiquidEngine } from "@zotlit/templates/liquid";
 
 import type { FieldInsertionContext } from "./field-insertion.ts";
@@ -80,7 +81,10 @@ describe("fieldForm", () => {
         const rendered: unknown =
           engine === "liquid"
             ? await createLiquidEngine().parseAndRender(snippet, { zt })
-            : new EtaEngine().renderString(snippet, zt);
+            : new EtaEngine(grantJavaScriptTemplates()).renderString(
+                snippet,
+                zt,
+              );
         return String(rendered);
       };
 

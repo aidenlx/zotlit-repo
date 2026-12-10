@@ -1,7 +1,8 @@
-import { regex } from "arkregex";
 import { cp, lstat, mkdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+
+import { regex } from "@zotlit/config/regex";
 
 import type { FixtureLayout } from "./layout.ts";
 

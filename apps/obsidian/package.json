@@ -7,6 +7,7 @@
   "type": "module",
   "imports": {
     "#obsidian/*": "./src/obsidian/*",
+    "#package-manifest": "./package.json",
     "#scripts/*": "./scripts/*",
     "#*": "./src/*"
   },
@@ -54,9 +55,7 @@
     "@zotlit/templates": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
-    "arkregex": "catalog:",
     "effect": "catalog:",
-    "eta": "catalog:",
     "preact": "catalog:",
     "react-textarea-autosize": "^8.5.9",
     "scheduler": "catalog:",

@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { App } from "obsidian";
 import { beforeEach, expect, it, onTestFailed } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import { makeItem } from "@zotlit/db/item-options-fixture";
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -93,7 +94,7 @@ async function tailwind(html: string): Promise<string> {
     base: dirname(theme),
     onDependency: () => {},
   });
-  const candidates = [...html.matchAll(/class="([^"]*)"/g)].flatMap(
+  const candidates = [...html.matchAll(regex('class="([^"]*)"', "g"))].flatMap(
     ([, value]) => value!.split(/\s+/),
   );
   return compiler.build(candidates);

@@ -3,10 +3,10 @@ import type { UserConfig } from "vite";
 
 import { effectEntry, effectEntryCheck } from "@zotlit/plugin-kernel/vite";
 import { RUNTIMES } from "@zotlit/scripts/runtime-table";
+import type { EmbeddedWorkerOptions } from "@zotlit/scripts/shell/embedded-worker";
 
 import { pluginCode } from "./build-base.ts";
 import { workerContractIR } from "./contract-ir.ts";
-import type { EmbeddedWorkerOptions } from "./embedded-worker.ts";
 
 export function desktopReadsRoot(
   mode: string,

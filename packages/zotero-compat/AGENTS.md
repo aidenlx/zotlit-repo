@@ -33,7 +33,7 @@ File paths are under `chrome/content/zotero/` unless they start with `test/`. Th
 
 - `strToMultipart` resolves the requested language as the client does and compiles the month and day patterns of each resolved language once. `en-US` is the one default (`DEFAULT_DATE_LOCALE` in `src/date-locale.ts`).
 - The client trims and normalises (NFC) a field value, a creator's first, last and single name, a tag name, a collection name and the annotation author name, text, comment, colour, page label and sort index. It does not normalise the note HTML (`cleanNoteText` trims it and removes control characters), the annotation position, the relation URIs or the attachment file name, path and content type.
-- The month names and day suffixes go into the patterns unescaped, as the client builds them: `ja-JP` month names add capture groups, and a `.` suffix (`de`) matches any character. This is an exception to the regex rule of escaping dynamic text, kept for fidelity; `src/multipart-date.test.ts` pins the `de` case.
+- The month names and day suffixes go into the patterns unescaped, as the client builds them: `ja-JP` month names add capture groups, and a `.` suffix (`de`) matches any character. `dynamicRegExp` builds these patterns in `src/date-locale.ts`; `src/multipart-date.test.ts` pins the `de` case.
 - The month pattern uses the runtime's letter class `\p{L}` and counts a letter outside the Basic Multilingual Plane as a separator, because the client matches letters in the Basic Multilingual Plane only.
 - `noteToTitle` reads the note in linear time with no recursion and no dependency: it leaves out tags and comments, reads a `>` in a quoted attribute value and an unclosed tag at the end as the HTML tokenizer does, keeps the text of `script` and `style`, and decodes numeric references as the HTML parser does (the replacement table for 0x80 to 0x9F; U+FFFD for 0, a surrogate and a code point above U+10FFFF; a control character or a noncharacter is kept), `&apos;` and the 252 named references of HTML 4 with their semicolon, and the legacy names that HTML also reads without it.
 
@@ -75,9 +75,9 @@ The replica has other differences that no function of this package computes (loc
 
 ## Third-party dependencies
 
-| Package    | Reason                                                                                  | Size in the Worker bundle                                                                                                         |
-| ---------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `arkregex` | typed capture groups of the date and ISBN patterns, as the repository's regex rule asks | under 100 B minified; the Worker bundle already held it through `@zotlit/zotero-types` and `@zotlit/db`, so this package adds 0 B |
+| Package    | Reason                                                                             | Size in the Worker bundle                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `arkregex` | typed capture groups of the date and ISBN patterns, through `@zotlit/config/regex` | under 100 B minified; the Worker bundle already held it through `@zotlit/zotero-types` and `@zotlit/db`, so this package adds 0 B |
 
 ## Update to a new Zotero version
 

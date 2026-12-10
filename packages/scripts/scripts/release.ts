@@ -1,4 +1,5 @@
-import type { ReleaseLine } from "#release/lines";
+import type { NextVersion } from "#release/bump";
+import type { Product, ReleaseLine } from "#release/lines";
 import type {
   ChangelogEntry,
   Messages,
@@ -10,7 +11,7 @@ import * as p from "@clack/prompts";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { prerelease, valid } from "semver";
+import { prerelease } from "semver";
 import { $ } from "zx";
 
 import { SOURCE_REPOSITORY } from "@zotlit/config/repositories";
@@ -22,16 +23,18 @@ import { parseReleaseArgs, RELEASE_USAGE } from "#release/args";
 import {
   bumpOptions,
   lineConflict,
+  nextVersion,
   preidOf,
   resolveVersionSpec,
 } from "#release/bump";
-import { releaseLine, releaseTag } from "#release/lines";
+import { PRODUCTS, releaseLine, releaseTag } from "#release/lines";
 import {
   changelogText,
   changeSubjects,
   isReleaseBase,
   nightlyLine,
   packBump,
+  recoverySteps,
   RELEASE_BASES,
   releasePrBody,
 } from "#release/prepare";
@@ -45,15 +48,13 @@ if (flags.help) {
 
 const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 
-type AppName = "obsidian" | "zotero" | "reader" | "resources";
-
 interface AppMeta {
-  name: AppName;
+  name: Product;
   display: string;
   pkgPath: string;
 }
 
-const APPS: Record<AppName, AppMeta> = {
+const APPS: Record<Product, AppMeta> = {
   obsidian: {
     name: "obsidian",
     display: "@zotlit/obsidian",
@@ -79,7 +80,7 @@ const APPS: Record<AppName, AppMeta> = {
 interface Bump {
   app: AppMeta;
   current: string;
-  next: string;
+  next: NextVersion;
   reason?: string;
 }
 
@@ -93,13 +94,10 @@ if (!isReleaseBase(base)) {
 const releaseBranch: ReleaseBase = base;
 const dryRun = flags["dry-run"];
 
-const requested: Partial<Record<AppName, string>> = {
-  ...(flags.obsidian !== undefined && { obsidian: flags.obsidian }),
-  ...(flags.zotero !== undefined && { zotero: flags.zotero }),
-  ...(flags.reader !== undefined && { reader: flags.reader }),
-  ...(flags.resources !== undefined && { resources: flags.resources }),
-};
-const interactive = Object.keys(requested).length === 0;
+const requested = (Object.keys(PRODUCTS) as Product[]).filter(
+  (name) => flags[name] !== undefined,
+);
+const interactive = requested.length === 0;
 const git = $({ cwd: workspaceRoot, quiet: true });
 
 p.intro(interactive ? "ZotLit release" : "ZotLit release (non-interactive)");
@@ -112,16 +110,16 @@ if (branch !== releaseBranch) {
   );
 }
 await assertInSyncWithOrigin(releaseBranch);
-await git`git fetch -q --tags origin`;
+await git`git fetch --tags origin`;
 
 const targets: AppMeta[] = interactive
   ? await pickApps()
-  : (Object.keys(requested) as AppName[]).map((name) => APPS[name]);
+  : requested.map((name) => APPS[name]);
 
 const bumps: Bump[] = [];
 for (const app of targets) {
   const current = (await readPackageJson(app.pkgPath)).version;
-  const spec = requested[app.name];
+  const spec = flags[app.name];
   const zotlit = bumps.find((b) => b.app.name === "obsidian")?.next;
   const line =
     app.name === "resources" && zotlit !== undefined
@@ -155,6 +153,8 @@ async function completeRelease(): Promise<void> {
   const releaseRef = `release/${bumps.map((b) => `${b.app.name}-${b.next}`).join("+")}`;
   const stagedPaths = new Set<string>();
   const s = p.spinner();
+  const title = `chore: release ${summary}`;
+  const bodyPath = join(workspaceRoot, ".scratch/release-pr.md");
 
   await git`git switch -q -c ${releaseRef}`;
   try {
@@ -177,31 +177,41 @@ async function completeRelease(): Promise<void> {
     await $({
       cwd: workspaceRoot,
       stdio: "inherit",
-    })`git commit -q -m ${`chore: release ${summary}`}`;
+    })`git commit -q -m ${title}`;
+    await mkdir(dirname(bodyPath), { recursive: true });
+    await writeFile(bodyPath, await releaseBody());
   } catch (error) {
     await abandon(releaseRef);
     throw error;
   }
 
-  const body = await releaseBody();
-  const title = `chore: release ${summary}`;
   if (dryRun) {
-    const bodyPath = join(workspaceRoot, ".scratch/release-pr.md");
-    await mkdir(dirname(bodyPath), { recursive: true });
-    await writeFile(bodyPath, body);
     p.outro(
       `Dry run: the version commit is on the local branch ${releaseRef}, and the body of the pull request "${title}" is in ${bodyPath}. Nothing was pushed. Return with \`git switch ${releaseBranch} && git branch -D ${releaseRef}\`.`,
     );
     return;
   }
 
-  await git`git push -q -u origin ${releaseRef}`;
-  const url = (
-    await git`gh pr create --repo ${SOURCE_REPOSITORY} --base ${releaseBranch} --head ${releaseRef} --title ${title} --body ${body}`
-  ).stdout.trim();
+  const stopped = (step: string, stderr: string, pushed: boolean) =>
+    fail(
+      `${step} failed: ${stderr.trim()}\n\n${recoverySteps({
+        base: releaseBranch,
+        branch: releaseRef,
+        createPullRequest: `gh pr create --repo ${SOURCE_REPOSITORY} --base ${releaseBranch} --head ${releaseRef} --title "${title}" --body-file ${bodyPath}`,
+        pushed,
+      })}`,
+    );
+  const push = await git({
+    nothrow: true,
+  })`git push -q -u origin ${releaseRef}`;
+  if (push.exitCode !== 0) stopped("The push", push.stderr, false);
+  const created = await git({
+    nothrow: true,
+  })`gh pr create --repo ${SOURCE_REPOSITORY} --base ${releaseBranch} --head ${releaseRef} --title ${title} --body-file ${bodyPath}`;
+  if (created.exitCode !== 0) stopped("gh pr create", created.stderr, true);
 
   p.outro(
-    `Opened ${url}. Its CI and the Release Check run the release gate. When it merges into ${releaseBranch}, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.`,
+    `Opened ${created.stdout.trim()}. Its CI and the Release Check run the release gate. After it merges into ${releaseBranch} and the maintainer approves the run in the environment release, release.yml publishes ${summary}: each plugin's npm package, shell and tag in its publish repository, and the release tags here.`,
   );
 }
 
@@ -330,6 +340,9 @@ async function abandon(releaseRef: string): Promise<void> {
   await git({ nothrow: true })`git reset -q --hard`;
   await git({ nothrow: true })`git switch -q ${releaseBranch}`;
   await git({ nothrow: true })`git branch -q -D ${releaseRef}`;
+  p.log.error(
+    `The release stopped before the push. The script deleted ${releaseRef} and returned to ${releaseBranch}. Fix the cause, then run pnpm release again.`,
+  );
 }
 
 async function pickApps(): Promise<AppMeta[]> {
@@ -354,8 +367,8 @@ async function pickVersion(
   app: AppMeta,
   current: string,
   line?: ReleaseLine,
-): Promise<string | null> {
-  const options = [
+): Promise<NextVersion | null> {
+  const options: { value: NextVersion | "custom"; label: string }[] = [
     ...bumpOptions(current, line).map(({ kind, version }) => ({
       value: version,
       label: `${kind} (${version})`,
@@ -370,18 +383,21 @@ async function pickVersion(
   if (picked !== "custom") return picked;
   const custom = await p.text({
     message: "Enter custom version",
-    validate: (val) => (valid(val) ? undefined : "Invalid semver version"),
+    validate: (val) =>
+      nextVersion(current, val)
+        ? undefined
+        : `Enter a semver version greater than ${current}`,
   });
   if (p.isCancel(custom)) return null;
-  return valid(custom);
+  return nextVersion(current, custom);
 }
 
-function resolveSpec(app: AppMeta, current: string, spec: string): string {
+function resolveSpec(app: AppMeta, current: string, spec: string): NextVersion {
   const next = resolveVersionSpec(current, spec);
   if (next === null) {
     const kinds = bumpOptions(current).map(({ kind }) => kind);
     fail(
-      `--${app.name} ${spec}: expected a semver version or one of ${kinds.join(", ")} (current ${current}).`,
+      `--${app.name} ${spec}: expected a semver version greater than the current version ${current}, or one of ${kinds.join(", ")}.`,
     );
   }
   p.log.info(`${app.display}: ${current} → ${next}`);
@@ -463,7 +479,7 @@ async function readPackageJson(
 
 async function writePackageVersion(
   path: string,
-  version: string,
+  version: NextVersion,
 ): Promise<void> {
   const pkg = await readPackageJson(path);
   pkg.version = version;

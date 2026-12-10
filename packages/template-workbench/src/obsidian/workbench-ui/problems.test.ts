@@ -62,7 +62,7 @@ describe("problemText", () => {
     expect(text).toContain(
       "illegal tag: {% for annotation i zt.annotations %}",
     );
-    expect(text).toContain(failure.evidence!.stack);
+    expect(text).toContain(failure.evidence!.public!.excerpt);
   });
 
   it("shows an unclassified engine error instead of replacing its cause", () => {

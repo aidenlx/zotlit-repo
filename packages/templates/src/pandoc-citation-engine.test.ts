@@ -6,6 +6,7 @@ import {
 } from "@zotlit/shared/__fixtures__/matchers";
 
 import { TemplateFacade } from "./facade.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 
 const citation = {
   item: { citationKey: "doe2024" },
@@ -21,7 +22,7 @@ function render(
   source: string,
   citations: unknown = [citation],
 ): string {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   facade.define("cite", source, language);
   return facade.render("cite", { citations });
 }

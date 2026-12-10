@@ -6,7 +6,8 @@ import type {
 import { isolateHistory } from "@codemirror/commands";
 import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { regex } from "arkregex";
+
+import { regex } from "@zotlit/config/regex";
 
 import type { CompletionPresentation } from "./field-popup.ts";
 import { syntaxCompletion } from "./field-popup.ts";

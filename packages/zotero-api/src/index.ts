@@ -1,0 +1,35 @@
+import { HttpApi } from "effect/http-api";
+
+import { BetterBibtex } from "./better-bibtex.ts";
+import { LocalRead } from "./local-read.ts";
+import { LocalWrite } from "./local-write.ts";
+import { WebApi } from "./web-api.ts";
+
+export { BETTER_CSL_JSON, BetterBibtex } from "./better-bibtex.ts";
+export { WEB_API_ORIGIN, localOrigin, makeClient } from "./client.ts";
+export { supportedVersions } from "./compat.ts";
+export { LocalRead } from "./local-read.ts";
+export {
+  AnnotationDraft,
+  ItemPatch,
+  LocalWrite,
+  WriteResult,
+} from "./local-write.ts";
+export {
+  Collection,
+  CslItem,
+  Group,
+  Item,
+  KeyDescription,
+  VersionMap,
+} from "./object.ts";
+export { Source } from "./source.ts";
+export { DeletionList, SettingList, WebApi } from "./web-api.ts";
+
+export const ZoteroWebApi = HttpApi.make("ZoteroWebApi").add(WebApi);
+
+export const ZoteroLocalApi = HttpApi.make("ZoteroLocalApi").add(
+  LocalRead,
+  LocalWrite,
+  BetterBibtex,
+);

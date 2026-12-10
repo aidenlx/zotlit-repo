@@ -1,22 +1,21 @@
-import { inc, prerelease, valid } from "semver";
+import { gt, inc, prerelease, valid } from "semver";
 
 import type { ReleaseLine } from "./lines.ts";
 import { releaseLine } from "./lines.ts";
 
-export type BumpKind =
-  | "patch"
-  | "minor"
-  | "major"
-  | "prepatch"
-  | "preminor"
-  | "premajor"
-  | "prerelease";
+declare const greaterThanCurrent: unique symbol;
 
-export function preidOf(current: string): string {
-  return prerelease(current)?.[0]?.toString() ?? "beta";
+export type NextVersion = string & { readonly [greaterThanCurrent]: true };
+
+export function nextVersion(
+  current: string,
+  version: string | null,
+): NextVersion | null {
+  const next = valid(version);
+  return next !== null && gt(next, current) ? (next as NextVersion) : null;
 }
 
-const ALL_KINDS: readonly BumpKind[] = [
+export const BUMP_KINDS = [
   "patch",
   "minor",
   "major",
@@ -24,17 +23,25 @@ const ALL_KINDS: readonly BumpKind[] = [
   "preminor",
   "premajor",
   "prerelease",
-];
+] as const;
+
+export type BumpKind = (typeof BUMP_KINDS)[number];
+
+export const STABLE_ONLY_BUMPS: readonly BumpKind[] = ["patch", "prepatch"];
+
+export function preidOf(current: string): string {
+  return prerelease(current)?.[0]?.toString() ?? "beta";
+}
 
 export function bumpOptions(
   current: string,
   line?: ReleaseLine,
-): { kind: BumpKind; version: string }[] {
+): { kind: BumpKind; version: NextVersion }[] {
   const hidden = new Set<BumpKind>(
-    prerelease(current) !== null ? ["patch", "prepatch"] : [],
+    prerelease(current) !== null ? STABLE_ONLY_BUMPS : [],
   );
-  return ALL_KINDS.filter((kind) => !hidden.has(kind)).flatMap((kind) => {
-    const version = inc(current, kind, preidOf(current));
+  return BUMP_KINDS.filter((kind) => !hidden.has(kind)).flatMap((kind) => {
+    const version = nextVersion(current, inc(current, kind, preidOf(current)));
     return version && (line === undefined || releaseLine(version) === line)
       ? [{ kind, version }]
       : [];
@@ -55,7 +62,7 @@ export function lineConflict(next: {
 export function resolveVersionSpec(
   current: string,
   spec: string,
-): string | null {
+): NextVersion | null {
   const offered = bumpOptions(current).find(({ kind }) => kind === spec);
-  return offered ? offered.version : valid(spec);
+  return offered ? offered.version : nextVersion(current, spec);
 }

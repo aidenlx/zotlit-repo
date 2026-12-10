@@ -14,22 +14,27 @@
     "./oxfmt": "./oxfmt.base.ts",
     "./vitest": "./vitest.base.ts",
     "./memory-gate": "./memory-gate.ts",
+    "./regex": "./src/worker/regex.ts",
     "./repositories": "./src/worker/repositories.ts",
     "./oxlint-plugin-code": "./oxlint-plugin-code.ts",
+    "./oxlint-configs": "./oxlint-configs.ts",
     "./oxlint-secrets": "./oxlint-secrets.ts",
+    "./oxlint-test-rules": "./oxlint-test-rules.ts",
+    "./restrict-imports": "./restrict-imports.ts",
     "./runtime-zones": "./runtime-zones.ts"
   },
   "scripts": {
     "test": "node --test"
   },
   "dependencies": {
+    "arkregex": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/tsgo": "catalog:",
     "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
-    "arkregex": "catalog:",
+    "jsonc-parser": "catalog:",
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",

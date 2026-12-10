@@ -7,10 +7,10 @@ import {
   getPackageRoot,
   getWorkspaceRoot,
 } from "@zotlit/scripts/package-roots";
+import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 
 import { acceptedBinaries } from "../accepted-binaries.ts";
-import { embeddedWorker } from "../embedded-worker.ts";
 import { webWorkerRoots } from "../web-worker.ts";
 
 export const packageRoot = getPackageRoot(import.meta.filename);

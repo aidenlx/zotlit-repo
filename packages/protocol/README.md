@@ -5,28 +5,21 @@ Shared wire contracts for the Zotero companion and Obsidian plugin.
 ## Protocol version
 
 `src/version.ts` exports `PROTOCOL_VERSION`, a hand-bumped integer for the
-**HTTP** wire format. Bump it when an HTTP body/header shape changes
-(`src/notify.ts` or the `*RequestSchema` bodies in `src/url.ts`) in a way that
-breaks an older peer. An optional field that an older peer ignores, and whose
-absence the newer peer handles, needs no bump. The
-`obsidian://zotlit/*` URL transport is unversioned and permanent, so a URL-only
-change never bumps it — see `GLOSSARY.md`.
+**HTTP** wire format. The `obsidian://zotlit/*` URL transport is unversioned and
+permanent — see `GLOSSARY.md`.
 
-After changing an HTTP wire shape:
+After changing an HTTP wire shape (`src/notify.ts`, `src/note-status.ts` or the
+`*RequestSchema` bodies in `src/url.ts`):
 
-1. Update `PROTOCOL_VERSION` in `src/version.ts`.
-2. Update the inline wire-format snapshot:
+1. Update `src/http-surface.json`, and review its diff:
 
    ```sh
-   pnpm --filter @zotlit/protocol exec vitest run src/wire-format.test.ts -u
+   pnpm --filter @zotlit/protocol exec vitest run -u
    ```
 
-3. Review the diff in `src/wire-format.test.ts`.
-4. Run the package test:
+2. Commit, then compare it with the latest plugin and Companion releases. The
+   check says whether the change in the file needs a bump of `PROTOCOL_VERSION`:
 
    ```sh
-   pnpm --filter @zotlit/protocol test
+   pnpm lint:format-versions
    ```
-
-The snapshot includes both the wire surface and the protocol version, so review
-should show the schema/action change and the matching version bump together.

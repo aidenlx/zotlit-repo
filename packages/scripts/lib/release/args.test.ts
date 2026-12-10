@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { parseReleaseArgs } from "./args.ts";
+import { parseReleaseArgs, RELEASE_EXAMPLES, RELEASE_USAGE } from "./args.ts";
+import { resolveVersionSpec } from "./bump.ts";
 
 describe("parseReleaseArgs", () => {
   it("defaults to base next, no dry run, no help and no app", () => {
@@ -35,6 +36,18 @@ describe("parseReleaseArgs", () => {
   it("reads --help and -h", () => {
     expect(parseReleaseArgs(["--help"]).help).toBe(true);
     expect(parseReleaseArgs(["-h"]).help).toBe(true);
+  });
+
+  it.each(RELEASE_EXAMPLES)("reads the example %s of the help", (example) => {
+    const {
+      base,
+      "dry-run": dryRun,
+      ...apps
+    } = parseReleaseArgs(example.split(" "));
+    expect({ base, dryRun }).toEqual({ base: "next", dryRun: false });
+    for (const spec of Object.values(apps))
+      expect(resolveVersionSpec("2.2.4", String(spec))).not.toBeNull();
+    expect(RELEASE_USAGE).toContain(`pnpm release ${example}`);
   });
 
   it("refuses an unknown flag", () => {

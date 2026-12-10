@@ -31,9 +31,6 @@
     "lint": "oxlint",
     "test": "vitest run"
   },
-  "dependencies": {
-    "arkregex": "catalog:"
-  },
   "devDependencies": {
     "@types/node": "catalog:",
     "@zotlit/config": "workspace:*",

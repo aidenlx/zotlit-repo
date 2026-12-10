@@ -1,6 +1,6 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 
-import { readDatabaseLayout } from "#layout/index.ts";
+import { readLayoutStamps } from "#layout/index.ts";
 
 export const SUPPORTED_SCHEMA_VERSIONS = {
   userdata: { min: 125, max: 131 },
@@ -14,7 +14,7 @@ export interface ZoteroSchemaVersions {
 }
 
 export function getSchemaVersions(db: ZoteroDatabase): ZoteroSchemaVersions {
-  const { userdata, compatibility } = readDatabaseLayout(db).versions;
+  const { userdata, compatibility } = readLayoutStamps(db);
   const supported =
     inRange(userdata, SUPPORTED_SCHEMA_VERSIONS.userdata) &&
     inRange(compatibility, SUPPORTED_SCHEMA_VERSIONS.compatibility);

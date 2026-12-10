@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/better-bibtex/json-rpc",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Content-Type": "application/json"
+    },
+    "body": "{\"jsonrpc\":\"2.0\",\"method\":\"item.export\",\"params\":[[\"rougierTenSimpleRules2014\"],\"f4b52ab0-f878-4556-85a0-c7aeedd09dfc\",1],\"id\":1}"
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"jsonrpc\":\"2.0\",\"result\":\"[\\n  {\\\"id\\\":\\\"rougierTenSimpleRules2014\\\",\\\"abstract\\\":\\\"Fixture abstract: a figure carries the argument of a paper at a glance, so each rule keeps one message per figure.\\\",\\\"author\\\":[{\\\"family\\\":\\\"Rougier\\\",\\\"given\\\":\\\"Nicolas P.\\\"},{\\\"family\\\":\\\"Droettboom\\\",\\\"given\\\":\\\"Michael\\\"},{\\\"family\\\":\\\"Bourne\\\",\\\"given\\\":\\\"Philip E.\\\"}],\\\"citation-key\\\":\\\"rougierTenSimpleRules2014\\\",\\\"container-title\\\":\\\"PLOS Computational Biology\\\",\\\"issued\\\":{\\\"date-parts\\\":[[\\\"2014\\\"]]},\\\"title\\\":\\\"Ten Simple Rules for Better Figures\\\",\\\"type\\\":\\\"article-journal\\\"}\\n]\\n\",\"id\":1}"
+}

@@ -1,4 +1,5 @@
 
+import { regex } from "@zotlit/config/regex";
 import type { CslItemData } from "@zotlit/db";
 
 import type { SeededWork } from "@zotlit/zotero-reads/__fixtures__/in-process.ts";
@@ -31,7 +32,7 @@ export interface CitedWork {
 
 export const citedWorks = new Map<string, CitedWork>();
 
-const LOCAL_API_ITEMS = /^\/api\/(?:users\/0|groups\/(\d+))\/items$/;
+const LOCAL_API_ITEMS = regex("^/api/(?:users/0|groups/(\\d+))/items$");
 
 export const answerZotero: typeof globalThis.fetch = (input) => {
   const url = new URL(input instanceof Request ? input.url : input);
@@ -42,7 +43,18 @@ export const answerZotero: typeof globalThis.fetch = (input) => {
     .split(",")
     .flatMap((key) => {
       const cited = citedWorks.get(formatIndexedKey(key, groupID));
-      return cited ? [{ key, csljson: JSON.stringify([cited.csl]) }] : [];
+      return cited
+        ? [
+            {
+              key,
+              library:
+                groupID === null
+                  ? { type: "user", id: 0 }
+                  : { type: "group", id: groupID },
+              csljson: JSON.stringify([cited.csl]),
+            },
+          ]
+        : [];
     });
   return Promise.resolve(Response.json(held));
 };

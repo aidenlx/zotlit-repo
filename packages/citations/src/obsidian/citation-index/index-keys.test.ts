@@ -46,7 +46,7 @@ function failingStore(store: MemoryStore) {
             : store.put(record),
         drop: (path: string) => store.drop(path),
         clear: () => store.clear(),
-        [Symbol.dispose]() {},
+        close() {},
       }),
   };
 }

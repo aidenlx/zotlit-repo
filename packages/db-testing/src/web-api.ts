@@ -1,6 +1,6 @@
-import { regex } from "arkregex";
 import type { DatabaseSync } from "node:sqlite";
 
+import { regex } from "@zotlit/config/regex";
 import { isMultipartDate } from "@zotlit/zotero-types/date";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 import type {
@@ -274,7 +274,7 @@ function exportItems(
       let text = String(value);
       if (dateFields.has(fieldName) && isMultipartDate(text)) {
         if (fieldName === "date") {
-          parsedDate = text.slice(0, 10).replace(/(-00)+$/, "");
+          parsedDate = text.slice(0, 10).replace(/(?:-00)+$/, "");
         }
         text = text.slice(11);
       }

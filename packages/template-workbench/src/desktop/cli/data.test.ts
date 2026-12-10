@@ -42,6 +42,7 @@ import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pre
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { TemplateEngine } from "@zotlit/templates";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -354,7 +355,7 @@ describe("registered field discovery", () => {
       Effect.gen(function* () {
         const fixture = yield* scopedFixture();
         const run = registeredData(fixture.deps);
-        const engine = new TemplateEngine();
+        const engine = new TemplateEngine(grantJavaScriptTemplates());
         const present = (yield* run({
           key: "MAIN2345",
           root: "note",

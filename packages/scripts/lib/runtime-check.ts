@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import { execFile } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
@@ -7,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
 
+import { regex } from "@zotlit/config/regex";
 import type { Capability, ZoneName } from "@zotlit/config/runtime-zones";
 import { FOLDER_ZONES, ZONES } from "@zotlit/config/runtime-zones";
 
@@ -44,6 +44,9 @@ const EDGE = regex(
   "^\\s+(?:Imported|Referenced|Type library referenced) via (?:\"[^\"]*\"|'[^']*') from file '(?<from>[^']+)'",
 );
 const QUOTED = regex("'(?<name>[^']+)'");
+const RESOLVING = regex(
+  "^======== Resolving module '(?<name>[^']+)' from '(?<from>[^']+)'\\. ========$",
+);
 const MODULE_NOT_FOUND = new Set(["TS2307", "TS2792", "TS2882", "TS7016"]);
 const AUGMENTATION_NOT_FOUND = "TS2664";
 const CODE_EXTENSIONS = new Set([
@@ -102,6 +105,7 @@ function zoneOf(
   file: string,
 ): FileZone | "none" | undefined {
   if (file.includes(`${sep}node_modules${sep}`)) return undefined;
+  if (file.endsWith(".json")) return undefined;
   const pkg = workspace.packages.find(({ dir }) => file.startsWith(dir + sep));
   if (!pkg) return undefined;
   const path = relative(pkg.dir, file).split(sep);
@@ -158,11 +162,12 @@ const tsc = join(
 function explainProgram(
   workspaceRoot: string,
   project: string,
+  flag = "--explainFiles",
 ): Promise<string> {
   return new Promise((done, fail) => {
     execFile(
       process.execPath,
-      [tsc, "-p", project, "--explainFiles", "--pretty", "false"],
+      [tsc, "-p", project, flag, "--pretty", "false"],
       { cwd: workspaceRoot, maxBuffer: 1 << 30 },
       (error, stdout, stderr) => {
         if (error && !stdout) fail(new Error(stderr || error.message));
@@ -382,4 +387,127 @@ async function checkClosure(
   }
 
   return { zone, files: roots.length, violations };
+}
+
+/**
+ * A set of plugin files that must not reach some modules through any chain of
+ * imports, such as a read-only view and the modules that write to Zotero.
+ */
+export interface ModuleBoundary {
+  /** Globs from the workspace root; test support in them is left out. */
+  readonly scope: readonly string[];
+  /** The zone whose program resolves the imports. */
+  readonly zone: ZoneName;
+  /** Paths from the workspace root (a folder ends with "/") or bare specifiers such as "node:sqlite". */
+  readonly forbid: readonly string[];
+  readonly rule: string;
+}
+
+export interface BoundaryReport {
+  readonly files: number;
+  readonly violations: readonly Violation[];
+}
+
+export async function checkBoundary(
+  workspaceRoot: string,
+  { scope, zone, forbid, rule }: ModuleBoundary,
+): Promise<BoundaryReport> {
+  const roots = scope
+    .flatMap((pattern) => globSync(pattern, { cwd: workspaceRoot }))
+    .filter((file) => !TEST_SUPPORT.test(file.split(sep).join("/")))
+    .map((file) => resolve(workspaceRoot, file))
+    .toSorted();
+  if (roots.length === 0) return { files: 0, violations: [] };
+  const paths = forbid.filter((entry) => entry.includes("/"));
+  const specifiers = forbid.filter((entry) => !entry.includes("/"));
+  const forbidden = (file: string): string | undefined => {
+    const at = relative(workspaceRoot, file).split(sep).join("/");
+    return paths.find((path) =>
+      path.endsWith("/") ? at.includes(path) : at.endsWith(path),
+    );
+  };
+
+  await using dir = await mkdtempDisposable(join(tmpdir(), "zt-boundary-"));
+  const project = join(dir.path, "tsconfig.json");
+  await writeFile(
+    project,
+    JSON.stringify({
+      compilerOptions: {
+        target: "es2025",
+        lib: ZONES[zone].lib,
+        module: "esnext",
+        moduleResolution: "bundler",
+        jsx: "react-jsx",
+        strict: true,
+        skipLibCheck: true,
+        noEmit: true,
+        allowImportingTsExtensions: true,
+        resolveJsonModule: true,
+        types: [],
+      },
+      files: roots,
+    }),
+  );
+  const program = readProgram(
+    workspaceRoot,
+    await explainProgram(workspaceRoot, project),
+  );
+  const imports = new Map<string, Set<string>>();
+  for (const [file, from] of program.importers)
+    for (const importer of from) {
+      if (!imports.has(importer)) imports.set(importer, new Set());
+      imports.get(importer)?.add(file);
+    }
+
+  const parent = new Map<string, string | undefined>();
+  const queue = roots.filter((file) => program.importers.has(file));
+  for (const file of queue) parent.set(file, undefined);
+  for (let i = 0; i < queue.length; i++) {
+    const file = queue[i]!;
+    // A declaration file of a dependency names the whole Node API; only an
+    // import from workspace code counts.
+    if (forbidden(file) || file.includes(`${sep}node_modules${sep}`)) continue;
+    for (const next of [...(imports.get(file) ?? [])].toSorted()) {
+      if (parent.has(next)) continue;
+      parent.set(next, file);
+      queue.push(next);
+    }
+  }
+  const chainTo = (file: string): string[] => {
+    const chain: string[] = [];
+    for (let at: string | undefined = file; at; at = parent.get(at))
+      chain.unshift(relative(workspaceRoot, at));
+    return chain;
+  };
+
+  const violations: Violation[] = [];
+  const report = (chain: readonly string[]) =>
+    violations.push({ file: chain[0]!, rule, chain });
+  for (const file of queue) if (forbidden(file)) report(chainTo(file));
+  // A built-in module such as node:sqlite resolves to an ambient declaration,
+  // which the file list does not name, so read what the resolver was asked.
+  const named = (name: string) =>
+    specifiers.some(
+      (specifier) => name === specifier || name.startsWith(`${specifier}/`),
+    );
+  if (specifiers.length > 0) {
+    const trace = await explainProgram(
+      workspaceRoot,
+      project,
+      "--traceResolution",
+    );
+    for (const line of trace.split("\n")) {
+      const asked = RESOLVING.exec(line);
+      if (!asked) continue;
+      const { name, from } = asked.groups;
+      const file = resolve(workspaceRoot, from);
+      if (
+        parent.has(file) &&
+        !file.includes(`${sep}node_modules${sep}`) &&
+        named(name)
+      )
+        report([...chainTo(file), name]);
+    }
+  }
+  return { files: roots.length, violations };
 }

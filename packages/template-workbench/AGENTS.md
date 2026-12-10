@@ -41,7 +41,7 @@ From this package directory, `pnpm exec vitest run src/<layer>/<unit>/<file>.tes
 
 ## Profiles settings page
 
-`desktop/profile-settings/profiles-page.ts` styles the duplicate-ID banner as a warning, so it reads as a fix. Profile actions wait for the registry load and for a pending legacy template conversion, so neither can race a write. Delete reads the diagnostics again after the confirmation and trashes only a document that is still refused.
+`desktop/profile-settings/profiles-page.ts` styles the duplicate-ID banner as a warning, so it reads as a fix. Profile actions wait for the registry load and for a pending legacy template conversion, so neither can race a write.
 
 ## Feature
 

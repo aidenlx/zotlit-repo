@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { MarkdownView, View } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import {
   buildFixture,
   discardFixture,
@@ -561,7 +561,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
                 const words = split(stop, " ");
                 const color = words.shift()!;
                 return {
-                  shown: !/^(transparent|rgba\(.*,\s*0\))$/.test(color),
+                  shown: !/^(?:transparent|rgba\(.*,\s*0\))$/.test(color),
                   at: words.map((word) => length(word, tile)),
                 };
               });

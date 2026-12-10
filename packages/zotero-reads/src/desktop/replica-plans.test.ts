@@ -1,12 +1,22 @@
 import { it } from "@effect/vitest";
-import { regex } from "arkregex";
-import { Context, Effect, Layer, DateTime } from "effect";
+import type { Duration } from "effect";
+import {
+  Clock,
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+} from "effect";
+import { TestClock } from "effect/testing";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { afterAll, describe, expect, vi } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
   fetchNoteSource,
@@ -79,7 +89,7 @@ const planRows = (rows: readonly unknown[]): PlanRow[] =>
   rows.filter(isPlanRow);
 
 const SKIPPED =
-  /^\s*(create|drop|pragma|begin|commit|rollback|savepoint|release|analyze|vacuum|explain|--)/iu;
+  /^\s*(?:create|drop|pragma|begin|commit|rollback|savepoint|release|analyze|vacuum|explain|--)/iu;
 
 function recordStatements() {
   const ran = new Map<string, Ran>();
@@ -272,7 +282,7 @@ const INDEX_USE = regex("USING (?:COVERING )?INDEX (?<index>\\w+)", "u");
 const named = (detail: string) => INDEX_USE.exec(detail)?.groups.index;
 
 describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
-  it.live(
+  it.effect(
     "names each index of the file in the plan of a writer or reader statement, opens at most one sorter in a statement of the first sync, runs and reads each JSON batch in the outer loop, seeks the version manifest and the read times, and keeps no TEMP table after a sync",
     () =>
       Effect.gen(function* () {
@@ -371,7 +381,22 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
         );
         const connection = Context.get(context, Connection);
         const search = Context.get(context, ItemSearch);
-        yield* connection.refresh;
+        const clock = yield* Clock.Clock;
+        const virtualSleep = clock.sleep.bind(clock);
+        const restarting = yield* Deferred.make<Duration.Duration>();
+        using sleeps = vi
+          .spyOn(clock, "sleep")
+          .mockImplementation((duration) =>
+            Effect.andThen(
+              Deferred.succeed(restarting, duration),
+              virtualSleep(duration),
+            ),
+          );
+        const firstSync = yield* Effect.forkChild(connection.refresh);
+        const restartDelay = yield* Deferred.await(restarting);
+        yield* TestClock.adjust(restartDelay);
+        yield* Fiber.join(firstSync);
+        expect(sleeps).toHaveBeenCalledOnce();
         const temps = () =>
           recorder
             .connection()
@@ -488,7 +513,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
                 .some(
                   (before) =>
                     before.parent === row.parent &&
-                    /^(SCAN|SEARCH) /u.test(before.detail),
+                    /^(?:SCAN|SEARCH) /u.test(before.detail),
                 );
             }),
         );
@@ -536,7 +561,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             "from itemNotes indexed by itemNotes_parentItemID",
             [
               expect.stringMatching(
-                /^(SCAN|SEARCH) itemNotes USING COVERING INDEX itemNotes_parentItemID/u,
+                /^(?:SCAN|SEARCH) itemNotes USING COVERING INDEX itemNotes_parentItemID/u,
               ),
               "USE TEMP B-TREE FOR ORDER BY",
               "SCAN r",
@@ -582,7 +607,7 @@ describe.skipIf(LIBRARY === null)("the statement plans of the replica", () => {
             .map((row) => row.detail)
             .filter(
               (detail) =>
-                !/^(CORRELATED SCALAR SUBQUERY|CO-ROUTINE|MATERIALIZE|SEARCH d )/u.test(
+                !/^(?:CORRELATED SCALAR SUBQUERY|CO-ROUTINE|MATERIALIZE|SEARCH d )/u.test(
                   detail,
                 ),
             );

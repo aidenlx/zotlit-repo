@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/users/0/items/PUPR5FG5",
+    "headers": {
+      "Zotero-Allowed-Request": "1",
+      "Zotero-API-Version": "3",
+      "Cache-Control": "no-cache",
+      "Zotero-Server-ID": "zotlitserver"
+    },
+    "body": null
+  },
+  "status": 200,
+  "headers": {
+    "content-type": "application/json",
+    "last-modified-version": "0",
+    "link": "",
+    "total-results": "1",
+    "zotero-api-version": "3",
+    "zotero-schema-version": "44",
+    "zotero-server-id": "zotlitserver"
+  },
+  "body": "{\n    \"key\": \"PUPR5FG5\",\n    \"version\": 0,\n    \"library\": {\n        \"type\": \"user\",\n        \"id\": 0,\n        \"name\": \"My Library\",\n        \"links\": {\n            \"self\": {\n                \"href\": \"http://localhost:40143/api/users/0\",\n                \"type\": \"application/json\"\n            }\n        }\n    },\n    \"links\": {\n        \"self\": {\n            \"href\": \"http://localhost:40143/api/users/0/items/PUPR5FG5\",\n            \"type\": \"application/json\"\n        },\n        \"up\": {\n            \"href\": \"http://localhost:40143/api/users/0/items/RGRPDF24\",\n            \"type\": \"application/json\"\n        }\n    },\n    \"meta\": {\n        \"numChildren\": 0\n    },\n    \"data\": {\n        \"key\": \"PUPR5FG5\",\n        \"version\": 0,\n        \"itemType\": \"annotation\",\n        \"parentItem\": \"RGRPDF24\",\n        \"annotationType\": \"highlight\",\n        \"annotationAuthorName\": \"\",\n        \"annotationText\": \"Identify Your Message\",\n        \"annotationComment\": \"\",\n        \"annotationColor\": \"#2ea8e5\",\n        \"annotationPageLabel\": \"1\",\n        \"annotationSortIndex\": \"00000|002041|00170\",\n        \"annotationPosition\": \"{\\\"pageIndex\\\":0,\\\"rects\\\":[[265.833,611.202,374.503,620.019]]}\",\n        \"tags\": [\n            {\n                \"tag\": \"visualization\"\n            }\n        ],\n        \"relations\": {},\n        \"dateAdded\": \"2026-08-23T16:17:50Z\",\n        \"dateModified\": \"2026-08-23T16:17:50Z\"\n    }\n}"
+}

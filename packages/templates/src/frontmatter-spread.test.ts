@@ -17,6 +17,7 @@ import {
   evalManagedFrontmatterEntries,
   stringifyFrontmatterInOrder,
 } from "./frontmatter.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 
 const timestamp = Temporal.Instant.from("2026-08-31T01:02:03Z");
 
@@ -28,7 +29,9 @@ function render(
     javascript?: boolean;
   } = {},
 ) {
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade(
+    options.javascript ? { javascript: grantJavaScriptTemplates() } : {},
+  );
   const document = facade.parseLiteratureNoteTemplate(
     `---\n${stringify({
       id: "spread-test",
@@ -41,7 +44,6 @@ function render(
   );
   const compiled = facade.compileManagedFrontmatterEntries(
     document.manifest.frontmatter!,
-    { javascript: options.javascript ?? false },
   );
   const evaluation = evalManagedFrontmatterEntries(
     compiled.compiled,

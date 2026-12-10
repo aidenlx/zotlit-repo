@@ -64,28 +64,15 @@ jobs:
             npx --yes "playwright-core@$PLAYWRIGHT" install-deps webkit > "$RUNNER_TEMP/webkit-deps.log" 2>&1
             echo $? > "$RUNNER_TEMP/webkit-deps.exit") &
 
-      - name: Key of the Git LFS objects
-        if: matrix.shard == strategy.job-total
-        id: lfs
-        run: echo "key=lfs-$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - if: matrix.shard == strategy.job-total
-        uses: actions/cache/restore@v5
-        with:
-          path: .git/lfs
-          key: ${{ steps.lfs.outputs.key }}
-          restore-keys: lfs-
-      - name: Git LFS objects of the docs tests
-        if: matrix.shard == strategy.job-total
-        run: git lfs pull
-
       - name: Obsidian app archive of the renderer tests
         run: |
           version=$(sed -n 's/.*OBSIDIAN_RUNTIME_VERSION = "\(.*\)".*/\1/p' packages/scripts/lib/obsidian-runtime.ts)
+          sha=$(bash .github/scripts/obsidian-asar-sha256.sh)
           mkdir -p ~/.config/obsidian
           bash .github/scripts/download-gz.sh \
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v$version/obsidian-$version.asar.gz" \
             "$HOME/.config/obsidian/obsidian-$version.asar"
-          echo "42bf7f34782752f159d63c17ac6bac4ad01dd55709578f9879f76f8295abb2eb  $HOME/.config/obsidian/obsidian-$version.asar" | sha256sum -c -
+          echo "$sha  $HOME/.config/obsidian/obsidian-$version.asar" | sha256sum -c -
 
       - name: Tokenizer Build of this run
         if: needs.tokenizer.outputs.stored == 'false'

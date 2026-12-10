@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest";
-import { regex } from "arkregex";
 import {
   Deferred,
   Duration,
@@ -12,6 +11,7 @@ import {
 import { TestClock } from "effect/testing";
 import { resolveObjectURL } from "node:buffer";
 
+import { regex } from "@zotlit/config/regex";
 import {
   PACK_COMPAT,
   PACK_INDEX_BYTES,

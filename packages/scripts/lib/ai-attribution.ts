@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 const ATTRIBUTION_LINES = [
   regex("^\\s*co-authored-by:.*(claude|cursor|anthropic|copilot)"),

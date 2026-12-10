@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { MarkdownView, SecretStorage, WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import { regex } from "@zotlit/config/regex";
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import type { AnnotationView } from "@zotlit/query-views/desktop/annot-view/view.tsx";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
@@ -945,5 +946,5 @@ describe.skipIf(!reachable)(
 );
 
 function exactly(title: string): RegExp {
-  return new RegExp(`^${title.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+  return regex(`^${RegExp.escape(title)}$`);
 }

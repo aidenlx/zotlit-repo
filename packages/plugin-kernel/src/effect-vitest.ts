@@ -49,7 +49,7 @@ function methods<M>(base: M): M {
   return new Proxy(base as object, {
     get(target, key, receiver) {
       const value: unknown = Reflect.get(target, key, receiver);
-      if (key === "effect" || key === "live") return tester(value);
+      if (key === "effect") return tester(value);
       if (key === "layer")
         return (...args: unknown[]) =>
           describeWith((value as (...a: unknown[]) => unknown)(...args));
@@ -60,6 +60,5 @@ function methods<M>(base: M): M {
 
 export const it: typeof Vitest.it = methods(Vitest.it);
 export const effect: typeof Vitest.effect = tester(Vitest.effect);
-export const live: typeof Vitest.live = tester(Vitest.live);
 export const layer: typeof Vitest.layer = (layer_, options) =>
   describeWith(Vitest.layer(layer_, options));

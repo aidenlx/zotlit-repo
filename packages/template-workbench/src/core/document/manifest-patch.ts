@@ -62,7 +62,8 @@ export function manifestValueEdit(
   const found = manifestNode(source, path);
   if (!found) return null;
 
-  const { from, to } = found;
+  const { from } = found;
+  const to = contentEnd(source, from, found.to);
   return { from, to, insert: scalarText(value, source.slice(from, to)) };
 }
 
@@ -110,7 +111,7 @@ export function manifestKeyEdit(
 }
 
 export interface ManifestScalarSlice extends WorkbenchSliceRange {
-  readonly literal: boolean;
+  readonly block: boolean;
 }
 
 export function manifestScalarSlice(
@@ -122,26 +123,24 @@ export function manifestScalarSlice(
 
   const { node, from, to } = found;
   if (node.srcToken?.type === "block-scalar") {
-    const body = node.srcToken.source;
-    const newline = body.indexOf("\n");
-    if (newline < 0 || body.slice(newline).trim() !== "") return null;
-    const line = body.slice(
-      0,
-      body[newline - 1] === "\r" ? newline - 1 : newline,
-    );
     if (typeof node.value !== "string") return null;
-    const [text = "", ...trailing] = node.value.split("\n");
-    if (
-      trailing.some((part) => part !== "") ||
-      !line.endsWith(text) ||
-      line.slice(0, line.length - text.length).trim() !== ""
-    )
-      return null;
-    const end = to - body.length + line.length;
-    return { from: end - text.length, to: end, literal: true };
+    const [, ...trailing] = node.value.split("\n");
+    if (trailing.some((part) => part !== "")) return null;
+    const lines = source.slice(from, to).split("\n");
+    let last = lines.length - 1;
+    while (last > 0 && lines[last]!.trim() === "") last--;
+    const through =
+      last > 0 ? last : lines.length > 2 && lines[1]!.trim() === "" ? 1 : 0;
+    const end =
+      from +
+      lines
+        .slice(0, through + 1)
+        .join("\n")
+        .replace(/\r$/, "").length;
+    return { from, to: end, block: true };
   }
   if (typeof node.value === "string" && node.value.includes("\n")) return null;
-  return { from, to: contentEnd(source, from, to), literal: false };
+  return { from, to: contentEnd(source, from, to), block: false };
 }
 
 export function manifestNodeRange(

@@ -1,3 +1,4 @@
+import { regex } from "@zotlit/config/regex";
 import { CONTRACT_VERSION } from "@zotlit/db";
 import type { ContractRoot } from "@zotlit/db";
 import { serializeTemplateData } from "@zotlit/db/template-data";
@@ -15,10 +16,11 @@ export interface TemplateDataExport {
   readonly json: string;
 }
 
-const PERSONAL_WEBLINK_ACCOUNT =
-  /^(https:\/\/www\.zotero\.org\/)(?!groups\/\d+\/items\/)[^/]+(?=\/items\/)/;
+const PERSONAL_WEBLINK_ACCOUNT = regex(
+  "^(https://www\\.zotero\\.org/)(?!groups/\\d+/items/)[^/]+(?=/items/)",
+);
 
-const HOME_FOLDER = /([\\/](?:users|home)[\\/])[^\\/]+/gi;
+const HOME_FOLDER = regex("([\\\\/](?:users|home)[\\\\/])[^\\\\/]+", "gi");
 
 const PATH_OR_FILE_URL = /^(?:[a-z]:)?[\\/]|file:\/\//i;
 

@@ -355,11 +355,22 @@ describe("WorkbenchDocumentController", () => {
 
       expect(source).toContain(`filename: |${lineBreak}  ${filename}`);
       expect(controller.filenameSlice).not.toBeNull();
-      expect(controller.sliceText("filename")).toBe(filename);
+      expect(controller.sliceText("filename")).toBe(`|\n  ${filename}`);
+      const codec = controller.sliceCodec("filename");
+      expect(
+        codec.show(
+          controller.sliceText("filename"),
+          controller.slicePrefix("filename"),
+        ),
+      ).toBe(filename);
       controller.dispatch({
         changes: {
           ...controller.sliceRange("filename"),
-          insert: "{{ zt.title }}",
+          insert: codec.store(
+            "{{ zt.title }}",
+            controller.sliceText("filename"),
+            controller.slicePrefix("filename"),
+          ),
         },
         userEvent: "input.type",
       });

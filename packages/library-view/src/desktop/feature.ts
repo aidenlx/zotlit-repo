@@ -1,10 +1,12 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 
 import { literatureNoteAttachmentsOf } from "@zotlit/annotations/desktop/feature.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
-import { noteFeatureHandle } from "@zotlit/notes/desktop/feature.ts";
 import { interactiveCreation } from "@zotlit/notes/desktop/profile/dialogs.ts";
 import { TemplateMigrationPrompt } from "@zotlit/notes/desktop/template/migration.ts";
+import { citationTemplateOf } from "@zotlit/notes/obsidian/note-feature/citation-template.ts";
+import type { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
+import type { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { ViewRegistry } from "@zotlit/obsidian-kit/view-atoms.ts";
@@ -18,23 +20,25 @@ import {
 import { GraphBuilt } from "@zotlit/plugin-shell/obsidian/graph-built.ts";
 import { queryViews } from "@zotlit/query-views/desktop/feature.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
+import { LiteratureNoteNavigation } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 
-import { itemActions } from "./library/item-actions.ts";
-import {
-  layerShowInLibrary,
-  openLibraryView,
-  registerLibraryView,
-  showInLibrary,
-} from "./library/register.ts";
 import {
   openWelcomeView,
   registerWelcomeView,
 } from "./library/welcome-register.ts";
 import { registerQuickSwitch } from "./quick-switch/register.ts";
+import { WelcomeBanner } from "./welcome/banner.tsx";
 import { resourcesGroup } from "./welcome/settings-resources.ts";
 import { createSetupActions } from "./welcome/setup-actions.ts";
 
 import { libraryView as obsidianLibraryView } from "#obsidian/feature.ts";
+import { itemActions } from "#obsidian/library/item-actions.ts";
+import {
+  layerShowInLibrary,
+  openLibraryView,
+  registerLibraryView,
+  showInLibrary,
+} from "#obsidian/library/register.ts";
 import { showInLibraryFileMenu } from "#obsidian/library/show-in-library-actions.ts";
 import { layerRelease, Release } from "#obsidian/release/service.ts";
 
@@ -101,22 +105,31 @@ export const libraryView = extendFeature(obsidianLibraryView, {
       opener,
       showInLibrary: (indexedKey) => showInLibrary(app, indexedKey),
     });
+    const setupActions = createSetupActions({
+      app,
+      registry,
+      pluginId: manifest.id,
+    });
     registerLibraryView(plugin, {
       ...ctx.handlesOf(queryViews).queryViewDeps,
       annotationView: read(AnnotationViewLink),
-      welcome: {
-        registry,
-        setupActions: createSetupActions({
-          app,
-          registry,
-          pluginId: manifest.id,
-        }),
-      },
+      welcome: Option.some(
+        ({ run, el, searchLibrary }) =>
+          new WelcomeBanner(
+            { registry, run, setupActions },
+            { searchLibrary },
+            el,
+          ),
+      ),
+      setupActions,
       items: itemActions({
-        creation,
+        navigation: read(LiteratureNoteNavigation),
         registry,
         app,
-        noteFeature: noteFeatureHandle(ctx),
+        citationTemplate: citationTemplateOf(
+          bridge,
+          read(Effect.context<Template | Profile>()),
+        ),
         opener,
       }),
     });

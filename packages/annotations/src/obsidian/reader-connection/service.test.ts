@@ -108,6 +108,7 @@ function fakeApi(viewType = "zotlit-pdf") {
     viewType,
     addExtension,
     open,
+    openSource: async () => null,
     readerOf: () => null,
     loadDocument: () => Promise.reject(new Error("no document in this test")),
     onClose: (listener) => {

@@ -1,5 +1,4 @@
 import type { NoteTemplateContext } from "@zotlit/db";
-import { FIELD_ZOTERO_KEY } from "@zotlit/plugin-kernel/constants.ts";
 import {
   evalFrontmatterFields,
   evalManagedFrontmatterEntries,
@@ -18,6 +17,8 @@ import type {
   EvaluatedFrontmatterField,
   FrontmatterMergeConflictHandler,
 } from "@zotlit/templates/frontmatter-merge";
+
+import { stampNoteIdentity } from "#core/note-identity.ts";
 
 export interface ApplyManagedFrontmatterOptions {
   compiled: readonly CompiledFrontmatterField[];
@@ -111,7 +112,7 @@ export function applyDocumentManagedFrontmatter(
     if (value === FRONTMATTER_ABSENT) delete fm[key];
     else defineFrontmatterValue(fm, key, value);
   }
-  fm[FIELD_ZOTERO_KEY] = zt.indexedKey;
+  stampNoteIdentity(fm, { kind: "literature-note", key: zt.indexedKey });
 }
 
 export function applyManagedFrontmatter(
@@ -134,7 +135,7 @@ export function applyManagedFrontmatter(
     }
   }
 
-  fm[FIELD_ZOTERO_KEY] = zt.indexedKey;
+  stampNoteIdentity(fm, { kind: "literature-note", key: zt.indexedKey });
 }
 
 function defineFrontmatterValue(

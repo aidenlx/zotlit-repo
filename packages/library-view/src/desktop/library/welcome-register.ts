@@ -11,9 +11,6 @@ import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { zoteroStateAtom } from "@zotlit/zotero-reads/client/atoms.ts";
 
-import { openLibraryView } from "./register.ts";
-import { LIBRARY_VIEW_TYPE } from "./view.ts";
-
 import { notFoundNoticeChange } from "#core/welcome/not-found-notice.ts";
 import {
   dismissWelcomeCommand,
@@ -22,6 +19,8 @@ import {
 } from "#desktop/welcome/atoms.ts";
 import { connectionLifecycleAtom } from "#desktop/welcome/connection.ts";
 import { holdSetupCommands } from "#desktop/welcome/setup-actions.ts";
+import { openLibraryView } from "#obsidian/library/register.ts";
+import { LIBRARY_VIEW_TYPE } from "#obsidian/library/view.ts";
 
 export interface WelcomeRegistrationDeps {
   registry: ViewRegistryHandle;
@@ -115,5 +114,5 @@ function notFoundNotice(locate: () => void): BaseNotice {
 
 export async function openWelcomeView(app: App): Promise<void> {
   const view = await openLibraryView(app);
-  view?.welcome.request();
+  view?.welcome?.request();
 }

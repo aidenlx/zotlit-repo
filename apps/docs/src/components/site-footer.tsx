@@ -1,11 +1,11 @@
-import { currentYear, sourceBlobUrl } from "#lib/shared.ts";
+import { sourceBlobUrl } from "#lib/shared.ts";
 import * as m from "#paraglide/messages.js";
 
 export function SiteFooter() {
   return (
     <footer className="flex flex-wrap justify-between gap-3 border-t border-fd-border py-6 text-sm text-fd-muted-foreground">
       <span>
-        © 2022–{currentYear()} AidenLx ·{" "}
+        © 2022–present AidenLx ·{" "}
         <a
           href={`${sourceBlobUrl}/LICENSE`}
           target="_blank"

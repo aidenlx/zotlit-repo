@@ -5,6 +5,7 @@ import {
   DEFAULT_ANNOTATION_LIQUID as annotationLiquid,
 } from "./default-annotation.ts";
 import { TemplateFacade } from "./facade.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 import {
   managedRegionTransform,
   MARKER_END,
@@ -48,7 +49,9 @@ function defineLiquidDefaults(facade: TemplateFacade): void {
 
 describe("Liquid default templates via the facade", () => {
   it("resolves includes by registered name", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationLiquid, "liquid");
     facade.define(
       "content",
@@ -77,7 +80,9 @@ describe("Liquid default templates via the facade", () => {
     "zotero://open/library/items/ATTX2345?annotation=ANNX2345&page=iv";
 
   it("cites the paper after the quote", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationLiquid, "liquid");
 
     expect(
@@ -104,7 +109,9 @@ describe("Liquid default templates via the facade", () => {
   it.each([null, ""])(
     "links an annotation whose page label is %j",
     (pageLabel) => {
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       facade.define("annotation", annotationLiquid, "liquid");
 
       expect(
@@ -120,7 +127,9 @@ describe("Liquid default templates via the facade", () => {
   );
 
   it("lists no Child Notes, so rendering links none", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationLiquid, "liquid");
     facade.define("content", contentLiquid, "liquid");
     const noteLink = vi.fn(() => "[[a|A]]");
@@ -135,7 +144,9 @@ describe("Liquid default templates via the facade", () => {
   });
 
   it("renders a Query Block of the note's own Item's Annotations", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationLiquid, "liquid");
     facade.define("content", contentLiquid, "liquid");
 
@@ -149,7 +160,9 @@ describe("Liquid default templates via the facade", () => {
   });
 
   it("embeds the excerpt image via the embed filter when imgLink is present", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationLiquid, "liquid");
 
     const rendered = facade.render("annotation", {
@@ -163,7 +176,9 @@ describe("Liquid default templates via the facade", () => {
   });
 
   it("keeps multi-line annotation text and comment inside the callout", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationLiquid, "liquid");
 
     const rendered = facade.render("annotation", {
@@ -189,7 +204,9 @@ describe("Liquid default templates via the facade", () => {
   });
 
   it("omits the comment block when comment is null (normalized empty)", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationLiquid, "liquid");
 
     const rendered = facade.render("annotation", {
@@ -214,7 +231,10 @@ describe("Liquid default templates via the facade", () => {
   };
 
   it("wraps content includes in managed-region markers via transformRender", () => {
-    const facade = new TemplateFacade({ transformRender: wrapContent });
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+      transformRender: wrapContent,
+    });
     defineLiquidDefaults(facade);
 
     expect(facade.render("note", noteContext)).toContain(
@@ -223,7 +243,10 @@ describe("Liquid default templates via the facade", () => {
   });
 
   it('wraps a direct render("content") identically to the include path', () => {
-    const facade = new TemplateFacade({ transformRender: wrapContent });
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+      transformRender: wrapContent,
+    });
     facade.define("annotation", annotationLiquid, "liquid");
     facade.define("content", contentLiquid, "liquid");
 
@@ -233,14 +256,18 @@ describe("Liquid default templates via the facade", () => {
   });
 
   it("does not wrap content without a transformRender", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     defineLiquidDefaults(facade);
 
     expect(facade.render("note", noteContext)).not.toContain(MARKER_START);
   });
 
   it("changes the composed note/content output when annotation is redefined", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     defineLiquidDefaults(facade);
     facade.define(
       "content",
@@ -264,7 +291,9 @@ describe("Liquid default templates via the facade", () => {
   });
 
   it("drops attachments whose fileLink returns null from the attachments line", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     defineLiquidDefaults(facade);
 
     const rendered = facade.render("note", {
@@ -290,9 +319,11 @@ describe("Liquid defaults match Eta defaults byte-for-byte", () => {
     eta: TemplateFacade;
     liquid: TemplateFacade;
   } {
-    const eta = new TemplateFacade();
+    const eta = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
     eta.define("annotation", annotationEta, "eta");
-    const liquid = new TemplateFacade();
+    const liquid = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     liquid.define("annotation", annotationLiquid, "liquid");
     return { eta, liquid };
   }
@@ -360,11 +391,13 @@ describe("Liquid defaults match Eta defaults byte-for-byte", () => {
   });
 
   it("note: renders identically to the Eta default across the include chain", () => {
-    const eta = new TemplateFacade();
+    const eta = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
     eta.define("annotation", annotationEta, "eta");
     eta.define("content", contentEta, "eta");
     eta.define("note", noteEta, "eta");
-    const liquid = new TemplateFacade();
+    const liquid = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     liquid.define("annotation", annotationLiquid, "liquid");
     liquid.define("content", contentLiquid, "liquid");
     liquid.define("note", noteLiquid, "liquid");
@@ -397,7 +430,9 @@ describe("Liquid defaults match Eta defaults byte-for-byte", () => {
   });
 
   it('eta renders a normalized null field identically to the old "" value', () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("annotation", annotationEta, "eta");
     const base = { pageLabel: "5", imgLink: null, text: "only text" };
 
@@ -431,9 +466,11 @@ describe("Liquid defaults match Eta defaults byte-for-byte", () => {
   ] as const;
 
   it.each(filenameFixtures)("filename: %s", (_label, fixture) => {
-    const eta = new TemplateFacade();
+    const eta = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
     eta.define("filename", filenameEta, "eta");
-    const liquid = new TemplateFacade();
+    const liquid = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     liquid.define("filename", filenameLiquid, "liquid");
 
     expect(liquid.render("filename", fixture)).toBe(
@@ -444,7 +481,9 @@ describe("Liquid defaults match Eta defaults byte-for-byte", () => {
 
 describe("Liquid filename default", () => {
   it("prefers citationKey, DOI, then title over the item key", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("filename", filenameLiquid, "liquid");
 
     const rendered = facade.render("filename", {
@@ -458,7 +497,9 @@ describe("Liquid filename default", () => {
   });
 
   it("falls back to the item key when citationKey, DOI, and title are all null", () => {
-    const facade = new TemplateFacade();
+    const facade = new TemplateFacade({
+      javascript: grantJavaScriptTemplates(),
+    });
     facade.define("filename", filenameLiquid, "liquid");
 
     const rendered = facade.render("filename", {

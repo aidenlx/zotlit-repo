@@ -1,5 +1,4 @@
-import { regex } from "arkregex";
-
+import { regex } from "@zotlit/config/regex";
 import { MANAGED_BLOCK_TAG_NAMES } from "@zotlit/templates/constants";
 export const STRUCTURAL_TAGS: readonly string[] = MANAGED_BLOCK_TAG_NAMES;
 

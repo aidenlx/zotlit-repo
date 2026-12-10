@@ -41,9 +41,8 @@ Every commit that reaches `next` has a
 
 ### Version policy
 
-Each version is greater than the version before it on its branch. A stable
-release (`2.3.0`) follows the betas of its version (`2.3.0-beta.N`); the next
-beta cycle starts from it (`2.4.0-beta.0`).
+A stable release (`2.3.0`) follows the betas of its version
+(`2.3.0-beta.N`); the next beta cycle starts from it (`2.4.0-beta.0`).
 
 The compatibility integer of the pack (`PACK_COMPAT` in
 `packages/resource-pack/src/format.ts`) is not a version. It changes only when
@@ -84,19 +83,14 @@ binary with the same interface keeps it.
    syncs the root `manifest.json` and `versions.json` for a stable plugin
    release, refreshes the lockfile, commits on a local release branch, pushes
    it and opens the Release PR to the base: `next`, or `stable` with
-   `--base stable`. The maintainer
-   merges it. `pnpm release --help` lists the flags, with examples for a
+   `--base stable`. A Release PR merges like any other pull request to its
+   base. After the merge, the publish jobs of `release.yml` wait until the
+   maintainer approves them in the GitHub environment `release` ("Review
+   deployments" on the run's page). Approve or reject soon: later `Release`
+   runs wait behind this one. A rejected version stays unreleased, and the
+   next push to the base asks again. `pnpm release --help` lists the flags, with examples for a
    release without prompts. The release gate leaves out the start-up
    measurement; `mise run startup` runs it on a desktop host.
-
-   When the version bump, the lockfile refresh or the commit fails, the script
-   deletes its release branch and returns to the base. When the push or
-   `gh pr create` fails, the version commit stays on the local release branch
-   (`release/<product>-<version>`, joined with `+`), and you stay on it. Fix
-   the cause, then push that branch and open the pull request with `gh pr
-   create --base <base>`. Or start again: delete the branch with
-   `git switch <base> && git branch -D <branch>`, and also with
-   `git push origin --delete <branch>` when the push had passed.
 
 ### Release cycle
 
@@ -214,10 +208,10 @@ the lead's machine, logged in to npm as the owner of the scope, while the
 
 1. Add the plugin to `PUBLISHED_PLUGINS`
    (`packages/scripts/lib/shell/plugins.ts`) with the profile of its kind
-   (`profiles.ts` beside it), its product to `PRODUCTS`
-   (`packages/scripts/lib/release/lines.ts`) with the `publish` switch off,
-   and its publish job to `release.yml`. Create the publish repository and do
-   the settings in
+   (`profiles.ts` beside it). `pnpm lint` then asks for its product in
+   `PRODUCTS`, its flag of `pnpm release` and its job in `release.yml`. Keep
+   the `publish` switch of the product off. Create the publish repository and
+   do the settings in
    [docs/CI_SETUP.md](docs/CI_SETUP.md#settings-outside-the-repository) that
    come before a first publish.
 2. Disable the `Release` workflow in `aidenlx/zotlit-repo`
@@ -248,7 +242,7 @@ the lead's machine, logged in to npm as the owner of the scope, while the
    npm command with an OTP (docs/CI_SETUP.md):
 
    ```sh
-   npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --allow-publish -y
+   npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --env release --allow-publish -y
    npm access set mfa=publish <bundle package>
    ```
 

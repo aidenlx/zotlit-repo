@@ -1,3 +1,5 @@
+import { regex } from "@zotlit/config/regex";
+
 import type { Expression, LanguagePack, Message } from "./language-pack.ts";
 import { parseNumericLiteral } from "./language-pack.ts";
 import type { StructuredLogger } from "./logger.ts";
@@ -282,13 +284,84 @@ function resolveExpression(
   }
 }
 
+// The extended ISO 8601 form that Temporal.Instant and Temporal.PlainDate
+// print: a date, then an optional time with an optional UTC offset.
+const ISO_DATE_TIME = regex(
+  `^(?<year>[+-]\\d{6}|\\d{4})-(?<month>\\d{2})-(?<day>\\d{2})(?:[T ](?<hour>\\d{2})(?::(?<minute>\\d{2})(?::(?<second>\\d{2})(?:[.,](?<fraction>\\d{1,9}))?)?)?(?<offset>Z|(?<sign>[+-])(?<offsetHour>\\d{2})(?::(?<offsetMinute>\\d{2}))?)?)?$`,
+  "i",
+);
+
+const MAX_EPOCH_MILLISECONDS = 8.64e15;
+
+// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's
+// days_from_civil).
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.floor(y / 400);
+  const yearOfEra = y - era * 400;
+  const dayOfYear =
+    Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+  return (
+    era * 146_097 +
+    yearOfEra * 365 +
+    Math.floor(yearOfEra / 4) -
+    Math.floor(yearOfEra / 100) +
+    dayOfYear -
+    719_468
+  );
+}
+
+const daysInMonth = (year: number, month: number) =>
+  month === 2
+    ? year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+      ? 29
+      : 28
+    : 30 + ((month + (month > 7 ? 1 : 0)) % 2);
+
+const notIso = (text: string) =>
+  new RangeError(`Not an ISO 8601 date or instant: ${text}`);
+
+// Reads text as Temporal.Instant.from does, else as Temporal.PlainDate.from
+// at UTC midnight. iOS 18.6 has no Temporal.
 function toEpochMilliseconds(argument: unknown): number {
   if (typeof argument === "number") return argument;
   const text = String(argument);
-  try {
-    return Temporal.Instant.from(text).epochMilliseconds;
-  } catch {
-    return Temporal.PlainDate.from(text).toZonedDateTime("UTC")
-      .epochMilliseconds;
-  }
+  const parts = ISO_DATE_TIME.exec(text)?.groups;
+  if (parts === undefined || parts.year === "-000000") throw notIso(text);
+  const read = (part: string | undefined) => Number(part ?? 0);
+  const [year, month, day] = [
+    read(parts.year),
+    read(parts.month),
+    read(parts.day),
+  ];
+  const [hour, minute, second] = [
+    read(parts.hour),
+    read(parts.minute),
+    read(parts.second),
+  ];
+  const offsetMinutes =
+    (parts.sign === "-" ? -1 : 1) *
+    (read(parts.offsetHour) * 60 + read(parts.offsetMinute));
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth(year, month) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 60 ||
+    Math.abs(offsetMinutes) >= 24 * 60 ||
+    read(parts.offsetMinute) > 59
+  )
+    throw notIso(text);
+  const epoch =
+    daysFromCivil(year, month, day) * 86_400_000 +
+    (parts.offset === undefined
+      ? 0
+      : (hour * 60 + minute - offsetMinutes) * 60_000 +
+        // Temporal reads a leap second as :59.
+        Math.min(second, 59) * 1000 +
+        read((parts.fraction ?? "").padEnd(3, "0").slice(0, 3)));
+  if (Math.abs(epoch) > MAX_EPOCH_MILLISECONDS) throw notIso(text);
+  return epoch;
 }

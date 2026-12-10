@@ -1,7 +1,7 @@
-import { regex } from "arkregex";
 import { resolve } from "node:path";
 import { expect, it, onTestFailed } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 
 import type { MenusReport } from "./menus.browser-test.ts";

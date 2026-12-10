@@ -1,6 +1,5 @@
 import type { Settings } from "#core/settings/schema.ts";
 import { expect, it } from "@effect/vitest";
-import { regex } from "arkregex";
 import {
   Cause,
   Context,
@@ -20,6 +19,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 
+import { regex } from "@zotlit/config/regex";
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
@@ -2504,7 +2504,7 @@ it.effect.each(CRASH_ROWS)(
       yield* sequence.act(built);
       yield* Scope.close(acting, Exit.void);
       const log = built.device.writes.slice(started);
-      expect(log.some((entry) => /^(download|delete):/u.test(entry))).toBe(
+      expect(log.some((entry) => /^(?:download|delete):/u.test(entry))).toBe(
         true,
       );
 
@@ -2532,7 +2532,7 @@ it.effect.each(CRASH_ROWS)(
         const restartLog = world.device.writes;
         const keyAccount = restartKey === null ? null : ACCOUNTS[restartKey]!;
         const untouched = !prefix.some((entry) =>
-          /^(zotlit-|download:|delete:)/u.test(entry),
+          /^(?:zotlit-|download:|delete:)/u.test(entry),
         );
         const consentedOnEmptyDevice =
           sequence.consented === null &&

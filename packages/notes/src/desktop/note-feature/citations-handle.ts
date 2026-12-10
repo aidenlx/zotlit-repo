@@ -14,7 +14,6 @@ import type { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { renderAnnotationCitation } from "./annotation-citation.ts";
 
 import { plainTemplateError } from "#core/template/errors.ts";
-import { renderCitation } from "#obsidian/note-feature/citation.ts";
 
 export type NoteCitationServices =
   | ExcerptPreparation
@@ -26,24 +25,16 @@ export type NoteCitationServices =
   | NoteIndex;
 
 export interface NoteCitations {
-  renderCitation(...args: Parameters<typeof renderCitation>): string | null;
   renderAnnotationCitation(annotationKey: string): Promise<AnnotationCitation>;
 }
 
 export function bindNoteCitations(
-  bridge: Pick<EffectBridge, "runSync" | "runPromise">,
+  bridge: Pick<EffectBridge, "runPromise">,
   context: Context.Context<NoteCitationServices>,
 ): NoteCitations {
   const provide = <A, E>(effect: Effect.Effect<A, E, NoteCitationServices>) =>
     Effect.provideContext(effect, context);
   return {
-    renderCitation: (items, variant) => {
-      try {
-        return bridge.runSync(provide(renderCitation(items, variant)));
-      } catch (error) {
-        throw plainTemplateError(error);
-      }
-    },
     renderAnnotationCitation: (annotationKey) =>
       bridge
         .runPromise(provide(renderAnnotationCitation(annotationKey)))

@@ -1,5 +1,6 @@
-import { regex } from "arkregex";
 import { parse } from "yaml";
+
+import { regex } from "@zotlit/config/regex";
 
 export const NIGHTLY_E2E_NOTIFY_WORKFLOW =
   ".github/workflows/nightly-e2e-notify.yml";

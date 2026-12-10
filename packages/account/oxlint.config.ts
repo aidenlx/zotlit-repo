@@ -6,7 +6,6 @@ import {
   pluginCodeOverrides,
   pluginCodeRules,
   pluginCodeSettings,
-  pluginTestImports,
   runtimeImports,
 } from "@zotlit/config/oxlint-plugin-code";
 
@@ -17,7 +16,6 @@ export default defineConfig({
   rules: pluginCodeRules(runtimeImports),
   overrides: [
     ...pluginCodeOverrides({
-      testImports: pluginTestImports,
       services: ["src/core/**", "src/obsidian/**"],
     }),
   ],

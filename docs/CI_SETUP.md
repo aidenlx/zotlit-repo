@@ -12,17 +12,14 @@ turbo runs hash apart from the others; run them under `mise exec --`.
 ## Turborepo cache for CI
 
 The test shards of CI restore and save their local `.turbo` cache through
-GitHub Actions. `remoteCache.enabled` is `false` in `turbo.json`, so every
-machine and job uses only its local cache. Only CI jobs write the caches that CI
-restores; a task result from a developer machine never reaches a CI job.
+GitHub Actions.
 
 The test shards of `CI` run the Electron renderer tests (`it.skipIf(!testElectron)`):
 `mise run test` sets `ZOTLIT_TEST_ELECTRON_PATH` to the Electron of
 `apps/obsidian` and runs the tests under `xvfb-run` for a display, and the
 workflow lets the Electron sandbox start and downloads the Obsidian app archive
 that `mise run init` extracts for the tests that read Obsidian's PDF.js. The
-workflow holds the SHA-256 of that archive, the same value as
-`packages/e2e/container/Dockerfile`. The release gate of `release.yml` skips these tests.
+release gate of `release.yml` skips these tests.
 
 ## Release workflow
 
@@ -53,6 +50,12 @@ which runs with its own `GITHUB_TOKEN`: the official Obsidian action
 (`mode: release`, `strict: true`), the Resource Release `res-<version>`, an
 anonymous download check, the attestation of the resources, and the release.
 
+The four publish jobs run in the GitHub environment `release`, so each waits
+for the maintainer's approval. The environment accepts the branches `next` and
+`stable`. It holds `RELEASE_REPO_TOKEN`, and npm trusted publishing names it, so
+a job outside the environment has no credential to publish with. A push
+with no new version starts no publish job and asks for no approval.
+
 `pnpm release:publish <product>` runs the same steps on a machine, with the npm
 login and the Git and `gh` login (or `RELEASE_REPO_TOKEN`). Its `--dry-run`
 packs into a local registry, commits into the bare clone
@@ -66,9 +69,9 @@ gh workflow run docs-deploy.yml                    # Pre-release Docs from next
 gh workflow run docs-deploy.yml -f ref=<commit>
 ```
 
-The docs build reads `GITHUB_SHA`, which GitHub Actions sets for every step and
-which the build declares in its Turbo task hash. This keeps commit-pinned
-generated URLs correct when an earlier `.turbo` directory is restored.
+The docs build pins the archive URLs of the agent skills to `GITHUB_SHA`, which
+GitHub Actions sets for every step. The URLs stay correct when an earlier
+`.turbo` directory is restored.
 
 ## Cloudflare configuration
 
@@ -77,9 +80,10 @@ that runs it:
 
 - Secret `CLOUDFLARE_API_TOKEN` — `cf deploy` and the Previews of
   `docs-preview.yml`
-- Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the media upload
-- Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the S3 key pair of
-  the media upload (`pnpm --filter @zotlit/docs upload:media`)
+- Secret `CLOUDFLARE_ACCOUNT_ID` — `cf deploy` and the Previews
+- Secrets `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` — the media upload of
+  the workflows on `stable`. Delete both, and their R2 token, after the first
+  promotion of `next` that holds the docs media in Git
 - Variable `CF_BEACON_TOKEN` — the production line's Web Analytics site token
 
 The `GITHUB_TOKEN` Worker secret is configured separately for each Worker with
@@ -120,7 +124,7 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       scope, each npm command with an OTP:
 
       ```sh
-      npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --allow-publish -y
+      npm trust github <bundle package> --repo aidenlx/zotlit-repo --file release.yml --env release --allow-publish -y
       npm access set mfa=publish <bundle package>
       ```
 
@@ -129,7 +133,8 @@ Reader (`aidenlx/zotlit-reader`, `@zotlit/reader-plugin`).
       `gh workflow enable Release -R aidenlx/zotlit-repo`. The workflow needs
       npm 11.5.1 or later; the Node of `mise.toml` brings it. Reader: done.
 
-- [ ] **`RELEASE_REPO_TOKEN`**: the fine-grained token needs **Contents: read
+- [ ] **`RELEASE_REPO_TOKEN`**, a secret of the environment `release` and not of
+      the repository: the fine-grained token needs **Contents: read
       and write** and **Workflows: read and write** on each publish
       repository (`aidenlx/zotlit`, `aidenlx/zotlit-reader`, `aidenlx/zotlit-resources`). Git
       refuses a push of a commit that adds or changes
@@ -167,8 +172,7 @@ For a CI cache change:
 
 1. Run a clean docs build.
 2. Run the same build again and confirm Turbo reports cache hits.
-3. Confirm a changed `GITHUB_SHA` gives `@zotlit/docs#build` a different hash.
-4. Record the GitHub Actions durations for checkout, setup, install, build, and
+3. Record the GitHub Actions durations for checkout, setup, install, build, and
    the complete job before and after the change.
 
 Hosted-runner durations are diagnostic data. They are not a fixed CI pass or

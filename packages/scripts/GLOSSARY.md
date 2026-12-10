@@ -115,6 +115,13 @@ The period a manual hold keeps its Desktop Slot after a waiter that needs the
 slot asks for it; the hold prints who waits and when it ends, then ends.
 _Avoid_: preemption warning, grace period
 
+**Device Slot**:
+The place to drive the one Obsidian of a phone or an emulator, shared across
+every clone, worktree, and session of the user on this machine. Each device has
+one slot and one **Device Queue**. A task holds the slot from its first write to
+its last read. A device that the Mac cannot reach is unreachable, not in use.
+_Avoid_: phone lock, device lock
+
 **Paint Check**:
 The admission check that the desktop can paint a window now: one display is
 awake and the user's session is not locked. A run that needs a painted window

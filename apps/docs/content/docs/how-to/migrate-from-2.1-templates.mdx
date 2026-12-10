@@ -51,9 +51,9 @@ Your 2.1 files keep loading and rendering after the update. ZotLit converts and 
 
 ZotLit builds the new documents in memory and renders them against one item from your Zotero library. It compares the note, the update, the note name, the annotation, and both citation outputs against what your 2.1 files produce. It writes nothing unless every output matches byte for byte.
 
-When the outputs match, ZotLit writes `zotlit-profile.default.md`, `zotlit-citation.md`, and one file per partial. It then moves your 2.1 files to Obsidian's configured trash. That trash is the only backup: ZotLit keeps no copy of the old files. If a file cannot be moved to the trash, the conversion still stands and the converted documents are active. A notice names the files left behind: <UiLabel name={m.notice_literature_note_template_conversion_pending_cleanup({ files: "…" })} /> The setup banner shows the same list, headed <UiLabel name={m.welcome_template_cleanup_body()} /> Select <UiLabel name={m.welcome_template_cleanup_retry()} /> in the banner to move them again. A file that still cannot be moved stays on the list.
+When the outputs match, ZotLit writes `zotlit-profile.default.md`, `zotlit-citation.md`, and one file per partial. It then deletes your 2.1 files the way Obsidian's Deleted files setting says. ZotLit keeps no copy of the old files, and with Permanently delete no copy stays at all, so copy the files first if you want a backup. If a file cannot be moved to the trash, the conversion still stands and the converted documents are active. A notice names the files left behind: <UiLabel name={m.notice_literature_note_template_conversion_pending_cleanup({ files: "…" })} /> The setup banner shows the same list, headed <UiLabel name={m.welcome_template_cleanup_body()} /> Select <UiLabel name={m.welcome_template_cleanup_retry()} /> in the banner to move them again. A file that still cannot be moved stays on the list.
 
-One case keeps a file in place. If your two citation files use different languages, the citation text converts as Liquid and the Eta file stays where it is; ZotLit names the files through <UiLabel name={m.notice_literature_note_template_conversion_kept({ files: "…" })} />.
+Some Eta files stay in the vault. When a template has both a Liquid file and an Eta file, such as a partial written in both languages or two citation files in different languages, ZotLit converts the Liquid file and leaves the Eta file where it is, unused; ZotLit names the files through <UiLabel name={m.notice_literature_note_template_conversion_kept({ files: "…" })} />.
 
 ## What is refused, and what you see
 
@@ -83,7 +83,7 @@ Until you convert, ZotLit refuses to create, update, or switch a note through an
 
 ## Expected result
 
-Your 2.1 files sit in Obsidian's configured trash, and the converted documents render the same output. A notice reads <UiLabel name={m.notice_literature_note_template_conversion_success()} /> Every profile works again.
+ZotLit deleted your converted 2.1 files the way Obsidian's Deleted files setting says, and the converted documents render the same output. A notice reads <UiLabel name={m.notice_literature_note_template_conversion_success()} /> Every profile works again.
 
 ## See also
 

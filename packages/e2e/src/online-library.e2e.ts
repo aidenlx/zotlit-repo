@@ -4,7 +4,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { FileSystemAdapter, WorkspaceLeaf } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import { regex } from "@zotlit/config/regex";
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import { RESOURCE_PACK_ID } from "@zotlit/plugin-services/core/managed-binary/resource-pack.ts";
 import { pluginsOption } from "@zotlit/scripts/vault-plugins";
 import {
@@ -147,15 +148,18 @@ const keyRow = m.settings_online_key_name();
 const upToDate = messagePattern(m.settings_online_status_up_to_date, {
   time: "",
 });
-const exactly = (text: string) => new RegExp(`^${RegExp.escape(text)}$`);
-const startsWith = (text: string) => new RegExp(`^${RegExp.escape(text)}`);
-const downloadedWith = (done: string) => {
-  const [before, after] = m
-    .settings_online_status_downloaded({ done: "@@" })
-    .split("@@");
-  return new RegExp(
-    `^${RegExp.escape(before!)}${done}${RegExp.escape(after!)}$`,
-  );
+const exactly = (text: string) => regex(`^${RegExp.escape(text)}$`);
+const startsWith = (text: string) => regex(`^${RegExp.escape(text)}`);
+const [downloadedBefore, downloadedAfter] = m
+  .settings_online_status_downloaded({ done: "@@" })
+  .split("@@");
+const downloadedPrefix = RegExp.escape(downloadedBefore!);
+const downloadedSuffix = RegExp.escape(downloadedAfter!);
+const downloadedWith = {
+  zero: regex(`^${downloadedPrefix}0${downloadedSuffix}$`),
+  some: regex(`^${downloadedPrefix}[1-9]\\d*${downloadedSuffix}$`),
+  any: regex(`^${downloadedPrefix}\\d+${downloadedSuffix}$`),
+  anyWithin: regex(`${downloadedPrefix}\\d+${downloadedSuffix}`),
 };
 const onlineRows = [
   names.source,
@@ -558,12 +562,12 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           value: api.keys.main,
         });
         await statusShows(
-          downloadedWith("0"),
+          downloadedWith.zero,
           "the first build to show the download of the library",
         );
         releaseCollections();
         await statusShows(
-          downloadedWith(String.raw`[1-9]\d*`),
+          downloadedWith.some,
           "the first build to count the collections and wait for the items",
         );
       } finally {
@@ -594,7 +598,11 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           { secret: MAIN_SECRET },
         ),
       ).toMatchObject({
-        data: notStringMatching(new RegExp(`${api.keys.main}|${MAIN_SECRET}`)),
+        data: notStringMatching(
+          regex(
+            `${RegExp.escape(api.keys.main)}|${RegExp.escape(MAIN_SECRET)}`,
+          ),
+        ),
         kept: true,
       });
       expect(api.requests().every(({ key }) => key !== "invalid")).toBe(true);
@@ -1055,7 +1063,7 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
         await openZoteroPage();
         await syncNow();
         await statusShows(
-          downloadedWith(String.raw`\d+`),
+          downloadedWith.any,
           "Sync now to show the download that waits for the items",
         );
         const shown = await obRunUntil(
@@ -1081,9 +1089,8 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
             tries: 120,
           },
         );
-        const downloading = downloadedWith(String.raw`\d+`).source.slice(1, -1);
         expect(shown.find((notice) => notice.stop)?.text).toMatch(
-          new RegExp(downloading),
+          downloadedWith.anyWithin,
         );
         await using recorded = await observeNotices(vaultId);
         await obRun(
@@ -1578,11 +1585,10 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
           { name: SECOND_SECRET, value },
         );
       const lastGood = (problem: string) =>
-        new RegExp(
-          `^${RegExp.escape(problem)} ${messagePattern(
-            m.settings_online_status_last_good,
-            { time: "" },
-          ).source.slice(1)}`,
+        messagePattern(
+          (params: { time: string }) =>
+            `${problem} ${m.settings_online_status_last_good(params)}`,
+          { time: "" },
         );
 
       await setSecret(api.keys.unknown);

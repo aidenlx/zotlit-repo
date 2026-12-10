@@ -1,4 +1,3 @@
-import { regex } from "arkregex";
 import {
   mkdirSync,
   readdirSync,
@@ -7,6 +6,8 @@ import {
   symlinkSync,
 } from "node:fs";
 import { basename, relative, resolve } from "node:path";
+
+import { regex } from "@zotlit/config/regex";
 export const E2E_RESULTS_ENV = "ZOTLIT_E2E_RESULTS";
 
 export const E2E_RESULTS_ROOT = resolve(

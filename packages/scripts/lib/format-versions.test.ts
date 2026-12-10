@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import type { HttpSurface } from "./format-versions.ts";
 import {
   compareFormatVersion,
+  compareHttpSurface,
+  compareReleasedEntries,
   latestReleaseTag,
   readFormatVersion,
 } from "./format-versions.ts";
@@ -107,11 +110,184 @@ describe("persisted format versions", () => {
       ]),
     ).toBe("2.2.0-beta.10");
     expect(latestReleaseTag(["2.2.0-beta.10", "2.2.0", "2.1.9"])).toBe("2.2.0");
+    expect(
+      latestReleaseTag(["9.0.0", "zt-2.2.0-beta.10", "zt-2.2.0"], "zt-"),
+    ).toBe("zt-2.2.0");
   });
 
   it("explains how to obtain a missing baseline", () => {
     expect(() => latestReleaseTag(["res-2.2.0", "zt-2.2.0"])).toThrow(
       "git fetch origin --tags",
     );
+  });
+});
+
+describe("entries that a release wrote", () => {
+  const fixture = { name: "Saved records", file: "records.released.json" };
+  const json = (...items: unknown[]) => JSON.stringify(items);
+
+  it("accepts a file with no released baseline and a new entry", () => {
+    expect(compareReleasedEntries(fixture, json({ a: 1 }), null)).toBeNull();
+    expect(
+      compareReleasedEntries(fixture, json({ a: 1 }, { b: 2 }), json({ a: 1 })),
+    ).toBeNull();
+  });
+
+  it("reads an entry whose keys only changed their order as the same", () => {
+    expect(
+      compareReleasedEntries(
+        fixture,
+        json({ b: { d: 2, c: 1 }, a: 1 }),
+        json({ a: 1, b: { c: 1, d: 2 } }),
+      ),
+    ).toBeNull();
+  });
+
+  it("refuses a released entry that HEAD changed or removed", () => {
+    expect(
+      compareReleasedEntries(fixture, json({ a: 2 }), json({ a: 1 })),
+    ).toContain('{"a":1}');
+    expect(compareReleasedEntries(fixture, null, json({ a: 1 }))).toContain(
+      "leave it as it is",
+    );
+  });
+});
+
+describe("the HTTP surface that a release speaks", () => {
+  const released = (): HttpSurface => ({
+    version: 9,
+    headers: { "X-Source": "required" },
+    bodies: {
+      "POST /notify": {
+        oneOf: {
+          "reader/active": {
+            fields: {
+              event: { type: '"reader/active"' },
+              selected: { items: { fields: { id: { type: "number" } } } },
+            },
+          },
+        },
+      },
+      "PUT /notes": {
+        fields: {
+          items: { items: { type: "number isInt" } },
+          scope: {
+            type: '"full" | "metadata"',
+            optional: true,
+            whenAbsent: "full",
+          },
+        },
+      },
+    },
+  });
+  const releases = [
+    { tag: "1.0.0", surface: released() },
+    { tag: "zt-1.0.0", surface: released() },
+  ];
+  const changed = (change: (surface: HttpSurface) => void): HttpSurface => {
+    const surface = released();
+    change(surface);
+    return surface;
+  };
+  const notes = (surface: HttpSurface) => surface.bodies["PUT /notes"]!.fields!;
+  const events = (surface: HttpSurface) =>
+    surface.bodies["POST /notify"]!.oneOf!;
+
+  it.each<[string, (surface: HttpSurface) => void]>([
+    ["nothing", () => {}],
+    [
+      "a new optional field",
+      (s) => (notes(s).profile = { type: "string", optional: true }),
+    ],
+    [
+      "a new optional field with a default",
+      (s) => (notes(s).mode = { type: '"a"', optional: true, whenAbsent: "a" }),
+    ],
+    [
+      "a new optional field inside a list",
+      (s) =>
+        (events(s)["reader/active"]!.fields!.selected!.items!.fields!.color = {
+          type: "string",
+          optional: true,
+        }),
+    ],
+    ["a new optional header", (s) => (s.headers["X-New"] = "optional")],
+    [
+      "a header name in another case",
+      (s) => (s.headers = { "x-source": "required" }),
+    ],
+    [
+      "a body that no release sends",
+      (s) => (s.bodies["PUT /new"] = { fields: { a: { type: "string" } } }),
+    ],
+  ])("keeps the version for %s, and refuses a bump", (_name, change) => {
+    const head = changed(change);
+    expect(compareHttpSurface(releases, head)).toBeNull();
+    expect(compareHttpSurface(releases, { ...head, version: 10 })).toContain(
+      "records no change that breaks the release",
+    );
+    expect(compareHttpSurface(releases, { ...head, version: 8 })).toContain(
+      "The version goes up only",
+    );
+  });
+
+  it.each<[string, (surface: HttpSurface) => void]>([
+    [
+      "PUT /notes mode is new and required",
+      (s) => (notes(s).mode = { type: "string" }),
+    ],
+    ["PUT /notes scope is gone", (s) => delete notes(s).scope],
+    [
+      "PUT /notes items[] changed from (required, number isInt) to (required, string)",
+      (s) => (notes(s).items!.items = { type: "string" }),
+    ],
+    [
+      "PUT /notes items changed from (required, items) to (required, items, isMaxLength 9)",
+      (s) => (notes(s).items!.checks = "isMaxLength 9"),
+    ],
+    [
+      '"full" when absent) to (optional, "full" | "metadata", "metadata" when absent)',
+      (s) => (notes(s).scope!.whenAbsent = "metadata"),
+    ],
+    [
+      'to (required, "full" | "metadata")',
+      (s) => (notes(s).scope = { type: '"full" | "metadata"' }),
+    ],
+    [
+      "POST /notify reader/inactive is new",
+      (s) => (events(s)["reader/inactive"] = { fields: {} }),
+    ],
+    [
+      "POST /notify reader/active is gone",
+      (s) => delete events(s)["reader/active"],
+    ],
+    ["PUT /notes is gone", (s) => delete s.bodies["PUT /notes"]],
+    ["header x-source is gone", (s) => (s.headers = {})],
+    [
+      "header x-new is new and required",
+      (s) => (s.headers["X-New"] = "required"),
+    ],
+  ])("asks for a bump: %s", (message, change) => {
+    const head = changed(change);
+    expect(compareHttpSurface(releases, head)).toContain(message);
+    expect(compareHttpSurface(releases, { ...head, version: 8 })).toContain(
+      message,
+    );
+    expect(compareHttpSurface(releases, { ...head, version: 10 })).toBeNull();
+  });
+
+  it("has one answer when only the plugin released the new version", () => {
+    const withoutScope = changed((s) => delete notes(s).scope);
+    const split = [
+      { tag: "1.1.0", surface: { ...withoutScope, version: 10 } },
+      { tag: "zt-1.0.0", surface: released() },
+    ];
+    const passes = (head: HttpSurface) =>
+      [9, 10, 11].filter(
+        (version) => compareHttpSurface(split, { ...head, version }) === null,
+      );
+    expect(passes(withoutScope)).toEqual([10]);
+    expect(passes(released())).toEqual([10]);
+    expect(passes(changed((s) => delete notes(s).items))).toEqual([11]);
   });
 });

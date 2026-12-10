@@ -36,6 +36,7 @@ import {
   DEFAULT_ANNOTATION_LIQUID as annotationTemplate,
   TemplateFacade,
 } from "@zotlit/templates/facade";
+import { grantJavaScriptTemplates } from "@zotlit/templates/javascript-consent";
 import {
   inProcessReadsService,
   sharedClientOpener,
@@ -130,7 +131,7 @@ async function setupFixture(mode = "normal") {
       return outcome;
     },
   );
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript: grantJavaScriptTemplates() });
   const render = vi.fn((data: object) =>
     mode === "unused"
       ? "No image requested"

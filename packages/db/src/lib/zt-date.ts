@@ -1,5 +1,4 @@
-import { regex } from "arkregex";
-
+import { regex } from "@zotlit/config/regex";
 import { isMultipartDate } from "@zotlit/zotero-types/date";
 
 import { defineToString } from "./to-string.ts";

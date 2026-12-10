@@ -17,6 +17,7 @@ import type { RenderCallerSource } from "@zotlit/notes/core/template/render-fail
 import {
   engineEvidence,
   errorChain,
+  parseEvidence,
 } from "@zotlit/notes/core/template/render-report.ts";
 import {
   inlineCitation,
@@ -110,7 +111,7 @@ export const SAMPLE_ITEMS = SAMPLE_SNAPSHOTS as readonly ItemSnapshot[];
 export function renderProfile(
   source: string,
   snapshot: ItemSnapshot,
-  options: RenderOptions = {},
+  { javascript, ...options }: RenderOptions = {},
 ): TemplateRenderResult {
   const { annotation: example } = options;
   const identity = renderIdentity({ source, snapshot, ...options });
@@ -121,7 +122,7 @@ export function renderProfile(
     });
   }
 
-  const facade = new TemplateFacade();
+  const facade = new TemplateFacade({ javascript });
   let document;
   try {
     document = facade.parseLiteratureNoteTemplate(source);
@@ -129,7 +130,7 @@ export function renderProfile(
     return failedRender(identity, {
       code: "invalid-profile",
       message: errorMessage(error),
-      evidence: engineEvidence(error),
+      evidence: parseEvidence(error, { source }),
       part: "profile",
     });
   }
@@ -200,7 +201,7 @@ export function renderProfile(
           renderFailureDiagnosticWithCallSite(error, caller),
           caller,
         ),
-        evidence: engineEvidence(error),
+        evidence: engineEvidence(error, caller),
         part: "annotation",
       };
     }
@@ -261,7 +262,7 @@ export function renderProfile(
         renderFailureDiagnosticWithCallSite(error, caller),
         caller,
       ),
-      evidence: engineEvidence(error),
+      evidence: engineEvidence(error, caller),
       part: isAnnotationError(error) ? "annotation" : "render",
     });
     return {
@@ -292,7 +293,7 @@ export function filenameErrorDiagnostic(
   return {
     ...attributed,
     ...(site === undefined ? {} : { sliceSite: site }),
-    evidence: engineEvidence(error),
+    evidence: engineEvidence(error, caller),
     part: "filename",
   };
 }
@@ -350,9 +351,7 @@ function evaluateFrontmatter(
   fold: readonly RenderedProperty[];
   diagnostics: readonly RenderDiagnostic[];
 } {
-  const { compiled } = facade.compileManagedFrontmatterEntries(authored, {
-    javascript: false,
-  });
+  const { compiled } = facade.compileManagedFrontmatterEntries(authored);
   const { values, errors } = evalManagedFrontmatterEntries(
     compiled,
     note,

@@ -3,7 +3,7 @@ import type { TFile } from "obsidian";
 
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 
-import { withZoteroKey } from "#core/link-notes/zotero-key.ts";
+import { withNoteIdentity } from "#core/note-identity.ts";
 
 export const linkNote = Effect.fn("LinkNotes.linkNote")(function* (
   file: TFile,
@@ -12,7 +12,10 @@ export const linkNote = Effect.fn("LinkNotes.linkNote")(function* (
   const vault = yield* Vault;
   let linked = false;
   yield* vault.process(file, (text) => {
-    const next = withZoteroKey(text, indexedKey);
+    const next = withNoteIdentity(text, {
+      kind: "literature-note",
+      key: indexedKey,
+    });
     linked = next !== text;
     return next;
   });

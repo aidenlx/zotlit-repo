@@ -4,18 +4,20 @@ The docs site moves from a patched pre-release Next.js on Vercel to TanStack Sta
 
 The site therefore deploys as **one Worker with a static-asset binding, and prerenders every route that is safe to build ahead of time**. Cloudflare serves a prerendered file straight from the asset layer, unmetered and free; a request with no matching file falls through to the SSR Worker. Server rendering stays scoped to routes with request-time behavior: the release-fact endpoints behind the install pages' ledger and the landing and community pages' counters, the search endpoint, the Pre-release Docs fallback on the changelog surfaces — which runs only when a version misses the asset layer — and the English fallback for a `/zh-CN` page that has no Chinese file, which likewise misses the asset layer because only native Chinese editions prerender. The pages with GitHub data — the landing and community counters, the install pages' snapshot — prerender with the facts their build saw, and the browser replaces them with the latest after mount. Redirects and headers stay in the asset layer as generated `_redirects` and `_headers` files, so a v1 permalink costs no invocation at all.
 
-Markdown negotiation is the one place where asset-first costs something. An agent that sends `Accept: text/markdown` on a bare page URL expects the authored Markdown edition, and the asset layer answers before the Worker ever sees the header. The Worker is therefore registered ahead of the assets on HTML page paths alone, through scoped `run_worker_first` globs: it applies fumadocs' `isMarkdownPreferred` check, and hands the request back to the prerendered asset when the reader wants HTML. Every HTML page view thus spends one Worker invocation, and the authored Markdown editions — including the `<ContractTable>` tables rendered as GFM — stay the negotiated payload instead of Cloudflare's auto-converting "Markdown for Agents".
+Markdown negotiation and video clips are the two places where asset-first costs something. An agent that sends `Accept: text/markdown` on a bare page URL expects the authored Markdown edition, and the asset layer answers before the Worker ever sees the header. The Worker is therefore registered ahead of the assets on the HTML page paths, through scoped `run_worker_first` globs: it applies fumadocs' `isMarkdownPreferred` check, and hands the request back to the prerendered asset when the reader wants HTML. Every HTML page view thus spends one Worker invocation, and the authored Markdown editions — including the `<ContractTable>` tables rendered as GFM — stay the negotiated payload instead of Cloudflare's auto-converting "Markdown for Agents".
+
+The asset layer also answers a `Range` request with 200 and the whole file, and Safari plays a video only from a 206 answer. The Worker therefore runs first on `/img/*.mp4` too, and cuts the requested range from the asset.
 
 ## Consequences
 
-- The daily free-plan request quota is consumed by HTML page views and the SSR routes; images, CSS, JS, `.md` editions, feeds, and redirects never touch it. AI Crawl Control per-crawler blocks and one WAF rate-limit rule run before the Worker to keep that budget from being spent by a crawler storm.
-- The worst case is a degradation, not an outage: with the quota exhausted, worker-first HTML paths fall back to their prerendered assets — losing negotiation, keeping the pages — and the SSR routes stay unavailable until the UTC reset.
+- The daily free-plan request quota is consumed by HTML page views, clip requests, and the SSR routes; images, CSS, JS, `.md` editions, feeds, and redirects never touch it. AI Crawl Control per-crawler blocks and one WAF rate-limit rule run before the Worker to keep that budget from being spent by a crawler storm.
+- The worst case is a degradation, not an outage: with the quota exhausted, worker-first HTML paths fall back to their prerendered assets — losing negotiation, keeping the pages — clips lose their 206 answers, and the SSR routes stay unavailable until the UTC reset.
 - Adding a request-time feature means dropping one route out of the prerender list, not moving the site to another platform. Cloudflare bindings stay available to every server route.
 - Authored Markdown stays a build output of the content pipeline rather than a runtime conversion, so the Markdown edition of a page is reviewable in the repo and identical for every consumer.
 
 ## Worker routing and canonical URLs
 
-Only the selected page sections need the worker-first route patterns.
+Only the selected page sections and the clips need the worker-first route patterns.
 Excluding a route from worker-first prevents a request with
 no asset from reaching the Worker. Markdown editions in those page
 sections must still be eligible to reach it so a missing changelog
@@ -48,8 +50,6 @@ Use the first browser language at the pre-paint head script and let any Chinese 
 ## Content inputs and publication dates
 
 Build an ISO publication day from the first Git author date in UTC. Use full history and fail for a shallow or absent clone.
-
-Keep Date at the Worker boundary for the render year and UTC release labels because this runtime lacks Temporal.
 
 ## Markdown assets and links
 

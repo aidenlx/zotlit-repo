@@ -11,7 +11,7 @@ import type {
 } from "obsidian";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { LibraryView } from "@zotlit/library-view/desktop/library/view.ts";
+import type { LibraryView } from "@zotlit/library-view/obsidian/library/view.ts";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { Rect } from "./camera.ts";
@@ -148,7 +148,7 @@ describe.skipIf(!reachable)(
             const plugins = app.plugins as typeof app.plugins & ReaderPlugins;
             const leaves: WorkspaceLeaf[] = [];
             app.workspace.iterateAllLeaves((l) => {
-              if (/^(zotlit|zotero)-/.test(l.view.getViewType()))
+              if (/^(?:zotlit|zotero)-/.test(l.view.getViewType()))
                 leaves.push(l);
             });
             for (const l of leaves) l.detach();
@@ -329,7 +329,7 @@ describe.skipIf(!reachable)(
                   });
                 }
                 const version =
-                  /Version: (\S+)/.exec(details.innerText)?.[1] ?? "";
+                  /(?<=Version: )\S+/.exec(details.innerText)?.[0] ?? "";
                 await pointer?.point(install);
                 page.press(install, "Install");
                 const enable = await page.until(

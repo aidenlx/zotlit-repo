@@ -13,6 +13,7 @@
         "scripts/obsidian-vault.ts",
         "!**/*.test.ts",
         "!lib/__fixtures__/**",
+        "!lib/shell/__fixtures__/**",
         "!lib/release/**",
         "!lib/affected-base.ts",
         "!lib/agent-*.ts",

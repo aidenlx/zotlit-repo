@@ -2,7 +2,10 @@ import type { TemplateRoot } from "#obsidian/workbench-ui/index.tsx";
 import { Effect } from "effect";
 
 import type { TemplateDataLoadResult } from "@zotlit/notes/desktop/template/data.ts";
-import { exportTimestamp, saveFile } from "@zotlit/obsidian-kit/file-save.ts";
+import {
+  downloadFile,
+  exportTimestamp,
+} from "@zotlit/obsidian-kit/file-save.ts";
 import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import {
   logServices,
@@ -68,9 +71,9 @@ export function saveTemplateDataExport(
     contractRoot: root,
     indexedKey,
     pluginVersion,
-    timestamp: exportTimestamp(),
+    timestamp: exportTimestamp(Temporal.Now.instant().epochMilliseconds),
   });
-  saveFile(new Blob([json], { type: "application/json" }), filename);
+  downloadFile(new Blob([json], { type: "application/json" }), filename);
   Effect.runSyncWith(logServices)(
     Effect.logDebug("Exported template data to {filename}").pipe(
       Effect.annotateLogs({ filename, root }),

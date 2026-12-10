@@ -9,6 +9,8 @@ import { expect, it, vi } from "vitest";
 
 import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { OriginTree } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
+import { originPools } from "@zotlit/plugin-services/obsidian/library-source/__fixtures__.ts";
 import {
   CONSENTED_ACCOUNT_KEY,
   PENDING_REMOVAL_KEY,
@@ -25,7 +27,7 @@ const marker = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 const address = "http://127.0.0.1:8765";
 const key = "fixture-key";
 
-function fixture(withMarker: boolean) {
+function fixture(withMarker: boolean, appId = "0123456789abcdef") {
   const files = new Map<string, string>(
     withMarker ? [[marker, JSON.stringify({ address, key })]] : [],
   );
@@ -39,7 +41,7 @@ function fixture(withMarker: boolean) {
     },
   });
   const app = stubService<App>("App", {
-    appId: "0123456789abcdef",
+    appId,
     vault: stubService<Vault>("Vault", { adapter, configDir: ".obsidian" }),
     saveLocalStorage: (name, value) => device.saveLocalStorage(name, value),
     secretStorage: stubService<SecretStorage>("SecretStorage", {
@@ -113,28 +115,25 @@ it("removes only this vault's online library data and consent before starting ag
   files.set(marker, JSON.stringify({ address, key, reset: true }));
   device.saveLocalStorage(CONSENTED_ACCOUNT_KEY, 123);
   device.saveLocalStorage(PENDING_REMOVAL_KEY, true);
-  const pools = new Set(["0123456789abcdef", "fedcba9876543210"]);
-  vi.stubGlobal("navigator", {
-    storage: {
-      getDirectory: async () => ({
-        getDirectoryHandle: async (name: string) => {
-          expect(name).toBe("zotlit");
-          return {
-            removeEntry: async (
-              id: string,
-              options: { recursive: boolean },
-            ) => {
-              expect(options.recursive).toBe(true);
-              pools.delete(id);
-            },
-          };
-        },
-      }),
+  const pool = { ".opaque": { a1: { size: 10, lastModified: 0 } } };
+  const kept = { "0123abcd.pdf": { size: 10, lastModified: 0 } };
+  const tree: OriginTree = {
+    zotlit: {
+      "0123456789abcdef": { ...structuredClone(pool), files: kept },
+      fedcba9876543210: pool,
     },
+  };
+  vi.stubGlobal("navigator", {
+    storage: { getDirectory: () => originPools(tree)() },
   });
   try {
     await withMobileFixtureSetup(async () => {
-      expect([...pools]).toEqual(["fedcba9876543210"]);
+      expect(tree).toEqual({
+        zotlit: {
+          "0123456789abcdef": { files: kept },
+          fedcba9876543210: pool,
+        },
+      });
       expect(device.loadLocalStorage(CONSENTED_ACCOUNT_KEY)).toBeNull();
       expect(device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
       expect(secrets.get("zotlit-mobile-fixture")).toBe(key);
@@ -151,9 +150,11 @@ it("applies a reset marker when the vault has no stored replica yet", async () =
   files.set(marker, JSON.stringify({ address, key, reset: true }));
   vi.stubGlobal("navigator", {
     storage: {
-      getDirectory: async () => {
-        throw new DOMException("No pool", "NotFoundError");
-      },
+      getDirectory: async () => ({
+        getDirectoryHandle: async () => {
+          throw new DOMException("No zotlit folder", "NotFoundError");
+        },
+      }),
     },
   });
   try {
@@ -165,4 +166,24 @@ it("applies a reset marker when the vault has no stored replica yet", async () =
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("removes the pool of an iOS vault, whose app ID is its documents path, and keeps the other vault under documents", async () => {
+  const { files, plugin } = fixture(true, "documents/My Vault");
+  files.set(marker, JSON.stringify({ address, key, reset: true }));
+  const pool = { ".opaque": { a1: { size: 10, lastModified: 0 } } };
+  const tree: OriginTree = {
+    zotlit: {
+      documents: { "My Vault": structuredClone(pool), "My Vault 2": pool },
+    },
+  };
+  vi.stubGlobal("navigator", {
+    storage: { getDirectory: () => originPools(tree)() },
+  });
+  try {
+    await withMobileFixtureSetup(async () => undefined)(plugin);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(tree).toEqual({ zotlit: { documents: { "My Vault 2": pool } } });
 });

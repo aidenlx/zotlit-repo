@@ -50,10 +50,7 @@ import type {
   ProfileSelector,
 } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { ensureVaultParentFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
-import {
-  FIELD_LITERATURE_NOTE_PROFILE,
-  FIELD_ZOTERO_KEY,
-} from "@zotlit/plugin-kernel/constants.ts";
+import { FIELD_LITERATURE_NOTE_PROFILE } from "@zotlit/plugin-kernel/constants.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { filterTag } from "@zotlit/plugin-kernel/effect-stream.ts";
@@ -102,6 +99,7 @@ import type {
 } from "./types.ts";
 
 import { prepareManagedFrontmatter } from "#core/note-feature/frontmatter.ts";
+import { literatureNoteKeyOf } from "#core/note-identity.ts";
 import { InertTemplateError } from "#core/template/errors.ts";
 import {
   applyComposedFrontmatter,
@@ -981,7 +979,7 @@ const rewriteNote = Effect.fnUntraced(function* (
     const fm = parseFrontMatter(content);
     changed = undefined;
     failed = undefined;
-    if (fm[FIELD_ZOTERO_KEY] !== input.itemKey) changed = "key";
+    if (literatureNoteKeyOf(fm) !== input.itemKey) changed = "key";
     else if (stampedSelector(fm) !== input.profile.selector)
       changed = "profile";
     if (changed) return content;

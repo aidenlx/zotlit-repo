@@ -28,7 +28,8 @@ it("deletes and rebuilds a store that a newer version wrote", async () => {
   const name = `${appId}-zotlit-citation-index`;
   await writeNewerStore(name);
   try {
-    using store = await openRebuiltCitekeyStore(appId);
+    const store = await openRebuiltCitekeyStore(appId);
+    using _close = { [Symbol.dispose]: () => store.close() };
     await store.put({
       path: "draft.md",
       mtime: 1,
@@ -50,7 +51,7 @@ it("deletes and rebuilds a store that a newer version wrote", async () => {
   }
 });
 
-it.live(
+it.effect(
   "Reset deletes a store whose open fails, so the next open succeeds",
   () => {
     const appId = SecureRandom.uuidV4Unsafe();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TemplateFacade } from "./facade.ts";
+import { grantJavaScriptTemplates } from "./javascript-consent.ts";
 import type {
   LiteratureNotePackFile,
   LiteratureNotePackInstallRecord,
@@ -226,7 +227,9 @@ ${call("summary")}
         { name: "annotation", source: call("unrelated-global") },
       ].map((partial) => ({ ...partial, language }));
       const exported = exportLiteratureNotePack(source, partials);
-      const facade = new TemplateFacade();
+      const facade = new TemplateFacade({
+        javascript: grantJavaScriptTemplates(),
+      });
       const document = facade.parseLiteratureNoteTemplate(exported);
       for (const partial of document.manifest.partials ?? []) {
         facade.define(partial.name, partial.source, partial.language);

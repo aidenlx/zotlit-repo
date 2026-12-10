@@ -17,8 +17,6 @@ import { chinesePagesPlugin } from "./src/lib/chinese-pages-plugin.ts";
 import { firstCommitsPlugin } from "./src/lib/first-commits.ts";
 import { buildHeaderRules, renderHeadersFile } from "./src/lib/headers.ts";
 import { learnMediaPlugin } from "./src/lib/learn-media.ts";
-import type { MediaManifest } from "./src/lib/media-store.ts";
-import { mediaStorePlugin, siteMedia } from "./src/lib/media-store.ts";
 import { createOgCardRenderer } from "./src/lib/og-card.tsx";
 import { ogCards } from "./src/lib/og-cards.ts";
 import { prerenderPages } from "./src/lib/prerender-pages.ts";
@@ -27,8 +25,7 @@ import type { DocsLine } from "./src/lib/shared.ts";
 import { OG_IMAGE_ROOT } from "./src/lib/shared.ts";
 
 const packageRoot = import.meta.dirname;
-let recorded: MediaManifest | undefined;
-const media = () => (recorded ??= siteMedia(packageRoot));
+// oxlint-disable-next-line zotlit-build/no-undeclared-env -- the registry folder of the dev servers is no part of the build output
 process.env.CLOUDFLARE_DEV_REGISTRY_PATH ??= resolve(
   packageRoot,
   ".cloudflare/registry",
@@ -148,6 +145,11 @@ function machineAssets(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
+  define: {
+    __PREVIEW_BUILD__: JSON.stringify(
+      process.env.CLOUDFLARE_PREVIEW_BUILD === "true",
+    ),
+  },
   optimizeDeps: {
     include: ["@base-ui/react > use-sync-external-store/shim/with-selector"],
   },
@@ -165,8 +167,7 @@ export default defineConfig(({ command }) => ({
   plugins: [
     chinesePagesPlugin(packageRoot),
     firstCommitsPlugin(packageRoot),
-    learnMediaPlugin(packageRoot, media),
-    mediaStorePlugin(packageRoot, media),
+    learnMediaPlugin(packageRoot),
     fumadocsServerOnWorker(),
     paraglideVitePlugin({
       ...paraglideOptions,

@@ -9,4 +9,5 @@ The app is a thin host: it composes feature values and holds no feature code. Th
 ## Build
 
 - The build resolves with browser conditions.
+- The build targets the Mobile floor of `package.json` (`obsidian.mobileFloor`). `READER_FLOOR` (`src/floor.ts`) gives the APIs that `shellEntry` fills before it loads the body (`src/body.ts`). The pdf.js worker carries its own fills, `WORKER_FLOOR` in `packages/pdf-reader/build/worker-floor.ts`.
 - The Messages come from `@zotlit/reader-messages`, the Reader's subset, which `packages/reader-messages/scripts/language-pack-options.ts` names. The build compiles that folder at build start, and both the build and Vitest resolve `@zotlit/plugin-messages/*` to it. A Message outside the subset fails the build with `IMPORT_IS_UNDEFINED`: add its prefix or bundle ID to that file.

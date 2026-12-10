@@ -89,6 +89,14 @@ export class MemoryVault implements VaultSource {
     return this.add(path, data);
   }
 
+  readonly binaries = new Map<string, ArrayBuffer>();
+
+  async createBinary(path: string, data: ArrayBuffer): Promise<TFile> {
+    if (this.files.has(path)) throw new Error("File already exists.");
+    this.binaries.set(path, data);
+    return this.add(path);
+  }
+
   async createFolder(path: string): Promise<TFolder> {
     if (this.getAbstractFileByPath(path)) throw new Error("Folder already exists.");
     return this.addFolder(path);

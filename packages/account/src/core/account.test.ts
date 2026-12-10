@@ -65,15 +65,21 @@ const VAULT = "vault-a";
 const refreshTokenOf = (record: string) =>
   (JSON.parse(record) as { readonly refreshToken: string }).refreshToken;
 
-const cloudStandIn = Effect.acquireRelease(
-  Effect.promise(() => startCloud()),
-  (cloud) => Effect.promise(() => cloud.stop()),
+/** The stand-in stamps its tokens with the real time, so the clock of the vault starts there. */
+const atServerTime = Effect.flatMap(
+  TestClock.withLive(Clock.currentTimeMillis),
+  (now) => TestClock.setTime(now),
 );
 
-const quickCodeCloud = Effect.acquireRelease(
-  Effect.promise(() => startCloud({ codeIntervalSeconds: 1 })),
-  (cloud) => Effect.promise(() => cloud.stop()),
-);
+const standIn = (options?: Parameters<typeof startCloud>[0]) =>
+  Effect.acquireRelease(
+    Effect.promise(() => startCloud(options)),
+    (cloud) => Effect.promise(() => cloud.stop()),
+  ).pipe(Effect.tap(atServerTime));
+
+const cloudStandIn = standIn();
+
+const quickCodeCloud = standIn({ codeIntervalSeconds: 1 });
 
 async function refreshAnswer(cloud: Cloud, refreshToken: string) {
   const response = await fetch(`${cloud.accountOrigin}/api/auth/oauth2/token`, {
@@ -266,7 +272,7 @@ describe("the account core against the cloud stand-in", () => {
     );
   });
 
-  it.live("signs in through the browser and shows the account and plan", () =>
+  it.effect("signs in through the browser and shows the account and plan", () =>
     Effect.gen(function* () {
       const { account, browser, service, answer, tokenRequests, pending } =
         yield* signedInVault;
@@ -297,7 +303,7 @@ describe("the account core against the cloud stand-in", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "opens the account page of the account origin of the session, and does not close it at the unload",
     () =>
       Effect.gen(function* () {
@@ -321,7 +327,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live("shows a changed plan after a new read", () =>
+  it.effect("shows a changed plan after a new read", () =>
     Effect.gen(function* () {
       const { cloud, account, service, answer } = yield* signedInVault;
       yield* service.signIn;
@@ -345,7 +351,7 @@ describe("the account core against the cloud stand-in", () => {
     }),
   );
 
-  it.live(
+  it.effect(
     "signs both vaults out by the server with the neutral text when the cloud ends the sign-ins of the account",
     () =>
       Effect.gen(function* () {
@@ -380,7 +386,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "keeps the session when the cloud answers 503 and shows the time of its Retry-After",
     () =>
       Effect.gen(function* () {
@@ -411,7 +417,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "keeps the session after one stray 401 with one forced refresh and one more read",
     () =>
       Effect.gen(function* () {
@@ -433,34 +439,37 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live("ends the sign-in as failed when the researcher denies consent", () =>
-    Effect.gen(function* () {
-      const { service, answer, tokenRequests, pending } = yield* signedInVault;
-      yield* service.signIn;
+  it.effect(
+    "ends the sign-in as failed when the researcher denies consent",
+    () =>
+      Effect.gen(function* () {
+        const { service, answer, tokenRequests, pending } =
+          yield* signedInVault;
+        yield* service.signIn;
 
-      const params = yield* answer(false);
-      const outcome = yield* service.receiveCallback(params);
+        const params = yield* answer(false);
+        const outcome = yield* service.receiveCallback(params);
 
-      assert.strictEqual(params.error, "access_denied");
-      assert.deepStrictEqual(
-        outcome,
-        CallbackOutcome.Failed({ reason: "refused" }),
-      );
-      const state = yield* service.state;
-      assert.deepStrictEqual(
-        state,
-        AccountState.SignedOut({
-          notice: "failed",
-          revocationPending: false,
-        }),
-      );
-      assert.strictEqual(tokenRequests(), 0);
-      assert.strictEqual(pending.routes.size, 0);
-      assert.strictEqual(pending.transactions.size, 0);
-    }),
+        assert.strictEqual(params.error, "access_denied");
+        assert.deepStrictEqual(
+          outcome,
+          CallbackOutcome.Failed({ reason: "refused" }),
+        );
+        const state = yield* service.state;
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({
+            notice: "failed",
+            revocationPending: false,
+          }),
+        );
+        assert.strictEqual(tokenRequests(), 0);
+        assert.strictEqual(pending.routes.size, 0);
+        assert.strictEqual(pending.transactions.size, 0);
+      }),
   );
 
-  it.live(
+  it.effect(
     "keeps waiting, with no token request, when a callback names a state it does not know",
     () =>
       Effect.gen(function* () {
@@ -485,7 +494,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "keeps the account, sends no second token request and names the link as used when a callback comes again",
     () =>
       Effect.gen(function* () {
@@ -507,7 +516,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "leaves the record of a sign-in that another vault started, and its own wait, as they are",
     () =>
       Effect.gen(function* () {
@@ -539,7 +548,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "refuses a callback from another issuer or with no issuer before it uses the state",
     () =>
       Effect.gen(function* () {
@@ -602,7 +611,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "returns to the signed-out state when the sign-in is cancelled, and names the cancelled sign-in at its late callback",
     () =>
       Effect.gen(function* () {
@@ -656,7 +665,7 @@ describe("the account core against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "opens the end-session page of the cloud with the ID token of the sign-in at a sign-out; the cloud returns to Obsidian with no page, also for a browser session that already ended, and the return of that sign-out closes the in-app browser once",
     () =>
       Effect.gen(function* () {
@@ -709,7 +718,7 @@ describe("the account core against the cloud stand-in", () => {
 });
 
 describe("a vault with a stored session, against the cloud stand-in", () => {
-  it.live(
+  it.effect(
     "stays signed in after a restart, and saves the new refresh token before it uses the new access token",
     () =>
       Effect.gen(function* () {
@@ -749,7 +758,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "signs out with the reason to sign in again, and removes the record, when a restart finds a refresh token that the cloud already replaced",
     () =>
       Effect.gen(function* () {
@@ -779,7 +788,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "signs out: the cloud refuses the refresh token after it, and the record and the session are gone",
     () =>
       Effect.gen(function* () {
@@ -816,7 +825,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "leaves another vault of the same account signed in after the sign-out of one vault",
     () =>
       Effect.gen(function* () {
@@ -984,7 +993,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "leaves another vault of the same account able to refresh after the sign-out of a vault that lost a refresh answer",
     () =>
       Effect.gen(function* () {
@@ -1021,7 +1030,7 @@ describe("a vault with a stored session, against the cloud stand-in", () => {
 });
 
 describe("a sign-in on a phone, against the cloud stand-in", () => {
-  it.live(
+  it.effect(
     "finishes when its callback arrives after the app was killed and started again, and closes the page",
     () =>
       Effect.gen(function* () {
@@ -1056,7 +1065,7 @@ describe("a sign-in on a phone, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "ends at the unload of the plugin, so a later callback signs no vault in",
     () =>
       Effect.gen(function* () {
@@ -1084,7 +1093,7 @@ describe("a sign-in on a phone, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "ends the attempt that a killed app left when a new sign-in starts",
     () =>
       Effect.gen(function* () {
@@ -1108,7 +1117,7 @@ describe("a sign-in on a phone, against the cloud stand-in", () => {
 });
 
 describe("a sign-out while the cloud cannot be reached, against the cloud stand-in", () => {
-  it.live(
+  it.effect(
     "opens the sign-out page of the cloud at the sign-out, keeps the revocation and sends it at the next start, which confirms it and leaves another vault of the account signed in",
     () =>
       Effect.gen(function* () {
@@ -1174,7 +1183,8 @@ const codeVault = Effect.gen(function* () {
       Effect.map((state) => Option.getOrThrow(state)),
     );
   const shownCode = Effect.gen(function* () {
-    yield* vault.service.signInWithCode;
+    // The cloud measures the interval between two polls in real time.
+    yield* TestClock.withLive(vault.service.signInWithCode);
     const state = yield* vault.service.state;
     assert.strictEqual(state._tag, "SigningIn");
     const code =
@@ -1196,7 +1206,7 @@ const codeVault = Effect.gen(function* () {
 });
 
 describe("a sign-in with a code, against the cloud stand-in", () => {
-  it.live(
+  it.effect(
     "shows the code and the address, and signs in after the researcher allows the code on another device",
     () =>
       Effect.gen(function* () {
@@ -1234,7 +1244,7 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "opens the end-session page of the cloud with no ID token at a sign-out after a sign-in with a code, because the ID token of a code names no browser session; the cloud asks, returns to Obsidian after the confirmation, and the return closes the in-app browser",
     () =>
       Effect.gen(function* () {
@@ -1262,7 +1272,7 @@ describe("a sign-in with a code, against the cloud stand-in", () => {
       }),
   );
 
-  it.live(
+  it.effect(
     "ends the sign-in as failed when the researcher denies the code",
     () =>
       Effect.gen(function* () {

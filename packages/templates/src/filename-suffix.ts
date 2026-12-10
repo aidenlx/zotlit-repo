@@ -1,4 +1,4 @@
-import { regex } from "arkregex";
+import { regex } from "@zotlit/config/regex";
 
 const MARKER_RE = regex(
   "%zt-suffix:(?<length>\\d+):(?<prepend>[^:%]*):(?<append>[^:%]*)%",

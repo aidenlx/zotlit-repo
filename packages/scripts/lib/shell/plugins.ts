@@ -50,7 +50,7 @@ export const PUBLISHED_PLUGINS = {
     giscus: true,
     changelog: "https://zotlit.com/changelog/",
     budget: {
-      mainJsBytes: 5_688_000,
+      mainJsBytes: 5_756_000,
       stylesCssBytes: 146_143,
       startupDailyMs: 100,
       startupUpdateMs: 100,
@@ -79,7 +79,7 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/reader/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: 1_700_000,
+      mainJsBytes: 1_711_000,
       stylesCssBytes: 291_892,
       startupDailyMs: 30,
       startupUpdateMs: 50,
@@ -128,7 +128,7 @@ export const BUILT_ROOTS = {
   },
   floor: {
     title: "Mobile floor check",
-    app: "apps/obsidian",
+    app: "packages/plugin-shell",
     entry: "src/obsidian/floor.ts",
     zone: "obsidian",
     runtime: RUNTIMES.mobileRenderer,

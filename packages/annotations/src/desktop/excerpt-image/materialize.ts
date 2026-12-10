@@ -7,6 +7,7 @@ import {
   FileSystem,
   RcMap,
   Schema,
+  Scope,
   Semaphore,
 } from "effect";
 import { createHash, randomUUID } from "node:crypto";
@@ -84,6 +85,13 @@ const removeIgnoringAbsent = (path: string) =>
   Effect.flatMap(FileSystem.FileSystem, (fs) => fs.remove(path)).pipe(
     Effect.catchReason("PlatformError", "NotFound", () => Effect.void),
   );
+
+type ClaimedDestination =
+  | {
+      readonly _tag: "Created";
+      readonly remove: Effect.Effect<void, never, FileSystem.FileSystem>;
+    }
+  | { readonly _tag: "Reused" };
 
 export type PublicationGate = (
   destination: string,
@@ -277,8 +285,29 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
       `zotlit-excerpt-${identity}-${digest}.${outcome.format.extension}`,
     );
     const destination = yield* disk.fullPath(path);
-    let created = false;
+    const claim = (temporary: string) =>
+      Effect.acquireRelease(
+        fs.link(temporary, destination).pipe(
+          Effect.as<ClaimedDestination>({
+            _tag: "Created",
+            remove: removeIgnoringAbsent(destination).pipe(
+              cleanupFailed("Excerpt rollback cleanup failed"),
+            ),
+          }),
+          Effect.catchReason("PlatformError", "AlreadyExists", () =>
+            Effect.succeed<ClaimedDestination>({ _tag: "Reused" }),
+          ),
+        ),
+        (claimed, exit) =>
+          Effect.gen(function* () {
+            if (claimed._tag === "Reused" || !Exit.isFailure(exit)) return;
+            // oxlint-disable-next-line zotlit-services/interrupt-predicate -- an interrupted publish rolls back its file even when the cause also holds a failure
+            if (!Cause.hasInterrupts(exit.cause) && (yield* valid)) return;
+            yield* claimed.remove;
+          }),
+      );
     const write = Effect.gen(function* () {
+      const publication = yield* Effect.scope;
       yield* assertCurrent;
       yield* fs.makeDirectory(dirname(destination), { recursive: true });
       const temporary = join(
@@ -299,20 +328,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
           }),
         );
         yield* assertCurrent;
-        yield* Effect.uninterruptible(
-          fs.link(temporary, destination).pipe(
-            Effect.andThen(
-              Effect.sync(() => {
-                created = true;
-              }),
-            ),
-            Effect.catchReason(
-              "PlatformError",
-              "AlreadyExists",
-              () => Effect.void,
-            ),
-          ),
-        );
+        yield* claim(temporary).pipe(Scope.provide(publication));
         const actual = yield* fs.readFile(destination);
         if (!Buffer.from(actual).equals(outcome.bytes))
           return yield* ExcerptAssetRefused.make({
@@ -330,18 +346,7 @@ export const materializeExcerpt = Effect.fnUntraced(function* (options: {
       const saved: MaterializedExcerpt = { kind: "saved", path, outcome };
       return saved;
     });
-    const takeBack = (exit: Exit.Exit<unknown, unknown>) =>
-      Effect.gen(function* () {
-        if (!created || !Exit.isFailure(exit)) return;
-        // oxlint-disable-next-line zotlit-services/interrupt-predicate -- an interrupted publish rolls back its file even when the cause also holds a failure
-        if (!Cause.hasInterrupts(exit.cause) && (yield* valid)) return;
-        yield* removeIgnoringAbsent(destination).pipe(
-          cleanupFailed("Excerpt rollback cleanup failed"),
-        );
-      });
-    return yield* options.gate(destination)(
-      write.pipe(Effect.onExit((exit) => takeBack(exit))),
-    );
+    return yield* options.gate(destination)(Effect.scoped(write));
   });
   return yield* publish.pipe(
     recover(

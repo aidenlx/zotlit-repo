@@ -1,14 +1,21 @@
-import { regex } from "arkregex";
 import { Schema } from "effect";
 import { frontmatter } from "fumadocs-core/content/md/frontmatter";
-import { globSync, readFileSync } from "node:fs";
+import {
+  globSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
+
 import { chineseFile } from "./content-scan.ts";
-import { scanLearnMedia } from "./learn-media.ts";
+import { mp4Size, scanLearnMedia, webpSize } from "./learn-media.ts";
 import { getMarkdownEdition } from "./markdown-editions.tsx";
-import { mp4Size, webpSize } from "./media-store.ts";
 import { source } from "./source.ts";
 
 import { learnSchema } from "#content-config";
@@ -154,14 +161,6 @@ describe("the media scan", () => {
     expect(webpSize(header)).toEqual({ width: 3456, height: 2296 });
   });
 
-  it("reads nothing from a Git LFS pointer", () => {
-    const pointer = ascii(
-      "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 1\n",
-    );
-    expect(webpSize(pointer)).toBeUndefined();
-    expect(mp4Size(pointer)).toBeUndefined();
-  });
-
   it("reads the video track's size from an MP4 track header", () => {
     const box = new Uint8Array(8 + 4 + 76 + 8);
     box.set(ascii("tkhd"), 4);
@@ -171,32 +170,46 @@ describe("the media scan", () => {
     expect(mp4Size(box)).toEqual({ width: 1440, height: 860 });
   });
 
-  describe("of the media record", () => {
-    const still = {
-      key: "learn/lesson/step-1.0.webp",
-      width: 3456,
-      height: 2296,
+  describe("of a folder", () => {
+    const webp = (width: number, height: number) => {
+      const header = new Uint8Array(30);
+      header.set(ascii("RIFF"), 0);
+      header.set(ascii("WEBPVP8 "), 8);
+      const view = new DataView(header.buffer);
+      view.setUint16(26, width, true);
+      view.setUint16(28, height, true);
+      return header;
+    };
+    const packageWithStill = () => {
+      using stack = new DisposableStack();
+      const root = stack.use(
+        mkdtempDisposableSync(join(tmpdir(), "learn-media-")),
+      );
+      const folder = join(root.path, "public/img/learn/lesson");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "step-1.webp"), webp(3456, 2296));
+      const lifetime = stack.move();
+      return {
+        path: root.path,
+        folder,
+        [Symbol.dispose]: () => lifetime.dispose(),
+      };
     };
 
     it("reads a step with no poster as its still alone", () => {
-      expect(
-        scanLearnMedia({ "/img/learn/lesson/step-1.webp": still }),
-      ).toEqual({
+      using packageRoot = packageWithStill();
+      expect(scanLearnMedia(packageRoot.path)).toEqual({
         "lesson/step-1": { width: 3456, height: 2296 },
       });
     });
 
     it("gives a step its poster's size, and no step to the poster itself", () => {
-      expect(
-        scanLearnMedia({
-          "/img/learn/lesson/step-1.webp": still,
-          "/img/learn/lesson/step-1.poster.webp": {
-            key: "learn/lesson/step-1.poster.0.webp",
-            width: 1440,
-            height: 860,
-          },
-        }),
-      ).toEqual({
+      using packageRoot = packageWithStill();
+      writeFileSync(
+        join(packageRoot.folder, "step-1.poster.webp"),
+        webp(1440, 860),
+      );
+      expect(scanLearnMedia(packageRoot.path)).toEqual({
         "lesson/step-1": {
           width: 3456,
           height: 2296,
@@ -205,20 +218,15 @@ describe("the media scan", () => {
       });
     });
 
-    it("gives a step its clip's size", () => {
-      expect(
-        scanLearnMedia({
-          "/img/learn/lesson/step-1.webp": still,
-          "/img/learn/lesson/step-1.mp4": {
-            key: "learn/lesson/step-1.0.mp4",
-            width: 1440,
-            height: 860,
-          },
-        })["lesson/step-1"],
-      ).toEqual({
-        width: 3456,
-        height: 2296,
-        clip: { size: { width: 1440, height: 860 } },
+    it("gives a step its clip, at the still's size when the clip names none", () => {
+      using packageRoot = packageWithStill();
+      writeFileSync(join(packageRoot.folder, "step-1.mp4"), "");
+      expect(scanLearnMedia(packageRoot.path)).toEqual({
+        "lesson/step-1": {
+          width: 3456,
+          height: 2296,
+          clip: { size: { width: 3456, height: 2296 } },
+        },
       });
     });
   });

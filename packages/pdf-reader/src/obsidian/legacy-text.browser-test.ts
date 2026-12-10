@@ -4,7 +4,8 @@ import type { FixturePdf } from "#test/fixtures.ts";
 import type { TestHost } from "#test/host.ts";
 import libSource from "@obsidian-pdfjs/pdf.min.mjs?raw";
 import workerSource from "@obsidian-pdfjs/pdf.worker.min.mjs?raw";
-import { regex } from "arkregex";
+
+import { regex } from "@zotlit/config/regex";
 
 import { legacyText } from "#/obsidian/legacy-text.ts";
 import { inlineBytes } from "#test/data.ts";

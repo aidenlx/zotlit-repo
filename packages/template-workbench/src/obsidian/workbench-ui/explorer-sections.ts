@@ -1,7 +1,7 @@
 import type { DisplayNode } from "#core/data-tree/index.ts";
-import { regex } from "arkregex";
 import type { IconName } from "obsidian";
 
+import { regex } from "@zotlit/config/regex";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 import type { FieldLabelLocale } from "@zotlit/zotero-types/field-labels";
