@@ -8,7 +8,7 @@ import type {
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 
-import type { AccountFiles, LocatedFile } from "./files.ts";
+import type { AccountFiles, CloudFileReason, LocatedFile } from "./files.ts";
 
 export const layerFileHttpClient = Layer.provide(FetchHttpClient.layer, [
   Layer.succeed(FetchHttpClient.RequestInit, {
@@ -23,6 +23,16 @@ const failed = (reason: SourceReadFailed["reason"], message: string) =>
   Effect.fail(SourceReadFailed.make({ reason, message }));
 
 const RENEW = "renew";
+
+const RENEWAL_REFUSED: Record<
+  CloudFileReason["kind"],
+  SourceReadFailed["reason"]
+> = {
+  offline: "offline",
+  "not-in-source": "gone",
+  "several-files": "changed",
+  "plan-required": "refused",
+};
 
 const readFailure = ({ reason }: HttpClientError.HttpClientError) =>
   SourceReadFailed.make({
@@ -61,7 +71,7 @@ export const openCloudFile = Effect.fnUntraced(function* (
           );
         if (next.kind === "unavailable")
           return yield* failed(
-            next.reason.kind === "offline" ? "offline" : "refused",
+            RENEWAL_REFUSED[next.reason.kind],
             `ZotLit Cloud gave no new address: ${next.reason.kind}`,
           );
         if (next.file.md5 !== md5 || next.file.size !== size)
@@ -94,6 +104,8 @@ export const openCloudFile = Effect.fnUntraced(function* (
       )
       .pipe(Effect.mapError((error) => readFailure(error)));
     if (response.status === 403 || response.status === 404) return RENEW;
+    if (response.status !== 206)
+      return yield* failed("failed", `R2 answered ${response.status}.`);
     const end = Math.min(offset + length, size) - 1;
     const contentRange = response.headers["content-range"];
     if (contentRange !== `bytes ${offset}-${end}/${size}`)
@@ -124,5 +136,5 @@ export const openCloudFile = Effect.fnUntraced(function* (
         return yield* failed("refused", "R2 refused a new address.");
       }),
   };
-  return { kind: "file", source };
+  return { kind: "file", source, name: location.file.name };
 });

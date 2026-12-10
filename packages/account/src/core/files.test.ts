@@ -26,7 +26,7 @@ const nameOf = (stored: string) =>
 
 describe("the name of a located file", () => {
   it.effect(
-    "keeps the base name of the stored name, and gives the attachment key when no base name is left",
+    "keeps the base name of the stored name with no control character and at most 255 bytes, and gives the attachment key when no base name is left",
     () =>
       Effect.gen(function* () {
         const stored = [
@@ -43,6 +43,12 @@ describe("the name of a located file", () => {
           ".pdf",
           "a/.Paper.pdf",
           "a/.bad ext!",
+          "Paper\x00.pdf",
+          "Paper\nDraft\r\n.pdf",
+          "\n.pdf",
+          `${"a".repeat(300)}.pdf`,
+          `${"文".repeat(100)}.pdf`,
+          "😀".repeat(70),
         ];
 
         const names = yield* Effect.forEach(stored, (name) => nameOf(name), {
@@ -65,6 +71,12 @@ describe("the name of a located file", () => {
             ".pdf": `${KEY}.pdf`,
             "a/.Paper.pdf": `${KEY}.pdf`,
             "a/.bad ext!": KEY,
+            "Paper\x00.pdf": "Paper .pdf",
+            "Paper\nDraft\r\n.pdf": "Paper Draft .pdf",
+            "\n.pdf": `${KEY}.pdf`,
+            [`${"a".repeat(300)}.pdf`]: `${"a".repeat(251)}.pdf`,
+            [`${"文".repeat(100)}.pdf`]: `${"文".repeat(83)}.pdf`,
+            ["😀".repeat(70)]: "😀".repeat(63),
           },
         );
       }),
