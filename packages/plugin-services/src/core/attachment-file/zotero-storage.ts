@@ -295,7 +295,9 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         "failed",
         `The file host answered ${response.status} to the size request`,
       );
-    const length = Number(response.headers["content-length"] ?? Number.NaN);
+    const length = Number(
+      /^\d+$/.exec(response.headers["content-length"] ?? "")?.[0] ?? Number.NaN,
+    );
     return Number.isSafeInteger(length) && length > 0 ? length : null;
   });
 

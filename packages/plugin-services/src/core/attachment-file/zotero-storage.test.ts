@@ -525,34 +525,40 @@ it.effect(
 );
 
 it.effect(
-  "sends no GET when the file host gives a size of 0 bytes, also when the replica names a size",
+  "sends no GET when the file host gives a size of 0 bytes or one that is not decimal digits, also when the replica names a size",
   () =>
-    Effect.gen(function* () {
-      const stand = standOf([{ key: "PDF2STOR" }]);
-      stand.api.inject({
-        match: ({ host, method }) =>
-          host === FAKE_FILE_HOST && method === "HEAD",
-        answer: { status: 200, headers: { "Content-Length": "0" } },
-      });
-      const storage = yield* stand.make;
-      const answer = yield* storage.locate(
-        stand.access,
-        attachment("PDF2STOR", {
-          file: { md5: md5Of(PDF), size: 5 * 1024 * 1024 },
+    Effect.forEach(
+      ["0", "0x10", "1e3"],
+      (length) =>
+        Effect.gen(function* () {
+          const stand = standOf([{ key: "PDF2STOR" }]);
+          stand.api.inject({
+            match: ({ host, method }) =>
+              host === FAKE_FILE_HOST && method === "HEAD",
+            answer: { status: 200, headers: { "Content-Length": length } },
+          });
+          const storage = yield* stand.make;
+          const answer = yield* storage.locate(
+            stand.access,
+            attachment("PDF2STOR", {
+              file: { md5: md5Of(PDF), size: 5 * 1024 * 1024 },
+            }),
+          );
+          expect({ length, answer, sent: stand.sent() }).toEqual({
+            length,
+            answer: {
+              kind: "unavailable",
+              reason: {
+                kind: "over-size-limit",
+                size: null,
+                limit: WHOLE_FILE_LIMIT,
+              },
+            },
+            sent: [ADDRESS, HEAD],
+          });
         }),
-      );
-      expect({ answer, sent: stand.sent() }).toEqual({
-        answer: {
-          kind: "unavailable",
-          reason: {
-            kind: "over-size-limit",
-            size: null,
-            limit: WHOLE_FILE_LIMIT,
-          },
-        },
-        sent: [ADDRESS, HEAD],
-      });
-    }),
+      { concurrency: 1, discard: true },
+    ),
 );
 
 it.effect(
@@ -592,6 +598,40 @@ it.effect(
         renewedSent: [ADDRESS, HEAD, GET, ADDRESS, HEAD, GET],
         twice: "failed",
         twiceSent: [ADDRESS, HEAD, GET, ADDRESS, HEAD, GET],
+      });
+    }),
+);
+
+it.effect(
+  "sends no second GET when the new address of an expired one gives a size over the limit, and fails the download as changed",
+  () =>
+    Effect.gen(function* () {
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      let heads = 0;
+      stand.api.inject({
+        match: ({ host, method }) =>
+          host === FAKE_FILE_HOST && method === "GET",
+        answer: { status: 410, body: "This link has expired" },
+      });
+      stand.api.inject({
+        match: ({ host, method }) =>
+          host === FAKE_FILE_HOST && method === "HEAD" && ++heads === 2,
+        answer: {
+          status: 200,
+          headers: { "Content-Length": String(WHOLE_FILE_LIMIT + 5) },
+        },
+      });
+      const storage = yield* stand.make;
+      const answer = yield* storage.locate(
+        stand.access,
+        attachment("PDF2STOR"),
+      );
+      if (answer.kind !== "file" || answer.source.kind !== "whole")
+        return expect.fail("no whole file");
+      const error = yield* Effect.flip(answer.source.download);
+      expect({ reason: error.reason, sent: stand.sent() }).toEqual({
+        reason: "changed",
+        sent: [ADDRESS, HEAD, GET, ADDRESS, HEAD],
       });
     }),
 );
