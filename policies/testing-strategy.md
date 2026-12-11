@@ -1,8 +1,6 @@
 # Testing strategy
 
-- **Unit tests:** Unit-test only dense pure logic, queries, and boundary failures. Give each distinct behavior one case.
 - **Performance budgets.** When adding or changing a hardware-sensitive E2E timing limit, keep correctness assertions and timing reports in ordinary E2E. Enforce the limit only when the optional performance run is enabled. Include the case in `pnpm e2e:performance` so the command exercises the limit. Use the reference machine and run conditions in [ADR 0116](../docs/adr/0116-e2e-timing-limits-use-a-reference-machine.md).
-- **Regression issues:** Cite the issue in a regression test. Add a test when the existing behavior tests leave a gap. A deliberate behavior change gets its test first, seen red on the old code. A test of a join or share counts a step that runs once per join, such as the refresh call, and is seen red with the join removed.
 - **Effect code:** Share one built Layer across cases with `layer(…)` from `@effect/vitest`. The installed `effect` package's `ai-docs/src/09_testing/` holds the patterns. A package adds `@effect/vitest` from the catalog with its first Effect test. A case reads a service's Stream from the service itself, with `Stream.runForEach` on a forked fiber.
 - **Service fakes:** A fake that several tests share lives in a `__fixtures__` file or folder. A fake's Effect members fail typed, as the real ones do, and at least one test of each consumer runs on the real layer.
 - **Obsidian callback migrations:** Compare Zotero RDP program strings with the base revision and preserve their JavaScript byte-for-byte. TypeScript assertions inside raw strings reach Zotero unchanged.

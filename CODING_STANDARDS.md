@@ -2,14 +2,11 @@
 
 Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Keep implementation context in `AGENTS.md`.
 
-When an agent mistake repeats, run `/pstack:correct`. A policy keeps only a judgment call that no check can make.
-
 ## Policies
 
 - [CLI help](policies/cli-help.md)
 - [CLI + skill pair](policies/cli-skill-pair.md)
 - [Fixture pages](policies/fixture-pages.md)
-- [Grouping](policies/grouping.md)
 - [Host state](policies/host-state.md)
 - [IME input](policies/ime-input.md)
 - [Input validation](policies/input-validation.md)
@@ -18,10 +15,8 @@ When an agent mistake repeats, run `/pstack:correct`. A policy keeps only a judg
 - [Observability](policies/observability.md)
 - [Package and workspace roots](policies/package-roots.md)
 - [Provided capabilities](policies/provided-capabilities.md)
-- [Deep modules](policies/pure-logic.md)
 - [Resource disposal](policies/resource-disposal.md)
 - [Tautological tests](policies/tautological-tests.md)
-- [Test isolation](policies/test-isolation.md)
 - [Test timing](policies/test-timing.md)
 - [Testing strategy](policies/testing-strategy.md)
 - [UI testing](policies/ui-testing.md)

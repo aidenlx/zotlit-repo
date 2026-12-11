@@ -1,7 +1,4 @@
 # Tautological tests
 
 - **Faithful fakes:** A fake answers only what its request asks, and causes the effects the real dependency causes, in its order and timing. A fake that returns every field whatever the request names hides a request that asks for too little. A fake that leaves out a boundary effect, or resolves synchronously where the real boundary waits, hides code that depends on order; drive async boundary timing with Effect's `TestClock` or a completion signal ([Test timing](test-timing.md)), and test host UI primitives such as Obsidian's `Menu` and `Scope` in the running app ([UI testing](ui-testing.md)). A fake leaves the work of the code under test to that code: a fixture proxy that joins calls for the core hides a core that does not join them.
-- **Declaration mirrors:** Exercise registered actions and the module that decides what a control shows, rather than asserting definition literals. A rendered control is exercised where it really renders: the running app.
-- **Canonical sources:** Authoritative declarations are valid oracles for consumers. Pin exact translated copy at the translation boundary; consumers use canonical messages.
 - **Mutants:** In Vitest packages, run `pnpm mutate <file…>` on the source under review. Classify each survivor as a test gap or an equivalent mutant.
-- **Consumers and duplicates:** Prove generated output where it is consumed. Before you delete a duplicate test, name the kept test that catches the same regression.
