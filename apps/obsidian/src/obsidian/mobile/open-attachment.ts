@@ -62,6 +62,7 @@ type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
 type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
 const SOURCE_OWNER = "zotlit-attachment";
+const SOURCE_OWNER_NAME = "ZotLit";
 
 /**
  * Why Open on Mobile shows a notice in place of the ZotLit Reader, in the
@@ -169,24 +170,27 @@ const documentSource = (
     source,
   }: { key: string; name: string; source: AttachmentSource },
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
-): DocumentSource =>
-  source.kind === "ranged"
+): DocumentSource => {
+  const named = {
+    key,
+    name,
+    owner: SOURCE_OWNER,
+    ownerName: SOURCE_OWNER_NAME,
+  };
+  return source.kind === "ranged"
     ? {
         kind: "ranged",
-        key,
-        name,
-        owner: SOURCE_OWNER,
+        ...named,
         size: source.size,
         read: (offset, length, signal) =>
           run(source.read(offset, length), signal),
       }
     : {
         kind: "whole",
-        key,
-        name,
-        owner: SOURCE_OWNER,
+        ...named,
         read: (signal) => run(source.download, signal),
       };
+};
 
 interface StoredFile extends StoredAttachment {
   readonly presence: PresenceMap;

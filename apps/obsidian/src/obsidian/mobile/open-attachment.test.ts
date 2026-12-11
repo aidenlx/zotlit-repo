@@ -1032,7 +1032,7 @@ it.effect(
 );
 
 it.effect(
-  "hands the ZotLit Reader each attachment source under the owner zotlit-attachment, keyed by the indexed key",
+  "hands the ZotLit Reader each attachment source under the owner zotlit-attachment and its name ZotLit, keyed by the indexed key",
   () =>
     Effect.gen(function* () {
       serveR2();
@@ -1044,11 +1044,12 @@ it.effect(
       expect(
         [...cloud.opened, ...stored.opened].map(({ source }) => [
           source.owner,
+          source.ownerName,
           source.key,
         ]),
       ).toEqual([
-        ["zotlit-attachment", "ABCD2345"],
-        ["zotlit-attachment", "ABCD2345"],
+        ["zotlit-attachment", "ZotLit", "ABCD2345"],
+        ["zotlit-attachment", "ZotLit", "ABCD2345"],
       ]);
     }),
 );
