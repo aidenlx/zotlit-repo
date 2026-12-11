@@ -26,7 +26,7 @@ Before you design or debug against a platform fact (an API, the vault ID, storag
 
    Expect vault, `visibility: "visible"` and a `timeOrigin`. Confirm the vault name before any vault write.
 
-The device takes one inspector session at a time, so calls inside one hold queue behind each other. A call started right after another waits about 8 s to connect, so back-to-back calls take about 10 s each: a reconnect delay, not a stall. `ios-eval.py` ends by itself at its deadline: give it the seconds you can wait and let it exit. Exit 2 (`TIMEOUT`, `NO ANSWER`, `NO PAGE`) means the expression is still running or the inspector is silent; exit 3 (`PAGE RELOADED`) means the page that ran it was replaced.
+The device takes one inspector session at a time, so calls inside one hold queue behind each other. On the iPhone SE (2nd generation) with iOS 18.6 (one timed session, 2026-12-11), a call started right after another waited about 8 s to connect, so back-to-back calls took about 10 s each: a reconnect delay, not a stall. `ios-eval.py` ends by itself at its deadline: give it the seconds you can wait and let it exit. Exit 2 (`TIMEOUT`, `NO ANSWER`, `NO PAGE`) means the expression is still running or the inspector is silent; exit 3 (`PAGE RELOADED`) means the page that ran it was replaced.
 
 ## When the device goes silent
 
