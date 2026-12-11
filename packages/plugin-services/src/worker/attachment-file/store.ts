@@ -73,9 +73,39 @@ export interface StoredAttachment {
   readonly owner: FileOwner;
 }
 
+/**
+ * The bytes written of the stored files, summed per side of the kept set. A
+ * file counts its written bytes (`presentBytes`), not its length: the data
+ * file is as long as the PDF once its end is read.
+ */
 export interface StoreUsage {
   readonly kept: number;
   readonly notKept: number;
+}
+
+/**
+ * What eviction leaves in place. The page gives both on each call, so the
+ * store keeps no copy of either that could disagree with the page.
+ */
+export interface EvictionGuard {
+  /**
+   * The kept set: top-level items whose files are kept. A file is kept when
+   * the owner record of one of its attachments names one of these items.
+   */
+  readonly keptItems: readonly string[];
+  /** Attachments that a tab shows: their files stay, kept or not. */
+  readonly open: readonly string[];
+}
+
+/**
+ * What an eviction removed and the space in use after it. The unit is a whole
+ * file of one md5, its bytes, presence log, head and owner records: a file
+ * that holds only some ranges goes whole.
+ */
+export interface Eviction {
+  readonly freed: number;
+  readonly files: number;
+  readonly usage: StoreUsage;
 }
 
 export class StoreFailed extends Schema.TaggedError<

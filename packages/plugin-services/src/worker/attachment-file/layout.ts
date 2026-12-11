@@ -14,7 +14,8 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
  *   little-endian float64) appended after each write of a range.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
- *   opened (ms since the epoch), rewritten at each open.
+ *   opened (ms since the epoch), rewritten at each open and at no page read.
+ *   Eviction removes the files opened longest ago first.
  * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
  *   and the key of its top-level item, then the file name in UTF-8 and a
  *   newline that ends the record.
