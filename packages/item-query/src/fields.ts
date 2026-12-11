@@ -336,6 +336,33 @@ function creatorSortKey(creator: ProjectionJson): SortKey {
 
 const CREATOR_NEEDS = (): FieldNeeds => ({ relations: ["creators"] });
 
+export const CREATOR_LINE_SIZE = 3;
+
+const creatorLineField: FieldDefinition = {
+  description: `The first ${CREATOR_LINE_SIZE} creators with the role of the first creator, by family name (or one name) and by full name, and the count of creators with that role: enough for "A, B, C et al." without every creator.`,
+  shape: {
+    kind: "object",
+    keys: {
+      shortNames: { kind: "list", element: STRING },
+      fullNames: { kind: "list", element: STRING },
+      count: NUMBER,
+    },
+  },
+  needs: CREATOR_NEEDS,
+  read: (item) => {
+    const creators = item.hydrated.creators ?? [];
+    const role = creators[0]?.creatorType;
+    if (role === undefined) return null;
+    const line = creators.filter((creator) => creator.creatorType === role);
+    const shown = line.slice(0, CREATOR_LINE_SIZE);
+    return {
+      shortNames: shown.map((creator) => creator.lastName),
+      fullNames: shown.map(fullName),
+      count: line.length,
+    };
+  },
+};
+
 const firstAuthorField: FieldDefinition = {
   shape: CREATOR_SHAPE,
   needs: CREATOR_NEEDS,
@@ -558,6 +585,7 @@ const FIELDS: ReadonlyMap<string, FieldDefinition> = new Map<
   ["custom", customField],
   ["creators", creatorsField],
   ["firstAuthor", firstAuthorField],
+  ["creatorLine", creatorLineField],
   ["tags", tagsField],
   ["collections", collectionsField],
   ["attachments", attachmentsField],

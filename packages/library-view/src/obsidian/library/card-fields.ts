@@ -14,6 +14,7 @@ type Values = Readonly<Record<string, QueryViewValue>>;
 const OWN_PATHS = [
   "itemType",
   "creators",
+  "date.year",
   "dateAdded",
   "dateModified",
   "collections",
@@ -129,13 +130,28 @@ function venueOf(values: Values): { text: string; from: string } | null {
 }
 
 function yearOf(values: Values): string {
-  const year = record(values.date)?.year;
+  const year = values["date.year"];
   return typeof year === "number" ? String(year) : "";
 }
 
 const WEB = /^https?:\/\//i;
 
 export const CREATOR_CAP = 10;
+
+export const PREVIEW_PATHS: readonly string[] = [
+  "itemType",
+  "title",
+  "creatorLine",
+  "date.year",
+  "publicationTitle",
+  "publisher",
+  "volume",
+  "issue",
+  "pages",
+  "DOI",
+  "citationKey",
+  "attachments[].fileType",
+];
 
 function creatorName(creator: Values): string {
   return (
@@ -176,14 +192,36 @@ const SHOWN_ELSEWHERE = [
   "dateAdded",
 ];
 
-export function cardHeader(values: Values): CardHeader {
+export interface CreatorNames {
+  readonly names: readonly string[];
+  readonly count: number;
+}
+
+export function allCreatorNames(values: Values): CreatorNames {
   const creators = creatorsOf(values.creators);
   const role = creators[0]?.role;
   const names = creators
     .filter((creator) => creator.role === role)
     .map(creatorName)
     .filter((name) => name !== "");
-  const shownNames = names.slice(0, CREATOR_CAP).join(", ");
+  return { names, count: names.length };
+}
+
+export function lineCreatorNames(values: Values): CreatorNames {
+  const line = record(values.creatorLine);
+  const names = list(line?.fullNames)
+    .map(text)
+    .filter((name) => name !== "");
+  const count = line?.count;
+  return { names, count: typeof count === "number" ? count : names.length };
+}
+
+export function cardHeader(
+  values: Values,
+  { names, count }: CreatorNames,
+): CardHeader {
+  const shown = names.slice(0, CREATOR_CAP);
+  const shownNames = shown.join(", ");
   const venue = venueOf(values);
   const source = [venue?.text ?? "", volumeText(values), text(values.pages)]
     .filter((part) => part !== "")
@@ -196,7 +234,7 @@ export function cardHeader(values: Values): CardHeader {
     itemType,
     type: itemTypeLabel(itemType),
     creators:
-      names.length > CREATOR_CAP
+      count > shown.length
         ? m.query_view_papers_more_creators({ names: shownNames })
         : shownNames,
     venue: [source, yearOf(values)].filter((part) => part !== "").join(" · "),

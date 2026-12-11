@@ -71,6 +71,10 @@ _Avoid_: sort expression, sort path
 The first of the Primary Creators of an Item: the creators of the first role that the Item has in the chain of its item type's primary creator type, then `editor`, `director`, and `contributor`. It is the template `authors[0]`, and the field `firstAuthor` of Item Query (`item.firstAuthor` on Attachments and Annotations). An Item with no creator in the chain has no First Author. It can differ from `creators[0]`, the first creator of any role.
 _Avoid_: first creator (that is `creators[0]`), lead author
 
+**Creator Line**:
+The first three creators that have the role of an Item's first creator, and the number of creators with that role: what a short line such as "Lovelace, Turing, Hopper et al." needs, without the complete creator list. It is the field `creatorLine` of Item Query, `{ shortNames, fullNames, count }`: each creator by family name (the one name of a creator with one name) and by full name. It is null for an Item with no creator. Its size does not grow with the number of creators, so a list of many rows can carry it where the complete `creators` list is too large.
+_Avoid_: author summary, short creators
+
 **Last Activity**:
 The newest instant at which the researcher worked on an Item: the newest `lastRead` of its Attachments, its `dateAdded`, the newest edit of its child notes and Annotations, and its last Use, which the request supplies because the engine cannot see the vault. It is the field `lastActivity` of Item Query; `lastActivitySource` names the signal that set it, so a host can word it without choosing again. An edit of the Item's own fields is not activity.
 _Avoid_: last modified, dateModified (that is the Item's own last edit)

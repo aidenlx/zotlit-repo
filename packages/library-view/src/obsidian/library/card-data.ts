@@ -5,7 +5,9 @@ import type { QueryViewValue } from "@zotlit/query-views/worker/item-query/query
 import type { CardField, CardHeader } from "./card-fields.ts";
 import {
   addedText,
+  allCreatorNames,
   cardHeader,
+  lineCreatorNames,
   list,
   otherFields,
   record,
@@ -103,7 +105,7 @@ function coloursOf(values: Values): CardColour[] {
 
 export function previewItem(values: Values): CardItem {
   return {
-    ...cardHeader(values),
+    ...cardHeader(values, lineCreatorNames(values)),
     fields: [],
     abstract: null,
     where: [],
@@ -131,7 +133,7 @@ export function cardItem(
   const titles = list(values["attachments[].title"]);
   const kinds = list(values["attachments[].fileType"]);
   return {
-    ...cardHeader(values),
+    ...cardHeader(values, allCreatorNames(values)),
     fields: otherFields(values),
     abstract: abstract === "" ? null : abstract,
     where:

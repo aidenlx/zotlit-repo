@@ -269,6 +269,7 @@ const ITEM_TERMS: Terms = {
     "姓",
     "名",
   ],
+  creatorLine: ["author line", "et al.", "creator count", "作者行", "等"],
   "date.year": [
     "publication year",
     "year published",
