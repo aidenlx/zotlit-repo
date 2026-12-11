@@ -1,12 +1,18 @@
-import type { DocumentSource, PdfReader } from "#/core/index.ts";
+import type {
+  DocumentSource,
+  PdfReader,
+  ReaderLogRecord,
+} from "#/core/index.ts";
 import type { ReaderLayer, SourceMountRequest } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
+import type { SourceEvent } from "#/obsidian/source-state.ts";
 import type { WorkspaceLeaf } from "obsidian";
 
 import type { SourceResolver } from "@zotlit/reader-api";
 
 import { sourceViewCreator } from "#/obsidian/source-view.ts";
 import { viewCreator } from "#/obsidian/view.ts";
+import { within } from "#test/reader.ts";
 
 export interface ViewStateReport {
   readonly restored: Record<string, unknown>;
@@ -190,9 +196,21 @@ function rejection(fields: object): Promise<never> {
   return Promise.reject(Object.assign(new Error("trial"), fields));
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 function restoreHarness() {
+  const waiters = new Set<{
+    readonly match: (record: ReaderLogRecord) => boolean;
+    readonly resolve: () => void;
+  }>();
+  const logged = (
+    label: string,
+    match: (record: ReaderLogRecord) => boolean,
+  ): Promise<void> => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    waiters.add({ match, resolve });
+    return within(label, promise);
+  };
+  const step = (event: SourceEvent["kind"]) =>
+    logged(`the ${event} step`, ({ fields }) => fields["event"] === event);
   const offers = new Map<WorkspaceLeaf, DocumentSource>();
   const resolvers = new Map<string, SourceResolver>();
   const listeners = new Set<() => void>();
@@ -210,6 +228,13 @@ function restoreHarness() {
         const source = offers.get(leaf) ?? null;
         offers.delete(leaf);
         return source;
+      },
+      log: (record: ReaderLogRecord) => {
+        for (const waiter of waiters) {
+          if (!waiter.match(record)) continue;
+          waiters.delete(waiter);
+          waiter.resolve();
+        }
       },
       resolverOf: (owner: string) => resolvers.get(owner) ?? null,
       onResolvers: (listener: () => void) => {
@@ -263,7 +288,7 @@ function restoreHarness() {
     await view.setState(state, result);
     return { view, close: result.close === true };
   };
-  return { addResolver, shot, open, mounts };
+  return { addResolver, shot, open, mounts, logged, step };
 }
 
 function readFirst(mounts: readonly SourceMountRequest[]): Promise<Uint8Array> {
@@ -291,8 +316,9 @@ async function restore(): Promise<RestoreReport> {
   });
   const opened = await first.open({ source: SAVED });
   const before = first.shot(opened.view);
+  const answered = first.step("answered");
   resolved.resolve(ownedSource("paper.pdf"));
-  await settle();
+  await answered;
   const withResolver = {
     close: opened.close,
     before,
@@ -305,6 +331,7 @@ async function restore(): Promise<RestoreReport> {
   const waitingView = await late.open({ source: SAVED });
   const waiting = late.shot(waitingView.view);
   const waitingState = waitingView.view.getState();
+  const lateAnswer = late.step("answered");
   late.addResolver({
     owner: "other",
     resolve: () => Promise.resolve(ownedSource("other.pdf")),
@@ -313,7 +340,7 @@ async function restore(): Promise<RestoreReport> {
     owner: "cloud",
     resolve: () => Promise.resolve(ownedSource("paper.pdf")),
   });
-  await settle();
+  await lateAnswer;
   const lateResolver = {
     close: waitingView.close,
     waiting,
@@ -333,19 +360,22 @@ async function restore(): Promise<RestoreReport> {
           })
         : Promise.resolve(ownedSource("paper.pdf")),
   });
+  const refusal = refusals.step("answered");
   const refusedView = (await refusals.open({ source: SAVED })).view;
-  await settle();
+  await refusal;
   const refused = refusals.shot(refusedView);
+  const retry = refusals.step("answered");
   click(refusedView);
-  await settle();
+  await retry;
   const retried = refusals.shot(refusedView);
   const plain = restoreHarness();
   plain.addResolver({
     owner: "cloud",
     resolve: () => Promise.reject(new Error("TypeError: Failed to fetch")),
   });
+  const plainAnswer = plain.step("answered");
   const plainView = (await plain.open({ source: SAVED })).view;
-  await settle();
+  await plainAnswer;
   const plainError = plain.shot(plainView);
 
   const states = restoreHarness();
@@ -368,8 +398,12 @@ async function restore(): Promise<RestoreReport> {
   });
   const closingView = (await closing.open({ source: SAVED })).view;
   await closingView.close();
+  const dropped = closing.logged(
+    "the late answer",
+    ({ message }) => message === "A source view dropped a late answer",
+  );
   answer.resolve(ownedSource("paper.pdf"));
-  await settle();
+  await dropped;
 
   const broken = restoreHarness();
   const brokenView = await broken.open({ source: { owner: 1, key: "k" } });
@@ -408,8 +442,9 @@ async function reads(): Promise<ReadsReport> {
     )
   ).view;
   changing.shot(changingView);
+  const reasked = changing.step("answered");
   void readFirst(changing.mounts);
-  await settle();
+  await reasked;
   const changed = { asked, after: changing.shot(changingView) };
 
   const stranded = restoreHarness();
@@ -424,8 +459,9 @@ async function reads(): Promise<ReadsReport> {
     )
   ).view;
   stranded.shot(strandedView);
+  const marked = stranded.step("changed");
   void readFirst(stranded.mounts);
-  await settle();
+  await marked;
   const changedNoResolver = stranded.shot(strandedView);
   const readsBefore = oldReads;
   const retryAsked: string[] = [];
@@ -436,8 +472,9 @@ async function reads(): Promise<ReadsReport> {
       return ownedSource("paper-v2.pdf");
     },
   });
+  const retriedAnswer = stranded.step("answered");
   click(strandedView);
-  await settle();
+  await retriedAnswer;
   const changedRetry = {
     asked: retryAsked,
     oldReads: oldReads - readsBefore,
@@ -456,14 +493,12 @@ async function reads(): Promise<ReadsReport> {
     )
   ).view;
   failing.shot(failingView);
-  let delivered: number | null = null;
-  void readFirst(failing.mounts).then((bytes) => {
-    delivered = bytes.byteLength;
-  });
-  await settle();
+  const stall = failing.step("stalled");
+  const reading = readFirst(failing.mounts);
+  await stall;
   const stalled = failing.shot(failingView);
   click(failingView);
-  await settle();
+  const delivered = (await within("the retried read", reading)).byteLength;
   return {
     changed,
     changedNoResolver,
