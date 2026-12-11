@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import type { Scope } from "effect";
 import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
 import type { App, PluginManifest } from "obsidian";
 import { afterEach, vi } from "vitest";
@@ -50,6 +51,7 @@ import {
 
 import type { OpenRefusal } from "./open-attachment.ts";
 import {
+  EVICT_AFTER_OPEN,
   layerMobileTargetOpener,
   openAttachmentKeys,
   refusalNotice,
@@ -457,6 +459,8 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
     const [outcome] = outcomes;
     const [shown] = opened;
     const reads = yield* readsOf(shown?.source, stand);
+    const evictionsAtOpen = evictions.count;
+    yield* TestClock.adjust(EVICT_AFTER_OPEN);
     return {
       outcome,
       outcomes,
@@ -467,6 +471,7 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
       opened,
       locates,
       reads,
+      evictionsAtOpen,
       evictions: evictions.count,
     };
   }).pipe(Effect.provide(layer));
@@ -1173,21 +1178,23 @@ it.effect(
 );
 
 it.effect(
-  "evicts after each open that the Reader shows, and after no open it refuses or does not show",
+  "evicts once the opens that the Reader shows have settled, and after no open it refuses or does not show",
   () =>
     Effect.gen(function* () {
       serveR2();
-      const shown = yield* openWith(ANNOTATION, { times: 2 });
+      const once = yield* openWith(ANNOTATION);
+      const twice = yield* openWith(ANNOTATION, { times: 2 });
       const notShown = yield* openWith(ANNOTATION, { shows: false });
       const refused = yield* openWith(ANNOTATION, { cloud: false });
       const noReader = yield* openWith(ANNOTATION, { reader: "absent" });
       expect([
-        shown.outcomes.map(({ kind }) => kind),
-        shown.evictions,
+        [once.evictionsAtOpen, once.evictions],
+        twice.outcomes.map(({ kind }) => kind),
+        twice.evictions,
         notShown.evictions,
         refused.evictions,
         noReader.evictions,
-      ]).toEqual([["reader", "reader"], 2, 0, 0, 0]);
+      ]).toEqual([[0, 1], ["reader", "reader"], 1, 0, 0, 0]);
     }),
 );
 

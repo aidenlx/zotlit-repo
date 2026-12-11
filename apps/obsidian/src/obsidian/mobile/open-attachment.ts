@@ -1,4 +1,5 @@
-import { Effect, Layer, Option, Scope } from "effect";
+import type { Duration } from "effect";
+import { Effect, FiberHandle, Layer, Option, Scope } from "effect";
 import { HttpClient } from "effect/http";
 import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
@@ -64,6 +65,14 @@ type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 
 const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
+
+/**
+ * How long after the last open eviction waits. The store serves one call at a
+ * time, and the first count after a start reads every stored file (about
+ * 0.4 s for 500 files in desktop Chromium), so it waits until the first pages
+ * of the open have been read.
+ */
+export const EVICT_AFTER_OPEN: Duration.Input = "3 seconds";
 
 /**
  * The attachments that a source view of ZotLit names in its view state, in
@@ -288,6 +297,17 @@ export const layerMobileTargetOpener = Layer.effect(
     const store = yield* AttachmentStore;
     const space = yield* AttachmentSpace;
     const scope = yield* Effect.scope;
+    const eviction = yield* FiberHandle.make();
+    const evictLater = Option.match(space, {
+      onNone: () => Effect.void,
+      onSome: ({ evict }) =>
+        FiberHandle.run(
+          eviction,
+          Effect.sleep(EVICT_AFTER_OPEN).pipe(
+            Effect.andThen(Effect.uninterruptible(evict)),
+          ),
+        ).pipe(Effect.asVoid),
+    });
     let webViewNoticeShown = false;
     const username = library.reads.SourceIdentity({}).pipe(
       Effect.map((identity) =>
@@ -509,8 +529,7 @@ export const layerMobileTargetOpener = Layer.effect(
       );
       if (choice.tellAfter !== null && outcome.kind === "reader")
         yield* notify(choice.tellAfter, attachment);
-      if (outcome.kind === "reader" && Option.isSome(space))
-        yield* space.value.evict;
+      if (outcome.kind === "reader") yield* evictLater;
       return outcome;
     });
 
