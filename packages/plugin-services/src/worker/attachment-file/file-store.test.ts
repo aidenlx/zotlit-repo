@@ -78,6 +78,7 @@ const countingReads = (folder: MemoryStoreFolder) => {
   const wrapped: StoreFolder = {
     names: folder.names,
     remove: (name) => folder.remove(name),
+    move: (from, to) => folder.move(from, to),
     open: (name, mode) =>
       Effect.map(folder.open(name, mode), (file) =>
         Option.map(file, (handle) => counted(name, handle)),
@@ -793,6 +794,36 @@ describe("the file store", () => {
           freed: 16,
           files: 1,
           usage: { kept: 0, notKept: 0 },
+        });
+      }),
+  );
+  it.effect(
+    "counts a running whole download on the side of its item, removes none of it in an eviction, and makes it the file at its commit",
+    () =>
+      Effect.gen(function* () {
+        const [counted, evicted, read] = yield* inStore(
+          memoryStoreFolder(),
+          (store) =>
+            Effect.gen(function* () {
+              const kept = yield* store.begin(fileA, ownerA);
+              yield* store.stage(kept, 0, range(fileA, 0, 32));
+              const other = yield* store.begin(fileB, ownerB);
+              yield* store.stage(other, 0, range(fileB, 0, 16));
+              const usage = yield* store.usage([ownerA.itemKey]);
+              const eviction = yield* store.evict(
+                { kind: "clear" },
+                NOTHING_KEPT,
+              );
+              yield* store.stage(kept, 32, range(fileA, 32, SIZE));
+              yield* store.commit(kept);
+              const whole = yield* store.read(fileA, 0, SIZE);
+              return [usage, eviction, whole] as const;
+            }),
+        );
+        expect({ counted, evicted, read }).toEqual({
+          counted: { kept: 32, notKept: 16 },
+          evicted: { freed: 0, files: 0, usage: { kept: 0, notKept: 48 } },
+          read: Option.some(bytesOf(fileA)),
         });
       }),
   );

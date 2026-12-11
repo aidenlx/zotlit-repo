@@ -1,6 +1,7 @@
 import type { Brand, Effect, Option } from "effect";
 import { Context, Schema } from "effect";
 
+import type { PartId } from "./layout.ts";
 import type { FileIdentity } from "./source.ts";
 
 export interface ByteRange {
@@ -136,6 +137,9 @@ export class StoreFailed extends Schema.TaggedError<
   errorName: Schema.optionalKey(Schema.String),
 }) {}
 
+export const isOutOfSpace = (error: unknown) =>
+  Schema.is(StoreFailed)(error) && error.errorName === "QuotaExceededError";
+
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {
@@ -164,6 +168,31 @@ export class AttachmentStore extends Context.Service<
     ): Effect.Effect<void, StoreFailed>;
     /** Removes the bytes of `file` and each attachment that names it. */
     drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
+    /**
+     * Starts a whole download of `file` for `owner` into a part of its own.
+     * No read of `file` sees the bytes of the part, and `usage` counts them
+     * on the side of the item of `owner` until `commit` or `discard` ends
+     * the part.
+     */
+    begin(
+      file: FileIdentity,
+      owner: FileOwner,
+    ): Effect.Effect<PartId, StoreFailed>;
+    stage(
+      part: PartId,
+      offset: number,
+      bytes: Uint8Array,
+    ): Effect.Effect<void, StoreFailed>;
+    /**
+     * Ends the part as the whole file of its md5, in one call: its bytes
+     * take the place of what the store held of that file, unless the store
+     * holds that file whole already. The caller commits only bytes whose md5
+     * it checked. Fails when the part lacks a byte, and keeps the part for
+     * `discard`.
+     */
+    commit(part: PartId): Effect.Effect<void, StoreFailed>;
+    /** Ends the part and removes its bytes; a part that ended stays as it is. */
+    discard(part: PartId): Effect.Effect<void, StoreFailed>;
     /**
      * Removes files that are neither kept nor in use, as far as `goal` says.
      * A file is in use when a source has it open in this session or a tab of

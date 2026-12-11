@@ -18,7 +18,7 @@ import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" 
 import type { ZoteroStorageAttachment } from "./zotero-storage.ts";
 import { makeZoteroStorage, WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
-import { Md5 } from "#worker/attachment-file/source.ts";
+import { collectWhole, Md5 } from "#worker/attachment-file/source.ts";
 
 const PUBLIC_GROUP = publicGroup.group as Group;
 const USER_ID = 7654321;
@@ -146,7 +146,7 @@ it.effect(
       if (answer.kind !== "file" || answer.source.kind !== "whole")
         return expect.fail("no whole file");
       const located = stand.sent();
-      const bytes = yield* answer.source.download;
+      const bytes = yield* collectWhole(answer.source);
       expect({
         name: answer.name,
         size: answer.source.size,
@@ -191,7 +191,7 @@ it.effect(
       );
       if (atLimit.kind !== "file" || atLimit.source.kind !== "whole")
         return expect.fail("20 MiB was refused");
-      const downloaded = yield* atLimit.source.download;
+      const downloaded = yield* collectWhole(atLimit.source);
       const atLimitSent = stand.sent();
       stand.api.clearRequests();
       const overLimit = yield* storage.locate(
@@ -403,7 +403,7 @@ it.effect(
             );
             if (answer.kind !== "file" || answer.source.kind !== "whole")
               return expect.fail("no whole file");
-            const error = yield* Effect.flip(answer.source.download);
+            const error = yield* Effect.flip(collectWhole(answer.source));
             return error.reason;
           }),
         { concurrency: 1 },
@@ -580,7 +580,7 @@ it.effect(
         );
         if (answer.kind !== "file" || answer.source.kind !== "whole")
           return expect.fail("no whole file");
-        return yield* answer.source.download;
+        return yield* collectWhole(answer.source);
       });
       stand.api.inject(expired(1));
       const renewed = yield* downloadOf;
@@ -628,7 +628,7 @@ it.effect(
       );
       if (answer.kind !== "file" || answer.source.kind !== "whole")
         return expect.fail("no whole file");
-      const error = yield* Effect.flip(answer.source.download);
+      const error = yield* Effect.flip(collectWhole(answer.source));
       expect({ reason: error.reason, sent: stand.sent() }).toEqual({
         reason: "changed",
         sent: [ADDRESS, HEAD, GET, ADDRESS, HEAD],
@@ -672,7 +672,7 @@ it.effect(
         if (Exit.isFailure(located)) continue;
         const answer = located.value;
         if (answer.kind !== "file" || answer.source.kind !== "whole") continue;
-        const downloaded = yield* Effect.exit(answer.source.download);
+        const downloaded = yield* Effect.exit(collectWhole(answer.source));
         outcomes.push(told(downloaded));
       }
       const offline = standOf([{ key: "PDF2STOR" }], { offline: true });

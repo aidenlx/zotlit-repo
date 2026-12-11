@@ -38,6 +38,7 @@ import type {
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { writeWholeFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
@@ -48,18 +49,28 @@ import type {
   RangedSource,
   WholeSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  collectWhole,
+  downloadOfBytes,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
   FileOwner,
   PresenceMap,
   StoredAttachment,
-  StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
   AttachmentStore,
+  isOutOfSpace,
   missingRanges,
+  StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+
+const openFailedNotice = (error: unknown) =>
+  isOutOfSpace(error)
+    ? m.notice_attachment_open_device_full()
+    : m.notice_attachment_open_failed();
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
@@ -107,7 +118,7 @@ export function openAttachmentKeys(
  * |---|---|
  * | `no-cloud` | The build offers no source; no step of the user helps. |
  * | `group-library` | The build cannot offer the source of the library; signing in would not help. |
- * | the need of the source | A sign-in, or the API key of the online library. |
+ * | the need of the source | A sign-in, the API key of the online library, or the WebDAV address, user name and password. |
  * | the answer of the source | Offline, no plan, no file, a web snapshot, a file over the limit, a key with no file access, a pause. |
  * | `reader` | A free step, worth it only once the source holds the file. |
  * | `file-changed` | The download differs from the file that the replica names. |
@@ -145,6 +156,17 @@ export interface RefusalActions {
 export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
 
 const MIB = 1024 * 1024;
+const GB = 1_000_000_000;
+
+function overSizeTitle({
+  size,
+  limit,
+}: Extract<OpenRefusal, { readonly kind: "over-size-limit" }>): string {
+  if (size === null) return m.notice_open_mobile_size_unknown();
+  return limit >= GB
+    ? m.notice_open_mobile_over_file_limit({ limit: Math.round(limit / GB) })
+    : m.notice_open_mobile_over_size({ limit: Math.round(limit / MIB) });
+}
 
 const READER_TITLES: Record<
   Exclude<ReaderStatus, "connected">,
@@ -156,6 +178,18 @@ const READER_TITLES: Record<
     m.notice_open_mobile_reader_update({ plugin: "ZotLit Reader" }),
   "update-zotlit": () =>
     m.notice_open_mobile_reader_update({ plugin: "ZotLit" }),
+};
+
+const NOT_IN_SOURCE: Record<FileSyncSourceId, () => string> = {
+  "zotero-storage": () => m.notice_open_mobile_not_in_zotero_storage(),
+  "zotlit-cloud": () => m.notice_open_mobile_not_in_cloud(),
+  webdav: () => m.notice_open_mobile_not_on_webdav(),
+};
+
+const OFFLINE: Record<FileSyncSourceId, () => string> = {
+  "zotero-storage": () => m.notice_open_mobile_zotero_storage_offline(),
+  "zotlit-cloud": () => m.notice_open_mobile_offline(),
+  webdav: () => m.notice_open_mobile_webdav_offline(),
 };
 
 export function refusalNotice(
@@ -177,17 +211,12 @@ export function refusalNotice(
       return { title: m.notice_open_mobile_group_library(), actions: onZotero };
     case "not-in-source":
       return {
-        title:
-          refusal.source === "zotero-storage"
-            ? m.notice_open_mobile_not_in_zotero_storage()
-            : m.notice_open_mobile_not_in_cloud(),
+        title: NOT_IN_SOURCE[refusal.source](),
         actions: onZotero,
       };
     case "over-size-limit":
       return {
-        title: m.notice_open_mobile_over_size({
-          limit: Math.round(refusal.limit / MIB),
-        }),
+        title: overSizeTitle(refusal),
         ...(actions.cloud && {
           lines: [m.notice_open_mobile_over_size_cloud()],
         }),
@@ -231,11 +260,30 @@ export function refusalNotice(
         ],
       };
     case "offline":
+      return { title: OFFLINE[refusal.source]() };
+    case "webdav-setup":
+      return { title: m.notice_open_mobile_webdav_setup() };
+    case "webdav-refused":
       return {
-        title:
-          refusal.source === "zotero-storage"
-            ? m.notice_open_mobile_zotero_storage_offline()
-            : m.notice_open_mobile_offline(),
+        title: m.notice_open_mobile_webdav_refused(),
+        lines: [m.notice_open_mobile_webdav_refused_address()],
+      };
+    case "webdav-digest":
+      return { title: m.notice_open_mobile_webdav_digest() };
+    case "no-range":
+      return {
+        title: m.notice_open_mobile_webdav_no_range({
+          limit: Math.round(refusal.limit / MIB),
+        }),
+        ...(actions.cloud && {
+          lines: [m.notice_open_mobile_over_size_cloud()],
+        }),
+        actions: onZotero,
+      };
+    case "unreadable-zip":
+      return {
+        title: m.notice_open_mobile_unreadable_zip(),
+        actions: onZotero,
       };
     case "reader": {
       const { action } = readerStatusCopy(refusal.status);
@@ -275,7 +323,7 @@ const documentSource = (
     : {
         kind: "whole",
         ...named,
-        read: (signal) => run(source.download, signal),
+        read: (signal) => run(collectWhole(source), signal),
       };
 };
 
@@ -309,6 +357,15 @@ const chosen = (
   source: AttachmentSource,
   tellAfter: OpenRefusal | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
+
+const direct = (name: string, located: AttachmentSource): Choice =>
+  located.kind === "whole" && located.size > WHOLE_FILE_LIMIT
+    ? refuse({
+        kind: "over-size-limit",
+        size: located.size,
+        limit: WHOLE_FILE_LIMIT,
+      })
+    : chosen(name, located);
 
 /** The refusal of a library that no source of the build reads. */
 const unoffered = (
@@ -543,58 +600,97 @@ export const layerMobileTargetOpener = Layer.effect(
       status: readerStatus(state, readerInstalled(app)),
     });
 
+    const changedFile = Effect.as(
+      Effect.forkIn(Effect.ignore(library.syncNow), scope),
+      refuse({ kind: "file-changed" }),
+    );
+
     /**
      * Downloads a whole source once the Reader can show it, writes it into
-     * the store and opens it from there, as a whole stored file of any source
-     * opens. When the store fails, the Reader gets the downloaded bytes. A
-     * download that is not the file the replica names asks the online
-     * library for a sync.
+     * the store as it arrives and opens it from there, as a whole stored file
+     * of any source opens. A file of at most `WHOLE_FILE_LIMIT` is also held
+     * in memory, so that the Reader gets it when the store fails during the
+     * download, whose part the store then discards. A download that is not
+     * the file the replica names asks the online library for a sync.
      */
     const downloadWhole = Effect.fnUntraced(function* (
       {
         from,
-        name,
+        owner,
         located,
-        presence,
       }: {
         readonly from: FileSyncSourceId;
-        readonly name: string;
+        readonly owner: FileOwner;
         readonly located: WholeSource;
-        readonly presence: PresenceMap;
       },
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
     ) {
       const state = yield* connection.current;
       if (state.status !== "connected") return refuse(readerRefusal(state));
-      const downloaded = yield* Effect.result(located.download);
-      if (Result.isFailure(downloaded)) {
-        const failure = downloaded.failure;
+      const held =
+        located.size <= WHOLE_FILE_LIMIT ? new Uint8Array(located.size) : null;
+      let heldBytes = 0;
+      let storeFailure: StoreFailed | null = null;
+      const teeing: AttachmentStore["Service"] = {
+        ...store,
+        stage: (part, offset, bytes) =>
+          Effect.gen(function* () {
+            if (held !== null) {
+              held.set(bytes, offset);
+              heldBytes += bytes.byteLength;
+            }
+            if (storeFailure !== null) return;
+            const wrote = yield* Effect.result(
+              store.stage(part, offset, bytes),
+            );
+            if (Result.isSuccess(wrote)) return;
+            storeFailure = wrote.failure;
+            if (held === null) return yield* wrote.failure;
+          }),
+      };
+      const fromMemory = () =>
+        held !== null && heldBytes === located.size
+          ? chosen(owner.name, {
+              ...located,
+              download: downloadOfBytes(Effect.succeed(held)),
+            })
+          : null;
+      const written = yield* Effect.result(
+        writeWholeFile({ store: teeing, source: located, owner }),
+      );
+      if (Result.isFailure(written)) {
+        const failure = written.failure;
+        if (failure._tag === "StoreFailed") {
+          yield* onStoreFailed(storeFailure ?? failure);
+          const memory = fromMemory();
+          if (memory !== null) return memory;
+          return yield* failure;
+        }
         if (failure.reason === "offline")
           return refuse({ kind: "offline", source: from });
+        if (failure.reason === "unreadable")
+          return refuse({ kind: "unreadable-zip" });
         if (failure.reason !== "changed") return yield* failure;
-        yield* Effect.forkIn(Effect.ignore(library.syncNow), scope);
-        return refuse({ kind: "file-changed" });
+        return yield* changedFile;
       }
-      const bytes = downloaded.success;
-      const whole = yield* writeWholeFile({
-        store,
-        file: located,
-        presence,
-        bytes,
-      }).pipe(
-        Effect.asSome,
-        Effect.catchTag("StoreFailed", (failure) =>
-          Effect.as(onStoreFailed(failure), Option.none()),
-        ),
-      );
-      if (Option.isNone(whole))
-        return chosen(name, { ...located, download: Effect.succeed(bytes) });
+      if (!holdsAll({ file: located, owner, presence: written.success })) {
+        const failure =
+          storeFailure ??
+          StoreFailed.make({
+            message:
+              "The attachment store lacks part of a file after its download",
+          });
+        yield* onStoreFailed(failure);
+        const memory = fromMemory();
+        if (memory !== null) return memory;
+        return yield* failure;
+      }
       const source = yield* throughStore(
         located,
-        whole.value,
+        written.success,
         Effect.fail(readsNoRange),
       );
-      return chosen(name, source);
+      return chosen(owner.name, source);
     });
 
     const choose = Effect.fnUntraced(function* (
@@ -624,6 +720,7 @@ export const layerMobileTargetOpener = Layer.effect(
           : ({ kind: "unavailable", reason: need } as const);
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
+        if (refusal.kind === "file-changed") return yield* changedFile;
         if (Option.isNone(stored)) return refuse(refusal);
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later);
@@ -646,9 +743,9 @@ export const layerMobileTargetOpener = Layer.effect(
           .pipe(
             Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
           );
-      if (!usable) return chosen(answer.name, located);
+      if (!usable) return direct(answer.name, located);
       const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
-      if (Option.isNone(itemKey)) return chosen(answer.name, located);
+      if (Option.isNone(itemKey)) return direct(answer.name, located);
       const owner = {
         attachmentKey: attachment.key,
         itemKey: itemKey.value,
@@ -662,7 +759,7 @@ export const layerMobileTargetOpener = Layer.effect(
               Effect.as(onStoreFailed(failure), Option.none()),
             ),
           );
-      if (Option.isNone(presence)) return chosen(answer.name, located);
+      if (Option.isNone(presence)) return direct(answer.name, located);
       if (located.kind === "ranged") {
         const source = yield* throughStore(
           located,
@@ -672,12 +769,7 @@ export const layerMobileTargetOpener = Layer.effect(
         return chosen(answer.name, source);
       }
       return yield* downloadWhole(
-        {
-          from: from.id,
-          name: answer.name,
-          located,
-          presence: presence.value,
-        },
+        { from: from.id, owner, located },
         onStoreFailed,
       );
     });
@@ -720,8 +812,8 @@ export const layerMobileTargetOpener = Layer.effect(
             Effect.tapError((error) =>
               Effect.logWarning("Restore failed on Mobile", error),
             ),
-            Effect.mapError(() =>
-              sourceRefusal("failed", m.notice_attachment_open_failed()),
+            Effect.mapError((error) =>
+              sourceRefusal("failed", openFailedNotice(error)),
             ),
             Effect.flatMap((choice) =>
               choice.kind === "refused"
@@ -756,7 +848,7 @@ export const layerMobileTargetOpener = Layer.effect(
         (target: OpenTarget, pane: PaneType | boolean) =>
           withOutcome(open(target, pane), {
             success: () => undefined,
-            error: () => m.notice_attachment_open_failed(),
+            error: openFailedNotice,
           }).pipe(
             recover(
               (cause) =>

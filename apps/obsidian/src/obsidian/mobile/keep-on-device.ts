@@ -49,6 +49,7 @@ import {
   stepDownload,
   storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { WEBDAV_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
@@ -57,6 +58,7 @@ import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment
 import type { StoreFailed } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
   AttachmentStore,
+  isOutOfSpace,
   presentBytes,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
@@ -154,28 +156,80 @@ export function stopNotice(
           limit: Math.round(WHOLE_FILE_LIMIT / (1024 * 1024)),
         }),
       };
+    case "over-file-limit":
+      return {
+        title: m.keep_stop_over_file_limit({
+          limit: Math.round(WEBDAV_FILE_LIMIT / 1_000_000_000),
+        }),
+      };
+    case "size-unknown":
+      return { title: m.keep_stop_size_unknown() };
     case "file-changed":
       return { title: m.keep_stop_file_changed() };
+    case "webdav-setup":
+      return { title: m.keep_stop_webdav_setup() };
+    case "webdav-refused":
+      return {
+        title: m.keep_stop_webdav_refused(),
+        lines: [m.notice_open_mobile_webdav_refused_address()],
+      };
+    case "webdav-digest":
+      return { title: m.keep_stop_webdav_digest() };
+    case "webdav-offline":
+      return { title: m.keep_stop_webdav_offline() };
+    case "not-on-webdav":
+      return { title: m.keep_stop_not_on_webdav() };
+    case "no-range":
+      return {
+        title: m.keep_stop_no_range({
+          limit: Math.round(WHOLE_FILE_LIMIT / (1024 * 1024)),
+        }),
+      };
+    case "unreadable-zip":
+      return { title: m.keep_stop_unreadable_zip() };
     case "several-files":
       return { title: m.keep_stop_several_files() };
     case "store-failed":
       return { title: m.keep_stop_store_failed() };
+    case "device-full":
+      return { title: m.keep_stop_device_full() };
     case "failed":
       return { title: m.keep_stop_failed() };
   }
 }
+
+const storeStop = (failure: StoreFailed): KeepStop =>
+  isOutOfSpace(failure) ? "device-full" : "store-failed";
+
+const NOT_IN_SOURCE_STOP: Record<FileSyncSourceId, KeepStop> = {
+  "zotero-storage": "not-in-zotero-storage",
+  "zotlit-cloud": "not-in-source",
+  webdav: "not-on-webdav",
+};
+
+const OFFLINE_STOP: Record<FileSyncSourceId, KeepStop> = {
+  "zotero-storage": "zotero-storage-offline",
+  "zotlit-cloud": "offline",
+  webdav: "webdav-offline",
+};
 
 /** The stop of a download for the need or the answer of a source. */
 export function keepStopOf(
   source: FileSyncSourceId,
   reason: SourceNeed | SourceReason,
 ): KeepStop {
-  const storage = source === "zotero-storage";
   switch (reason.kind) {
     case "not-in-source":
-      return storage ? "not-in-zotero-storage" : "not-in-source";
+      return NOT_IN_SOURCE_STOP[source];
     case "offline":
-      return storage ? "zotero-storage-offline" : "offline";
+      return OFFLINE_STOP[source];
+    case "no-range":
+      return "no-range";
+    case "over-size-limit":
+      if (reason.size === null) return "size-unknown";
+      return reason.limit > WHOLE_FILE_LIMIT
+        ? "over-file-limit"
+        : "over-size-limit";
     default:
       return reason.kind;
   }
@@ -193,7 +247,10 @@ function wholeStop(
       return keepStopOf(source, { kind: "not-in-source" });
     case "changed":
       return "file-changed";
+    case "unreadable":
+      return "unreadable-zip";
     case "refused":
+      return source === "webdav" ? "webdav-refused" : "failed";
     case "failed":
       return "failed";
   }
@@ -478,22 +535,20 @@ export const layerKeepOnDevice = (
             });
             if (file.kind === "whole") {
               const download = Effect.gen(function* () {
-                const bytes = yield* file.download.pipe(
-                  Effect.mapError((error) =>
-                    wholeStop(source.id, error.reason),
+                const whole = yield* writeWholeFile(
+                  { store, source: file, owner },
+                  (written) => report({ kind: "progress", bytes: written }),
+                ).pipe(
+                  Effect.catchTag("SourceReadFailed", (error) =>
+                    Effect.fail(wholeStop(source.id, error.reason)),
                   ),
                 );
-                yield* writeWholeFile(
-                  { store, file, presence, bytes },
-                  (written) => report({ kind: "progress", bytes: written }),
-                );
-                const whole = yield* storedPresence(store, file, owner);
                 if (rangesToKeep(whole, file.size).length > 0)
                   return yield* Effect.fail<KeepStop>("store-failed");
                 yield* report({ kind: "finish" });
               }).pipe(
-                Effect.catchTag("StoreFailed", () =>
-                  Effect.fail<KeepStop>("store-failed"),
+                Effect.catchTag("StoreFailed", (failure) =>
+                  Effect.fail(storeStop(failure)),
                 ),
               );
               return { download };
@@ -506,7 +561,7 @@ export const layerKeepOnDevice = (
               Effect.mapError((error): KeepStop =>
                 error._tag === "SourceReadFailed"
                   ? READ_STOP[error.reason]
-                  : "store-failed",
+                  : storeStop(error),
               ),
             );
             return { download };
@@ -516,14 +571,14 @@ export const layerKeepOnDevice = (
             located,
             (next) => next.download,
           ).pipe(
-            Effect.catchTag("StoreFailed", () =>
-              Effect.fail<KeepStop>("store-failed"),
+            Effect.catchTag("StoreFailed", (failure) =>
+              Effect.fail(storeStop(failure)),
             ),
           );
           return { download: unlessNotTheFile(attachment, download) };
         },
-        Effect.catchTag("StoreFailed", () =>
-          Effect.fail<KeepStop>("store-failed"),
+        Effect.catchTag("StoreFailed", (failure) =>
+          Effect.fail(storeStop(failure)),
         ),
       );
 

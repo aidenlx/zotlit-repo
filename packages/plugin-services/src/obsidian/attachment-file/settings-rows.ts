@@ -1,4 +1,5 @@
 import type { FileSyncSourceId } from "#core/attachment-file/file-sync.ts";
+import type { WebDavSetting } from "#core/attachment-file/webdav.ts";
 import type {
   SettingsKey,
   SettingTabContext,
@@ -24,8 +25,10 @@ import {
   SPACE_LIMITS,
   spaceLimitOf,
 } from "./space.ts";
+import { WebDavAccount } from "./webdav-account.ts";
 
 import { resolveFileSource } from "#core/attachment-file/file-sync.ts";
+import { webDavAddressOf } from "#core/attachment-file/webdav.ts";
 import { dataSize } from "#obsidian/library-source/settings-rows.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 
@@ -258,14 +261,136 @@ export function fileSyncItems(
               if (read.kind === "source") dropdown.setValue(read.source.id);
               dropdown.onChange((value) => {
                 void ctx.tab.run(
-                  service.choose(value as FileSyncSourceId),
+                  Effect.andThen(
+                    service.choose(value as FileSyncSourceId),
+                    ctx.tab.update,
+                  ),
                   m.settings_failed_file_sync(),
                 );
               });
             });
           },
         },
+        ...webDavItems(ctx, () => {
+          const read = resolveFileSource(
+            "my-library",
+            {
+              stored: ctx.tab.sync(choice),
+              byDefault: ctx.tab.sync(byDefault),
+            },
+            offered,
+          );
+          return read.kind === "source" && read.source.id === "webdav";
+        }),
       ],
+    },
+  ];
+}
+
+export const WEBDAV_CONTROLS = {
+  address: "zotlit.webdav-address",
+  user: "zotlit.webdav-user",
+  password: "zotlit.webdav-password",
+} as const satisfies Record<WebDavSetting, string>;
+
+const webDavSettingOf = (key: string) =>
+  (Object.keys(WEBDAV_CONTROLS) as WebDavSetting[]).find(
+    (setting) => WEBDAV_CONTROLS[setting] === key,
+  );
+
+const webDavAccount = Effect.serviceOption(WebDavAccount);
+
+export const webDavControl = {
+  claims: (key: string) => webDavSettingOf(key) !== undefined,
+  read: (key: string) =>
+    Effect.flatMap(webDavAccount, (account) => {
+      const setting = webDavSettingOf(key);
+      return Option.isNone(account) || setting === undefined
+        ? Effect.succeed("")
+        : account.value.entered(setting);
+    }),
+  write: (key: string, value: unknown) =>
+    Effect.flatMap(webDavAccount, (account) => {
+      const setting = webDavSettingOf(key);
+      return Option.isNone(account) || setting === undefined
+        ? Effect.void
+        : account.value
+            .enter(setting, typeof value === "string" ? value : "")
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("A WebDAV setting was not saved").pipe(
+                  Effect.annotateLogs({ error: error.operation }),
+                ),
+              ),
+            );
+    }),
+};
+
+export function webDavAddressWarning(entered: string): string | null {
+  const address = webDavAddressOf(entered);
+  switch (address.kind) {
+    case "root":
+      return address.clearText ? m.settings_webdav_address_clear_text() : null;
+    case "empty":
+      return null;
+    case "not-absolute":
+      return m.settings_webdav_address_not_absolute();
+    case "credentials":
+      return m.settings_webdav_address_credentials();
+    case "malformed":
+      return m.settings_webdav_address_malformed();
+  }
+}
+
+function webDavItems(
+  ctx: SettingTabContext,
+  shown: () => boolean,
+): SettingGroupItem<SettingsKey>[] {
+  const account = ctx.tab.sync(webDavAccount);
+  if (Option.isNone(account)) return [];
+  const webdav = account.value;
+  return [
+    {
+      id: "settings_webdav_address",
+      name: m.settings_webdav_address_name(),
+      desc: m.settings_webdav_address_desc(),
+      visible: shown,
+      render: (setting) => {
+        const warning = createSpan({ cls: "mod-warning" });
+        const desc = createFragment();
+        desc.append(m.settings_webdav_address_desc(), createEl("br"), warning);
+        const paint = (value: string) => {
+          warning.textContent = webDavAddressWarning(value) ?? "";
+        };
+        const current = ctx.tab.sync(webdav.entered("address"));
+        paint(current);
+        setting.setDesc(desc).addText((text) => {
+          text
+            .setPlaceholder("https://dav.example.com/dav")
+            .setValue(current)
+            .onChange((value) => {
+              paint(value);
+              void ctx.tab.run(
+                webdav.enter("address", value),
+                m.settings_failed_webdav(),
+              );
+            });
+        });
+      },
+    },
+    {
+      id: "settings_webdav_user",
+      name: m.settings_webdav_user_name(),
+      desc: m.settings_webdav_user_desc(),
+      visible: shown,
+      control: { type: "text", key: WEBDAV_CONTROLS.user as SettingsKey },
+    },
+    {
+      id: "settings_webdav_password",
+      name: m.settings_webdav_password_name(),
+      desc: m.settings_webdav_password_desc(),
+      visible: shown,
+      control: { type: "secret", key: WEBDAV_CONTROLS.password as SettingsKey },
     },
   ];
 }
