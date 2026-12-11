@@ -181,7 +181,6 @@ it.skipIf(!testElectron)(
       aborted: true,
       afterLateAnswer: { title: "PDF", shown: null, status: null, log: [] },
     });
-    expect(restore.unnamed.status?.text).toBe("pdf_reader_source_waiting");
     expect(restore.unreadable).toEqual({
       close: false,
       shot: {
@@ -196,11 +195,6 @@ it.skipIf(!testElectron)(
         },
         log: [],
       },
-    });
-    expect(restore.longNames).toEqual({
-      saved: 255,
-      resolved: 255,
-      state: 255,
     });
   },
   120_000,

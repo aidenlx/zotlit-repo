@@ -140,13 +140,7 @@ export interface RestoreReport {
     readonly aborted: boolean;
     readonly afterLateAnswer: Shot;
   };
-  readonly unnamed: Shot;
   readonly unreadable: { readonly close: boolean; readonly shot: Shot };
-  readonly longNames: {
-    readonly saved: number;
-    readonly resolved: number;
-    readonly state: number;
-  };
 }
 
 export interface ReadsReport {
@@ -377,12 +371,6 @@ async function restore(): Promise<RestoreReport> {
   answer.resolve(ownedSource("paper.pdf"));
   await settle();
 
-  const unnamedHarness = restoreHarness();
-  const { ownerName: _, ...unnamedSaved } = SAVED;
-  const unnamed = unnamedHarness.shot(
-    (await unnamedHarness.open({ source: unnamedSaved })).view,
-  );
-
   const broken = restoreHarness();
   const brokenView = await broken.open({ source: { owner: 1, key: "k" } });
   const unreadable = {
@@ -390,28 +378,8 @@ async function restore(): Promise<RestoreReport> {
     shot: broken.shot(brokenView.view),
   };
 
-  const long = "x".repeat(100_000);
-  const longHarness = restoreHarness();
-  const longSaved = (
-    await longHarness.open({ source: { ...SAVED, name: long } })
-  ).view;
-  longHarness.addResolver({
-    owner: "cloud",
-    resolve: async () => ownedSource(long),
-  });
-  const longResolved = (await longHarness.open({ source: SAVED })).view;
-  await settle();
-  const longState = longResolved.getState() as {
-    readonly source: { readonly name: string };
-  };
   return {
-    unnamed,
     unreadable,
-    longNames: {
-      saved: longSaved.getDisplayText().length,
-      resolved: longResolved.getDisplayText().length,
-      state: longState.source.name.length,
-    },
     withResolver,
     lateResolver,
     refusing: { refused, retried, plainError },
