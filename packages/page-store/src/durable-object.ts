@@ -1,0 +1,110 @@
+import type { RowStore, StoredChunk } from "./row-store.ts";
+
+interface SqlCursor {
+  toArray(): Record<string, unknown>[];
+  readonly rowsRead: number;
+  readonly rowsWritten: number;
+}
+
+/** The part of the storage of a SQLite-backed Durable Object (`ctx.storage`) that the row store uses. */
+export interface DurableObjectSqlStorage {
+  readonly sql: {
+    exec(
+      query: string,
+      ...bindings: (string | number | Uint8Array)[]
+    ): SqlCursor;
+  };
+  transactionSync<T>(body: () => T): T;
+}
+
+const TABLES = [
+  "create table if not exists page_store_settings (id integer primary key check (id = 1), chunk_size integer not null, codec text not null, level integer not null)",
+  "create table if not exists page_store_files (file text primary key, size integer not null) without rowid",
+  "create table if not exists page_store_chunks (file text not null, chunk integer not null, data blob not null, primary key (file, chunk)) without rowid",
+];
+
+export function durableObjectRowStore(
+  storage: DurableObjectSqlStorage,
+): RowStore {
+  const rows = { read: 0, written: 0 };
+  const run = (
+    query: string,
+    ...bindings: (string | number | Uint8Array)[]
+  ) => {
+    const cursor = storage.sql.exec(query, ...bindings);
+    const result = cursor.toArray();
+    rows.read += cursor.rowsRead;
+    rows.written += cursor.rowsWritten;
+    return result;
+  };
+  for (const table of TABLES) run(table);
+
+  return {
+    rows,
+    readSettings() {
+      const [row] = run(
+        "select chunk_size, codec, level from page_store_settings",
+      );
+      return row
+        ? {
+            chunkSize: Number(row.chunk_size),
+            codec: String(row.codec),
+            level: Number(row.level),
+          }
+        : undefined;
+    },
+    writeSettings({ chunkSize, codec, level }) {
+      run(
+        "insert into page_store_settings (id, chunk_size, codec, level) values (1, ?, ?, ?) on conflict (id) do update set chunk_size = excluded.chunk_size, codec = excluded.codec, level = excluded.level",
+        chunkSize,
+        codec,
+        level,
+      );
+    },
+    readFile(file) {
+      const [row] = run(
+        "select size from page_store_files where file = ?",
+        file,
+      );
+      return row ? { size: Number(row.size) } : undefined;
+    },
+    writeFile(file, { size }) {
+      run(
+        "insert into page_store_files (file, size) values (?, ?) on conflict (file) do update set size = excluded.size",
+        file,
+        size,
+      );
+    },
+    deleteFile(file) {
+      run("delete from page_store_chunks where file = ?", file);
+      run("delete from page_store_files where file = ?", file);
+    },
+    readChunks(file, from, to) {
+      return run(
+        "select chunk, data from page_store_chunks where file = ? and chunk >= ? and chunk < ? order by chunk",
+        file,
+        from,
+        to,
+      ).map((row): StoredChunk => ({
+        index: Number(row.chunk),
+        data: new Uint8Array(row.data as ArrayBuffer),
+      }));
+    },
+    writeChunk(file, { index, data }) {
+      run(
+        "insert into page_store_chunks (file, chunk, data) values (?, ?, ?) on conflict (file, chunk) do update set data = excluded.data",
+        file,
+        index,
+        data,
+      );
+    },
+    deleteChunks(file, from) {
+      run(
+        "delete from page_store_chunks where file = ? and chunk >= ?",
+        file,
+        from,
+      );
+    },
+    transaction: (body) => storage.transactionSync(body),
+  };
+}
