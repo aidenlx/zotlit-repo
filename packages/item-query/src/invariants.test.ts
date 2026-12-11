@@ -15,10 +15,12 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import { ITEM_QUERY_READERS } from "@zotlit/db/item-query";
 
 import type { Run, RunEvent, RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
 import type { CandidateFallback } from "./candidate-plan.ts";
+import { CANDIDATE_FALLBACKS } from "./candidate-plan.ts";
 import type { ItemQueryRequest, QueryResult } from "./index.ts";
 import { ANNOTATIONS, ATTACHMENTS, collectQuery, ITEMS } from "./index.ts";
 
@@ -64,6 +66,19 @@ async function open(copy: Copy): Promise<ScenarioDatabase<NodeDatabaseClient>> {
         join tags t on t.tagID = it.tagID where t.name = 'bulk-fifth');
       insert into items (itemID, itemTypeID, libraryID, key)
         select 20000, itemTypeID, 1, 'FAR22222' from items limit 1;`);
+  }
+  if (copy === "items") {
+    sqlite.exec(`create table itemIndexItems (
+        itemID integer primary key,
+        libraryID integer not null,
+        key text not null,
+        citationKey text not null,
+        modified text not null,
+        activity integer);
+      insert into itemIndexItems
+        select itemID, libraryID, key, '', dateModified,
+          unixepoch(dateModified) * 1000
+        from items where libraryID = ${BULK_LIBRARY.libraryID};`);
   }
   if (copy === "bounded") seedBulkAnnotations(sqlite, 6_001);
   if (copy === "attachments") seedBulkAttachments(sqlite, BULK_ITEMS);
@@ -241,6 +256,7 @@ const PLAN_PATHS: readonly {
   relation?: boolean;
   bound?: boolean;
   sweep?: boolean;
+  recentRows?: true;
   result?: Pick<QueryResult, "returnedCount" | "truncated">;
   libraries?: ItemQueryRequest["libraries"];
   reads: Record<string, number[]>;
@@ -325,6 +341,7 @@ const PLAN_PATHS: readonly {
   },
   {
     name: "relation-page-budget-exhausted",
+    expectedFallback: "relation-page-budget-exhausted",
     bound: true,
     relation: true,
     request: {
@@ -348,6 +365,7 @@ const PLAN_PATHS: readonly {
   },
   {
     name: "parent-page-budget-exhausted",
+    expectedFallback: "parent-page-budget-exhausted",
     bound: true,
     attachment: true,
     request: {
@@ -724,7 +742,129 @@ const PLAN_PATHS: readonly {
       ],
     },
   },
+  {
+    name: "an Annotation page with tags",
+    annotation: true,
+    request: { fields: ["text", "tags"], limit: 10 },
+    reads: {
+      "annotation-scan-page": [0, 500, 500, 500, 500, 500, 100],
+      "annotation-details": [10],
+      "annotation-tags": [0],
+    },
+  },
+  {
+    name: "an Annotation filter on the sibling Annotations of its Attachment",
+    annotation: true,
+    request: {
+      filter:
+        'indexedKey == "ANN22222g2718" && attachment.annotations.length > 0',
+      fields: ["text"],
+      limit: 10,
+    },
+    result: { returnedCount: 1, truncated: false },
+    reads: {
+      "annotation-candidate-set": [1],
+      "annotation-universe-rows": [1],
+      "attachment-annotations": [500, 500, 500, 500, 500, 100],
+      "annotation-details": [1],
+    },
+  },
+  {
+    name: "a limited scan that reads the last activity",
+    request: { fields: ["title", "lastActivity"], limit: 10 },
+    reads: {
+      "scan-page": [500, 500, 500, 500, 500, 100],
+      "hydrate-chunk": [10],
+      "activity-signals": [10],
+    },
+  },
+  {
+    name: "a recent page from the search rows",
+    recentRows: true,
+    request: {
+      fields: ["title", "lastActivity"],
+      sort: [{ field: "lastActivity", direction: "desc" }],
+      uses: {
+        [`${bulkItemKey(0)}g${BULK_LIBRARY.groupID}`]: Temporal.Instant.from(
+          "2030-01-01T00:00:00Z",
+        ).epochMilliseconds,
+        [`${bulkItemKey(1)}g${BULK_LIBRARY.groupID}`]: Temporal.Instant.from(
+          "2020-01-01T00:00:00Z",
+        ).epochMilliseconds,
+      },
+      limit: 10,
+    },
+    reads: {
+      "recent-top-rows": [11],
+      "recent-used-rows": [2],
+      "recent-row-count": [1],
+      "universe-rows": [10],
+      "hydrate-chunk": [10],
+      "activity-signals": [10],
+    },
+  },
 ];
+
+/** No code of ZotLit Query asks @zotlit/db for these readers; only their own db test runs them. */
+const UNUSED_READERS: ReadonlySet<string> = new Set([
+  "annotation-attachment-titles",
+]);
+
+describe("the plan paths", () => {
+  it("run every reader and every fallback of ZotLit Query", () => {
+    const readers = new Set([
+      ...LOOKUP_READERS,
+      ...UNUSED_READERS,
+      ...PLAN_PATHS.flatMap(({ reads }) => Object.keys(reads)),
+    ]);
+    const fallbacks = new Set(
+      PLAN_PATHS.map(({ expectedFallback }) => expectedFallback),
+    );
+    expect(
+      {
+        readers: ITEM_QUERY_READERS.filter((reader) => !readers.has(reader)),
+        fallbacks: CANDIDATE_FALLBACKS.filter(
+          (fallback) => !fallbacks.has(fallback),
+        ),
+      },
+      "Add a plan path to PLAN_PATHS that runs each of these.",
+    ).toEqual({ readers: [], fallbacks: [] });
+  });
+
+  it.each(PLAN_PATHS.filter((path) => path.expectedFallback !== undefined))(
+    "report the expected fallback of $name",
+    async ({
+      request,
+      libraries,
+      annotation,
+      attachment,
+      relation,
+      bound,
+      sweep,
+      recentRows,
+      expectedFallback,
+    }) => {
+      const logs: NonNullable<RunOptions["logs"]> = [];
+      resultOf(
+        await run(request, {
+          libraries,
+          annotation,
+          attachment,
+          relation,
+          bound,
+          sweep,
+          recentRows,
+          logs,
+        }),
+      );
+      expect(
+        logs.flatMap((log) =>
+          "reason" in log.properties ? [log.properties.reason] : [],
+        ),
+      ).toEqual([expectedFallback]);
+    },
+  );
+});
 
 describe("the Items one statement reads", () => {
   it.each(PLAN_PATHS)(
@@ -738,6 +878,7 @@ describe("the Items one statement reads", () => {
       relation,
       bound,
       sweep,
+      recentRows,
     }) => {
       const { events, exit } = await run(request, {
         libraries,
@@ -746,6 +887,7 @@ describe("the Items one statement reads", () => {
         relation,
         bound,
         sweep,
+        recentRows,
       });
       expect(Exit.isSuccess(exit)).toBe(true);
 
@@ -785,7 +927,8 @@ describe("the Items one statement reads", () => {
   );
 });
 
-const WINDOWED_READER = /(?:scan-page|row-count)$/;
+/** recent-row-count counts the search rows in one statement on the covering index itemIndexActivity; zotero-reads pins that plan in replica-plans.test.ts. */
+const WINDOWED_READER = /^(?!recent-).*(?:scan-page|row-count)$/;
 
 describe("the Item IDs one statement covers", () => {
   it.each(PLAN_PATHS)(
@@ -798,6 +941,7 @@ describe("the Item IDs one statement covers", () => {
       relation,
       bound,
       sweep,
+      recentRows,
     }) => {
       const { events, exit } = await run(request, {
         libraries,
@@ -806,6 +950,7 @@ describe("the Item IDs one statement covers", () => {
         relation,
         bound,
         sweep,
+        recentRows,
       });
       expect(Exit.isSuccess(exit)).toBe(true);
 
@@ -841,6 +986,7 @@ describe("the pauses between two chunks", () => {
       relation,
       bound,
       sweep,
+      recentRows,
     }) => {
       const { events } = await run(request, {
         libraries,
@@ -849,6 +995,7 @@ describe("the pauses between two chunks", () => {
         relation,
         bound,
         sweep,
+        recentRows,
       });
 
       const statements = events.filter((event) => event.type === "statement");
@@ -1546,10 +1693,9 @@ it("scans nested Parent Record keys without candidate reads", async () => {
 
 describe.each(PLAN_PATHS.filter((path) => path.category === "text-sweep"))(
   "text sweep fallback and cancellation: $name",
-  ({ request, libraries, sweep, result: expected, expectedFallback }) => {
-    it("keeps the forced-scan result and reports its fallback", async () => {
-      const logs: NonNullable<RunOptions["logs"]> = [];
-      const complete = await run(request, { libraries, sweep, logs });
+  ({ request, libraries, sweep, result: expected }) => {
+    it("keeps the forced-scan result", async () => {
+      const complete = await run(request, { libraries, sweep });
       expect(resultOf(complete)).toMatchObject(
         expected ?? { returnedCount: 10, truncated: true },
       );
@@ -1558,10 +1704,6 @@ describe.each(PLAN_PATHS.filter((path) => path.category === "text-sweep"))(
           await run(request, { libraries, sweep, tuning: { forceScan: true } }),
         ),
       );
-      expect(
-        logs.find((log) => log.properties.dataset === "items")?.properties
-          .reason,
-      ).toBe(expectedFallback);
       expect(
         itemsRead(complete.events, "text-sweep-window").reduce(
           (a, b) => a + b,

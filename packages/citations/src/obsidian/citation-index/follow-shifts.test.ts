@@ -11,6 +11,7 @@ import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import type { CitedBySnapshot, FollowedDocument } from "./service.ts";
 
+import { reached, record, recorded } from "#__fixtures__/change-signal.ts";
 import {
   createCitationIndexHarness,
   KEY_A,
@@ -61,10 +62,10 @@ async function following(lines: number) {
           Stream.fromEffect(cannotFail("The followed note reads", error)),
         ),
       ),
-    (value) => seen.push(value),
+    record(seen),
   );
   const stopCitedBy = harness.index.bridge.runSync(
-    harness.index.observeCitedBy(KEY_A, (snapshot) => snapshots.push(snapshot)),
+    harness.index.observeCitedBy(KEY_A, record(snapshots)),
   );
   await expect.poll(() => seen.length).toBe(1);
   await expect.poll(() => snapshots.at(-1)?.groups.length).toBe(1);
@@ -79,6 +80,10 @@ async function following(lines: number) {
       harness.metadataCache.change(harness.draft, text);
       await settle(harness);
     },
+    async shifted() {
+      await this.type(`Typed words.\n${noteOf(lines)}`);
+      await recorded(seen, () => expect(seen.at(-1)!.shifts).toHaveLength(1));
+    },
     async [Symbol.asyncDispose]() {
       stop();
       stopCitedBy();
@@ -89,7 +94,6 @@ async function following(lines: number) {
 
 const settle = async (harness: CitationIndexHarness) => {
   await harness.index.bridge.runPromise(harness.index.waitUntilSettled(1000));
-  await new Promise((resolve) => setTimeout(resolve, 20));
 };
 
 const firstOccurrence = (document: FollowedDocument) =>
@@ -104,6 +108,8 @@ describe.each([200, 20_000])(
       follow.reads.count = 0;
 
       await follow.type(`Typed words.\n${noteOf(lines)}`);
+      await reached(follow.seen, 2);
+      await reached(follow.snapshots, 1);
 
       expect(follow.reads.count).toBe(0);
       const fresh = await follow.harness.index.bridge.runPromise(
@@ -128,6 +134,8 @@ describe.each([200, 20_000])(
       follow.reads.staleShifts = true;
 
       await follow.type(`Typed words.\n${noteOf(lines)}`);
+      await reached(follow.seen, 2);
+      await reached(follow.snapshots, 1);
 
       expect(follow.reads.count).toBe(2);
       expect(follow.seen.at(-1)!.shifts).toEqual([]);
@@ -145,6 +153,8 @@ describe.each([200, 20_000])(
       follow.reads.count = 0;
 
       await follow.type(noteOf(lines, "@roe2025"));
+      await reached(follow.seen, 2);
+      await reached(follow.snapshots, 1);
 
       expect(follow.reads.count).toBe(1);
       expect(follow.snapshots.at(-1)!.groups).toEqual([]);
@@ -160,6 +170,7 @@ describe.each([200, 20_000])(
         { [FIELD_ZOTERO_KEY]: "MOVED234", [FIELD_CITEKEY]: "doe2024" },
       );
       await settle(follow.harness);
+      await follow.shifted();
 
       expect(follow.reads.count).toBe(2);
     }, 60_000);
@@ -177,10 +188,10 @@ describe.each([200, 20_000])(
       follow.reads.count = 0;
 
       follow.harness.db.notifyChanged(["OTHER234"]);
-      await settle(follow.harness);
+      await follow.shifted();
 
       expect(follow.reads.count).toBe(0);
-      expect(follow.seen).toHaveLength(1);
+      expect(follow.seen).toHaveLength(2);
     }, 60_000);
 
     it("read once when Zotero changes a cited item or names no items", async () => {
@@ -191,7 +202,7 @@ describe.each([200, 20_000])(
       await expect.poll(() => follow.reads.count).toBe(1);
       follow.harness.db.notifyChanged();
       await expect.poll(() => follow.reads.count).toBe(2);
-      await settle(follow.harness);
+      await follow.shifted();
 
       expect(follow.reads.count).toBe(2);
     }, 60_000);
@@ -203,10 +214,12 @@ describe.each([200, 20_000])(
 
       follow.harness.metadataCache.change(other, "Some words.");
       await settle(follow.harness);
+      await follow.shifted();
+      await reached(follow.snapshots, 1);
 
       expect(follow.reads.count).toBe(0);
-      expect(follow.seen).toHaveLength(1);
-      expect(follow.snapshots).toHaveLength(0);
+      expect(follow.seen).toHaveLength(2);
+      expect(follow.snapshots).toHaveLength(1);
     }, 60_000);
   },
 );

@@ -26,7 +26,7 @@ export function scenarioFormulas(
   return filter.includes("formula") ? { formulas: SCENARIO_FORMULAS } : {};
 }
 
-const FILTERS: readonly string[] = [
+export const FILTERS: readonly string[] = [
   'title.icontains("literature")',
   'publicationTitle.contains("Handbook")',
   'publicationTitle.icontains("handbook")',
@@ -342,6 +342,12 @@ const FILTERS: readonly string[] = [
   "accessDate == null",
   "!accessDate",
   'accessDate.date() == date("2020-01-07")',
+  'dateAdded.relative().endsWith("months ago")',
+  'min(date.year, dateAdded.year) < 2020',
+  '((date.timestamp - dateAdded.timestamp) / 86400000).abs().round() == 1',
+  '(dateAdded.month / 3).ceil() == ((date.month + 2) / 3).floor()',
+  'dateAdded.hour * 3600 + dateAdded.minute * 60 + dateAdded.second + dateAdded.millisecond / 1000 > 9 * 3600',
+  'dateAdded.time() < "09:00:00"',
   "date(title) == null",
   "title.startsWith(1)",
   'tags.contains("tie") && title.sort().length > 0',
@@ -489,6 +495,31 @@ const FILTER_MATCHES: Readonly<Record<string, readonly string[]>> = {
   'collections.within("Thesis")': ["ART2FULL", "CHP2YEAR"],
   attachments: ["ART2FULL"],
   "!attachments": except("ART2FULL"),
+  'dateAdded.relative().endsWith("months ago")': ["UNI2CDE2"],
+  'min(date.year, dateAdded.year) < 2020': ["BK2MNTH2", "CHP2YEAR"],
+  '((date.timestamp - dateAdded.timestamp) / 86400000).abs().round() == 1': [
+    "ART2FULL",
+    "ALS2CNFL",
+    "UNI2CDE2",
+  ],
+  '(dateAdded.month / 3).ceil() == ((date.month + 2) / 3).floor()': [
+    "ART2FULL",
+    "UNI2CDE2",
+  ],
+  'dateAdded.hour * 3600 + dateAdded.minute * 60 + dateAdded.second + dateAdded.millisecond / 1000 > 9 * 3600': [
+    "ART2FULL",
+    "CHP2YEAR",
+    "ALS2CNFL",
+    "UNI2CDE2",
+  ],
+  'dateAdded.time() < "09:00:00"': [
+    "BK2MNTH2",
+    "CNF2TEXT",
+    "RPT2NDTE",
+    "TIE2AAAA",
+    "TIE2BBBB",
+    "TIE2CCCC",
+  ],
 };
 
 const NEW_YORK = { now: "2020-01-08T02:00:00Z", timeZone: "America/New_York" };

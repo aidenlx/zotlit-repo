@@ -278,7 +278,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               ),
             10000,
           );
-          page.press(row, "the paper's row");
+          row.scrollIntoView({ block: "center", behavior: "instant" });
+          page.press(
+            await page.stands(row, "the paper's row"),
+            "the paper's row",
+          );
           const button = await page.until(
             "the card's Open PDF",
             () =>

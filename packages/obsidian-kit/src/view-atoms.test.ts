@@ -4,6 +4,8 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, vi } from "vitest";
 
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
+
 import { held, layerViewRegistry, ViewRegistry, watch } from "./view-atoms.ts";
 
 import { layerHost } from "#__fixtures__/obsidian-host-app.ts";
@@ -57,7 +59,7 @@ it.effect("closing the registry layer stops the Streams its atoms read", () =>
 );
 
 it("watch hears each change with the value before it, in the update", () => {
-  const registry = AtomRegistry.make();
+  const registry = makeAtomRegistry();
   const count = Atom.make(1);
   const heard: [number, number][] = [];
   watch(registry, count, (value, previous) => heard.push([value, previous]));
@@ -73,7 +75,7 @@ it("watch hears each change with the value before it, in the update", () => {
 });
 
 it("watch hears the first change of a derived atom nothing else read", () => {
-  const registry = AtomRegistry.make();
+  const registry = makeAtomRegistry();
   const source = Atom.make({ page: 1, zoom: 1 });
   const page = Atom.map(source, ({ page }) => page);
   const listener = vi.fn();
@@ -84,7 +86,7 @@ it("watch hears the first change of a derived atom nothing else read", () => {
 });
 
 it("watch stays still while the atom's equality holds", () => {
-  const registry = AtomRegistry.make();
+  const registry = makeAtomRegistry();
   const source = Atom.make({ keys: ["A"], at: 0 });
   const keys = Atom.map(source, ({ keys }) => keys).pipe(
     Atom.withEquality(
@@ -102,7 +104,7 @@ it("watch stays still while the atom's equality holds", () => {
 });
 
 it("watch calls the watchers of one atom in the order they began, until each stops", () => {
-  const registry = AtomRegistry.make();
+  const registry = makeAtomRegistry();
   const count = Atom.make(0);
   const order: string[] = [];
   watch(registry, count, () => order.push("first"));
@@ -115,7 +117,7 @@ it("watch calls the watchers of one atom in the order they began, until each sto
 });
 
 it("watch hands a listener that writes in its turn the value it wrote as the next previous", () => {
-  const registry = AtomRegistry.make();
+  const registry = makeAtomRegistry();
   const count = Atom.make(0);
   const heard: [number, number][] = [];
   watch(registry, count, (value, previous) => {

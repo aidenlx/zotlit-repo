@@ -29,6 +29,7 @@ import {
   cardWidthBounds,
   clampCardWidth,
   DEFAULT_LIBRARY_VIEW_DOCUMENT,
+  LIBRARY_SEARCH_LIMIT,
   libraryViewQuery,
   libraryViewQueryFileLeftOut,
   libraryViewQueryFileText,
@@ -599,6 +600,18 @@ describe("libraryViewQuery — the tree node", () => {
     expect(selects(filter, seed("ABCD2345", [["Thesis", "Chapter 20"]]))).toBe(
       false,
     );
+  });
+});
+
+describe("libraryViewQuery — a search", () => {
+  it("lists every hit that a search returns, so the row limit cuts no ranked hit", () => {
+    const keys = Array.from(
+      { length: LIBRARY_SEARCH_LIMIT },
+      (_, index) => `K${String(index).padStart(7, "0")}`,
+    );
+    expect(
+      derive({ search: "attention" }, keys).view.limit,
+    ).toBeGreaterThanOrEqual(keys.length);
   });
 });
 

@@ -425,6 +425,8 @@ export interface LibraryViewQuery {
 
 export const LIBRARY_VIEW_ROW_LIMIT = 1000;
 
+export const LIBRARY_SEARCH_LIMIT = 500;
+
 export function libraryRowFields(
   view: QueryFileView,
   node: LibraryNode,
