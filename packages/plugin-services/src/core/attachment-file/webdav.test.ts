@@ -8,7 +8,7 @@ import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import type { DavStandOptions } from "./__fixtures__/webdav-stand.ts";
-import { DAV_ORIGIN, davStand, propXml } from "./__fixtures__/webdav-stand.ts";
+import { davStand, propXml } from "./__fixtures__/webdav-stand.ts";
 import type { ZipEntryInput } from "./__fixtures__/zip.ts";
 import { zipOf } from "./__fixtures__/zip.ts";
 import type { WebDavAccess, WebDavAttachment, WebDavRoot } from "./webdav.ts";
@@ -658,6 +658,10 @@ describe("makeWebDav", () => {
     "puts neither the address, the user name nor the password in a log, an error or an answer",
     () =>
       Effect.gen(function* () {
+        const token = () => randomBytes(8).toString("hex");
+        const host = `h${token()}.example`;
+        const user = `u${token()}`;
+        const password = `p${token()}`;
         using logs = captureLogRecords();
         const exits: unknown[] = [];
         for (const options of [
@@ -666,7 +670,12 @@ describe("makeWebDav", () => {
           { offline: true },
           { status: 403 },
         ] as const) {
-          const stand = standWith([{ bytes: PDF, method: 8 }], options);
+          const stand = standWith([{ bytes: PDF, method: 8 }], {
+            ...options,
+            root: `https://${host}/dav/zotero/`,
+            user,
+            password,
+          });
           const exit = yield* Effect.exit(
             Effect.gen(function* () {
               const answer = yield* stand.dav.locate(
@@ -684,10 +693,10 @@ describe("makeWebDav", () => {
           logs.records.map(({ text, properties }) => [text, properties]),
         ]);
         expect({
-          origin: told.includes(new URL(DAV_ORIGIN).host),
-          user: told.includes("reader"),
-          password: told.includes("s3cret"),
-          basic: told.includes(btoa("reader:s3cret pass")),
+          origin: told.includes(host),
+          user: told.includes(user),
+          password: told.includes(password),
+          basic: told.includes(btoa(`${user}:${password}`)),
         }).toEqual({
           origin: false,
           user: false,
