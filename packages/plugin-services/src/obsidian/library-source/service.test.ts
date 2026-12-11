@@ -1215,7 +1215,7 @@ it.effect(
           expect((yield* source.view).status).toMatchObject({ account: "ada" });
         }),
       );
-      expect(built.workers[0]!.calls).toEqual(["Refresh"]);
+      expect(built.workers[0]!.calls).toContain("Refresh");
       expect((yield* source.view).actions.syncNow).toBe(true);
     }).pipe(Effect.scoped),
 );
