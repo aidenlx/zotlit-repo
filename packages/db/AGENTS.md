@@ -20,7 +20,7 @@ The contract extractor (`scripts/generate-contract.ts`) parses with ts-morph's v
 
 Test readers on the scenario database (`@zotlit/db-testing/scenario`, opened with `connectClient` from `src/desktop/node-client.ts`); `seedBulkLibrary` adds a Library of any size for a test that needs several pages.
 
-A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libraryID = ?` and reads every `items` row of the Library. In a statement that starts at a leaf, an ID list, or an Item ID scan cursor, write the Library term with `unindexed` (`src/item-query/database.ts`), and check the plan with `EXPLAIN QUERY PLAN` on a Stress Build (`pnpm fixture stress --library-items 100000`).
+A Zotero database has no `sqlite_stat1`, so SQLite starts a join at `items.libraryID = ?` and reads every `items` row of the Library. In a statement that starts at a leaf, an ID list, or an Item ID scan cursor, write the Library term with `unindexed` (`src/item-query/database.ts`). A statement that must read the whole Library declares `startsAtLibrary` in `defineStatement`.
 
 Resolve the Target Libraries from `readLibraries` (`src/item-query/libraries.ts`).
 
@@ -39,4 +39,4 @@ A reader that selects a column some copies lack asks `layout.has(table, column)`
 The statements of `src/search/` are raw `sql`, because the FTS5 tables and the Item Index tables are outside the Drizzle schema.
 
 - A caller gives the index connection: the Item Index tables are in its main schema, and the unqualified Zotero table names resolve to the library source (the same file for the Web Library Replica, the read clone attached as `zotero` for the Zotero File Source). The Search Tokenizer is loaded on it (`zot_name`, `zot_year`, `zot_fold`). The caller holds one transaction for each call and rolls it back when the call throws; the items then stay in the queue.
-- `src/search/records.ts` is the one writer of a record, a key row or a queue removal.
+- The Web Library Replica writer (`src/replica/writer.ts`, `src/replica/close.ts`) writes the same records and key rows as `src/search/records.ts`, from the Web API data, so a change to the record rules changes both. `replica-search-rows.test.ts` of `@zotlit/zotero-reads` compares the two.
