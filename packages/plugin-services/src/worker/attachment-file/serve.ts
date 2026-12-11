@@ -18,7 +18,6 @@ const layerOpfsHandlers = Layer.unwrap(
   ),
 );
 
-/** Serves the attachment file store in the Worker that calls it. */
 export function serveAttachmentStore(): void {
   RpcServer.layer(AttachmentStoreRpc, { disableTracing: true }).pipe(
     Layer.provide(layerOpfsHandlers),

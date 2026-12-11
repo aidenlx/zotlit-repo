@@ -47,7 +47,6 @@ export interface StoreBackedSourceOptions {
   readonly network: Effect.Effect<RangedSource, SourceReadFailed>;
 }
 
-/** One part of a read, in file order, with where its bytes come from. */
 export type ReadSegment<Pending> =
   | { readonly from: "store"; readonly range: ByteRange }
   | {
@@ -80,7 +79,6 @@ function coverGap<Pending extends { readonly range: ByteRange }>(
   return segments;
 }
 
-/** Splits `range` into what the store holds, what is in flight and what is not. */
 export function planRead<Pending extends { readonly range: ByteRange }>(
   presence: PresenceMap,
   pending: readonly Pending[],
@@ -105,14 +103,12 @@ export function planRead<Pending extends { readonly range: ByteRange }>(
 interface Fetch {
   readonly range: ByteRange;
   readonly bytes: Deferred.Deferred<Uint8Array, SourceReadFailed>;
-  /** Done when the write of the bytes ended, or the fetch failed. */
   readonly settled: Deferred.Deferred<void>;
 }
 
 type Planned = Exclude<ReadSegment<Fetch>, { readonly from: "network" }>;
 
 export interface StoreBackedSource extends RangedSource {
-  /** Fetches what the store lacks of the range and ends once it is written. */
   readonly fill: (range: ByteRange) => Effect.Effect<void, SourceReadFailed>;
   readonly idle: Effect.Effect<void>;
 }
@@ -161,7 +157,9 @@ export const storeBackedSource = Effect.fnUntraced(function* (
       .drop(file)
       .pipe(
         Effect.catch((error) =>
-          Effect.logWarning("The attachment store kept a changed file", error),
+          Effect.logWarning("The attachment store kept a changed file").pipe(
+            Effect.annotateLogs({ error }),
+          ),
         ),
       );
   });
@@ -182,7 +180,9 @@ export const storeBackedSource = Effect.fnUntraced(function* (
         }),
       ),
       Effect.catch((error) =>
-        Effect.logWarning("The attachment store did not keep a range", error),
+        Effect.logWarning("The attachment store did not keep a range").pipe(
+          Effect.annotateLogs({ error }),
+        ),
       ),
     );
 

@@ -1,10 +1,12 @@
 import type { MemoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
+import { Rpc } from "effect/rpc";
 import { TestClock } from "effect/testing";
 
 import { makeFileStore } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
+import { AttachmentStoreRpc } from "./rpc.ts";
 import type { FileIdentity } from "./source.ts";
 import { Md5 } from "./source.ts";
 import type { AttachmentStore, EvictionGuard, StoreFailed } from "./store.ts";
@@ -61,7 +63,6 @@ const writeWhole = (store: Store, file: FileIdentity) =>
 
 const NOTHING_KEPT: EvictionGuard = { keptItems: [], open: [] };
 
-/** The folder, with the name of each entry whose bytes or size a call read. */
 const countingReads = (folder: MemoryStoreFolder) => {
   const reads: string[] = [];
   const counted = (name: string, file: StoreFile): StoreFile => ({
@@ -651,6 +652,35 @@ describe("the file store", () => {
       expect(error.message).toMatch(/^NoModificationAllowedError: /u);
       expect(error.errorName).toBe("NoModificationAllowedError");
     }),
+  );
+
+  it.effect(
+    "gives the page the name and message of the error the file system threw, over the Worker's codec",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const error = yield* inStore(folder, (first) =>
+          Effect.andThen(
+            writeRange(first, fileA, 0),
+            Effect.flip(inStore(folder, (second) => second.read(fileA, 0, 16))),
+          ),
+        );
+        const codec = Schema.toCodecJson(
+          Rpc.exitSchema(AttachmentStoreRpc.requests.get("Read")!),
+        );
+        const wire = yield* Schema.encodeEffect(codec)(Exit.fail(error));
+        const received = yield* Schema.decodeEffect(codec)(
+          structuredClone(wire),
+        );
+        const onPage = Exit.findErrorOption(received);
+        const cause = Option.getOrUndefined(onPage)?.cause;
+        expect(cause).toBeInstanceOf(Error);
+        expect(cause).toMatchObject({
+          name: "NoModificationAllowedError",
+          message:
+            "Access Handles cannot be created if there is another open Access Handle",
+        });
+      }),
   );
 
   it.effect(

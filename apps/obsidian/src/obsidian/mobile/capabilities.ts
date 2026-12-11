@@ -169,9 +169,7 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
   },
   onload: ({ bridge, read }) => ({
     fileMenu: {
-      "keep-on-device": keepFileMenu(read(KeepOnDevice), (effect) =>
-        bridge.runAndForget(effect),
-      ),
+      "keep-on-device": keepFileMenu(read(KeepOnDevice), bridge),
     },
   }),
 });

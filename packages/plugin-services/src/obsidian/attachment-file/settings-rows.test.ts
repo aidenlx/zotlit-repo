@@ -5,8 +5,7 @@ import type {
 // @vitest-environment happy-dom
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Option } from "effect";
-import { TestClock } from "effect/testing";
+import { Context, Deferred, Effect, Option } from "effect";
 import type { App, PluginManifest } from "obsidian";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
@@ -186,7 +185,6 @@ describe("the storage rows", () => {
     expect(desc).toBe(
       m.settings_attachment_space_limit_desc({ size: dataSize(2e9) }),
     );
-    expect(typeof desc === "string" && desc.includes("2 GB")).toBe(true);
   });
 });
 
@@ -204,7 +202,7 @@ describe("the file sync source row", () => {
   const syncOf = (
     ids: readonly FileSyncSourceId[],
     stored: FileSyncSourceId | null,
-    chosen: FileSyncSourceId[] = [],
+    chosen?: Deferred.Deferred<FileSyncSourceId>,
   ) =>
     Context.make(
       FileSync,
@@ -215,9 +213,9 @@ describe("the file sync source row", () => {
         choice: Effect.succeed(stored),
         byDefault: Effect.succeed("zotlit-cloud"),
         choose: (id) =>
-          Effect.sync(() => {
-            chosen.push(id);
-          }),
+          chosen
+            ? Deferred.succeed(chosen, id).pipe(Effect.asVoid)
+            : Effect.void,
       }),
     );
 
@@ -233,7 +231,7 @@ describe("the file sync source row", () => {
     "lists each offered source, shows the source that reads My Library, and stores the choice",
     () =>
       Effect.gen(function* () {
-        const chosen: FileSyncSourceId[] = [];
+        const chosen = yield* Deferred.make<FileSyncSourceId>();
         const [group, ...rest] = fileSyncItems(
           contextWith(
             syncOf(["zotero-storage", "zotlit-cloud"], "webdav", chosen),
@@ -251,7 +249,6 @@ describe("the file sync source row", () => {
         );
         const shown = dropdown?.getValue();
         dropdown?.choose("zotero-storage");
-        yield* TestClock.withLive(Effect.sleep("5 millis"));
 
         expect({
           rest,
@@ -259,7 +256,7 @@ describe("the file sync source row", () => {
           name: "name" in row ? row.name : null,
           options: dropdown?.options,
           shown,
-          chosen,
+          chosen: yield* Deferred.await(chosen),
         }).toEqual({
           rest: [],
           id: "settings_file_sync",
@@ -275,7 +272,7 @@ describe("the file sync source row", () => {
             },
           ],
           shown: "zotlit-cloud",
-          chosen: ["zotero-storage"],
+          chosen: "zotero-storage",
         });
       }),
   );

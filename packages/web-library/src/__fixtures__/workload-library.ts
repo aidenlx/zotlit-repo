@@ -919,13 +919,6 @@ function rects(random: Random, count: number): number[][] {
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
-/**
- * The file in Zotero storage of a generated attachment. It comes from the md5
- * digits, so it draws no number and leaves the generated library as it was. A
- * snapshot is stored as a ZIP; one stored PDF or EPUB in eight syncs through
- * WebDAV and has none; the others have a size from 40 kB to about 30 MB. A
- * linked file and a link have none.
- */
 export function storedFile(data: FakeItemInput): FakeStoredFile | undefined {
   const { md5, linkMode, contentType } = data;
   if (
@@ -935,7 +928,8 @@ export function storedFile(data: FakeItemInput): FakeStoredFile | undefined {
     return undefined;
   if (contentType === "text/html") return { zip: true };
   const digits = Number.parseInt(md5.slice(0, 7), 16);
-  if (digits % 8 === 0) return undefined;
+  const syncsThroughWebDav = digits % 8 === 0;
+  if (syncsThroughWebDav) return undefined;
   return { size: 40_000 + (digits % 30_000_000) };
 }
 

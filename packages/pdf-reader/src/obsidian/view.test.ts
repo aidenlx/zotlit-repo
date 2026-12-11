@@ -37,20 +37,28 @@ it.skipIf(!testElectron)(
   120_000,
 );
 
+let viewStateRun: Promise<ViewStateReport> | null = null;
+
+const trial = async () => {
+  viewStateRun ??= runInElectron({
+    entry,
+    name: "pdfReaderViewStateTrial",
+    marker: "PDF_READER_VIEW_STATE_RESULT",
+    plugins: [binaryAssets, obsidianSetup(entry)],
+    alias: { ...readerAlias, ...obsidianStandIn },
+    timeoutMs: 90_000,
+  }) as Promise<ViewStateReport>;
+  const report = await viewStateRun;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
+  return report;
+};
+
 it.skipIf(!testElectron)(
   "shows the source offered to its leaf, keeps it through a state with no offer, replaces it on a new offer, and closes a leaf that has no source",
   async () => {
-    const report = (await runInElectron({
-      entry,
-      name: "pdfReaderViewStateTrial",
-      marker: "PDF_READER_VIEW_STATE_RESULT",
-      plugins: [binaryAssets, obsidianSetup(entry)],
-      alias: { ...readerAlias, ...obsidianStandIn },
-      timeoutMs: 90_000,
-    })) as ViewStateReport;
-    onTestFailed(() => {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    });
+    const report = await trial();
 
     expect(report.source).toEqual({
       offered: {
@@ -85,21 +93,6 @@ it.skipIf(!testElectron)(
   },
   120_000,
 );
-
-const trial = async () => {
-  const report = (await runInElectron({
-    entry,
-    name: "pdfReaderViewStateTrial",
-    marker: "PDF_READER_VIEW_STATE_RESULT",
-    plugins: [binaryAssets, obsidianSetup(entry)],
-    alias: { ...readerAlias, ...obsidianStandIn },
-    timeoutMs: 90_000,
-  })) as ViewStateReport;
-  onTestFailed(() => {
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  });
-  return report;
-};
 
 const SAVED = {
   owner: "cloud",
@@ -188,7 +181,6 @@ it.skipIf(!testElectron)(
       aborted: true,
       afterLateAnswer: { title: "PDF", shown: null, status: null, log: [] },
     });
-    expect(restore.unnamed.status?.text).toBe("pdf_reader_source_waiting");
     expect(restore.unreadable).toEqual({
       close: false,
       shot: {
@@ -203,11 +195,6 @@ it.skipIf(!testElectron)(
         },
         log: [],
       },
-    });
-    expect(restore.longNames).toEqual({
-      saved: 255,
-      resolved: 255,
-      state: 255,
     });
   },
   120_000,

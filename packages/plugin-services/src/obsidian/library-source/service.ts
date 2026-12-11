@@ -412,7 +412,7 @@ const makeLibrarySource = (
       const apiKey = yield* readKey;
       if (!apiKey) return null;
       return { apiKey, baseUrl: yield* baseUrl };
-    });
+    }).pipe(Effect.withSpan("LibrarySource.webApi"));
 
     const configOf = Effect.fn("LibrarySource.configOf")(function* (
       apiKey: Redacted.Redacted<string>,

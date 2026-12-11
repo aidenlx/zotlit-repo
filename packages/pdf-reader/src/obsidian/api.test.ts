@@ -111,12 +111,14 @@ it.skipIf(!testElectron)(
 
 let restoreRun: Promise<RestoreTrialReport> | null = null;
 
+const restoreEntry = resolve(import.meta.dirname, "restore.browser-test.ts");
+
 function restoreTrial(): Promise<RestoreTrialReport> {
   restoreRun ??= runInElectron({
-    entry: resolve(import.meta.dirname, "restore.browser-test.ts"),
+    entry: restoreEntry,
     name: "pdfReaderRestoreTrial",
     marker: "PDF_READER_RESTORE_RESULT",
-    plugins: [binaryAssets, obsidianSetup(entry)],
+    plugins: [binaryAssets, obsidianSetup(restoreEntry)],
     alias: { ...readerAlias, ...obsidianStandIn },
     timeoutMs: 90_000,
   }) as Promise<RestoreTrialReport>;
@@ -182,6 +184,20 @@ it.skipIf(!testElectron)(
       tab("resolving", "Opening this PDF from Trial…"),
     );
     expect(resolvers.unhandled).toEqual([]);
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "records at debug why a restored source tab shows a refusal, with the owner of the resolver",
+  async () => {
+    const { resolvers } = await restoreTrial();
+    expect(resolvers.refusals).toEqual([
+      { owner: "throws", reason: null, error: "Error" },
+      { owner: "null", reason: "no-source", error: null },
+      { owner: "shapeless", reason: "no-source", error: null },
+      { owner: "late-throw", reason: null, error: "Error" },
+    ]);
   },
   120_000,
 );

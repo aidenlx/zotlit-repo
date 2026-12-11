@@ -29,11 +29,11 @@ import {
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { PRICING_URL } from "@zotlit/cloud-contract";
 import { formatAnnotationSubpath } from "@zotlit/db";
-import type { AnnotationSources, Attachment, Item } from "@zotlit/db";
 import {
   noticeContentOf,
   testNotifier,
 } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import {
   resetMockPlatform,
   setMockPlatform,
@@ -64,10 +64,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
-import type {
-  FileIdentity,
-  RangedSource,
-} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import type { FileIdentity } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   Md5,
   downloadOfBytes,
@@ -83,8 +80,15 @@ import {
 } from "@zotlit/web-library/fake-zotero-api";
 import type { Group } from "@zotlit/zotero-api";
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
+import type { SourceFile } from "./__fixtures__/file-sources.ts";
+import {
+  attachmentSources,
+  deviceWith,
+  otherSource,
+  serveR2,
+  storageSource,
+} from "./__fixtures__/file-sources.ts";
 import {
   mobileDefaultSource,
   mobileFileSources,
@@ -325,7 +329,6 @@ const STORED_OWNER = {
 
 type Store = AttachmentStore["Service"];
 
-/** Fills a store folder as an earlier open left it, and closes its handles. */
 const filled = (
   folder: MemoryStoreFolder,
   file: FileIdentity,
@@ -341,7 +344,6 @@ const filled = (
     }),
   );
 
-/** What the store in `folder` holds for the attachment, read after the open. */
 const storedIn = (folder: MemoryStoreFolder) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -357,26 +359,6 @@ const storedIn = (folder: MemoryStoreFolder) =>
     }),
   );
 
-/** R2 as the stand-in of ZotLit Cloud answers it: the asked range, 206. */
-function serveR2() {
-  const ranges: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    async (input: Request | string, init?: RequestInit) => {
-      const range = new Request(input, init).headers.get("range") ?? "";
-      ranges.push(range);
-      const [start = 0, end = 0] = range.slice(6).split("-").map(Number);
-      return new Response(PDF.slice(start, end + 1), {
-        status: 206,
-        headers: {
-          "content-range": `bytes ${start}-${end}/${PDF.byteLength}`,
-        },
-      });
-    },
-  );
-  return ranges;
-}
-
 const failingFind = (errorName?: string): Store => ({
   ...stubService<Store>("AttachmentStore", {}),
   find: () =>
@@ -388,20 +370,22 @@ const failingFind = (errorName?: string): Store => ({
     ),
 });
 
+const pdfAs = (name: string) => (): SourceFile => ({
+  md5: MD5,
+  bytes: PDF,
+  name,
+});
+
+const servePdf = () =>
+  serveR2(pdfAs("Lovelace 2020.pdf"), (_key, range) => range).r2.asked;
+
 const STORAGE_MD5 = Schema.decodeSync(Md5)(
   createHash("md5").update(PDF).digest("hex"),
 );
 const ZOTERO_KEY = "k3yOfTheSandboxReader012";
 
-/** The device keys of a user who chose ZotLit Cloud for My Library. */
-const cloudChosen = () =>
-  new Map<string, unknown>([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
+const cloudChosen = () => deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
 
-/**
- * Zotero storage as the fake Web API serves it: the PDF is the file of the
- * attachment in My Library and in group 7, and `network` reaches it as the
- * phone does, the Web API by fetch and the file host by requestUrl.
- */
 function zoteroStand() {
   const api = new FakeZoteroApi({
     userID: 7654321,
@@ -457,11 +441,8 @@ function zoteroStand() {
 }
 
 interface Stand {
-  /** The folder of the store; an empty one by default. */
   readonly folder?: MemoryStoreFolder;
-  /** A store in place of the one over `folder`. */
   readonly store?: Store;
-  /** How many times to open the target in one plugin load. */
   readonly times?: number;
   readonly reader?: ReaderConnectionState["status"] | "incompatible-reader";
   readonly installed?: boolean;
@@ -472,17 +453,11 @@ interface Stand {
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
   readonly shows?: boolean;
   readonly reads?: readonly (readonly [offset: number, length: number])[];
-  /** What the Reader connection goes through; it stays as it is by default. */
   readonly changes?: Stream.Stream<"connected" | "absent">;
-  /** The read of the replica that names the item of the attachment fails. */
   readonly replicaFails?: boolean;
-  /** Runs while the Reader shows the source, before its tab is there. */
   readonly whileShowing?: () => Promise<void>;
-  /** The device keys of the vault; none by default. */
-  readonly device?: Map<string, unknown>;
-  /** Sources that the build offers besides those of a Mobile build, or in place of one with the same id. */
+  readonly device?: MemoryDeviceStorage;
   readonly sources?: readonly FileSyncSource[];
-  /** The online library has an API key; by default it has. */
   readonly apiKey?: boolean;
   readonly secrets?: ReadonlyMap<string, string>;
   /** The user's WebDAV server; an empty one by default. */
@@ -545,7 +520,7 @@ function standOf(stand: Stand) {
     stand.store
       ? Layer.succeed(AttachmentStore, stand.store)
       : Layer.effect(AttachmentStore, makeFileStore(folder));
-  const device = stand.device ?? new Map<string, unknown>();
+  const device = stand.device ?? new MemoryDeviceStorage();
   const extra = stand.sources ?? [];
   const fileSync = layerFileSync(
     Effect.map(mobileFileSources, (sources) => [
@@ -568,14 +543,7 @@ function standOf(stand: Stand) {
     Layer.provide(fileSync),
     Layer.provide([
       notifier.layer,
-      layerDeviceStorageFrom({
-        loadLocalStorage: (key) => device.get(key) ?? null,
-        saveLocalStorage: (key, value) => {
-          if (value) device.set(key, value);
-          else device.delete(key);
-        },
-        keys: () => [...device.keys()],
-      }),
+      layerDeviceStorageFrom(device),
       storeLayer,
       Layer.succeed(
         AttachmentSpace,
@@ -615,31 +583,10 @@ function standOf(stand: Stand) {
                 userID: 7654321,
                 username: "Sandbox Reader",
               })) as LibrarySource["Service"]["reads"]["SourceIdentity"],
-            AttachmentSources: (({ attachmentKeys }) =>
-              stand.replicaFails
-                ? Effect.fail(
-                    DbUnavailable.make({
-                      message: "The replica could not be read",
-                    }),
-                  )
-                : Effect.succeed(
-                    stubService<AnnotationSources>("AnnotationSources", {
-                      attachments: attachmentKeys.map((indexedKey) =>
-                        stubService<Attachment>("Attachment", {
-                          indexedKey,
-                          parentItemID: 7,
-                          linkMode: 0,
-                          path: "storage:Zotero 2020.pdf",
-                        }),
-                      ),
-                      parentItems: [
-                        stubService<Item>("Item", {
-                          itemID: 7,
-                          key: "PRNT2345",
-                        }),
-                      ],
-                    }),
-                  )) as LibrarySource["Service"]["reads"]["AttachmentSources"],
+            AttachmentSources: attachmentSources(stand, {
+              linkMode: 0,
+              path: "storage:Zotero 2020.pdf",
+            }),
           }),
         }),
       ),
@@ -708,7 +655,6 @@ function standOf(stand: Stand) {
   };
 }
 
-/** Reads each range of `stand.reads` from a ranged source. */
 const readsOf = (source: DocumentSource | undefined, stand: Stand) =>
   Effect.gen(function* () {
     const reads: (Uint8Array | string)[] = [];
@@ -764,7 +710,6 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
   }).pipe(Effect.provide(layer));
 }
 
-/** Gives `key` to the resolver that ZotLit adds once the Reader connects, as a restored source view does. */
 function restoreWith(key: string, stand: Stand = {}) {
   const { layer, notifier, locates, resolvers } = standOf({
     ...stand,
@@ -863,7 +808,7 @@ it.effect(
         kind: "attachment",
         attachmentKey: "ABCD2345g7",
       } as const;
-      serveR2();
+      servePdf();
       const cases = {
         release: yield* openWith(ANNOTATION, { cloud: false }),
         releaseGroup: yield* openWith(group, { cloud: false }),
@@ -1100,26 +1045,21 @@ it.effect(
 );
 
 it.effect(
-  "tells the user that the attachment could not open when ZotLit Cloud fails or the Reader shows no view",
+  "tells the user that the attachment could not open when ZotLit Cloud fails",
   () =>
     Effect.gen(function* () {
       const failed = yield* openWith(ANNOTATION, {
         locate: () =>
           Effect.fail(AccountApiFailed.make({ category: "malformed" })),
       });
-      const notShown = yield* openWith(ANNOTATION, { shows: false });
       const invalid = yield* openWith({
         kind: "attachment",
         attachmentKey: "not a key",
       });
 
       expect(
-        [failed, notShown, invalid].map(({ titles, outcome }) => [
-          titles,
-          outcome,
-        ]),
+        [failed, invalid].map(({ titles, outcome }) => [titles, outcome]),
       ).toEqual([
-        [[m.notice_attachment_open_failed()], { kind: "failed" }],
         [[m.notice_attachment_open_failed()], { kind: "failed" }],
         [[], { kind: "unknown" }],
       ]);
@@ -1127,10 +1067,24 @@ it.effect(
 );
 
 it.effect(
+  "shows no notice when the Reader shows no view, as when the user closes its tab while it loads",
+  () =>
+    Effect.gen(function* () {
+      const notShown = yield* openWith(ANNOTATION, { shows: false });
+
+      expect({
+        outcome: notShown.outcome,
+        titles: notShown.titles,
+        evictions: notShown.evictions,
+      }).toEqual({ outcome: { kind: "failed" }, titles: [], evictions: 0 });
+    }),
+);
+
+it.effect(
   "opens a file whose bytes are all in the store with no request, offline and after the plan ended, with its stored name",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       const opens = [];
       for (const [plan, reason] of [
         ["active", "offline"],
@@ -1175,7 +1129,7 @@ it.effect(
   "opens a file that is partly in the store when ZotLit Cloud cannot be reached, shows what it holds, and fails a read of a missing range as offline",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
 
       const { outcome, titles, locates, reads } = yield* openWith(ANNOTATION, {
@@ -1208,7 +1162,7 @@ it.effect(
   "reads a partly stored file through the store, asking R2 for the missing range only",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
 
       const { outcome, locates, reads } = yield* openWith(ANNOTATION, {
@@ -1241,7 +1195,7 @@ it.effect(
   "reads from ZotLit Cloud with no cache when the store fails, and asks once in a load to update Android System WebView when OPFS refuses with SecurityError, on Android only",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       setMockPlatform({ isMobile: true, isAndroidApp: true });
       const refused = yield* openWith(ANNOTATION, {
         store: failingFind("SecurityError"),
@@ -1280,7 +1234,7 @@ it.effect(
   "drops the stored bytes of the old file when ZotLit Cloud holds another one, and opens the new one",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const folder = yield* filled(
         memoryStoreFolder(),
         { md5: OLD_MD5, size: PDF.byteLength },
@@ -1316,7 +1270,7 @@ it.effect(
   "keeps what is stored when ZotLit Cloud no longer holds the file or the plan ended, and says why the rest does not load",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const cases = [];
       for (const reason of ["not-in-source", "plan-required"] as const) {
         const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
@@ -1393,7 +1347,7 @@ it.effect(
   "hands the ZotLit Reader each attachment source under the owner zotlit-attachment and its name ZotLit, keyed by the indexed key",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const cloud = yield* openWith(ANNOTATION);
       const stored = yield* openWith(ANNOTATION, {
         folder: yield* filled(memoryStoreFolder(), FILE, [[0, PDF.byteLength]]),
@@ -1417,12 +1371,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const reads = [[0, PDF.byteLength]] as const;
-      const tapRanges = serveR2();
+      const tapRanges = servePdf();
       const tap = yield* openWith(ANNOTATION, {
         folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
         reads,
       });
-      const restoreRanges = serveR2();
+      const restoreRanges = servePdf();
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
       const restore = yield* restoreWith("ABCD2345", { folder, reads });
       const { source } = restore;
@@ -1515,7 +1469,7 @@ it.effect(
   "evicts once the opens that the Reader shows have settled, and after no open it refuses or does not show",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const once = yield* openWith(ANNOTATION);
       const twice = yield* openWith(ANNOTATION, { times: 2 });
       const notShown = yield* openWith(ANNOTATION, { shows: false });
@@ -1535,7 +1489,7 @@ it.effect(
     }),
 );
 
-it("names the attachments that a source view of ZotLit shows in any tab", () => {
+it("names the attachments that a source view of ZotLit shows in any tab, from its view state alone, so also in a tab that has not loaded yet", () => {
   const leaf = (state: unknown) => ({
     getViewState: () => ({
       type: "any",
@@ -1552,6 +1506,10 @@ it("names the attachments that a source view of ZotLit shows in any tab", () => 
       }),
       leaf({ file: "Notes/Lovelace.md" }),
       leaf({ source: { owner: "zotlit-attachment", key: "not a key" } }),
+      leaf({ source: { owner: "zotlit-attachment", key: 2345 } }),
+      leaf({ source: { key: "IJKL2345" } }),
+      leaf({ source: "MNPQ2345" }),
+      leaf("ABCD2345"),
       leaf(undefined),
       leaf({
         source: { owner: "zotlit-attachment", key: "EFGH2345", name: "C.pdf" },
@@ -1564,7 +1522,7 @@ it.effect(
   "writes nothing to the store when the replica cannot name the item of the attachment, so a kept item's file is never stored under another owner",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const folder = memoryStoreFolder();
       const opened = yield* openWith(ANNOTATION, {
         folder,
@@ -1601,7 +1559,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        serveR2();
+        servePdf();
         const store = yield* makeFileStore(memoryStoreFolder());
         const context = yield* Effect.context<never>();
         const run = Effect.runPromiseWith(context);
@@ -1628,36 +1586,14 @@ it.effect(
     ),
 );
 
-/** A source that holds the PDF under another name, and records each locate. */
-function otherSource(asked: string[]): FileSyncSource {
-  const ranged: RangedSource = {
-    kind: "ranged",
-    md5: MD5,
-    size: PDF.byteLength,
-    read: (offset, length) =>
-      Effect.succeed(PDF.slice(offset, offset + length)),
-  };
-  return {
-    id: "webdav",
-    shape: "ranged",
-    need: Effect.succeed(null),
-    locate: ({ key }) =>
-      Effect.sync(() => {
-        asked.push(key);
-        return { kind: "file", name: "WebDAV 2020.pdf", source: ranged };
-      }),
-    network: () => Effect.succeed(ranged),
-  };
-}
-
 it.effect(
   "opens a tap and a restore from the source that the stored choice names, and asks ZotLit Cloud nothing",
   () =>
     Effect.gen(function* () {
       const asked: string[] = [];
       const stand: Stand = {
-        sources: [otherSource(asked)],
-        device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+        sources: [otherSource(asked, pdfAs("WebDAV 2020.pdf"))],
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
         reads: [[0, 4]],
       };
       const tap = yield* openWith(ANNOTATION, stand);
@@ -1683,9 +1619,7 @@ it.effect(
   "opens from Zotero storage when the stored choice is a source this build cannot offer, says so once, and keeps the choice",
   () =>
     Effect.gen(function* () {
-      const device = new Map<string, unknown>([
-        [FILE_SYNC_SOURCE_KEY, "zotlit-cloud"],
-      ]);
+      const device = cloudChosen();
       const { outcomes, titles, locates } = yield* openWith(ANNOTATION, {
         device,
         cloud: false,
@@ -1696,7 +1630,7 @@ it.effect(
         outcomes,
         titles,
         locates,
-        stored: device.get(FILE_SYNC_SOURCE_KEY),
+        stored: device.loadLocalStorage(FILE_SYNC_SOURCE_KEY),
       }).toEqual({
         outcomes: [{ kind: "reader" }, { kind: "reader" }],
         titles: [
@@ -1711,47 +1645,22 @@ it.effect(
     }),
 );
 
-/**
- * Zotero storage as a whole source that holds the PDF: each locate and each
- * download is counted, and `download` answers what the source downloads.
- */
-function storageSource(
-  counts: { locates: number; downloads: number },
-  download: Effect.Effect<Uint8Array, SourceReadFailed> = Effect.succeed(PDF),
-): FileSyncSource {
-  return {
-    id: "zotero-storage",
-    shape: "whole",
-    need: Effect.succeed(null),
-    locate: () =>
-      Effect.sync(() => {
-        counts.locates++;
-        return {
-          kind: "file",
-          name: "Storage 2020.pdf",
-          source: {
-            kind: "whole",
-            md5: MD5,
-            size: PDF.byteLength,
-            download: downloadOfBytes(
-              Effect.suspend(() => {
-                counts.downloads++;
-                return download;
-              }),
-            ),
-          },
-        };
-      }),
-  };
-}
+const counted = (counts: { locates: number; downloads: number }) => ({
+  onLocate: () => {
+    counts.locates++;
+  },
+  onDownload: () => {
+    counts.downloads++;
+  },
+});
 
 const fromStorage = (
   counts: { locates: number; downloads: number },
   stand: Stand = {},
 ): Stand => ({
-  device: new Map([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+  device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
   ...stand,
-  sources: [storageSource(counts)],
+  sources: [storageSource(pdfAs("Storage 2020.pdf"), counted(counts))],
 });
 
 it.effect(
@@ -1881,10 +1790,11 @@ it.effect(
         return openWith(ANNOTATION, {
           ...fromStorage(counts),
           sources: [
-            storageSource(
-              counts,
-              Effect.fail(SourceReadFailed.make({ reason, message: reason })),
-            ),
+            storageSource(pdfAs("Storage 2020.pdf"), {
+              ...counted(counts),
+              download: () =>
+                Effect.fail(SourceReadFailed.make({ reason, message: reason })),
+            }),
           ],
         });
       };
@@ -1911,17 +1821,15 @@ const md5Hex = (bytes: Uint8Array) =>
 const DAV_SECRET = "zotlit-webdav-password";
 const DAV_SECRETS = new Map([[DAV_SECRET, "s3cret pass"]]);
 
+const WEBDAV_CHOSEN = [
+  [FILE_SYNC_SOURCE_KEY, "webdav"],
+  [WEBDAV_KEYS.address, "https://dav.example.org/dav"],
+  [WEBDAV_KEYS.user, "reader"],
+  [WEBDAV_KEYS.password, DAV_SECRET],
+] as const;
+
 const webDavChosen = (without: readonly string[] = []) =>
-  new Map<string, unknown>(
-    (
-      [
-        [FILE_SYNC_SOURCE_KEY, "webdav"],
-        [WEBDAV_KEYS.address, "https://dav.example.org/dav"],
-        [WEBDAV_KEYS.user, "reader"],
-        [WEBDAV_KEYS.password, DAV_SECRET],
-      ] as const
-    ).filter(([key]) => !without.includes(key)),
-  );
+  deviceWith(WEBDAV_CHOSEN.filter(([key]) => !without.includes(key)));
 
 const davHolding = (
   options: Parameters<typeof davStand>[0] = {},
@@ -2002,8 +1910,8 @@ it.effect(
         ]);
       }
       const notAddress = yield* openWith(ANNOTATION, {
-        device: new Map([
-          ...webDavChosen(),
+        device: deviceWith([
+          ...WEBDAV_CHOSEN,
           [WEBDAV_KEYS.address, "dav.example.org/dav"],
         ]),
         secrets: DAV_SECRETS,
@@ -2076,7 +1984,7 @@ it.effect(
           ),
       };
       const { outcome, titles, opened } = yield* openWith(ANNOTATION, {
-        device: new Map([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
         store: full,
         replicaFile: { md5, size: big.byteLength },
         sources: [

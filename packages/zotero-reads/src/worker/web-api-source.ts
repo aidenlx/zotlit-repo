@@ -96,6 +96,7 @@ export class WebLibrarySync extends Context.Service<
 
 export interface WebApiSourceOptions {
   readonly budgetBytes?: number;
+  readonly objectsPerRequest?: number;
   readonly driver: Effect.Effect<ReplicaDriver, DbUnavailable>;
   readonly initial: WebApiReadsConfig;
   readonly holdBack?: Duration.Input;
@@ -539,6 +540,7 @@ export function layerWebApiSource(
         const download = yield* Effect.exit(
           downloadReplica(target.stage, {
             budgetBytes,
+            objectsPerRequest: options.objectsPerRequest,
             apiKey: settings.apiKey,
             baseUrl: settings.baseUrl,
             verified: libraries?.value ?? verified.value,

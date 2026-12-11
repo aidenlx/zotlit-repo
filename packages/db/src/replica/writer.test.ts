@@ -670,7 +670,8 @@ describe("the file of an attachment", () => {
     getAttachmentFile(db, 1, key);
 
   it("keeps the md5, mtime and stored size of a recorded attachment, and none for a linked URL", () => {
-    const { db } = openReplica();
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
     writeRecords(db, { libraryID: 1, items: recordedItems(sandbox.items) });
     expect(fileOf(db, "SBX9ABCD")).toEqual({
       md5: "00000000000000000000000000000000",
@@ -681,7 +682,8 @@ describe("the file of an attachment", () => {
   });
 
   it("keeps a file with no size when the record has no enclosure length, and none when it has no md5 or mtime", () => {
-    const { db } = openReplica();
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
     writeRecords(db, {
       libraryID: 1,
       items: [
@@ -701,7 +703,8 @@ describe("the file of an attachment", () => {
   });
 
   it("replaces the file of a later version, and keeps no size when the later version has no enclosure", () => {
-    const { db } = openReplica();
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
     writeRecords(db, {
       libraryID: 1,
       items: [
@@ -742,7 +745,8 @@ describe("the file of an attachment", () => {
   });
 
   it("keeps no size of a deleted attachment for an attachment that reuses its item ID, nor of an item that stops being an attachment", () => {
-    const { db } = openReplica();
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
     writeRecords(db, {
       libraryID: 1,
       items: [

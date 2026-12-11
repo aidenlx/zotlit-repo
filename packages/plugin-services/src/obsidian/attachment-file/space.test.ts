@@ -4,8 +4,20 @@ import type {
   EvictionGuard,
 } from "#worker/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import {
   DeviceStorage,
   makeDeviceStorage,
@@ -43,25 +55,16 @@ const ownerB = {
 };
 
 function deviceKeys(initial: Record<string, unknown> = {}) {
-  const values = new Map<string, unknown>(Object.entries(initial));
-  return {
-    values,
-    storage: makeDeviceStorage({
-      loadLocalStorage: (key) => values.get(key) ?? null,
-      saveLocalStorage: (key, value) => {
-        if (value) values.set(key, value);
-        else values.delete(key);
-      },
-      keys: () => [...values.keys()],
-    }),
-  };
+  const device = new MemoryDeviceStorage();
+  for (const [key, value] of Object.entries(initial))
+    device.saveLocalStorage(key, value);
+  return { device, storage: makeDeviceStorage(device) };
 }
 
 const spaceOf = Effect.map(AttachmentSpace, (space) =>
   Option.getOrThrow(space),
 );
 
-/** A real store in memory that holds the whole files A and B, and the space over it. */
 const withSpace = <A, E>(
   device: DeviceStorage["Service"],
   open: readonly string[],
@@ -117,14 +120,14 @@ describe("the storage of attachment files", () => {
     "removes the files of an item once the device key no longer keeps it, as after a cancel",
     () =>
       Effect.gen(function* () {
-        const { storage, values } = deviceKeys({
+        const { storage, device } = deviceKeys({
           [KEPT_ITEMS_KEY]: [ownerA.itemKey],
         });
         const [kept, released] = yield* withSpace(storage, [], (space, store) =>
           Effect.gen(function* () {
             yield* space.evict;
             const before = yield* holds(store, fileA);
-            values.delete(KEPT_ITEMS_KEY);
+            device.saveLocalStorage(KEPT_ITEMS_KEY, null);
             yield* space.clear;
             return [before, yield* holds(store, fileA)] as const;
           }),
@@ -188,17 +191,17 @@ describe("the storage of attachment files", () => {
               }),
           },
         );
-        const { storage, values } = deviceKeys({
+        const { storage, device } = deviceKeys({
           [KEPT_ITEMS_KEY]: [ownerA.itemKey],
           [SPACE_LIMIT_KEY]: 5e9,
         });
         const limits = yield* Effect.gen(function* () {
           const space = yield* spaceOf;
           yield* space.evict;
-          values.set(SPACE_LIMIT_KEY, 3);
+          device.saveLocalStorage(SPACE_LIMIT_KEY, 3);
           const fallback = yield* space.limit;
           yield* space.setLimit(1e9);
-          return [fallback, values.get(SPACE_LIMIT_KEY)];
+          return [fallback, device.loadLocalStorage(SPACE_LIMIT_KEY)];
         }).pipe(
           Effect.provide(
             layerAttachmentSpace(Effect.succeed([ownerB.attachmentKey])),
@@ -329,8 +332,6 @@ describe("the storage of attachment files", () => {
             yield* store.close(file);
           }
           const { storage } = deviceKeys();
-          // The tabs are read first, with no tab of A; the open of A lands
-          // before the eviction joins the store's queue.
           const tabsThenOpen = store
             .open(fileA, ownerA)
             .pipe(
@@ -350,5 +351,29 @@ describe("the storage of attachment files", () => {
           }).toEqual({ freed: SIZE, a: true, b: false });
         }),
       ),
+  );
+  it.effect("ends its changes Stream when the layer closes", () =>
+    Effect.gen(function* () {
+      const { storage } = deviceKeys();
+      const store = yield* makeFileStore(memoryStoreFolder());
+      const scope = yield* Scope.make();
+      const context = yield* Layer.buildWithScope(
+        layerAttachmentSpace(Effect.succeed([])).pipe(
+          Layer.provide([
+            Layer.succeed(AttachmentStore, store),
+            Layer.succeed(DeviceStorage, storage),
+          ]),
+        ),
+        scope,
+      );
+      const space = Option.getOrThrow(Context.get(context, AttachmentSpace));
+      const observed = yield* Queue.unbounded<void>();
+      const listener = yield* Stream.runForEach(space.changes, () =>
+        Queue.offer(observed, undefined),
+      ).pipe(Effect.forkChild);
+      yield* Queue.take(observed);
+      yield* Scope.close(scope, Exit.void);
+      yield* Fiber.join(listener);
+    }),
   );
 });
