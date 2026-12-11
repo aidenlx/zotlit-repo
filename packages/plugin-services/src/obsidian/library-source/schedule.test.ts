@@ -37,6 +37,10 @@ const setup = Effect.fn("setup")(function* (options: {
     signal: (signal: StreamSignal) =>
       Effect.andThen(Queue.offer(signals, signal), settled),
     started: Queue.take(started),
+    startsNow: Effect.andThen(
+      settled,
+      Effect.map(Queue.clear(started), (starts) => starts.length),
+    ),
     quiet: Effect.andThen(
       settled,
       Effect.map(Queue.size(started), (size) => expect(size).toBe(0)),
@@ -236,6 +240,31 @@ it.effect(
       yield* schedule.quiet;
       yield* TestClock.adjust("1 minute");
       yield* schedule.started;
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "waits 20 minutes after the third failed sync in a row, also when a sync failed while the recovery waited",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: true, fails: true });
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      yield* TestClock.adjust("1 minute");
+      yield* schedule.signal("changed");
+      yield* schedule.started;
+      yield* schedule.hold;
+      yield* TestClock.adjust("4 minutes");
+      yield* schedule.started;
+      yield* TestClock.adjust("1 minute");
+      yield* schedule.release;
+      yield* schedule.quiet;
+      const starts: number[] = [];
+      for (let minute = 7; minute <= 30; minute++) {
+        yield* TestClock.adjust("1 minute");
+        if ((yield* schedule.startsNow) > 0) starts.push(minute);
+      }
+      expect(starts).toEqual([26]);
     }).pipe(Effect.scoped),
 );
 

@@ -699,6 +699,65 @@ it.effect(
 );
 
 it.effect(
+  "starts a sync after a change that the stream reports during Sync now",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      const source = yield* serviceOf(built);
+      const worker = built.workers[0]!;
+      const socket = yield* server.nextSocket;
+      yield* subscribeStream(socket, KEY);
+      yield* settle;
+      const gate = Deferred.makeUnsafe<void>();
+      built.behaviour.refresh = Deferred.await(gate);
+      const syncing = yield* Effect.forkChild(source.syncNow, {
+        startImmediately: true,
+      });
+      yield* settle;
+      expect(refreshesOf(worker)).toBe(2);
+      socket.receive(
+        streamFrame("topicUpdated", { topic: "/users/42", version: 8 }),
+      );
+      yield* settle;
+      built.behaviour.refresh = Effect.void;
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(syncing);
+      yield* TestClock.adjust("30 minutes");
+      expect(refreshesOf(worker)).toBe(3);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "starts no second sync for the 60-minute timer when it fires during Sync now",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup({ source: "web-api", key: KEY });
+      const source = yield* serviceOf(built);
+      const worker = built.workers[0]!;
+      yield* TestClock.adjust("59 minutes");
+      const gate = Deferred.makeUnsafe<void>();
+      built.behaviour.refresh = Deferred.await(gate);
+      const syncing = yield* Effect.forkChild(source.syncNow, {
+        startImmediately: true,
+      });
+      yield* settle;
+      yield* TestClock.adjust("1 minute");
+      yield* settle;
+      built.behaviour.refresh = Effect.void;
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(syncing);
+      yield* TestClock.adjust("59 minutes");
+      expect(refreshesOf(worker)).toBe(2);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "connects the stream again with the key of another selected secret",
   () =>
     Effect.gen(function* () {
