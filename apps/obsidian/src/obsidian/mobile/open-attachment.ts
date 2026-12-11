@@ -61,10 +61,16 @@ import type {
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
   AttachmentStore,
+  isOutOfSpace,
   missingRanges,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+
+const openFailedNotice = (error: unknown) =>
+  isOutOfSpace(error)
+    ? m.notice_attachment_open_device_full()
+    : m.notice_attachment_open_failed();
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
@@ -806,8 +812,8 @@ export const layerMobileTargetOpener = Layer.effect(
             Effect.tapError((error) =>
               Effect.logWarning("Restore failed on Mobile", error),
             ),
-            Effect.mapError(() =>
-              sourceRefusal("failed", m.notice_attachment_open_failed()),
+            Effect.mapError((error) =>
+              sourceRefusal("failed", openFailedNotice(error)),
             ),
             Effect.flatMap((choice) =>
               choice.kind === "refused"
@@ -842,7 +848,7 @@ export const layerMobileTargetOpener = Layer.effect(
         (target: OpenTarget, pane: PaneType | boolean) =>
           withOutcome(open(target, pane), {
             success: () => undefined,
-            error: () => m.notice_attachment_open_failed(),
+            error: openFailedNotice,
           }).pipe(
             recover(
               (cause) =>

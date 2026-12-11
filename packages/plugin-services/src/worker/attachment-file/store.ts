@@ -137,6 +137,10 @@ export class StoreFailed extends Schema.TaggedError<
   errorName: Schema.optionalKey(Schema.String),
 }) {}
 
+/** The file system refused a write because the device has no space left. */
+export const isOutOfSpace = (error: unknown) =>
+  Schema.is(StoreFailed)(error) && error.errorName === "QuotaExceededError";
+
 export class AttachmentStore extends Context.Service<
   AttachmentStore,
   {

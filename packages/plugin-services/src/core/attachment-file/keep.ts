@@ -99,6 +99,7 @@ export type KeepStop =
   | "size-unknown"
   | "file-changed"
   | "store-failed"
+  | "device-full"
   | "failed";
 
 /** The download of one file of a kept item. */

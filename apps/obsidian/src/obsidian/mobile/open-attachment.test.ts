@@ -2051,6 +2051,60 @@ it.effect(
 );
 
 it.effect(
+  "says that the device is out of space when the store cannot hold a whole file over 20 MiB for that reason",
+  () =>
+    Effect.gen(function* () {
+      const big = new Uint8Array(20 * 1024 * 1024 + 1);
+      const md5 = md5Hex(big);
+      const inner = yield* makeFileStore(memoryStoreFolder());
+      const full: Store = {
+        ...inner,
+        stage: () =>
+          Effect.fail(
+            StoreFailed.make({
+              message: "QuotaExceededError: The quota has been exceeded.",
+              errorName: "QuotaExceededError",
+            }),
+          ),
+      };
+      const { outcome, titles, opened } = yield* openWith(ANNOTATION, {
+        device: new Map([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+        store: full,
+        replicaFile: { md5, size: big.byteLength },
+        sources: [
+          {
+            id: "zotero-storage",
+            shape: "whole",
+            need: Effect.succeed(null),
+            locate: () =>
+              Effect.succeed({
+                kind: "file",
+                name: "Storage 2020.pdf",
+                source: {
+                  kind: "whole",
+                  md5,
+                  size: big.byteLength,
+                  download: downloadOfBytes(Effect.succeed(big)),
+                },
+              }),
+          },
+        ],
+      });
+      expect({
+        outcome,
+        titles,
+        opened: opened.length,
+        stored: yield* inner.usage([]),
+      }).toEqual({
+        outcome: { kind: "failed" },
+        titles: [m.notice_attachment_open_device_full()],
+        opened: 0,
+        stored: { kept: 0, notKept: 0 },
+      });
+    }),
+);
+
+it.effect(
   "refuses a WebDAV file over 20 MiB when the store cannot hold it, as the Reader would hold it whole",
   () =>
     Effect.gen(function* () {

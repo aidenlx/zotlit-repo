@@ -84,7 +84,10 @@ import {
   downloadOfBytes,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  AttachmentStore,
+  StoreFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
@@ -927,6 +930,7 @@ it("titles the notice of each stop with its own message", () => {
     "not-in-source",
     "several-files",
     "store-failed",
+    "device-full",
     "failed",
   ];
   expect(
@@ -953,6 +957,7 @@ it("titles the notice of each stop with its own message", () => {
     ["not-in-source", m.keep_stop_not_in_cloud(), []],
     ["several-files", m.keep_stop_several_files(), []],
     ["store-failed", m.keep_stop_store_failed(), []],
+    ["device-full", m.keep_stop_device_full(), []],
     ["failed", m.keep_stop_failed(), []],
   ]);
 });
@@ -1953,6 +1958,42 @@ it.effect(
           download: { state: "failed", reason: "store-failed" },
         },
         notice: m.keep_stop_store_failed(),
+      });
+    }),
+);
+
+it.effect(
+  "stops as device-full and says so when the device has no space left for a whole download",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads)],
+        store: (store) => ({
+          ...store,
+          stage: () =>
+            Effect.fail(
+              StoreFailed.make({
+                message: "QuotaExceededError: The quota has been exceeded.",
+                errorName: "QuotaExceededError",
+              }),
+            ),
+        }),
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      expect({
+        status: keep.status(GROUP_ITEM),
+        notice: titles(t.notifier).at(-1),
+      }).toEqual({
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "device-full" },
+        },
+        notice: m.keep_stop_device_full(),
       });
     }),
 );
