@@ -17,7 +17,7 @@ import { serveZoteroReadsWeb } from "#worker/serve-web.ts";
 
 const wasm = () => new Uint8Array(readFileSync(sqliteEngine()));
 
-const startReads = (api: ReturnType<typeof seededApi>) =>
+const startReads = (api: ReturnType<typeof seededApi>, budgetBytes?: number) =>
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     serveZoteroReadsWeb(channel.scope, {
@@ -37,6 +37,7 @@ const startReads = (api: ReturnType<typeof seededApi>) =>
         config: webApiConfig(api.key),
         storage: "memory",
         spawn: channel.spawn,
+        budgetBytes,
       },
     );
   });
@@ -105,6 +106,26 @@ describe("the Web Worker client", () => {
           syncing: false,
           problem: { _tag: "stopped" },
         });
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.effect(
+    "asks for 50 items in one request, as Zotero for iOS and Android do, with a budget of 64 MiB",
+    () =>
+      Effect.gen(function* () {
+        const api = seededApi(SEED, { userID: 42, username: "reader" });
+        for (let index = 0; index < 150; index++)
+          api.api.user.putItem({
+            key: `MANY${String(index).padStart(4, "0")}`,
+            itemType: "journalArticle",
+          });
+        const reads = yield* startReads(api, 64 * 1024 ** 2);
+        yield* reads.Refresh();
+        const widths = api.api.requests
+          .filter((request) => request.query.itemKey !== undefined)
+          .map((request) => request.query.itemKey!.split(",").length);
+        expect(Math.max(...widths)).toBe(50);
       }).pipe(Effect.scoped),
     30_000,
   );
