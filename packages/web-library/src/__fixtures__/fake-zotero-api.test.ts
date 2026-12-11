@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
+import sandbox from "@zotlit/zotero-api/fixtures/web-api-sandbox-user.json" with { type: "json" };
 import type {
   Collection as WebApiCollection,
   Group as WebApiGroup,
@@ -61,6 +62,47 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect((collections.body as WebApiCollection[]).map(shape)).toEqual(COLLECTIONS.map(shape));
     const group = await get(`/groups/${GROUP.id}`);
     expect(group.body).toEqual(GROUP);
+  });
+
+  it("links the file of an attachment in Zotero storage as the server does: a single file with its name and size, a ZIP with neither, and only for a key that reads the files (model/Item.inc.php:4391-4405, model/Storage.inc.php:45-58, model/Key.inc.php:689-692, model/Permissions.inc.php:81-84)", async () => {
+    const recorded = (sandbox.items as WebApiItem[]).find((item) => item.key === "SBX9ABCD")!;
+    const api = new FakeZoteroApi({ userID: recorded.library.id, username: "sandbox-reader" });
+    const reader = newApiKey();
+    const outsider = newApiKey();
+    api.addKey(reader, { user: { library: true }, groups: { all: { library: true } } });
+    api.addKey(outsider, { user: { library: false }, groups: { all: { library: true } } }, { userID: 1000002, username: "outsider" });
+    api.user.load({ library: recorded.library, group: null, collections: [], items: [recorded] });
+    const group = api.addGroup({ ...GROUP, data: { ...GROUP.data, libraryReading: "all" } });
+    group.putItem(
+      { key: "ZIP2SNAP", itemType: "attachment", linkMode: "imported_url", contentType: "text/html", filename: "page.html", md5: "0123456789abcdef0123456789abcdef", mtime: 1700000000000 },
+      {},
+      { file: { zip: true } },
+    );
+    group.putItem(
+      { key: "LNK2FILE", itemType: "attachment", linkMode: "linked_file", contentType: "application/pdf", path: "/paper.pdf" },
+      {},
+      { file: { size: 10 } },
+    );
+    const get = async (key: string, path: string) => {
+      const response = await api.handle(new Request(`${BASE}${path}`, { headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key } }));
+      return (await response.json()) as WebApiItem[];
+    };
+    const [served] = await get(reader, `/users/${recorded.library.id}/items`);
+    expect(served!.links?.enclosure).toEqual(recorded.links?.enclosure);
+    expect(served!.data).toEqual(recorded.data);
+    const groupItems = await get(reader, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP,LNK2FILE`);
+    expect(Object.fromEntries(groupItems.map((item) => [item.key, item.links?.enclosure]))).toEqual({
+      LNK2FILE: undefined,
+      ZIP2SNAP: { type: "text/html", href: `${BASE}/groups/${GROUP.id}/items/ZIP2SNAP/file/view` },
+    });
+    const [unlinked] = await get(outsider, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP`);
+    expect(unlinked!.links?.enclosure).toBeUndefined();
+    group.updateItem("ZIP2SNAP", { title: "Renamed" });
+    const [kept] = await get(reader, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP`);
+    expect(kept!.links?.enclosure).toBeDefined();
+    group.updateItem("ZIP2SNAP", { md5: null, mtime: null }, { file: null });
+    const [removed] = await get(reader, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP`);
+    expect(removed!.links?.enclosure).toBeUndefined();
   });
 
   it("answers versions, since, items/top and the deletion log (tests/remote/tests/3/version.test.js, controllers/DeletedController.php, model/Items.inc.php)", async () => {

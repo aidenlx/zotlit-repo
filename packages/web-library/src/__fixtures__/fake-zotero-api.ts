@@ -129,11 +129,30 @@ export interface FakeRule {
   readonly truncate?: number;
 }
 
+/**
+ * The file of an attachment in Zotero storage, as `storageFileItems` holds it
+ * (zotero-dataserver@318c442 model/Storage.inc.php:45-58): a single file has
+ * its size, a snapshot stored as a ZIP has none.
+ */
+export type FakeStoredFile = { readonly size: number } | { readonly zip: true };
+
 interface StoredObject<Data> {
   version: number;
   data: Data;
   meta: object;
+  file?: FakeStoredFile;
 }
+
+export interface FakeItemOptions {
+  /** The stored file; `undefined` keeps the one stored, `null` removes it. */
+  readonly file?: FakeStoredFile | null;
+}
+
+const STORED_FILE_LINK_MODES = new Set([
+  "imported_file",
+  "imported_url",
+  "embedded_image",
+]);
 
 export interface FakeItemInput {
   readonly key: string;
@@ -175,10 +194,17 @@ export class FakeLibrary {
     }
     for (const item of records.items) {
       const version = Math.max(item.version, 1);
+      const enclosure = item.links?.enclosure;
       this.items.set(item.key, {
         version,
         data: { ...item.data, version },
         meta: item.meta ?? {},
+        ...(enclosure && {
+          file:
+            enclosure.length === undefined
+              ? { zip: true }
+              : { size: enclosure.length },
+        }),
       });
       this.version = Math.max(this.version, version);
     }
@@ -198,22 +224,32 @@ export class FakeLibrary {
     }
   }
 
-  putItem(data: FakeItemInput, meta: object = {}): number {
+  putItem(
+    data: FakeItemInput,
+    meta: object = {},
+    { file }: FakeItemOptions = {},
+  ): number {
     const version = this.#bump();
     this.#forgetDeletion("item", data.key);
     const previous = this.items.get(data.key);
+    const stored = file === undefined ? previous?.file : (file ?? undefined);
     this.items.set(data.key, {
       version,
       data: { ...data, version },
       meta: previous?.meta ?? meta,
+      ...(stored && { file: stored }),
     });
     return version;
   }
 
-  updateItem(key: string, change: Partial<WebApiItemData>): number {
+  updateItem(
+    key: string,
+    change: Partial<WebApiItemData>,
+    options?: FakeItemOptions,
+  ): number {
     const stored = this.items.get(key);
     if (!stored) throw new Error(`The fake library has no item ${key}`);
-    return this.putItem({ ...stored.data, ...change, key });
+    return this.putItem({ ...stored.data, ...change, key }, {}, options);
   }
 
   trashItem(key: string): number {
@@ -685,6 +721,7 @@ export class FakeZoteroApi {
       entry,
       truncate,
       notes: canReadNotes(grant, library, memberUserID),
+      files: canReadFiles(grant, library, memberUserID),
     });
   }
 
@@ -695,7 +732,14 @@ export class FakeZoteroApi {
       entry,
       truncate,
       notes,
-    }: { target: string; entry: FakeRequest; truncate: number | undefined; notes: boolean },
+      files,
+    }: {
+      target: string;
+      entry: FakeRequest;
+      truncate: number | undefined;
+      notes: boolean;
+      files: boolean;
+    },
   ): FakeAnswer {
     const versionHeader = { "Last-Modified-Version": String(library.version) };
     const since = Number(entry.query.since ?? 0);
@@ -741,11 +785,11 @@ export class FakeZoteroApi {
           Link: this.#link(entry, { ...pageBounds(entry.query), total: 0 }),
         });
       case "collections":
-        return this.#list(library, { objectType: "collection", entry, truncate, target, notes });
+        return this.#list(library, { objectType: "collection", entry, truncate, target, notes, files });
       case "items":
       case "items/top":
       case "items/trash":
-        return this.#list(library, { objectType: "item", entry, truncate, target, notes });
+        return this.#list(library, { objectType: "item", entry, truncate, target, notes, files });
       default:
         return text(404, "Not found");
     }
@@ -759,12 +803,14 @@ export class FakeZoteroApi {
       truncate,
       target,
       notes,
+      files,
     }: {
       objectType: "collection" | "item";
       entry: FakeRequest;
       truncate: number | undefined;
       target: string;
       notes: boolean;
+      files: boolean;
     },
   ): FakeAnswer {
     const { query } = entry;
@@ -830,7 +876,7 @@ export class FakeZoteroApi {
     return json(
       200,
       matched.map(([key, stored]) =>
-        this.#object(library, { objectType, key, stored }),
+        this.#object(library, { objectType, key, stored, files }),
       ),
       headers,
     );
@@ -867,10 +913,12 @@ export class FakeZoteroApi {
       objectType,
       key,
       stored,
+      files,
     }: {
       objectType: "collection" | "item";
       key: string;
       stored: StoredObject<WebApiItemData | WebApiCollectionData>;
+      files: boolean;
     },
   ): WebApiItem | WebApiCollection {
     const prefix =
@@ -878,15 +926,34 @@ export class FakeZoteroApi {
         ? `users/${library.ref.id}`
         : `groups/${library.ref.id}`;
     const plural = objectType === "item" ? "items" : "collections";
+    const self = `${this.baseUrl}/${prefix}/${plural}/${key}`;
+    const data = stored.data as WebApiItemData;
+    // The file link of zotero-dataserver@318c442 model/Item.inc.php:4391-4405,
+    // for a stored file (model/Storage.inc.php:45-58) and a key that reads the
+    // files of the library (model/Item.inc.php:4193).
+    const enclosure =
+      files &&
+      stored.file !== undefined &&
+      data.itemType === "attachment" &&
+      STORED_FILE_LINK_MODES.has(data.linkMode ?? "")
+        ? {
+            ...(data.contentType ? { type: data.contentType } : {}),
+            href: `${self}/file/view`,
+            ...("size" in stored.file
+              ? {
+                  ...(data.filename ? { title: data.filename } : {}),
+                  length: stored.file.size,
+                }
+              : {}),
+          }
+        : undefined;
     return {
       key,
       version: stored.version,
       library: library.libraryJSON(this.baseUrl),
       links: {
-        self: {
-          href: `${this.baseUrl}/${prefix}/${plural}/${key}`,
-          type: "application/json",
-        },
+        self: { href: self, type: "application/json" },
+        ...(enclosure && { enclosure }),
       },
       meta: stored.meta,
       data: stored.data,
@@ -924,6 +991,21 @@ function canRead(
   const { ref, group } = library;
   if (ref.type === "user") return grant?.userID === ref.id && !!grant.access.user?.library;
   if (group?.data.type !== "Private" && group?.data.libraryReading === "all") return true;
+  const groups = grant?.access.groups ?? {};
+  const member = grant?.userID === memberUserID;
+  return !!((member && groups.all?.library) || groups[String(ref.id)]?.library);
+}
+
+// Files go with the library access of the key; through the access to all
+// groups, only a member reads the files of a group (zotero-dataserver@318c442
+// model/Key.inc.php:153, model/Key.inc.php:689-692, model/Permissions.inc.php:81-84).
+function canReadFiles(
+  grant: FakeKeyGrant | undefined,
+  library: FakeLibrary,
+  memberUserID: number,
+): boolean {
+  const { ref } = library;
+  if (ref.type === "user") return canRead(grant, library, memberUserID);
   const groups = grant?.access.groups ?? {};
   const member = grant?.userID === memberUserID;
   return !!((member && groups.all?.library) || groups[String(ref.id)]?.library);
