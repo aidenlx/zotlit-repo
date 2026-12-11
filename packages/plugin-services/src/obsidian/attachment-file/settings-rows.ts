@@ -1,3 +1,4 @@
+import type { FileSyncSourceId } from "#core/attachment-file/file-sync.ts";
 import type {
   SettingsKey,
   SettingTabContext,
@@ -15,6 +16,7 @@ import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import { FileSync, SOURCE_NAMES } from "./file-sync.ts";
 import type { AttachmentSpaceShape, SpaceLimit, SpaceView } from "./space.ts";
 import {
   AttachmentSpace,
@@ -23,6 +25,7 @@ import {
   spaceLimitOf,
 } from "./space.ts";
 
+import { resolveFileSource } from "#core/attachment-file/file-sync.ts";
 import { dataSize } from "#obsidian/library-source/settings-rows.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
 
@@ -209,6 +212,56 @@ export function attachmentSpaceItems(
         usageItem(ctx, space.value),
         limitItem(ctx, space.value),
         clearItem(ctx, space.value),
+      ],
+    },
+  ];
+}
+
+/**
+ * The file sync source of My Library, for the slot of the library source. It
+ * shows when this build offers two or more sources, each as an option.
+ */
+export function fileSyncItems(
+  ctx: SettingTabContext,
+): SettingDefinitionItem<SettingsKey>[] {
+  const sync = ctx.tab.sync(Effect.serviceOption(FileSync));
+  if (Option.isNone(sync) || sync.value.offered.length < 2) return [];
+  const { offered, choice } = sync.value;
+  const service = sync.value;
+  return [
+    {
+      type: "group",
+      id: "settings_file_sync_group",
+      items: [
+        {
+          id: "settings_file_sync",
+          name: m.settings_file_sync_name(),
+          desc: m.settings_file_sync_desc(),
+          render: (setting) => {
+            const desc = createFragment();
+            desc.append(m.settings_file_sync_desc());
+            desc.append(createEl("br"));
+            desc.append(
+              createEl("small", { text: m.settings_db_device_override_note() }),
+            );
+            setting.setDesc(desc).addDropdown((dropdown) => {
+              for (const { id } of offered)
+                dropdown.addOption(id, SOURCE_NAMES[id]());
+              const read = resolveFileSource(
+                "my-library",
+                ctx.tab.sync(choice),
+                offered,
+              );
+              if (read.kind === "source") dropdown.setValue(read.source.id);
+              dropdown.onChange((value) => {
+                void ctx.tab.run(
+                  service.choose(value as FileSyncSourceId),
+                  m.settings_failed_file_sync(),
+                );
+              });
+            });
+          },
+        },
       ],
     },
   ];
