@@ -228,7 +228,9 @@ interface ArchiveLine {
 function logged(records: readonly CapturedLogRecord[], logger: string) {
   return records
     .map((record) => JSON.parse(jsonLine(record)) as ArchiveLine)
-    .filter((line) => line.logger === `zotlit-reader.obsidian.${logger}`)
+    .filter((line) =>
+      line.logger.startsWith(`zotlit-reader.obsidian.${logger}`),
+    )
     .map(({ level, message, properties }) => ({ level, message, properties }));
 }
 
@@ -333,22 +335,6 @@ it('shows the Reader page and the "Open all PDFs" row with their descriptions', 
   expect(shown).toContainEqual([
     m.reader_settings_open_all_pdfs_name(),
     m.reader_settings_open_all_pdfs_desc(),
-  ]);
-});
-
-it("writes the version and the platform of the Reader to the log when it starts", async () => {
-  await using started = await startReader({ registries: true });
-  expect(logged(started.logs, "pdf-reader")).toEqual([
-    {
-      level: "INFO",
-      message: "ZotLit Reader started",
-      properties: {
-        version: manifest.version,
-        platform: "desktop",
-        obsidian: apiVersion,
-        pdfjs: started.plugin.api!.pdfjsBuild,
-      },
-    },
   ]);
 });
 
@@ -518,4 +504,28 @@ it("writes an error when the pdf.js worker fails", async () => {
       properties: { message: "Out of memory", file: "pdf.worker.js", line: 7 },
     },
   ]);
+});
+
+it("writes the version and the platform of the Reader once, before its first record of a PDF", async () => {
+  using _pdfjs = runPdfjsInProcess();
+  await using started = await startReader({ registries: true });
+  expect(logged(started.logs, "pdf-reader")).toEqual([]);
+  for (let open = 0; open < 2; open++) {
+    const document = await started.plugin.api!.loadDocument(goodPdf);
+    await document[Symbol.asyncDispose]();
+  }
+  const lines = logged(started.logs, "pdf-reader");
+  expect(lines[0]).toEqual({
+    level: "INFO",
+    message: "ZotLit Reader is running",
+    properties: {
+      version: manifest.version,
+      platform: "desktop",
+      obsidian: apiVersion,
+      pdfjs: started.plugin.api!.pdfjsBuild,
+    },
+  });
+  expect(
+    lines.filter(({ message }) => message === "ZotLit Reader is running"),
+  ).toHaveLength(1);
 });

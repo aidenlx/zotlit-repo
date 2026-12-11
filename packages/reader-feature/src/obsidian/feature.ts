@@ -33,14 +33,34 @@ export const reader = defineFeature({
   settingTab: { entries: { reader: () => [readerPage()] } },
   onload: ({ plugin, bridge, read }) => {
     const log = bridgeLog(bridge, "pdf-reader");
+    let pdfjs: string | undefined;
+    let described = false;
+    const describe = () => {
+      if (described) return;
+      described = true;
+      log.info("ZotLit Reader is running", {
+        version: plugin.manifest.version,
+        platform: Platform.isIosApp
+          ? "ios"
+          : Platform.isAndroidApp
+            ? "android"
+            : Platform.isMobile
+              ? "mobile"
+              : "desktop",
+        obsidian: apiVersion,
+        pdfjs,
+      });
+    };
     const registration = registerPdfReader(plugin, {
       viewType: READER_VIEW_TYPE,
       displayName: m.reader_view_name(),
       t: readerT,
       report: (error, where) => {
+        describe();
         log.error("The PDF reader reported an error", { error, ...where });
       },
       log: ({ level, area, message, fields }) => {
+        describe();
         bridge.runSync(
           LOG_AT[level](message).pipe(
             Effect.annotateLogs(fields),
@@ -49,18 +69,7 @@ export const reader = defineFeature({
         );
       },
     });
-    log.info("ZotLit Reader started", {
-      version: plugin.manifest.version,
-      platform: Platform.isIosApp
-        ? "ios"
-        : Platform.isAndroidApp
-          ? "android"
-          : Platform.isMobile
-            ? "mobile"
-            : "desktop",
-      obsidian: apiVersion,
-      pdfjs: registration.api.pdfjsBuild,
-    });
+    pdfjs = registration.api.pdfjsBuild;
     provideReaderApi(plugin, registration.api, (refusal) => {
       bridge.runAndForget(
         Effect.logWarning(
