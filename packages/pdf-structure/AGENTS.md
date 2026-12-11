@@ -25,7 +25,7 @@ The page-label document shim stays duplicated between the extractor
 and `src/page-label.ts` on purpose: a shared shim would put the port on both
 sides of the comparison.
 
-## Two oracles, not one
+## The Sort Index oracle
 
 - **The Fixture's own `sortIndex` strings** on Attachment `RGRPDF24` are what
   Zotero's reader wrote for real Annotations of all six types. They check the
