@@ -425,7 +425,11 @@ describe("QuickSwitchModal with a failed open", () => {
     onPlatform(true);
     const warned = Promise.withResolvers<CapturedLogRecord>();
     using _logs = forwardLogRecords((record) => {
-      if (record.level === "warning") warned.resolve(record);
+      if (
+        record.level === "warning" &&
+        record.rawMessage === "The Library View could not run an Item action"
+      )
+        warned.resolve(record);
     });
     const env = await disklessLibraryEnv({
       openItem: () =>
@@ -441,9 +445,6 @@ describe("QuickSwitchModal with a failed open", () => {
     env.pressEnter({});
     const warning = await warned.promise;
 
-    expect(warning.rawMessage).toBe(
-      "The Library View could not run an Item action",
-    );
     expect(warning.category).toContain("library-view");
     expect(env.openItem).toHaveBeenCalledExactlyOnceWith(PAPER, false);
   });
