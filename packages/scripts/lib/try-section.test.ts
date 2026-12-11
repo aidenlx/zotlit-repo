@@ -39,14 +39,13 @@ describe("interactionFiles", () => {
     ).toHaveLength(4);
   });
 
-  it("leaves out tests, tooling, docs and logic files", () => {
+  it("leaves out tests, tooling and logic files", () => {
     expect(
       interactionFiles(
         paths(
           "packages/account/src/obsidian/account-row.test.tsx",
           "packages/e2e/src/journeys/account.tsx",
           "packages/scripts/lib/try-section.ts",
-          "apps/docs/src/components/hero.tsx",
           "packages/account/src/core/sign-in-attempt.ts",
           ".github/workflows/ci.yml",
         ),
@@ -56,23 +55,21 @@ describe("interactionFiles", () => {
 });
 
 describe("interactionFiles on Messages", () => {
-  it("leaves out a change of only docs site Messages", () => {
-    expect(
-      interactionFiles([
-        { filename: "messages/en.json", messageKeys: ["docs_hero_title"] },
-      ]),
-    ).toEqual([]);
-  });
-
-  it("counts a change of a plugin Message beside docs site Messages", () => {
+  it("counts a change of a plugin Message", () => {
     expect(
       interactionFiles([
         {
           filename: "messages/zh-CN.json",
-          messageKeys: ["docs_hero_title", "settings_log_open_file_name"],
+          messageKeys: ["settings_log_open_file_name"],
         },
       ]),
     ).toEqual(["messages/zh-CN.json"]);
+  });
+
+  it("leaves out a Messages file whose keys did not change", () => {
+    expect(
+      interactionFiles([{ filename: "messages/en.json", messageKeys: [] }]),
+    ).toEqual([]);
   });
 
   it("counts a Messages file whose keys were not read", () => {
