@@ -8,8 +8,14 @@ import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { lineOrigins } from "@zotlit/cloud-contract/lines";
 
 import { credentialName } from "./cloud-api.ts";
-import type { FailReason, Flow, FlowEvent } from "./device-flow.ts";
-import { initialFlow, signInAndMint, step } from "./device-flow.ts";
+import type { Flow, FlowEvent } from "./device-flow.ts";
+import {
+  initialFlow,
+  paneView,
+  refreshedFlow,
+  signInAndMint,
+  step,
+} from "./device-flow.ts";
 import {
   addressText,
   decodeRecord,
@@ -26,22 +32,6 @@ import { l10nArgs, requireMessage } from "#lib/l10n.ts";
 import { launchExternalUrl } from "#lib/launch-url.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
-
-const FAILURE_TEXT = {
-  offline: "zotlit-prefs-cloud-failed-offline",
-  denied: "zotlit-prefs-cloud-failed-denied",
-  expired: "zotlit-prefs-cloud-failed-expired",
-  "plan-required": "zotlit-prefs-cloud-failed-plan",
-  "not-saved": "zotlit-prefs-cloud-failed-not-saved",
-  failed: "zotlit-prefs-cloud-failed",
-} as const satisfies Record<FailReason, FluentMessageId>;
-
-const BUSY_TEXT: Partial<Record<Flow["_tag"], FluentMessageId>> = {
-  Requesting: "zotlit-prefs-cloud-requesting",
-  Minting: "zotlit-prefs-cloud-minting",
-  Writing: "zotlit-prefs-cloud-verifying",
-  Verifying: "zotlit-prefs-cloud-verifying",
-};
 
 export interface PaneOptions {
   readonly line: WorkerLine;
@@ -159,21 +149,20 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   function render(): void {
-    const tag = flow._tag;
-    ui.idle.hidden = tag !== "Idle" && tag !== "Failed";
-    ui.failed.hidden = tag !== "Failed";
-    ui.code.hidden = tag !== "Code";
-    ui.inUse.hidden = tag !== "InUse";
-    const busy = BUSY_TEXT[tag];
-    ui.status.hidden = busy === undefined;
-    if (busy) setText(ui.status, busy);
-    if (flow._tag === "Failed") {
-      setText(ui.error, FAILURE_TEXT[flow.reason]);
-      ui.pricing.hidden = flow.reason !== "plan-required";
-      ui.account.hidden = flow.reason !== "not-saved";
+    const view = paneView(flow);
+    ui.idle.hidden = !view.idle;
+    ui.failed.hidden = view.failure === undefined;
+    ui.code.hidden = view.userCode === undefined;
+    ui.inUse.hidden = view.inUse === undefined;
+    ui.status.hidden = view.status === undefined;
+    if (view.status) setText(ui.status, view.status);
+    if (view.failure) {
+      setText(ui.error, view.failure.text);
+      ui.pricing.hidden = !view.failure.pricing;
+      ui.account.hidden = !view.failure.account;
     }
-    if (flow._tag === "Code") ui.userCode.value = flow.userCode;
-    if (flow._tag === "InUse") renderInUse(flow.justMade);
+    if (view.userCode !== undefined) ui.userCode.value = view.userCode;
+    if (view.inUse) renderInUse(view.inUse.justMade);
     else clearInUse();
   }
 
@@ -184,11 +173,9 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   }
 
   function refresh(): void {
-    const state = readFileSyncState(port);
-    if ((flow._tag === "InUse") === (state._tag === "InUse")) return;
-    if (flow._tag !== "Idle" && flow._tag !== "Failed" && flow._tag !== "InUse")
-      return;
-    flow = initialFlow(state);
+    const next = refreshedFlow(flow, readFileSyncState(port));
+    if (next === flow) return;
+    flow = next;
     render();
   }
 
