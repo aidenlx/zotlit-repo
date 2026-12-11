@@ -14,6 +14,11 @@ const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
 const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
+/** A file that a whole download writes into a part of its own. */
+const downloaded = {
+  md5: Schema.decodeSync(Md5)("2".repeat(32)),
+  size: 4 * RANGE,
+};
 /** Bytes with no head and no owner, as a write after a drop leaves them. */
 const leftover = { md5: Schema.decodeSync(Md5)("1".repeat(32)), size: RANGE };
 const owner = {
@@ -82,6 +87,15 @@ async function removeFolder() {
   }
 }
 
+/** The names in the store folder that a whole download's part has. */
+async function partNames() {
+  let directory = await navigator.storage.getDirectory();
+  for (const name of FOLDER)
+    directory = await directory.getDirectoryHandle(name, { create: true });
+  const names = await Array.fromAsync(directory.keys());
+  return names.filter((name) => name.endsWith(".part"));
+}
+
 const equal = (a: Uint8Array, b: Uint8Array) =>
   a.byteLength === b.byteLength && a.every((byte, i) => byte === b[i]);
 
@@ -134,6 +148,27 @@ export async function run(): Promise<unknown> {
       };
     }),
   );
+  const staged = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const part = yield* store.begin(downloaded, owner);
+      for (let at = 0; at < downloaded.size; at += RANGE)
+        yield* store.stage(part, at, bytes.slice(at, at + RANGE));
+      const unseen = yield* store.read(downloaded, 0, RANGE);
+      yield* store.commit(part);
+      const read = yield* store.read(downloaded, 0, downloaded.size);
+      const left = yield* store.begin(downloaded, owner);
+      yield* store.stage(left, 0, bytes.slice(0, RANGE));
+      return {
+        unseen: unseen._tag,
+        equal:
+          read._tag === "Some" &&
+          equal(read.value, bytes.subarray(0, downloaded.size)),
+      };
+    }),
+  );
+  const leftByCrash = (await partNames()).length;
+  await withStore(source, (store) => store.usage([]));
+  const leftAfterStart = (await partNames()).length;
   await removeFolder();
   const removed = await withStore(source, (store) =>
     Effect.gen(function* () {
@@ -155,6 +190,7 @@ export async function run(): Promise<unknown> {
     answered: reopened.answered,
     evictedLeftover: reopened.evictedLeftover,
     openFileFreed: reopened.openFileFreed,
+    staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,
