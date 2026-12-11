@@ -23,6 +23,7 @@ it.effect(
           get isConnected() {
             return !notice.hidden;
           },
+          toggleClass: () => undefined,
         },
       });
       yield* show("record");

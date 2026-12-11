@@ -1,6 +1,7 @@
 import type { Plugin } from "obsidian";
-import { Notice, requestUrl } from "obsidian";
+import { requestUrl } from "obsidian";
 
+import { BaseNotice } from "@zotlit/obsidian-kit/notice.ts";
 import type { EffectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import * as m from "@zotlit/plugin-messages/development/messages.ts";
 
@@ -55,7 +56,7 @@ export function registerReplicaBenchmark(
     requestUrl,
     adapter: plugin.app.vault.adapter,
     dir: `${pluginDir}/replica-benchmark`,
-    notice: (text: string) => new Notice(text),
+    notice: (text: string) => new BaseNotice(text),
   };
   plugin.addCommand({
     id: "run-replica-benchmark",
