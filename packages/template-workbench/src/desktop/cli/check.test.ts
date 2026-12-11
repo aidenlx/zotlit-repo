@@ -1300,7 +1300,6 @@ My conclusion.
         );
         Object.assign(f.app.fileManager, {
           generateMarkdownLink: (file: { path: string }) => `[[${file.path}]]`,
-          getAvailablePathForAttachment: async () => "images/probe.png",
         });
         const duplicate = yield* f.check({ mode: "update", key });
         expect(duplicate, JSON.stringify(duplicate)).toMatchObject({
@@ -1358,7 +1357,6 @@ My conclusion.
         );
         Object.assign(f.app.fileManager, {
           generateMarkdownLink: (file: { path: string }) => `[[${file.path}]]`,
-          getAvailablePathForAttachment: async () => "images/probe.png",
         });
         const result = yield* f.check({
           mode: "update",
