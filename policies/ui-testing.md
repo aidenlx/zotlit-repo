@@ -12,5 +12,3 @@ Build **humble views**: keep components thin and move presentation decisions, co
   2. **Reusable headless UI primitives** in `packages/ui` and `packages/obsidian-kit` verifying their own DOM and ARIA semantics.
 
   Prove Obsidian host primitives (`Menu` timers, `Scope` stacks, `keymap`, focus restoration, layout, CSS) in the running app. Docs-site UI follows the same split: pure Node functions plus E2E or a browser check (`apps/docs` runs zero simulated-DOM tests).
-
-- **Theme hooks:** For public theme hooks, pin literal `"zt-..."` names in `packages/plugin-kernel/src/theme-hooks.test.ts` and assert surface application through `themeHook` (`packages/plugin-kernel/src/theme-hooks.ts`) in `*.e2e.ts` or an allowed DOM-output test.

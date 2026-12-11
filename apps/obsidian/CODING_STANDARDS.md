@@ -1,10 +1,9 @@
 # Coding standards
 
-Review-only policy index for apps/obsidian. Load these during standards review. Apply the root standards too. Keep implementation context in `AGENTS.md`.
+Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Apply the root standards too. Keep implementation context in `AGENTS.md`.
 
 ## Policies
 
-- [CLI text](policies/cli-text.md)
 - [Events](policies/events.md)
 - [File operations](policies/file-ops.md)
 - [Hover popovers](policies/hover-popover.md)

@@ -11,6 +11,16 @@ import baseConfig, {
 import { shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
+const messageFacade = {
+  group: [
+    "**/paraglide/messages",
+    "**/paraglide/messages.js",
+    "**/paraglide/messages/**",
+  ],
+  message:
+    "Import messages from #paraglide/messages.js and call m.docs_*() where the page renders, so the locale resolves at use time (policies/i18n.md).",
+};
+
 const drawings = [
   "src/components/landing/replica/**",
   "src/components/logo.tsx",
@@ -68,7 +78,10 @@ export default defineConfig({
     // One React root hydrates the site, so its useId ids match.
     "no-restricted-imports": [
       "error",
-      restrictImports(baseImports, { allow: uniqueIdPaths }),
+      restrictImports(baseImports, {
+        allow: uniqueIdPaths,
+        add: [messageFacade],
+      }),
     ],
   },
   overrides: [
@@ -153,7 +166,10 @@ export default defineConfig({
       // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", scriptImports],
+        "no-restricted-imports": [
+          "error",
+          restrictImports(scriptImports, { add: [messageFacade] }),
+        ],
       },
     },
   ],

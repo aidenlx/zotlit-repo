@@ -204,6 +204,7 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-menu/no-literal-section": "error",
     "zotlit-services/service-tag-id": "error",
     "zotlit-services/no-plain-service-adapters": "error",
+    "zotlit-services/no-hand-subscribe": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
     "shadcn/no-restyle": ["error", { allow: ["layout"] }],

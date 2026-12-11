@@ -8,6 +8,7 @@ import {
   effectNativeResources,
   interruptPredicate,
   noDefaultRuntime,
+  noHandSubscribe,
   noLegacyService,
   noNanoevents,
   noPlainServiceAdapters,
@@ -665,6 +666,29 @@ tester.run("no-plain-service-adapters", noPlainServiceAdapters, {
         "../../../../packages/config/__fixtures__/services/annotations/src/core/x/user.ts",
       ),
       errors: [{ messageId: "adapter" }],
+    },
+  ],
+});
+
+tester.run("no-hand-subscribe", noHandSubscribe, {
+  valid: [
+    "bridge.subscribe(service.changes, paint);",
+    "subscribe(runtime, service.changes, paint);",
+    "runtime.runFork(Effect.flatMap(NoteFeature, (s) => s.createNote(item)));",
+    "yield* forkEach(tag.changes, handle);",
+  ],
+  invalid: [
+    {
+      code: "Effect.runFork(Stream.runForEach(reads.Changes(), (event) => Effect.sync(() => events.push(event))));",
+      errors: [{ messageId: "subscribe" }],
+    },
+    {
+      code: "const fiber = runtime.runFork(Stream.runForEach(stream, paint));",
+      errors: [{ messageId: "subscribe" }],
+    },
+    {
+      code: "const fiber = runFork(Stream.runForEach(stream, paint));",
+      errors: [{ messageId: "subscribe" }],
     },
   ],
 });
