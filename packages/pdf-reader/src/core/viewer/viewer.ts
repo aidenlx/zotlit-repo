@@ -38,6 +38,7 @@ export interface PageEvent {
   readonly pageNumber: number;
   readonly cssTransform?: boolean;
   readonly isDetailView?: boolean;
+  readonly error?: unknown;
 }
 
 export interface ScaleEvent {

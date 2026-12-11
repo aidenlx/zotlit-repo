@@ -44,6 +44,7 @@ import { Emitter } from "#/core/extensions/events.ts";
 import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
+import { logNow } from "#/core/internal/log.ts";
 import {
   forkIn,
   readerServices,
@@ -239,7 +240,21 @@ class Reader<H> {
     });
     const pages = new PageRegistry(viewer, (page) => this.#rendered(page));
     viewer.on<PageEvent>("pagerender", (event) => pages.started(event));
-    viewer.on<PageEvent>("pagerendered", (event) => pages.painted(event));
+    viewer.on<PageEvent>("pagerendered", (event) => {
+      if (event.error)
+        logNow(
+          this.#host,
+          "document",
+          Effect.logWarning("Could not render a page").pipe(
+            Effect.annotateLogs({
+              source: this.#options.source.key,
+              page: event.pageNumber,
+              error: event.error,
+            }),
+          ),
+        );
+      pages.painted(event);
+    });
     viewer.on<PageEvent>("textlayerrendered", (event) =>
       pages.textPainted(event),
     );

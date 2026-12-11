@@ -34,6 +34,7 @@ export interface PdfReaderOptions {
   readonly extensions?: readonly ObsidianExtension[];
   readonly t?: ReaderHost["t"];
   readonly report?: ReaderHost["report"];
+  readonly log?: ReaderHost["log"];
 }
 
 export interface OpenOptions {
@@ -72,7 +73,7 @@ export function registerPdfReader(
   options: PdfReaderOptions,
 ): PdfReaderRegistration {
   const { app } = plugin;
-  const { viewType } = options;
+  const { viewType, log = () => {} } = options;
   const owned = new DisposableStack();
   const engine =
     options.engine ??
@@ -80,6 +81,7 @@ export function registerPdfReader(
       createPdfEngine({
         idPrefix: plugin.manifest.id,
         fetchData: obsidianFetchData,
+        log,
       }),
     );
   const report: ReaderHost["report"] =
@@ -96,6 +98,7 @@ export function registerPdfReader(
     extensions: options.extensions ?? [],
     t: options.t ?? englishT,
     report,
+    log,
     foundOpen: new Set(
       app.workspace
         .getLeavesOfType(viewType)
