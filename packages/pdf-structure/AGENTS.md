@@ -21,7 +21,7 @@ commits `src/parity.test.ts` names:
 ZOTLIT_ZOTERO_CHECKOUT=/path/to/zotero pnpm --filter @zotlit/pdf-structure test
 ```
 
-The page-label document shim stays duplicated between the extractor
+The page-label document shim stays duplicated between `oracle/extract.mjs`
 and `src/page-label.ts` on purpose: a shared shim would put the port on both
 sides of the comparison.
 

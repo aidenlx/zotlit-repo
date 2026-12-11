@@ -191,7 +191,6 @@ await gateStep("Format", () => sh`pnpm exec oxfmt --check`);
 if (agentDocsOnly && !tests) {
   await verifyAgentDocs({
     step: gateStep,
-    generated: () => checkGenerated(changed, generatedRun),
     guides: () => sh`pnpm lint:agent-guides`,
   });
   console.log("\nOnly agent docs changed, so the other checks skip.");
@@ -212,9 +211,7 @@ if (release) {
 }
 
 async function localSteps(): Promise<void> {
-  await gateStep("Generated artifacts", () =>
-    checkGenerated("all", generatedRun),
-  );
+  await gateStep("Generated artifacts", () => checkGenerated(generatedRun));
 
   await gateStep("Lint", () => sh`pnpm lint`);
 

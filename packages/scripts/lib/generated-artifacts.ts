@@ -76,27 +76,16 @@ export interface GeneratedRun {
   readonly status: (paths: readonly string[]) => Promise<string>;
 }
 
-const covers = (path: string, changed: string) =>
-  changed === path || changed.startsWith(`${path}/`);
-
-export async function checkGenerated(
-  changed: readonly string[] | "all",
-  { regenerate, status }: GeneratedRun,
-): Promise<void> {
-  const stages = GENERATED_ARTIFACTS.map((stage) =>
-    changed === "all"
-      ? stage
-      : stage.filter((artifact) =>
-          artifact.paths.some((path) =>
-            changed.some((file) => covers(path, file)),
-          ),
-        ),
-  ).filter((stage) => stage.length > 0);
-  if (stages.length === 0) return;
-  for (const stage of stages)
+export async function checkGenerated({
+  regenerate,
+  status,
+}: GeneratedRun): Promise<void> {
+  for (const stage of GENERATED_ARTIFACTS)
     await regenerate(stage.map((artifact) => artifact.task));
   const stale = (
-    await status(stages.flat().flatMap((artifact) => artifact.paths))
+    await status(
+      GENERATED_ARTIFACTS.flat().flatMap((artifact) => artifact.paths),
+    )
   ).trim();
   if (stale) {
     throw new Error(
