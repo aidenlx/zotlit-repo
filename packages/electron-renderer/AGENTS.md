@@ -4,4 +4,4 @@ The Electron test launcher is a package of its own so that a change to it re-run
 
 ## Electron binary on macOS
 
-Run `node node_modules/electron/install.js` in `apps/obsidian` once. On macOS, `testElectron` then finds that binary; `ZOTLIT_TEST_ELECTRON_PATH` names a different one.
+Run `node node_modules/electron/install.js` in `apps/obsidian` once in each checkout. On macOS, `testElectron` then finds that binary; `ZOTLIT_TEST_ELECTRON_PATH` names a different one.
