@@ -948,3 +948,35 @@ it.effect(
       }).toEqual({ freed: 0, kept: true, state: "done", whole: true });
     }),
 );
+
+it.effect(
+  "repairs the owner record that an older build wrote with the attachment key, so a clear leaves the kept file",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const folder = memoryStoreFolder();
+      const { bytes, md5 } = FILES[FIRST]!;
+      const file = { md5, size: bytes.byteLength };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const older = yield* makeFileStore(folder);
+          yield* older.open(file, {
+            attachmentKey: FIRST,
+            itemKey: FIRST,
+            name: `${FIRST}.pdf`,
+          });
+          yield* older.write(file, 0, bytes);
+        }),
+      );
+      const t = yield* keepWith({ folder });
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* settled(keep);
+      const cleared = yield* t.store.evict(0, { keptItems: [ITEM], open: [] });
+      expect({
+        state: stateOf(keep),
+        freed: cleared.freed,
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({ state: "done", freed: 0, whole: true });
+    }),
+);

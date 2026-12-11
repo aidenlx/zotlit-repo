@@ -323,7 +323,7 @@ export const layerKeepOnDevice = (
           const stored = yield* store.find(attachmentKey);
           if (Option.isSome(stored)) {
             const { file, owner } = stored.value;
-            const presence = yield* store.open(file, owner);
+            const presence = yield* store.open(file, { ...owner, itemKey });
             if (rangesToKeep(presence, file.size).length === 0) {
               yield* report({
                 kind: "start",
