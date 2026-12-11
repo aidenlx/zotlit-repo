@@ -1,11 +1,30 @@
-import type { RangedSource } from "#worker/attachment-file/source.ts";
+import type {
+  RangedSource,
+  WholeSource,
+} from "#worker/attachment-file/source.ts";
 import type {
   AttachmentStore,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Option, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+import { createHash, randomBytes } from "node:crypto";
+import { deflateRawSync } from "node:zlib";
 
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
+
+import type { DavStandOptions } from "./__fixtures__/webdav-stand.ts";
+import { davStand, propXml } from "./__fixtures__/webdav-stand.ts";
+import type { ZipEntryInput } from "./__fixtures__/zip.ts";
+import { zipOf } from "./__fixtures__/zip.ts";
 import type { DownloadEvent, FileDownload, KeepOptions } from "./keep.ts";
 import {
   fillFile,
@@ -15,7 +34,10 @@ import {
   rangesToKeep,
   stepDownload,
   wholeKeptItemsOf,
+  writeWholeFile,
 } from "./keep.ts";
+import type { WebDavRoot } from "./webdav.ts";
+import { makeWebDav } from "./webdav.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { makeFileStore } from "#worker/attachment-file/file-store.ts";
@@ -458,5 +480,171 @@ describe("fillFile", () => {
           finished: false,
         });
       }),
+  );
+});
+
+describe("writeWholeFile", () => {
+  const MIB = 1024 * 1024;
+  const md5Of = (bytes: Uint8Array) =>
+    Schema.decodeSync(Md5)(createHash("md5").update(bytes).digest("hex"));
+  const KEY = "WEBDAV23";
+
+  /** The WebDAV source of a ZIP of `entry`, whose file the library names as `named`. */
+  const davFile = Effect.fnUntraced(function* (
+    entry: ZipEntryInput,
+    named: Uint8Array,
+    options: DavStandOptions = {},
+  ) {
+    const stand = davStand(options);
+    stand.files.set(`${KEY}.zip`, zipOf([entry]));
+    stand.files.set(`${KEY}.prop`, propXml(md5Of(named)));
+    const answer = yield* makeWebDav(
+      requestUrlHttpClient(stand.send),
+      256 * 1024,
+    ).locate(
+      {
+        root: stand.root as WebDavRoot,
+        user: Redacted.make("reader"),
+        password: Redacted.make("s3cret pass"),
+      },
+      {
+        key: KEY,
+        linkMode: 0,
+        file: { md5: md5Of(named), size: null },
+        name: "Paper.pdf",
+      },
+    );
+    if (answer.kind !== "file")
+      return yield* SourceReadFailed.make({
+        reason: "failed",
+        message: `unavailable: ${answer.reason.kind}`,
+      });
+    return answer.source;
+  });
+
+  /** Writes `source` into a store that `wrap` may change, and tells what the store holds after. */
+  const writtenOf = Effect.fnUntraced(function* (
+    source: WholeSource,
+    wrap: (store: Store) => Store = (store) => store,
+    interruptAfterFirst = false,
+  ) {
+    const store = yield* makeFileStore(memoryStoreFolder());
+    const landed = yield* Deferred.make<void>();
+    let written = 0;
+    const fiber = yield* Effect.forkChild(
+      writeWholeFile({ store: wrap(store), source }, (bytes) =>
+        Effect.andThen(
+          Effect.sync(() => {
+            written += bytes;
+          }),
+          Deferred.succeed(landed, undefined),
+        ),
+      ),
+    );
+    if (interruptAfterFirst) {
+      yield* Deferred.await(landed);
+      yield* Fiber.interrupt(fiber);
+    }
+    const exit = yield* Fiber.await(fiber);
+    return {
+      failed: Exit.isFailure(exit),
+      wroteFirst: written > 0,
+      stored: yield* store.usage([]),
+    };
+  });
+
+  it.effect(
+    "leaves no byte of the file in the store when its download fails or stops",
+    () =>
+      Effect.gen(function* () {
+        const file = new Uint8Array(randomBytes(6 * MIB));
+        const zeros = new Uint8Array(8 * MIB);
+        const deflated = deflateRawSync(file);
+        const broken = new Uint8Array(
+          Math.floor(deflated.length * 0.7) + 4096,
+        ).fill(0xff);
+        broken.set(deflated.subarray(0, Math.floor(deflated.length * 0.7)));
+        const other = new Uint8Array(file);
+        other[0] = (other[0] ?? 0) ^ 0xff;
+        const plain = { bytes: file };
+        const full = (inner: Store): Store => {
+          let writes = 0;
+          return {
+            ...inner,
+            write: (identity, offset, bytes) =>
+              (writes += 1) === 1
+                ? inner.write(identity, offset, bytes)
+                : Effect.andThen(
+                    inner.write(
+                      identity,
+                      offset,
+                      bytes.subarray(0, bytes.byteLength / 2),
+                    ),
+                    StoreFailed.make({ message: "The store is full" }),
+                  ),
+          };
+        };
+        const stalled = (inner: Store): Store => {
+          let writes = 0;
+          return {
+            ...inner,
+            write: (identity, offset, bytes) =>
+              (writes += 1) === 1
+                ? inner.write(identity, offset, bytes)
+                : Effect.never,
+          };
+        };
+        const head = zeros.subarray(0, 4 * MIB);
+        const causes: Record<
+          string,
+          readonly [
+            entry: ZipEntryInput,
+            named: Uint8Array,
+            options?: DavStandOptions,
+            wrap?: (store: Store) => Store,
+          ]
+        > = {
+          inflatesPastItsSize: [
+            {
+              bytes: head,
+              method: 8,
+              data: deflateRawSync(zeros),
+              centralSizes: { size: 4 * MIB },
+              localSizes: { size: 4 * MIB },
+            },
+            head,
+          ],
+          brokenDeflate: [{ bytes: file, method: 8, data: broken }, file],
+          connectionLost: [plain, file, { offlineFrom: 3 + 12 }],
+          storeFull: [plain, file, {}, full],
+          otherMd5: [{ bytes: other }, file],
+          interrupted: [plain, file, {}, stalled],
+        };
+        const cases = yield* Effect.forEach(
+          Object.entries(causes),
+          ([cause, [entry, named, options, wrap]]) =>
+            davFile(entry, named, options).pipe(
+              Effect.flatMap((source) =>
+                writtenOf(source, wrap, cause === "interrupted"),
+              ),
+              Effect.map((written) => [cause, written] as const),
+            ),
+          { concurrency: 1 },
+        );
+        const none = {
+          failed: true,
+          wroteFirst: true,
+          stored: { kept: 0, notKept: 0 },
+        };
+        expect(Object.fromEntries(cases)).toEqual({
+          inflatesPastItsSize: none,
+          brokenDeflate: none,
+          connectionLost: none,
+          storeFull: none,
+          otherMd5: none,
+          interrupted: none,
+        });
+      }),
+    60_000,
   );
 });

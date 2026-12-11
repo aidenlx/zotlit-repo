@@ -1796,6 +1796,31 @@ it.effect(
     }),
 );
 
+it.effect(
+  "drops what the store took of a downloaded file when a write of it fails, and opens the file from memory",
+  () =>
+    Effect.gen(function* () {
+      const counts = { locates: 0, downloads: 0 };
+      const inner = yield* makeFileStore(memoryStoreFolder());
+      const full: Store = {
+        ...inner,
+        write: (file, offset, bytes) =>
+          Effect.andThen(
+            inner.write(file, offset, bytes.subarray(0, bytes.byteLength / 2)),
+            StoreFailed.make({ message: "The store is full" }),
+          ),
+      };
+      const { outcome } = yield* openWith(
+        ANNOTATION,
+        fromStorage(counts, { store: full }),
+      );
+      expect({ outcome, stored: yield* inner.usage([]) }).toEqual({
+        outcome: { kind: "reader" },
+        stored: { kept: 0, notKept: 0 },
+      });
+    }),
+);
+
 it.effect("opens a whole stored file while signed out, with no request", () =>
   Effect.gen(function* () {
     const folder = yield* filled(memoryStoreFolder(), FILE, [

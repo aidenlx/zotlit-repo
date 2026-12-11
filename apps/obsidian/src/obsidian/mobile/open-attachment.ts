@@ -596,7 +596,8 @@ export const layerMobileTargetOpener = Layer.effect(
      * Downloads a whole source once the Reader can show it, writes it into
      * the store as it arrives and opens it from there, as a whole stored file
      * of any source opens. A file of at most `WHOLE_FILE_LIMIT` is also held
-     * in memory, so that the Reader gets it when the store fails. A download
+     * in memory, so that the Reader gets it when the store fails; the store
+     * then drops what it took of the file. A download
      * that is not the file the replica names asks the online library for a
      * sync.
      */
@@ -649,6 +650,7 @@ export const layerMobileTargetOpener = Layer.effect(
       }
       if (storeFailure !== null && held !== null) {
         yield* onStoreFailed(storeFailure);
+        yield* Effect.ignore(store.drop(located));
         return chosen(name, {
           ...located,
           download: downloadOfBytes(Effect.succeed(held)),

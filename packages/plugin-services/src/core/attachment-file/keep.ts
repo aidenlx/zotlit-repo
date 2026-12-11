@@ -9,7 +9,7 @@ import type {
   FileOwner,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 
 import { INDEXED_KEY_RE, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -229,9 +229,10 @@ export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
  * offset as it arrives, each reported in `onWritten`. Each piece is a copy,
  * so a message to the store's Worker carries that piece only. The source
  * hands on its last piece only after its md5 check, so the store holds the
- * file whole only when it is the file that the library names; a download
- * that is not that file leaves none of its bytes. Open and Keep both write a
- * whole download here; it answers the presence of the whole file.
+ * file whole only when it is the file that the library names. A download
+ * that fails or is interrupted after its first write drops the file, so the
+ * store keeps none of its bytes. Open and Keep both write a whole download
+ * here; it answers the presence of the whole file.
  */
 export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
@@ -242,19 +243,19 @@ export const writeWholeFile = Effect.fnUntraced(function* (
 ): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
   const { store, source } = options;
   let offset = 0;
+  let wrote = false;
   yield* source
     .download((bytes) =>
       Effect.gen(function* () {
+        wrote = true;
         yield* store.write(source, offset, bytes);
         offset += bytes.byteLength;
         yield* onWritten(bytes.byteLength);
       }),
     )
     .pipe(
-      Effect.tapError((error) =>
-        error._tag === "SourceReadFailed" &&
-        error.reason === "changed" &&
-        offset > 0
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit) && wrote
           ? Effect.ignore(store.drop(source))
           : Effect.void,
       ),
