@@ -24,7 +24,6 @@ export interface FileSyncShape {
   readonly offered: readonly FileSyncSource[];
   /** The stored choice of My Library; `null` when none is stored. */
   readonly choice: Effect.Effect<FileSyncSourceId | null>;
-  readonly byDefault: Effect.Effect<FileSyncSourceId>;
   choose(source: FileSyncSourceId): Effect.Effect<void, DeviceStorageError>;
   /**
    * The source that reads the attachments of a library. A stored choice that
@@ -46,17 +45,14 @@ export const SOURCE_NAMES: Record<FileSyncSourceId, () => string> = {
   webdav: () => m.settings_file_sync_webdav(),
 };
 
-export const layerFileSync = <R, RDefault>(
+export const layerFileSync = <R>(
   sources: Effect.Effect<readonly FileSyncSource[], never, R>,
-  byDefault: Effect.Effect<FileSyncSourceId, never, RDefault>,
 ) =>
   Layer.effect(
     FileSync,
     Effect.gen(function* () {
       const device = yield* DeviceStorage;
       const notifier = yield* Notifier;
-      const defaultContext = yield* Effect.context<RDefault>();
-      const defaultNow = Effect.provideContext(byDefault, defaultContext);
       const offered = (yield* sources)
         .slice()
         .sort(
@@ -93,7 +89,6 @@ export const layerFileSync = <R, RDefault>(
       return FileSync.of({
         offered,
         choice: choice.pipe(Effect.withSpan("FileSync.choice")),
-        byDefault: defaultNow.pipe(Effect.withSpan("FileSync.byDefault")),
         choose: Effect.fn("FileSync.choose")((source: FileSyncSourceId) =>
           device.save(FILE_SYNC_SOURCE_KEY, source),
         ),
@@ -101,12 +96,7 @@ export const layerFileSync = <R, RDefault>(
           library: LibraryKind,
         ) {
           const stored = yield* choice;
-          const byDefault = yield* defaultNow;
-          const resolution = resolveFileSource(
-            library,
-            { stored, byDefault },
-            offered,
-          );
+          const resolution = resolveFileSource(library, stored, offered);
           if (resolution.kind === "source" && resolution.fellBackFrom !== null)
             yield* tellFallback(resolution.fellBackFrom, resolution.source.id);
           return resolution;

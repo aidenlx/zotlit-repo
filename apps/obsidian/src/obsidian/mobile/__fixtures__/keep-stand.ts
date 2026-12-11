@@ -146,7 +146,6 @@ export const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
             ),
             ...(stand.sources ?? []),
           ]),
-          Effect.succeed("zotlit-cloud" as const),
         ).pipe(
           Layer.provide(layerFileHttpClient),
           Layer.provide(

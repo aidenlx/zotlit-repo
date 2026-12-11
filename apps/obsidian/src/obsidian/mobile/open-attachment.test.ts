@@ -90,7 +90,6 @@ import {
   storageSource,
 } from "./__fixtures__/file-sources.ts";
 import {
-  mobileDefaultSource,
   mobileFileSources,
   ZoteroStorageNetwork,
   WebDavNetwork,
@@ -527,7 +526,6 @@ function standOf(stand: Stand) {
       ...sources.filter(({ id }) => !extra.some((other) => other.id === id)),
       ...extra,
     ]),
-    mobileDefaultSource,
   ).pipe(
     Layer.provide(layerFileHttpClient),
     Layer.provide(webDavAccountOf(stand.secrets)),
@@ -800,8 +798,16 @@ it.effect(
     }),
 );
 
+const storageChosen = () =>
+  deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]);
+
+const answering =
+  (kind: "plan-required" | "not-in-source") =>
+  (): Effect.Effect<FileLocation> =>
+    Effect.succeed({ kind: "unavailable", reason: { kind } });
+
 it.effect(
-  "opens My Library from Zotero storage on a release build and for a user ZotLit Cloud cannot read for, a group library from Zotero storage always, and ZotLit Cloud with no plan known to be missing",
+  "opens My Library with no choice from ZotLit Cloud in every account state, from Zotero storage on a release build or once chosen, and a group library from Zotero storage always",
   () =>
     Effect.gen(function* () {
       const group = {
@@ -813,10 +819,17 @@ it.effect(
         release: yield* openWith(ANNOTATION, { cloud: false }),
         releaseGroup: yield* openWith(group, { cloud: false }),
         signedOut: yield* openWith(ANNOTATION, { plan: "signed-out" }),
-        noPlan: yield* openWith(ANNOTATION, { plan: "none" }),
-        group: yield* openWith(group),
-        active: yield* openWith(ANNOTATION, { plan: "active" }),
+        noPlan: yield* openWith(ANNOTATION, {
+          plan: "none",
+          locate: answering("plan-required"),
+        }),
         unknown: yield* openWith(ANNOTATION, { plan: "unknown" }),
+        active: yield* openWith(ANNOTATION, { plan: "active" }),
+        storageChosen: yield* openWith(ANNOTATION, {
+          plan: "signed-out",
+          device: storageChosen(),
+        }),
+        group: yield* openWith(group, { plan: "signed-out" }),
       };
 
       expect(
@@ -852,13 +865,34 @@ it.effect(
           outcome: { kind: "reader" },
         },
         signedOut: {
-          titles: [],
+          titles: [m.notice_open_mobile_signed_out()],
           cloud: 0,
-          zotero: ["/users/7654321/items/ABCD2345/file/view/url"],
-          name: "Zotero 2020.pdf",
-          outcome: { kind: "reader" },
+          zotero: [],
+          name: undefined,
+          outcome: { kind: "failed" },
         },
         noPlan: {
+          titles: [m.notice_open_mobile_plan_required()],
+          cloud: 1,
+          zotero: [],
+          name: undefined,
+          outcome: { kind: "failed" },
+        },
+        unknown: {
+          titles: [],
+          cloud: 1,
+          zotero: [],
+          name: "Lovelace 2020.pdf",
+          outcome: { kind: "reader" },
+        },
+        active: {
+          titles: [],
+          cloud: 1,
+          zotero: [],
+          name: "Lovelace 2020.pdf",
+          outcome: { kind: "reader" },
+        },
+        storageChosen: {
           titles: [],
           cloud: 0,
           zotero: ["/users/7654321/items/ABCD2345/file/view/url"],
@@ -872,20 +906,59 @@ it.effect(
           name: "Zotero 2020.pdf",
           outcome: { kind: "reader" },
         },
-        active: {
-          titles: [],
-          cloud: 1,
-          zotero: [],
-          name: "Lovelace 2020.pdf",
-          outcome: { kind: "reader" },
-        },
-        unknown: {
-          titles: [],
-          cloud: 1,
-          zotero: [],
-          name: "Lovelace 2020.pdf",
-          outcome: { kind: "reader" },
-        },
+      });
+    }),
+);
+
+it.effect(
+  "tells a user with no choice what ZotLit Cloud needs with its action, and that Attachment file source reads from Zotero storage once changed",
+  () =>
+    Effect.gen(function* () {
+      const cases = {
+        signedOut: yield* openWith(ANNOTATION, { plan: "signed-out" }),
+        noPlan: yield* openWith(ANNOTATION, {
+          plan: "none",
+          locate: answering("plan-required"),
+        }),
+        notHeld: yield* openWith(ANNOTATION, {
+          plan: "active",
+          locate: answering("not-in-source"),
+        }),
+      };
+
+      expect(
+        Object.fromEntries(
+          Object.entries(cases).map(([name, { notices }]) => [
+            name,
+            notices.map(({ title, lines, actions }) => ({
+              title,
+              lines: lines ?? [],
+              actions: (actions ?? []).map(({ label }) => label),
+            })),
+          ]),
+        ),
+      ).toEqual({
+        signedOut: [
+          {
+            title: m.notice_open_mobile_signed_out(),
+            lines: [m.notice_open_mobile_use_zotero_storage()],
+            actions: [m.settings_account_sign_in_action()],
+          },
+        ],
+        noPlan: [
+          {
+            title: m.notice_open_mobile_plan_required(),
+            lines: [m.notice_open_mobile_use_zotero_storage()],
+            actions: [m.notice_open_mobile_plans_action()],
+          },
+        ],
+        notHeld: [
+          {
+            title: m.notice_open_mobile_not_in_cloud(),
+            lines: [],
+            actions: [m.notice_open_mobile_web_action()],
+          },
+        ],
       });
     }),
 );

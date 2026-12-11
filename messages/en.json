@@ -1651,6 +1651,7 @@
   "notice_open_mobile_plan_required": "Opening attachments from ZotLit Cloud needs a ZotLit Cloud Sync plan.",
   "notice_open_mobile_plans_action": "See plans",
   "notice_open_mobile_signed_out": "Sign in to ZotLit to open attachments from ZotLit Cloud.",
+  "notice_open_mobile_use_zotero_storage": "To open attachments from Zotero storage instead, change Attachment file source in Settings → ZotLit → Zotero.",
   "notice_open_mobile_offline": "Could not reach ZotLit Cloud. Check your internet connection and try again.",
   "notice_open_mobile_reader_install": "Install ZotLit Reader to open attachments on this device.",
   "notice_open_mobile_reader_turn_on": "Turn on ZotLit Reader to open attachments on this device.",

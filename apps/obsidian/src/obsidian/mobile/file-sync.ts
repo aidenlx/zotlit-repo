@@ -16,7 +16,6 @@ import type {
   RangedFileSyncSource,
   WholeFileSyncSource,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
-import { defaultFileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import type { WebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import { makeWebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import type {
@@ -179,16 +178,6 @@ export const mobileFileSources = Effect.gen(function* () {
   });
 });
 
-export const mobileDefaultSource = Effect.gen(function* () {
-  const cloud = yield* CloudFiles;
-  const plan = yield* AccountPlan;
-  if (Option.isNone(cloud)) return defaultFileSyncSource(null);
-  return defaultFileSyncSource(
-    Option.isNone(plan) ? "signed-out" : yield* plan.value.current,
-  );
-});
-
-export const layerMobileFileSync = layerFileSync(
-  mobileFileSources,
-  mobileDefaultSource,
-).pipe(Layer.provide(layerFileHttpClient));
+export const layerMobileFileSync = layerFileSync(mobileFileSources).pipe(
+  Layer.provide(layerFileHttpClient),
+);
