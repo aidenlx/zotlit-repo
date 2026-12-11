@@ -86,7 +86,7 @@ export async function collectTrampolines(
       return new WebAssembly.Module(trampolineBytes(key));
     }
   })();
-  const engine = await loadSqliteWasm({
+  using engine = await loadSqliteWasm({
     wasm,
     trampolines: trampolinesFrom(recorder),
     storage: "custom",
@@ -96,18 +96,15 @@ export async function collectTrampolines(
       return "unix";
     },
   });
-  try {
-    const database = engine.open({ file: "collect.sqlite" });
+  {
+    using database = engine.open({ file: "collect.sqlite" });
     database.exec(
       'create table t (id integer primary key, body text); insert into t (body) select value from json_each(\'["a","b"]\')',
     );
     database.export();
-    database.close();
-    engine.has("collect.sqlite");
-    engine.remove("collect.sqlite");
-  } finally {
-    engine.close();
   }
+  engine.has("collect.sqlite");
+  engine.remove("collect.sqlite");
   const sorted = [...keys].toSorted();
   return new Map<string, Uint8Array | string>([
     ...sorted.map(

@@ -53,34 +53,28 @@ function describeOn(engine: SqliteWasm): void {
 }
 
 async function conformance(): Promise<CaseOutcome[]> {
-  const engine = await load();
-  try {
-    describeOn(engine);
-    const outcomes: CaseOutcome[] = [];
-    for (const { name, run } of takeCases()) {
-      if (!run) {
-        outcomes.push({ name, outcome: "skipped" });
-        continue;
-      }
-      try {
-        await run();
-        outcomes.push({ name, outcome: "passed" });
-      } catch (error) {
-        outcomes.push({ name, outcome: "failed", error: String(error) });
-      }
+  using engine = await load();
+  describeOn(engine);
+  const outcomes: CaseOutcome[] = [];
+  for (const { name, run } of takeCases()) {
+    if (!run) {
+      outcomes.push({ name, outcome: "skipped" });
+      continue;
     }
-    return outcomes;
-  } finally {
-    engine.close();
+    try {
+      await run();
+      outcomes.push({ name, outcome: "passed" });
+    } catch (error) {
+      outcomes.push({ name, outcome: "failed", error: String(error) });
+    }
   }
+  return outcomes;
 }
 
 async function loadTime(): Promise<number> {
   const began = performance.now();
-  const engine = await load();
-  const elapsed = performance.now() - began;
-  engine.close();
-  return elapsed;
+  using _engine = await load();
+  return performance.now() - began;
 }
 
 export default {
