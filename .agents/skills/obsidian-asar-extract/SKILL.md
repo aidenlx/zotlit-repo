@@ -11,14 +11,9 @@ description: |
 
 # Extract Obsidian source for reverse engineering
 
-Obsidian ships its runtime as a single minified `app.js` packed inside an `.asar` archive.
-To analyze it (grep for export tables, trace minified classes, map internal vars to public
-API names), you first need that `app.js` extracted and formatted into many lines so line
-numbers and `rg` are meaningful. This skill does exactly that.
-
-The output lands at `node_modules/.ob-rev-<version>/` — `app.js` plus the other top-level
-runtime bundles (`enhance.js`, `i18n.js`, `worker.js`, …), all formatted with oxfmt, and
-`app.css`, Obsidian's full stylesheet, which ships readable and is extracted as-is.
+Obsidian ships its runtime as a minified `app.js` inside an `.asar` archive. The script
+extracts it into `node_modules/.ob-rev-<version>/` and formats the top-level bundles, so line
+numbers and `rg` are meaningful; `app.css` is Obsidian's full stylesheet.
 
 ## Resolve a version, reuse if already extracted
 
@@ -65,8 +60,8 @@ Read it without extracting:
 node .agents/skills/obsidian-asar-extract/probe-version.mjs --asar <path-to-archive>   # prints e.g. 1.12.7
 ```
 
-This is read-only (in-memory Buffer). Do **not** use the `asar extract-file` CLI to peek — it
-writes the file into the current directory and will clobber a same-named file.
+Peek into an archive only with these scripts: the `asar extract-file` CLI writes the file into
+the current directory and clobbers a same-named file.
 
 ## Run it
 
@@ -74,61 +69,14 @@ writes the file into the current directory and will clobber a same-named file.
 node .agents/skills/obsidian-asar-extract/extract.mjs --asar <path-to-archive> [--out <directory>] [--force]
 ```
 
-- `--asar` (required) — path to the archive. The script does **not** search your disk; you
-  point it at the file. Run with no `--asar` to print the common per-OS locations.
-- `--out` (optional) — use a new or empty directory or reuse an owned output directory.
-- `--force` — replace the contents of an owned directory with a fresh extraction.
-
-The default path is `node_modules/.ob-rev-<version>/`, using the version from the archive's
-`package.json`. The script treats that path as owned, including older extractions. For any other
-nonempty directory, the script requires the `.obsidian-asar-extract.json` marker it writes after
-successful extraction. This requirement applies with and without `--force`.
-
-If an owned directory already contains `app.js`, the script reuses it unless you pass `--force`.
-The script prints the resolved output directory as the final stdout line on success.
-
-## Get an archive
-
-A runtime archive contains `app.js`. The sibling `app.asar` is only the launcher (no
-`app.js` — the script rejects it). Two on-disk sources:
-
-**Auto-updated** (newest), per-user — version is in the filename:
-
-| Platform | Path |
-| --- | --- |
-| macOS | `~/Library/Application Support/obsidian/obsidian-<version>.asar` |
-| Linux | `~/.config/obsidian/obsidian-<version>.asar` |
-| Windows | `%APPDATA%\obsidian\obsidian-<version>.asar` |
-
-**Bundled with the installed app** (installer version, often older) — `obsidian.asar`
-with no version in its name; the version comes from its internal `package.json` either way:
-
-| Platform | Path |
-| --- | --- |
-| macOS | `/Applications/Obsidian.app/Contents/Resources/obsidian.asar` |
-| Windows / Linux | `<install dir>/resources/obsidian.asar` |
-
-To analyze a version you don't have installed, download it from GitHub releases:
-
-```bash
-gh release download v<version> --repo obsidianmd/obsidian-releases --pattern '*.asar.gz'
-gunzip obsidian-<version>.asar.gz
-node .agents/skills/obsidian-asar-extract/extract.mjs --asar obsidian-<version>.asar
-```
+The script does not search your disk. Run it with no `--asar` to print where each OS keeps the
+runtime archives and how to download a version from GitHub releases.
 
 ## After extraction
 
 Analyze `node_modules/.ob-rev-<version>/app.js` with `rg` and targeted `Read` (it is large —
-~200k lines). The minified export tables (`PublicName: () => minifiedVar`) live in `app.js`
+~160k lines for 1.15.1). The minified export tables (`PublicName: () => minifiedVar`) live in `app.js`
 itself and are the source for name mappings.
 
-## Implementation notes
-
-- Extraction uses `@electron/asar` (root devDependency); formatting uses the `oxfmt` Node API
-  (`format(fileName, source, opts)`). Both resolve from the repo's `node_modules`.
-- Only top-level `*.js` files are formatted; `lib/` (vendored deps) is left raw since the RE
-  workflow rarely needs it.
-- Reading from an archive uses the in-memory `extractFile`/`extractAll` APIs, never the
-  `asar extract-file` CLI (which writes into the current directory).
-- Minified variable names drift between Obsidian versions — always re-derive mappings from the
-  `app.js` of the version you extracted.
+Minified variable names drift between Obsidian versions: derive each mapping again from the
+`app.js` of the version you extracted.

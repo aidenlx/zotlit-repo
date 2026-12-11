@@ -739,7 +739,7 @@ describe("generateLanguagePacks", () => {
           match: { "category=*": "{count}" },
         },
       ],
-      'formatter "unsupported"',
+      'formatter "unsupported" in message "invalid_message". Use plural, number, or datetime.',
     ],
     [
       "unknown declaration",

@@ -56,12 +56,6 @@
       "skillPath": "skills/engineering/to-spec/SKILL.md",
       "computedHash": ""
     },
-    "turborepo": {
-      "source": "vercel/turborepo",
-      "sourceType": "github",
-      "skillPath": "skills/turborepo/SKILL.md",
-      "computedHash": ""
-    },
     "wayfinder": {
       "source": "mattpocock/skills",
       "ref": "v1.3.2",

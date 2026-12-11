@@ -6,7 +6,6 @@ import { isAgentDoc } from "./agent-docs.ts";
 import { BLOCK_END, BLOCK_START } from "./agent-guide-size.ts";
 
 export const DOC_REFERENCE_BASELINE: ReadonlySet<string> = new Set([
-  ".agents/skills/turborepo/SKILL.md -> docs/README.md",
   "docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md -> packages/plugin-review",
   "docs/adr/0129-zotero-keys-node-test-fixtures-and-root-workspace-edges-stay-acyclic.md -> packages/messages",
 ]);

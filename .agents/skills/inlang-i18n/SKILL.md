@@ -19,7 +19,7 @@ the runtime interprets pack data synchronously.
   runtime. `packages/plugin-messages/scripts/language-pack-options.ts` filters
   the catalog.
 
-Generated files are gitignored. When you run package tools directly, regenerate:
+When you run package tools directly, regenerate:
 
 ```sh
 pnpm --filter @zotlit/plugin-messages generate:language-packs
@@ -28,7 +28,7 @@ pnpm --filter @zotlit/plugin-messages generate:language-packs
 ## Adding or changing a message
 
 1. Add or edit the key in `messages/en.json`. Use `snake_case`; keys prefixed
-   `docs_` belong only to the docs site and are excluded from plugin artifacts.
+   `docs_` belong only to the docs site.
    Companion copy (Zotero preferences, menus, Database Status) goes under the
    nested `zotero` object: [Localization](../../../apps/zotero/policies/localization.md) gives
    the attribute shape and Fluent ID mapping; [English wording](#english-wording) covers Title Case. The plugin carries
@@ -39,9 +39,6 @@ pnpm --filter @zotlit/plugin-messages generate:language-packs
 m.example_view_name();
 m.example_filter_count({ shown: 3, total: 8 });
 ```
-
-Input-free messages are functions with no arguments. Input-bearing messages
-take one object whose required properties come from `input` declarations.
 
 ## English wording
 
@@ -102,15 +99,7 @@ Declarations run in source order:
 Matching is evaluated in source order. Use literal matches where needed and
 `*` as the catch-all.
 
-### Supported formatters
-
-| Formatter | Runtime |
-| --- | --- |
-| `plural` | `Intl.PluralRules` |
-| `number` | `Intl.NumberFormat` |
-| `datetime` | `Intl.DateTimeFormat` |
-
-Examples:
+### Formatter examples
 
 ```json
 {
@@ -137,9 +126,6 @@ Examples:
 ```
 
 Use an explicit `timeZone` when output must be stable across environments.
-
-Markup, unknown declarations, unknown expressions, and unknown formatters are
-rejected by the compiler.
 
 ## Locale behavior
 

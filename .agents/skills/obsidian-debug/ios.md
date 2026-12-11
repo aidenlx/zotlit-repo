@@ -2,7 +2,7 @@
 
 The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobiledevice3`. Scripts in [`mobile/`](mobile/) do the evaluation. Any agent with shell access on the Mac can attach; the owner does what only a hand can do (unlock the phone, answer a permission prompt).
 
-**Hold the phone first.** Every session on this Mac shares it, and it runs one Obsidian. `pnpm device-slot status` shows whether the phone is reachable and who uses it. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold.
+**Hold the phone first.** Every session on this Mac shares it, and it runs one Obsidian. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold.
 
 Before you design or debug against a platform fact (an API, the vault ID, storage, memory), read [ios-platform.md](ios-platform.md): the iOS WebView differs from the desktop renderer in ways that the desktop tests do not show.
 
@@ -24,16 +24,7 @@ Before you design or debug against a platform fact (an API, the vault ID, storag
 
    Expect vault, `visibility: "visible"` and a `timeOrigin`. Confirm the vault name before any vault write.
 
-The device takes one inspector session at a time, so calls inside one hold queue behind each other. `ios-eval.py` ends by itself at its deadline: give it the seconds you can wait and let it exit. Its exit code names the outcome:
-
-| Exit | Output | Meaning |
-| --- | --- | --- |
-| 0 | the value | settled |
-| 1 | `ERROR <stack>` | the expression threw |
-| 2 | `TIMEOUT`, `NO ANSWER`, `NO PAGE` | still running, or the inspector is silent |
-| 3 | `PAGE RELOADED` | the page that ran the expression was replaced |
-| 4 | `DEVICE BUSY <holder>` | another call held the inspector for the whole wait |
-| 5 | `NO HOLD` | `ZOTLIT_DEVICE_SLOT` names no current hold |
+The device takes one inspector session at a time, so calls inside one hold queue behind each other. `ios-eval.py` ends by itself at its deadline: give it the seconds you can wait and let it exit. Exit 2 (`TIMEOUT`, `NO ANSWER`, `NO PAGE`) means the expression is still running or the inspector is silent; exit 3 (`PAGE RELOADED`) means the page that ran it was replaced.
 
 ## When the device goes silent
 

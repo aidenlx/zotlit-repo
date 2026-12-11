@@ -40,7 +40,7 @@ mise run models -- Tokens     # one model
 mise run models -- Tokens --keep .scratch/models   # keep each run folder
 ```
 
-Name a model, not a config: an unknown name fails and lists the models. The command runs each config of `packages/account/models/` with pstack's statechart tool at a fixed commit and compares the verdict with the Expected column of `MANIFEST.md`. It also fails when a rule has no neg control config that breaks it. The first run downloads the tool, Java and TLC. CI runs the same command when a model file or the runner changes; the check is not required.
+The runner is `packages/scripts/scripts/models.ts`. CI runs the same command when a model file or the runner changes; the check is not required.
 
 Read each run folder with the pstack `/statechart` skill: it gives each broken rule as its shortest path, and it draws the chart of `chart-tk`.
 
