@@ -37,6 +37,8 @@ export interface PageStore {
   readonly install: (sqlite3: Sqlite3Static) => string;
   /** The counts since the last call. */
   readonly takeCounters: () => PageStoreCounters;
+  /** Changes the byte limit of the cache of decoded chunks. */
+  readonly setCacheBytes: (bytes: number) => void;
 }
 
 export class PageStoreSettingsMismatch extends Error {
@@ -129,6 +131,7 @@ export function openPageStore(
   return {
     install: (sqlite3) => installVfs(sqlite3, rows, chunks),
     takeCounters: () => chunks.takeCounters(),
+    setCacheBytes: (bytes) => chunks.setCacheBytes(bytes),
   };
 }
 

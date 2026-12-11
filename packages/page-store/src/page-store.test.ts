@@ -261,6 +261,27 @@ describe("the page store", () => {
     expect(rowsWritten).toBeLessThanOrEqual(2);
   });
 
+  it("reads the chunks again from the row store after a lower cache limit drops them", async () => {
+    const rows = memoryRowStore();
+    const { engine, pages } = await load(rows);
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = -1; create table notes (id integer primary key, body text not null); ${fill(1, ROWS)}`,
+    );
+    const scan = () => {
+      pages.takeCounters();
+      database.db.get("select sum(length(body)) from notes");
+      return pages.takeCounters().rowsRead;
+    };
+    expect(scan()).toBe(0);
+    pages.setCacheBytes(0);
+    expect(scan()).toBeGreaterThan(0);
+    pages.setCacheBytes(32 * 1024 * 1024);
+    scan();
+    expect(scan()).toBe(0);
+  });
+
   it("refuses an open with another chunk size or codec level than the row store holds", () => {
     const rows = memoryRowStore();
     openPageStore(rows);
