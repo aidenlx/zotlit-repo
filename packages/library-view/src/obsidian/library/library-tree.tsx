@@ -226,8 +226,8 @@ export class LibraryTree extends Component {
     this.#update(refreshTree);
   }
 
-  showListSettled(): void {
-    this.#patch({ listSettled: true });
+  showListRead(): void {
+    this.#patch({ listRead: true });
   }
 
   render(el: HTMLElement): void {

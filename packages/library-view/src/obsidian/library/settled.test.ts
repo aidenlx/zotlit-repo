@@ -85,7 +85,7 @@ it.effect("settles the tree's wait for its reads when the view closes", () =>
     tree.load();
     yield* Effect.addFinalizer(() => Effect.sync(() => tree.unload()));
     tree.refresh();
-    tree.showListSettled();
+    tree.showListRead();
     yield* closesWhileWaiting(Deferred.await(started), runner, tree.settled);
   }),
 );
