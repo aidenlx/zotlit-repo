@@ -44,8 +44,112 @@ const transformation = (
   }
 };
 
+// A check built once from a schema: true when the input passes the schema.
+// It can answer false for a valid input; the parser then decides.
+type Guard = (input: unknown) => boolean;
+
+// The guard of the named fields of each Web API record, by their Struct.
+const recordGuards = new WeakMap<SchemaAST.AST, Guard>();
+
+const passes = (
+  check: SchemaAST.Check<unknown>,
+  input: unknown,
+  ast: SchemaAST.AST,
+): boolean =>
+  check._tag === "Filter"
+    ? check.run(input, ast, {}) === undefined
+    : check.checks.every((inner) => passes(inner, input, ast));
+
+const guard = (ast: SchemaAST.AST): Guard => {
+  const shape = shapeGuard(ast);
+  const checks = ast.checks;
+  if (checks === undefined) return shape;
+  return (input) => {
+    if (!shape(input)) return false;
+    for (const check of checks) if (!passes(check, input, ast)) return false;
+    return true;
+  };
+};
+
+const shapeGuard = (ast: SchemaAST.AST): Guard => {
+  switch (ast._tag) {
+    case "String":
+      return (input) => typeof input === "string";
+    case "Number":
+      return (input) => typeof input === "number";
+    case "Boolean":
+      return (input) => typeof input === "boolean";
+    case "Null":
+      return (input) => input === null;
+    case "Literal": {
+      const literal = ast.literal;
+      return (input) => input === literal;
+    }
+    case "Union": {
+      if (ast.options?.mode === "oneOf") break;
+      const members = ast.types.map(guard);
+      return (input) => members.some((member) => member(input));
+    }
+    case "Arrays": {
+      if (ast.elements.length > 0 || ast.rest.length !== 1) break;
+      const element = guard(ast.rest[0]!);
+      return (input) => {
+        if (!Array.isArray(input)) return false;
+        for (let index = 0; index < input.length; index++)
+          if (!element(input[index])) return false;
+        return true;
+      };
+    }
+    case "Objects": {
+      const [index, ...more] = ast.indexSignatures;
+      if (
+        more.length > 0 ||
+        (index !== undefined &&
+          (ast.propertySignatures.length > 0 ||
+            index.parameter._tag !== "String" ||
+            index.parameter.checks !== undefined))
+      )
+        break;
+      const names = ast.propertySignatures.map(({ name }) => name);
+      const values = ast.propertySignatures.map(({ type }) => guard(type));
+      const optional = ast.propertySignatures.map(
+        ({ type }) => type.context?.isOptional === true,
+      );
+      const value = index && guard(index.type);
+      return (input) => {
+        if (typeof input !== "object" || input === null || Array.isArray(input))
+          return false;
+        const record = input as Record<PropertyKey, unknown>;
+        for (let at = 0; at < names.length; at++) {
+          const name = names[at]!;
+          const field = record[name];
+          if (field === undefined) {
+            if (optional[at] && !(name in record)) continue;
+            return false;
+          }
+          if (!values[at]!(field)) return false;
+        }
+        if (value)
+          for (const key of Object.keys(record))
+            if (!value(record[key])) return false;
+        return true;
+      };
+    }
+    case "Declaration": {
+      const record = recordGuards.get(ast.typeParameters[0]!);
+      if (record !== undefined) return record;
+      break;
+    }
+    default:
+      break;
+  }
+  return Schema.is(Schema.make<Schema.Top>(ast));
+};
+
 // A Web API record: the decode checks the named fields and keeps the record
-// whole, so every other field stays in it unread.
+// whole, so every other field stays in it unread. The guard of the named
+// fields accepts a valid record; the parser runs only on a record the guard
+// does not accept, and gives its issue.
 const withRest = <const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ) => {
@@ -59,11 +163,14 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
       `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
     );
   }
+  const valid = guard(named.ast);
+  recordGuards.set(named.ast, valid);
   return Schema.declareConstructor<Kept>()(
     [named],
     ([named]) => {
       const decode = SchemaParser.decodeUnknownExit(named);
       return (input, _ast, options) => {
+        if (valid(input)) return Exit.succeed(input as Kept);
         const exit = decode(input, options);
         return Exit.isFailure(exit) ? exit : Exit.succeed(input as Kept);
       };
