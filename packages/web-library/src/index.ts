@@ -22,6 +22,7 @@ export {
 } from "./api-client.ts";
 export {
   downloadReplica,
+  MAX_OBJECTS_PER_REQUEST,
   OBJECTS_PER_REQUEST,
   type DownloadOptions,
   type DownloadReport,
