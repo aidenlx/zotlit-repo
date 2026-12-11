@@ -54,6 +54,26 @@ export const REQUEST_BUDGET = {
     measures:
       "The most Web API requests that the desktop Worker root has open at one time in the three syncs above",
   },
+  "desktop, rate-limited sync, GET": {
+    budget: 6,
+    measures:
+      "GET requests of a sync with no change in which the fake Zotero Web API answers the key and the group list with Backoff on a 200, and the first request of the group list with a 429 and Retry-After: the desktop Worker root, 100 objects in one request, on the workload small@2#1/scattered-edits. A request is sent again only after the 429",
+  },
+  "desktop, rate-limited sync, OPTIONS": {
+    budget: 0,
+    measures:
+      "CORS preflights of the rate-limited sync: the desktop Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "desktop, rate-limited sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of the rate-limited sync with a method that is not GET or OPTIONS, such as HEAD or POST: the desktop Worker root, on the workload small@2#1/scattered-edits",
+  },
+  "desktop, rate-limited sync, requests in a wait": {
+    budget: 0,
+    measures:
+      "Requests of the four syncs that reach the fake Zotero Web API before the end of a wait that an earlier answer asked for (the seconds of Backoff, and of Retry-After on a 429): the desktop Worker root, with the fake timers of Vitest, so no wait is real",
+  },
   "Mobile, first sync, GET": {
     budget: 129,
     measures:
@@ -103,6 +123,26 @@ export const REQUEST_BUDGET = {
     budget: 4,
     measures:
       "The most Web API requests that the Mobile Worker root has open at one time in the three syncs above",
+  },
+  "Mobile, rate-limited sync, GET": {
+    budget: 6,
+    measures:
+      "GET requests of a sync with no change in which the fake Zotero Web API answers the key and the group list with Backoff on a 200, and the first request of the group list with a 429 and Retry-After: the Mobile Worker root, 50 objects in one request, on the workload small@2#1/scattered-edits. A request is sent again only after the 429",
+  },
+  "Mobile, rate-limited sync, OPTIONS": {
+    budget: 0,
+    measures:
+      "CORS preflights of the rate-limited sync: the Mobile Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "Mobile, rate-limited sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of the rate-limited sync with a method that is not GET or OPTIONS, such as HEAD or POST: the Mobile Worker root, on the workload small@2#1/scattered-edits",
+  },
+  "Mobile, rate-limited sync, requests in a wait": {
+    budget: 0,
+    measures:
+      "Requests of the four syncs that reach the fake Zotero Web API before the end of a wait that an earlier answer asked for (the seconds of Backoff, and of Retry-After on a 429): the Mobile Worker root, with the fake timers of Vitest, so no wait is real",
   },
   "quiet stream, 2 h, syncs": {
     budget: 1,
@@ -255,6 +295,21 @@ export const REQUEST_BUDGET = {
     budget: 1,
     measures:
       "Connections to the Zotero stream in 6 hours of TestClock: a user with no input, the stream subscribed and a change each 10 minutes",
+  },
+  "a change during Sync now, 2 h, syncs after Sync now": {
+    budget: 1,
+    measures:
+      "Syncs that LibrarySource starts in 2 hours of TestClock after a Sync now that runs for 1 minute while the stream reports a change: an active user and the stream subscribed",
+  },
+  "3 changes during one long Sync now, 2 h, syncs after Sync now": {
+    budget: 1,
+    measures:
+      "Syncs that LibrarySource starts in 2 hours of TestClock after a Sync now that runs for 3 minutes while the stream reports a change each minute: an active user and the stream subscribed",
+  },
+  "a change during Sync now, each sync fails, 2 h, syncs after Sync now": {
+    budget: 4,
+    measures:
+      "Syncs that LibrarySource starts in 2 hours of TestClock after a Sync now that runs for 1 minute while the stream reports a change, and each sync fails: an active user and the stream subscribed",
   },
 } as const satisfies Readonly<Record<string, BudgetRow>>;
 
