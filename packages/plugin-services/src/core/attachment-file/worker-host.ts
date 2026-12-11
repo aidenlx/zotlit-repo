@@ -10,11 +10,7 @@ import {
   AttachmentStoreInit,
   AttachmentStoreRpc,
 } from "#worker/attachment-file/rpc.ts";
-import {
-  onePerFile,
-  presenceOf,
-  StoreFailed,
-} from "#worker/attachment-file/store.ts";
+import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
 
 export type AttachmentStoreClient = RpcClient.FromGroup<
   typeof AttachmentStoreRpc,
@@ -96,7 +92,6 @@ export function storeOverClient(
     discard: Effect.fn("AttachmentStore.discard")(function* (part) {
       yield* call((rpc) => rpc.Discard({ part }));
     }),
-    exclusive: onePerFile(),
   };
 }
 

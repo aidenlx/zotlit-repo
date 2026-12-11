@@ -33,7 +33,6 @@ import type {
 } from "./store.ts";
 import {
   missingRanges,
-  onePerFile,
   presenceOf,
   presentBytes,
   StoreFailed,
@@ -501,7 +500,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       parts.delete(id);
       yield* remove(entry);
     }, serial),
-    exclusive: onePerFile(),
     discard: Effect.fn("AttachmentStore.discard")(function* (id: PartIdType) {
       if (!parts.delete(id)) return;
       yield* remove({ kind: "part", id });
