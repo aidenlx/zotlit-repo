@@ -164,7 +164,10 @@ export abstract class PdfSourceView extends ItemView {
               },
               changed: () => {
                 if (reads === this.#reads)
-                  this.#dispatch({ kind: "changed", here: this.#here() });
+                  this.#dispatch({
+                    kind: "changed",
+                    reopenAt: this.#reopenAt(),
+                  });
               },
             },
             this.readerLayer(),
@@ -203,7 +206,7 @@ export abstract class PdfSourceView extends ItemView {
     });
   }
 
-  #here(): SourceMount {
+  #reopenAt(): SourceMount {
     return {
       restored: true,
       subpath: this.reader?.position()?.subpath ?? null,
@@ -238,7 +241,7 @@ export abstract class PdfSourceView extends ItemView {
       card
         .createEl("button", { text: t("pdf_reader_source_retry") })
         .addEventListener("click", () =>
-          this.#dispatch({ kind: "retry", here: this.#here() }),
+          this.#dispatch({ kind: "retry", reopenAt: this.#reopenAt() }),
         );
     }
     this.#status = element;

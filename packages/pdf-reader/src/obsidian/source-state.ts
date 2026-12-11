@@ -241,8 +241,8 @@ export type SourceEvent =
   | { readonly kind: "resolver-added" }
   | { readonly kind: "answered"; readonly answer: ResolverAnswer }
   | { readonly kind: "stalled"; readonly stall: ReadStall | null }
-  | { readonly kind: "changed"; readonly here: SourceMount }
-  | { readonly kind: "retry"; readonly here: SourceMount }
+  | { readonly kind: "changed"; readonly reopenAt: SourceMount }
+  | { readonly kind: "retry"; readonly reopenAt: SourceMount }
   | { readonly kind: "closed" };
 
 export type SourceStep =
@@ -327,7 +327,7 @@ export function sourceStep(
       return saved && resolver
         ? {
             kind: "ask",
-            phase: { kind: "resolving", saved, mount: event.here },
+            phase: { kind: "resolving", saved, mount: event.reopenAt },
             resolver,
           }
         : { kind: "mark", phase: { ...phase, stall: "changed" } };
@@ -339,7 +339,7 @@ export function sourceStep(
       if (phase.stall !== "changed")
         return { kind: "reread", phase: { ...phase, stall: null } };
       const saved = savedOf(phase.source);
-      return saved ? restore(saved, event.here, resolverOf) : STAY;
+      return saved ? restore(saved, event.reopenAt, resolverOf) : STAY;
     }
     case "closed":
       return { kind: "end", phase: null };

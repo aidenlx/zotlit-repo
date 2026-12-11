@@ -261,7 +261,7 @@ describe("sourceStep", () => {
   const waiting: SourcePhase = { kind: "waiting", saved: SAVED, mount: HERE };
   const resolving: SourcePhase = { ...waiting, kind: "resolving" };
   const refused: SourcePhase = { kind: "refused", saved: SAVED, message: null };
-  const retry: SourceEvent = { kind: "retry", here: HERE };
+  const retry: SourceEvent = { kind: "retry", reopenAt: HERE };
 
   it("shows a source offered to its leaf at its start, and an offer that is no source as unreadable", () => {
     const step = sourceStep(
@@ -345,7 +345,7 @@ describe("sourceStep", () => {
   });
 
   it("asks the owner again at the current page when the source changed, and marks the change when no resolver can give it", () => {
-    const changed: SourceEvent = { kind: "changed", here: HERE };
+    const changed: SourceEvent = { kind: "changed", reopenAt: HERE };
     expect(sourceStep(shown(null), changed, withResolver)).toEqual({
       kind: "ask",
       phase: {
