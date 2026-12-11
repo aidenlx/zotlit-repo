@@ -1,6 +1,7 @@
 import type {
   FileIdentity,
   SourceReadFailed,
+  WholeSource,
 } from "#worker/attachment-file/source.ts";
 import type {
   AttachmentStore,
@@ -215,27 +216,41 @@ export const storedPresence = (
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
 /**
- * Writes the download of a whole source into the store: each range that
- * `presence` lacks, in steps of `KEEP_RANGE_BYTES`, each step reported in
- * `onWritten`. Each step is a copy of its bytes, so a message to the store's
- * Worker carries that step only. Open and Keep both write a whole download
- * here; it answers the presence of the whole file.
+ * Writes the download of a whole source into the store, each piece at its
+ * offset as it arrives, each reported in `onWritten`. Each piece is a copy,
+ * so a message to the store's Worker carries that piece only. The source
+ * hands on its last piece only after its md5 check, so the store holds the
+ * file whole only when it is the file that the library names; a download
+ * that is not that file leaves none of its bytes. Open and Keep both write a
+ * whole download here; it answers the presence of the whole file.
  */
 export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
     readonly store: AttachmentStore["Service"];
-    readonly file: FileIdentity;
-    readonly presence: PresenceMap;
-    readonly bytes: Uint8Array;
+    readonly source: WholeSource;
   },
   onWritten: (bytes: number) => Effect.Effect<void> = () => Effect.void,
-): Effect.fn.Return<PresenceMap, StoreFailed> {
-  const { store, file, presence, bytes } = options;
-  for (const range of rangesToKeep(presence, file.size)) {
-    yield* store.write(file, range.start, bytes.slice(range.start, range.end));
-    yield* onWritten(range.end - range.start);
-  }
-  return presenceOf([{ start: 0, end: file.size }]);
+): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
+  const { store, source } = options;
+  let offset = 0;
+  yield* source
+    .download((bytes) =>
+      Effect.gen(function* () {
+        yield* store.write(source, offset, bytes);
+        offset += bytes.byteLength;
+        yield* onWritten(bytes.byteLength);
+      }),
+    )
+    .pipe(
+      Effect.tapError((error) =>
+        error._tag === "SourceReadFailed" &&
+        error.reason === "changed" &&
+        offset > 0
+          ? Effect.ignore(store.drop(source))
+          : Effect.void,
+      ),
+    );
+  return presenceOf([{ start: 0, end: source.size }]);
 });
 /**
  * At most this many ranges of a download between the start of their fetch and

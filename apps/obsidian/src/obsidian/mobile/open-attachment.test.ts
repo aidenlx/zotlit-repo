@@ -60,6 +60,7 @@ import type {
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   Md5,
+  downloadOfBytes,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
@@ -1663,10 +1664,12 @@ function storageSource(
             kind: "whole",
             md5: MD5,
             size: PDF.byteLength,
-            download: Effect.suspend(() => {
-              counts.downloads++;
-              return download;
-            }),
+            download: downloadOfBytes(
+              Effect.suspend(() => {
+                counts.downloads++;
+                return download;
+              }),
+            ),
           },
         };
       }),

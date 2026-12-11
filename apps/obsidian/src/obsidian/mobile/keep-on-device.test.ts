@@ -63,6 +63,7 @@ import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/fi
 import type { RangedSource } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   Md5,
+  downloadOfBytes,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
@@ -1664,18 +1665,20 @@ function wholeSource(
                   kind: "whole",
                   md5: FILES[key]!.md5,
                   size: FILES[key]!.bytes.byteLength,
-                  download: Effect.suspend(() => {
-                    downloads.push(key);
-                    log.push(`download ${key}`);
-                    return answer(key) === "changed"
-                      ? Effect.fail(
-                          SourceReadFailed.make({
-                            reason: "changed",
-                            message: "not the file the library names",
-                          }),
-                        )
-                      : Effect.succeed(FILES[key]!.bytes);
-                  }),
+                  download: downloadOfBytes(
+                    Effect.suspend(() => {
+                      downloads.push(key);
+                      log.push(`download ${key}`);
+                      return answer(key) === "changed"
+                        ? Effect.fail(
+                            SourceReadFailed.make({
+                              reason: "changed",
+                              message: "not the file the library names",
+                            }),
+                          )
+                        : Effect.succeed(FILES[key]!.bytes);
+                    }),
+                  ),
                 },
               },
         ),

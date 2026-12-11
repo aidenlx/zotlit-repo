@@ -38,6 +38,7 @@ import type {
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { writeWholeFile } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
@@ -48,7 +49,11 @@ import type {
   RangedSource,
   WholeSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  collectWhole,
+  downloadOfBytes,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
   FileOwner,
   PresenceMap,
@@ -275,7 +280,7 @@ const documentSource = (
     : {
         kind: "whole",
         ...named,
-        read: (signal) => run(source.download, signal),
+        read: (signal) => run(collectWhole(source), signal),
       };
 };
 
@@ -309,6 +314,19 @@ const chosen = (
   source: AttachmentSource,
   tellAfter: OpenRefusal | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
+
+/**
+ * The located source for the Reader with no store between them: a whole file
+ * only up to `WHOLE_FILE_LIMIT`, as the Reader holds it in memory.
+ */
+const direct = (name: string, located: AttachmentSource): Choice =>
+  located.kind === "whole" && located.size > WHOLE_FILE_LIMIT
+    ? refuse({
+        kind: "over-size-limit",
+        size: located.size,
+        limit: WHOLE_FILE_LIMIT,
+      })
+    : chosen(name, located);
 
 /** The refusal of a library that no source of the build reads. */
 const unoffered = (
@@ -545,53 +563,68 @@ export const layerMobileTargetOpener = Layer.effect(
 
     /**
      * Downloads a whole source once the Reader can show it, writes it into
-     * the store and opens it from there, as a whole stored file of any source
-     * opens. When the store fails, the Reader gets the downloaded bytes. A
-     * download that is not the file the replica names asks the online
-     * library for a sync.
+     * the store as it arrives and opens it from there, as a whole stored file
+     * of any source opens. A file of at most `WHOLE_FILE_LIMIT` is also held
+     * in memory, so that the Reader gets it when the store fails. A download
+     * that is not the file the replica names asks the online library for a
+     * sync.
      */
     const downloadWhole = Effect.fnUntraced(function* (
       {
         from,
         name,
         located,
-        presence,
       }: {
         readonly from: FileSyncSourceId;
         readonly name: string;
         readonly located: WholeSource;
-        readonly presence: PresenceMap;
       },
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
     ) {
       const state = yield* connection.current;
       if (state.status !== "connected") return refuse(readerRefusal(state));
-      const downloaded = yield* Effect.result(located.download);
-      if (Result.isFailure(downloaded)) {
-        const failure = downloaded.failure;
+      const held =
+        located.size <= WHOLE_FILE_LIMIT ? new Uint8Array(located.size) : null;
+      let storeFailure: StoreFailed | null = null;
+      const teeing: AttachmentStore["Service"] = {
+        ...store,
+        write: (file, offset, bytes) =>
+          Effect.gen(function* () {
+            held?.set(bytes, offset);
+            if (storeFailure !== null) return;
+            const wrote = yield* Effect.result(
+              store.write(file, offset, bytes),
+            );
+            if (Result.isSuccess(wrote)) return;
+            storeFailure = wrote.failure;
+            if (held === null) return yield* wrote.failure;
+          }),
+      };
+      const written = yield* Effect.result(
+        writeWholeFile({ store: teeing, source: located }),
+      );
+      if (Result.isFailure(written)) {
+        const failure = written.failure;
+        if (failure._tag === "StoreFailed") {
+          yield* onStoreFailed(failure);
+          return yield* failure;
+        }
         if (failure.reason === "offline")
           return refuse({ kind: "offline", source: from });
         if (failure.reason !== "changed") return yield* failure;
         yield* Effect.forkIn(Effect.ignore(library.syncNow), scope);
         return refuse({ kind: "file-changed" });
       }
-      const bytes = downloaded.success;
-      const whole = yield* writeWholeFile({
-        store,
-        file: located,
-        presence,
-        bytes,
-      }).pipe(
-        Effect.asSome,
-        Effect.catchTag("StoreFailed", (failure) =>
-          Effect.as(onStoreFailed(failure), Option.none()),
-        ),
-      );
-      if (Option.isNone(whole))
-        return chosen(name, { ...located, download: Effect.succeed(bytes) });
+      if (storeFailure !== null && held !== null) {
+        yield* onStoreFailed(storeFailure);
+        return chosen(name, {
+          ...located,
+          download: downloadOfBytes(Effect.succeed(held)),
+        });
+      }
       const source = yield* throughStore(
         located,
-        whole.value,
+        written.success,
         Effect.fail(readsNoRange),
       );
       return chosen(name, source);
@@ -646,9 +679,9 @@ export const layerMobileTargetOpener = Layer.effect(
           .pipe(
             Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
           );
-      if (!usable) return chosen(answer.name, located);
+      if (!usable) return direct(answer.name, located);
       const itemKey = yield* itemKeyOf(library.reads, attachment, indexedKey);
-      if (Option.isNone(itemKey)) return chosen(answer.name, located);
+      if (Option.isNone(itemKey)) return direct(answer.name, located);
       const owner = {
         attachmentKey: attachment.key,
         itemKey: itemKey.value,
@@ -662,7 +695,7 @@ export const layerMobileTargetOpener = Layer.effect(
               Effect.as(onStoreFailed(failure), Option.none()),
             ),
           );
-      if (Option.isNone(presence)) return chosen(answer.name, located);
+      if (Option.isNone(presence)) return direct(answer.name, located);
       if (located.kind === "ranged") {
         const source = yield* throughStore(
           located,
@@ -672,12 +705,7 @@ export const layerMobileTargetOpener = Layer.effect(
         return chosen(answer.name, source);
       }
       return yield* downloadWhole(
-        {
-          from: from.id,
-          name: answer.name,
-          located,
-          presence: presence.value,
-        },
+        { from: from.id, name: answer.name, located },
         onStoreFailed,
       );
     });
