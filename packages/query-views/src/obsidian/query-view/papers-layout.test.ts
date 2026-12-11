@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { metaText } from "./papers-layout.tsx";
+import { DeviceSlot, metaText } from "./papers-layout.tsx";
 
 describe("the meta line of a paper row", () => {
   it("names the first three authors and marks the rest with et al.", () => {
@@ -28,4 +28,8 @@ describe("the meta line of a paper row", () => {
       }),
     ).toBe("WHO, Turing");
   });
+});
+
+it("draws no device slot in a paper row of a host with no files on the device", () => {
+  expect(DeviceSlot({ files: undefined, itemKey: "ABCD2345" })).toBeNull();
 });

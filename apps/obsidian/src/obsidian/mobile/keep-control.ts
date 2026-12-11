@@ -23,7 +23,7 @@ import {
 import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
-import { KeepOnDevice, percentOf, stopNotice } from "./keep-on-device.ts";
+import { KeepOnDevice, percentOf, stopTitle } from "./keep-on-device.ts";
 import { itemKeyOf, SOURCE_OWNER } from "./open-attachment.ts";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
@@ -61,8 +61,6 @@ function keepControlState(
   return { kind: "kept", itemKey };
 }
 
-const NO_ACTIONS = { signIn: () => {}, open: () => {} };
-
 function keepControlLook(
   state: KeepControlState,
 ): IconButtonSpec & { readonly text: string } {
@@ -99,9 +97,7 @@ function keepControlLook(
     case "stopped":
       return {
         icon: "circle-alert",
-        tooltip: m.keep_control_stopped({
-          reason: stopNotice(state.reason, NO_ACTIONS).title,
-        }),
+        tooltip: m.keep_control_stopped({ reason: stopTitle(state.reason) }),
         pressed: true,
         text: "",
       };

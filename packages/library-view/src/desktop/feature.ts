@@ -54,6 +54,7 @@ export const libraryView = extendFeature(obsidianLibraryView, {
                 Effect.withSpan("LibraryViewHost.locate"),
               ),
             },
+            onDevice: Option.none(),
           }),
         ),
       ),

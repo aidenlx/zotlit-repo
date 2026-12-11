@@ -194,6 +194,11 @@ export function stopNotice(
   }
 }
 
+const NO_ACTIONS: StopActions = { signIn: () => {}, open: () => {} };
+
+export const stopTitle = (reason: KeepStop) =>
+  stopNotice(reason, NO_ACTIONS).title;
+
 class KeepStopped extends Schema.TaggedError<
   KeepStopped,
   { readonly brand: unique symbol }
