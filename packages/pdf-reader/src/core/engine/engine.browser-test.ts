@@ -16,6 +16,7 @@ export interface EngineReport {
   readonly jbig2: PixelCounts;
   readonly jpx: PixelCounts;
   readonly failures: Readonly<Record<string, string>>;
+  readonly failureRecords: readonly string[];
   readonly interrupted: Interrupted;
   readonly assets: Assets;
 }
@@ -108,8 +109,14 @@ async function outcome(load: Promise<unknown>): Promise<string> {
   }
 }
 
-async function failures(): Promise<Record<string, string>> {
-  using engine = createPdfEngine({ idPrefix: "f", fetchData: testFetchData });
+async function failures(records: string[]): Promise<Record<string, string>> {
+  using engine = createPdfEngine({
+    idPrefix: "f",
+    fetchData: testFetchData,
+    log: ({ level, message }) => {
+      records.push(`${level} ${message}`);
+    },
+  });
   const aborted = new AbortController();
   const abortedLoad = engine.load(source("sandve-2013/sandve-2013.pdf"), {
     signal: aborted.signal,
@@ -266,11 +273,13 @@ export async function run(): Promise<EngineReport> {
   };
   await using jbig2 = await render(a, "pdf-reader/jbig2.pdf");
   await using jpx = await render(b, "pdf-reader/jpx.pdf");
+  const failureRecords: string[] = [];
   return {
     fonts,
     jbig2: count(jbig2.canvas),
     jpx: count(jpx.canvas),
-    failures: await failures(),
+    failures: await failures(failureRecords),
+    failureRecords,
     interrupted: {
       disposedDuringRead: await disposedDuringRead(),
       disposedDuringLoad: await disposedDuringLoad(),

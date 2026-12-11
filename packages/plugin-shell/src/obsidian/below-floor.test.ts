@@ -198,6 +198,45 @@ it("asks for no update at the floor and copies the details for a help request", 
   ]);
 });
 
+it("shows the details and records the failure when the copy fails", async () => {
+  using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const denied = new DOMException(
+    "Write permission denied.",
+    "NotAllowedError",
+  );
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: () => Promise.reject(denied) },
+  });
+  const host = { ...HOST, userAgent: UA.emulator133 };
+  const content = belowFloorNotice(
+    belowFloorReport("android", UA.emulator133, FLOOR),
+    host,
+  );
+  const shown = Notice.instances.length;
+
+  run(content, "Copy details");
+
+  await vi.waitFor(() => expect(Notice.instances).toHaveLength(shown + 1));
+  const failed = Notice.instances[shown]!;
+  expect(failed.message).toBe(
+    [
+      "Could not copy the details.",
+      "Take a screenshot of the details below, select Get help, then attach the screenshot to your question.",
+      "ZotLit Reader 1.0.0 could not start.",
+      "Obsidian: 1.15.1",
+      "Platform: android",
+      "Found: Android System WebView 133",
+      "Needed: Android System WebView 133 or later",
+      `User agent: ${UA.emulator133}`,
+    ].join("\n"),
+  );
+  expect(failed.buttons.map(({ text }) => text)).toEqual(["Get help"]);
+  expect(warn).toHaveBeenCalledWith(
+    "Could not copy the details of a below-floor start",
+    denied,
+  );
+});
+
 it("tells how to check the iOS version when the device does not report it", () => {
   const content = belowFloorNotice(
     belowFloorReport("ios", UA.ipadAsMac, FLOOR),
