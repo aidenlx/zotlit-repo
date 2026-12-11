@@ -182,6 +182,14 @@ for (const host of ["desktop", "Mobile"] as const)
               api.requests.filter((request) => request.method === method)
                 .length,
             );
+          meetsBudget(
+            context,
+            `${host}, ${sync}, other methods`,
+            api.requests.filter(
+              (request) =>
+                request.method !== "GET" && request.method !== "OPTIONS",
+            ).length,
+          );
         }
         meetsBudget(
           context,

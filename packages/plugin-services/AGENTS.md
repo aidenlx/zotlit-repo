@@ -6,7 +6,7 @@
 
 ## Request budget
 
-`src/obsidian/library-source/request-budget.ts` holds the number of Web API requests and stream connections that ZotLit may make, one row for each quantity. `pnpm check:requests` measures each row against the fake API and the fake socket, prints a table, and fails when a value is higher or lower than its budget; the Test step of `pnpm verify` runs the same test. A change that moves a quantity sets its row to the measured value and gives the reason in its pull request. The gate starts the desktop and the Mobile Worker roots with a `send` function over the fake API, as the hosts start them with `requestUrl`. Its global `fetch` sends an `OPTIONS` before each request, as a browser Worker does, so a root that sends through `fetch` fails the `OPTIONS` rows.
+`src/obsidian/library-source/request-budget.ts` holds the number of Web API requests and stream connections that ZotLit may make, one row for each quantity. `pnpm check:requests` measures each row against the fake API and the fake socket, prints a table, and fails when a value is higher or lower than its budget; the Test step of `pnpm verify` runs the same test. A change that moves a quantity sets its row to the measured value and gives the reason in its pull request. The gate starts the desktop and the Mobile Worker roots with a `send` function over the fake API, as the hosts start them with `requestUrl`. Its global `fetch` sends an `OPTIONS` before each request, as a browser Worker does, so a root that sends through `fetch` fails the `OPTIONS` rows. The fake API records each request whatever its method, and each sync has a row of the requests of other methods (budget 0), so a root that adds a `HEAD` or a `POST` fails it.
 
 ## Settings
 

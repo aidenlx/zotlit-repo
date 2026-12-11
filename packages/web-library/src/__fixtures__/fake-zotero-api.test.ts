@@ -8,7 +8,11 @@ import type {
   Item as WebApiItem,
 } from "@zotlit/zotero-api";
 
-import { FAKE_FILE_HOST, FakeZoteroApi } from "./fake-zotero-api.ts";
+import {
+  FAKE_FILE_HOST,
+  FakeZoteroApi,
+  fakeRequestUrl,
+} from "./fake-zotero-api.ts";
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import { selectedApiKey } from "./library-control-page.ts";
 import { newApiKey } from "./scenario.ts";
@@ -670,6 +674,19 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
       expect.arrayContaining(["zotero-api-key", "zotero-api-version", "if-modified-since-version", "zotero-schema-version"]),
     );
     expect(preflight.headers.get("Access-Control-Allow-Methods")).toContain("GET");
+  });
+
+  it("records each request that fakeRequestUrl sends, whatever its method, before it answers", async () => {
+    const { api, key } = openApi();
+    const send = fakeRequestUrl(api);
+    const methods = ["HEAD", "POST", "PROPFIND", "GET"];
+    for (const method of methods)
+      await send({
+        url: `${BASE}/users/1000001/items`,
+        method,
+        headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key },
+      });
+    expect(api.requests.map((request) => request.method)).toEqual(methods);
   });
 
   it("omits CORS headers from a request without an Origin", async () => {

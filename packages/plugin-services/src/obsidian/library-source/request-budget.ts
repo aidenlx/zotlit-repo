@@ -14,6 +14,11 @@ export const REQUEST_BUDGET = {
     measures:
       "CORS preflights of the first sync: the desktop Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
   },
+  "desktop, first sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of the first sync with a method that is not GET or OPTIONS, such as HEAD or POST: the desktop Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
+  },
   "desktop, changed sync, GET": {
     budget: 12,
     measures:
@@ -24,6 +29,11 @@ export const REQUEST_BUDGET = {
     measures:
       "CORS preflights of a sync after the change set: the desktop Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
   },
+  "desktop, changed sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync after the change set with a method that is not GET or OPTIONS, such as HEAD or POST: the desktop Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
+  },
   "desktop, no-change sync, GET": {
     budget: 5,
     measures:
@@ -33,6 +43,11 @@ export const REQUEST_BUDGET = {
     budget: 0,
     measures:
       "CORS preflights of a sync with no change: the desktop Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "desktop, no-change sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync with no change with a method that is not GET or OPTIONS, such as HEAD or POST: the desktop Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "desktop, requests in flight at most": {
     budget: 4,
@@ -49,6 +64,11 @@ export const REQUEST_BUDGET = {
     measures:
       "CORS preflights of the first sync: the Mobile Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
   },
+  "Mobile, first sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of the first sync with a method that is not GET or OPTIONS, such as HEAD or POST: the Mobile Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
+  },
   "Mobile, changed sync, GET": {
     budget: 12,
     measures:
@@ -59,6 +79,11 @@ export const REQUEST_BUDGET = {
     measures:
       "CORS preflights of a sync after the change set: the Mobile Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
   },
+  "Mobile, changed sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync after the change set with a method that is not GET or OPTIONS, such as HEAD or POST: the Mobile Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
+  },
   "Mobile, no-change sync, GET": {
     budget: 5,
     measures:
@@ -68,6 +93,11 @@ export const REQUEST_BUDGET = {
     budget: 0,
     measures:
       "CORS preflights of a sync with no change: the Mobile Worker root sends each request through the request port to the send function of the host, and the global fetch of the gate sends one OPTIONS before each request that it gets",
+  },
+  "Mobile, no-change sync, other methods": {
+    budget: 0,
+    measures:
+      "Requests of a sync with no change with a method that is not GET or OPTIONS, such as HEAD or POST: the Mobile Worker root, on the workload small@2#1/scattered-edits of the fake Zotero Web API at 64 MiB",
   },
   "Mobile, requests in flight at most": {
     budget: 4,
