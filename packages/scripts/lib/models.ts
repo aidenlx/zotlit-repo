@@ -143,7 +143,7 @@ function definitions(model: string): Map<string, string> {
   return defs;
 }
 
-/** The variables that a definition reads, through each operator that it calls, at any depth. */
+/** The variables that a definition reads, through each operator that it calls, at any depth. It sees only the operators that `definitions` reads (scope.md of verify-sync-schedule-models). */
 const variablesRead =
   (defs: ReadonlyMap<string, string>, variables: ReadonlySet<string>) =>
   (name: string): Set<string> => {
