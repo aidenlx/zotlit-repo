@@ -73,6 +73,16 @@ The docs build pins the archive URLs of the agent skills to `GITHUB_SHA`, which
 GitHub Actions sets for every step. The URLs stay correct when an earlier
 `.turbo` directory is restored.
 
+## Site build
+
+`site-build.yml` calls the Deploy Hook of the Worker `zotlit-docs-beta` on a
+push to `next` that changes a file that the site of `aidenlx/zotlit-site` reads:
+the message catalogs, `project.inlang`, the template contract `ir.json`, the
+Query Schema and the skills. Workers Builds then builds beta from `next` of
+zotlit-site with this product commit (ZotLit Home ADR 0011). The secret
+`SITE_BETA_DEPLOY_HOOK` holds the hook URL; while it is not set, the job
+starts nothing.
+
 ## Cloudflare configuration
 
 The docs deployment needs these values in `aidenlx/zotlit-repo`, the repository

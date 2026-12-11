@@ -1,0 +1,29 @@
+name: Site build
+
+on:
+  push:
+    branches: [next]
+    paths:
+      - messages/**
+      - project.inlang/**
+      - packages/db/src/contract/generated/ir.json
+      - packages/item-query/generated/query.schema.json
+      - skills/**
+
+permissions: {}
+
+jobs:
+  hook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Start a beta build of zotlit-site
+        env:
+          HOOK: ${{ secrets.SITE_BETA_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "The secret SITE_BETA_DEPLOY_HOOK is not set, so no site build starts."
+            exit 0
+          fi
+          curl --fail --silent --show-error --request POST "$HOOK" > /dev/null
+          echo "Started a beta build of zotlit-site."
