@@ -12,6 +12,20 @@ export const LIMITS = {
 
 export const CONTROL_SURFACE = "Control: a note with no Query View";
 
+export const PHONE_CELLS = ["suggester", "library"] as const;
+
+export function phoneCells(
+  value: string | undefined,
+): (typeof PHONE_CELLS)[number] | undefined {
+  if (!value) return undefined;
+  const cells = PHONE_CELLS.find((known) => known === value);
+  if (!cells)
+    throw new Error(
+      `PHONE_CELLS is "${value}": set it to ${PHONE_CELLS.join(" or ")}, or unset it to run every cell`,
+    );
+  return cells;
+}
+
 export interface SurfaceRun {
   readonly readyMs: number | null;
   readonly firstRowMs: number | null;
@@ -135,6 +149,25 @@ const percentile = (values: readonly number[], share: number) => {
     Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)
   ];
 };
+
+export function sampleLine(
+  {
+    surface,
+    items,
+    sample,
+  }: {
+    readonly surface: string;
+    readonly items: number;
+    readonly sample: number;
+  },
+  run: SurfaceRun,
+): string {
+  const firstRow =
+    run.firstRowMs === null ? "no first row" : `first row ${run.firstRowMs} ms`;
+  const refused =
+    run.refused.length > 0 ? `, refused: ${run.refused.join("; ")}` : "";
+  return `${surface} at ${items} items, run ${sample}: ${firstRow}, longest block ${run.longestBlockMs} ms${refused}`;
+}
 
 export function spread(values: readonly (number | null)[]): string {
   const known = values.filter((value) => value !== null);

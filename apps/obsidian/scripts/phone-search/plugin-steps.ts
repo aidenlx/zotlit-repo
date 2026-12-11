@@ -98,13 +98,24 @@ export function showsAnswer(
   return visible.length > 0 && visible.every((key) => !earlier.includes(key));
 }
 
-export const unlisted = (
+export function searchWord(
   queries: readonly string[],
   texts: readonly string[],
-): string | undefined =>
-  queries.find((query) =>
-    texts.every((text) => !text.toLowerCase().includes(query.toLowerCase())),
+  refused: boolean,
+): string {
+  if (texts.length === 0 && !refused)
+    throw new Error(
+      "Recent showed no rows and no refusal: check that the library synced on the phone before the search sample",
+    );
+  const query = queries.find((word) =>
+    texts.every((text) => !text.toLowerCase().includes(word.toLowerCase())),
   );
+  if (!query)
+    throw new Error(
+      "Every search word is in a row of Recent: add a search word that no Recent row holds to the picks of the pass",
+    );
+  return query;
+}
 
 const PRELUDE = String.raw`
   const a = app.vault.adapter;
@@ -409,8 +420,8 @@ const BODIES: Record<PluginStep["step"], string> = {
   `,
   library: String.raw`
     app.setting.close();
-    if (libraryLeaf()) throw new Error("The Library View was open before the sample");
-    if (libraryDocument() !== null) throw new Error("The Library View kept an earlier state: " + JSON.stringify(libraryDocument()));
+    if (libraryLeaf()) throw new Error("The Library View was open before the sample: the libraryReset step did not close it. Close the Library View on the phone and run the pass again");
+    if (libraryDocument() !== null) throw new Error("The Library View kept an earlier state: " + JSON.stringify(libraryDocument()) + ". The libraryReset step did not clear it. Close the Library View on the phone and run the pass again");
     await sleep(500);
     const result = await timed({
       start: () => { if (!app.commands.executeCommandById("zotlit:open-library-view")) throw new Error("Missing: the command that opens the Library View"); },
@@ -418,7 +429,7 @@ const BODIES: Record<PluginStep["step"], string> = {
       visible: visiblePapers,
     });
     const { view } = libraryLeaf();
-    if (view.tree.state.node.kind !== "recent" || view.search.state.text !== "") throw new Error("The Library View did not open on Recent");
+    if (view.tree.state.node.kind !== "recent" || view.search.state.text !== "") throw new Error("The Library View did not open on Recent with an empty search: check that the plugin build on the phone opens the Library View on Recent when it has no earlier state");
     const matched = view.query.state.getState().results?.matched ?? null;
     if (STEP.keep) {
       await Promise.all([view.tree.settled, view.searched, view.query.settled]);
@@ -431,8 +442,7 @@ const BODIES: Record<PluginStep["step"], string> = {
     const { view } = libraryLeaf();
     const { failure: refused } = view.query.state.getState();
     const earlier = paperRows().map(paperKey);
-    const query = unlisted(STEP.queries, paperRows().map((el) => el.textContent));
-    if ((earlier.length === 0 && !refused) || !query) throw new Error("No search word is absent from the " + earlier.length + " rows of Recent");
+    const query = searchWord(STEP.queries, paperRows().map((el) => el.textContent), Boolean(refused));
     const input = view.containerEl.querySelector("[data-library-search] input");
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     let stopped = null;
@@ -685,7 +695,7 @@ function pluginBody(args: PluginStepArgs, step: PluginStep): string {
   const RECORDS = ${JSON.stringify(RECORDS)};
   const blocksSince = ${blocksSince.toString()};
   const showsAnswer = ${showsAnswer.toString()};
-  const unlisted = ${unlisted.toString()};
+  const searchWord = ${searchWord.toString()};
   ${PRELUDE}
   ${BODIES[step.step]}
 })`;

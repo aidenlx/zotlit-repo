@@ -27,7 +27,7 @@ export function watched(
     readonly probe: string;
     readonly phase: () => string;
     readonly gap: (silence: Silence) => void;
-    readonly hang: (silence: Silence) => Promise<void>;
+    readonly hang: (silence: Silence) => Promise<string>;
   },
 ): PhoneTransport {
   const { now = () => Temporal.Now.instant().epochMilliseconds } = options;
@@ -58,10 +58,11 @@ export function watched(
     const ms = now() - since.at;
     if (ms < HANG_MS) return answer;
     const silence = { from: since.at, ms, phase: since.phase };
+    const stopped = `The page on the phone gave ${told(silence)}: the pass stops with no relaunch`;
+    hung = new Error(stopped);
     hung = new Error(
-      `The page on the phone gave ${told(silence)}: the pass stops with no relaunch`,
+      `${stopped}. Read ${await options.hang(silence)}, then force-quit Obsidian on the phone before the next pass`,
     );
-    await options.hang(silence);
     throw hung;
   };
   return {
