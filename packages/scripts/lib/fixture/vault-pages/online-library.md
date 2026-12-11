@@ -223,13 +223,13 @@ Expected: "Up to date. Last sync: <date and time>."
 
 Expected: the notice "Zotero online library synced." The search finds the item by its new title. A sync that runs longer than 2 seconds also shows the notice "Syncing Zotero online library…" with its progress, and no second notice with the same title.
 
-2. Change one more title in Zotero, keep Obsidian in front, and wait 5 minutes.
+2. Change one more title in Zotero. Keep Obsidian in front and keep using it.
 
-Expected: the search finds the new title with no action.
+Expected: after Zotero syncs the change, the search finds the new title in less than a minute with no action. In the DevTools network log, the one WebSocket to `wss://stream.zotero.org/` shows a `topicUpdated` frame, and then the requests of one sync go to `api.zotero.org`.
 
-3. Change a title, move Obsidian to the background for more than 5 minutes, then bring it to the front.
+3. Change a title, then move Obsidian to the background, or leave it with no key, mouse or touch input, for more than 15 minutes. Then bring Obsidian to the front and click in it.
 
-Expected: no sync runs while Obsidian is in the background. The sync runs when Obsidian has the focus again.
+Expected: no request goes to `api.zotero.org` while you are away. The sync runs when you come back.
 
 4. Turn off the network and select **Sync now**.
 

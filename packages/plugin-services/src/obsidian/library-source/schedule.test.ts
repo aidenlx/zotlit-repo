@@ -1,59 +1,160 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Queue, SubscriptionRef } from "effect";
+import { Deferred, Effect, Queue, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 
+import { sleepArmed } from "./__fixtures__.ts";
+import type { StreamSignal } from "./schedule.ts";
 import { runSyncSchedule } from "./schedule.ts";
 
-const setup = Effect.fn("setup")(function* (focused: boolean) {
-  const focus = yield* SubscriptionRef.make(focused);
-  const synced = yield* Queue.unbounded<void>();
-  let syncs = 0;
+const setup = Effect.fn("setup")(function* (options: {
+  readonly active: boolean;
+  readonly held?: boolean;
+  readonly fails?: boolean;
+}) {
+  const active = yield* SubscriptionRef.make(options.active);
+  const signals = yield* Queue.unbounded<StreamSignal>();
+  const started = yield* Queue.unbounded<void>();
+  let gate = options.held ? Deferred.makeUnsafe<void>() : null;
+  let fails = options.fails ?? false;
+  const sync = Effect.gen(function* () {
+    yield* Queue.offer(started, undefined);
+    if (gate) yield* Deferred.await(gate);
+    if (fails) return yield* Effect.fail("offline" as const);
+  });
   yield* runSyncSchedule(
-    Effect.sync(() => {
-      syncs++;
-    }).pipe(Effect.andThen(Queue.offer(synced, undefined))),
-    SubscriptionRef.changes(focus),
+    sync,
+    SubscriptionRef.changes(active),
+    Stream.fromQueue(signals),
   ).pipe(Effect.forkScoped({ startImmediately: true }));
-  yield* Queue.take(synced);
-  return { focus, syncs: () => syncs, synced: Queue.take(synced) };
+  const settled = Effect.gen(function* () {
+    while ((yield* Queue.size(signals)) > 0) yield* Effect.yieldNow;
+    for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+  });
+  return {
+    active,
+    signal: (signal: StreamSignal) =>
+      Effect.andThen(Queue.offer(signals, signal), settled),
+    started: Queue.take(started),
+    quiet: Effect.andThen(
+      settled,
+      Effect.map(Queue.size(started), (size) => expect(size).toBe(0)),
+    ),
+    release: Effect.suspend(() => {
+      const held = gate;
+      gate = null;
+      return held ? Deferred.succeed(held, undefined) : Effect.void;
+    }),
+    succeed: Effect.sync(() => {
+      fails = false;
+    }),
+  };
 });
 
-it.effect("syncs at start and each 5 minutes while the window has focus", () =>
+it.effect(
+  "runs the first sync at start, also while the user is not active",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: false });
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      yield* TestClock.adjust("3 hours");
+      yield* schedule.quiet;
+    }).pipe(Effect.scoped),
+);
+
+it.effect("starts a sync at once on a change while the user is active", () =>
   Effect.gen(function* () {
-    const { syncs } = yield* setup(true);
-    expect(syncs()).toBe(1);
-    yield* TestClock.adjust("4 minutes");
-    expect(syncs()).toBe(1);
-    yield* TestClock.adjust("1 minute");
-    expect(syncs()).toBe(2);
-    yield* TestClock.adjust("5 minutes");
-    expect(syncs()).toBe(3);
+    const schedule = yield* setup({ active: true });
+    yield* schedule.started;
+    yield* schedule.signal("subscribed");
+    yield* schedule.quiet;
+    yield* schedule.signal("changed");
+    yield* schedule.started;
+    yield* schedule.quiet;
   }).pipe(Effect.scoped),
 );
 
 it.effect(
-  "syncs at start also without focus, then waits for the focus to sync again",
+  "makes one more sync after the running sync for all the changes that arrive during it",
   () =>
     Effect.gen(function* () {
-      const { focus, syncs, synced } = yield* setup(false);
-      expect(syncs()).toBe(1);
-      yield* TestClock.adjust("30 minutes");
-      expect(syncs()).toBe(1);
-      yield* SubscriptionRef.set(focus, true);
-      yield* synced;
-      expect(syncs()).toBe(2);
-      yield* TestClock.adjust("5 minutes");
-      expect(syncs()).toBe(3);
+      const schedule = yield* setup({ active: true, held: true });
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      yield* schedule.signal("changed");
+      yield* schedule.signal("changed");
+      yield* schedule.signal("changed");
+      yield* schedule.quiet;
+      yield* schedule.release;
+      yield* schedule.started;
+      yield* schedule.quiet;
     }).pipe(Effect.scoped),
 );
 
-it.effect("does not sync on a focus that comes before the 5 minutes end", () =>
+it.effect("keeps a due sync until the user is active again", () =>
   Effect.gen(function* () {
-    const { focus, syncs } = yield* setup(true);
-    yield* SubscriptionRef.set(focus, false);
-    yield* TestClock.adjust("2 minutes");
-    yield* SubscriptionRef.set(focus, true);
-    yield* TestClock.adjust("3 minutes");
-    expect(syncs()).toBe(2);
+    const schedule = yield* setup({ active: false });
+    yield* schedule.started;
+    yield* schedule.signal("subscribed");
+    yield* schedule.signal("changed");
+    yield* TestClock.adjust("2 hours");
+    yield* schedule.quiet;
+    yield* SubscriptionRef.set(schedule.active, true);
+    yield* schedule.started;
+    yield* schedule.quiet;
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "makes a sync due each 60 minutes while the stream is not subscribed, and none while it is",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: true });
+      yield* schedule.started;
+      yield* sleepArmed("60 minutes");
+      yield* TestClock.adjust("59 minutes");
+      yield* schedule.quiet;
+      yield* TestClock.adjust("1 minute");
+      yield* schedule.started;
+      yield* sleepArmed("60 minutes");
+      yield* TestClock.adjust("60 minutes");
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      yield* TestClock.adjust("3 hours");
+      yield* schedule.quiet;
+      yield* schedule.signal("unsubscribed");
+      yield* sleepArmed("60 minutes");
+      yield* TestClock.adjust("60 minutes");
+      yield* schedule.started;
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "makes one sync due at the return of a user who was away for hours with no stream",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: false });
+      yield* schedule.started;
+      yield* TestClock.adjust("5 hours");
+      yield* schedule.quiet;
+      yield* SubscriptionRef.set(schedule.active, true);
+      yield* schedule.started;
+      yield* schedule.quiet;
+    }).pipe(Effect.scoped),
+);
+
+it.effect("makes one more sync due 5 minutes after a sync that failed", () =>
+  Effect.gen(function* () {
+    const schedule = yield* setup({ active: true, fails: true });
+    yield* schedule.started;
+    yield* schedule.signal("subscribed");
+    yield* sleepArmed("5 minutes");
+    yield* TestClock.adjust("4 minutes");
+    yield* schedule.quiet;
+    yield* schedule.succeed;
+    yield* TestClock.adjust("1 minute");
+    yield* schedule.started;
+    yield* TestClock.adjust("1 hour");
+    yield* schedule.quiet;
   }).pipe(Effect.scoped),
 );

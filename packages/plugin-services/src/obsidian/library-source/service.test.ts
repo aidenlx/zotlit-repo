@@ -17,6 +17,7 @@ import {
   SubscriptionRef,
   Ref,
 } from "effect";
+import type { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 
 import { regex } from "@zotlit/config/regex";
@@ -28,7 +29,9 @@ import { UserCancelled } from "@zotlit/plugin-kernel/user-cancel.ts";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
-import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import { STREAM_ORIGIN, WEB_API_ORIGIN } from "@zotlit/zotero-api";
+import type { MemoryWebSocket } from "@zotlit/zotero-api/memory-socket";
+import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
 import { makeChangeFeed } from "@zotlit/zotero-reads/contract/change-feed.ts";
 import type {
   ChangeEvent,
@@ -201,6 +204,8 @@ const setup = Effect.fn("setup")(function* (
     readonly othersUnreadable?: DbUnavailable;
     readonly searchArrived?: Ref.Ref<boolean>;
     readonly startUnawaited?: boolean;
+    readonly idle?: boolean;
+    readonly webSocket?: Socket.WebSocketConstructor["Service"];
   } = {},
 ) {
   const device = options.device ?? new FailingDeviceStorage();
@@ -478,6 +483,8 @@ const setup = Effect.fn("setup")(function* (
       systemLanguage:
         options.systemLanguage ?? Effect.succeed(options.system ?? "en-US"),
       focused: SubscriptionRef.changes(focus),
+      input: options.idle ? Stream.never : Stream.tick("1 minute"),
+      ...(options.webSocket && { webSocket: options.webSocket }),
       secrets: { getSecret: (id) => secrets.get(id) ?? null },
       reload: Effect.void,
       otherStoredReplicas: Effect.suspend(() =>
@@ -733,14 +740,16 @@ it.effect(
 );
 
 it.effect(
-  "syncs each 5 minutes while the window has focus, and on Sync now",
+  "syncs each 60 minutes of activity with no stream, and on Sync now",
   () =>
     Effect.gen(function* () {
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       const worker = built.workers[0]!;
       expect(worker.calls).toEqual(["Refresh"]);
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("59 minutes");
+      expect(worker.calls).toEqual(["Refresh"]);
+      yield* TestClock.adjust("1 minute");
       expect(worker.calls).toEqual(["Refresh", "Refresh"]);
       yield* source.syncNow;
       expect(worker.calls).toEqual(["Refresh", "Refresh", "Refresh"]);
@@ -756,7 +765,7 @@ it.effect(
       const worker = built.workers[0]!;
       built.secrets.set(SECRET_NAME, "another0invented0key000");
       expect(worker.configs).toHaveLength(1);
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("60 minutes");
       expect(Redacted.value(worker.configs.at(-1)!.apiKey)).toBe(
         "another0invented0key000",
       );
@@ -849,7 +858,7 @@ it.effect(
       const built = yield* setup({ source: "web-api", key: KEY });
       const source = yield* serviceOf(built);
       built.secrets.set(SECRET_NAME, "");
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("60 minutes");
       expect(built.workers[0]!.stopped).toBe(true);
       expect((yield* source.view).status).toEqual({ kind: "no-key" });
       built.secrets.set("second-key", KEY);
@@ -1133,6 +1142,189 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
+const streamFrame = (event: string, data: Record<string, unknown> = {}) =>
+  JSON.stringify({ event, ...data });
+
+const subscribeStream = (socket: MemoryWebSocket, apiKey: string) =>
+  Effect.gen(function* () {
+    socket.receive(streamFrame("connected", { retry: 10_000 }));
+    const command = yield* socket.nextSent;
+    const sent: unknown = JSON.parse(command);
+    socket.receive(
+      streamFrame("subscriptionsCreated", {
+        subscriptions: [{ apiKey, topics: ["/users/42"] }],
+        errors: [],
+      }),
+    );
+    for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+    return sent;
+  });
+
+const refreshesOf = (worker: Worker) =>
+  worker.calls.filter((call) => call === "Refresh").length;
+
+const settle = Effect.gen(function* () {
+  for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+});
+
+it.effect(
+  "runs 1 sync in 2 hours of an active user with the stream subscribed and no change, and 3 with no stream",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const streamed = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      yield* serviceOf(streamed);
+      const socket = yield* server.nextSocket;
+      yield* subscribeStream(socket, KEY);
+      yield* TestClock.adjust("2 hours");
+      expect(refreshesOf(streamed.workers[0]!)).toBe(1);
+
+      const timed = yield* setup({ source: "web-api", key: KEY });
+      yield* serviceOf(timed);
+      yield* TestClock.adjust("2 hours");
+      expect(refreshesOf(timed.workers[0]!)).toBe(3);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "opens no socket to the stream with a Web API address override, and syncs on the 60-minute timer",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        webSocket: server.open,
+      });
+      yield* serviceOf(built);
+      yield* TestClock.adjust("2 hours");
+      expect(server.sockets).toEqual([]);
+      expect(refreshesOf(built.workers[0]!)).toBe(3);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "opens the stream with the key of the running Worker, and runs the first sync without waiting for it",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      yield* serviceOf(built);
+      const socket = yield* server.nextSocket;
+      expect(server.urls).toEqual([STREAM_ORIGIN]);
+      expect(refreshesOf(built.workers[0]!)).toBe(1);
+      const sent = yield* subscribeStream(socket, KEY);
+      expect(sent).toEqual({
+        action: "createSubscriptions",
+        subscriptions: [{ apiKey: KEY }],
+      });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "starts a sync when a library passes its committed version, and none for the committed version or while the user is away",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      yield* serviceOf(built);
+      const worker = built.workers[0]!;
+      const socket = yield* server.nextSocket;
+      yield* subscribeStream(socket, KEY);
+      socket.receive(
+        streamFrame("topicUpdated", { topic: "/users/42", version: 7 }),
+      );
+      yield* settle;
+      yield* built.idle;
+      expect(refreshesOf(worker)).toBe(1);
+      socket.receive(
+        streamFrame("topicUpdated", { topic: "/users/42", version: 8 }),
+      );
+      yield* until(Effect.sync(() => expect(refreshesOf(worker)).toBe(2)));
+
+      const away = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+        idle: true,
+      });
+      yield* serviceOf(away);
+      const awaySocket = yield* server.nextSocket;
+      yield* subscribeStream(awaySocket, KEY);
+      yield* TestClock.adjust("16 minutes");
+      awaySocket.receive(
+        streamFrame("topicUpdated", { topic: "/users/42", version: 9 }),
+      );
+      yield* TestClock.adjust("2 hours");
+      expect(refreshesOf(away.workers[0]!)).toBe(1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "connects the stream again with the key of another selected secret",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      const source = yield* serviceOf(built);
+      const first = yield* server.nextSocket;
+      yield* subscribeStream(first, KEY);
+      built.secrets.set("second-key", OTHER_KEY);
+      yield* source.selectKeySecret("second-key");
+      const second = yield* server.nextSocket;
+      expect(first.closedByClient()).toBe(true);
+      const sent = yield* subscribeStream(second, OTHER_KEY);
+      expect(sent).toEqual({
+        action: "createSubscriptions",
+        subscriptions: [{ apiKey: OTHER_KEY }],
+      });
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "starts a sync when the stream refuses the key, and connects again after that sync succeeds",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* memoryStreamServer;
+      const built = yield* setup({
+        source: "web-api",
+        key: KEY,
+        urlOverride: false,
+        webSocket: server.open,
+      });
+      yield* serviceOf(built);
+      const worker = built.workers[0]!;
+      const first = yield* server.nextSocket;
+      yield* subscribeStream(first, KEY);
+      first.close(4403);
+      yield* until(Effect.sync(() => expect(refreshesOf(worker)).toBe(2)));
+      const second = yield* server.nextSocket;
+      yield* subscribeStream(second, KEY);
+      yield* until(Effect.sync(() => expect(refreshesOf(worker)).toBe(3)));
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "follows the focus of the app through one subscription for the whole session",
   () =>
@@ -1175,6 +1367,7 @@ it.effect(
           poolDirectory: Effect.succeed("/zotlit/test-vault"),
           systemLanguage: Effect.succeed("en-US"),
           focused: counted,
+          input: Stream.tick("1 minute"),
           secrets: { getSecret: () => KEY },
           reload: Effect.void,
           removeStoredReplica: () => Effect.void,
@@ -1204,8 +1397,8 @@ it.effect(
           ]),
         ),
       );
-      yield* TestClock.adjust("15 minutes");
-      expect(refreshes).toBe(4);
+      yield* TestClock.adjust("2 hours");
+      expect(refreshes).toBe(3);
       expect(subscriptions).toBe(1);
     }).pipe(Effect.scoped),
 );
@@ -1860,7 +2053,7 @@ it.effect(
               yield* call(step, source.syncNow);
               break;
             case "tick":
-              yield* TestClock.adjust("5 minutes");
+              yield* TestClock.adjust(pick(["5 minutes", "60 minutes"]));
               break;
             case "remove":
               yield* call(step, source.removeData);
@@ -2020,6 +2213,7 @@ it.effect(
           poolDirectory: Effect.succeed("/zotlit/test-vault"),
           systemLanguage: Effect.succeed("en-US"),
           focused: Stream.never,
+          input: Stream.never,
           secrets: { getSecret: () => KEY },
           reload: Effect.void,
           removeStoredReplica: () => Effect.void,
@@ -2620,7 +2814,7 @@ it.effect.each([
       yield* until(Effect.sync(() => expect(built.snapshots()).toBe(1)));
       if (stop === "the key is cleared") {
         built.secrets.set(SECRET_NAME, "");
-        yield* TestClock.adjust("5 minutes");
+        yield* TestClock.adjust("60 minutes");
       } else if (stop === "the data is removed") yield* source.removeData;
       else yield* Scope.close(lifetime, Exit.void);
       const readingResult = yield* Fiber.join(reading);
