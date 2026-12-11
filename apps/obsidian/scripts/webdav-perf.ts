@@ -19,7 +19,7 @@
 // ~/Zotero/storage/<KEY>/), so that its md5 is the one the library names.
 import { Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -47,7 +47,9 @@ const RUNS = 3;
 const RANGES = [2 * MIB, 4 * MIB, 8 * MIB];
 const RANGE = regex("^bytes=(\\d+)-(\\d+)$", "u");
 const FOLDER = "/dav/zotero/";
-const AUTH = `Basic ${Buffer.from("reader:s3cret pass").toString("base64")}`;
+/** A password made for this run, so that no password in the repo opens a server. */
+const PASSWORD = randomBytes(12).toString("base64url");
+const AUTH = `Basic ${Buffer.from(`reader:${PASSWORD}`).toString("base64")}`;
 const isMd5 = Schema.is(Md5);
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -216,7 +218,7 @@ const readOnce = Effect.fnUntraced(function* (options: {
     {
       root: options.root as WebDavRoot,
       user: Redacted.make("reader"),
-      password: Redacted.make("s3cret pass"),
+      password: Redacted.make(PASSWORD),
     },
     {
       key: KEY,
@@ -321,6 +323,9 @@ const propOf = (hex: string) =>
 
 if (process.argv[2] === "--serve") {
   const [, , , key = "", path] = process.argv;
+  process.stdout.write(
+    "A throwaway server for a phone test on a trusted network: anyone on this network can read the file it serves while it runs, so serve only a test PDF and stop it after the test.\n",
+  );
   const pdf = fileOf(path);
   const { zip } = zipOf(pdf, 8);
   const lan =
@@ -340,7 +345,7 @@ if (process.argv[2] === "--serve") {
       `Serving ${key}: a PDF of ${pdf.length} B in a DEFLATE ZIP of ${zip.length} B.`,
       `WebDAV address: http://${lan}:${port}/dav`,
       "User name: reader",
-      "Password: s3cret pass",
+      `Password: ${PASSWORD}`,
       "Stop with Ctrl-C.",
       "",
     ].join("\n"),
