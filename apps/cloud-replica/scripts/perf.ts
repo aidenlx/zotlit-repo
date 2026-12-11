@@ -81,9 +81,19 @@ async function heapSampler() {
       socket.send(JSON.stringify({ id, method, params }));
     });
   await send("Runtime.enable");
-  const usage = async () => {
-    if (GC_BEFORE_SAMPLE) await send("HeapProfiler.collectGarbage");
+  const collectedUsage = async () => {
+    await send("HeapProfiler.collectGarbage");
     return send<HeapUsage>("Runtime.getHeapUsage");
+  };
+  /** With GC_BEFORE_SAMPLE, the lower of two readings, each after a collection: the first collection can leave garbage that the second collects. */
+  const usage = async () => {
+    if (!GC_BEFORE_SAMPLE) return send<HeapUsage>("Runtime.getHeapUsage");
+    const first = await collectedUsage();
+    const second = await collectedUsage();
+    return first.totalSize + first.backingStorageSize <=
+      second.totalSize + second.backingStorageSize
+      ? first
+      : second;
   };
   let peak = NO_PEAK;
   let running = true;
