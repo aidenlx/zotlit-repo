@@ -422,6 +422,10 @@ export class QueryView extends Component implements HistorySurface {
     return itemKey ? { path: this.#host.sourcePath(), itemKey } : null;
   }
 
+  get read(): Promise<void> {
+    return this.#settled;
+  }
+
   get settled(): Promise<void> {
     return this.#settled
       .then(() => this.#layout.read)
