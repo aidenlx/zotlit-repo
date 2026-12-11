@@ -13,6 +13,7 @@ import {
   VersionMap,
   ZoteroLocalApi,
 } from "./index.ts";
+import { Library } from "./object.ts";
 
 const fixtures = new URL("../fixtures/", import.meta.url);
 const read = (path: string): unknown =>
@@ -223,6 +224,17 @@ describe("the Web API captures", () => {
       { ...item, meta: { ...meta, lastModifiedByUser: { id: 1 } } },
       { ...item, meta: { ...meta, createdByUser: undefined } },
       { ...item, data: undefined },
+      { ...item, meta: "createdByUser" },
+      {
+        ...item,
+        data: {
+          key: data.key,
+          version: data.version,
+          itemType: data.itemType,
+          collections: "ABCD2345",
+        },
+      },
+      { ...item, data: { ...data, tags: [{ type: 1 }] } },
       ...Object.entries(wrongData).map(([name, value]) => ({
         ...item,
         data: { ...data, [name]: value },
@@ -230,6 +242,7 @@ describe("the Web API captures", () => {
     ];
     for (const record of wrong)
       expect(Schema.is(Item)(record), JSON.stringify(record)).toBe(false);
+    expect(Schema.is(Library)({ ...library, id: 4603023.5 })).toBe(false);
     expect(
       Schema.is(Collection)({
         ...collection,
