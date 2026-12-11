@@ -9,6 +9,7 @@ import { Context, Effect, Layer } from "effect";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import {
@@ -75,7 +76,10 @@ export const layerFileSync = <R, RDefault>(
         Effect.map((raw) => fileSyncChoiceOf(raw)),
         Effect.catch((error) =>
           Effect.as(
-            Effect.logWarning("The file sync source was not read", error),
+            Effect.logWarning("The file sync source was not read").pipe(
+              Effect.annotateLogs({ error }),
+              withLogCategory("file-sync"),
+            ),
             null,
           ),
         ),
@@ -95,8 +99,8 @@ export const layerFileSync = <R, RDefault>(
 
       return FileSync.of({
         offered,
-        choice,
-        byDefault: defaultNow,
+        choice: choice.pipe(Effect.withSpan("FileSync.choice")),
+        byDefault: defaultNow.pipe(Effect.withSpan("FileSync.byDefault")),
         choose: Effect.fn("FileSync.choose")((source: FileSyncSourceId) =>
           device.save(FILE_SYNC_SOURCE_KEY, source),
         ),

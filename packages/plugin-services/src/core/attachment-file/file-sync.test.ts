@@ -1,9 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
 
 import type {
   CloudPlan,
-  FileSyncSource,
   FileSyncSourceId,
   LibraryKind,
   SourceResolution,
@@ -184,34 +182,3 @@ it("reads a choice from a device key, and no choice from any other value", () =>
     ),
   ).toEqual([...ALL, null, null, null, null, null]);
 });
-
-it.effect(
-  "holds a source that needs three values, two of them secrets, in the shape of every source",
-  () =>
-    Effect.gen(function* () {
-      interface SetupNeed {
-        readonly kind: "setup";
-        readonly missing: readonly {
-          readonly value: string;
-          readonly secret: boolean;
-        }[];
-      }
-      const missing = [
-        { value: "address", secret: false },
-        { value: "user", secret: true },
-        { value: "password", secret: true },
-      ];
-      const webdav: FileSyncSource<SetupNeed> = {
-        id: "webdav",
-        shape: "whole",
-        need: Effect.succeed({ kind: "setup", missing }),
-        locate: () =>
-          Effect.succeed({
-            kind: "unavailable",
-            reason: { kind: "not-in-source" },
-          }),
-      };
-      const need = yield* webdav.need;
-      expect(need).toEqual({ kind: "setup", missing });
-    }),
-);

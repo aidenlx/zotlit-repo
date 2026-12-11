@@ -161,7 +161,9 @@ export const storeBackedSource = Effect.fnUntraced(function* (
       .drop(file)
       .pipe(
         Effect.catch((error) =>
-          Effect.logWarning("The attachment store kept a changed file", error),
+          Effect.logWarning("The attachment store kept a changed file").pipe(
+            Effect.annotateLogs({ error }),
+          ),
         ),
       );
   });
@@ -182,7 +184,9 @@ export const storeBackedSource = Effect.fnUntraced(function* (
         }),
       ),
       Effect.catch((error) =>
-        Effect.logWarning("The attachment store did not keep a range", error),
+        Effect.logWarning("The attachment store did not keep a range").pipe(
+          Effect.annotateLogs({ error }),
+        ),
       ),
     );
 

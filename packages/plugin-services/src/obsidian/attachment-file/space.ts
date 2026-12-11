@@ -10,11 +10,13 @@ import {
   Effect,
   Layer,
   Option,
+  PubSub,
   Schema,
   SubscriptionRef,
 } from "effect";
 
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 
 import {
   KEPT_ITEMS_KEY,
@@ -110,6 +112,7 @@ export const layerAttachmentSpace = <R>(
       const context = yield* Effect.context<R>();
       const openNow = Effect.provideContext(open, context);
       const view = yield* SubscriptionRef.make<SpaceView>({ kind: "reading" });
+      yield* Effect.addFinalizer(() => PubSub.shutdown(view.pubsub));
 
       const keptItems = device.load(KEPT_ITEMS_KEY).pipe(
         Effect.mapError((cause) =>
@@ -163,14 +166,17 @@ export const layerAttachmentSpace = <R>(
         evictTo({ kind: "fit", limit: bytes }),
       ).pipe(
         Effect.catch((error) =>
-          Effect.logWarning("Files that are not kept were not evicted", error),
+          Effect.logWarning("Files that are not kept were not evicted").pipe(
+            Effect.annotateLogs({ error }),
+            withLogCategory("attachment-space"),
+          ),
         ),
         Effect.withSpan("AttachmentSpace.evict"),
       );
 
       return AttachmentSpace.of(
         Option.some({
-          limit,
+          limit: limit.pipe(Effect.withSpan("AttachmentSpace.limit")),
           setLimit: Effect.fn("AttachmentSpace.setLimit")(function* (
             next: SpaceLimit,
           ) {
@@ -178,12 +184,17 @@ export const layerAttachmentSpace = <R>(
               .save(SPACE_LIMIT_KEY, next)
               .pipe(
                 Effect.catch((error) =>
-                  Effect.logWarning("The space limit was not saved", error),
+                  Effect.logWarning("The space limit was not saved").pipe(
+                    Effect.annotateLogs({ error }),
+                    withLogCategory("attachment-space"),
+                  ),
                 ),
               );
             yield* evict;
           }),
-          view: SubscriptionRef.get(view),
+          view: SubscriptionRef.get(view).pipe(
+            Effect.withSpan("AttachmentSpace.view"),
+          ),
           changes: SubscriptionRef.changes(view),
           refresh: keptItems.pipe(
             Effect.flatMap((kept) =>
@@ -191,7 +202,10 @@ export const layerAttachmentSpace = <R>(
             ),
             Effect.asVoid,
             Effect.catch((error) =>
-              Effect.logWarning("The space in use was not read", error),
+              Effect.logWarning("The space in use was not read").pipe(
+                Effect.annotateLogs({ error }),
+                withLogCategory("attachment-space"),
+              ),
             ),
             Effect.withSpan("AttachmentSpace.refresh"),
           ),

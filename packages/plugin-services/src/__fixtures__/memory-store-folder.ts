@@ -11,8 +11,8 @@ interface Entry {
 /**
  * A store folder in memory that refuses what OPFS refuses: a second handle on
  * an open file, a removal or a move of an open file, a call on a closed
- * handle. It also refuses a move onto a name that an entry holds. Opening and
- * moving yield first, as the OPFS calls behind them are asynchronous.
+ * handle. It also refuses a move onto a name that an entry holds. Every call
+ * yields first, as the OPFS calls behind them are asynchronous.
  */
 export interface MemoryStoreFolder extends StoreFolder {
   /** Names in the order they were removed. */
@@ -91,7 +91,10 @@ export function memoryStoreFolder(): MemoryStoreFolder {
     most = Math.max(most, total());
   };
   return {
-    names: Effect.sync(() => [...entries.keys()]),
+    names: Effect.andThen(
+      Effect.yieldNow,
+      Effect.sync(() => [...entries.keys()]),
+    ),
     open: (name, mode) =>
       Effect.andThen(
         Effect.yieldNow,
@@ -114,14 +117,17 @@ export function memoryStoreFolder(): MemoryStoreFolder {
       }),
       ),
     remove: (name) =>
-      Effect.try({
-        try: () => {
-          if (entries.get(name)?.open)
-            throw refused("An open file cannot be removed");
-          if (entries.delete(name)) removals.push(name);
-        },
-        catch: storeFailed,
-      }),
+      Effect.andThen(
+        Effect.yieldNow,
+        Effect.try({
+          try: () => {
+            if (entries.get(name)?.open)
+              throw refused("An open file cannot be removed");
+            if (entries.delete(name)) removals.push(name);
+          },
+          catch: storeFailed,
+        }),
+      ),
     move: (from, to) =>
       Effect.andThen(
         Effect.yieldNow,

@@ -234,7 +234,7 @@ describe("a source that reads through the attachment store", () => {
         const source = yield* sourceOver(failing, net);
 
         const first = yield* source.read(0, 64);
-        yield* Effect.yieldNow;
+        yield* source.idle;
         const second = yield* source.read(0, 64);
 
         expect({ first: first, second: second, reads: net.reads }).toEqual({
@@ -268,7 +268,7 @@ describe("a source that reads through the attachment store", () => {
           network: net.source,
         });
         const afterClear = yield* cleared.read(64, 64);
-        yield* Effect.yieldNow;
+        yield* cleared.idle;
         const refilled = yield* cleared.read(64, 64);
 
         expect({

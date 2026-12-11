@@ -44,8 +44,9 @@ export function storeFailed(error: unknown): StoreFailed {
     ? StoreFailed.make({
         message: `${error.name}: ${error.message}`,
         errorName: error.name,
+        cause: error,
       })
-    : StoreFailed.make({ message: String(error) });
+    : StoreFailed.make({ message: String(error), cause: error });
 }
 
 const attempt = <A>(run: () => A) =>
@@ -283,17 +284,19 @@ export const makeFileStore = Effect.fnUntraced(function* (
   const inventory = Effect.gen(function* () {
     const current = index ?? (yield* readIndex);
     index = current;
-    const owners = new Map<Md5, StoredFile["owners"][number][]>();
-    for (const [attachmentKey, record] of current.owners) {
-      const named = owners.get(record.md5) ?? [];
-      named.push({ attachmentKey, itemKey: record.itemKey });
-      owners.set(record.md5, named);
-    }
+    const owners = Map.groupBy(current.owners, ([, record]) => record.md5);
     const files: StoredFile[] = [];
     for (const [md5, known] of current.files) {
       const record = known ?? (yield* recordOf(md5));
       current.files.set(md5, record);
-      files.push({ md5, ...record, owners: owners.get(md5) ?? [] });
+      files.push({
+        md5,
+        ...record,
+        owners: (owners.get(md5) ?? []).map(([attachmentKey, { itemKey }]) => ({
+          attachmentKey,
+          itemKey,
+        })),
+      });
     }
     return files;
   });
@@ -359,14 +362,15 @@ export const makeFileStore = Effect.fnUntraced(function* (
       inUse.set(file.md5, (inUse.get(file.md5) ?? 0) + 1);
       return present;
     }, serial),
-    close: (file: FileIdentity) =>
-      serial(
+    close: Effect.fn("AttachmentStore.close")(
+      (file: FileIdentity) =>
         Effect.sync(() => {
           const uses = (inUse.get(file.md5) ?? 0) - 1;
           if (uses > 0) inUse.set(file.md5, uses);
           else inUse.delete(file.md5);
         }),
-      ).pipe(Effect.withSpan("AttachmentStore.close")),
+      serial,
+    ),
     read: Effect.fn("AttachmentStore.read")(function* (
       file: FileIdentity,
       offset: number,

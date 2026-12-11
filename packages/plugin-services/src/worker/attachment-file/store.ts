@@ -135,6 +135,7 @@ export class StoreFailed extends Schema.TaggedError<
   message: Schema.String,
   /** The name of the error the file system threw, such as `SecurityError`. */
   errorName: Schema.optionalKey(Schema.String),
+  cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
 export const isOutOfSpace = (error: unknown) =>

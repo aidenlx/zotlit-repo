@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -19,28 +20,22 @@ import { FILE_SYNC_SOURCE_KEY } from "#core/attachment-file/file-sync.ts";
 const sourceOf = (id: FileSyncSourceId): FileSyncSource =>
   stubService<FileSyncSource>(`source ${id}`, { id, shape: "ranged" });
 
+const deviceWith = (stored: FileSyncSourceId | "dropbox") => {
+  const device = new MemoryDeviceStorage();
+  device.saveLocalStorage(FILE_SYNC_SOURCE_KEY, stored);
+  return device;
+};
+
 /** A FileSync over `offered`, with the device key of the vault in `device`. */
 const fileSyncWith = (
   offered: readonly FileSyncSourceId[],
-  device: Map<string, unknown>,
+  device: MemoryDeviceStorage,
 ) => {
   const notifier = testNotifier();
   const layer = layerFileSync(
     Effect.succeed(offered.map(sourceOf)),
     Effect.succeed("zotlit-cloud"),
-  ).pipe(
-    Layer.provide([
-      notifier.layer,
-      layerDeviceStorageFrom({
-        loadLocalStorage: (key) => device.get(key) ?? null,
-        saveLocalStorage: (key, value) => {
-          if (value) device.set(key, value);
-          else device.delete(key);
-        },
-        keys: () => [...device.keys()],
-      }),
-    ]),
-  );
+  ).pipe(Layer.provide([notifier.layer, layerDeviceStorageFrom(device)]));
   return { layer, notifier };
 };
 
@@ -56,9 +51,7 @@ it.effect(
   "falls back from a stored choice that the build cannot offer, says so once, and keeps the choice",
   () =>
     Effect.gen(function* () {
-      const device = new Map<string, unknown>([
-        [FILE_SYNC_SOURCE_KEY, "webdav"],
-      ]);
+      const device = deviceWith("webdav");
       const { layer, notifier } = fileSyncWith(["zotlit-cloud"], device);
       const reads = yield* Effect.all(
         [
@@ -74,7 +67,7 @@ it.effect(
         notices: notifier.notices.map(({ messages }) =>
           noticeText(messages.at(-1)!),
         ),
-        stored: device.get(FILE_SYNC_SOURCE_KEY),
+        stored: device.loadLocalStorage(FILE_SYNC_SOURCE_KEY),
       }).toEqual({
         reads: ["zotlit-cloud", "zotlit-cloud", "zotlit-cloud"],
         notices: [
@@ -92,9 +85,7 @@ it.effect(
   "reads the default with no choice or an unreadable one, and the chosen source once it is stored",
   () =>
     Effect.gen(function* () {
-      const device = new Map<string, unknown>([
-        [FILE_SYNC_SOURCE_KEY, "dropbox"],
-      ]);
+      const device = deviceWith("dropbox");
       const { layer, notifier } = fileSyncWith(
         ["webdav", "zotlit-cloud", "zotero-storage"],
         device,
@@ -102,7 +93,7 @@ it.effect(
       const seen = yield* Effect.gen(function* () {
         const sync = yield* FileSync;
         const unreadable = yield* readFrom("my-library");
-        device.delete(FILE_SYNC_SOURCE_KEY);
+        device.saveLocalStorage(FILE_SYNC_SOURCE_KEY, null);
         const none = yield* readFrom("my-library");
         yield* sync.choose("zotero-storage");
         const chosen = yield* readFrom("my-library");
@@ -134,9 +125,7 @@ it.effect(
   "tells no fallback when the build offers no source, and keeps the stored choice",
   () =>
     Effect.gen(function* () {
-      const device = new Map<string, unknown>([
-        [FILE_SYNC_SOURCE_KEY, "zotlit-cloud"],
-      ]);
+      const device = deviceWith("zotlit-cloud");
       const { layer, notifier } = fileSyncWith([], device);
       const reads = yield* Effect.all(
         [readFrom("my-library"), readFrom("group")],
@@ -146,7 +135,7 @@ it.effect(
       expect({
         reads,
         notices: notifier.notices.length,
-        stored: device.get(FILE_SYNC_SOURCE_KEY),
+        stored: device.loadLocalStorage(FILE_SYNC_SOURCE_KEY),
       }).toEqual({
         reads: ["no-source", "no-source"],
         notices: 0,
