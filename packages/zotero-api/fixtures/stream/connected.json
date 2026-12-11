@@ -1,0 +1,4 @@
+{
+  "event": "connected",
+  "retry": 10000
+}

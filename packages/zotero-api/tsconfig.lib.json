@@ -14,7 +14,8 @@
         "allowedUnstableApis": [
           "@effect/vitest",
           "effect/http",
-          "effect/http-api"
+          "effect/http-api",
+          "effect/socket"
         ]
       }
     ]
