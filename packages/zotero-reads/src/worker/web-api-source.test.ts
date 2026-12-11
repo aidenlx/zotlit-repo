@@ -2656,6 +2656,33 @@ const pushedProgress = (sync: WebLibrarySync["Service"]) =>
     return { pushed, until: pushes.until };
   });
 
+describe("the request width of the Web API source", () => {
+  it.effect.each([
+    { objectsPerRequest: 100, most: 100 },
+    { objectsPerRequest: undefined, most: 50 },
+  ])(
+    "fetches $most keys in one request at 64 MiB for objectsPerRequest $objectsPerRequest",
+    ({ objectsPerRequest, most }) =>
+      Effect.gen(function* () {
+        const api = seeded();
+        for (let index = 0; index < 150; index++)
+          api.api.user.putItem({
+            key: `MANY${String(index).padStart(4, "0")}`,
+            itemType: "journalArticle",
+          });
+        const { connection } = yield* source(api, {
+          budgetBytes: 64 * 1024 ** 2,
+          objectsPerRequest,
+        });
+        yield* connection.refresh;
+        const widths = api.api.requests
+          .filter((request) => request.query.itemKey !== undefined)
+          .map((request) => request.query.itemKey!.split(",").length);
+        expect(Math.max(...widths)).toBe(most);
+      }).pipe(Effect.scoped),
+  );
+});
+
 describe("the progress and the stop of a sync", () => {
   it.effect(
     "pushes the progress of a sync: the download sums the objects of all libraries, then the apply, then none",
