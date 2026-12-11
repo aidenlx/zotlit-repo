@@ -3,32 +3,16 @@ import type {
   QueryCancelled,
 } from "#obsidian/item-query/service.ts";
 import type { QueryCliCommand } from "#worker/item-query/contract.ts";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer } from "effect";
 import type { CliData } from "obsidian";
 
 import type {
   CliCommandHandler,
   CliHost,
 } from "@zotlit/obsidian-kit/cli-command.ts";
-import {
-  catchRejection,
-  cliLiterals,
-  cliMap,
-  cliParams,
-  decodeCliParams,
-} from "@zotlit/obsidian-kit/cli-params.ts";
-import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+import { catchRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
-import type { GuideTopic } from "./guide.ts";
-import { GUIDE_TOPIC_NAMES, renderGuide } from "./guide.ts";
-
-import {
-  queryValuesFlags,
-  queryFlags,
-  queryCancelFlags,
-} from "#obsidian/item-query/contract.ts";
-import { decodeCancelArguments } from "#obsidian/item-query/decode.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
 import {
   envelope,
@@ -40,6 +24,17 @@ import {
   QUERY_CANCEL_COMMAND,
   rejectionDiagnostic,
 } from "#worker/item-query/contract.ts";
+import { decodeCancelArguments } from "#worker/item-query/decode.ts";
+import {
+  queryValuesFlags,
+  queryFlags,
+  queryCancelFlags,
+} from "#worker/item-query/flags.ts";
+import {
+  decodeGuideArguments,
+  GUIDE_TOPIC_NAMES,
+  renderGuide,
+} from "#worker/item-query/guide.ts";
 
 export type QueryRuns = Pick<
   QueryService["Service"],
@@ -107,24 +102,6 @@ function runHandler(
 
 const answerRejection = (command: QueryCliCommand) =>
   catchRejection((rejected) => failure(command, rejectionDiagnostic(rejected)));
-
-const guideParams = cliParams({
-  topic: Schema.optionalKey(
-    cliLiterals(
-      GUIDE_TOPIC_NAMES,
-      (input) =>
-        `topic '${input}' is not a guide topic: use ${GUIDE_TOPIC_NAMES.join(", ")}.`,
-    ),
-  ),
-}).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
-
-export function decodeGuideArguments(
-  params: CliData,
-): Effect.Effect<GuideTopic | null, CliRejection> {
-  return decodeCliParams(params, guideParams, {
-    command: QUERY_GUIDE_COMMAND,
-  });
-}
 
 export const guideHandler: CliCommandHandler = (params) =>
   decodeGuideArguments(params).pipe(

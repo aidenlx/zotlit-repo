@@ -23,6 +23,13 @@ import type {
   LiteratureNoteTemplateStatus,
   TemplateFailure,
 } from "@zotlit/notes/obsidian/template/service.ts";
+import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import {
   CliRejection,
   cliLiterals,
@@ -34,18 +41,11 @@ import {
   decodeCliParams,
   expectSourceParam,
   amendRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   CliOutput,
   CliParamName,
-} from "@zotlit/obsidian-kit/cli-params.ts";
-import type { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import type { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { parseProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
-import type { ProfileSelector } from "@zotlit/obsidian-kit/profile-stamp.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {
   FileNotFound,

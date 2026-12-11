@@ -85,8 +85,8 @@ tester.run("no-message-in-cli", noMessageInCli, {
       errors: [{ messageId: "cli" }],
     },
     {
-      code: `${plugin}import { cliParams } from "../../../../obsidian-kit/src/cli-params.ts";`,
-      filename: `${root}/obsidian/item-query/decode.ts`,
+      code: `${plugin}import { cliParams } from "../../../../obsidian-kit/src/worker/cli-params.ts";`,
+      filename: `${root}/worker/item-query/decode.ts`,
       errors: [{ messageId: "cli" }],
     },
   ],

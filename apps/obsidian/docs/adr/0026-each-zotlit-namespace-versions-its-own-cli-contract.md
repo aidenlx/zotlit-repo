@@ -55,7 +55,7 @@ form before Obsidian's own required-flag check can reject the call. See the
 ## Parameter diagnostics
 
 Keep the English diagnostic text stable under the [CLI text rule](../../../../packages/config/oxlint-plugin-messages.ts).
-The [shared decoder](../../../../packages/obsidian-kit/src/cli-params.ts)
+The [shared decoder](../../../../packages/obsidian-kit/src/worker/cli-params.ts)
 checks undeclared tokens, including `--` forms and `vault` after the command
 name, before empty values and the first schema issue. Obsidian intercepts
 `--copy`. Its native parser also treats a bare `a|b` in a `format` flag as a

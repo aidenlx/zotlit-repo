@@ -1,4 +1,4 @@
-import type { CliFlag, CliFlags } from "obsidian";
+import type { CliFlag } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import type { QueryParam, QueryValuesParam } from "./decode.ts";
 
@@ -95,7 +95,7 @@ export const queryValuesFlags = {
   },
 } satisfies Record<QueryValuesParam, CliFlag>;
 
-export const queryCancelFlags: CliFlags = {
+export const queryCancelFlags = {
   id: {
     value: "<id>",
     description: `The id of a running ${QUERY_COMMAND} call in this vault`,

@@ -1,10 +1,12 @@
 import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { isAbsolute } from "node:path";
-import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
 
-import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
+import type {
+  CliData,
+  CliRejection,
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import {
   anyOf,
   arrayContaining,

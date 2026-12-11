@@ -3,6 +3,7 @@ import type {
   Diagnostic,
   QueryCliCommand,
 } from "#worker/item-query/contract.ts";
+import type { ExportPathCheck } from "#worker/item-query/decode.ts";
 import type {
   QueryViewOutcome,
   QueryViewRequest,
@@ -34,9 +35,9 @@ import { SecureRandom } from "effect/crypto";
 import type { RpcClientError } from "effect/rpc";
 import type { CliData } from "obsidian";
 
-import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { awaitOwned } from "@zotlit/plugin-kernel/effect-fiber.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { isScopeClosed } from "@zotlit/plugin-kernel/effect-scope.ts";
@@ -55,8 +56,6 @@ import type {
   SnapshotExpired,
 } from "@zotlit/zotero-reads/contract/rpc.ts";
 
-import type { ExportPathCheck } from "./decode.ts";
-import { decodeSchemaArguments, decodeValues, queryDecoder } from "./decode.ts";
 import type { DeliveryFailure } from "./delivery.ts";
 import { deliverAnswer, reportCancel } from "./delivery.ts";
 
@@ -71,6 +70,11 @@ import {
   queryIdInUseFailure,
   rejectionDiagnostic,
 } from "#worker/item-query/contract.ts";
+import {
+  decodeSchemaArguments,
+  decodeValues,
+  queryDecoder,
+} from "#worker/item-query/decode.ts";
 
 function readRefusal(error: ReadTooLarge): Diagnostic {
   return diagnostic(

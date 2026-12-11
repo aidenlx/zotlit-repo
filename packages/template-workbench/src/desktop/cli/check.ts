@@ -25,12 +25,12 @@ import {
   decodeCliParams,
   expectSourceParam,
   amendRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   CliOutput,
   CliParamName,
   CliRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { instantClock } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 
 import { selectCheckBaseline } from "./check-baseline.ts";

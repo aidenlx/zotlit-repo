@@ -1,5 +1,4 @@
 import { Effect, Schema, SchemaAST, SchemaGetter, SchemaIssue } from "effect";
-import type { CliData } from "obsidian";
 
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { parseIndexedKey } from "@zotlit/zotero-types/keys";
@@ -13,6 +12,14 @@ declare module "effect/Schema" {
       readonly cliAllowed?: readonly string[] | undefined;
     }
   }
+}
+
+export type CliData = Readonly<Record<string, string>>;
+
+export interface CliFlag {
+  value?: string;
+  description: string;
+  required?: boolean;
 }
 
 export type CliParamsSchema = Schema.Top & {

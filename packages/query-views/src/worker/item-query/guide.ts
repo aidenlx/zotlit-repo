@@ -1,15 +1,28 @@
+import type { Effect } from "effect";
+import { Schema } from "effect";
+
 import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "@zotlit/item-query";
+import {
+  cliLiterals,
+  cliMap,
+  cliParams,
+  decodeCliParams,
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import type {
+  CliData,
+  CliRejection,
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import {
   ANNOTATION_GUIDE_SECTIONS,
   ANNOTATION_GUIDE_EXAMPLES,
 } from "./annotation-guide.ts";
+import { queryFlags } from "./flags.ts";
 
-import { queryFlags } from "#obsidian/item-query/contract.ts";
-import { INLINE_MAX_BYTES } from "#obsidian/item-query/delivery.ts";
 import {
   DEFAULT_CLI_LIMIT,
   DIAGNOSTIC_HINTS,
+  INLINE_MAX_BYTES,
   QUERY_CANCEL_COMMAND,
   QUERY_COMMAND,
   QUERY_GUIDE_COMMAND,
@@ -713,3 +726,21 @@ export function renderGuide(topic: GuideTopic | null): string {
 }
 
 examples.push(...ANNOTATION_GUIDE_EXAMPLES);
+
+const guideParams = cliParams({
+  topic: Schema.optionalKey(
+    cliLiterals(
+      GUIDE_TOPIC_NAMES,
+      (input) =>
+        `topic '${input}' is not a guide topic: use ${GUIDE_TOPIC_NAMES.join(", ")}.`,
+    ),
+  ),
+}).pipe(cliMap(({ topic }): GuideTopic | null => topic ?? null));
+
+export function decodeGuideArguments(
+  params: CliData,
+): Effect.Effect<GuideTopic | null, CliRejection> {
+  return decodeCliParams(params, guideParams, {
+    command: QUERY_GUIDE_COMMAND,
+  });
+}

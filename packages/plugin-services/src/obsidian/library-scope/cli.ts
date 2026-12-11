@@ -5,17 +5,17 @@ import type {
   CliCommandHandler,
   CliHost,
 } from "@zotlit/obsidian-kit/cli-command.ts";
-import {
-  catchRejection,
-  decodeCliParams,
-  noCliParams,
-} from "@zotlit/obsidian-kit/cli-params.ts";
-import type { CliRejection } from "@zotlit/obsidian-kit/cli-params.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   INVALID_ARGUMENT_HINT,
   createCliDiagnostics,
 } from "@zotlit/obsidian-kit/worker/cli-diagnostic.ts";
+import {
+  catchRejection,
+  decodeCliParams,
+  noCliParams,
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import type { CliRejection } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 
 import { LibraryScope } from "./service.ts";
 

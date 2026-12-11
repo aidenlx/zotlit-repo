@@ -10,6 +10,10 @@ import type { CliData, CliFlag, CliFlags, TFile } from "obsidian";
 import { normalizePath } from "obsidian";
 
 import type { VersionedCliHost } from "@zotlit/obsidian-kit/cli-command.ts";
+import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
+import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
+import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   catchRejection,
   cliMap,
@@ -19,12 +23,8 @@ import {
   cliVariants,
   decodeCliParams,
   rejectionText,
-} from "@zotlit/obsidian-kit/cli-params.ts";
-import type { CliParamName } from "@zotlit/obsidian-kit/cli-params.ts";
-import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
-import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
+import type { CliParamName } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { Settings } from "@zotlit/plugin-services/core/settings/schema.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";

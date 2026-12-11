@@ -8,25 +8,25 @@ import type { CliData, CliFlags } from "obsidian";
 
 import type { ItemQueryReader } from "@zotlit/db/item-query";
 import type { CliHost } from "@zotlit/obsidian-kit/cli-command.ts";
+import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
   cliMap,
   cliParams,
   cliSwitch,
   decodeCliParams,
   rejectionText,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import type {
   CliOutput,
   CliRejection,
-} from "@zotlit/obsidian-kit/cli-params.ts";
-import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { monotonicMillis } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { decodeJson, encodeJson } from "@zotlit/shared/json";
 
-import { queryFlags } from "#obsidian/item-query/contract.ts";
-import { queryDecoder } from "#obsidian/item-query/decode.ts";
 import { QueryService } from "#obsidian/item-query/service.ts";
+import { queryDecoder } from "#worker/item-query/decode.ts";
+import { queryFlags } from "#worker/item-query/flags.ts";
 
 export const QUERY_MEASURE_COMMAND = "zotlit:query-measure" as const;
 

@@ -6,7 +6,7 @@ import {
   decodeCliParams,
   noCliParams,
   rejectionText,
-} from "@zotlit/obsidian-kit/cli-params.ts";
+} from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { encodePrettyJson } from "@zotlit/shared/json";
 

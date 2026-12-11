@@ -26,9 +26,7 @@ import type { QueryAnswerPart } from "@zotlit/zotero-reads/contract/rpc.ts";
 import { QueryFailed } from "@zotlit/zotero-reads/contract/rpc.ts";
 
 import { ExportFileError } from "#core/item-query/export-files.ts";
-import { fileReceipt } from "#worker/item-query/contract.ts";
-
-export const INLINE_MAX_BYTES = 1024 * 1024;
+import { fileReceipt, INLINE_MAX_BYTES } from "#worker/item-query/contract.ts";
 
 export type AnswerTarget =
   | { readonly kind: "inline" }

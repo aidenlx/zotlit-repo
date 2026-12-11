@@ -1,7 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect, Scheduler } from "effect";
 import { isAbsolute } from "node:path";
-import type { CliData } from "obsidian";
 import { describe, expect } from "vitest";
 
 import { openScenarioDatabase } from "@zotlit/db-testing/scenario";
@@ -10,15 +9,16 @@ import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { ItemQueryScheduler } from "@zotlit/item-query";
+import type { CliData } from "@zotlit/obsidian-kit/worker/cli-params.ts";
 import { MY_LIBRARY_SCOPE } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import {
   ANNOTATION_GUIDE_EXAMPLES,
   ANNOTATION_GUIDE_FILTERS,
 } from "./annotation-guide.ts";
+import { queryDecoder } from "./decode.ts";
 
 import { answerText } from "#__fixtures__/item-query/answer-text.ts";
-import { queryDecoder } from "#obsidian/item-query/decode.ts";
 import { QUERY_COMMAND } from "#worker/item-query/contract.ts";
 
 const IDENTITY = {
