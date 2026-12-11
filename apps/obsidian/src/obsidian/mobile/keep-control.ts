@@ -29,26 +29,11 @@ import { itemKeyOf, SOURCE_OWNER } from "./open-attachment.ts";
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
 
-/**
- * The Zotero item of the PDF that a source view of ZotLit shows, named from
- * the source key (the indexed attachment key) by the lookup that Open uses.
- *
- * | Kind | Why |
- * |---|---|
- * | `item` | The top-level item that holds the PDF, by its Indexed Key. |
- * | `unnamed` | The replica cannot name the item, so nothing can be kept. |
- */
-export type SourceItem =
+type SourceItem =
   | { readonly kind: "item"; readonly itemKey: string }
   | { readonly kind: "unnamed" };
 
-/**
- * What the Keep control in the Reader's toolbar shows for the item of the
- * open PDF. It is a function of the item, the kept set and the download of
- * the item, and holds no state of its own, so the control and the menu of a
- * literature note always show the same.
- */
-export type KeepControlState =
+type KeepControlState =
   | { readonly kind: "unnamed" }
   | { readonly kind: "not-kept"; readonly itemKey: string }
   | { readonly kind: "kept"; readonly itemKey: string }
@@ -63,16 +48,12 @@ export type KeepControlState =
       readonly reason: KeepStop;
     };
 
-/** The state of the control for the item of the open PDF. */
-export function keepControlState(
-  item: SourceItem,
-  status: (itemKey: string) => KeepStatus,
+function keepControlState(
+  itemKey: string,
+  status: KeepStatus,
 ): KeepControlState {
-  if (item.kind === "unnamed") return { kind: "unnamed" };
-  const { itemKey } = item;
-  const current = status(itemKey);
-  if (!current.kept) return { kind: "not-kept", itemKey };
-  const { download } = current;
+  if (!status.kept) return { kind: "not-kept", itemKey };
+  const { download } = status;
   if (download?.state === "running")
     return { kind: "downloading", itemKey, percent: percentOf(download) };
   if (download?.state === "failed")
@@ -82,8 +63,7 @@ export function keepControlState(
 
 const NO_ACTIONS = { signIn: () => {}, open: () => {} };
 
-/** The look of the control in a state, and the text beside its icon. */
-export function keepControlLook(
+function keepControlLook(
   state: KeepControlState,
 ): IconButtonSpec & { readonly text: string } {
   switch (state.kind) {
@@ -128,7 +108,6 @@ export function keepControlLook(
   }
 }
 
-/** What a tap does: keep an item that is not kept, else stop keeping it. */
 function tapOf(state: KeepControlState, keep: KeepOnDeviceShape) {
   switch (state.kind) {
     case "unnamed":
@@ -142,12 +121,8 @@ function tapOf(state: KeepControlState, keep: KeepOnDeviceShape) {
 
 const UNNAMED: SourceItem = { kind: "unnamed" };
 
-export const KEEP_CONTROL_ID = "zotlit-keep-on-device";
+const KEEP_CONTROL_ID = "zotlit-keep-on-device";
 
-/**
- * Keep on this device in the `toolbar-end` of each source view of ZotLit, while
- * the ZotLit Reader is connected. A build that offers no source adds none.
- */
 export const layerKeepControl = Layer.effectDiscard(
   Effect.gen(function* () {
     const keepOption = yield* KeepOnDevice;
@@ -173,7 +148,6 @@ export const layerKeepControl = Layer.effectDiscard(
         }),
       );
     };
-    /** The control asks the replica again when the library changes or becomes readable. */
     const lookups = Stream.mergeAll(
       [
         Stream.succeed(undefined),
@@ -192,8 +166,12 @@ export const layerKeepControl = Layer.effectDiscard(
         Stream.mapEffect(lookups, () => itemOf(key)),
         keep.changes,
       ).pipe(
-        Stream.map(([item]) =>
-          keepControlState(item, (itemKey) => keep.status(itemKey)),
+        Stream.mapEffect(([item]) =>
+          item.kind === "unnamed"
+            ? Effect.succeed<KeepControlState>({ kind: "unnamed" })
+            : Effect.map(keep.status(item.itemKey), (status) =>
+                keepControlState(item.itemKey, status),
+              ),
         ),
       );
 
