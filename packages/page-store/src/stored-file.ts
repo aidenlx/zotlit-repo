@@ -1,10 +1,6 @@
 import type { ChunkStore } from "./chunk-store.ts";
 import { PAGE } from "./chunk-store.ts";
 
-/**
- * A database file of the page store. Written pages stay in memory until
- * `commit`, which puts each changed chunk in one transaction of the row store.
- */
 export class StoredFile {
   readonly name: string;
   readonly #chunks: ChunkStore;

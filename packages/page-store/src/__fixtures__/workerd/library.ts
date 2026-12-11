@@ -24,7 +24,6 @@ const VOCABULARY = Array.from({ length: 4000 }, () =>
   ).join(""),
 );
 
-/** Inserts one wave of journal articles into a replica, as one Web API page does, and returns the item count. */
 export function libraryWave(db: ZoteroDatabase, wave: number): number {
   const next = random(wave + 1);
   const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
