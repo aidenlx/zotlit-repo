@@ -21,7 +21,12 @@ import type { FileLocation } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
-import type { AnnotationSources, Attachment, Item } from "@zotlit/db";
+import type {
+  AnnotationSources,
+  Attachment,
+  AttachmentFile,
+  Item,
+} from "@zotlit/db";
 import {
   noticeContentOf,
   testNotifier,
@@ -56,7 +61,10 @@ import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { RangedSource } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  Md5,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
@@ -193,11 +201,19 @@ interface Stand {
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
   /** Sources that the build offers besides those of a Mobile build. */
   readonly sources?: readonly FileSyncSource[];
+  /** The store that Keep gets, made from the store over the folder. */
+  readonly store?: (
+    store: AttachmentStore["Service"],
+  ) => AttachmentStore["Service"];
 }
 
 interface KeepLibrary {
   readonly items: Map<string, number>;
   readonly attachments: Map<number, Attachment[]>;
+  /** The md5 and mtime that the replica names, by indexed key. */
+  readonly files: Map<string, AttachmentFile>;
+  /** How many reads of an attachment's file the replica answered. */
+  fileReads: number;
 }
 
 const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
@@ -209,6 +225,8 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
   const library: KeepLibrary = {
     items: new Map([[ITEM, ITEM_ID]]),
     attachments: new Map<number, Attachment[]>([[ITEM_ID, [pdf(FIRST)]]]),
+    files: new Map(),
+    fileReads: 0,
   };
   const account = {
     plan: "active" as AccountPlanState,
@@ -236,7 +254,7 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
       ),
       Layer.provide([
         notifier.layer,
-        Layer.succeed(AttachmentStore, store),
+        Layer.succeed(AttachmentStore, stand.store?.(store) ?? store),
         layerDeviceStorageFrom({
           loadLocalStorage: (key) => device.get(key) ?? null,
           saveLocalStorage: (key, value) => {
@@ -267,6 +285,11 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
                 Effect.succeed(
                   library.attachments.get(itemID) ?? [],
                 )) as Reads["AttachmentsAt"],
+              AttachmentFile: (({ attachmentKey }) =>
+                Effect.sync(() => {
+                  library.fileReads++;
+                  return library.files.get(attachmentKey) ?? null;
+                })) as Reads["AttachmentFile"],
             }),
           }),
         ),
@@ -1605,40 +1628,57 @@ it.effect(
 
 /**
  * Zotero storage as a whole source of each file in `FILES`: `answer` can
- * give a reason in place of the file. Each download is counted.
+ * give a reason in place of the file, or a download that is not the file
+ * the library names. Each download is counted, and `log` records each
+ * locate and download in order.
  */
 function wholeSource(
   downloads: string[],
-  answer: (key: string) => "file" | "over-size-limit" = () => "file",
+  answer: (key: string) => "file" | "over-size-limit" | "changed" = () =>
+    "file",
+  log: string[] = [],
 ): FileSyncSource {
   return {
     id: "zotero-storage",
     shape: "whole",
     need: Effect.succeed(null),
     locate: ({ key }) =>
-      Effect.sync(() =>
-        answer(key) === "over-size-limit"
-          ? {
-              kind: "unavailable",
-              reason: {
-                kind: "over-size-limit",
-                size: WHOLE_FILE_LIMIT + 1,
-                limit: WHOLE_FILE_LIMIT,
+      Effect.sync(() => {
+        log.push(`locate ${key}`);
+        return key;
+      }).pipe(
+        Effect.map((key) =>
+          answer(key) === "over-size-limit"
+            ? {
+                kind: "unavailable",
+                reason: {
+                  kind: "over-size-limit",
+                  size: WHOLE_FILE_LIMIT + 1,
+                  limit: WHOLE_FILE_LIMIT,
+                },
+              }
+            : {
+                kind: "file",
+                name: `${key}.pdf`,
+                source: {
+                  kind: "whole",
+                  md5: FILES[key]!.md5,
+                  size: FILES[key]!.bytes.byteLength,
+                  download: Effect.suspend(() => {
+                    downloads.push(key);
+                    log.push(`download ${key}`);
+                    return answer(key) === "changed"
+                      ? Effect.fail(
+                          SourceReadFailed.make({
+                            reason: "changed",
+                            message: "not the file the library names",
+                          }),
+                        )
+                      : Effect.succeed(FILES[key]!.bytes);
+                  }),
+                },
               },
-            }
-          : {
-              kind: "file",
-              name: `${key}.pdf`,
-              source: {
-                kind: "whole",
-                md5: FILES[key]!.md5,
-                size: FILES[key]!.bytes.byteLength,
-                download: Effect.sync(() => {
-                  downloads.push(key);
-                  return FILES[key]!.bytes;
-                }),
-              },
-            },
+        ),
       ),
   };
 }
@@ -1724,6 +1764,130 @@ it.effect(
         kept: [GROUP_ITEM],
         downloads: [],
         outcome: m.keep_stop_over_size({ limit: 20 }),
+      });
+    }),
+);
+
+it.effect(
+  "asks Zotero storage for each file of an item just before its download, one file at a time",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const downloads: string[] = [];
+      const log: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads, () => "file", log)],
+      });
+      t.library.items.set(GROUP_ITEM, 8);
+      t.library.attachments.set(8, [
+        pdf(FIRST, { groupID: 118, indexedKey: `${FIRST}g118` }),
+        pdf(LATER, { groupID: 118, indexedKey: `${LATER}g118` }),
+      ]);
+      const keep = someKeep(t.keep);
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      expect({ log, status: keep.status(GROUP_ITEM) }).toEqual({
+        log: [
+          `locate ${FIRST}`,
+          `download ${FIRST}`,
+          `locate ${LATER}`,
+          `download ${LATER}`,
+        ],
+        status: { kept: true, download: { state: "done", files: 2 } },
+      });
+    }),
+);
+
+it.effect(
+  "downloads a file that was not the file the library names only once while the library names the same md5 and mtime, also at Retry, and again once they change",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads, () => "changed")],
+      });
+      withGroupItem(t);
+      const named = { md5: FILES[FIRST]!.md5, mtime: 1, size: null };
+      t.library.files.set(`${FIRST}g118`, named);
+      const keep = someKeep(t.keep);
+      const fillOnce = Effect.gen(function* () {
+        const reads = t.library.fileReads;
+        yield* PubSub.publish(t.events, { _tag: "changed" });
+        yield* fireTriggers;
+        const read = yield* until(() => t.library.fileReads > reads);
+        yield* groupSettled(keep);
+        return read;
+      });
+
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      const first = [...downloads];
+      const filled = yield* fillOnce;
+      const afterFill = [...downloads];
+      const menu = rowsOf(keep, GROUP_ITEM);
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      const afterRetry = [...downloads];
+      const retryNotice = titles(t.notifier).at(-1);
+      t.library.files.set(`${FIRST}g118`, { ...named, mtime: 2 });
+      const changed = yield* fillOnce;
+
+      expect({
+        first,
+        filled,
+        afterFill,
+        status: keep.status(GROUP_ITEM),
+        menu,
+        afterRetry,
+        retryNotice,
+        changed,
+        afterChange: downloads,
+      }).toEqual({
+        first: [FIRST],
+        filled: true,
+        afterFill: [FIRST],
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "file-changed" },
+        },
+        menu: [
+          { title: m.keep_menu_keep(), checked: true },
+          { title: m.keep_menu_retry(), checked: false },
+        ],
+        afterRetry: [FIRST],
+        retryNotice: m.keep_stop_file_changed(),
+        changed: true,
+        afterChange: [FIRST, FIRST],
+      });
+    }),
+);
+
+it.effect(
+  "stops as store-failed when the store lacks part of a whole download after its write",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads)],
+        store: (store) => ({ ...store, write: () => Effect.void }),
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      expect({
+        downloads,
+        status: keep.status(GROUP_ITEM),
+        notice: titles(t.notifier).at(-1),
+      }).toEqual({
+        downloads: [FIRST],
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "store-failed" },
+        },
+        notice: m.keep_stop_store_failed(),
       });
     }),
 );
