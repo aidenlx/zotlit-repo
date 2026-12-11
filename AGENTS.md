@@ -22,7 +22,7 @@ To refresh a vendored Zotero schema or pdf.js type definition, use `node package
 Run commands from the repository root.
 
 - **Iterate.** Run a package’s single test file with its own Vitest config. Check types and lint with `pnpm lint:files <paths>`. Use `pnpm exec turbo run <task> --filter=<package>` for package builds and tests so prerequisite generators run. `pnpm lint` covers the whole repository.
-- **Verify.** `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. Edit the desktop `mainJsBytes` in `packages/scripts/lib/shell/plugins.ts` only when `pnpm check:bundle` fails on it, and then set it to the measured size plus 4,096 B. `pnpm quality:fix` applies lint and formatting fixes.
+- **Verify.** `pnpm verify` checks the changed packages and dependents, generated artifacts, formatting, types, tests, and bundle budgets. Edit a bundle size line in `packages/scripts/lib/shell/plugins.ts` only when `pnpm check:bundle` fails on it, and then set it to the measured size plus 5 percent, rounded up to a multiple of 10,000 B. `pnpm quality:fix` applies lint and formatting fixes.
 - **Release.** `pnpm verify --release` adds the release checks and the full local End-to-end Run; `mise run startup` measures host start-up. `pnpm release` commits the versions and opens the Release PR to `next` (`--base stable` for a stable hotfix). The release ESLint config and root TypeScript alias belong to the Obsidian scanner. See [ADR 0020](docs/adr/0020-obsidian-guideline-review-runs-on-eslint-at-release.md).
 
 ### Testing
