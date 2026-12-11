@@ -1,12 +1,17 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { Attachment } from "#lib/zt-attach.ts";
-import { sql } from "drizzle-orm";
+import type { Attachment, AttachmentFile } from "#lib/zt-attach.ts";
+import { and, eq, notExists, sql } from "drizzle-orm";
+import { Schema } from "effect";
 
+import { Md5 } from "@zotlit/zotero-api";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
 import { defineQuery, defineKeyedQuery, itemIDOfKey } from "./_shared.ts";
 import { libraryGroupID } from "./libraries.ts";
+
+import { deletedItems, itemAttachments, items } from "#drizzle/schema.ts";
+import { readDatabaseLayout } from "#layout/index.ts";
 
 const attachmentFindOptions = {
   columns: {
@@ -199,4 +204,58 @@ export function getAttachmentByItemId(
 ): Attachment | null {
   const row = attachmentByItemIdQuery.prepared(db).all({ itemID })[0];
   return row ? toAttachment(row) : null;
+}
+
+const attachmentFileQuery = defineQuery<{ libraryID: number; key: string }>()(
+  (db, { placeholder }, { sizes }: { sizes: boolean }) =>
+    db
+      .select({
+        md5: itemAttachments.storageHash,
+        mtime: itemAttachments.storageModTime,
+        size: sizes
+          ? sql<
+              number | null
+            >`(select size from replicaFileSizes as s where s.itemID = ${itemAttachments.itemID})`.mapWith(
+              Number,
+            )
+          : sql<number | null>`null`,
+      })
+      .from(itemAttachments)
+      .innerJoin(items, eq(items.itemID, itemAttachments.itemID))
+      .where(
+        and(
+          eq(items.libraryID, placeholder("libraryID")),
+          eq(items.key, placeholder("key")),
+          notExists(
+            db
+              .select({ itemID: deletedItems.itemID })
+              .from(deletedItems)
+              .where(eq(deletedItems.itemID, items.itemID)),
+          ),
+        ),
+      ),
+);
+
+const isMd5 = Schema.is(Md5);
+
+/**
+ * The file that the library names for the attachment `key`, or `null` when
+ * it names none: the attachment is missing or in the trash, or its md5 or
+ * mtime is not known. The size is read only on a copy that keeps sizes (the
+ * Web Library Replica).
+ */
+export function getAttachmentFile(
+  db: ZoteroDatabase,
+  libraryID: number,
+  key: string,
+): AttachmentFile | null {
+  const sizes = readDatabaseLayout(db).has("replicaFileSizes", "size");
+  const row = attachmentFileQuery
+    .prepared(db, { sizes })
+    .all({ libraryID, key })[0];
+  if (!row || !isMd5(row.md5)) return null;
+  const mtime = Number(row.mtime);
+  if (row.mtime === null || !Number.isSafeInteger(mtime) || mtime < 0)
+    return null;
+  return { md5: row.md5, mtime, size: row.size };
 }

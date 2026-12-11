@@ -84,6 +84,7 @@ export {
 } from "./queries/annotations.ts";
 export {
   getAttachmentByItemId,
+  getAttachmentFile,
   getAttachmentPage,
   getAttachmentByKey,
   getAttachmentsByKey,
