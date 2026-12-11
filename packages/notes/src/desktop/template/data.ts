@@ -255,17 +255,14 @@ function renderAnnotationCitation(
 export const excerptImageContext = (
   settings: Pick<Settings, "attachment.import" | "attachment.folder-path">,
   litNotePath: string | null,
-): Effect.Effect<ExcerptImageContext, TemplateDataError, FileManager> => {
+): Effect.Effect<ExcerptImageContext, never, Vault> => {
   const folderPath = settings["attachment.folder-path"];
   if (!settings["attachment.import"])
     return Effect.succeed({ kind: "file-url" });
   if (!folderPath && litNotePath === null)
     return Effect.succeed({ kind: "not-imported" });
-  return attachmentFolderPath(folderPath, litNotePath ?? undefined).pipe(
-    Effect.mapBoth({
-      onFailure: ({ cause }) => failed(cause),
-      onSuccess: (folderPath) => ({ kind: "vault" as const, folderPath }),
-    }),
+  return attachmentFolderPath(folderPath, litNotePath ?? "").pipe(
+    Effect.map((folderPath) => ({ kind: "vault" as const, folderPath })),
   );
 };
 

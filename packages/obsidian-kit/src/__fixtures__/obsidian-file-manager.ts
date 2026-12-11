@@ -42,10 +42,6 @@ export class MemoryFileManager implements FileManagerSource {
     return `[[${file.path}${subpath}${alias ? `|${alias}` : ""}]]`;
   }
 
-  async getAvailablePathForAttachment(filename: string): Promise<string> {
-    return filename;
-  }
-
   readonly trashed: TAbstractFile[] = [];
 
   async trashFile(file: TAbstractFile): Promise<void> {

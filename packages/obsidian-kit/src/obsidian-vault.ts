@@ -64,6 +64,7 @@ export type VaultSource = Pick<
   | "getMarkdownFiles"
 > & {
   readonly adapter: Pick<DataAdapter, "read" | "getResourcePath">;
+  getConfig(key: "attachmentFolderPath"): string;
 } & ObsidianEventEmitter;
 
 export interface VaultShape {
@@ -102,6 +103,8 @@ export interface VaultShape {
     path: string,
   ): Effect.Effect<TAbstractFile | null>;
   readonly getMarkdownFiles: Effect.Effect<TFile[]>;
+  /** The setting "Default location for new attachments": "/", "./", "./<folder>" or a folder path. */
+  readonly attachmentLocation: Effect.Effect<string>;
   readonly changes: Stream.Stream<VaultEvent>;
 }
 
@@ -230,6 +233,9 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     ),
     getMarkdownFiles: Effect.sync(() => source.getMarkdownFiles()).pipe(
       Effect.withSpan("Vault.getMarkdownFiles"),
+    ),
+    attachmentLocation: Effect.sync(() =>
+      source.getConfig("attachmentFolderPath"),
     ),
     changes: events.stream,
   });
