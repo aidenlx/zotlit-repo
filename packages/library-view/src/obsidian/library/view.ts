@@ -209,7 +209,8 @@ export class LibraryView extends ItemView {
     this.#moves = latestSlot(runner.run);
     const workspace = runner.runSync(Workspace);
     this.scope = new Scope(deps.app.scope);
-    this.contentEl.addClass("zt-root", "zt-library-view");
+    this.contentEl.addClass("zt-root", "zt-library-view", cn("zt:group/root"));
+    this.contentEl.toggleAttribute("data-mobile", Platform.isMobile);
     this.contentEl.dataset.libraryView = "";
     this.welcome = Option.getOrNull(
       Option.map(deps.welcome, (open) =>
@@ -463,7 +464,7 @@ export class LibraryView extends ItemView {
     });
     const treePane = top.createDiv({
       cls: cn(
-        "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:in-[.is-mobile]:@max-xl:w-72 zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
+        "zt:relative zt:hidden zt:w-[var(--zt-library-tree-width,14rem)] zt:group-data-mobile/root:@max-xl:w-72 zt:shrink-0 zt:flex-col zt:@max-xl:border-e-(length:--border-width) zt:border-(--divider-color) zt:bg-(--background-primary) zt:@xl:flex zt:@xl:group-data-tree-collapsed:hidden zt:@max-xl:group-data-tree-open:flex zt:@max-xl:absolute zt:@max-xl:inset-y-0 zt:@max-xl:start-0 zt:@max-xl:max-w-[85%] zt:@max-xl:z-(--layer-popover) zt:@max-xl:shadow-(--shadow-s)",
       ),
       attr: { "data-library-tree": "" },
     });
