@@ -198,8 +198,6 @@ describe("the Web API captures", () => {
       charset: 1,
       filename: 1,
       path: 1,
-      md5: 5,
-      mtime: "1",
       lastRead: "1",
       annotationType: 1,
       annotationAuthorName: 1,

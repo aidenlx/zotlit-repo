@@ -86,6 +86,8 @@ const shapeGuard = (ast: SchemaAST.AST): Guard => {
       return (input) => typeof input === "boolean";
     case "Null":
       return (input) => input === null;
+    case "Unknown":
+      return () => true;
     case "Literal": {
       const literal = ast.literal;
       return (input) => input === literal;
