@@ -1,6 +1,6 @@
 # Coding standards
 
-Review-only policy index for apps/zotero. Load these during standards review. Apply the root standards too; local exceptions have the scope stated below. Keep implementation context in `AGENTS.md`.
+Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Apply the root standards too; local exceptions have the scope stated below. Keep implementation context in `AGENTS.md`.
 
 ## Policies
 
@@ -11,12 +11,4 @@ Review-only policy index for apps/zotero. Load these during standards review. Ap
 
 ## Logging
 
-Import `getLogger` directly from `@logtape/logtape` with a category rooted at `["zotlit", "zotero", ...]`.
-
-```ts
-import { getLogger } from "@logtape/logtape";
-
-const logger = getLogger(["zotlit", "zotero", "reader"]);
-```
-
-This package is the app, so it owns `configure()` — `setupLogging()` in `src/lib/logger.ts` is the only call site. Never call it from feature code.
+Log with `getLogger` from `@logtape/logtape` under `["zotlit", "zotero", ...]`. Only `setupLogging()` in `src/lib/logger.ts` calls `configure()`.

@@ -1,7 +1,5 @@
 # Resource disposal
 
-Explicit Resource Management is stage-4 and available in every runtime this repo targets.
-
 `using` / `await using` for scope-bound lifetime. Manual `[Symbol.asyncDispose]()` for field-stored resources or conditional disposal. Prefix with underscore when the binding exists only for its disposal side-effect (`using _harness = harness`).
 
 `Disposable` when cleanup is synchronous; `AsyncDisposable` only when disposal genuinely awaits. A synchronous body wrapped in `Promise.resolve()` just to satisfy `AsyncDisposable` is the smell — use `Symbol.dispose` and let `AsyncDisposableStack.use()` handle it.

@@ -1,13 +1,7 @@
 # Tautological tests
 
-- **Independent oracles:** Derive expected values, membership, and counts from worked examples or known-good fixtures; keep them independent of returned results and production algorithms.
-- **Distinctive markers:** Assert on a value the starting fixture lacks, so an edit that never reached the output fails.
 - **Faithful fakes:** A fake answers only what its request asks, and causes the effects the real dependency causes, in its order and timing. A fake that returns every field whatever the request names hides a request that asks for too little. A fake that leaves out a boundary effect, or resolves synchronously where the real boundary waits, hides code that depends on order; drive async boundary timing with Effect's `TestClock` or a completion signal ([Test timing](test-timing.md)), and test host UI primitives such as Obsidian's `Menu` and `Scope` in the running app ([UI testing](ui-testing.md)). A fake leaves the work of the code under test to that code: a fixture proxy that joins calls for the core hides a core that does not join them.
-- **Mock echoes:** Assert the real code's decisions, transformations, or effects, rather than a mocked value passing through unchanged.
 - **Declaration mirrors:** Exercise registered actions and the module that decides what a control shows, rather than asserting definition literals. A rendered control is exercised where it really renders: the running app.
 - **Canonical sources:** Authoritative declarations are valid oracles for consumers. Pin exact translated copy at the translation boundary; consumers use canonical messages.
-- **Consumer boundaries:** Verify wiring through the real consumer lifecycle. Direct hook calls establish hook behavior only; generated output must work when consumed.
-- **Change detectors:** Assert on observable behavior, not implementation structure. A test that breaks on a refactor that preserves output tests the shape of the code, not its correctness.
-- **Bulk output:** Parse or index artifacts once, then compare relevant keys and fields. Keep whole-output scans constant per artifact as the expected collection grows.
 - **Mutants:** In Vitest packages, run `pnpm mutate <file…>` on the source under review. Classify each survivor as a test gap or an equivalent mutant.
-- **Duplicate coverage:** Keep detailed behavior tests in the owning module and integration tests at consumers. Before deleting a duplicate, identify the retained test that catches the same regression.
+- **Consumers and duplicates:** Prove generated output where it is consumed. Before you delete a duplicate test, name the kept test that catches the same regression.

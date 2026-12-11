@@ -1,9 +1,8 @@
 # Coding standards
 
-Review-only policy index for repository. Load these during standards review. Keep implementation context in `AGENTS.md`.
+Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Keep implementation context in `AGENTS.md`.
 
-Record each meaningful agent mistake in the relevant policy on its first occurrence, through a direct edit.
-State the expected behavior and what the reviewer must check.
+When an agent mistake repeats, run `/pstack:correct`. A policy keeps only a judgment call that no check can make.
 
 ## Policies
 
@@ -21,8 +20,6 @@ State the expected behavior and what the reviewer must check.
 - [Provided capabilities](policies/provided-capabilities.md)
 - [Deep modules](policies/pure-logic.md)
 - [Resource disposal](policies/resource-disposal.md)
-- [Root fixes](policies/root-fixes.md)
-- [Simplicity](policies/simplicity.md)
 - [Tautological tests](policies/tautological-tests.md)
 - [Test isolation](policies/test-isolation.md)
 - [Test timing](policies/test-timing.md)

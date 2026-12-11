@@ -13,7 +13,3 @@ A script that agents run prints plain text. A pass prints one result line. A fai
 Expose a guide subcommand that renders reference sections from the handler's own constants and vocabularies — the Template Workbench `guide.ts` is the pattern.
 
 Fail each handler with an `Error` whose message the caller can act on.
-
-## Placement
-
-CLI help text and reference live next to the implementation, in the same package, as hardcoded English. A help string built from exported constants stays current when the constants change.
