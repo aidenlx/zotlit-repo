@@ -48,6 +48,7 @@ import {
 const ITEM = "PRNT2345";
 const FIRST = "ATTA2345";
 const LATER = "ATTB2345";
+const THIRD = "ATTC2345";
 const ITEM_ID = 7;
 
 const bytesOf = (size: number, seed: number) =>
@@ -61,6 +62,10 @@ const FILES: Record<string, { bytes: Uint8Array; md5: Md5 }> = {
   [LATER]: {
     bytes: bytesOf(24, 7),
     md5: Schema.decodeSync(Md5)("b".repeat(32)),
+  },
+  [THIRD]: {
+    bytes: bytesOf(56, 11),
+    md5: Schema.decodeSync(Md5)("d".repeat(32)),
   },
 };
 
@@ -643,6 +648,36 @@ it.effect(
           locates: [FIRST],
         },
       );
+    }),
+);
+
+it.effect(
+  "counts the bytes of all PDFs of the item, so its percentage never goes down",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const t = yield* keepWith();
+      t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER), pdf(THIRD)]);
+      const keep = someKeep(t.keep);
+
+      yield* keep.keep(ITEM);
+      yield* settled(keep);
+      const steps = t.notifier.notices[0]!.messages.map((message) => {
+        const progress = noticeContentOf(message).progress;
+        return typeof progress === "object"
+          ? Math.floor((progress.value / progress.max) * 100)
+          : 0;
+      });
+
+      expect({
+        falls: steps.filter((percent, i) => i > 0 && percent < steps[i - 1]!),
+        hundreds: steps.filter((percent) => percent === 100).length,
+        status: keep.status(ITEM),
+      }).toEqual({
+        falls: [],
+        hundreds: 2,
+        status: { kept: true, download: { state: "done", files: 3 } },
+      });
     }),
 );
 

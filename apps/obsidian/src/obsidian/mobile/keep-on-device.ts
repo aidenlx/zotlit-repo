@@ -49,7 +49,10 @@ import {
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import type { StoreFailed } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
-import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  AttachmentStore,
+  presentBytes,
+} from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { changed } from "@zotlit/zotero-reads/client/events.ts";
 import {
   readsReadable,
@@ -303,12 +306,20 @@ export const layerKeepOnDevice = (
           .map(({ key }) => key);
       });
 
-      const fileOf = Effect.fnUntraced(
+      /**
+       * Learns the size of a file before any file of the item downloads: the
+       * store answers a file it names, and ZotLit Cloud the rest. Answers the
+       * download of what the store lacks, or null for a whole stored file.
+       */
+      const sizeOf = Effect.fnUntraced(
         function* (
           attachmentKey: string,
           itemKey: string,
           report: (event: DownloadEvent) => Effect.Effect<void>,
-        ): Effect.fn.Return<void, KeepStop | StoreFailed> {
+        ): Effect.fn.Return<
+          { readonly download: Effect.Effect<void, KeepStop> } | null,
+          KeepStop | StoreFailed
+        > {
           const stored = yield* store.find(attachmentKey);
           if (Option.isSome(stored)) {
             const { file, owner } = stored.value;
@@ -319,7 +330,8 @@ export const layerKeepOnDevice = (
                 done: file.size,
                 total: file.size,
               });
-              return yield* report({ kind: "finish" });
+              yield* report({ kind: "finish" });
+              return null;
             }
           }
           const state = Option.isSome(plan)
@@ -344,7 +356,12 @@ export const layerKeepOnDevice = (
             yield* store.drop(stored.value.file);
           const owner = { attachmentKey, itemKey, name: answer.name };
           const presence = yield* store.open(located, owner);
-          yield* fillFile(
+          yield* report({
+            kind: "start",
+            done: presentBytes(presence),
+            total: located.size,
+          });
+          const download = fillFile(
             {
               store,
               file: located,
@@ -355,12 +372,13 @@ export const layerKeepOnDevice = (
             report,
             options,
           ).pipe(
-            Effect.mapError((error) =>
+            Effect.mapError((error): KeepStop =>
               error._tag === "SourceReadFailed"
                 ? READ_STOP[error.reason]
                 : "store-failed",
             ),
           );
+          return { download };
         },
         Effect.catchTag("StoreFailed", () =>
           Effect.fail<KeepStop>("store-failed"),
@@ -381,7 +399,11 @@ export const layerKeepOnDevice = (
               ),
             ),
           );
-          const unread: FileDownload = { state: "failed", reason: "failed" };
+          const unread: FileDownload = {
+            state: "failed",
+            reason: "failed",
+            total: 0,
+          };
           const items = new Map<string, FileDownload>(
             pdfs === null
               ? [["", unread]]
@@ -389,18 +411,30 @@ export const layerKeepOnDevice = (
           );
           downloads.set(itemKey, items);
           yield* onChange;
+          const reportOf = (key: string) => (event: DownloadEvent) =>
+            Effect.andThen(
+              Effect.sync(() => {
+                items.set(key, stepDownload(items.get(key) ?? QUEUED, event));
+              }),
+              onChange,
+            );
+          const sized: [string, Effect.Effect<void, KeepStop>][] = [];
           for (const key of pdfs ?? []) {
-            const report = (event: DownloadEvent) =>
-              Effect.andThen(
-                Effect.sync(() => {
-                  items.set(key, stepDownload(items.get(key) ?? QUEUED, event));
-                }),
-                onChange,
-              );
-            yield* oneFile
-              .withPermits(1)(fileOf(key, itemKey, report))
-              .pipe(Effect.catch((reason) => report({ kind: "fail", reason })));
+            const next = yield* sizeOf(key, itemKey, reportOf(key)).pipe(
+              Effect.catch((reason) =>
+                Effect.as(reportOf(key)({ kind: "fail", reason }), null),
+              ),
+            );
+            if (next !== null) sized.push([key, next.download]);
           }
+          for (const [key, download] of sized)
+            yield* oneFile
+              .withPermits(1)(download)
+              .pipe(
+                Effect.catch((reason) =>
+                  reportOf(key)({ kind: "fail", reason }),
+                ),
+              );
         }).pipe(
           Effect.onInterrupt(() =>
             Effect.sync(() => {
@@ -426,7 +460,9 @@ export const layerKeepOnDevice = (
               progress:
                 download?.state === "running" && download.total > 0
                   ? { value: download.done, max: download.total }
-                  : "indeterminate",
+                  : download?.state === "done"
+                    ? { value: 1, max: 1 }
+                    : "indeterminate",
               actions: [
                 {
                   label: m.modal_cancel(),

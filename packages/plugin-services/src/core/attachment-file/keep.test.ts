@@ -78,12 +78,12 @@ describe("a download", () => {
         { kind: "start", done: 0, total: SIZE },
         { kind: "fail", reason: "offline" },
       ],
-      { state: "failed", reason: "offline" },
+      { state: "failed", reason: "offline", total: SIZE },
     ],
     [
       "stops before it starts",
       [{ kind: "fail", reason: "signed-out" }],
-      { state: "failed", reason: "signed-out" },
+      { state: "failed", reason: "signed-out", total: 0 },
     ],
     [
       "is cancelled while it waits",
@@ -117,15 +117,23 @@ describe("a download", () => {
   it("gives the item the state of its files together", () => {
     const running: FileDownload = { state: "running", done: 10, total: 100 };
     const done: FileDownload = { state: "done", total: 50 };
-    const failed: FileDownload = { state: "failed", reason: "not-in-source" };
+    const failed: FileDownload = {
+      state: "failed",
+      reason: "not-in-source",
+      total: 0,
+    };
     expect([
+      itemKeep([done, running]),
       itemKeep([done, running, QUEUED]),
+      itemKeep([running, { state: "failed", reason: "offline", total: 20 }]),
       itemKeep([done, failed]),
       itemKeep([failed, { state: "cancelled" }]),
       itemKeep([done, done]),
       itemKeep([]),
     ]).toEqual([
       { state: "running", done: 60, total: 150 },
+      { state: "running", done: 0, total: 0 },
+      { state: "running", done: 30, total: 120 },
       { state: "failed", reason: "not-in-source" },
       { state: "cancelled" },
       { state: "done", files: 2 },

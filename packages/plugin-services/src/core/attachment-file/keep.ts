@@ -53,7 +53,12 @@ export type FileDownload =
   | { readonly state: "queued" }
   | { readonly state: "running"; readonly done: number; readonly total: number }
   | { readonly state: "done"; readonly total: number }
-  | { readonly state: "failed"; readonly reason: KeepStop }
+  | {
+      readonly state: "failed";
+      readonly reason: KeepStop;
+      /** The size of the file, or 0 when it stopped before its size was known. */
+      readonly total: number;
+    }
   | { readonly state: "cancelled" };
 
 export type DownloadEvent =
@@ -92,7 +97,11 @@ export function stepDownload(
         ? { state: "done", total: download.total }
         : download;
     case "fail":
-      return { state: "failed", reason: event.reason };
+      return {
+        state: "failed",
+        reason: event.reason,
+        total: download.state === "running" ? download.total : 0,
+      };
     case "cancel":
       return { state: "cancelled" };
   }
@@ -105,7 +114,12 @@ export type ItemKeep =
   | { readonly state: "failed"; readonly reason: KeepStop }
   | { readonly state: "cancelled" };
 
-/** A running file makes the item run; otherwise a cancel, then a stop, tells. */
+/**
+ * A running file makes the item run; otherwise a cancel, then a stop, tells.
+ * A running item counts the bytes of all its files once each size is known,
+ * and 0 of 0 while a file still waits for its size, so its share never goes
+ * down: a file that stopped counts as settled, its bytes as done.
+ */
 export function itemKeep(files: Iterable<FileDownload>): ItemKeep {
   const all = [...files];
   let done = 0;
@@ -114,12 +128,14 @@ export function itemKeep(files: Iterable<FileDownload>): ItemKeep {
     if (file.state === "running") {
       done += file.done;
       total += file.total;
-    } else if (file.state === "done") {
+    } else if (file.state === "done" || file.state === "failed") {
       done += file.total;
       total += file.total;
     }
   }
-  if (all.some(({ state }) => state === "queued" || state === "running"))
+  if (all.some(({ state }) => state === "queued"))
+    return { state: "running", done: 0, total: 0 };
+  if (all.some(({ state }) => state === "running"))
     return { state: "running", done, total };
   if (all.some(({ state }) => state === "cancelled"))
     return { state: "cancelled" };
