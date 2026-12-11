@@ -13,8 +13,9 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { layerVaultFrom, Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { FileNotFound } from "@zotlit/plugin-kernel/vault-errors.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 
-import { saveLogArchive } from "./settings-rows.ts";
+import { reportClearLogFile, saveLogArchive } from "./settings-rows.ts";
 
 const LOG = ".obsidian/plugins/zotlit/zotlit.log";
 
@@ -62,6 +63,40 @@ describe("log file actions", () => {
       });
       expect(failure).toBeInstanceOf(FileNotFound);
       expect(failure).toMatchObject({ path: LOG });
+    }),
+  );
+
+  it.effect(
+    "keeps the log file and shows no notice when the clear is cancelled",
+    () =>
+      Effect.gen(function* () {
+        const file = { text: '{"message":"kept"}\n' };
+        const notifier = testNotifier();
+        yield* reportClearLogFile(
+          {
+            write: async (_path, data) => {
+              file.text = data;
+            },
+          },
+          LOG,
+          Effect.succeed(false),
+        ).pipe(Effect.provide(notifier.layer));
+        expect(file.text).toBe('{"message":"kept"}\n');
+        expect(notifier.notices).toEqual([]);
+      }),
+  );
+
+  it.effect("tells the user when the log file cannot be cleared", () =>
+    Effect.gen(function* () {
+      const notifier = testNotifier();
+      yield* reportClearLogFile(
+        { write: () => Promise.reject(new Error("EACCES: permission denied")) },
+        LOG,
+        Effect.succeed(true),
+      ).pipe(Effect.provide(notifier.layer));
+      expect(notifier.notices.map((notice) => notice.messages)).toEqual([
+        [m.notice_log_file_clear_failed()],
+      ]);
     }),
   );
 });

@@ -811,19 +811,22 @@ JavaScript (Eta) 模板受单设备开关保护。开启时会显示确认弹窗
 | <UiLabel name={m.settings_log_to_file_name()} />   | `log.to-file` | 开关     | 关闭   | 无                                                    | 已同步 |
 | <UiLabel name={m.settings_log_open_file_name()} /> | 无            | 操作     | 无     | <UiLabel name={m.settings_log_to_file_name()} /> 开启 | 无     |
 | <UiLabel name={m.settings_log_export_name()} />    | 无            | 操作     | 无     | <UiLabel name={m.settings_log_to_file_name()} /> 开启 | 无     |
+| <UiLabel name={m.settings_log_clear_name()} />     | 无            | 操作     | 无     | <UiLabel name={m.settings_log_to_file_name()} /> 开启 | 无     |
 
 <UiLabel name={m.settings_log_level_name()} /> 选项：
 <UiLabel name={m.settings_log_level_off()} />
 、trace、debug、info、warning、error、fatal。
 
-当 <UiLabel name={m.settings_log_to_file_name()} /> 开启时，日志会追加到插件文件夹内的 `zotlit.log.jsonl` 中。重启或更改日志级别后，该文件会保留已有记录。文件超过 2 MB 时，ZotLit 会删除最旧的记录，保留最新的 1 MB。此时会出现两行额外的操作：
+当 <UiLabel name={m.settings_log_to_file_name()} /> 开启时，日志会追加到插件文件夹内的 `zotlit.log.jsonl` 中。重启或更改日志级别后，该文件会保留已有记录。文件超过 2 MB 时，ZotLit 会删除最旧的记录，保留最新的 1 MB。此时会出现三行额外的操作：
 
 - <UiLabel name={m.settings_log_open_file_name()} />
   ：在系统编辑器中打开 JSONL 日志。
 - <UiLabel name={m.settings_log_export_name()} />
   ：导出日志文件以便分享。
+- <UiLabel name={m.settings_log_clear_name()} />
+  ：确认后删除日志文件中的所有记录。在复现问题前清空，存档就只包含这个问题。之后的日志会继续写入清空后的文件。
 
-当 <UiLabel name={m.settings_log_to_file_name()} /> 关闭时，这两个操作均被禁用。
+当 <UiLabel name={m.settings_log_to_file_name()} /> 关闭时，这些操作均被禁用。
 
 ### 恢复 [#recovery]
 
