@@ -15,14 +15,10 @@ import { APP, buildFacts, bundleWorker, REPOSITORY } from "./bundle.ts";
 const require = createRequire(import.meta.url);
 const viteRequire = createRequire(require.resolve("vite"));
 
-/** What the source digest covers, apart from the content of its files: the build reads each file from the tree it runs in. */
 export interface DigestInputs {
-  /** Repository paths: each source the script holds that git tracks, the package.json of each workspace package it holds, and the build scripts. */
   readonly files: readonly string[];
-  /** `name@version` of each npm package the script holds, and of the bundler. The digest takes their lockfile entries. */
   readonly packages: readonly string[];
-  /** One line for each fact of the build that is not a file: the compiler options of each source, and the build facts other than the commit. */
-  readonly lines: readonly string[];
+  readonly facts: readonly string[];
 }
 
 const SCRIPT = /\.[cm]?[jt]sx?$/u;
@@ -57,8 +53,8 @@ export function digestInputs(bundle: WorkerBundle): DigestInputs {
     npmPackage(require.resolve("vite")),
     npmPackage(viteRequire.resolve("rolldown")),
   ]);
-  const lines: string[] = [];
-  for (const source of bundle.sources) {
+  const facts: string[] = [];
+  for (const source of bundle.sourcePaths) {
     if (source.startsWith(LIBRARIES_DIR + sep)) continue;
     if (source.includes(`${sep}node_modules${sep}`)) {
       packages.add(npmPackage(source));
@@ -70,16 +66,16 @@ export function digestInputs(bundle: WorkerBundle): DigestInputs {
       ? rolldown.resolveTsconfig(source)?.tsconfig.compilerOptions
       : undefined;
     if (options !== undefined)
-      lines.push(
+      facts.push(
         `compiler-options ${repositoryPath(source)} ${JSON.stringify(options)}`,
       );
   }
-  const { commit: _commit, ...facts } = buildFacts();
-  lines.push(`build-facts ${JSON.stringify(facts)}`);
+  const { commit: _commit, ...build } = buildFacts();
+  facts.push(`build-facts ${JSON.stringify(build)}`);
   return {
     files: [...files].toSorted(),
     packages: [...packages].toSorted(),
-    lines,
+    facts,
   };
 }
 
@@ -124,9 +120,6 @@ function blobLines(root: string, files: readonly string[]) {
   return files.map((path, index) => `file ${path} ${blobs[index]}`);
 }
 
-/**
- * The SHA-256 of one line for each input, sorted: the git blob id of each file in `root`, the lockfile entry of each package in `root`, the source digest of the Tokenizer Build in `root` (it gives sqlite-engine.wasm), and the other lines of the inputs.
- */
 export function sourceDigest(
   inputs: DigestInputs,
   root: string = REPOSITORY,
@@ -137,7 +130,7 @@ export function sourceDigest(
         ...blobLines(root, inputs.files),
         ...lockfileLines(root, inputs.packages),
         `tokenizer-build ${tokenizerDigest(root)}`,
-        ...inputs.lines,
+        ...inputs.facts,
       ]
         .toSorted()
         .map((line) => `${line}\n`)

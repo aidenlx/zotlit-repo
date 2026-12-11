@@ -30,7 +30,7 @@ The calls `sync` and `erase` answer when their effects ran: `sync` after the ala
 - The script holds no private code and calls no private service.
 - The Zotero API key lives in memory for one sync only. It is an argument of `sync`. It never goes to storage, to a log, to an error message or to an answer. `src/key.test.ts` searches each row and each captured line for it.
 - No deploy from this repository.
-- The script needs the compatibility flags `nodejs_compat` and `fetch_redirect_error` (effect's fetch client sends `redirect: "error"`). `COMPATIBILITY` in `scripts/bundle.ts` holds them, and the manifest of each build names them.
+- The script needs the compatibility flags `nodejs_compat` and `fetch_redirect_error` (the Zotero Web API client of `@zotlit/web-library` sends `redirect: "error"`). `COMPATIBILITY` in `scripts/bundle.ts` holds them, and the manifest of each build names them.
 
 ## The Cloud Replica Build and its store
 

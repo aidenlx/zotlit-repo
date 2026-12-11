@@ -11,7 +11,6 @@ const require = createRequire(import.meta.url);
 export const APP = join(import.meta.dirname, "..");
 export const REPOSITORY = join(APP, "../..");
 
-/** The compatibility of the Worker script. `fetch_redirect_error` lets effect's fetch client send `redirect: "error"`. */
 export const COMPATIBILITY = {
   compatibilityDate: "2026-12-01",
   compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
@@ -27,8 +26,7 @@ export interface WorkerModule {
 export interface WorkerBundle {
   readonly mainModule: string;
   readonly modules: Readonly<Record<string, WorkerModule>>;
-  /** The absolute path of each file that the modules hold: each bundled module and each WebAssembly module. */
-  readonly sources: readonly string[];
+  readonly sourcePaths: readonly string[];
   readonly exports: readonly string[];
 }
 
@@ -102,7 +100,7 @@ export async function bundleWorker(entry: string): Promise<WorkerBundle> {
         ]),
       ),
     },
-    sources: [
+    sourcePaths: [
       ...worker.moduleIds.filter((id) => !id.startsWith("\0")),
       ...wasm.values(),
     ],

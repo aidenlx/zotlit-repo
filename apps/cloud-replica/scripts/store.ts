@@ -42,7 +42,6 @@ function parseDigest(digest: string): string {
   return digest;
 }
 
-/** Asks the store for the build of a digest. A release that does not exist holds no build: the answer is "absent". */
 export async function lookUp(
   digest: string,
   fetchAsset: typeof fetch = fetch,
@@ -82,7 +81,6 @@ export interface CheckedBuild {
   readonly manifest: Manifest;
 }
 
-/** Checks an unpacked build: it holds the files of SHA256SUMS and no other, each with its sum, the digest that was asked for, and each module of its manifest. */
 export function checkBuild(folder: string, digest: string): CheckedBuild {
   const read = (name: string) => readFileSync(join(folder, name));
   const sums = new Map(
@@ -127,9 +125,6 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
   };
 }
 
-/**
- * Downloads the build of a digest from the store, checks its attestation with `gh attestation verify` (signed by the workflow cloud-replica-build.yml on next of this repository), unpacks it and checks it. The checked build goes to `out`.
- */
 export async function fetchBuild(
   digest: string,
   out: string,

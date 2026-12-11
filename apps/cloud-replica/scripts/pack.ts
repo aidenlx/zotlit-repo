@@ -21,8 +21,7 @@ import { assetName } from "./store.ts";
 
 const DURABLE_OBJECT_CLASS = "Replica";
 const SCRIPT_LIMIT_BYTES = 5_000_000;
-/** Cloudflare's limit of a Worker on a paid plan: 10 MB after gzip. */
-const GZIP_LIMIT_BYTES = 10 * 1024 * 1024;
+const CLOUDFLARE_GZIP_LIMIT_BYTES = 10 * 1024 * 1024;
 const GZIP_OS_UNIX = 3;
 
 export interface Packed {
@@ -83,7 +82,7 @@ export async function pack(out: string): Promise<Packed> {
   const digest = sourceDigest(digestInputs(bundle));
   const code = String(bundle.modules[bundle.mainModule]!.contents);
   const { notice, failures } = await bundledNotice(
-    bundle.sources,
+    bundle.sourcePaths,
     parseSync(bundle.mainModule, code).comments,
     join(REPOSITORY, "licences/manifest.json"),
   );
@@ -111,9 +110,9 @@ export async function pack(out: string): Promise<Packed> {
     throw new Error(
       `${bundle.mainModule} has ${script} B, more than the limit of ${SCRIPT_LIMIT_BYTES} B. Find the module that grew with the moduleIds of the bundle.`,
     );
-  if (gzip > GZIP_LIMIT_BYTES)
+  if (gzip > CLOUDFLARE_GZIP_LIMIT_BYTES)
     throw new Error(
-      `The modules have ${gzip} B after gzip, more than Cloudflare's limit of ${GZIP_LIMIT_BYTES} B.`,
+      `The modules have ${gzip} B after gzip, more than Cloudflare's limit of ${CLOUDFLARE_GZIP_LIMIT_BYTES} B.`,
     );
   const manifest: Manifest = {
     mainModule: bundle.mainModule,
