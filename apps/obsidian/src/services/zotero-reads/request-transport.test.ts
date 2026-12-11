@@ -21,7 +21,6 @@ import {
   webApiConfig,
 } from "@zotlit/zotero-reads/__fixtures__/web-api.ts";
 import { workerChannel } from "@zotlit/zotero-reads/__fixtures__/worker-channel.ts";
-import { startWebWorker } from "@zotlit/zotero-reads/client/web-worker.ts";
 import { serveZoteroReadsReplica } from "@zotlit/zotero-reads/desktop/serve-replica.ts";
 import type { QueryJobRunner } from "@zotlit/zotero-reads/worker/handlers.ts";
 import { serveZoteroReadsWeb } from "@zotlit/zotero-reads/worker/serve-web.ts";
@@ -29,13 +28,18 @@ import { serveZoteroReadsWeb } from "@zotlit/zotero-reads/worker/serve-web.ts";
 import { layerDesktopReplicaRoot } from "./library-source.ts";
 
 import { layerWebReplicaRoot } from "#obsidian/zotero-reads/library-source-web.ts";
-import { ZoteroReadsWebWorker } from "#obsidian/zotero-reads/web-worker-client.ts";
+import {
+  layerZoteroReadsWebWorker,
+  ZoteroReadsWebWorker,
+} from "#obsidian/zotero-reads/web-worker-client.ts";
 
 vi.mock("obsidian", async (load) => ({
   ...(await load<typeof import("obsidian")>()),
   requestUrl: vi.fn(),
 }));
 vi.mock("virtual:zotero-reads-worker", () => ({ default: () => "AwA=" }));
+vi.mock("virtual:zotero-reads-web-worker", () => ({ default: () => "AwA=" }));
+vi.mock("virtual:floor-piece", () => ({ default: () => "AwA=" }));
 
 const folders = mkdtempSync(join(tmpdir(), "zotlit-host-transport-"));
 afterAll(() => rmSync(folders, { recursive: true, force: true }));
@@ -82,28 +86,22 @@ const hostServices = Layer.mergeAll(
       library: Effect.succeed(null),
     }),
   ),
-  Layer.succeed(
+  Layer.effect(
     ZoteroReadsWebWorker,
-    ZoteroReadsWebWorker.of({
-      readWasm: () =>
-        Effect.succeed({
-          kind: "ready",
-          wasm: new Uint8Array(readFileSync(sqliteEngine())),
-          tokenizerVersion: 1,
-        }),
-      start: (engine, options) =>
-        startWebWorker(
-          {
-            code: {
-              source: new Blob(["/* worker */"]),
-              floor: new Blob(["/* floor */"]),
-            },
-            ...engine,
-          },
-          { ...options, storage: "memory" },
-        ),
+    Effect.gen(function* () {
+      const webWorker = yield* ZoteroReadsWebWorker;
+      return ZoteroReadsWebWorker.of({
+        readWasm: () =>
+          Effect.succeed({
+            kind: "ready",
+            wasm: new Uint8Array(readFileSync(sqliteEngine())),
+            tokenizerVersion: 1,
+          }),
+        start: (engine, options) =>
+          webWorker.start(engine, { ...options, storage: "memory" }),
+      });
     }),
-  ),
+  ).pipe(Layer.provide(layerZoteroReadsWebWorker)),
   Layer.mock(ResourcePackPlatform)({}),
   FileSystem.layerNoop({}),
 );
