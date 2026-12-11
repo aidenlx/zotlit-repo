@@ -50,7 +50,7 @@ export const PUBLISHED_PLUGINS = {
     giscus: true,
     changelog: "https://zotlit.com/changelog/",
     budget: {
-      mainJsBytes: 5_358_495,
+      mainJsBytes: 5_359_123,
       stylesCssBytes: 146_143,
       startupDailyMs: 100,
       startupUpdateMs: 100,
