@@ -7,6 +7,7 @@ import { CLOUD_ORIGINS_KEY } from "@zotlit/account/obsidian/storage.ts";
 import { answerCode, startCloud } from "@zotlit/cloud-testing";
 import type { Cloud } from "@zotlit/cloud-testing";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -249,8 +250,11 @@ describe("Open an attachment on Android", () => {
     });
 
     await inObsidian(
-      async ({ app }, { originsKey, origins, marker }) => {
+      async ({ app }, { originsKey, origins, marker, sourceKey }) => {
         app.saveLocalStorage(originsKey, origins);
+        // The researcher chose ZotLit Cloud: with no choice, a signed-out
+        // account reads My Library from Zotero storage.
+        app.saveLocalStorage(sourceKey, "zotlit-cloud");
         await app.vault.adapter.write(
           ".obsidian/plugins/zotlit/mobile-fixture-setup.json",
           JSON.stringify(marker),
@@ -265,6 +269,7 @@ describe("Open an attachment on Android", () => {
           apiOrigin: cloud.apiOrigin,
         },
         marker: { address: zotero.url, key: ZOTERO_KEY },
+        sourceKey: FILE_SYNC_SOURCE_KEY,
       },
     );
     await showLibraryRow(HELD.item);
