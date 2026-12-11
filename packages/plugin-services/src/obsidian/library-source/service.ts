@@ -934,11 +934,11 @@ const makeLibrarySource = (
           )
         : Stream.empty;
       yield* Effect.forkScoped(
-        runSyncSchedule(
-          syncStep(true),
-          SubscriptionRef.changes(active),
-          changes,
-        ),
+        runSyncSchedule(syncStep(true), {
+          active: SubscriptionRef.changes(active),
+          stream: changes,
+          synced: SubscriptionRef.changes(goodSyncs),
+        }),
         { startImmediately: true },
       );
     }

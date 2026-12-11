@@ -1,9 +1,22 @@
-import { Duration, Effect, Exit, Stream, SubscriptionRef } from "effect";
+import {
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 export const RECOVERY_DELAY = Duration.minutes(5);
 export const NO_STREAM_INTERVAL = Duration.minutes(60);
 
 export type StreamSignal = "subscribed" | "unsubscribed" | "changed";
+
+export interface ScheduleInputs<RS> {
+  readonly active: Stream.Stream<boolean>;
+  readonly stream: Stream.Stream<StreamSignal, never, RS>;
+  readonly synced: Stream.Stream<number>;
+}
 
 interface Plan {
   readonly due: boolean;
@@ -14,8 +27,7 @@ interface Plan {
 export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
   function* <E, R, RS>(
     sync: Effect.Effect<void, E, R>,
-    active: Stream.Stream<boolean>,
-    stream: Stream.Stream<StreamSignal, never, RS>,
+    { active, stream, synced }: ScheduleInputs<RS>,
   ) {
     const plan = yield* SubscriptionRef.make<Plan>({
       due: false,
@@ -53,11 +65,18 @@ export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
     ).pipe(Effect.forkScoped({ startImmediately: true }));
     const run = Effect.gen(function* () {
       const exit = yield* Effect.exit(sync);
-      if (Exit.isFailure(exit))
-        yield* Effect.andThen(
-          Effect.sleep(RECOVERY_DELAY),
-          change({ due: true }),
-        ).pipe(Effect.forkScoped({ startImmediately: true }));
+      if (Exit.isSuccess(exit)) return;
+      const head = yield* Stream.runHead(synced);
+      const seen = Option.getOrElse(head, () => 0);
+      yield* Stream.runHead(
+        Stream.filter(synced, (count) => count > seen),
+      ).pipe(
+        Effect.timeoutOrElse({
+          duration: RECOVERY_DELAY,
+          orElse: () => change({ due: true }),
+        }),
+        Effect.forkScoped({ startImmediately: true }),
+      );
     });
     yield* run;
     for (;;) {

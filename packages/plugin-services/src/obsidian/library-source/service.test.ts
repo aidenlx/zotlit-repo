@@ -1326,6 +1326,20 @@ it.effect(
 );
 
 it.effect(
+  "runs no recovery sync 5 minutes after a start with no key when the key chosen next gave a good sync",
+  () =>
+    Effect.gen(function* () {
+      const built = yield* setup({ source: "web-api" });
+      const source = yield* serviceOf(built);
+      built.secrets.set(SECRET_NAME, KEY);
+      yield* source.selectKeySecret(SECRET_NAME);
+      expect(refreshesOf(built.workers[0]!)).toBe(1);
+      yield* TestClock.adjust("10 minutes");
+      expect(refreshesOf(built.workers[0]!)).toBe(1);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "follows the focus of the app through one subscription for the whole session",
   () =>
     Effect.gen(function* () {

@@ -225,7 +225,7 @@ Expected: the notice "Zotero online library synced." The search finds the item b
 
 2. Change one more title in Zotero. Keep Obsidian in front and keep using it.
 
-Expected: after Zotero syncs the change, the search finds the new title in less than a minute with no action. In the DevTools network log, the one WebSocket to `wss://stream.zotero.org/` shows a `topicUpdated` frame, and then the requests of one sync go to `api.zotero.org`.
+Expected: after Zotero syncs the change, the search finds the new title in less than a minute with no action. In the DevTools network log, the one WebSocket to `wss://stream.zotero.org` shows a `topicUpdated` frame, and then the requests of one sync go to `api.zotero.org`.
 
 3. Change a title, then move Obsidian to the background, or leave it with no key, mouse or touch input, for more than 15 minutes. Then bring Obsidian to the front and click in it.
 

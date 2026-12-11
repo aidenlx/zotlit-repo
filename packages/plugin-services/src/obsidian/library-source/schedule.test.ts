@@ -13,6 +13,7 @@ const setup = Effect.fn("setup")(function* (options: {
 }) {
   const active = yield* SubscriptionRef.make(options.active);
   const signals = yield* Queue.unbounded<StreamSignal>();
+  const synced = yield* SubscriptionRef.make(0);
   const started = yield* Queue.unbounded<void>();
   let gate = options.held ? Deferred.makeUnsafe<void>() : null;
   let fails = options.fails ?? false;
@@ -21,17 +22,18 @@ const setup = Effect.fn("setup")(function* (options: {
     if (gate) yield* Deferred.await(gate);
     if (fails) return yield* Effect.fail("offline" as const);
   });
-  yield* runSyncSchedule(
-    sync,
-    SubscriptionRef.changes(active),
-    Stream.fromQueue(signals),
-  ).pipe(Effect.forkScoped({ startImmediately: true }));
+  yield* runSyncSchedule(sync, {
+    active: SubscriptionRef.changes(active),
+    stream: Stream.fromQueue(signals),
+    synced: SubscriptionRef.changes(synced),
+  }).pipe(Effect.forkScoped({ startImmediately: true }));
   const settled = Effect.gen(function* () {
     while ((yield* Queue.size(signals)) > 0) yield* Effect.yieldNow;
     for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
   });
   return {
     active,
+    syncedElsewhere: SubscriptionRef.update(synced, (count) => count + 1),
     signal: (signal: StreamSignal) =>
       Effect.andThen(Queue.offer(signals, signal), settled),
     started: Queue.take(started),
@@ -157,4 +159,19 @@ it.effect("makes one more sync due 5 minutes after a sync that failed", () =>
     yield* TestClock.adjust("1 hour");
     yield* schedule.quiet;
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "makes no sync due after a failed sync when another sync succeeds within the 5 minutes",
+  () =>
+    Effect.gen(function* () {
+      const schedule = yield* setup({ active: true, fails: true });
+      yield* schedule.started;
+      yield* schedule.signal("subscribed");
+      yield* sleepArmed("5 minutes");
+      yield* TestClock.adjust("2 minutes");
+      yield* schedule.syncedElsewhere;
+      yield* TestClock.adjust("1 hour");
+      yield* schedule.quiet;
+    }).pipe(Effect.scoped),
 );
