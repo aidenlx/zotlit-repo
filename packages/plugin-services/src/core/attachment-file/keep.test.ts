@@ -14,6 +14,7 @@ import {
   Exit,
   Fiber,
   Option,
+  Queue,
   Redacted,
   Schema,
   Scope,
@@ -203,15 +204,17 @@ interface Network {
   readonly reads: (readonly [number, number])[];
   inFlight: number;
   most: number;
-  /** Reads from this index on wait for `gate`. */
   holdFrom: number;
   failFrom: number;
   readonly gate: Deferred.Deferred<void>;
+  /** Takes the index of each read once it waits for `gate`. */
+  readonly held: Queue.Queue<number>;
   readonly source: RangedSource;
 }
 
 const network = Effect.gen(function* () {
   const gate = yield* Deferred.make<void>();
+  const held = yield* Queue.unbounded<number>();
   const state: Network = {
     reads: [],
     inFlight: 0,
@@ -219,6 +222,7 @@ const network = Effect.gen(function* () {
     holdFrom: Number.POSITIVE_INFINITY,
     failFrom: Number.POSITIVE_INFINITY,
     gate,
+    held,
     source: {
       kind: "ranged",
       ...file,
@@ -228,7 +232,10 @@ const network = Effect.gen(function* () {
           state.inFlight++;
           state.most = Math.max(state.most, state.inFlight);
           yield* Effect.yieldNow;
-          if (index >= state.holdFrom) yield* Deferred.await(gate);
+          if (index >= state.holdFrom) {
+            yield* Queue.offer(held, index);
+            yield* Deferred.await(gate);
+          }
           if (index >= state.failFrom)
             return yield* SourceReadFailed.make({
               reason: "offline",
@@ -361,7 +368,8 @@ describe("fillFile", () => {
       net.holdFrom = 0;
 
       const running = yield* Effect.forkChild(fill(store, net));
-      for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
+      yield* Queue.take(net.held);
+      yield* Queue.take(net.held);
       const held = { reads: net.reads.length, inFlight: net.inFlight };
       yield* Deferred.succeed(net.gate, undefined);
       yield* Fiber.join(running);
@@ -381,6 +389,7 @@ describe("fillFile", () => {
         const store = yield* makeFileStore(memoryStoreFolder());
         const net = yield* network;
         const gate = yield* Deferred.make<void>();
+        const stalls = yield* Queue.unbounded<void>();
         let waiting = 0;
         let most = 0;
         const held: Store = {
@@ -389,15 +398,17 @@ describe("fillFile", () => {
             Effect.suspend(() => {
               waiting++;
               most = Math.max(most, waiting);
-              return Deferred.await(gate);
+              return Queue.offer(stalls, undefined);
             }).pipe(
+              Effect.andThen(Deferred.await(gate)),
               Effect.andThen(store.write(target, offset, bytes)),
               Effect.ensuring(Effect.sync(() => void waiting--)),
             ),
         };
 
         const running = yield* Effect.forkChild(fill(held, net));
-        for (let i = 0; i < 200; i++) yield* Effect.yieldNow;
+        yield* Queue.take(stalls);
+        yield* Queue.take(stalls);
         const stalled = {
           fetched: net.reads.length - net.inFlight,
           waiting,
@@ -420,9 +431,17 @@ describe("fillFile", () => {
         const store = yield* makeFileStore(memoryStoreFolder());
         const net = yield* network;
         net.holdFrom = 4;
+        const landed = yield* Queue.unbounded<void>();
+        const counted: Store = {
+          ...store,
+          write: (target, offset, bytes) =>
+            store
+              .write(target, offset, bytes)
+              .pipe(Effect.andThen(Queue.offer(landed, undefined))),
+        };
 
-        const running = yield* Effect.forkChild(fill(store, net));
-        for (let i = 0; i < 40; i++) yield* Effect.yieldNow;
+        const running = yield* Effect.forkChild(fill(counted, net));
+        yield* Queue.takeN(landed, 4);
         yield* Fiber.interrupt(running);
         const resumed = yield* network;
         yield* fill(store, resumed);

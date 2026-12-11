@@ -93,9 +93,7 @@ export type FileUnavailableReason =
       readonly limit: number;
     }
   | { readonly kind: "plan-required" }
-  /** The credential reads the library but not its files. */
   | { readonly kind: "no-file-access" }
-  /** The source asked for a pause that still holds. */
   | { readonly kind: "rate-limited" }
   | { readonly kind: "offline" }
   | { readonly kind: "group-library" }

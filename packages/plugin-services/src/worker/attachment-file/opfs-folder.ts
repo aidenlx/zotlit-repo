@@ -45,7 +45,6 @@ async function removeEntry(directory: FileSystemDirectoryHandle, name: string) {
   }
 }
 
-/** The store folder in OPFS, one directory handle per segment of `path`. */
 export const opfsFolder = Effect.fnUntraced(function* (
   path: readonly string[],
 ) {

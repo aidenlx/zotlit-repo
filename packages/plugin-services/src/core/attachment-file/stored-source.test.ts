@@ -26,7 +26,6 @@ const OTHER_MD5 = Schema.decodeSync(Md5)("b".repeat(32));
 const BYTES = Uint8Array.from({ length: SIZE }, (_, i) => (i * 7 + 3) & 255);
 
 interface Network {
-  /** Each range the network was asked for, as [start, end). */
   readonly reads: (readonly [number, number])[];
   connects: number;
   failWith: SourceReadFailed["reason"] | null;
@@ -234,7 +233,7 @@ describe("a source that reads through the attachment store", () => {
         const source = yield* sourceOver(failing, net);
 
         const first = yield* source.read(0, 64);
-        yield* Effect.yieldNow;
+        yield* source.idle;
         const second = yield* source.read(0, 64);
 
         expect({ first: first, second: second, reads: net.reads }).toEqual({
@@ -268,7 +267,7 @@ describe("a source that reads through the attachment store", () => {
           network: net.source,
         });
         const afterClear = yield* cleared.read(64, 64);
-        yield* Effect.yieldNow;
+        yield* cleared.idle;
         const refilled = yield* cleared.read(64, 64);
 
         expect({
