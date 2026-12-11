@@ -121,6 +121,10 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   if (!view) throw new Error("the ZotLit pane has no window");
   const window = view;
   const ui = paneElements(doc);
+  using stack = new DisposableStack();
+  stack.defer(() => {
+    ui.group.hidden = true;
+  });
   let flow: Flow = { _tag: "Idle" };
   let made: Redacted.Redacted<string> | undefined;
   let running: AbortController | undefined;
@@ -298,27 +302,17 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
   ];
   for (const [element, handler] of handlers) {
     element.addEventListener("command", handler);
+    stack.defer(() => element.removeEventListener("command", handler));
   }
   const onShowing = act("refresh", refresh);
   root.addEventListener("showing", onShowing);
-
-  const pane: Disposable = {
-    [Symbol.dispose]() {
-      running?.abort();
-      made = undefined;
-      for (const [element, handler] of handlers) {
-        element.removeEventListener("command", handler);
-      }
-      root.removeEventListener("showing", onShowing);
-      root.removeEventListener("unload", onUnload);
-      ui.group.hidden = true;
-    },
-  };
-  function onUnload() {
-    pane[Symbol.dispose]();
-    options.onClose();
-  }
+  stack.defer(() => root.removeEventListener("showing", onShowing));
   root.addEventListener("unload", onUnload);
+  stack.defer(() => root.removeEventListener("unload", onUnload));
+  stack.defer(() => {
+    running?.abort();
+    made = undefined;
+  });
 
   ui.group.hidden = false;
   render();
@@ -326,5 +320,10 @@ export function attachPane(root: Element, options: PaneOptions): Disposable {
     flow = initialFlow(readFileSyncState(port));
     render();
   })();
+  const pane = stack.move();
+  function onUnload() {
+    pane.dispose();
+    options.onClose();
+  }
   return pane;
 }
