@@ -42,6 +42,116 @@ const firstTransformationPath = (
   }
 };
 
+type Accept = (input: unknown) => boolean;
+
+const recordAcceptors = new WeakMap<SchemaAST.AST, Accept>();
+
+const isPlainRecord = (input: unknown): input is Record<string, unknown> =>
+  typeof input === "object" &&
+  input !== null &&
+  Object.getPrototypeOf(input) === Object.prototype;
+
+const passes = (
+  check: SchemaAST.Check<unknown>,
+  input: unknown,
+  ast: SchemaAST.AST,
+): boolean =>
+  check._tag === "Filter"
+    ? check.run(input, ast, {}) === undefined
+    : check.checks.every((inner) => passes(inner, input, ast));
+
+const acceptor = (ast: SchemaAST.AST): Accept => {
+  const shape = shapeAcceptor(ast);
+  const checks = ast.checks;
+  if (checks === undefined) return shape;
+  return (input) => {
+    if (!shape(input)) return false;
+    for (const check of checks) if (!passes(check, input, ast)) return false;
+    return true;
+  };
+};
+
+const shapeAcceptor = (ast: SchemaAST.AST): Accept => {
+  switch (ast._tag) {
+    case "String":
+      return (input) => typeof input === "string";
+    case "Number":
+      return (input) => typeof input === "number";
+    case "Boolean":
+      return (input) => typeof input === "boolean";
+    case "Null":
+      return (input) => input === null;
+    case "Unknown":
+      return () => true;
+    case "Literal": {
+      const literal = ast.literal;
+      return (input) => input === literal;
+    }
+    case "Union": {
+      if (ast.options?.mode === "oneOf") break;
+      const members = ast.types.map(acceptor);
+      return (input) => members.some((member) => member(input));
+    }
+    case "Arrays": {
+      if (ast.elements.length > 0 || ast.rest.length !== 1) break;
+      const element = acceptor(ast.rest[0]!);
+      return (input) => {
+        if (!Array.isArray(input)) return false;
+        for (let index = 0; index < input.length; index++)
+          if (!element(input[index])) return false;
+        return true;
+      };
+    }
+    case "Objects": {
+      const [index, ...more] = ast.indexSignatures;
+      if (index !== undefined) {
+        if (
+          more.length > 0 ||
+          ast.propertySignatures.length > 0 ||
+          index.parameter._tag !== "String" ||
+          index.parameter.checks !== undefined
+        )
+          break;
+        const value = acceptor(index.type);
+        return (input) =>
+          isPlainRecord(input) &&
+          Object.keys(input).every((key) => value(input[key]));
+      }
+      const fields = new Map(
+        ast.propertySignatures.map(({ name, type }) => [
+          name,
+          {
+            check: acceptor(type),
+            required: type.context?.isOptional !== true,
+          },
+        ]),
+      );
+      const required = [...fields.values()].filter(
+        (field) => field.required,
+      ).length;
+      return (input) => {
+        if (!isPlainRecord(input)) return false;
+        let found = 0;
+        for (const key in input) {
+          const field = fields.get(key);
+          if (field === undefined) continue;
+          if (!field.check(input[key])) return false;
+          if (field.required) found++;
+        }
+        return found === required;
+      };
+    }
+    case "Declaration": {
+      const record = recordAcceptors.get(ast.typeParameters[0]!);
+      if (record !== undefined) return record;
+      break;
+    }
+    default:
+      break;
+  }
+  return Schema.is(Schema.make<Schema.Top>(ast));
+};
+
 const withRest = <const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ) => {
@@ -55,11 +165,14 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
       `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
     );
   }
+  const accepts = acceptor(named.ast);
+  recordAcceptors.set(named.ast, accepts);
   return Schema.declareConstructor<Kept>()(
     [named],
     ([named]) => {
       const decode = SchemaParser.decodeUnknownExit(named);
       return (input, _ast, options) => {
+        if (accepts(input)) return Exit.succeed(input as Kept);
         const exit = decode(input, options);
         return Exit.isFailure(exit) ? exit : Exit.succeed(input as Kept);
       };
