@@ -625,6 +625,7 @@
   "library_view_card_added": "Added {date}",
   "library_view_card_colours": "Annotations by colour",
   "instruction_show_in_library": "to show in library",
+  "instruction_open_note_or_show_in_library": "to open literature note or show in library",
   "library_view_search_label": "Search papers",
   "library_view_search_placeholder": "Search papers",
   "library_view_search_clear": "Clear search",

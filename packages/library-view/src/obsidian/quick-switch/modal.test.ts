@@ -100,7 +100,10 @@ const searchDeps = (app: App = stubService<App>("App", {})) => ({
 
 function makeModal(): QuickSwitchModal {
   return new QuickSwitchModal(
-    stubService<QuickSwitchDeps>("QuickSwitchDeps", searchDeps()),
+    stubService<QuickSwitchDeps>("QuickSwitchDeps", {
+      ...searchDeps(),
+      navigation: { openItem: vi.fn(), create: Option.some(vi.fn()) },
+    }),
   );
 }
 
@@ -195,7 +198,7 @@ const NO_PDF = "NPDF2345";
  */
 async function libraryEnv(
   options: {
-    navigation?: QuickSwitchDeps["navigation"];
+    creates?: boolean;
     notes?: Record<string, TFile[]>;
   } = {},
 ) {
@@ -252,7 +255,10 @@ async function libraryEnv(
   const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
     ...searchDeps(),
     registry: host.registry,
-    navigation: options.navigation ?? { openItem },
+    navigation: {
+      openItem,
+      create: (options.creates ?? true) ? Option.some(vi.fn()) : Option.none(),
+    },
     opener: {
       open: (target, pane) =>
         Effect.sync(() => {
@@ -333,6 +339,52 @@ describe("QuickSwitchModal Show in Library chord", () => {
     expect(env.shown).toEqual([PAPER]);
     expect(env.openItem).not.toHaveBeenCalled();
     expect(env.opened).toEqual([]);
+  });
+});
+
+describe("QuickSwitchModal on a host that cannot create notes", () => {
+  it("opens the Literature Note of a paper that has one", async () => {
+    onPlatform(false);
+    const env = await libraryEnv({
+      creates: false,
+      notes: { [PAPER]: [file("Papers/Paper.md")] },
+    });
+
+    await env.modal.onChooseSuggestion(
+      searchHit(PAPER),
+      new MouseEvent("click"),
+    );
+
+    expect(env.openItem).toHaveBeenCalledExactlyOnceWith(PAPER, false);
+    expect(env.shown).toEqual([]);
+  });
+
+  it("shows a paper with no Literature Note in the Library View", async () => {
+    onPlatform(false);
+    const env = await libraryEnv({ creates: false });
+
+    await env.modal.onChooseSuggestion(
+      searchHit(PAPER),
+      new MouseEvent("click"),
+    );
+
+    expect(env.shown).toEqual([PAPER]);
+    expect(env.openItem).not.toHaveBeenCalled();
+    expect(env.notifier.notices).toEqual([]);
+  });
+
+  it("says that Enter opens the note or shows the paper in the library", async () => {
+    onPlatform(false);
+    let captured: Instruction[] = [];
+    vi.spyOn(QuickSwitchModal.prototype, "setInstructions").mockImplementation(
+      (instructions: Instruction[]) => {
+        captured = instructions;
+      },
+    );
+    await libraryEnv({ creates: false });
+    expect(captured.find(({ command }) => command === "↵")?.purpose).toBe(
+      m.instruction_open_note_or_show_in_library(),
+    );
   });
 });
 
