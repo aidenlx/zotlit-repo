@@ -7,7 +7,7 @@ import { requestUrl } from "obsidian";
 import {
   sentHeaders,
   webResponse,
-} from "@zotlit/plugin-kernel/worker/http-port.ts";
+} from "@zotlit/plugin-kernel/worker/web-response.ts";
 
 export type RequestUrl = (
   request: RequestUrlParam,

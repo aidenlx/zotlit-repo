@@ -16,10 +16,7 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { withLogCategory } from "#worker/effect-log-category.ts";
-
-const NULL_BODY_STATUS: ReadonlySet<number> = new Set([
-  101, 103, 204, 205, 304,
-]);
+import { sentHeaders, webResponse } from "#worker/web-response.ts";
 
 const Headers = Schema.Record(Schema.String, Schema.String);
 
@@ -73,24 +70,6 @@ export const RequestPort = Context.Reference<HttpMessagePort | undefined>(
   { defaultValue: () => undefined },
 );
 
-export function webResponse(
-  status: number,
-  headers: Readonly<Record<string, string>>,
-  body: ArrayBuffer,
-): Response {
-  return new Response(NULL_BODY_STATUS.has(status) ? null : body, {
-    status,
-    headers,
-  });
-}
-
-export function sentHeaders(
-  request: HttpClientRequest.HttpClientRequest,
-): Record<string, string> {
-  const { "content-length": _length, ...headers } = request.headers;
-  return headers;
-}
-
 const transportError = (
   request: HttpClientRequest.HttpClientRequest,
   cause: unknown,
@@ -119,11 +98,13 @@ const listen = (port: HttpMessagePort) =>
     return messages;
   });
 
-type Ended = Exclude<HttpPortAnswer, { readonly _tag: "ended" }>;
+type Delivered = Exclude<HttpPortAnswer, { readonly _tag: "ended" }>;
+
+type SentRequest = Extract<HttpPortRequest, { _tag: "request" }>;
 
 const response = (
   request: HttpClientRequest.HttpClientRequest,
-  answer: Ended,
+  answer: Delivered,
 ): Effect.Effect<
   HttpClientResponse.HttpClientResponse,
   HttpClientError.HttpClientError
@@ -160,7 +141,7 @@ export const layerPortHttpClient = (
     HttpClient.HttpClient,
     Effect.gen(function* () {
       const permits = yield* Semaphore.make(concurrency);
-      const waiting = new Map<number, Deferred.Deferred<Ended>>();
+      const waiting = new Map<number, Deferred.Deferred<Delivered>>();
       let next = 0;
       const answers = yield* listen(port);
       yield* Stream.fromQueue(answers).pipe(
@@ -192,7 +173,7 @@ export const layerPortHttpClient = (
           Effect.gen(function* () {
             yield* restore(permits.take(1));
             const id = next++;
-            const done = Deferred.makeUnsafe<Ended>();
+            const done = Deferred.makeUnsafe<Delivered>();
             waiting.set(id, done);
             port.postMessage(
               {
@@ -239,10 +220,7 @@ export const layerRequestPortHttpClient = (options: {
 
 const decodeRequest = Schema.decodeUnknownOption(HttpPortRequestSchema);
 
-const sent = (
-  send: HttpPortSend,
-  { url, method, headers }: Extract<HttpPortRequest, { _tag: "request" }>,
-) =>
+const sent = (send: HttpPortSend, { url, method, headers }: SentRequest) =>
   Effect.tryPromise({
     try: () => send({ url, method, headers, throw: false }),
     catch: (cause) => (Error.isError(cause) ? cause.name : typeof cause),
@@ -261,7 +239,7 @@ export const layerHostHttpPort = (
   Layer.effectDiscard(
     Effect.gen(function* () {
       const requests = yield* Queue.unbounded<
-        Extract<HttpPortRequest, { _tag: "request" }> | undefined,
+        SentRequest | undefined,
         Cause.Done
       >();
       const running = new Set<number>();
@@ -284,7 +262,7 @@ export const layerHostHttpPort = (
             port.close();
           }).pipe(Effect.ensuring(Queue.end(requests))),
       );
-      const serve = (request: Extract<HttpPortRequest, { _tag: "request" }>) =>
+      const serve = (request: SentRequest) =>
         Effect.map(sent(send, request), (result) => {
           const { id } = request;
           running.delete(id);
