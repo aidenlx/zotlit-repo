@@ -57,6 +57,8 @@ export interface WholeDocumentSource {
   readonly key: string;
   readonly name: string;
   readonly owner?: string;
+  /** The owner's name as the researcher knows it, such as "ZotLit": a restored source view names it while it waits. */
+  readonly ownerName?: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
 }
@@ -66,6 +68,8 @@ export interface RangedDocumentSource {
   readonly key: string;
   readonly name: string;
   readonly owner?: string;
+  /** The owner's name as the researcher knows it, such as "ZotLit": a restored source view names it while it waits. */
+  readonly ownerName?: string;
   readonly size: number;
   read(
     offset: number,
