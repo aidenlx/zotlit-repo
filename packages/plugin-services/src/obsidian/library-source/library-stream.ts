@@ -134,7 +134,6 @@ const session = (key: Redacted.Redacted<string>, ports: LibraryStreamPorts) =>
             ports.synced,
             (count) => seen._tag === "None" || count > seen.value,
           );
-          continue;
         }
         yield* Effect.sleep(delayAfter(reason, retryMs, failures));
         yield* waitFor(ports.active, (on) => on);

@@ -225,6 +225,10 @@ describe("libraryStream", () => {
         yield* TestClock.adjust("3 hours");
         yield* stream.opened(1);
         yield* SubscriptionRef.update(stream.synced, (count) => count + 1);
+        yield* sleepArmed("10 seconds");
+        yield* TestClock.adjust("9 seconds");
+        yield* stream.opened(1);
+        yield* TestClock.adjust("1 second");
         const second = yield* stream.server.nextSocket;
         yield* stream.subscribe(second);
         yield* stream.next("subscribed");
@@ -287,6 +291,57 @@ describe("libraryStream", () => {
         expect(second.closedByClient()).toBe(true);
         yield* TestClock.adjust("3 hours");
         yield* stream.opened(2);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "connects at most 12 times and makes at most 12 syncs due in 60 minutes when the server refuses each subscription with 4403 and each sync succeeds",
+    () =>
+      Effect.gen(function* () {
+        const server = yield* memoryStreamServer;
+        const key =
+          yield* SubscriptionRef.make<Redacted.Redacted<string> | null>(
+            Redacted.make(KEY),
+          );
+        const active = yield* SubscriptionRef.make(true);
+        const synced = yield* SubscriptionRef.make(0);
+        let connections = 0;
+        let syncs = 0;
+        yield* Effect.forever(
+          Effect.gen(function* () {
+            const socket = yield* server.nextSocket;
+            connections++;
+            if (connections > 50) return;
+            socket.receive(frame("connected", { retry: 10_000 }));
+            yield* socket.nextSent;
+            socket.close(4403);
+          }),
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Stream.runForEach(
+          libraryStream({
+            key: SubscriptionRef.changes(key),
+            active: SubscriptionRef.changes(active),
+            synced: SubscriptionRef.changes(synced),
+            committed: Effect.succeed([]),
+          }),
+          (signal) =>
+            signal === "changed"
+              ? Effect.andThen(
+                  Effect.sync(() => {
+                    syncs++;
+                  }),
+                  SubscriptionRef.update(synced, (count) => count + 1),
+                )
+              : Effect.void,
+        ).pipe(
+          Effect.provideService(Socket.WebSocketConstructor, server.open),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        for (let minute = 0; minute < 60; minute++)
+          yield* TestClock.adjust("1 minute");
+        expect(connections).toBeGreaterThan(1);
+        expect(connections).toBeLessThanOrEqual(12);
+        expect(syncs).toBeLessThanOrEqual(12);
       }).pipe(Effect.scoped),
   );
 

@@ -45,7 +45,7 @@ import type {
 } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 import { plan } from "@zotlit/zotero-reads/worker/replica-plan.ts";
 
-import { withReplicaRoot } from "./__fixtures__.ts";
+import { sleepArmed, withReplicaRoot } from "./__fixtures__.ts";
 import { CONSENTED_ACCOUNT_KEY, PENDING_REMOVAL_KEY } from "./consent.ts";
 import type { WebReadsClient, WebStart } from "./service.ts";
 import {
@@ -1303,7 +1303,7 @@ it.effect(
 );
 
 it.effect(
-  "starts a sync when the stream refuses the key, and connects again after that sync succeeds",
+  "starts a sync when the stream refuses the key, and connects again 10 seconds after that sync succeeds",
   () =>
     Effect.gen(function* () {
       const server = yield* memoryStreamServer;
@@ -1319,6 +1319,8 @@ it.effect(
       yield* subscribeStream(first, KEY);
       first.close(4403);
       yield* until(Effect.sync(() => expect(refreshesOf(worker)).toBe(2)));
+      yield* sleepArmed("10 seconds");
+      yield* TestClock.adjust("10 seconds");
       const second = yield* server.nextSocket;
       yield* subscribeStream(second, KEY);
       yield* until(Effect.sync(() => expect(refreshesOf(worker)).toBe(3)));
