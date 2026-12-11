@@ -5,11 +5,14 @@ import type {
 // @vitest-environment happy-dom
 import type { SettingTabContext } from "#obsidian/setting-tab/context.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Option } from "effect";
+import { Context, Deferred, Effect, Option, Stream } from "effect";
 import type { App, PluginManifest } from "obsidian";
+import { vi } from "vitest";
 
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import {
+  ButtonComponent,
+  ConfirmationModal,
   DropdownComponent,
   renderRow,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
@@ -149,7 +152,7 @@ describe("the storage rows", () => {
     whenShown: () => {},
   });
 
-  it("gives no row in a build with no ZotLit Cloud", () => {
+  it("gives no row on a host with no attachment space", () => {
     expect(
       attachmentSpaceItems(
         contextWith(
@@ -159,6 +162,59 @@ describe("the storage rows", () => {
     ).toEqual([]);
     expect(attachmentSpaceItems(contextWith(Context.empty()))).toEqual([]);
   });
+
+  it.effect(
+    "names no file source in the words of the space, as every source downloads a removed PDF again",
+    () =>
+      Effect.gen(function* () {
+        const opened = vi
+          .spyOn(ConfirmationModal.prototype, "open")
+          .mockImplementation(() => {});
+        const space = stubService<AttachmentSpaceShape>("AttachmentSpace", {
+          changes: Stream.never,
+        });
+        const [group] = attachmentSpaceItems(
+          contextWith(
+            Context.make(
+              AttachmentSpace,
+              AttachmentSpace.of(Option.some(space)),
+            ),
+          ),
+        );
+        const items =
+          group !== undefined && "type" in group && group.type === "group"
+            ? (group.items ?? [])
+            : [];
+        const clear = items.filter(
+          ({ id }) => id === "settings_attachment_space_clear",
+        );
+        for (const component of clear.flatMap(
+          (row) => renderRow(row).components,
+        ))
+          if (component instanceof ButtonComponent) component.click();
+        yield* Effect.yieldNow;
+        const modal = opened.mock.instances.at(-1) as
+          | ConfirmationModal
+          | undefined;
+        opened.mockRestore();
+        const words = [
+          ...items.map((item) =>
+            "desc" in item && typeof item.desc === "string" ? item.desc : "",
+          ),
+          modal?.contentEl.textContent,
+          ...[securityError, otherError].flatMap((failure) =>
+            [true, false].map(
+              (android) =>
+                spaceWords({ kind: "unavailable", failure }, 2e9, android).text,
+            ),
+          ),
+        ];
+        expect({
+          modal: modal !== undefined,
+          cloud: words.filter((text) => text?.includes("ZotLit Cloud")),
+        }).toEqual({ modal: true, cloud: [] });
+      }),
+  );
 
   it("gives the space in use, the limit and the clear in one group", () => {
     const space = stubService<AttachmentSpaceShape>("AttachmentSpace", {});

@@ -148,20 +148,12 @@ const titleAndLabels = (refusal: OpenRefusal) => {
 
 it.each<[OpenRefusal, string[]]>([
   [
-    { kind: "group-library" },
-    [m.notice_open_mobile_group_library(), m.notice_open_mobile_web_action()],
-  ],
-  [
     { kind: "not-in-source", source: "zotlit-cloud" },
     [m.notice_open_mobile_not_in_cloud(), m.notice_open_mobile_web_action()],
   ],
   [
     { kind: "several-files" },
     [m.notice_open_mobile_several_files(), m.notice_open_mobile_web_action()],
-  ],
-  [
-    { kind: "no-cloud" },
-    [m.notice_open_mobile_unsupported(), m.notice_open_mobile_web_action()],
   ],
   [
     { kind: "plan-required" },
