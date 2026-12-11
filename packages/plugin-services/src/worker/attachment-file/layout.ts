@@ -86,7 +86,6 @@ export interface StoreFile {
   close(): void;
 }
 
-/** The store's folder: OPFS in the Worker, memory in tests. */
 export interface StoreFolder {
   readonly names: Effect.Effect<readonly string[], StoreFailed>;
   open(
@@ -139,9 +138,9 @@ export function parseEntryName(name: string): StoreEntry | null {
   }
   if (isPartId(stem))
     return suffix === ".part" ? { kind: "part", id: stem } : null;
-  if (!isZoteroKey(stem)) return null;
-  if (suffix === ".owner") return { kind: "owner", attachmentKey: stem };
-  return null;
+  return isZoteroKey(stem) && suffix === ".owner"
+    ? { kind: "owner", attachmentKey: stem }
+    : null;
 }
 
 const float64s = (values: readonly number[]): Uint8Array => {

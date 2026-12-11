@@ -26,7 +26,6 @@ const failed = (error: StoreFailed | RpcClientError.RpcClientError) =>
         message: `The attachment store Worker failed: ${error.message}`,
       });
 
-/** The AttachmentStore over an RPC client that `client` gives on each call. */
 export function storeOverClient(
   client: Effect.Effect<AttachmentStoreClient, StoreFailed>,
 ): AttachmentStore["Service"] {

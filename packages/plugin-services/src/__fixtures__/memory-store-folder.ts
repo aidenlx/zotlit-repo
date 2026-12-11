@@ -11,11 +11,10 @@ interface Entry {
 /**
  * A store folder in memory that refuses what OPFS refuses: a second handle on
  * an open file, a removal or a move of an open file, a call on a closed
- * handle. It also refuses a move onto a name that an entry holds. Opening and
- * moving yield first, as the OPFS calls behind them are asynchronous.
+ * handle. It also refuses a move onto a name that an entry holds. Every call
+ * yields first, as the OPFS calls behind them are asynchronous.
  */
 export interface MemoryStoreFolder extends StoreFolder {
-  /** Names in the order they were removed. */
   readonly removals: readonly string[];
   /** A copy of the bytes of an entry, open or not; `undefined` when no entry has the name. */
   contents(name: string): Uint8Array | undefined;
@@ -27,7 +26,6 @@ export interface MemoryStoreFolder extends StoreFolder {
   peak(): number;
   /** Cuts the last `bytes` bytes of an entry, as a write that a crash tore. */
   tear(name: string, bytes: number): void;
-  /** Drops every entry, as the system does when it clears the store. */
   clear(): void;
 }
 
@@ -91,7 +89,10 @@ export function memoryStoreFolder(): MemoryStoreFolder {
     most = Math.max(most, total());
   };
   return {
-    names: Effect.sync(() => [...entries.keys()]),
+    names: Effect.andThen(
+      Effect.yieldNow,
+      Effect.sync(() => [...entries.keys()]),
+    ),
     open: (name, mode) =>
       Effect.andThen(
         Effect.yieldNow,
@@ -114,14 +115,17 @@ export function memoryStoreFolder(): MemoryStoreFolder {
       }),
       ),
     remove: (name) =>
-      Effect.try({
-        try: () => {
-          if (entries.get(name)?.open)
-            throw refused("An open file cannot be removed");
-          if (entries.delete(name)) removals.push(name);
-        },
-        catch: storeFailed,
-      }),
+      Effect.andThen(
+        Effect.yieldNow,
+        Effect.try({
+          try: () => {
+            if (entries.get(name)?.open)
+              throw refused("An open file cannot be removed");
+            if (entries.delete(name)) removals.push(name);
+          },
+          catch: storeFailed,
+        }),
+      ),
     move: (from, to) =>
       Effect.andThen(
         Effect.yieldNow,
