@@ -62,8 +62,8 @@ import { STOPPED, start, statusOf, step } from "./lifecycle.ts";
 import {
   BUDGET_BYTES,
   CACHE_BYTES,
-  FIRST_SYNC_CACHE_BYTES,
   HELD_LIMIT_BYTES,
+  SYNC_CACHE_BYTES,
 } from "./limits.ts";
 
 const decodeSyncRequest = Schema.decodeUnknownResult(SyncRequest);
@@ -187,6 +187,10 @@ export class Replica
         "A write of the copy failed: the object starts again from its last write",
       ),
     );
+  }
+
+  protected sourceOpen(): boolean {
+    return this.#source !== undefined;
   }
 
   protected async perform(effect: LifecycleEffect<Waiter>): Promise<void> {
@@ -438,7 +442,7 @@ export class Replica
     { connection, sync, copier }: Source,
     before: Copy | null,
   ): Promise<Outcome> {
-    if (before === null) copier.pages.setCacheBytes(FIRST_SYNC_CACHE_BYTES);
+    copier.pages.setCacheBytes(SYNC_CACHE_BYTES);
     try {
       const exit = await Effect.runPromiseExit(connection.refresh);
       const status = await Effect.runPromise(sync.status);

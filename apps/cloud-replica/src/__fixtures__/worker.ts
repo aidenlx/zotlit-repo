@@ -33,6 +33,7 @@ export interface LifecycleProbe {
   readonly status: ReplicaStatus;
   readonly alarmAt: number | null;
   readonly alarmRuns: number;
+  readonly answersWithSourceOpen: readonly ("erase" | "alarm")[];
 }
 
 export interface TextHits {
@@ -71,6 +72,7 @@ export class TestReplica extends Replica {
   #failChunkWrites = false;
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
+  readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
 
   incarnation(): number {
@@ -101,6 +103,12 @@ export class TestReplica extends Replica {
     } finally {
       this.#alarmRuns--;
     }
+    if (this.sourceOpen()) this.#answersWithSourceOpen.push("alarm");
+  }
+
+  override async erase(): Promise<void> {
+    await super.erase();
+    if (this.sourceOpen()) this.#answersWithSourceOpen.push("erase");
   }
 
   stopAt(stop: StopPoint): void {
@@ -126,7 +134,12 @@ export class TestReplica extends Replica {
   async lifecycleProbe(): Promise<LifecycleProbe> {
     const alarmAt = await this.ctx.storage.getAlarm();
     const alarmRuns = this.#alarmRuns;
-    return { status: await this.status(), alarmAt, alarmRuns };
+    return {
+      status: await this.status(),
+      alarmAt,
+      alarmRuns,
+      answersWithSourceOpen: [...this.#answersWithSourceOpen],
+    };
   }
 
   inOneTurn({

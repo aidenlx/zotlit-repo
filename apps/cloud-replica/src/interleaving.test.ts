@@ -41,7 +41,10 @@ const INVARIANT = {
   ends: "a sync that started ends in ready, refused or failed within a bound",
   erased:
     "when erase() answered, the storage holds no row of a copy, and status() says never-synced until the next sync",
-  syncAnswer: "a sync() never answers syncing when no sync will run",
+  syncRuns:
+    "a sync() asked for after the last erase runs, also when it is asked for during an erase: the object does not end never-synced",
+  sourceCloses:
+    "the source closes at an erase and at the end of a sync: when erase() or the alarm of a sync answers, no source is open",
   noErasedRows: "no read answers rows of a copy that an erase removed",
   stored:
     "what the object stores agrees with what it holds: after the next sync, a restart keeps status()",
@@ -242,10 +245,19 @@ class Violations {
   }
 }
 
+async function settledProbe(object: string): Promise<LifecycleProbe> {
+  const deadline = performance.now() + ANSWER_LIMIT_MS;
+  for (;;) {
+    const probe = await worker.call<LifecycleProbe>(object, "lifecycleProbe");
+    if (probe.alarmRuns === 0 || performance.now() > deadline) return probe;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 async function checkEnd(
   violations: Violations,
   request: SyncRequest,
-  { promisedSync, erased }: { promisedSync: boolean; erased: boolean },
+  { syncAsked, erased }: { syncAsked: boolean; erased: boolean },
 ) {
   const { object } = violations;
   const probe = await worker.call<LifecycleProbe>(object, "lifecycleProbe");
@@ -265,9 +277,13 @@ async function checkEnd(
     },
   );
   if (end === undefined) return;
+  const { answersWithSourceOpen } = await settledProbe(object);
+  violations.hold(INVARIANT.sourceCloses, answersWithSourceOpen.length === 0, {
+    answersWithSourceOpen,
+  });
   violations.hold(
-    INVARIANT.syncAnswer,
-    !promisedSync || end.state !== "never-synced",
+    INVARIANT.syncRuns,
+    !syncAsked || end.state !== "never-synced",
     end,
   );
   const copyRows = await worker.call<number>(object, "copyRows");
@@ -292,19 +308,18 @@ async function checkEnd(
   });
 }
 
-/** Checks the invariants at the answer of one call, and gives true when the call promised a sync. */
 function checkRecord(
   violations: Violations,
   record: CallRecord,
   { before, after }: { before: readonly Call[]; after: readonly Call[] },
-): boolean {
+): void {
   if ("error" in record) {
     violations.hold(
       record.call === "erase" ? INVARIANT.eraseAnswers : INVARIANT.answers,
       false,
       record.error,
     );
-    return false;
+    return;
   }
   switch (record.call) {
     case "erase":
@@ -316,7 +331,7 @@ function checkRecord(
             record.status.state === "never-synced"),
         record,
       );
-      return false;
+      return;
     case "query": {
       const answer = JSON.parse(String(record.answer)) as ReadAnswer;
       violations.hold(INVARIANT.answers, isReadAnswer(answer), answer);
@@ -325,13 +340,10 @@ function checkRecord(
         !(answer.ok && erasedBefore(before)),
         answer,
       );
-      return false;
+      return;
     }
     case "sync":
-      return (
-        (record.answer as ReplicaStatus).state === "syncing" &&
-        !after.includes("erase")
-      );
+      return;
   }
 }
 
@@ -355,15 +367,13 @@ async function runSequence(
   } finally {
     release();
   }
-  let promisedSync = false;
   for (const [index, record] of records.entries())
-    promisedSync =
-      checkRecord(violations, record, {
-        before: sequence.slice(0, index),
-        after: sequence.slice(index + 1),
-      }) || promisedSync;
+    checkRecord(violations, record, {
+      before: sequence.slice(0, index),
+      after: sequence.slice(index + 1),
+    });
   await checkEnd(violations, request, {
-    promisedSync,
+    syncAsked: sequence.lastIndexOf("sync") > sequence.lastIndexOf("erase"),
     erased: erasedBefore(sequence),
   });
   return violations.found;
@@ -471,7 +481,7 @@ describe("the lifecycle of the Replica under each order of calls", () => {
         );
         await answered("erase", worker.call(object, "erase"), ANSWER_LIMIT_MS);
         await checkEnd(violations, request, {
-          promisedSync: false,
+          syncAsked: false,
           erased: true,
         });
         return violations.found;
