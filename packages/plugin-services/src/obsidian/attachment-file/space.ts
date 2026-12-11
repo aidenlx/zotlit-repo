@@ -24,10 +24,6 @@ import {
 } from "#core/attachment-file/keep.ts";
 import { AttachmentStore } from "#worker/attachment-file/store.ts";
 
-/**
- * The space that files which are not kept may use on this device, in bytes.
- * Sizes are decimal, as the plugin shows them: 1 GB is 10^9 bytes.
- */
 export const SPACE_LIMITS = [1e9, 2e9, 5e9, 10e9] as const;
 export type SpaceLimit = (typeof SPACE_LIMITS)[number];
 export const DEFAULT_SPACE_LIMIT: SpaceLimit = 2e9;
@@ -40,15 +36,10 @@ export const SPACE_LIMIT_KEY = "zotlit-attachment-space-limit";
 
 const decodeLimit = Schema.decodeUnknownOption(Schema.Literals(SPACE_LIMITS));
 
-/** The limit that a device key holds; any other value is the default. */
 export function spaceLimitOf(raw: unknown): SpaceLimit {
   return Option.getOrElse(decodeLimit(raw), () => DEFAULT_SPACE_LIMIT);
 }
 
-/**
- * The kept set could not be read from its device key, or the key holds a
- * value that does not decode as a whole: no file can be shown to be not kept.
- */
 export class KeptItemsUnreadable extends Schema.TaggedError<
   KeptItemsUnreadable,
   { readonly brand: unique symbol }
@@ -57,10 +48,6 @@ export class KeptItemsUnreadable extends Schema.TaggedError<
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
-/**
- * What the storage rows show. `unavailable`: the store failed.
- * `kept-unreadable`: the kept set could not be read, so nothing is removed.
- */
 export type SpaceView =
   | { readonly kind: "reading" }
   | { readonly kind: "read"; readonly usage: StoreUsage }
@@ -73,7 +60,6 @@ export interface AttachmentSpaceShape {
   setLimit(limit: SpaceLimit): Effect.Effect<void>;
   readonly view: Effect.Effect<SpaceView>;
   readonly changes: Stream.Stream<SpaceView>;
-  /** Reads the space in use into the view. */
   readonly refresh: Effect.Effect<void>;
   /**
    * Removes the least recently opened files that are not kept and not in use
@@ -139,7 +125,6 @@ export const layerAttachmentSpace = <R>(
         Effect.orElseSucceed(() => DEFAULT_SPACE_LIMIT),
       );
 
-      /** Shows the usage that `read` answers, or that the store failed. */
       const shown = <A>(
         read: Effect.Effect<A, StoreFailed>,
         usageOf: (answer: A) => StoreUsage,

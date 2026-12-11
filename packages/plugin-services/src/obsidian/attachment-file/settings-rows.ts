@@ -75,7 +75,6 @@ export function spaceWords(
   }
 }
 
-/** What a clear reports: what it freed, or why it freed nothing. */
 export function clearedNotice({ freed, usage }: Eviction): string {
   if (freed > 0)
     return m.notice_attachment_space_cleared({ size: dataSize(freed) });
@@ -139,7 +138,6 @@ function limitItem(
   };
 }
 
-/** Asks once, clears the files that are not kept, and tells what it freed. */
 export const clearUnkeptFiles = Effect.fnUntraced(function* (
   space: AttachmentSpaceShape,
   confirm: Effect.Effect<boolean>,
@@ -194,11 +192,6 @@ function clearItem(
   };
 }
 
-/**
- * The storage rows of attachment files: the space in use, kept and not kept,
- * the limit of files that are not kept, and the clear of them. A build with
- * no ZotLit Cloud has none.
- */
 export function attachmentSpaceItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {
@@ -220,10 +213,6 @@ export function attachmentSpaceItems(
   ];
 }
 
-/**
- * The file sync source of My Library, for the slot of the library source. It
- * shows when this build offers two or more sources, each as an option.
- */
 export function fileSyncItems(
   ctx: SettingTabContext,
 ): SettingDefinitionItem<SettingsKey>[] {

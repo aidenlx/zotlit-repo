@@ -46,11 +46,6 @@ export const KeptItems = Schema.Array(KeptItem);
 const decodeKept = Schema.decodeUnknownOption(KeptItems);
 const isKeptItem = Schema.is(KeptItem);
 
-/**
- * The kept set that a device key holds, each entry read on its own: an entry
- * that is not an Indexed Key is left out, and a value that is no list is
- * empty.
- */
 export function keptItemsOf(raw: unknown): ReadonlySet<KeptItem> {
   return new Set(Array.isArray(raw) ? raw.filter(isKeptItem) : []);
 }
@@ -102,7 +97,6 @@ export type KeepStop =
   | "device-full"
   | "failed";
 
-/** The download of one file of a kept item. */
 export type FileDownload =
   | { readonly state: "queued" }
   | { readonly state: "running"; readonly done: number; readonly total: number }
@@ -161,7 +155,6 @@ export function stepDownload(
   }
 }
 
-/** What a kept item shows: the state of the download of its files together. */
 export type ItemKeep =
   | { readonly state: "running"; readonly done: number; readonly total: number }
   | { readonly state: "done"; readonly files: number }
@@ -199,7 +192,6 @@ export function itemKeep(files: Iterable<FileDownload>): ItemKeep {
   return { state: "done", files: all.length };
 }
 
-/** The reason a read of the network gives, as the stop of a download. */
 export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   offline: "offline",
   refused: "plan-required",
@@ -209,11 +201,6 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   failed: "failed",
 };
 
-/**
- * What the store holds of `file`, read with an open that ends at once. A
- * file of a kept item is safe from eviction because it is kept, so Keep holds
- * no open of it.
- */
 export const storedPresence = (
   store: AttachmentStore["Service"],
   file: FileIdentity,
@@ -223,7 +210,6 @@ export const storedPresence = (
     .open(file, owner)
     .pipe(Effect.ensuring(Effect.ignore(store.close(file))));
 
-/** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
 export const writeWholeFile = Effect.fnUntraced(function* (
@@ -257,12 +243,6 @@ export const writeWholeFile = Effect.fnUntraced(function* (
   );
   return yield* storedPresence(store, source, owner);
 });
-/**
- * At most this many ranges of a download between the start of their fetch and
- * the end of their write to the store, also while the store is slow: a
- * download holds at most this many ranges in memory, a few copies of each (the
- * fetched body, the message to the store's Worker).
- */
 export const KEEP_CONCURRENT_RANGES = 2;
 
 /** The ranges a download of a file of `size` bytes still reads, in file order. */

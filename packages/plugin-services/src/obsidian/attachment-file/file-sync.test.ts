@@ -26,7 +26,6 @@ const deviceWith = (stored: FileSyncSourceId | "dropbox") => {
   return device;
 };
 
-/** A FileSync over `offered`, with the device key of the vault in `device`. */
 const fileSyncWith = (
   offered: readonly FileSyncSourceId[],
   device: MemoryDeviceStorage,
@@ -39,7 +38,6 @@ const fileSyncWith = (
   return { layer, notifier };
 };
 
-/** The id of the source that reads `library`, or why none does. */
 const readFrom = (library: LibraryKind) =>
   Effect.flatMap(FileSync, (sync) =>
     Effect.map(sync.resolve(library), (resolution) =>

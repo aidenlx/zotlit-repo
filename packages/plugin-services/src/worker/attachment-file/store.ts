@@ -64,11 +64,9 @@ export function presentBytes(presence: PresenceMap): number {
 export interface FileOwner {
   readonly attachmentKey: string;
   readonly itemKey: string;
-  /** The file name, shown as the title of the tab that reads the file. */
   readonly name: string;
 }
 
-/** An attachment whose file the store knows, read with no request. */
 export interface StoredAttachment {
   readonly file: FileIdentity;
   readonly owner: FileOwner;

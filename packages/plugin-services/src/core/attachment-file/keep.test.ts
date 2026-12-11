@@ -204,7 +204,6 @@ interface Network {
   readonly reads: (readonly [number, number])[];
   inFlight: number;
   most: number;
-  /** Reads from this index on wait for `gate`. */
   holdFrom: number;
   failFrom: number;
   readonly gate: Deferred.Deferred<void>;

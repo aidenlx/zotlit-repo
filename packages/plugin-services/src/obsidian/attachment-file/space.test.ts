@@ -65,7 +65,6 @@ const spaceOf = Effect.map(AttachmentSpace, (space) =>
   Option.getOrThrow(space),
 );
 
-/** A real store in memory that holds the whole files A and B, and the space over it. */
 const withSpace = <A, E>(
   device: DeviceStorage["Service"],
   open: readonly string[],
@@ -333,8 +332,6 @@ describe("the storage of attachment files", () => {
             yield* store.close(file);
           }
           const { storage } = deviceKeys();
-          // The tabs are read first, with no tab of A; the open of A lands
-          // before the eviction joins the store's queue.
           const tabsThenOpen = store
             .open(fileA, ownerA)
             .pipe(

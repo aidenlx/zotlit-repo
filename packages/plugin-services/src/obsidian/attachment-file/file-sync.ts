@@ -24,7 +24,6 @@ export interface FileSyncShape {
   readonly offered: readonly FileSyncSource[];
   /** The stored choice of My Library; `null` when none is stored. */
   readonly choice: Effect.Effect<FileSyncSourceId | null>;
-  /** The source of My Library while no choice is stored. */
   readonly byDefault: Effect.Effect<FileSyncSourceId>;
   choose(source: FileSyncSourceId): Effect.Effect<void, DeviceStorageError>;
   /**
@@ -37,22 +36,16 @@ export interface FileSyncShape {
   ): Effect.Effect<SourceResolution<FileSyncSource>>;
 }
 
-/** The file sync source of My Library and the sources this build offers. */
 export class FileSync extends Context.Service<FileSync, FileSyncShape>()(
   "zotlit/attachment-file/FileSync",
 ) {}
 
-/** The name of each source, as the setting lists it. */
 export const SOURCE_NAMES: Record<FileSyncSourceId, () => string> = {
   "zotero-storage": () => m.settings_file_sync_zotero_storage(),
   "zotlit-cloud": () => m.settings_file_sync_zotlit_cloud(),
   webdav: () => m.settings_file_sync_webdav(),
 };
 
-/**
- * The file sync source over `sources`, the sources that this build builds,
- * and `byDefault`, the source of My Library with no stored choice.
- */
 export const layerFileSync = <R, RDefault>(
   sources: Effect.Effect<readonly FileSyncSource[], never, R>,
   byDefault: Effect.Effect<FileSyncSourceId, never, RDefault>,

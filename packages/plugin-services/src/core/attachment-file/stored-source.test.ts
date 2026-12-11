@@ -26,7 +26,6 @@ const OTHER_MD5 = Schema.decodeSync(Md5)("b".repeat(32));
 const BYTES = Uint8Array.from({ length: SIZE }, (_, i) => (i * 7 + 3) & 255);
 
 interface Network {
-  /** Each range the network was asked for, as [start, end). */
   readonly reads: (readonly [number, number])[];
   connects: number;
   failWith: SourceReadFailed["reason"] | null;

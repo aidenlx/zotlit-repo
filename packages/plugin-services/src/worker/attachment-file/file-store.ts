@@ -97,12 +97,6 @@ interface Part {
   written: PresenceMap;
 }
 
-/**
- * The store's records in memory: read from the folder at the first call that
- * needs them, then kept in step by each call that changes the folder. A file
- * that a call changed reads as null until the next count reads it again, so
- * usage and eviction read only the files written since the last count.
- */
 interface Index {
   readonly owners: Map<ZoteroKeyType, OwnerRecord>;
   readonly files: Map<Md5, FileRecord | null>;
@@ -234,10 +228,8 @@ export const makeFileStore = Effect.fnUntraced(function* (
 
   let index: Index | null = null;
 
-  /** The files that a source has open in this session: opens not yet closed. */
   const inUse = new Map<Md5, number>();
 
-  /** Marks a file as changed, so that the next count reads it again. */
   const touch = (md5: Md5) =>
     Effect.sync(() => {
       index?.files.set(md5, null);
@@ -257,11 +249,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     return { owners, files };
   });
 
-  /**
-   * The bytes written of a file, or the length of its data when its log holds
-   * no range (an eviction cut after the log went, a first write cut before
-   * its record): the store cannot tell which bytes that data holds.
-   */
   const recordOf = Effect.fnUntraced(function* (md5: Md5) {
     const present = yield* presence(md5);
     const head = yield* decoded({ kind: "head", md5 }, decodeHead);
@@ -275,12 +262,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
     };
   });
 
-  /**
-   * Every file of the folder, each with the attachments that name it. A file
-   * that no owner names (the bytes of a late write after `drop`, a torn owner
-   * record) is listed with no owner: it counts as not kept, and only a clear
-   * removes it.
-   */
   const inventory = Effect.gen(function* () {
     const current = index ?? (yield* readIndex);
     index = current;

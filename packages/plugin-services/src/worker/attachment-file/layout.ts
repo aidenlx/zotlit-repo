@@ -86,7 +86,6 @@ export interface StoreFile {
   close(): void;
 }
 
-/** The store's folder: OPFS in the Worker, memory in tests. */
 export interface StoreFolder {
   readonly names: Effect.Effect<readonly string[], StoreFailed>;
   open(

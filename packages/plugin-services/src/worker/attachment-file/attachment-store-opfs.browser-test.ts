@@ -18,7 +18,6 @@ const downloaded = {
   md5: Schema.decodeSync(Md5)("2".repeat(32)),
   size: 4 * RANGE,
 };
-/** Bytes with no head and no owner, as a write after a drop leaves them. */
 const leftover = { md5: Schema.decodeSync(Md5)("1".repeat(32)), size: RANGE };
 const owner = {
   attachmentKey: "ABCD2345",

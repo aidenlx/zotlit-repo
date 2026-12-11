@@ -18,18 +18,9 @@ export const FILE_SYNC_SOURCES = [
 ] as const;
 export type FileSyncSourceId = (typeof FILE_SYNC_SOURCES)[number];
 
-/**
- * The plan of the ZotLit account on this device, as AccountPlanState names it
- * (obsidian-kit), which a host-free module cannot import.
- */
 export type CloudPlan = "signed-out" | "unknown" | "none" | "active";
 
-/**
- * The source of My Library while no choice is stored. `cloud` is the plan of
- * the ZotLit account on this device, `null` on a build with no ZotLit Cloud.
- * ZotLit Cloud reads when it can read for this user: signed in and not known
- * to lack a plan. Zotero storage reads otherwise.
- */
+/** `cloud` is `null` on a build with no ZotLit Cloud. */
 export function defaultFileSyncSource(
   cloud: CloudPlan | null,
 ): FileSyncSourceId {
@@ -49,14 +40,12 @@ const decodeChoice = Schema.decodeUnknownOption(
   Schema.Literals(FILE_SYNC_SOURCES),
 );
 
-/** The choice that a device key holds; any other value is no choice. */
 export function fileSyncChoiceOf(raw: unknown): FileSyncSourceId | null {
   return Option.getOrNull(decodeChoice(raw));
 }
 
 export type LibraryKind = "my-library" | "group";
 
-/** An attachment as a source looks it up: its key in its library. */
 export interface AttachmentRef {
   readonly key: string;
   /** `null` for My Library. */
@@ -73,7 +62,6 @@ export type SourceNeed =
   | { readonly kind: "no-api-key" }
   | { readonly kind: "webdav-setup" };
 
-/** Why a source has no file to read for one attachment. */
 export type SourceReason = Extract<
   FileUnavailableReason,
   {
@@ -97,13 +85,11 @@ interface SourceOf {
   readonly id: FileSyncSourceId;
   /** `null` when this user can read from the source now. */
   readonly need: Effect.Effect<SourceNeed | null>;
-  /** The file of one attachment, or why the source has none. */
   locate(
     attachment: AttachmentRef,
   ): Effect.Effect<AttachmentFileAnswer<SourceReason>, Cause.YieldableError>;
 }
 
-/** A source that reads parts of a file when the Reader asks for them. */
 export interface RangedFileSyncSource extends SourceOf {
   readonly shape: "ranged";
   /**
@@ -121,7 +107,6 @@ export interface WholeFileSyncSource extends SourceOf {
   readonly shape: "whole";
 }
 
-/** A source that this build can offer, built and registered by its own code. */
 export type FileSyncSource = RangedFileSyncSource | WholeFileSyncSource;
 
 /**

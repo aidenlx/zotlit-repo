@@ -61,7 +61,6 @@ const writeWhole = (store: Store, file: FileIdentity) =>
 
 const NOTHING_KEPT: EvictionGuard = { keptItems: [], open: [] };
 
-/** The folder, with the name of each entry whose bytes or size a call read. */
 const countingReads = (folder: MemoryStoreFolder) => {
   const reads: string[] = [];
   const counted = (name: string, file: StoreFile): StoreFile => ({

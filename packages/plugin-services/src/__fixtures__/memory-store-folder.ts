@@ -15,7 +15,6 @@ interface Entry {
  * yields first, as the OPFS calls behind them are asynchronous.
  */
 export interface MemoryStoreFolder extends StoreFolder {
-  /** Names in the order they were removed. */
   readonly removals: readonly string[];
   /** A copy of the bytes of an entry, open or not; `undefined` when no entry has the name. */
   contents(name: string): Uint8Array | undefined;
@@ -27,7 +26,6 @@ export interface MemoryStoreFolder extends StoreFolder {
   peak(): number;
   /** Cuts the last `bytes` bytes of an entry, as a write that a crash tore. */
   tear(name: string, bytes: number): void;
-  /** Drops every entry, as the system does when it clears the store. */
   clear(): void;
 }
 
