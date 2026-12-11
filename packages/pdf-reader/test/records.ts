@@ -3,10 +3,6 @@ import type { SourceEvent } from "#/obsidian/source-state.ts";
 
 import { within } from "#test/reader.ts";
 
-/**
- * Takes the log records of a reader layer, and waits for the next record that
- * matches: the step a source view took on an event, or any record.
- */
 export function recordWaiter() {
   const records: ReaderLogRecord[] = [];
   const waiters = new Set<{

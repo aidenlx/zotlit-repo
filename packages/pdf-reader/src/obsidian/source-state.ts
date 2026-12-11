@@ -13,11 +13,6 @@ import type { SourceResolver } from "@zotlit/reader-api";
 
 import { logNow } from "#/core/internal/log.ts";
 
-/**
- * What a source view keeps in its view state: what names the source to its
- * owner, and the owner's name for the researcher. It holds no address, no
- * token and no bytes.
- */
 export interface SavedSource {
   readonly owner: string;
   readonly ownerName?: string;
@@ -25,22 +20,10 @@ export interface SavedSource {
   readonly name: string;
 }
 
-/**
- * Why the reads of a shown source wait. `failed`, `gone` and `refused`:
- * a read still failed after its one retry. `changed`: the source changed and
- * no resolver gives it again. The pages already drawn stay.
- */
 export type ReadStall = "failed" | "gone" | "refused" | "changed";
 
-/**
- * What a source view shows. A restore goes from `waiting` (no resolver of the
- * owner yet) through `resolving` to `shown` or `refused`; a read that fails
- * with `changed` goes from `shown` to `resolving` again. `unreadable`: the
- * saved state names a source in a shape the view cannot read.
- */
 export type SourcePhase = Waiting | Resolving | Refused | Unreadable | Shown;
 
-/** Where the reader opens a source: a new offer opens at its start. */
 export interface SourceMount {
   readonly restored: boolean;
   readonly subpath: string | null;
@@ -78,7 +61,6 @@ const OFFERED: SourceMount = { restored: false, subpath: null };
 const RESTORE: SourceMount = { restored: true, subpath: null };
 const UNREADABLE: Unreadable = { kind: "unreadable" };
 
-/** What a resolver's answer is once the view has read it. */
 export type ResolverAnswer =
   | { readonly kind: "source"; readonly source: DocumentSource }
   | { readonly kind: "refused"; readonly message: string | null };
@@ -90,7 +72,6 @@ const STALLS: Readonly<Record<ReadStall, ReaderStringKey>> = {
   changed: "pdf_reader_source_changed",
 };
 
-/** The longest name, in characters, that a source view shows as its title. */
 export const NAME_LIMIT = 255;
 
 function isText(value: unknown): value is string {
@@ -125,7 +106,6 @@ const decodeSavedState = Schema.decodeUnknownOption(
   }),
 );
 
-/** The source that a view state names, when it names one in full. */
 export function parseSavedSource(state: unknown): SavedSource | null {
   const saved = Option.getOrNull(decodeSavedState(state));
   if (!saved) return null;
@@ -138,16 +118,10 @@ export function parseSavedSource(state: unknown): SavedSource | null {
   };
 }
 
-/** Whether a view state names a source at all, read or not. */
 export function namesSource(state: unknown): boolean {
   return fieldsOf(state)?.source !== undefined;
 }
 
-/**
- * Reads a source that another plugin gives: a source the view can show, with
- * `owner` as its owner when one is given and a name cut to `NAME_LIMIT`, or
- * null for any other value.
- */
 export function parseSource(
   value: unknown,
   owner: string | null,
@@ -216,7 +190,6 @@ export function logSource(
   );
 }
 
-/** The reason and text of a resolver's rejection when it is a `SourceRefusal`. */
 function refusalOf(error: unknown): {
   readonly reason: string | null;
   readonly message: string | null;
@@ -230,11 +203,6 @@ function refusalOf(error: unknown): {
   };
 }
 
-/**
- * Asks a resolver for the source of a saved source view. A resolver is code of
- * another plugin, so a throw, a rejection and an answer that is no source all
- * read as a refusal.
- */
 export async function askResolver(
   resolver: SourceResolver,
   saved: SavedSource,
@@ -267,11 +235,6 @@ export async function askResolver(
   }
 }
 
-/**
- * What happens to a source view. `offered`: another plugin offered a source
- * to its leaf. `opened`: Obsidian gave it a view state with no offer. `here`
- * is where the reader stands when the event comes.
- */
 export type SourceEvent =
   | { readonly kind: "offered"; readonly value: unknown }
   | { readonly kind: "opened"; readonly state: unknown }
@@ -282,12 +245,6 @@ export type SourceEvent =
   | { readonly kind: "retry"; readonly here: SourceMount }
   | { readonly kind: "closed" };
 
-/**
- * What a source view does next. `show`: release the reader and mount the
- * source. `wait`: listen for the owner's resolver. `ask`: ask the resolver.
- * `end`: release the reader. `mark`: show a stall. `reread`: retry the
- * stalled reads. Every step but `show` and `stay` names the next phase.
- */
 export type SourceStep =
   | { readonly kind: "stay" }
   | {
@@ -318,7 +275,6 @@ function restore(
     : { kind: "wait", phase: { kind: "waiting", saved, mount } };
 }
 
-/** The step a source view takes on an event in a phase. */
 export function sourceStep(
   phase: SourcePhase | null,
   event: SourceEvent,
@@ -390,13 +346,11 @@ export function sourceStep(
   }
 }
 
-/** The name a source view shows as its title, or null for the reader's own. */
 export function sourceTitle(phase: SourcePhase | null): string | null {
   if (!phase || phase.kind === "unreadable") return null;
   return phase.kind === "shown" ? phase.source.name : phase.saved.name;
 }
 
-/** The source a source view keeps in its view state, if any. */
 export function savedOfPhase(phase: SourcePhase | null): SavedSource | null {
   if (!phase || phase.kind === "unreadable") return null;
   return phase.kind === "shown" ? savedOf(phase.source) : phase.saved;
@@ -424,10 +378,6 @@ function named(
     : { key: withName, vars: { plugin: saved.ownerName } };
 }
 
-/**
- * The status of each phase. Only a shown source may have none, so every
- * other phase has something on screen.
- */
 const STATUS: {
   readonly [K in SourcePhase["kind"]]: (
     phase: Extract<SourcePhase, { readonly kind: K }>,
@@ -476,7 +426,6 @@ const STATUS: {
         },
 };
 
-/** What the status element of a source view shows, if anything. */
 export function sourceStatus(phase: SourcePhase | null): SourceStatus | null {
   if (phase === null) return null;
   const status = STATUS[phase.kind] as (

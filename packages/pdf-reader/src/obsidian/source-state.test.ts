@@ -42,7 +42,6 @@ const HERE = { restored: true, subpath: "#page=3" };
 
 const STALLS: readonly ReadStall[] = ["failed", "gone", "refused", "changed"];
 
-/** One or more phases of each kind: a new kind fails to compile here. */
 const PHASES: {
   readonly [K in SourcePhase["kind"]]: readonly Extract<
     SourcePhase,
