@@ -4,9 +4,10 @@ import { it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Queue } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
+
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 
 import { WorkbenchHostError } from "./host.tsx";
 import type {
@@ -105,10 +106,7 @@ function open(
     failed: (result) => result,
     ...options,
   });
-  const registry = AtomRegistry.make({
-    defaultIdleTTL: 0,
-    timeoutResolution: 1,
-  });
+  const registry = makeAtomRegistry({ idleTTL: 0 });
   const release = registry.mount(scheduler.state);
   const context = AsyncResult.getOrThrow(registry.get(runtime));
   const state = () => registry.get(scheduler.state);
@@ -769,10 +767,7 @@ it.effect("renders once for a host whose render answers at once", () =>
         }),
       failed: (result) => result,
     });
-    const registry = AtomRegistry.make({
-      defaultIdleTTL: 0,
-      timeoutResolution: 1,
-    });
+    const registry = makeAtomRegistry({ idleTTL: 0 });
     const landings = yield* Queue.unbounded<number>();
     const release = registry.subscribe(
       scheduler.state,

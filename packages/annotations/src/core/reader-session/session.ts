@@ -1,7 +1,6 @@
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
-import { scheduleBrowserTask } from "@zotlit/plugin-kernel/browser-scheduler.ts";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 
 export type ReaderSource = "zotero" | "obsidian-pdf";
 
@@ -49,9 +48,7 @@ export class ReaderSessionHost implements ReaderSession, Disposable {
   readonly source: ReaderSource;
   readonly #navigate;
   readonly #select;
-  readonly #registry = AtomRegistry.make({
-    scheduleTask: scheduleBrowserTask,
-  });
+  readonly #registry = makeAtomRegistry();
   #target: ReaderSessionTarget | null = null;
   readonly #selectionSurfaces = new Set<HTMLElement>();
 

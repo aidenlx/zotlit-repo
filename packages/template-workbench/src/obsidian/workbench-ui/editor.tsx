@@ -1,14 +1,15 @@
 import type { WorkbenchDocumentController } from "#core/document/controller.ts";
 import type { TemplateRenderResult } from "#core/render/result.ts";
-import { RegistryContext, RegistryProvider } from "@effect/atom-react";
+import { RegistryContext } from "@effect/atom-react";
 import { Effect, Layer } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
 
 import type { WorkbenchReportContext } from "@zotlit/notes/core/template/render-report.ts";
-import { scheduleBrowserTask } from "@zotlit/plugin-kernel/browser-scheduler.ts";
+import { LocalRegistryProvider } from "@zotlit/obsidian-kit/view-atoms.ts";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { useUniqueId } from "@zotlit/ui";
 
@@ -75,12 +76,7 @@ export function createWorkbenchEditor<R extends TemplateRenderResult>({
   mapResult?: (result: TemplateRenderResult) => R;
   retain?: (kept: R, result: R) => R;
 }): WorkbenchEditorInstance<R> {
-  const registry =
-    providedRegistry ??
-    AtomRegistry.make({
-      scheduleTask: scheduleBrowserTask,
-      defaultIdleTTL: 400,
-    });
+  const registry = providedRegistry ?? makeAtomRegistry({ idleTTL: 400 });
   const initial =
     controller.document?.manifest.id === "default" && state?.tab === "match"
       ? { ...state, tab: "note" as const }
@@ -153,11 +149,7 @@ export function WorkbenchEditorProvider<R extends TemplateRenderResult>({
 }) {
   const id = useUniqueId();
   if (editor === null)
-    return (
-      <RegistryProvider scheduleTask={scheduleBrowserTask} defaultIdleTTL={400}>
-        {children}
-      </RegistryProvider>
-    );
+    return <LocalRegistryProvider>{children}</LocalRegistryProvider>;
   const { registry, model } = editor;
   return (
     <RegistryContext.Provider value={registry}>
