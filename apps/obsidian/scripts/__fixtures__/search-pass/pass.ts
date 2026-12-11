@@ -1,4 +1,5 @@
 import { Context, Effect, Fiber, Layer, Redacted, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
 import type { SqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
@@ -136,7 +137,6 @@ export async function runPass(
   const source = (tokenizerVersion: number | null) =>
     layerWebApiSource({
       driver: Effect.succeed(wasmReplicaDriver(kept, { tokenizerVersion })),
-      fetch: (url, init) => fetch(url, init),
       initial: {
         source: "web-api",
         apiKey: Redacted.make(job.key),
@@ -145,7 +145,7 @@ export async function runPass(
         logLevel: null,
         consentedUserID: job.userID,
       },
-    });
+    }).pipe(Layer.provide(FetchHttpClient.layer));
   const indexed = Layer.provideMerge(
     layerFullTextItemSearch({ slipTerms: 8 }),
     source(1),

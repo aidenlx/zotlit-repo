@@ -2,7 +2,7 @@
   "name": "@zotlit/zotero-api",
   "version": "0.0.0",
   "private": true,
-  "description": "The Effect HttpApi contract of every Zotero HTTP call that ZotLit makes: the Zotero Web API, the Local API of the Zotero client and the JSON-RPC endpoint of Better BibTeX",
+  "description": "The Effect HttpApi contract of every Zotero HTTP call that ZotLit makes: the Zotero Web API, the Local API of the Zotero client and the JSON-RPC endpoint of Better BibTeX; and the typed contract of the Zotero streaming API",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -16,6 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@zotlit/shared": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

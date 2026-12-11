@@ -1,5 +1,7 @@
 import type { RangedDocumentSource } from "#/core/index.ts";
-import type { ReadStall } from "#/obsidian/source-state.ts";
+import type { ReadStall, SourceLog } from "#/obsidian/source-state.ts";
+
+import { logSource } from "#/obsidian/source-state.ts";
 
 export interface ReadEvents {
   stalled(stall: ReadStall | null): void;
@@ -41,6 +43,7 @@ function reasonOf(cause: unknown): string {
 export function watchReads(
   source: RangedDocumentSource,
   events: ReadEvents,
+  host: SourceLog,
 ): WatchedReads {
   const stalled = new Set<PendingRead>();
   let retrying = 0;
@@ -75,6 +78,11 @@ export function watchReads(
     else if (pending.signal.aborted) pending.reject(outcome.cause);
     else {
       stalled.add(pending);
+      logSource(host, "A read stalled", {
+        offset: pending.offset,
+        length: pending.length,
+        reason: outcome.reason,
+      });
       if (outcome.reason === "changed") events.changed();
       else
         events.stalled(
@@ -103,8 +111,14 @@ export function watchReads(
     );
     void (async () => {
       let outcome = await attempt(pending);
-      if (!outcome.ok && !signal.aborted && !NO_RETRY.has(outcome.reason))
+      if (!outcome.ok && !signal.aborted && !NO_RETRY.has(outcome.reason)) {
+        logSource(host, "Retrying a failed read", {
+          offset,
+          length,
+          reason: outcome.reason,
+        });
         outcome = await attempt(pending);
+      }
       finish(pending, outcome);
     })();
     return promise;
@@ -122,6 +136,7 @@ export function watchReads(
     retry: () => {
       const reads = [...stalled];
       stalled.clear();
+      logSource(host, "Retrying stalled reads", { reads: reads.length });
       retrying += reads.length;
       for (const pending of reads) {
         void attempt(pending).then((outcome) => {

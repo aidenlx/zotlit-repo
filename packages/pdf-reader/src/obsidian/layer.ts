@@ -8,7 +8,8 @@ import type {
   ReaderHost,
   SurfaceKind,
 } from "#/core/index.ts";
-import type { PdfReaderView, PdfSourceView } from "#/obsidian/view.ts";
+import type { PdfSourceView } from "#/obsidian/source-view.ts";
+import type { PdfReaderView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
 import type {

@@ -107,9 +107,6 @@ export function zoteroSandboxConfig(
       target: bundle.target ?? "es2022",
       copyPublicDir: false,
       rolldownOptions: {
-        // The cloud code builds schemas at module level, which the bundler
-        // keeps unless it knows them to be free of effects. A build with no
-        // cloud line calls none of it.
         treeshake: {
           moduleSideEffects: [
             { test: /[\\/]src[\\/]cloud[\\/]/u, sideEffects: false },

@@ -1,7 +1,5 @@
 import { Redacted } from "effect";
 
-// The two places where the pane hands the WebDAV password to the researcher:
-// the password field and the clipboard.
 export function fillPasswordField(
   input: HTMLInputElement,
   password: Redacted.Redacted<string> | undefined,
