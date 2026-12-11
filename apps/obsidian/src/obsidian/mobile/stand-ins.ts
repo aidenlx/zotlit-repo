@@ -50,6 +50,7 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
+import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
   LiteratureNoteNavigation,
@@ -57,6 +58,9 @@ import {
 } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { sha256Hex } from "@zotlit/zotero-reads/worker/snapshot/sha256.ts";
+
+import { KeepOnDevice } from "./keep-on-device.ts";
+import { onDeviceFiles } from "./on-device-files.ts";
 
 const held = <A>(value: A): Stream.Stream<A> =>
   Stream.concat(Stream.succeed(value), Stream.never);
@@ -359,11 +363,18 @@ export const mobileStandIns = [
   ),
   serviceGroup(
     "LibraryViewHost",
-    { provides: [LibraryViewHost], requires: [LibrarySource] },
+    { provides: [LibraryViewHost], requires: [LibrarySource, KeepOnDevice] },
     Layer.effect(
       LibraryViewHost,
-      Effect.map(LibrarySource, (source) =>
-        LibraryViewHost.of({
+      Effect.gen(function* () {
+        const source = yield* LibrarySource;
+        const keep = yield* KeepOnDevice;
+        let onDevice = Option.none<OnDeviceFiles>();
+        if (Option.isSome(keep)) {
+          const files = yield* onDeviceFiles(keep.value);
+          onDevice = Option.some(files);
+        }
+        return LibraryViewHost.of({
           welcome: Option.none(),
           recovery: {
             kind: "online-library",
@@ -371,8 +382,9 @@ export const mobileStandIns = [
               statusText(status, formatSyncTime),
             ),
           },
-        }),
-      ),
+          onDevice,
+        });
+      }),
     ),
   ),
 ];
