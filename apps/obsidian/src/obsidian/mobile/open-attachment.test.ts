@@ -28,7 +28,6 @@ import {
 } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import { PRICING_URL } from "@zotlit/cloud-contract";
 import { formatAnnotationSubpath } from "@zotlit/db";
-import type { AnnotationSources, Attachment, Item } from "@zotlit/db";
 import {
   noticeContentOf,
   testNotifier,
@@ -64,10 +63,7 @@ import {
 } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
-import type {
-  FileIdentity,
-  RangedSource,
-} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import type { FileIdentity } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   Md5,
   downloadOfBytes,
@@ -83,8 +79,15 @@ import {
 } from "@zotlit/web-library/fake-zotero-api";
 import type { Group } from "@zotlit/zotero-api";
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
-import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
+import type { SourceFile } from "./__fixtures__/file-sources.ts";
+import {
+  attachmentSources,
+  deviceWith,
+  otherSource,
+  serveR2,
+  storageSource,
+} from "./__fixtures__/file-sources.ts";
 import {
   mobileDefaultSource,
   mobileFileSources,
@@ -357,26 +360,6 @@ const storedIn = (folder: MemoryStoreFolder) =>
     }),
   );
 
-/** R2 as the stand-in of ZotLit Cloud answers it: the asked range, 206. */
-function serveR2() {
-  const ranges: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    async (input: Request | string, init?: RequestInit) => {
-      const range = new Request(input, init).headers.get("range") ?? "";
-      ranges.push(range);
-      const [start = 0, end = 0] = range.slice(6).split("-").map(Number);
-      return new Response(PDF.slice(start, end + 1), {
-        status: 206,
-        headers: {
-          "content-range": `bytes ${start}-${end}/${PDF.byteLength}`,
-        },
-      });
-    },
-  );
-  return ranges;
-}
-
 const failingFind = (errorName?: string): Store => ({
   ...stubService<Store>("AttachmentStore", {}),
   find: () =>
@@ -388,17 +371,21 @@ const failingFind = (errorName?: string): Store => ({
     ),
 });
 
+/** PDF as a source holds it under `name`. */
+const pdfAs = (name: string) => (): SourceFile => ({
+  md5: MD5,
+  bytes: PDF,
+  name,
+});
+
+/** R2 as the stand-in of ZotLit Cloud answers it: the asked range, 206; answers the range of each request. */
+const servePdf = () =>
+  serveR2(pdfAs("Lovelace 2020.pdf"), (_key, range) => range).r2.asked;
+
 const STORAGE_MD5 = Schema.decodeSync(Md5)(
   createHash("md5").update(PDF).digest("hex"),
 );
 const ZOTERO_KEY = "k3yOfTheSandboxReader012";
-
-/** A device storage that holds `entries`. */
-const deviceWith = (entries: Iterable<readonly [string, unknown]>) => {
-  const device = new MemoryDeviceStorage();
-  for (const [key, value] of entries) device.saveLocalStorage(key, value);
-  return device;
-};
 
 /** The device keys of a user who chose ZotLit Cloud for My Library. */
 const cloudChosen = () => deviceWith([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
@@ -607,31 +594,10 @@ function standOf(stand: Stand) {
                 userID: 7654321,
                 username: "Sandbox Reader",
               })) as LibrarySource["Service"]["reads"]["SourceIdentity"],
-            AttachmentSources: (({ attachmentKeys }) =>
-              stand.replicaFails
-                ? Effect.fail(
-                    DbUnavailable.make({
-                      message: "The replica could not be read",
-                    }),
-                  )
-                : Effect.succeed(
-                    stubService<AnnotationSources>("AnnotationSources", {
-                      attachments: attachmentKeys.map((indexedKey) =>
-                        stubService<Attachment>("Attachment", {
-                          indexedKey,
-                          parentItemID: 7,
-                          linkMode: 0,
-                          path: "storage:Zotero 2020.pdf",
-                        }),
-                      ),
-                      parentItems: [
-                        stubService<Item>("Item", {
-                          itemID: 7,
-                          key: "PRNT2345",
-                        }),
-                      ],
-                    }),
-                  )) as LibrarySource["Service"]["reads"]["AttachmentSources"],
+            AttachmentSources: attachmentSources(stand, {
+              linkMode: 0,
+              path: "storage:Zotero 2020.pdf",
+            }),
           }),
         }),
       ),
@@ -855,7 +821,7 @@ it.effect(
         kind: "attachment",
         attachmentKey: "ABCD2345g7",
       } as const;
-      serveR2();
+      servePdf();
       const cases = {
         release: yield* openWith(ANNOTATION, { cloud: false }),
         releaseGroup: yield* openWith(group, { cloud: false }),
@@ -1131,7 +1097,7 @@ it.effect(
   "opens a file whose bytes are all in the store with no request, offline and after the plan ended, with its stored name",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       const opens = [];
       for (const [plan, reason] of [
         ["active", "offline"],
@@ -1176,7 +1142,7 @@ it.effect(
   "opens a file that is partly in the store when ZotLit Cloud cannot be reached, shows what it holds, and fails a read of a missing range as offline",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
 
       const { outcome, titles, locates, reads } = yield* openWith(ANNOTATION, {
@@ -1209,7 +1175,7 @@ it.effect(
   "reads a partly stored file through the store, asking R2 for the missing range only",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
 
       const { outcome, locates, reads } = yield* openWith(ANNOTATION, {
@@ -1242,7 +1208,7 @@ it.effect(
   "reads from ZotLit Cloud with no cache when the store fails, and asks once in a load to update Android System WebView when OPFS refuses with SecurityError, on Android only",
   () =>
     Effect.gen(function* () {
-      const ranges = serveR2();
+      const ranges = servePdf();
       setMockPlatform({ isMobile: true, isAndroidApp: true });
       const refused = yield* openWith(ANNOTATION, {
         store: failingFind("SecurityError"),
@@ -1281,7 +1247,7 @@ it.effect(
   "drops the stored bytes of the old file when ZotLit Cloud holds another one, and opens the new one",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const folder = yield* filled(
         memoryStoreFolder(),
         { md5: OLD_MD5, size: PDF.byteLength },
@@ -1317,7 +1283,7 @@ it.effect(
   "keeps what is stored when ZotLit Cloud no longer holds the file or the plan ended, and says why the rest does not load",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const cases = [];
       for (const reason of ["not-in-source", "plan-required"] as const) {
         const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
@@ -1394,7 +1360,7 @@ it.effect(
   "hands the ZotLit Reader each attachment source under the owner zotlit-attachment and its name ZotLit, keyed by the indexed key",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const cloud = yield* openWith(ANNOTATION);
       const stored = yield* openWith(ANNOTATION, {
         folder: yield* filled(memoryStoreFolder(), FILE, [[0, PDF.byteLength]]),
@@ -1418,12 +1384,12 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const reads = [[0, PDF.byteLength]] as const;
-      const tapRanges = serveR2();
+      const tapRanges = servePdf();
       const tap = yield* openWith(ANNOTATION, {
         folder: yield* filled(memoryStoreFolder(), FILE, [[0, 8]]),
         reads,
       });
-      const restoreRanges = serveR2();
+      const restoreRanges = servePdf();
       const folder = yield* filled(memoryStoreFolder(), FILE, [[0, 8]]);
       const restore = yield* restoreWith("ABCD2345", { folder, reads });
       const { source } = restore;
@@ -1516,7 +1482,7 @@ it.effect(
   "evicts once the opens that the Reader shows have settled, and after no open it refuses or does not show",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const once = yield* openWith(ANNOTATION);
       const twice = yield* openWith(ANNOTATION, { times: 2 });
       const notShown = yield* openWith(ANNOTATION, { shows: false });
@@ -1569,7 +1535,7 @@ it.effect(
   "writes nothing to the store when the replica cannot name the item of the attachment, so a kept item's file is never stored under another owner",
   () =>
     Effect.gen(function* () {
-      serveR2();
+      servePdf();
       const folder = memoryStoreFolder();
       const opened = yield* openWith(ANNOTATION, {
         folder,
@@ -1606,7 +1572,7 @@ it.effect(
   () =>
     Effect.scoped(
       Effect.gen(function* () {
-        serveR2();
+        servePdf();
         const store = yield* makeFileStore(memoryStoreFolder());
         const context = yield* Effect.context<never>();
         const run = Effect.runPromiseWith(context);
@@ -1633,35 +1599,13 @@ it.effect(
     ),
 );
 
-/** A source that holds the PDF under another name, and records each locate. */
-function otherSource(asked: string[]): FileSyncSource {
-  const ranged: RangedSource = {
-    kind: "ranged",
-    md5: MD5,
-    size: PDF.byteLength,
-    read: (offset, length) =>
-      Effect.succeed(PDF.slice(offset, offset + length)),
-  };
-  return {
-    id: "webdav",
-    shape: "ranged",
-    need: Effect.succeed(null),
-    locate: ({ key }) =>
-      Effect.sync(() => {
-        asked.push(key);
-        return { kind: "file", name: "WebDAV 2020.pdf", source: ranged };
-      }),
-    network: () => Effect.succeed(ranged),
-  };
-}
-
 it.effect(
   "opens a tap and a restore from the source that the stored choice names, and asks ZotLit Cloud nothing",
   () =>
     Effect.gen(function* () {
       const asked: string[] = [];
       const stand: Stand = {
-        sources: [otherSource(asked)],
+        sources: [otherSource(asked, pdfAs("WebDAV 2020.pdf"))],
         device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
         reads: [[0, 4]],
       };
@@ -1714,39 +1658,15 @@ it.effect(
     }),
 );
 
-/**
- * Zotero storage as a whole source that holds the PDF: each locate and each
- * download is counted, and `download` answers what the source downloads.
- */
-function storageSource(
-  counts: { locates: number; downloads: number },
-  download: Effect.Effect<Uint8Array, SourceReadFailed> = Effect.succeed(PDF),
-): FileSyncSource {
-  return {
-    id: "zotero-storage",
-    shape: "whole",
-    need: Effect.succeed(null),
-    locate: () =>
-      Effect.sync(() => {
-        counts.locates++;
-        return {
-          kind: "file",
-          name: "Storage 2020.pdf",
-          source: {
-            kind: "whole",
-            md5: MD5,
-            size: PDF.byteLength,
-            download: downloadOfBytes(
-              Effect.suspend(() => {
-                counts.downloads++;
-                return download;
-              }),
-            ),
-          },
-        };
-      }),
-  };
-}
+/** Counts each locate and each download of a source in `counts`. */
+const counted = (counts: { locates: number; downloads: number }) => ({
+  onLocate: () => {
+    counts.locates++;
+  },
+  onDownload: () => {
+    counts.downloads++;
+  },
+});
 
 const fromStorage = (
   counts: { locates: number; downloads: number },
@@ -1754,7 +1674,7 @@ const fromStorage = (
 ): Stand => ({
   device: deviceWith([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
   ...stand,
-  sources: [storageSource(counts)],
+  sources: [storageSource(pdfAs("Storage 2020.pdf"), counted(counts))],
 });
 
 it.effect(
@@ -1884,10 +1804,11 @@ it.effect(
         return openWith(ANNOTATION, {
           ...fromStorage(counts),
           sources: [
-            storageSource(
-              counts,
-              Effect.fail(SourceReadFailed.make({ reason, message: reason })),
-            ),
+            storageSource(pdfAs("Storage 2020.pdf"), {
+              ...counted(counts),
+              download: () =>
+                Effect.fail(SourceReadFailed.make({ reason, message: reason })),
+            }),
           ],
         });
       };
