@@ -1231,7 +1231,7 @@
   "notice_open_mobile_file_changed": "此文件已在 Zotero 中更改。请在在线文库同步后重试。",
   "notice_open_mobile_webdav_setup": "请在“设置 → ZotLit → Zotero”中填写 WebDAV 服务器的地址、用户名和密码，才能从中打开文件。",
   "notice_open_mobile_webdav_refused": "你的 WebDAV 服务器拒绝了此用户名和密码。请在“设置 → ZotLit → Zotero”中检查，它们应与 Zotero 使用的相同。",
-  "notice_open_mobile_webdav_refused_address": "另请确认地址是最终地址；如果服务器使用 https，请以 https:// 开头。服务器把请求转到另一个地址时，手机不会把密码一并发送过去。",
+  "notice_open_mobile_webdav_refused_address": "另请确认地址是最终地址；如果服务器使用 https，请以 https:// 开头。",
   "notice_open_mobile_webdav_digest": "你的 WebDAV 服务器要求 Digest 登录，ZotLit 不支持这种方式。请将服务器设置为在 https 下接受 Basic 登录。",
   "notice_open_mobile_webdav_offline": "无法连接到你的 WebDAV 服务器。请检查地址和网络连接，并确认此设备信任该服务器的证书。",
   "notice_open_mobile_not_on_webdav": "你的 WebDAV 服务器上还没有这个文件。请在存有该文件的电脑上同步 Zotero，然后再试。",
