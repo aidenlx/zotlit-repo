@@ -77,9 +77,10 @@ export const Md5 = Schema.String.check(
 ).pipe(Schema.brand("Md5"));
 export type Md5 = typeof Md5.Type;
 
+export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 const isMd5 = Schema.is(Md5);
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const isCount = Schema.is(Count);
 
 const isGroupID = (key: string) =>
   Number.isSafeInteger(Number(key)) && String(Number(key)) === key;
