@@ -189,10 +189,12 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         let off = 0;
         const end = list.scrollHeight - list.clientHeight;
         for (let at = 0; at <= end; at += 200) {
+          const was = list.scrollTop;
           list.scrollTop = at;
-          await new Promise((resolve) =>
-            list.win.requestAnimationFrame(resolve),
-          );
+          if (list.scrollTop !== was)
+            await new Promise((resolve) =>
+              list.addEventListener("scroll", resolve, { once: true }),
+            );
           heights.add(list.scrollHeight);
           columns.add(
             [...list.querySelectorAll("th[data-query-column]")]
@@ -366,8 +368,12 @@ describe.skipIf(!reachable)("Library View long lists", () => {
         list.scrollTop = 0;
         await new Promise((resolve) => requestAnimationFrame(resolve));
         for (let step = 0; step < 30; step++) {
+          const was = list.scrollTop;
           list.scrollTop += 100;
-          await new Promise((resolve) => requestAnimationFrame(resolve));
+          if (list.scrollTop !== was)
+            await new Promise((resolve) =>
+              list.addEventListener("scroll", resolve, { once: true }),
+            );
         }
         const rows = list.querySelectorAll<HTMLElement>(
           "[data-query-papers-row]",
@@ -860,16 +866,26 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           const el = await page.revealQueryView(view);
           const list = el.querySelector<HTMLElement>(box)!;
           list.scrollTop = 0;
-          for (let still = 0, last = -1, tries = 0; still < 5; tries++) {
-            if (tries > 120) throw new Error("The embed's length never held");
-            await new Promise((resolve) => requestAnimationFrame(resolve));
-            still = list.scrollHeight === last ? still + 1 : 0;
-            last = list.scrollHeight;
-          }
+          await page.until(
+            "the embed's length holds",
+            async () => {
+              const last = list.scrollHeight;
+              for (let still = 0; still < 5; still++) {
+                await new Promise((resolve) => requestAnimationFrame(resolve));
+                if (list.scrollHeight !== last) return false;
+              }
+              return true;
+            },
+            10000,
+          );
           const seen = new Set<number>();
           for (let step = 0; step < 60; step++) {
+            const was = list.scrollTop;
             list.scrollTop += list.clientHeight;
-            await new Promise((resolve) => requestAnimationFrame(resolve));
+            if (list.scrollTop !== was)
+              await new Promise((resolve) =>
+                list.addEventListener("scroll", resolve, { once: true }),
+              );
             seen.add(list.scrollHeight);
           }
           list.scrollTop = 0;
@@ -1092,7 +1108,7 @@ describe.skipIf(!reachable)("Library View long lists", () => {
     const drag = (width?: number) =>
       obRun(
         vaultId,
-        async ({ app }, { path, width }) => {
+        async ({ app, page }, { path, width }) => {
           const leaf = app.workspace
             .getLeavesOfType("zotlit-query-file")
             .find((l) => (l.view as MarkdownView).file?.path === path)!;
@@ -1104,20 +1120,32 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             Object.assign(list.style, { width: `${width}px`, flex: "none" });
           try {
             list.scrollTop = 0;
-            for (let still = 0, last = -1, tries = 0; still < 5; tries++) {
-              if (tries > 120) throw new Error("The List's height never held");
-              await new Promise((resolve) => requestAnimationFrame(resolve));
-              still = list.scrollHeight === last ? still + 1 : 0;
-              last = list.scrollHeight;
-            }
+            await page.until(
+              "the List's height holds",
+              async () => {
+                const last = list.scrollHeight;
+                for (let still = 0; still < 5; still++) {
+                  await new Promise((resolve) =>
+                    requestAnimationFrame(resolve),
+                  );
+                  if (list.scrollHeight !== last) return false;
+                }
+                return true;
+              },
+              10000,
+            );
             const start = list.scrollHeight;
             const heights = new Set<number>();
             let mounted = 0;
             let row = Infinity;
             const end = list.scrollHeight - list.clientHeight;
             for (let at = 0; at <= end; at += 200) {
+              const was = list.scrollTop;
               list.scrollTop = at;
-              await new Promise((resolve) => requestAnimationFrame(resolve));
+              if (list.scrollTop !== was)
+                await new Promise((resolve) =>
+                  list.addEventListener("scroll", resolve, { once: true }),
+                );
               heights.add(list.scrollHeight);
               mounted = Math.max(
                 mounted,
@@ -1228,8 +1256,12 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           list.scrollTop = 0;
           await frame();
           for (let step = 0; step < 30; step++) {
+            const was = list.scrollTop;
             list.scrollTop += 150;
-            await frame();
+            if (list.scrollTop !== was)
+              await new Promise((resolve) =>
+                list.addEventListener("scroll", resolve, { once: true }),
+              );
           }
           const last = tops();
           const length = list.scrollHeight;
@@ -1491,26 +1523,32 @@ describe.skipIf(!reachable)("Library View long lists", () => {
       );
       const { runs, rebuilt } = await obRun(
         vaultId,
-        async ({ app }, { notePath, mode }) => {
+        async ({ app, page }, { notePath, mode }) => {
           const leaf = app.workspace
             .getLeavesOfType("markdown")
             .find((l) => (l.view as MarkdownView).file?.path === notePath)!;
           const view = leaf.view as MarkdownView;
-          const frame = () =>
-            new Promise((resolve) => requestAnimationFrame(resolve));
           const shown = () =>
             [
               ...view.containerEl.querySelectorAll<QueryViewElement>(
                 ".zt-query-note",
               ),
             ].find((host) => host.isShown());
-          const sample = async (frames = 60) => {
+          const sample = async () => {
             const heights: (number | null)[] = [];
-            for (let i = 0; i < frames; i++) {
+            let watching = true;
+            const read = () => {
+              if (!watching) return;
               const host = shown();
               heights.push(host ? host.getBoundingClientRect().height : null);
-              await frame();
-            }
+              requestAnimationFrame(read);
+            };
+            read();
+            await page.observeFor(
+              1000,
+              "the Query Block keeps its height on every frame as the note builds it again",
+            );
+            watching = false;
             return heights;
           };
           const setMode = (next: "preview" | "source") =>
@@ -1528,7 +1566,11 @@ describe.skipIf(!reachable)("Library View long lists", () => {
           const rebuild = async (pass: string) => {
             if (mode === "source") {
               view.editor.setCursor({ line: 3, ch: 0 });
-              for (let i = 0; i < 10; i++) await frame();
+              await page.until(
+                "the block opens as source under the cursor",
+                () => !shown(),
+                5000,
+              );
               view.editor.setCursor({ line: 11, ch: 0 });
               runs[`cursor${pass}`] = await sample();
               note(`cursor${pass}`);
@@ -2009,9 +2051,13 @@ describe.skipIf(!reachable)("Library View long lists", () => {
             const end = box.scrollHeight - box.clientHeight;
             for (const step of [box.clientHeight * 3, 200])
               for (let at = 0; at <= end; at += step) {
+                const was = box.scrollTop;
                 box.scrollTop = at;
                 sample();
-                await frame();
+                if (box.scrollTop !== was)
+                  await new Promise((resolve) =>
+                    box.addEventListener("scroll", resolve, { once: true }),
+                  );
                 sample();
                 if (step > 200) bare();
               }
