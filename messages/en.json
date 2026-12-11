@@ -2469,7 +2469,56 @@
     "database_write_in_use_title": "Database file is in use",
     "database_write_in_use_message": "Wait a moment, then try again.",
     "database_write_failed_title": "Couldn't write changes to the database file",
-    "database_write_failed_message": "Collect <a href=\"{debugLogsUrl}\" tooltiptext=\"{debugLogsUrl}\">Zotero debug logs</a>, then report the problem."
+    "database_write_failed_message": "Collect <a href=\"{debugLogsUrl}\" tooltiptext=\"{debugLogsUrl}\">Zotero debug logs</a>, then report the problem.",
+    "prefs_cloud_section": "Zotero file sync",
+    "prefs_cloud_description": "Zotero keeps the files of My Library in ZotLit Cloud, where Zotero on a phone can open them. Zotero syncs files when it syncs the library with your zotero.org account.",
+    "prefs_cloud_use": {
+      "label": "Use ZotLit Cloud for file sync"
+    },
+    "prefs_cloud_other_server_title": "Replace your WebDAV server?",
+    "prefs_cloud_other_server_message": "Zotero syncs files with {server} now, and ZotLit Cloud takes its place. To go back to {server}, select “Stop using ZotLit Cloud for file sync”.",
+    "prefs_cloud_requesting": "Connecting to ZotLit Cloud…",
+    "prefs_cloud_code_intro": "Sign in to ZotLit Cloud in your browser, and check that the page shows this code:",
+    "prefs_cloud_open_page": {
+      "label": "Open the sign-in page again"
+    },
+    "prefs_cloud_cancel": {
+      "label": "Cancel"
+    },
+    "prefs_cloud_minting": "Making a password for Zotero…",
+    "prefs_cloud_verifying": "Checking the connection with Verify Server…",
+    "prefs_cloud_failed_offline": "Couldn't reach ZotLit Cloud. Check your internet connection, then try again.",
+    "prefs_cloud_failed_denied": "The sign-in was declined in the browser. To sign in, try again.",
+    "prefs_cloud_failed_expired": "The sign-in code expired. Try again to get a new code.",
+    "prefs_cloud_failed_plan": "Zotero file sync comes with a plan. Get a plan to connect Zotero.",
+    "prefs_cloud_failed": "Couldn't set up file sync with ZotLit Cloud. Try again.",
+    "prefs_cloud_failed_not_saved": "ZotLit Cloud made a connection for this Zotero, but Zotero couldn't save its password, so your file sync settings are unchanged. The connection is listed under Connected Zotero apps on your ZotLit account page. Remove it there, then try again.",
+    "prefs_cloud_account": {
+      "label": "Open account page"
+    },
+    "prefs_cloud_pricing": {
+      "label": "See plans"
+    },
+    "prefs_cloud_in_use": "Zotero syncs the files of My Library with ZotLit Cloud.",
+    "prefs_cloud_phone_title": "Zotero on a phone",
+    "prefs_cloud_phone_steps": "In Zotero on the phone, open Settings → Account. Under File Syncing, select WebDAV. Type these values, then select Verify Server.",
+    "prefs_cloud_url": "URL",
+    "prefs_cloud_username": "Username",
+    "prefs_cloud_password": "Password",
+    "prefs_cloud_copy": {
+      "label": "Copy"
+    },
+    "prefs_cloud_show_password": {
+      "label": "Show password"
+    },
+    "prefs_cloud_url_note": "Keep “{scheme}” before the URL. Zotero adds /zotero/ itself.",
+    "prefs_cloud_limit": "Zotero on a phone uploads files of up to 100 MB. To add a larger file (up to 200 MB), use desktop Zotero with the ZotLit add-on.",
+    "prefs_cloud_stop": {
+      "label": "Stop using ZotLit Cloud for file sync"
+    },
+    "prefs_cloud_stop_note": "The connection stays on your ZotLit account page. Remove it there. Until then, a phone that uses it keeps syncing files.",
+    "cloud_credential_name": "Zotero on {host}",
+    "cloud_credential_name_fallback": "Zotero on this computer"
   },
   "settings_profile_match_status": [
     {

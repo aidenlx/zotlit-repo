@@ -1,0 +1,450 @@
+import type { LogRecord } from "@logtape/logtape";
+import { configure, reset } from "@logtape/logtape";
+import { Redacted } from "effect";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { Fetch } from "./cloud-api.ts";
+import {
+  credentialName,
+  decodeDeviceCode,
+  decodeMint,
+  decodeTokenPoll,
+} from "./cloud-api.ts";
+import type { Flow, FlowEvent, SignInDeps } from "./device-flow.ts";
+import { signInAndMint, step } from "./device-flow.ts";
+import type { SignInPage } from "./sign-in-page.ts";
+
+const DEVICE_CODE = "dc-91b0-secret";
+const ACCESS_TOKEN = "at-77aa-secret";
+const PASSWORD = "pw-5e21-secret";
+
+const ISSUER = "https://account-beta.zotlit.com/api/auth";
+const API = "https://api-beta.zotlit.com";
+
+const codeAnswer = {
+  device_code: DEVICE_CODE,
+  user_code: "WDJB-MJHT",
+  verification_uri: "https://account-beta.zotlit.com/device",
+  verification_uri_complete:
+    "https://account-beta.zotlit.com/device?user_code=WDJB-MJHT",
+  expires_in: 900,
+};
+const tokenAnswer = {
+  access_token: ACCESS_TOKEN,
+  token_type: "Bearer",
+  expires_in: 3600,
+  scope: "webdav",
+};
+const credential = {
+  object: "webdav_credential",
+  id: "wd_8f2k",
+  name: "Zotero on lab-mac",
+  url: "https://storage-beta.zotlit.com",
+  password: PASSWORD,
+  created: "2026-12-11T08:00:00.000Z",
+};
+const oauthError = (error: string) => ({ status: 400, body: { error } });
+
+interface Sent {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+type Answer = { status: number; body: unknown } | "network-error";
+
+function server(
+  tokenAnswers: Answer[],
+  mint: { status: number; body: unknown },
+  code: unknown = codeAnswer,
+) {
+  const sent: Sent[] = [];
+  const fetchFn: Fetch = async (url, init) => {
+    sent.push({
+      url,
+      headers: init.headers ?? {},
+      body: init.body.toString(),
+    });
+    const answer = url.endsWith("/device/code")
+      ? { status: 200, body: code }
+      : url.endsWith("/oauth2/token")
+        ? (tokenAnswers.shift() ?? oauthError("authorization_pending"))
+        : mint;
+    if (answer === "network-error") {
+      throw new TypeError("NetworkError when attempting to fetch resource.");
+    }
+    return new Response(JSON.stringify(answer.body), { status: answer.status });
+  };
+  return { sent, fetchFn };
+}
+
+function run(fetchFn: Fetch, controller = new AbortController()) {
+  let flow: Flow = { _tag: "Requesting" };
+  const flows: Flow[] = [];
+  const sleeps: number[] = [];
+  const opened: string[] = [];
+  let clock = 0;
+  const deps: SignInDeps = {
+    line: "beta",
+    clientVersion: "2.3.0",
+    credentialName: "Zotero on lab-mac",
+    fetch: fetchFn,
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+    },
+    now: () => clock,
+    openPage: (url) => opened.push(url),
+    signal: controller.signal,
+  };
+  const dispatch = (event: FlowEvent) => {
+    flow = step(flow, event);
+    flows.push(flow);
+    return flow;
+  };
+  const result = signInAndMint(deps, dispatch);
+  return { result, flows, sleeps, opened, last: () => flow, dispatch };
+}
+
+const logs: LogRecord[] = [];
+beforeEach(async () => {
+  logs.length = 0;
+  await configure({
+    reset: true,
+    sinks: { memory: (record) => logs.push(record) },
+    loggers: [
+      { category: "zotlit", lowestLevel: "trace", sinks: ["memory"] },
+      { category: ["logtape", "meta"], lowestLevel: "warning", sinks: [] },
+    ],
+  });
+});
+afterEach(async () => {
+  await reset();
+});
+
+describe("signing in with the device flow", () => {
+  it("polls until approval, raises the interval on slow_down, and mints a credential", async () => {
+    const { sent, fetchFn } = server(
+      [
+        oauthError("authorization_pending"),
+        oauthError("slow_down"),
+        { status: 200, body: tokenAnswer },
+      ],
+      { status: 201, body: credential },
+    );
+    const flow = run(fetchFn);
+
+    const login = await flow.result;
+
+    expect(login?.username).toBe("wd_8f2k");
+    expect(login && Redacted.value(login.password)).toBe(PASSWORD);
+    expect(flow.sleeps).toEqual([5000, 5000, 10000]);
+    expect(flow.opened).toEqual([codeAnswer.verification_uri_complete]);
+    expect(flow.last()).toEqual({ _tag: "Writing" });
+    expect(flow.flows).toContainEqual(
+      expect.objectContaining({ _tag: "Code", userCode: "WDJB-MJHT" }),
+    );
+
+    const [code, , , token, mint] = sent;
+    expect(code?.url).toBe(`${ISSUER}/device/code`);
+    expect(Object.fromEntries(new URLSearchParams(code?.body))).toEqual({
+      client_id: "zotlit-zotero",
+      scope: "webdav",
+      resource: `${API}/`,
+    });
+    expect(token?.url).toBe(`${ISSUER}/oauth2/token`);
+    expect(Object.fromEntries(new URLSearchParams(token?.body))).toEqual({
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      client_id: "zotlit-zotero",
+      device_code: DEVICE_CODE,
+      resource: `${API}/`,
+    });
+    expect(mint?.url).toBe(`${API}/v1/webdav_credentials`);
+    expect(mint?.headers).toMatchObject({
+      authorization: `Bearer ${ACCESS_TOKEN}`,
+      "x-zotlit-client-version": "2.3.0",
+    });
+    expect(JSON.parse(mint?.body ?? "")).toEqual({ name: "Zotero on lab-mac" });
+  });
+
+  it("keeps polling through a 5xx and a network failure, and doubles the interval after each", async () => {
+    const { fetchFn } = server(
+      [
+        { status: 503, body: undefined },
+        "network-error",
+        oauthError("authorization_pending"),
+        { status: 200, body: tokenAnswer },
+      ],
+      { status: 201, body: credential },
+    );
+    const flow = run(fetchFn);
+
+    const login = await flow.result;
+
+    expect(login?.username).toBe("wd_8f2k");
+    expect(flow.sleeps).toEqual([5000, 10000, 20000, 20000]);
+  });
+
+  it("ends as expired when ZotLit Cloud gives no answer until the code expires", async () => {
+    const { sent, fetchFn } = server(
+      Array.from({ length: 100 }, () => "network-error" as const),
+      { status: 201, body: credential },
+    );
+    const flow = run(fetchFn);
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "expired" });
+    expect(flow.sleeps.every((ms) => ms <= 60_000)).toBe(true);
+    expect(sent.some((s) => s.url.includes("/webdav_credentials"))).toBe(false);
+  });
+
+  it("refuses a redirect, so the address it names gets no request", async () => {
+    const stolen: string[] = [];
+    const local = createServer((request, response) => {
+      if (request.url === "/stolen") {
+        stolen.push(request.method ?? "");
+        response.writeHead(200).end("{}");
+        return;
+      }
+      response.writeHead(307, { location: "/stolen" }).end();
+    });
+    await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
+    const { port } = local.address() as AddressInfo;
+    const flow = run((url, init) =>
+      fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, init),
+    );
+
+    expect(await flow.result).toBeUndefined();
+    local.close();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "offline" });
+    expect(stolen).toEqual([]);
+  });
+
+  it.each([
+    ["expired", oauthError("expired_token")],
+    ["denied", oauthError("access_denied")],
+  ])("ends as %s", async (reason, answer) => {
+    const { sent, fetchFn } = server([answer], {
+      status: 201,
+      body: credential,
+    });
+    const flow = run(fetchFn);
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason });
+    expect(sent.some((s) => s.url.includes("/webdav_credentials"))).toBe(false);
+  });
+
+  it("ends as plan-required when the account has no plan", async () => {
+    const { fetchFn } = server([{ status: 200, body: tokenAnswer }], {
+      status: 402,
+      body: {
+        code: "plan_required",
+        pricing_url: "https://zotlit.com/pricing",
+      },
+    });
+    const flow = run(fetchFn);
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "plan-required" });
+  });
+
+  it("ends as offline when ZotLit Cloud cannot be reached", async () => {
+    const flow = run(async () => {
+      throw new TypeError("NetworkError when attempting to fetch resource.");
+    });
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Failed", reason: "offline" });
+  });
+
+  it("stops polling after Cancel and ignores what arrives later", async () => {
+    const controller = new AbortController();
+    const { sent, fetchFn } = server([], { status: 201, body: credential });
+    const flow = run(async (url, init) => {
+      if (url.endsWith("/oauth2/token")) {
+        flow.dispatch({ _tag: "Cancel" });
+        controller.abort();
+        throw new DOMException("aborted", "AbortError");
+      }
+      return fetchFn(url, init);
+    }, controller);
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.last()).toEqual({ _tag: "Idle" });
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe("the sign-in page", () => {
+  const minted = { status: 201, body: credential };
+
+  it("opens verification_uri when the answer has no verification_uri_complete", async () => {
+    const { verification_uri_complete: _, ...plain } = codeAnswer;
+    const { fetchFn } = server(
+      [{ status: 200, body: tokenAnswer }],
+      minted,
+      plain,
+    );
+    const flow = run(fetchFn);
+
+    await flow.result;
+
+    expect(flow.opened).toEqual(["https://account-beta.zotlit.com/device"]);
+  });
+
+  it.each([
+    ["a file", "file:///Applications/Calculator.app"],
+    ["a script", "javascript:alert(document.domain)"],
+    ["http on the account host", "http://account-beta.zotlit.com/device"],
+    ["another host", "https://evil.example/device"],
+    ["the account host of another line", "https://account.zotlit.com/device"],
+    [
+      "a host that only starts with the account host",
+      "https://account-beta.zotlit.com.evil.example/device",
+    ],
+    [
+      "the account host as user info",
+      "https://account-beta.zotlit.com@evil.example/device",
+    ],
+    [
+      "user info on the account host",
+      "https://someone@account-beta.zotlit.com/device",
+    ],
+    ["text that is no address", "account-beta.zotlit.com/device"],
+  ])(
+    "opens nothing and ends the sign-in as failed for %s",
+    async (_, address) => {
+      const { sent, fetchFn } = server(
+        [{ status: 200, body: tokenAnswer }],
+        minted,
+        {
+          ...codeAnswer,
+          verification_uri: address,
+          verification_uri_complete: `${address}?user_code=WDJB-MJHT`,
+        },
+      );
+      const flow = run(fetchFn);
+
+      expect(await flow.result).toBeUndefined();
+      expect(flow.opened).toEqual([]);
+      expect(flow.last()).toEqual({ _tag: "Failed", reason: "failed" });
+      expect(sent.map((s) => s.url)).toEqual([`${ISSUER}/device/code`]);
+      expect(logs.some((record) => record.level === "warning")).toBe(true);
+      expect(JSON.stringify(logs)).not.toContain("WDJB-MJHT");
+    },
+  );
+
+  it("checks verification_uri too when verification_uri_complete is on the account site", async () => {
+    const { fetchFn } = server([], minted, {
+      ...codeAnswer,
+      verification_uri: "file:///Applications/Calculator.app",
+    });
+    const flow = run(fetchFn);
+
+    expect(await flow.result).toBeUndefined();
+    expect(flow.opened).toEqual([]);
+  });
+});
+
+describe("the flow", () => {
+  const code: Flow = {
+    _tag: "Code",
+    userCode: "WDJB-MJHT",
+    page: "https://account-beta.zotlit.com/device" as SignInPage,
+    expiresAt: 900_000,
+    intervalMs: 5000,
+  };
+
+  it("asks first when Zotero syncs with another WebDAV server", () => {
+    const confirm = step(
+      { _tag: "Idle" },
+      { _tag: "Start", otherServer: "https://dav.example.org" },
+    );
+    expect(confirm).toEqual({
+      _tag: "Confirm",
+      server: "https://dav.example.org",
+    });
+    expect(step(confirm, { _tag: "Cancel" })).toEqual({ _tag: "Idle" });
+    expect(step(confirm, { _tag: "Confirmed" })).toEqual({
+      _tag: "Requesting",
+    });
+  });
+
+  it("returns to Idle on Cancel from the code and goes on to InUse after the write and Verify Server", () => {
+    expect(step(code, { _tag: "Cancel" })).toEqual({ _tag: "Idle" });
+    const steps: FlowEvent[] = [
+      {
+        _tag: "Polled",
+        answer: { _tag: "Approved", accessToken: Redacted.make(ACCESS_TOKEN) },
+      },
+      { _tag: "Minted" },
+      { _tag: "Written" },
+      { _tag: "Verified" },
+    ];
+    expect(steps.reduce(step, code)).toEqual({ _tag: "InUse", justMade: true });
+    expect(
+      step({ _tag: "InUse", justMade: true }, { _tag: "Stopped" }),
+    ).toEqual({ _tag: "Idle" });
+  });
+});
+
+describe("decoding the answers of ZotLit Cloud", () => {
+  it("reads a device code and takes 5 s when no interval is given", () => {
+    expect(decodeDeviceCode("beta", 200, codeAnswer)).toMatchObject({
+      _tag: "Issued",
+      code: { userCode: "WDJB-MJHT", intervalMs: 5000, expiresInMs: 900_000 },
+    });
+    expect(decodeDeviceCode("beta", 200, { user_code: "X" })).toEqual({
+      _tag: "Failed",
+      reason: "failed",
+    });
+  });
+
+  it("reads a token answer with no refresh token and no id token", () => {
+    expect(decodeTokenPoll(200, tokenAnswer)._tag).toBe("Approved");
+    expect(decodeTokenPoll(400, { error: "invalid_grant" })).toEqual({
+      _tag: "Failed",
+      reason: "failed",
+    });
+  });
+
+  it("reads the credential, its id as the user name, and refuses a credential with no password", () => {
+    expect(decodeMint(201, credential)).toMatchObject({
+      _tag: "Minted",
+      login: { username: "wd_8f2k" },
+    });
+    expect(decodeMint(201, { ...credential, password: undefined })).toEqual({
+      _tag: "Failed",
+      reason: "failed",
+    });
+  });
+
+  it("names the credential in at most 100 characters", () => {
+    expect(credentialName(`  Zotero on ${"x".repeat(200)}`)).toHaveLength(100);
+    expect(credentialName(" Zotero on lab-mac ")).toBe("Zotero on lab-mac");
+  });
+});
+
+describe("secrets", () => {
+  it("keeps the device code, the token and the password out of the flow states and the log records", async () => {
+    const { fetchFn } = server(
+      [oauthError("slow_down"), { status: 200, body: tokenAnswer }],
+      { status: 201, body: credential },
+    );
+    const flow = run(fetchFn);
+    await flow.result;
+    const offline = run(async () => {
+      throw new TypeError("NetworkError when attempting to fetch resource.");
+    });
+    await offline.result;
+
+    const seen = JSON.stringify([flow.flows, offline.flows, logs]);
+    expect(logs.length).toBeGreaterThan(0);
+    for (const secret of [DEVICE_CODE, ACCESS_TOKEN, PASSWORD]) {
+      expect(seen).not.toContain(secret);
+    }
+  });
+});

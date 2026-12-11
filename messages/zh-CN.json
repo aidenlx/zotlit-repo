@@ -1600,7 +1600,56 @@
     "database_write_in_use_title": "数据库文件正在使用中",
     "database_write_in_use_message": "请稍候片刻，然后重试。",
     "database_write_failed_title": "无法将更改写入数据库文件",
-    "database_write_failed_message": "请收集 <a href=\"{debugLogsUrl}\" tooltiptext=\"{debugLogsUrl}\">Zotero 调试日志</a>，然后报告此问题。"
+    "database_write_failed_message": "请收集 <a href=\"{debugLogsUrl}\" tooltiptext=\"{debugLogsUrl}\">Zotero 调试日志</a>，然后报告此问题。",
+    "prefs_cloud_section": "Zotero 文件同步",
+    "prefs_cloud_description": "Zotero 把“我的文库”中的文件保存在 ZotLit Cloud，手机上的 Zotero 也能打开这些文件。Zotero 与您的 zotero.org 账户同步文库时，会同时同步文件。",
+    "prefs_cloud_use": {
+      "label": "使用 ZotLit Cloud 同步文件"
+    },
+    "prefs_cloud_other_server_title": "替换您的 WebDAV 服务器？",
+    "prefs_cloud_other_server_message": "Zotero 目前与 {server} 同步文件，ZotLit Cloud 将取代它。要改回 {server}，请选择“停止使用 ZotLit Cloud 同步文件”。",
+    "prefs_cloud_requesting": "正在连接 ZotLit Cloud…",
+    "prefs_cloud_code_intro": "请在浏览器中登录 ZotLit Cloud，并确认页面显示的是这个代码：",
+    "prefs_cloud_open_page": {
+      "label": "再次打开登录页面"
+    },
+    "prefs_cloud_cancel": {
+      "label": "取消"
+    },
+    "prefs_cloud_minting": "正在为 Zotero 生成密码…",
+    "prefs_cloud_verifying": "正在用“验证服务器”检查连接…",
+    "prefs_cloud_failed_offline": "无法连接 ZotLit Cloud。请检查网络连接，然后重试。",
+    "prefs_cloud_failed_denied": "登录已在浏览器中被拒绝。要登录，请重试。",
+    "prefs_cloud_failed_expired": "登录代码已过期。请重试以获取新代码。",
+    "prefs_cloud_failed_plan": "Zotero 文件同步需要订阅方案。订阅方案后即可连接 Zotero。",
+    "prefs_cloud_failed": "无法设置 ZotLit Cloud 文件同步。请重试。",
+    "prefs_cloud_failed_not_saved": "ZotLit Cloud 已为此 Zotero 创建连接，但 Zotero 无法保存其密码，因此您的文件同步设置没有改变。该连接列在您 ZotLit 账户页面的 Connected Zotero apps 下。请在那里移除它，然后重试。",
+    "prefs_cloud_account": {
+      "label": "打开账户页面"
+    },
+    "prefs_cloud_pricing": {
+      "label": "查看方案"
+    },
+    "prefs_cloud_in_use": "Zotero 正在与 ZotLit Cloud 同步“我的文库”中的文件。",
+    "prefs_cloud_phone_title": "手机上的 Zotero",
+    "prefs_cloud_phone_steps": "在手机上的 Zotero 中，打开“设置”→“账户”。在“文件同步”下选择 WebDAV，填入以下信息，然后选择“验证服务器”。",
+    "prefs_cloud_url": "URL",
+    "prefs_cloud_username": "用户名",
+    "prefs_cloud_password": "密码",
+    "prefs_cloud_copy": {
+      "label": "复制"
+    },
+    "prefs_cloud_show_password": {
+      "label": "显示密码"
+    },
+    "prefs_cloud_url_note": "请保留 URL 前面的“{scheme}”。Zotero 会自动加上 /zotero/。",
+    "prefs_cloud_limit": "手机上的 Zotero 只能上传不超过 100 MB 的文件。要添加更大的文件（不超过 200 MB），请使用装有 ZotLit 插件的桌面版 Zotero。",
+    "prefs_cloud_stop": {
+      "label": "停止使用 ZotLit Cloud 同步文件"
+    },
+    "prefs_cloud_stop_note": "这个连接仍保留在您的 ZotLit 账户页面上，请在那里移除它。在此之前，使用它的手机仍会继续同步文件。",
+    "cloud_credential_name": "{host} 上的 Zotero",
+    "cloud_credential_name_fallback": "这台电脑上的 Zotero"
   },
   "settings_profile_match_status": [
     {
