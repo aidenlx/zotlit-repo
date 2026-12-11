@@ -5,36 +5,13 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
-import { embeddedWorker } from "@zotlit/scripts/shell/embedded-worker";
 
+import { builtModule, exported } from "../__fixtures__/floor-worker.ts";
 import { MOBILE_FLOOR_TARGETS } from "../floor-targets.ts";
 import { attachmentStoreRoot } from "../web-worker.ts";
 import { probeBytes } from "./seeded.ts";
 
 const NAME = "zotlitAttachmentStoreProbe";
-
-async function workerSource(): Promise<string> {
-  const options = {
-    ...attachmentStoreRoot("production"),
-    form: "string" as const,
-  };
-  const load = embeddedWorker(options).load as (
-    this: unknown,
-    id: string,
-  ) => Promise<string>;
-  const module = await load.call(
-    {
-      addWatchFile: () => undefined,
-      error: (message: string) => {
-        throw new Error(message);
-      },
-    },
-    `\0${options.id}`,
-  );
-  return JSON.parse(
-    module.replace(/^export default /u, "").replace(/;$/u, ""),
-  ) as string;
-}
 
 const md5 = createHash("md5").update(probeBytes()).digest("hex");
 const output = await build({
@@ -42,7 +19,14 @@ const output = await build({
   logLevel: "warn",
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
-    __ATTACHMENT_STORE_WORKER__: JSON.stringify(await workerSource()),
+    __ATTACHMENT_STORE_WORKER__: JSON.stringify(
+      exported(
+        await builtModule({
+          ...attachmentStoreRoot("production"),
+          form: "string",
+        }),
+      ),
+    ),
     __PROBE_MD5__: JSON.stringify(md5),
   },
   build: {

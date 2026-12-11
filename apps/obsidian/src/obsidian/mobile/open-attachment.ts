@@ -1,5 +1,13 @@
 import type { Duration } from "effect";
-import { Effect, FiberHandle, Layer, Option, Result, Scope } from "effect";
+import {
+  Effect,
+  FiberHandle,
+  Layer,
+  Option,
+  Result,
+  Schema,
+  Scope,
+} from "effect";
 import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
@@ -31,6 +39,7 @@ import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
+  AttachmentRef,
   FileSyncSourceId,
   LibraryKind,
   SourceNeed,
@@ -79,6 +88,15 @@ type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
 export const SOURCE_OWNER = "zotlit-attachment";
 const SOURCE_OWNER_NAME = "ZotLit";
 
+const decodeSourceViewState = Schema.decodeUnknownOption(
+  Schema.Struct({
+    source: Schema.Struct({
+      owner: Schema.Literal(SOURCE_OWNER),
+      key: Schema.String,
+    }),
+  }),
+);
+
 /**
  * How long after the last open eviction waits. The store serves one call at a
  * time, and the first count after a start reads every stored file (about
@@ -87,27 +105,15 @@ const SOURCE_OWNER_NAME = "ZotLit";
  */
 export const EVICT_AFTER_OPEN: Duration.Input = "3 seconds";
 
-/**
- * The attachments that a source view of ZotLit names in its view state, in
- * every tab, also one that has not loaded yet: eviction leaves their files.
- */
 export function openAttachmentKeys(
   leaves: readonly Pick<WorkspaceLeaf, "getViewState">[],
 ): readonly string[] {
-  return leaves.flatMap((leaf) => {
-    const { state } = leaf.getViewState();
-    const source: unknown =
-      typeof state === "object" && state !== null
-        ? (state as { readonly source?: unknown }).source
-        : undefined;
-    if (typeof source !== "object" || source === null) return [];
-    const { owner, key } = source as { owner?: unknown; key?: unknown };
-    const parsed =
-      owner === SOURCE_OWNER && typeof key === "string"
-        ? parseIndexedKey(key)
-        : null;
-    return parsed === null ? [] : [parsed.key];
-  });
+  return leaves.flatMap((leaf) =>
+    decodeSourceViewState(leaf.getViewState().state).pipe(
+      Option.flatMapNullishOr(({ source }) => parseIndexedKey(source.key)),
+      Option.match({ onNone: () => [], onSome: ({ key }) => [key] }),
+    ),
+  );
 }
 
 /**
@@ -144,15 +150,12 @@ export type OpenRefusal =
     };
 
 export interface RefusalActions {
-  /** The zotero.org page of the attachment, when the library has one. */
   readonly web: string | null;
-  /** The build has ZotLit Cloud, so a notice may name it. */
   readonly cloud: boolean;
   readonly signIn: () => void;
   readonly open: (url: string) => void;
 }
 
-/** The page of zotero.org where a user sets what a key may read. */
 export const ZOTERO_KEYS_URL = "https://www.zotero.org/settings/keys";
 
 const MIB = 1024 * 1024;
@@ -337,10 +340,6 @@ const holdsAll = ({ file, presence }: StoredFile) =>
 const sameFile = (a: FileIdentity, b: FileIdentity) =>
   a.md5 === b.md5 && a.size === b.size;
 
-/**
- * The source that Open shows for an attachment, or why it shows none. The
- * reason in `tellAfter` says why the part that is not stored does not load.
- */
 type Choice =
   | { readonly kind: "refused"; readonly refusal: OpenRefusal }
   | {
@@ -367,7 +366,6 @@ const direct = (name: string, located: AttachmentSource): Choice =>
       })
     : chosen(name, located);
 
-/** The refusal of a library that no source of the build reads. */
 const unoffered = (
   library: LibraryKind,
   resolution: "unregistered" | "no-source",
@@ -384,7 +382,6 @@ const readsNoRange = SourceReadFailed.make({
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
 
-/** The refusal of a source's need or answer, with the source it names. */
 const answered = (
   source: FileSyncSourceId,
   reason: SourceNeed | SourceReason,
@@ -402,18 +399,10 @@ const NO_ACTIONS: RefusalActions = {
 
 interface OpenRequest {
   readonly target: OpenTarget;
-  readonly attachment: {
-    readonly key: string;
-    readonly groupID: number | null;
-  };
+  readonly attachment: AttachmentRef;
   readonly pane: PaneType | boolean;
 }
 
-/**
- * The top-level item of the attachment as the replica names it: its parent,
- * or the attachment itself when it stands alone. `None` when the replica
- * cannot tell, so Open stores nothing that eviction could read as not kept.
- */
 export const itemKeyOf = (
   reads: LibrarySource["Service"]["reads"],
   attachment: { readonly key: string },
@@ -480,7 +469,7 @@ export const layerMobileTargetOpener = Layer.effect(
 
     const notify = Effect.fnUntraced(function* (
       refusal: OpenRefusal,
-      attachment: { key: string; groupID: number | null },
+      attachment: AttachmentRef,
     ) {
       yield* Effect.logDebug("Open refused on Mobile").pipe(
         Effect.annotateLogs({ attachmentKey: attachment.key, ...refusal }),
@@ -505,10 +494,7 @@ export const layerMobileTargetOpener = Layer.effect(
       );
     });
 
-    const refused = (
-      refusal: OpenRefusal,
-      attachment: { key: string; groupID: number | null },
-    ) =>
+    const refused = (refusal: OpenRefusal, attachment: AttachmentRef) =>
       Effect.as(notify(refusal, attachment), {
         kind: "failed",
       } satisfies OpenOutcome);
@@ -516,8 +502,7 @@ export const layerMobileTargetOpener = Layer.effect(
     const logStoreFailure = (failure: StoreFailed) =>
       Effect.logWarning(
         "The attachment store failed, so Open reads from ZotLit Cloud with no cache",
-        failure,
-      );
+      ).pipe(Effect.annotateLogs({ error: failure }));
 
     const withoutStore = Effect.fnUntraced(function* (failure: StoreFailed) {
       yield* logStoreFailure(failure);
@@ -531,14 +516,17 @@ export const layerMobileTargetOpener = Layer.effect(
       yield* notifier.show({ title: m.notice_open_mobile_update_webview() });
     });
 
-    /**
-     * Opens `file` in the store for this open. It stays in use, so no eviction
-     * removes it, until the open ends: the Reader shows its tab, whose state
-     * names it from then on, or the open fails.
-     */
     const openInUse = (file: FileIdentity, owner: FileOwner) =>
       Effect.acquireRelease(store.open(file, owner), () =>
-        Effect.ignore(store.close(file)),
+        store
+          .close(file)
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning(
+                "Could not close an attachment file after its open",
+              ).pipe(Effect.annotateLogs({ error })),
+            ),
+          ),
       );
 
     const storedOf = (
@@ -589,7 +577,12 @@ export const layerMobileTargetOpener = Layer.effect(
           ),
         catch: (cause) => ReaderOpenFailed.make({ cause }),
       });
-      if (reader === null) return yield* Effect.fail("not-shown" as const);
+      if (reader === null) {
+        yield* Effect.logDebug(
+          "The Reader showed no view, as when its tab closes while it loads",
+        ).pipe(Effect.annotateLogs({ attachmentKey: attachment.key }));
+        return { kind: "failed" } satisfies OpenOutcome;
+      }
       return { kind: "reader" } satisfies OpenOutcome;
     });
 
@@ -694,7 +687,7 @@ export const layerMobileTargetOpener = Layer.effect(
     });
 
     const choose = Effect.fnUntraced(function* (
-      attachment: { readonly key: string; readonly groupID: number | null },
+      attachment: AttachmentRef,
       indexedKey: string,
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
     ) {
@@ -810,7 +803,9 @@ export const layerMobileTargetOpener = Layer.effect(
           choose(attachment, key, logStoreFailure).pipe(
             Effect.scoped,
             Effect.tapError((error) =>
-              Effect.logWarning("Restore failed on Mobile", error),
+              Effect.logWarning("Restore failed on Mobile").pipe(
+                Effect.annotateLogs({ error }),
+              ),
             ),
             Effect.mapError((error) =>
               sourceRefusal("failed", openFailedNotice(error)),
@@ -852,8 +847,11 @@ export const layerMobileTargetOpener = Layer.effect(
           }).pipe(
             recover(
               (cause) =>
-                Effect.logWarning("Open failed on Mobile", cause).pipe(
-                  Effect.annotateLogs({ attachmentKey: target.attachmentKey }),
+                Effect.logWarning("Open failed on Mobile").pipe(
+                  Effect.annotateLogs({
+                    attachmentKey: target.attachmentKey,
+                    cause,
+                  }),
                 ),
               Effect.succeed<OpenOutcome>({ kind: "failed" }),
             ),
