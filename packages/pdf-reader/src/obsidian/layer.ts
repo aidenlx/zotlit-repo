@@ -69,11 +69,15 @@ export interface ReaderLayer {
   resolverOf(owner: string): SourceResolver | null;
   onResolvers(listener: () => void): () => void;
   mount(request: MountRequest): Mounted | null;
-  mountSource(
-    element: HTMLElement,
-    source: DocumentSource,
-    view: PdfSourceView,
-  ): Mounted | null;
+  mountSource(request: SourceMountRequest): Mounted | null;
+}
+
+export interface SourceMountRequest {
+  readonly element: HTMLElement;
+  readonly source: DocumentSource;
+  readonly view: PdfSourceView;
+  readonly restored: boolean;
+  readonly subpath: string | null;
 }
 
 export interface LayerOptions {
@@ -201,13 +205,13 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         },
       };
     },
-    mountSource: (element, source, view) => {
+    mountSource: ({ element, source, view, restored, subpath }) => {
       if (unloading) return null;
       const hostContext: ReaderSourceContext = {
         kind: "view",
         source: { key: source.key, name: source.name },
         view,
-        restored: false,
+        restored,
         unloading: () => unloading,
       };
       const mounted = mountExtensible<ReaderSourceContext>(element, {
@@ -216,6 +220,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         host: obsidianHost(layer, { file: null, sourcePath: null, element }),
         hostContext,
         kind: "view",
+        subpath,
         extensions: [...sourceSides.values()],
         deferUntilVisible: true,
       });

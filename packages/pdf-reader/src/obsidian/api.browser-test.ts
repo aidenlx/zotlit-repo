@@ -74,7 +74,7 @@ export interface ApiReport {
   readonly reports: readonly string[];
 }
 
-class TrialPlugin extends Plugin {
+export class TrialPlugin extends Plugin {
   readonly views = new Map<string, ViewCreator>();
 
   registerView(type: string, creator: ViewCreator): void {
@@ -82,7 +82,7 @@ class TrialPlugin extends Plugin {
   }
 }
 
-function trialApp(): App {
+export function trialApp(): App {
   const views: ViewRegistry & {
     typeByExtension: Record<string, string>;
   } = {
@@ -131,7 +131,7 @@ function trialApp(): App {
   return Object.assign({} satisfies Partial<App> as App, app);
 }
 
-function trialLeaf(
+export function trialLeaf(
   app: App,
   plugin: TrialPlugin,
   host: HTMLElement,

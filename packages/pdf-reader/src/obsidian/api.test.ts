@@ -6,6 +6,7 @@ import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { ApiReport } from "./api.browser-test.ts";
+import type { RestoreTrialReport } from "./restore.browser-test.ts";
 
 import {
   binaryAssets,
@@ -41,7 +42,7 @@ it.skipIf(!testElectron)(
     });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 6 },
+      api: { major: 1, minor: 7 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",
@@ -104,6 +105,40 @@ it.skipIf(!testElectron)(
       "dispose:option:true",
     ]);
     expect(report.reports).toEqual(["close"]);
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "brings a source tab back after a restart through the resolver of its owner, at the page the reader kept for the document",
+  async () => {
+    const report = (await runInElectron({
+      entry: resolve(import.meta.dirname, "restore.browser-test.ts"),
+      name: "pdfReaderRestoreTrial",
+      marker: "PDF_READER_RESTORE_RESULT",
+      plugins: [binaryAssets, obsidianSetup(entry)],
+      alias: { ...readerAlias, ...obsidianStandIn },
+      timeoutMs: 90_000,
+    })) as RestoreTrialReport;
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
+
+    expect(report.saved).toEqual({
+      source: {
+        owner: "cloud",
+        key: "cloud/navigation.pdf",
+        name: "navigation.pdf",
+      },
+    });
+    expect(report.before).toEqual({ pageIndex: 4 });
+    expect(report.after).toEqual({
+      status: "ready",
+      pageIndex: 4,
+      title: "navigation.pdf",
+      resolved: ["cloud/navigation.pdf"],
+      restored: [false, true],
+    });
   },
   120_000,
 );
