@@ -35,18 +35,6 @@ When a change updates a user workflow, edit or create its journey and run only t
 
 ZotLit's primary users are non-technical academics: assume research expertise and little programming knowledge. Design around their research tasks, with familiar academic terms, useful defaults, and complete UI workflows for routine work. Explain choices in terms of research outcomes; introduce technical details when they help the user make a decision.
 
-## Affirmative specs
-
-Describe the target state — what exists and what to do. Negation activates the concept it tries to suppress, so state the replacement, not the rejection. If a contrast is needed, the positive target comes first ("Use X" / "Prefer X over Y"); keep "why not X" rationale out of the spec body.
-
-## Report language
-
-Write reports to the user in ASD-STE100 Simplified Technical English.
-
-## Speculative robustness
-
-Spend complexity on failures that happen. For a race or edge case that is speculative or very unlikely, leave the guard out, and name the failure, its likelihood and the guard's cost in one line under `## Tradeoffs` of the pull request. Keep a guard that the code already has, and name it the same way.
-
 ## User-facing content
 
 Write UI messages in `messages/{locale}.json`. Use `/inlang-i18n` for wording, the message format and generated language facades. Public docs live in `apps/docs/content/` and the Workbench CLI guide in `packages/template-workbench/src/desktop/cli/guide.ts`. For brand assets, follow [the brand specification](docs/brand.md).
