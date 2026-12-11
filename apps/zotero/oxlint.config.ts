@@ -23,7 +23,7 @@ const zoteroDebug = {
   object: "Zotero",
   property: "debug",
   message:
-    'Log through getLogger from @logtape/logtape with a category under ["zotlit", "zotero", ...] (apps/zotero/CODING_STANDARDS.md). The sink in src/lib/logger.ts writes the records to Zotero.debug.',
+    'Log through getLogger from @logtape/logtape with a category under ["zotlit", "zotero", ...]. The sink in src/lib/logger.ts writes the records to Zotero.debug.',
 };
 
 const companionGlobals = {
@@ -47,13 +47,30 @@ const monkeyAround = {
     "The reader lives in the content compartment, and around() reparents prototypes across compartments, which trips Gecko's security membrane. Patch a reader method by plain assignment and restore it on dispose (apps/zotero/docs/reader-patching.md).",
 };
 
-const companionImports = restrictImports(baseImports, { add: [monkeyAround] });
+const logtapeConfigure = {
+  name: "@logtape/logtape",
+  importNames: [
+    "configure",
+    "configureSync",
+    "dispose",
+    "disposeSync",
+    "reset",
+    "resetSync",
+  ],
+  message:
+    'Log through getLogger(["zotlit", "zotero", ...]). Only setupLogging() in src/lib/logger.ts configures the LogTape sinks.',
+};
+
+const companionImports = restrictImports(baseImports, {
+  add: [monkeyAround, logtapeConfigure],
+});
 
 export default defineConfig({
   extends: [nonEffectConfig],
   jsPlugins: [jsPlugin("oxlint-plugin-zotero.ts")],
   rules: {
     "zotlit-zotero/l10n-args-string": "error",
+    "zotlit-zotero/logger-category": "error",
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
     "no-restricted-properties": ["error", zoteroPrefs, zoteroDebug, zoteroHttp],
     "no-restricted-imports": ["error", companionImports],
@@ -95,6 +112,15 @@ export default defineConfig({
         "no-restricted-imports": [
           "error",
           restrictImports(companionImports, { allow: [monkeyAround] }),
+        ],
+      },
+    },
+    {
+      files: ["src/lib/logger.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          restrictImports(companionImports, { allow: [logtapeConfigure] }),
         ],
       },
     },

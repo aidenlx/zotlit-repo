@@ -108,7 +108,7 @@ describe("checkNoSubmodules", () => {
     expect(
       checkNoSubmodules([
         { mode: "100644", path: "AGENTS.md" },
-        { mode: "120000", path: ".claude/skills/wayfinder" },
+        { mode: "120000", path: ".claude/skills/grilling" },
       ]),
     ).toEqual([]);
   });

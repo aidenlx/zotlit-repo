@@ -1,6 +1,6 @@
 # Coding standards
 
-Review-only policy index for packages/db. Load these during standards review. Apply the root standards too; local exceptions have the scope stated below. Keep implementation context in `AGENTS.md`.
+Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Apply the root standards too; local exceptions have the scope stated below. Keep implementation context in `AGENTS.md`.
 
 ## Policies
 

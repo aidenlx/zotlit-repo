@@ -1,4 +1,7 @@
+import { sep } from "node:path";
 import type { RuleTester } from "oxlint/plugins-dev";
+
+import { resolveSource } from "./oxlint-ast.ts";
 
 type Rule = Parameters<RuleTester["run"]>[1];
 type Visitor = ReturnType<NonNullable<Rule["create"]>>;
@@ -71,7 +74,60 @@ export const noComputedMessage: Rule = {
   },
 };
 
+type ImportNode = Parameters<NonNullable<Visitor["ImportDeclaration"]>>[0];
+
+const CLI_PATH = /\/cli\/|\/(?:[\w-]+-)?cli(?:-[\w-]+)?\.tsx?$/;
+const CLI_MODULE = /\/obsidian-kit\/src\/cli-(?:command|params)\.ts$/;
+const TEST_SUPPORT = /\.test\.tsx?$|\/__fixtures__\//;
+const REGISTRARS = new Set(["registerCliCommand", "registerCliHandler"]);
+
+export const noMessageInCli: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Report an import of the message facade in a zotlit:* CLI module: a file under cli/, a cli file, a file that registers a CLI command, or a file that imports cli-command or cli-params of @zotlit/obsidian-kit.",
+    },
+    schema: [],
+    messages: {
+      cli: "CLI output is English text that agents parse: write each command description, guide body and diagnostic as a literal in source, and keep the Language Pack facade (m.*) for the UI.",
+    },
+  },
+  create(context) {
+    const filename = context.filename.split(sep).join("/");
+    if (TEST_SUPPORT.test(filename)) return {};
+    let cli = CLI_PATH.test(filename);
+    const facades: ImportNode[] = [];
+    return {
+      ImportDeclaration(node) {
+        const source = String(node.source.value);
+        if (FACADE.test(source)) facades.push(node);
+        else if (CLI_MODULE.test(resolveSource(source, context.filename)))
+          cli = true;
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        const name =
+          callee.type === "Identifier"
+            ? callee.name
+            : callee.type === "MemberExpression" &&
+                callee.property.type === "Identifier"
+              ? callee.property.name
+              : undefined;
+        if (name !== undefined && REGISTRARS.has(name)) cli = true;
+      },
+      "Program:exit"() {
+        if (!cli) return;
+        for (const node of facades) context.report({ node, messageId: "cli" });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "zotlit-messages" },
-  rules: { "no-computed-message": noComputedMessage },
+  rules: {
+    "no-computed-message": noComputedMessage,
+    "no-message-in-cli": noMessageInCli,
+  },
 };

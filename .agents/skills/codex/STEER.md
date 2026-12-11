@@ -5,7 +5,8 @@
 ```bash
 node <repo>/.agents/skills/codex/codex-agent.mjs --cwd <worktree> --out <repo>/.scratch/<task>/agent \
   --effort high --add-dir <main checkout>/.git --add-dir <repo>/.scratch/<task> \
-  --prompt "Read <absolute path to BRIEF.md> and carry it out exactly."
+  --prompt "Read <pstack>/skills/poteto-mode/worker.md before anything else.
+Read <absolute path to BRIEF.md> and carry it out."
 ```
 
 - **Launch:** run it in the background: `run_in_background` in Bash, or a short `.timeout(3000)` on the `$` call in the REPL. `--help` prints the options.

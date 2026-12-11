@@ -7,7 +7,7 @@ export function cliKeyProblems(keys: readonly string[]): string[] {
     .filter((key) => key.startsWith("cli_"))
     .map(
       (key) =>
-        `${key}: write the text of a zotlit:* command as an English literal beside its handler (apps/obsidian/policies/cli-text.md), and remove this key from every locale in messages/.`,
+        `${key}: write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and remove this key from every locale in messages/.`,
     );
 }
 

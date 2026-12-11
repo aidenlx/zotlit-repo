@@ -7,7 +7,7 @@ describe("cliKeyProblems", () => {
     expect(
       cliKeyProblems(["cli_query_help", "settings_title", "zotero.cli_x"]),
     ).toEqual([
-      "cli_query_help: write the text of a zotlit:* command as an English literal beside its handler (apps/obsidian/policies/cli-text.md), and remove this key from every locale in messages/.",
+      "cli_query_help: write the text of a zotlit:* command as an English literal beside its handler (zotlit-messages/no-message-in-cli), and remove this key from every locale in messages/.",
     ]);
   });
 });

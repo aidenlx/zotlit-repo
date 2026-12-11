@@ -12,7 +12,7 @@ describe("isAgentDoc", () => {
     "packages/db/GLOSSARY.md",
     "README.md",
     "CONTRIBUTING.md",
-    "policies/simplicity.md",
+    "policies/logging.md",
     "apps/obsidian/policies/services.md",
     "docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md",
     "docs/agents/issue-tracker.md",
@@ -37,7 +37,7 @@ describe("isAgentDoc", () => {
 
 describe("isAgentDocsOnly", () => {
   it("is true when every changed file is an agent doc", () => {
-    expect(isAgentDocsOnly(["AGENTS.md", "policies/simplicity.md"])).toBe(true);
+    expect(isAgentDocsOnly(["AGENTS.md", "policies/logging.md"])).toBe(true);
   });
 
   it("is false when one changed file is not", () => {

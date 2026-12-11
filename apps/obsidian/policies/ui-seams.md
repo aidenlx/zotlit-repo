@@ -1,7 +1,6 @@
 # UI seams
 
-Functional core, imperative shell — logic returns data and publishes events;
-the seam owns rendering. Effect code shows notices through the `Notifier`
+Logic returns data and publishes events, and the seam owns rendering. Effect code shows notices through the `Notifier`
 service (`packages/obsidian-kit/src/notifier.ts`: `show`, `reportOutcome`, `reportProgress`).
 A Promise edge with no Notifier uses `BaseNotice` (`@zotlit/obsidian-kit/notice.ts`) or
 `toast.promise` (`@zotlit/obsidian-kit/toast.ts`). Unload silence follows `unload.md`.

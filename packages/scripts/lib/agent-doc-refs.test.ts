@@ -17,10 +17,10 @@ const tree = trackedTree(
     "packages/db/AGENTS.md",
     "packages/db/scripts/generate.ts",
     "packages/db/src/index.ts",
-    ".agents/skills/wayfinder/SKILL.md",
-    ".claude/skills/wayfinder",
+    ".agents/skills/grilling/SKILL.md",
+    ".claude/skills/grilling",
   ],
-  new Map([[".claude/skills/wayfinder", ".agents/skills/wayfinder"]]),
+  new Map([[".claude/skills/grilling", ".agents/skills/grilling"]]),
 );
 const texts: Record<string, string> = {
   "docs/guide.md":
@@ -82,7 +82,7 @@ describe("checkDocReferences", () => {
         "packages/db/AGENTS.md",
         [
           "[root](../../AGENTS.md), [guide](../../docs/guide.md#notes-1), [step](/docs/guide.md#run-the-pnpm-verify-step)",
-          "[self](#db), [skill](../../.claude/skills/wayfinder/SKILL.md), [dir](src/)",
+          "[self](#db), [skill](../../.claude/skills/grilling/SKILL.md), [dir](src/)",
           "`scripts/generate.ts`, `packages/db/src/index.ts:3-9`, `docs/guide.md#notes`",
         ].join("\n"),
       ),
