@@ -37,6 +37,7 @@ export interface LifetimeReport {
     readonly ready: number;
   };
   readonly renderWait: { readonly answer: string };
+  readonly records: readonly string[];
   readonly disposal: {
     readonly loaded: number;
     readonly ready: readonly number[];
@@ -219,6 +220,22 @@ async function renderWaitAfterReload(
   return { answer: page === null ? "null" : `page ${page.pageIndex}` };
 }
 
+async function openAndClose(engine: PdfEngine): Promise<readonly string[]> {
+  const records: string[] = [];
+  const mounted = mountFixture(engine, {
+    source: fixtureSource("pdf-reader/navigation.pdf"),
+    host: {
+      ...testHost(),
+      log: ({ level, area, message }) => {
+        if (area === "document") records.push(`${level} ${message}`);
+      },
+    },
+  });
+  await within("ready", mounted.reader.whenReady());
+  mounted[Symbol.dispose]();
+  return records;
+}
+
 async function disposalAfterReload(
   engine: PdfEngine,
 ): Promise<LifetimeReport["disposal"]> {
@@ -399,6 +416,7 @@ export async function run(): Promise<LifetimeReport> {
     },
     load: await loadAfterReload(engine),
     renderWait: await renderWaitAfterReload(engine),
+    records: await openAndClose(engine),
     disposal: await disposalAfterReload(engine),
     popup: await popupAfterReload(engine),
     menu: await menuAfterReload(engine),
