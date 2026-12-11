@@ -8,7 +8,6 @@ import {
   Option,
   Result,
   Schedule,
-  Semaphore,
 } from "effect";
 
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
@@ -30,6 +29,7 @@ import type {
 import { tokenFailureLog } from "./oauth.ts";
 import type { PageEnd, PendingRoute } from "./ports.ts";
 import { Browser, BrowserOpenFailed, PendingStore } from "./ports.ts";
+import type { OutsideTokenLock, TokenLock } from "./session.ts";
 import type { PageOwner } from "./sheet.ts";
 import type {
   CallbackFailure,
@@ -178,10 +178,10 @@ interface SignInAttemptOptions {
   readonly vaultId: string;
   readonly cloud: Effect.Effect<CloudConfig>;
   readonly clientFor: (config: CloudConfig) => OAuthClient;
-  readonly lock: Semaphore.Semaphore;
+  readonly lock: TokenLock;
   readonly row: Runner<RowState, AccountEvent>;
   readonly begin: (config: CloudConfig, tokens: Tokens) => Effect.Effect<void>;
-  readonly signedIn: Effect.Effect<void>;
+  readonly signedIn: Effect.Effect<void, never, OutsideTokenLock>;
   readonly newAttemptId: Effect.Effect<string>;
   readonly waitUntil: (
     retryAt: number,
@@ -319,7 +319,7 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
       { concurrency: 1, discard: true },
     );
 
-  const cancel = Semaphore.withPermit(lock)(
+  const cancel = lock(
     Effect.gen(function* () {
       const current = yield* row.state;
       if (current._tag !== "SigningIn") return;
@@ -335,7 +335,7 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
   ).pipe(Effect.withSpan("Account.cancelSignIn"));
 
   const finishSignIn = (id: string, config: CloudConfig, tokens: Tokens) =>
-    Semaphore.withPermit(lock)(
+    lock(
       Effect.gen(function* () {
         const waiting = yield* row.state;
         if (waiting._tag !== "SigningIn" || waiting.attempt.id !== id)
@@ -398,7 +398,7 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
     }
   }, withLogCategory("account"));
 
-  const startCode = Semaphore.withPermit(lock)(
+  const startCode = lock(
     Effect.gen(function* () {
       const config = yield* cloud;
       const id = yield* newAttemptId;
