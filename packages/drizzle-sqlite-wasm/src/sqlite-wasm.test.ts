@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { describeDriverConformance } from "@zotlit/db-testing/conformance";
 
+import { installMemoryVfs } from "./__fixtures__/memory-vfs.ts";
 import type { SqliteWasmDatabase } from "./index.ts";
 import { loadSqliteWasm, SqliteError, StorageError } from "./index.ts";
 
@@ -662,5 +663,62 @@ describe("closing", () => {
     const error = thrown(() => database.import(bytes));
     expect(error).toBeInstanceOf(SqliteError);
     expect((error as SqliteError).code).toBe("SQLITE_MISUSE");
+  });
+});
+
+const custom = await loadSqliteWasm({
+  wasm,
+  storage: "custom",
+  install: installMemoryVfs,
+});
+
+describe("custom storage", () => {
+  it("keeps the files in the VFS that the install gives, and tells and removes them there", () => {
+    const file = nextFile();
+    const database = custom.open({ file });
+    database.exec("create table kept (x); insert into kept values (1)");
+    database.close();
+    expect(custom.storage).toBe("custom");
+    expect(custom.has(file)).toBe(true);
+    expect(sqlite.has(file)).toBe(false);
+    expect(custom.remove(file)).toBe(true);
+    expect(custom.has(file)).toBe(false);
+  });
+
+  it("exports the content of a file", () => {
+    using source = openNotes(["Écrits"]);
+    const bytes = source.export();
+    using database = custom.open({ file: nextFile() });
+    database.exec("create table note (id integer primary key, body text)");
+    database.db.insert(note).values({ body: "Écrits" }).run();
+    expect(database.export()).toEqual(bytes);
+  });
+
+  it("refuses an import with a StorageError and keeps the file", () => {
+    using source = openNotes(["replacement"]);
+    using database = custom.open({ file: nextFile() });
+    database.exec("create table note (id integer primary key, body text)");
+    database.db.insert(note).values({ body: "original" }).run();
+    const error = thrown(() => database.import(source.export()));
+    expect(error).toBeInstanceOf(StorageError);
+    expect(error).toMatchObject({ storage: "custom", reason: "unavailable" });
+    expect(database.db.select({ body: note.body }).from(note).all()).toEqual([
+      { body: "original" },
+    ]);
+  });
+
+  it("gives a typed error when the install throws", async () => {
+    const failure = await loadSqliteWasm({
+      wasm,
+      storage: "custom",
+      install: () => {
+        throw new Error("no VFS here");
+      },
+    }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(StorageError);
+    expect(failure).toMatchObject({ storage: "custom", reason: "unavailable" });
   });
 });
