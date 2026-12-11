@@ -69,7 +69,6 @@ export function webWorkerRoots(mode: string): readonly EmbeddedWorkerOptions[] {
       id: "virtual:zotero-reads-web-worker",
       entry: WEB_ROOT,
       runtime: RUNTIMES.webWorker,
-      // Start-up scans about 40 % of the bytes of the text, and nothing evaluates them.
       form: "deflated",
       notices: NOTICES,
       fill: FLOOR_FILL,

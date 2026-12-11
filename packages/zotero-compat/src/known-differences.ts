@@ -18,14 +18,8 @@ export interface KnownDifference {
   readonly reason: string;
 }
 
-// The client's results of the note rows are those of a spec-conformant HTML
-// parser (parse5, which the importer used before 2a04ccf62). The client's
-// result of the month-name row comes from the letter table of the client's
-// `xpcom/utilities/xregexp-all.js`. The client's result of the item-date row
-// comes from `fromJSON`, `dateToSQL` and the setter's `sqlToDate` (`Date.UTC`
-// reads a year from 0 to 99 as 1900 + year).
 const BROWSER_PARSER =
-  "the client reads the note with the HTML parser of its browser";
+  "the client reads the note with the HTML parser of its browser; the client's result is that of a spec-conformant HTML parser (parse5, which the importer used before 2a04ccf62)";
 const ACCEPTED = "maintainer, #310";
 
 export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
@@ -84,7 +78,7 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     result: "2010-00-00 \u{560}juin 2010",
     acceptedBy: "maintainer, #305",
     reason:
-      "a letter that Unicode added after version 9, directly before a month name: the letter class is the runtime's, and the client's is the Unicode 9 table of XRegExp 3.2.0 (243 code points of the Basic Multilingual Plane differ)",
+      "a letter that Unicode added after version 9, directly before a month name: the letter class is the runtime's, and the client's is the Unicode 9 table of XRegExp 3.2.0 in xpcom/utilities/xregexp-all.js (243 code points of the Basic Multilingual Plane differ)",
   },
   {
     port: "isoToSql",
@@ -93,7 +87,7 @@ export const KNOWN_DIFFERENCES: readonly KnownDifference[] = [
     result: "0099-03-04 00:00:00",
     acceptedBy: ACCEPTED,
     reason:
-      "a dateAdded or dateModified year from 0 to 99 only: the dateAdded and dateModified setter of the client reads the SQL date back with Date.UTC, which reads such a year as 1900 + year",
+      "a dateAdded or dateModified year from 0 to 99 only: fromJSON writes the SQL date with dateToSQL, and the dateAdded and dateModified setter of the client reads it back with sqlToDate, whose Date.UTC reads such a year as 1900 + year",
   },
   {
     port: "attachmentLastRead",

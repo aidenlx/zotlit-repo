@@ -27,7 +27,7 @@ Read [the Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styl
 
 Add `zt-root` to the container that the view owns (`ItemView.contentEl`, a modal's `contentEl`, a settings pane) before you render into it, not to a node inside the React tree. Inside it, write semantic HTML (`<blockquote>`, `<p>`, `<ul>`, `<h2>`, `<hr>`). Put `zt-native-markdown` on the element that holds Markdown that Obsidian renders, so that the preflight leaves it to Obsidian.
 
-Obsidian's rules for bare elements still apply inside `.zt-root`. To list them for the extracted Obsidian version, run `node .agents/skills/obsidian-css/bare-element-rules.mjs [element …]`.
+Obsidian's rules for bare elements still apply inside `.zt-root`. To list them for the extracted Obsidian version, run `node packages/scripts/scripts/bare-element-rules.ts [element …]`.
 
 Outside a `.zt-root` there is no preflight: a border-width utility needs `zt:border-solid` as well.
 

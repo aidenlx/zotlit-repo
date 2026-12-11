@@ -20,6 +20,7 @@
     "./oxlint-configs": "./oxlint-configs.ts",
     "./oxlint-secrets": "./oxlint-secrets.ts",
     "./oxlint-test-rules": "./oxlint-test-rules.ts",
+    "./oxlint-rule-docs": "./oxlint-rule-docs.ts",
     "./restrict-imports": "./restrict-imports.ts",
     "./runtime-zones": "./runtime-zones.ts"
   },
