@@ -176,6 +176,17 @@ export async function run(): Promise<unknown> {
     }),
   );
   await removeFolder();
+  const held = await withStore(source, (first) =>
+    Effect.andThen(
+      first.write(leftover, 0, bytes.slice(0, RANGE)),
+      Effect.promise(() =>
+        withStore(source, (second) =>
+          Effect.flip(second.read(leftover, 0, RANGE)),
+        ),
+      ),
+    ),
+  );
+  await removeFolder();
   const dead = await withStore('throw new Error("dead")', (store) =>
     Effect.flip(store.find(owner.attachmentKey)),
   );
@@ -189,6 +200,13 @@ export async function run(): Promise<unknown> {
     openFileFreed: reopened.openFileFreed,
     staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
+    held: {
+      errorName: held.errorName,
+      cause:
+        held.cause instanceof Error
+          ? { name: held.cause.name, message: held.cause.message }
+          : held.cause,
+    },
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,
   };
