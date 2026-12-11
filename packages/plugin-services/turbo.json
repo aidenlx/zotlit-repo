@@ -19,7 +19,7 @@
     },
     "test:requests": {
       "dependsOn": [
-        "$TURBO_EXTENDS$",
+        "transit",
         "@zotlit/plugin-messages#generate:language-packs",
         "@zotlit/search-tokenizer#libraries"
       ],
