@@ -251,7 +251,7 @@ export class DocumentLifetime<K> {
     logNow(
       this.#options.host,
       "document",
-      Effect.logInfo("Closed a PDF").pipe(
+      Effect.logDebug("Closed a PDF").pipe(
         Effect.annotateLogs({ source: this.#options.source.key }),
       ),
     );
@@ -390,7 +390,7 @@ export class DocumentLifetime<K> {
       );
       if (!viewShown) return;
       this.#ready(held);
-      yield* Effect.logInfo("Opened a PDF").pipe(
+      yield* Effect.logDebug("Opened a PDF").pipe(
         Effect.annotateLogs({ pages: held.headless.proxy.numPages }),
       );
     }).pipe(
