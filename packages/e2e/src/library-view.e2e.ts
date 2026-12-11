@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import type { WorkspaceLeaf, MarkdownView } from "obsidian";
 import { describe, expect, it } from "vitest";
 
@@ -3218,9 +3219,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const edge = card!.querySelector<HTMLElement>(
@@ -3264,7 +3262,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       {
         what: "Reading Card width",
         tries: 120,
-        ready: (value) => value !== null && ((shown) => shown.shown)(value),
+        ready: (value) =>
+          value !== null &&
+          ((shown) =>
+            shown.shown &&
+            shown.width === 384 &&
+            shown.now === 384 &&
+            shown.min === 288 &&
+            shown.stored === null &&
+            shown.label === run.m.library_view_card_resize_hint() &&
+            shown.max === shown.width + shown.list - 320)(value),
       },
     );
     expect(first).toMatchObject({
@@ -3312,9 +3319,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const edge = card!.querySelector<HTMLElement>(
@@ -3359,7 +3363,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "Reading Card width",
           tries: 120,
           ready: (value) =>
-            value !== null && ((shown) => shown.stored === 432)(value),
+            value !== null &&
+            ((shown) =>
+              shown.stored === 432 && shown.width === 432 && shown.now === 432)(
+              value,
+            ),
         },
       ),
     ).toMatchObject({
@@ -3400,9 +3408,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const edge = card!.querySelector<HTMLElement>(
@@ -3485,9 +3490,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const edge = card!.querySelector<HTMLElement>(
@@ -3532,7 +3534,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "Reading Card width",
           tries: 120,
           ready: (value) =>
-            value !== null && ((shown) => shown.stored === 288)(value),
+            value !== null &&
+            ((shown) => shown.stored === 288 && shown.width === 288)(value),
         },
       ),
     ).toMatchObject({
@@ -3572,9 +3575,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const edge = card!.querySelector<HTMLElement>(
@@ -3619,7 +3619,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "Reading Card width",
         tries: 120,
         ready: (value) =>
-          value !== null && ((shown) => shown.stored === first!.max)(value),
+          value !== null &&
+          ((shown) =>
+            shown.stored === first!.max &&
+            shown.width === first!.max &&
+            shown.list === 320)(value),
       },
     );
     expect(widest).toMatchObject({ width: first!.max, list: 320 });
@@ -3671,9 +3675,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const edge = card!.querySelector<HTMLElement>(
@@ -3719,7 +3720,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tries: 120,
         ready: (value) =>
           value !== null &&
-          ((shown) => shown.stored === first!.max - 100)(value),
+          ((shown) =>
+            shown.stored === first!.max - 100 &&
+            shown.width === first!.max - 100)(value),
       },
     );
     expect(dragged).toMatchObject({ width: first!.max - 100 });
@@ -3736,9 +3739,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const edge = card!.querySelector<HTMLElement>(
@@ -3784,7 +3784,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         tries: 120,
         ready: (value) =>
           value !== null &&
-          ((shown) => shown.phase === "ready" && shown.shown)(value),
+          ((shown) =>
+            shown.phase === "ready" &&
+            shown.shown &&
+            shown.width === dragged!.width &&
+            shown.now === dragged!.width &&
+            shown.stored === dragged!.width)(value),
       },
     );
     expect(after).toMatchObject({
@@ -3825,9 +3830,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const edge = card!.querySelector<HTMLElement>(
@@ -3872,7 +3874,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "Reading Card width",
           tries: 120,
           ready: (value) =>
-            value !== null && ((shown) => shown.stored === null)(value),
+            value !== null &&
+            ((shown) =>
+              shown.stored === null &&
+              shown.width === 384 &&
+              shown.now === 384)(value),
         },
       ),
     ).toMatchObject({
@@ -3913,6 +3919,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       },
       undefined,
     );
+    const narrowBelow = {
+      shown: true,
+      below: true,
+      spans: true,
+      height: 256,
+      now: 256,
+      orientation: "horizontal",
+      listAbove: true,
+      edge: false,
+      topEdge: true,
+      heightStored: null,
+      stored: null,
+    };
     expect(
       await obRunUntil(
         run.vaultId,
@@ -3924,9 +3943,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const edge = card!.querySelector<HTMLElement>(
@@ -3976,22 +3992,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         {
           what: "Reading Card under the tree and the list",
           tries: 120,
-          ready: (value) => value !== null && value.shown && value.below,
+          ready: (value) => isDeepStrictEqual(value, narrowBelow),
         },
       ),
-    ).toEqual({
-      shown: true,
-      below: true,
-      spans: true,
-      height: 256,
-      now: 256,
-      orientation: "horizontal",
-      listAbove: true,
-      edge: false,
-      topEdge: true,
-      heightStored: null,
-      stored: null,
-    });
+    ).toEqual(narrowBelow);
     await screenshot("card-narrow-below");
 
     const cardHeight = async (
@@ -4020,9 +4024,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const { settings, bridge } = zotlit.services;
           await bridge.runPromise(settings.flush);
           const el = view.contentEl;
@@ -4109,7 +4110,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const empty = await cardHeight(
       "Reading Card with no paper under a narrow pane",
-      (value) => value.shown && value.empty && value.below,
+      (value) =>
+        value.shown &&
+        value.empty &&
+        value.below &&
+        value.height === 256 &&
+        value.now === 256 &&
+        value.topEdge,
     );
     expect(empty).toMatchObject({ height: 256, now: 256, topEdge: true });
     expect(
@@ -4148,7 +4155,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     );
     const selected = await cardHeight(
       "Reading Card with a paper under a narrow pane",
-      (value) => value.shown && !value.empty,
+      (value) =>
+        value.shown &&
+        !value.empty &&
+        value.height === empty!.height &&
+        value.min === 128 &&
+        value.max === value.room - 320 &&
+        value.stored === null,
     );
     expect(selected!.height).toBe(empty!.height);
     expect(selected).toMatchObject({
@@ -4161,7 +4174,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await cardHeight(
         "Reading Card one step taller",
-        (value) => value.stored === 272,
+        (value) =>
+          value.stored === 272 && value.height === 272 && value.now === 272,
       ),
     ).toMatchObject({ height: 272, now: 272, stored: 272 });
 
@@ -4189,7 +4203,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await cardHeight(
         "Reading Card back at its default height",
-        (value) => value.stored === null && value.height === 256,
+        (value) =>
+          value.stored === null && value.height === 256 && value.now === 256,
       ),
     ).toMatchObject({ height: 256, now: 256, stored: null });
 
@@ -4197,7 +4212,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await cardHeight(
         "Reading Card at its lowest",
-        (value) => value.stored === 128,
+        (value) =>
+          value.stored === 128 && value.height === 128 && value.now === 128,
       ),
     ).toMatchObject({ height: 128, now: 128 });
     expect(
@@ -4219,10 +4235,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           const before = close!.getBoundingClientRect().top;
           const overflow = columns!.scrollHeight - columns!.clientHeight;
-          columns!.scrollTop = overflow;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
+          const from = columns!.scrollTop;
+          const scrolled = new Promise((r) =>
+            columns!.addEventListener("scroll", r, { once: true }),
           );
+          columns!.scrollTop = overflow;
+          if (columns!.scrollTop !== from) await scrolled;
+          await new Promise((r) => requestAnimationFrame(r));
           return {
             overflows: overflow > 0,
             scrolled: columns!.scrollTop > 0,
@@ -4259,9 +4278,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               "zotlit-library",
             ) as (WorkspaceLeaf & { view: LibraryView })[]
           )[0]!.view.contentEl;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const shell = el
             .querySelector<HTMLElement>("[data-library-shell]")!
@@ -4283,7 +4299,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         {
           what: "Reading Card beside a wide list",
           tries: 120,
-          ready: (value) => value.wide && value.beside,
+          ready: (value) =>
+            value.wide && value.beside && !value.topEdge && value.edge,
         },
       ),
     ).toEqual({ wide: true, beside: true, topEdge: false, edge: true });
@@ -4456,9 +4473,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const doc = zotlit.services.bridge.runSync(
@@ -4485,7 +4499,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       {
         what: "Reading Card",
         tries: 120,
-        ready: (value) => value !== null && ((shown) => shown.shown)(value),
+        ready: (value) =>
+          value !== null &&
+          ((shown) =>
+            shown.shown &&
+            shown.width === 400 &&
+            shown.selected === first &&
+            shown.closed === null)(value),
       },
     );
     expect(open).toMatchObject({ width: 400, selected: first, closed: null });
@@ -4517,9 +4537,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const doc = zotlit.services.bridge.runSync(
@@ -4547,7 +4564,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         what: "Reading Card",
         tries: 120,
         ready: (value) =>
-          value !== null && ((shown) => shown.closed === true)(value),
+          value !== null &&
+          ((shown) =>
+            shown.closed === true &&
+            !shown.shown &&
+            shown.focused === first &&
+            shown.list === open!.list + open!.width)(value),
       },
     );
     expect(closed).toMatchObject({
@@ -4575,7 +4597,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }, { second }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -4583,11 +4605,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (view.selected.key === second)
+            await page.observeFor(
+              300,
+              "the closed card stays hidden after the arrow key moves the selection",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;
@@ -4609,7 +4633,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             closed: doc?.cardClosed ?? null,
           };
         },
-        undefined,
+        { second },
         {
           what: "Reading Card",
           tries: 120,
@@ -4623,7 +4647,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -4631,11 +4655,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (view.query.state.getState().phase === "ready")
+            await page.observeFor(
+              300,
+              "after the reload the closed card stays hidden and no row is selected",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;
@@ -4702,9 +4728,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const doc = zotlit.services.bridge.runSync(
@@ -4732,7 +4755,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         {
           what: "Reading Card",
           tries: 120,
-          ready: (value) => value !== null && ((shown) => shown.shown)(value),
+          ready: (value) =>
+            value !== null &&
+            ((shown) =>
+              shown.shown && shown.width === 400 && shown.closed === null)(
+              value,
+            ),
         },
       ),
     ).toMatchObject({
@@ -4763,7 +4791,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -4771,11 +4799,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (!(card!.hidden === false && card!.checkVisibility()))
+            await page.observeFor(
+              300,
+              "a drag past the collapse point writes no closed state and no width before the release",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;
@@ -4821,57 +4851,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
-          const el = view.contentEl;
-          const card = el.querySelector<HTMLElement>("[data-library-card]");
-          const doc = zotlit.services.bridge.runSync(
-            zotlit.services.settings.current,
-          )["library.document"] as StoredLibraryViewDocument | null;
-          return {
-            phase: view.query.state.getState().phase,
-            shown: card!.hidden === false && card!.checkVisibility(),
-            width: Math.round(card!.getBoundingClientRect().width),
-            list: Math.round(
-              el
-                .querySelector<HTMLElement>("[data-library-search-row]")!
-                .parentElement!.getBoundingClientRect().width,
-            ),
-            selected: view.selected.key,
-            focused:
-              activeDocument.activeElement?.getAttribute(
-                "data-query-item-row",
-              ) ?? null,
-            stored: doc?.cardWidth ?? null,
-            closed: doc?.cardClosed ?? null,
-          };
-        },
-        undefined,
-        {
-          what: "Reading Card",
-          tries: 120,
-          ready: (value) => value !== null && ((shown) => shown.shown)(value),
-        },
-      ),
-    ).toMatchObject({
-      width: 288,
-    });
-    await drag([300], { press: false });
-    expect(
-      await obRunUntil(
-        run.vaultId,
-        async ({ app, zotlit }) => {
-          const view = (
-            app.workspace.getLeavesOfType(
-              "zotlit-library",
-            ) as (WorkspaceLeaf & { view: LibraryView })[]
-          )[0]?.view;
-          if (!view?.query) return null;
-          await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const doc = zotlit.services.bridge.runSync(
@@ -4900,7 +4879,58 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           what: "Reading Card",
           tries: 120,
           ready: (value) =>
-            value !== null && ((shown) => shown.closed === true)(value),
+            value !== null &&
+            ((shown) => shown.shown && shown.width === 288)(value),
+        },
+      ),
+    ).toMatchObject({
+      width: 288,
+    });
+    await drag([300], { press: false });
+    expect(
+      await obRunUntil(
+        run.vaultId,
+        async ({ app, zotlit }) => {
+          const view = (
+            app.workspace.getLeavesOfType(
+              "zotlit-library",
+            ) as (WorkspaceLeaf & { view: LibraryView })[]
+          )[0]?.view;
+          if (!view?.query) return null;
+          await view.query.settled;
+          const el = view.contentEl;
+          const card = el.querySelector<HTMLElement>("[data-library-card]");
+          const doc = zotlit.services.bridge.runSync(
+            zotlit.services.settings.current,
+          )["library.document"] as StoredLibraryViewDocument | null;
+          return {
+            phase: view.query.state.getState().phase,
+            shown: card!.hidden === false && card!.checkVisibility(),
+            width: Math.round(card!.getBoundingClientRect().width),
+            list: Math.round(
+              el
+                .querySelector<HTMLElement>("[data-library-search-row]")!
+                .parentElement!.getBoundingClientRect().width,
+            ),
+            selected: view.selected.key,
+            focused:
+              activeDocument.activeElement?.getAttribute(
+                "data-query-item-row",
+              ) ?? null,
+            stored: doc?.cardWidth ?? null,
+            closed: doc?.cardClosed ?? null,
+          };
+        },
+        undefined,
+        {
+          what: "Reading Card",
+          tries: 120,
+          ready: (value) =>
+            value !== null &&
+            ((shown) =>
+              shown.closed === true &&
+              !shown.shown &&
+              shown.focused === second)(value),
         },
       ),
     ).toMatchObject({
@@ -4938,9 +4968,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
           const doc = zotlit.services.bridge.runSync(
@@ -4968,7 +4995,12 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         {
           what: "Reading Card",
           tries: 120,
-          ready: (value) => value !== null && ((shown) => shown.shown)(value),
+          ready: (value) =>
+            value !== null &&
+            ((shown) =>
+              shown.shown && shown.width === 400 && shown.closed === null)(
+              value,
+            ),
         },
       ),
     ).toMatchObject({
@@ -4987,9 +5019,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         )[0]?.view;
         if (!view?.query) return null;
         await view.query.settled;
-        await new Promise((r) =>
-          requestAnimationFrame(() => requestAnimationFrame(r)),
-        );
         const el = view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
         const doc = zotlit.services.bridge.runSync(
@@ -5036,7 +5065,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -5044,11 +5073,13 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           )[0]?.view;
           if (!view?.query) return null;
           await view.query.settled;
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (card!.hidden === false && card!.checkVisibility())
+            await page.observeFor(
+              300,
+              "after Escape cancels the drag, the card writes no closed state and keeps its stored width",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;
@@ -5074,7 +5105,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         {
           what: "Reading Card",
           tries: 120,
-          ready: (value) => value !== null && ((shown) => shown.shown)(value),
+          ready: (value) =>
+            value !== null &&
+            ((shown) => shown.shown && shown.width === 400)(value),
         },
       ),
     ).toMatchObject({
@@ -5855,10 +5888,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const el = leaf!.view.contentEl;
           const width = el.style.width;
           el.style.width = `${widthInput}px`;
-          const frame = () =>
-            new Promise((r) =>
-              requestAnimationFrame(() => requestAnimationFrame(r)),
-            );
           try {
             await until(
               "rows",
@@ -5867,8 +5896,20 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                   .length > 10,
               10000,
             );
-            await frame();
             const list = el.querySelector<HTMLElement>("[data-query-layout]");
+            await until(
+              "list overflows",
+              () => list!.scrollHeight > list!.clientHeight,
+            );
+            const scrollList = async (top: number) => {
+              const from = list!.scrollTop;
+              const scrolled = new Promise((r) =>
+                list!.addEventListener("scroll", r, { once: true }),
+              );
+              list!.scrollTop = top;
+              if (list!.scrollTop !== from) await scrolled;
+              await new Promise((r) => requestAnimationFrame(r));
+            };
             const input = el.querySelector<HTMLElement>(
               "[data-library-search] input",
             );
@@ -5877,11 +5918,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             const tops = () =>
               [input, toolbar].map((n) => n!.getBoundingClientRect().top);
-            list!.scrollTop = 0;
-            await frame();
+            await scrollList(0);
             const before = tops();
-            list!.scrollTop = list!.scrollHeight;
-            await frame();
+            await scrollList(list!.scrollHeight);
             const after = tops();
             const scrolled = list!.scrollTop;
             const box = list!.getBoundingClientRect();
@@ -5917,8 +5956,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
                 start!.hasAttribute("data-selected"),
               );
               start!.focus({ preventScroll: true });
-              list!.scrollTop = key === "ArrowDown" ? list!.scrollHeight : 0;
-              await frame();
+              await scrollList(key === "ArrowDown" ? list!.scrollHeight : 0);
               activeDocument.activeElement!.dispatchEvent(
                 new KeyboardEvent("keydown", {
                   key,
@@ -5929,7 +5967,14 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               await until("selection moves", () =>
                 rows()[to]!.hasAttribute("data-selected"),
               );
-              await frame();
+              await until(
+                "selected row in the list under the toolbar",
+                () => {
+                  const at = place(rows()[to]!);
+                  return at.selected && at.inList && at.underToolbar;
+                },
+                5000,
+              );
               return place(rows()[to]!);
             };
             const n = rows().length;
@@ -6071,7 +6116,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           const frame = () => new Promise((r) => requestAnimationFrame(r));
           button.scrollIntoView({ block: "center", behavior: "instant" });
           await stands(button, "expander");
-          await frame();
           await frame();
           const rows = () => [...el.querySelectorAll<HTMLElement>(rowSel)];
           const own = button.closest<HTMLElement>(rowSel);

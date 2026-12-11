@@ -663,7 +663,10 @@ describe.skipIf(!baseUrl)("Paired Run", () => {
                   slot(roots.card()) === `view:${after}`,
                 10000,
               ).catch(() => {});
-              await new Promise((resolve) => setTimeout(resolve, 300));
+              await pageHelpers.observeFor(
+                300,
+                "no later render puts back the editor or an older comment after the save; the echo of the write from Zotero has no signal in the page",
+              );
               observer.disconnect();
               record();
               return shown;

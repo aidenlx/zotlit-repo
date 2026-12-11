@@ -2113,7 +2113,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRun(
         run.vaultId,
-        async ({ app }, { source, typedKeys }) => {
+        async ({ app, page: pageHelpers }, { source, typedKeys }) => {
           const cm = (
             app.workspace.getLeavesOfType("markdown").find(function (leaf) {
               return (
@@ -2135,9 +2135,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               cm.dispatch(cm.state.replaceSelection(ch), {
                 userEvent: "input.type",
               });
-              await new Promise(function (resolve) {
-                setTimeout(resolve, 70);
-              });
+              await pageHelpers.observeFor(
+                70,
+                "a typing pace above the 50 ms suggest delay of the editor, so each key reaches the suggester, which stays open between keys",
+              );
               if (
                 !watch.opened &&
                 activeDocument.querySelector<HTMLElement>(

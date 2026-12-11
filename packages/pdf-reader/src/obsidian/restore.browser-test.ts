@@ -123,8 +123,6 @@ function shotOf(
   };
 }
 
-const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 interface Trial {
   readonly app: App;
   readonly plugin: TrialPlugin;
@@ -142,10 +140,16 @@ async function resolverTrial({
 }: Trial): Promise<ResolversReport> {
   const { api } = registration;
   const unhandled: string[] = [];
+  const last = new Error("the last unhandled rejection");
+  const reported = Promise.withResolvers<void>();
   const onUnhandled = (event: PromiseRejectionEvent) => {
     const reason: unknown = event.reason;
-    unhandled.push(reason instanceof Error ? reason.message : String(reason));
     event.preventDefault();
+    if (reason === last) {
+      reported.resolve();
+      return;
+    }
+    unhandled.push(reason instanceof Error ? reason.message : String(reason));
   };
   window.addEventListener("unhandledrejection", onUnhandled);
   stack.defer(() =>
@@ -250,7 +254,8 @@ async function resolverTrial({
   removeFirst();
   const afterBoth = (await restore("stack"))();
 
-  await nextTask();
+  void Promise.reject(last);
+  await within("the reports of unhandled rejections", reported.promise);
   return {
     throws,
     answersNull,

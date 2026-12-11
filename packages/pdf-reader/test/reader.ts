@@ -167,6 +167,26 @@ export function pause(milliseconds: number): Promise<void> {
   return promise;
 }
 
+export async function observeFor(
+  milliseconds: number,
+  reason: string,
+): Promise<void> {
+  const start = performance.now();
+  await pause(milliseconds);
+  performance.measure(reason, { start, duration: milliseconds });
+}
+
+/** pdf.js handles a scroll in the frame its scroll listener asks for; this later listener asks for the same frame, so it resolves after pdf.js. */
+export function scrollHandled(container: HTMLElement): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  container.addEventListener(
+    "scroll",
+    () => requestAnimationFrame(() => resolve()),
+    { once: true },
+  );
+  return promise;
+}
+
 export function answered<A>(
   promise: Promise<A>,
   describe: (value: A) => string = String,

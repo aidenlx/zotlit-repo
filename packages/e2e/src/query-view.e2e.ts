@@ -774,7 +774,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               selection: { anchor },
               userEvent: "select.pointer",
             });
-            await new Promise((settle) => setTimeout(settle, 100));
+            await pageHelpers.measure(view);
             marks.push(first.querySelector("mark")?.textContent ?? null);
           }
           sampling = false;
@@ -1227,7 +1227,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           await input.key("Escape");
           await until("Escape closes the menu", () => !menu.isConnected);
-          await new Promise((r) => setTimeout(r, 200));
+          await pageHelpers.observeFor(
+            200,
+            "the first Escape closes only the page menu and keeps the chooser popup open",
+          );
           const first = {
             menu: menu.isConnected,
             page:
@@ -1810,7 +1813,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ].join("\n");
       const { tops, rows } = await obRun(
         run.vaultId,
-        async ({ app }, { notePath, note, mode }) => {
+        async ({ app, page: pageHelpers }, { notePath, note, mode }) => {
           const file = await app.vault.create(notePath, note);
           const leaf = app.workspace.getLeaf("tab");
           const frame = () =>
@@ -1855,7 +1858,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             )
           )
             await frame();
-          for (let i = 0; i < 30; i++) await frame();
+          await pageHelpers.observeFor(
+            500,
+            "the text below the Query Block holds its place after the block is ready",
+          );
           sampling = false;
           await sampled;
           return {
@@ -2217,7 +2223,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             clientY: r.top + r.height / 2,
           }),
         );
-        await new Promise((r) => setTimeout(r, 800));
+        await pageHelpers.observeFor(
+          800,
+          "a hover on a filter error underline opens no tooltip within the hover delay of the editor",
+        );
         return [
           ...mark.ownerDocument.querySelectorAll<HTMLElement>(
             ".cm-tooltip-hover, .cm-tooltip-lint",
@@ -2347,12 +2356,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const height = (el: HTMLElement) => el.getBoundingClientRect().height;
         const measure = async (text: string) => {
           write(row, text);
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
           const view =
             field.querySelector<CodeMirrorContent>(".cm-content")!.cmTile.root
               .view;
+          await pageHelpers.measure(view);
           const line = field.querySelector<HTMLElement>(".cm-line")!;
           const caret = view.coordsAtPos(0);
           return {
@@ -3411,9 +3418,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             ),
           ];
           await until("condition rows", () => pickers().length > 0, 5000);
-          await new Promise((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(r)),
-          );
+          await pageHelpers.stands(popover, "the Filter popover");
           const lines = (node: HTMLElement) => {
             const range = node.ownerDocument.createRange();
             range.selectNodeContents(node);
@@ -5913,7 +5918,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         target.dispatchEvent(new MouseEvent("mousedown", init));
         target.dispatchEvent(new MouseEvent("mouseup", init));
         target.dispatchEvent(new MouseEvent("click", init));
-        await new Promise((r) => setTimeout(r, 400));
+        await pageHelpers.observeFor(
+          400,
+          "a click on the Query View toolbar leaves the editor selection where it was",
+        );
 
         const { from, to } = cm.state.selection.main;
         return { from, to };

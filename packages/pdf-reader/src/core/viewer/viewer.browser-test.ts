@@ -9,7 +9,9 @@ import {
   installStyles,
   mountFixture,
   nextEvent,
+  observeFor,
   pause,
+  scrollHandled,
   stateWhere,
   testEngine,
   within,
@@ -277,22 +279,26 @@ async function causes(engine: PdfEngine): Promise<ViewerReport["causes"]> {
   reader.on("page-change", recordChanges(reopened));
   await within("reopened ready", reader.whenReady());
   await within("reopened settled", reader.settled());
-  await pause(400);
+  await within(
+    "restored to page 5",
+    stateWhere(reader, ({ pageIndex }) => pageIndex === 4),
+  );
   const restored = [...reopened];
   const reopenedAt = reader.state.get().pageIndex;
   const position = reader.position();
   const navigated: Change[] = [];
   const offNavigated = reader.on("page-change", recordChanges(navigated));
+  const navigationScroll = scrollHandled(reader.container);
   await reader.navigate({ pageIndex: 1 });
   await within("navigated settled", reader.settled());
-  await pause(300);
+  await within("the navigation scroll", navigationScroll);
   offNavigated();
   const scrolled: Change[] = [];
   reader.on("page-change", recordChanges(scrolled));
   const away = nextEvent(reader, "page-change");
   reader.container.scrollTop += reader.pageAt(1)!.div.clientHeight * 2;
   await within("scrolled away", away);
-  await pause(300);
+  await within("settled after the scroll", reader.settled());
   return {
     first,
     reopened: restored,
@@ -411,7 +417,10 @@ async function deferred(engine: PdfEngine): Promise<ViewerReport["deferred"]> {
   addStyle(element, "display: none;");
   source.change();
   reader.windowMigrated();
-  await pause(300);
+  await observeFor(
+    300,
+    "the hidden reader reads nothing while it stays hidden",
+  );
   const readsHidden = source.reads;
   const statusHidden = reader.state.get().status;
   element.style.display = "";
@@ -430,9 +439,10 @@ async function redraw(engine: PdfEngine): Promise<ViewerReport["redraw"]> {
   });
   const { reader } = mounted;
   await within("ready", reader.whenReady());
+  const navigationScroll = scrollHandled(reader.container);
   await reader.navigate({ pageIndex: 1, top: 400 });
   await within("settled", reader.settled());
-  await pause(300);
+  await within("the navigation scroll", navigationScroll);
   let changes = 0;
   reader.on("page-change", () => {
     changes++;
@@ -449,7 +459,10 @@ async function redraw(engine: PdfEngine): Promise<ViewerReport["redraw"]> {
   let settled = false;
   await within("settled after redraw", reader.settled());
   settled = true;
-  await pause(300);
+  await observeFor(
+    300,
+    "no page change and no scroll after the redraw settles",
+  );
   return {
     scrollTop: [start, afterOne, reader.container.scrollTop],
     changes,

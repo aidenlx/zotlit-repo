@@ -100,8 +100,6 @@ Annotation.
         const editor = content.cmTile!.root.view;
         const win = property.win;
         let pointer: HTMLElement | null = null;
-        const wait = (ms: number) =>
-          new Promise<void>((resolve) => win.setTimeout(resolve, ms));
         const title = () =>
           view.hoverPopover?.hoverEl.isConnected
             ? (view.hoverPopover.hoverEl.querySelector("strong")?.textContent ??
@@ -149,13 +147,22 @@ Annotation.
           );
 
         move(variable);
-        await wait(100);
+        await page.observeFor(
+          100,
+          "the pointer rests on zt for less than the 300 ms open delay",
+        );
         move(delimiter);
-        await wait(350);
+        await page.observeFor(
+          350,
+          "past the open delay, the delimiter keeps the hover that zt started closed",
+        );
         const cancelledBeforeOpen = view.hoverPopover === null;
 
         move(property);
-        await wait(100);
+        await page.observeFor(
+          100,
+          "zt.title waits its own open delay after the cancelled visit",
+        );
         const freshDelay = view.hoverPopover === null;
         const first = await opened("zt.title");
         for (let swap = 0; swap < 2; swap++) {
@@ -170,7 +177,10 @@ Annotation.
         await opened("zt");
         const beforeDot = view.hoverPopover;
         move(operator);
-        await wait(50);
+        await page.observeFor(
+          50,
+          "the zt hover holds while the pointer crosses the dot",
+        );
         const heldAcrossDot =
           view.hoverPopover === beforeDot && title() === "zt";
 
@@ -178,9 +188,15 @@ Annotation.
         await opened("zt.title");
         const beforeWhitespace = view.hoverPopover;
         away();
-        await wait(100);
+        await page.observeFor(
+          100,
+          "the pointer crosses whitespace faster than the hover closes",
+        );
         move(property);
-        await wait(350);
+        await page.observeFor(
+          350,
+          "past the 300 ms swap delay, the hover keeps zt.title after the return",
+        );
         const returnedAcrossWhitespace =
           view.hoverPopover === beforeWhitespace && title() === "zt.title";
 
@@ -193,7 +209,10 @@ Annotation.
         move(delimiter);
         await closed();
         move(delimiter);
-        await wait(350);
+        await page.observeFor(
+          350,
+          "past the open delay, the delimiter opens no hover",
+        );
         const delimiterOpensNothing = view.hoverPopover === null;
 
         move(property);
@@ -203,7 +222,10 @@ Annotation.
         );
         await closed();
         move(property);
-        await wait(100);
+        await page.observeFor(
+          100,
+          "after the pointer leaves the editor, zt.title waits a full open delay",
+        );
         const freshAfterLeave = view.hoverPopover === null;
         await opened("zt.title");
 
@@ -221,11 +243,20 @@ Annotation.
         move(variable);
         await opened("zt");
         move(property);
-        await wait(100);
+        await page.observeFor(
+          100,
+          "the pointer rests on zt.title for less than the 300 ms swap delay",
+        );
         away();
-        await wait(50);
+        await page.observeFor(
+          50,
+          "the pointer crosses whitespace on its way back to zt.title",
+        );
         move(property);
-        await wait(100);
+        await page.observeFor(
+          100,
+          "the swap delay starts again on the return, so the zt card stays",
+        );
         const oldCardDuringRestartedSwap = title() === "zt";
         await opened("zt.title");
 
@@ -234,7 +265,10 @@ Annotation.
         move(variable);
         await opened("zt");
         move(property);
-        await wait(100);
+        await page.observeFor(
+          100,
+          "the pointer rests on zt.title for less than the 300 ms swap delay",
+        );
         move(delimiter);
         const oldCardBeforeDelimiterClose = title() === "zt";
         await closed();

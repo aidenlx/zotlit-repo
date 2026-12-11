@@ -16,7 +16,7 @@ import {
   forkText,
   installStyles,
   mountFixture,
-  pause,
+  observeFor,
   testEngine,
   within,
 } from "#test/reader.ts";
@@ -337,7 +337,10 @@ async function ordered(
   }
   const answers = await within("ordered navigates", Promise.all(outcomes));
   await within("ordered settled", reader.settled());
-  await pause(300);
+  await observeFor(
+    300,
+    "no superseded navigate moves the view after its answer",
+  );
   const ready = order.indexOf("ready");
   const before = order.slice(0, ready < 0 ? order.length : ready);
   return {
@@ -368,7 +371,10 @@ async function superseded(
     top: pageTop(reader, 3),
   });
   const landed = spot();
-  await pause(600);
+  await observeFor(
+    600,
+    "the search that the page navigate replaced moves the view no more",
+  );
   return {
     outcomes,
     landed,
