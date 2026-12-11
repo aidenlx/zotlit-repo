@@ -63,6 +63,8 @@ export type PageApp = Omit<App, "loadLocalStorage"> & {
       key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",
     ): boolean;
     getConfig(key: "theme"): "obsidian" | "moonstone" | "system";
+    getConfig(key: "attachmentFolderPath"): string;
+    setConfig(key: "attachmentFolderPath", value: string): void;
     setConfig(
       key: "nativeMenus" | "settingsPopoutWindow" | "focusNewTab",
       value: boolean,

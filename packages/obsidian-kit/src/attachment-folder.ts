@@ -1,21 +1,38 @@
 import { Effect } from "effect";
-
-import type { VaultError } from "@zotlit/plugin-kernel/vault-errors.ts";
-import { dirname } from "@zotlit/plugin-kernel/vault-path.ts";
+import { TFolder, normalizePath } from "obsidian";
 
 import { normalizeFolderPath } from "#ensure-folder.ts";
-import { FileManager } from "#obsidian-file-manager.ts";
+import { Vault } from "#obsidian-vault.ts";
 
-/** Without a configured folder, takes the folder of the path that Obsidian would give an attachment. This writes no file, but Obsidian creates the folder when it is missing. */
+/**
+ * The folder of a new attachment of the note at `notePath`: the configured
+ * folder, or else the folder that Obsidian's "Default location for new
+ * attachments" gives. This reads the vault only. The caller that saves a file
+ * creates the folder.
+ */
 export const attachmentFolderPath = (
   folderPath: string | null,
-  sourcePath?: string,
-): Effect.Effect<string, VaultError, FileManager> =>
+  notePath: string,
+): Effect.Effect<string, never, Vault> =>
   folderPath
     ? Effect.succeed(normalizeFolderPath(folderPath))
-    : FileManager.use((fileManager) =>
-        fileManager.getAvailablePathForAttachment(
-          "zotlit-attachment",
-          sourcePath,
-        ),
-      ).pipe(Effect.map((path) => normalizeFolderPath(dirname(path))));
+    : Effect.gen(function* () {
+        const vault = yield* Vault;
+        const note = yield* vault.getFileByPath(notePath);
+        const location = yield* vault.attachmentLocation;
+        const path = locationFolder(location, note?.parent ?? null);
+        const held = yield* vault.getAbstractFileByPathInsensitive(path);
+        if (held instanceof TFolder) return normalizeFolderPath(held.path);
+        return held ? "/" : normalizeFolderPath(path);
+      });
+
+// As Obsidian's Vault.getAvailablePathForAttachments chooses the folder.
+function locationFolder(location: string, parent: TFolder | null): string {
+  if (location === "." || location === "./")
+    return normalizePath(parent?.path ?? "");
+  if (location.startsWith("./"))
+    return normalizePath(
+      (parent && !parent.isRoot() ? `${parent.path}/` : "") + location.slice(2),
+    );
+  return normalizePath(location);
+}
