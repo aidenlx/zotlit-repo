@@ -535,8 +535,61 @@ function isStreamRunForEach(node: AstNode | undefined): boolean {
   );
 }
 
+const STREAM_TAPS = new Set(["tap", "tapEffect"]);
+
+function isStreamMember(
+  node: AstNode | undefined,
+  names: ReadonlySet<string>,
+): boolean {
+  return (
+    node?.type === "MemberExpression" &&
+    node.object?.type === "Identifier" &&
+    node.object.name === "Stream" &&
+    node.property?.type === "Identifier" &&
+    names.has(node.property.name as string)
+  );
+}
+
+const RUN_DRAIN = new Set(["runDrain"]);
+
+/** The steps of a pipe, with the steps of the pipes it extends. */
+function pipeSteps(node: AstNode | undefined): readonly AstNode[] {
+  if (node?.type !== "CallExpression") return [];
+  const { callee } = node;
+  const args = node.arguments ?? [];
+  if (callee?.type === "Identifier" && callee.name === "pipe")
+    return [...pipeSteps(args[0]), ...args.slice(1)];
+  return callee?.type === "MemberExpression" &&
+    !callee.computed &&
+    callee.property?.name === "pipe"
+    ? [...pipeSteps(callee.object), ...args]
+    : [];
+}
+
+/** `Stream.tap(f)` drained by `Stream.runDrain` runs `f` on each element, as `Stream.runForEach` does. */
+function isTapDrain(node: AstNode | undefined): boolean {
+  const steps = pipeSteps(node);
+  const last = steps.at(-1);
+  const drained =
+    isStreamMember(last, RUN_DRAIN) ||
+    (last?.type === "CallExpression" && isStreamMember(last.callee, RUN_DRAIN));
+  const tapped = (from: readonly AstNode[]) =>
+    from.some(
+      (step) =>
+        step.type === "CallExpression" &&
+        isStreamMember(step.callee, STREAM_TAPS),
+    );
+  if (drained) return tapped(steps);
+  if (
+    node?.type !== "CallExpression" ||
+    !isStreamMember(node.callee, RUN_DRAIN)
+  )
+    return false;
+  return tapped(pipeSteps(node.arguments?.[0]));
+}
+
 function isStreamSubscription(node: AstNode | undefined): boolean {
-  if (isStreamRunForEach(node)) return true;
+  if (isStreamRunForEach(node) || isTapDrain(node)) return true;
   if (node?.type !== "CallExpression") return false;
   const { callee } = node;
   const last = node.arguments?.at(-1);
@@ -1502,9 +1555,61 @@ const KEY_TYPES = new Set([
   "TSTemplateLiteralType",
 ]);
 
-function isKeyType(node: TypeParts | undefined): boolean {
-  if (node?.type === "TSUnionType") return (node.types ?? []).every(isKeyType);
-  return node !== undefined && KEY_TYPES.has(node.type);
+const aliasTexts = new Map<string, string>();
+
+function aliasText(path: string, name: string): string | undefined {
+  let text = aliasTexts.get(path);
+  if (text === undefined) {
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      text = "";
+    }
+    aliasTexts.set(path, text);
+  }
+  for (const head of [`type ${name} =`, `type ${name}=`]) {
+    const at = text.indexOf(head);
+    if (at !== -1) return text.slice(at + head.length, text.indexOf(";", at));
+  }
+  return undefined;
+}
+
+/** An imported alias is read as text: a string, number or literal type, or a branded one. */
+function isKeyAliasText(text: string | undefined): boolean {
+  const value = text?.trim() ?? "";
+  return /^(?:string|number|["'`\d])/u.test(value) || value.includes("Brand");
+}
+
+function isKeyType(
+  context: Context,
+  node: TypeParts | undefined,
+  depth = 0,
+): boolean {
+  if (node === undefined || depth > 8) return false;
+  const inner = (type: AstNode) => isKeyType(context, type, depth + 1);
+  if (node.type === "TSUnionType") return (node.types ?? []).every(inner);
+  // A branded key, such as `string & Brand.Brand<"Path">`.
+  if (node.type === "TSIntersectionType") return (node.types ?? []).some(inner);
+  if (KEY_TYPES.has(node.type)) return true;
+  if (node.type !== "TSTypeReference") return false;
+  const { typeName } = node;
+  if (typeName?.type === "TSQualifiedName")
+    return typeName.right?.name === "Branded";
+  if (typeName?.type !== "Identifier") return false;
+  const definition = definitionOf(context, typeName);
+  if (definition?.node.type === "TSTypeAliasDeclaration")
+    return inner(
+      (definition.node as AstNode & { typeAnnotation?: AstNode })
+        .typeAnnotation as AstNode,
+    );
+  const source = definition?.parent?.source?.value;
+  if (definition?.type !== "ImportBinding" || typeof source !== "string")
+    return false;
+  const imported = definition.node.imported?.name ?? typeName.name;
+  const path = resolveSource(source, context.filename);
+  return (
+    path.startsWith("/") && isKeyAliasText(aliasText(path, String(imported)))
+  );
 }
 
 const isAtomModule = (source: string) => source === "effect/reactivity/Atom";
@@ -1512,9 +1617,12 @@ const isAtomModule = (source: string) => source === "effect/reactivity/Atom";
 export const familyKey: Rule = {
   meta: {
     type: "problem",
-    docs: { description: "Require a string or number key for Atom.family." },
+    docs: {
+      description:
+        "Require a string or number key, or an alias or brand of one, for Atom.family.",
+    },
     messages: {
-      key: "Key an `Atom.family` by a `string` or `number`, such as a file's path, and resolve the object inside the atom: the family hashes an object key by structure, and hashing a `TFile`, which links to its folder and back, overflows the stack (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
+      key: "Key an `Atom.family` by a `string` or `number` (an alias or a brand of one counts), such as a file's path, and resolve the object inside the atom: the family hashes an object key by structure, and hashing a `TFile`, which links to its folder and back, overflows the stack (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
     },
     schema: [],
   },
@@ -1532,7 +1640,7 @@ export const familyKey: Rule = {
         const [make] = node.arguments as readonly Fn[];
         const key =
           make && FUNCTION_TYPES.has(make.type) ? make.params?.[0] : undefined;
-        if (!isKeyType(annotationOf(key)))
+        if (!isKeyType(context, annotationOf(key)))
           context.report({ node: (key ?? node) as never, messageId: "key" });
       },
     };
@@ -1692,12 +1800,14 @@ export const noSignalInEffectApi: Rule = {
 const isRegistryModule = (source: string) =>
   source === "effect/reactivity/AtomRegistry";
 
+const REGISTRY_MAKERS = new Set(["make", "layer", "layerOptions"]);
+
 export const atomRegistryMake: Rule = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Require makeViewRegistry or makeAtomRegistry to make an atom registry.",
+        "Require makeViewRegistry or makeAtomRegistry to make an atom registry, in place of AtomRegistry.make, layer and layerOptions.",
     },
     messages: {
       make: "Make the registry with `makeViewRegistry` (@zotlit/obsidian-kit/view-atoms.ts) for a view, or `makeAtomRegistry` (@zotlit/plugin-kernel/atom-registry.ts) for a registry with no services. Both schedule with `scheduleBrowserTask`, so Effect does not pick `setImmediate` and starve the renderer, and both give a zero idle TTL a 1 ms timeout resolution, so no node timeout is `NaN` (apps/obsidian/docs/adr/0082-obsidian-views-read-effect-services-through-view-atoms.md).",
@@ -1705,16 +1815,51 @@ export const atomRegistryMake: Rule = {
     schema: [],
   },
   create(context) {
-    return {
-      CallExpression(node) {
-        const callee = node.callee as AstNode;
-        if (
-          isModuleMember(context, callee, {
-            module: isRegistryModule,
-            name: "make",
-          })
+    const isRegistryNamespace = (node: AstNode | null | undefined) => {
+      const imported = importedFrom(context, node ?? undefined);
+      return (
+        imported !== undefined &&
+        isRegistryModule(
+          imported.name === "*"
+            ? imported.source
+            : `${imported.source}/${imported.name}`,
         )
-          context.report({ node: callee as never, messageId: "make" });
+      );
+    };
+    return {
+      ImportDeclaration(node) {
+        if (!isRegistryModule(node.source.value) || node.importKind === "type")
+          return;
+        for (const specifier of node.specifiers)
+          if (
+            specifier.type === "ImportSpecifier" &&
+            specifier.importKind !== "type" &&
+            specifier.imported.type === "Identifier" &&
+            REGISTRY_MAKERS.has(specifier.imported.name)
+          )
+            context.report({ node: specifier, messageId: "make" });
+      },
+      MemberExpression(node) {
+        for (const name of REGISTRY_MAKERS)
+          if (
+            isModuleMember(context, node, {
+              module: isRegistryModule,
+              name,
+            })
+          )
+            context.report({ node, messageId: "make" });
+      },
+      VariableDeclarator(node) {
+        const { id, init } = node as AstNode & {
+          id?: AstNode & {
+            properties?: readonly (AstNode & { key?: AstNode })[];
+          };
+          init?: AstNode | null;
+        };
+        if (id?.type !== "ObjectPattern" || !isRegistryNamespace(init)) return;
+        for (const property of id.properties ?? [])
+          if (REGISTRY_MAKERS.has(String(property.key?.name)))
+            context.report({ node: property as never, messageId: "make" });
       },
     };
   },
@@ -1927,7 +2072,7 @@ export const serviceMethodSpan: Rule = {
   },
 };
 
-function providedTag(node: AstNode | null | undefined): unknown {
+function providedTag(node: AstNode | null | undefined): AstNode | undefined {
   for (let at = node ?? undefined; at;) {
     if (at.type === "ArrowFunctionExpression") {
       const { body }: Fn = at;
@@ -1940,7 +2085,7 @@ function providedTag(node: AstNode | null | undefined): unknown {
         callee.object.name === "Layer"
       ) {
         const [tag] = at.arguments ?? [];
-        return tag?.type === "Identifier" ? tag.name : undefined;
+        return tag?.type === "Identifier" ? tag : undefined;
       }
       at = callee;
     } else if (at.type === "MemberExpression") at = at.object;
@@ -1965,18 +2110,20 @@ export const layerName: Rule = {
   },
   create(context) {
     const tags = new Set<string>();
-    const check = (id: AstNode | undefined, provided: unknown) => {
+    const check = (id: AstNode | undefined, tag: AstNode | undefined) => {
+      const name = tag?.name;
       if (
-        typeof provided === "string" &&
-        tags.has(provided) &&
-        id?.type === "Identifier" &&
-        !LAYER_NAME.test(id.name as string)
+        typeof name !== "string" ||
+        id?.type !== "Identifier" ||
+        LAYER_NAME.test(id.name as string) ||
+        !(tags.has(name) || isServiceTag(context, tag as AstNode))
       )
-        context.report({
-          node: id as never,
-          messageId: "name",
-          data: { tag: provided },
-        });
+        return;
+      context.report({
+        node: id as never,
+        messageId: "name",
+        data: { tag: name },
+      });
     };
     return {
       Program(program) {

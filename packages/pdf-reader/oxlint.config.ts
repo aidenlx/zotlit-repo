@@ -38,6 +38,12 @@ export default defineConfig({
     // Build scripts, lint rules and test support run in Node.
     nodeAllowed(["build/**", "lint/**", "test/**"]),
     {
+      // The reader core makes its one registry with its own scheduleBrowserTask (src/core/internal/scheduler.ts).
+      files: ["src/core/state/atoms.ts"],
+      jsPlugins: [jsPlugin("oxlint-plugin-services.ts")],
+      rules: { "zotlit-services/atom-registry-make": "off" },
+    },
+    {
       // macOS Look Up needs the desktop app's Electron.
       files: ["src/obsidian/host.ts"],
       rules: { "zotlit-runtime/no-app-kind-branch": "off" },

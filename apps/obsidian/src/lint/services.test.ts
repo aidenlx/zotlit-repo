@@ -771,6 +771,7 @@ tester.run("build-runtime-in-tests", buildRuntimeInTests, {
 tester.run("no-hand-subscribe pipe forms", noHandSubscribe, {
   valid: [
     "runtime.runFork(stream.pipe(Stream.map(toRow), Stream.runCollect));",
+    "runtime.runFork(stream.pipe(Stream.map(toRow), Stream.runDrain));",
   ],
   invalid: [
     {
@@ -785,6 +786,14 @@ tester.run("no-hand-subscribe pipe forms", noHandSubscribe, {
       code: "runtime.runFork(pipe(stream, Stream.runForEach(paint)));",
       errors: [{ messageId: "subscribe" }],
     },
+    {
+      code: "runtime.runFork(stream.pipe(Stream.tap(paint), Stream.runDrain));",
+      errors: [{ messageId: "subscribe" }],
+    },
+    {
+      code: "runtime.runFork(Stream.runDrain(stream.pipe(Stream.tap(paint))));",
+      errors: [{ messageId: "subscribe" }],
+    },
   ],
 });
 
@@ -796,6 +805,9 @@ tester.run("family-key", familyKey, {
     `${atomImport}Atom.family((page: number) => Atom.make(page));`,
     `${atomImport}Atom.family((side: "left" | "right") => Atom.make(side));`,
     "family((file: TFile) => make(file));",
+    `${atomImport}type Path = string;\nAtom.family((path: Path) => Atom.make(path));`,
+    `${atomImport}import type { Brand } from "effect";\ntype Path = string & Brand.Brand<"Path">;\nAtom.family((path: Path) => Atom.make(path));`,
+    `${atomImport}import type { Brand } from "effect";\nAtom.family((path: Brand.Branded<string, "Path">) => Atom.make(path));`,
   ],
   invalid: [
     {
@@ -808,6 +820,10 @@ tester.run("family-key", familyKey, {
     },
     {
       code: `${atomImport}Atom.family(makeRow);`,
+      errors: [{ messageId: "key" }],
+    },
+    {
+      code: `${atomImport}type Ref = { readonly path: string };\nAtom.family((ref: Ref) => Atom.make(ref.path));`,
       errors: [{ messageId: "key" }],
     },
     {
@@ -908,6 +924,22 @@ tester.run("atom-registry-make", atomRegistryMake, {
       code: 'import * as Reactivity from "effect/reactivity";\nReactivity.AtomRegistry.make();',
       errors: [{ messageId: "make" }],
     },
+    {
+      code: 'import * as AtomRegistry from "effect/reactivity/AtomRegistry";\nEffect.provide(program, AtomRegistry.layer);',
+      errors: [{ messageId: "make" }],
+    },
+    {
+      code: 'import * as AtomRegistry from "effect/reactivity/AtomRegistry";\nEffect.provide(program, AtomRegistry.layerOptions({ defaultIdleTTL: 0 }));',
+      errors: [{ messageId: "make" }],
+    },
+    {
+      code: 'import { layer } from "effect/reactivity/AtomRegistry";\nEffect.provide(program, layer);',
+      errors: [{ messageId: "make" }],
+    },
+    {
+      code: 'import * as AtomRegistry from "effect/reactivity/AtomRegistry";\nconst { make } = AtomRegistry;\nmake();',
+      errors: [{ messageId: "make" }],
+    },
   ],
 });
 
@@ -964,6 +996,15 @@ tester.run("layer-name", layerName, {
   invalid: [
     {
       code: `${ledgerFile}export const LedgerLive = Layer.effect(Ledger, makeLedger);`,
+      errors: [{ messageId: "name" }],
+    },
+    {
+      // A layer in another file than its tag.
+      filename: join(
+        import.meta.dirname,
+        "../../../../packages/plugin-services/src/obsidian/use-ledger/memory.ts",
+      ),
+      code: 'import { Layer } from "effect";\nimport { UseLedger } from "./service.ts";\nexport const UseLedgerMemory = Layer.succeed(UseLedger, memoryLedger);',
       errors: [{ messageId: "name" }],
     },
     {

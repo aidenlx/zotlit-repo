@@ -732,6 +732,11 @@ const baseConfig = defineConfig({
     },
     {
       files: ["**/*.{ts,tsx,mts}"],
+      jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
+      rules: { "zotlit-services/atom-registry-make": "error" },
+    },
+    {
+      files: ["**/*.{ts,tsx,mts}"],
       excludeFiles: testSupportFiles,
       jsPlugins: [join(import.meta.dirname, "oxlint-plugin-services.ts")],
       rules: { "zotlit-services/build-runtime-in-tests": "error" },

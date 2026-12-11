@@ -222,7 +222,6 @@ export function pluginCodeRules(imports: RestrictedImports): DummyRuleMap {
     "zotlit-services/service-tag-id": "error",
     "zotlit-services/no-plain-service-adapters": "error",
     "zotlit-services/no-hand-subscribe": "error",
-    "zotlit-services/atom-registry-make": "error",
     "zotlit-services/family-key": "error",
     "zotlit-services/cli-command-registration": "error",
     "zotlit-effect-style/no-tacit": "error",
