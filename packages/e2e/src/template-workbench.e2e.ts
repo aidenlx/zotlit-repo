@@ -314,6 +314,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           list.querySelectorAll<HTMLElement>('[data-part="handle"]'),
         ).find((handle) => handle.getAttribute("aria-label") === handleLabel);
         if (!handle) throw new Error("No drag handle on the first row");
+        const revision = view.registry.get(view.workbench.scheduler.state)
+          .result?.sourceRevision;
         handle.focus();
         await page.trusted(handle.win).key("Down", ["alt"]);
         await page.until("the rows reordered", () => states.length > 0, 5000);
@@ -322,7 +324,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           () => {
             const shown = view.registry.get(view.workbench.scheduler.state);
             return (
-              shown.result !== null && shown.staleReason === null && !shown.busy
+              shown.result !== null &&
+              shown.result.sourceRevision !== revision &&
+              shown.staleReason === null &&
+              !shown.busy
             );
           },
           5000,
@@ -1751,6 +1756,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         }
         await until("the DOI again", () => doiInsert() !== null);
         await tabToDoi();
+        const revision = view.registry.get(view.workbench.scheduler.state)
+          .result?.sourceRevision;
         await input.key("Enter", ["shift"]);
         await until("the second DOI", () =>
           editor.state.doc.toString().endsWith("{{ zt.DOI }}{{ zt.DOI }}"),
@@ -1761,7 +1768,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           () => {
             const shown = view.registry.get(view.workbench.scheduler.state);
             return (
-              shown.result !== null && shown.staleReason === null && !shown.busy
+              shown.result !== null &&
+              shown.result.sourceRevision !== revision &&
+              shown.staleReason === null &&
+              !shown.busy
             );
           },
           5000,
@@ -1969,6 +1979,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await hovered;
           await until("the Title row under the pointer", () =>
             title.matches(":hover"),
+          );
+          await page.observeFor(
+            300,
+            "a hover on a row opens no details and moves no row",
           );
           const hover = {
             details: details() !== null,
@@ -2906,7 +2920,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until("the search cleared", () => search()!.value === "");
         const second = dock() !== null;
         await input.key("Escape");
-        await new Promise((resolve) => el.win.requestAnimationFrame(resolve));
+        await page.observeFor(
+          200,
+          "a third Escape with an empty search keeps the dock open and the focus in the search",
+        );
         const third = {
           docked: dock() !== null,
           focusInSearch: el.doc.activeElement === search(),
@@ -3174,7 +3191,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await until(`${id} toggled`, () =>
             expanded(id) !== was ? true : undefined,
           );
-          await settle();
+          await page.observeFor(
+            300,
+            "the header of the toggled section stays where it was",
+          );
           return { moved: at(id) - before, expanded: expanded(id) };
         };
 

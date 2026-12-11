@@ -4596,7 +4596,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }, { second }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -4606,6 +4606,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await view.query.settled;
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (view.selected.key === second)
+            await page.observeFor(
+              300,
+              "the closed card stays hidden after the arrow key moves the selection",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;
@@ -4627,7 +4632,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             closed: doc?.cardClosed ?? null,
           };
         },
-        undefined,
+        { second },
         {
           what: "Reading Card",
           tries: 120,
@@ -4641,7 +4646,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -4651,6 +4656,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await view.query.settled;
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (view.query.state.getState().phase === "ready")
+            await page.observeFor(
+              300,
+              "after the reload the closed card stays hidden and no row is selected",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;
@@ -4780,7 +4790,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -4790,6 +4800,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await view.query.settled;
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (!(card!.hidden === false && card!.checkVisibility()))
+            await page.observeFor(
+              300,
+              "a drag past the collapse point writes no closed state and no width before the release",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;
@@ -5049,7 +5064,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(
       await obRunUntil(
         run.vaultId,
-        async ({ app, zotlit }) => {
+        async ({ app, zotlit, page }) => {
           const view = (
             app.workspace.getLeavesOfType(
               "zotlit-library",
@@ -5059,6 +5074,11 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           await view.query.settled;
           const el = view.contentEl;
           const card = el.querySelector<HTMLElement>("[data-library-card]");
+          if (card!.hidden === false && card!.checkVisibility())
+            await page.observeFor(
+              300,
+              "after Escape cancels the drag, the card writes no closed state and keeps its stored width",
+            );
           const doc = zotlit.services.bridge.runSync(
             zotlit.services.settings.current,
           )["library.document"] as StoredLibraryViewDocument | null;

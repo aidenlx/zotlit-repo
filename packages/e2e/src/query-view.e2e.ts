@@ -1227,7 +1227,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           );
           await input.key("Escape");
           await until("Escape closes the menu", () => !menu.isConnected);
-          await new Promise((r) => el.win.requestAnimationFrame(r));
+          await pageHelpers.observeFor(
+            200,
+            "the first Escape closes only the page menu and keeps the chooser popup open",
+          );
           const first = {
             menu: menu.isConnected,
             page:

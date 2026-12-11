@@ -459,6 +459,10 @@ async function redraw(engine: PdfEngine): Promise<ViewerReport["redraw"]> {
   let settled = false;
   await within("settled after redraw", reader.settled());
   settled = true;
+  await observeFor(
+    300,
+    "no page change and no scroll after the redraw settles",
+  );
   return {
     scrollTop: [start, afterOne, reader.container.scrollTop],
     changes,
