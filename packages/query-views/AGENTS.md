@@ -6,4 +6,4 @@ When changing CLI decoding, Worker execution, cancellation or result publication
 
 ## Tests
 
-`pnpm bench` runs the Query View benchmarks (`vitest.bench.config.ts`); `obsidian/query-view/mixed-query.bench.ts` reads a local Zotero database.
+`obsidian/query-view/mixed-query.bench.ts` reads a local Zotero database.

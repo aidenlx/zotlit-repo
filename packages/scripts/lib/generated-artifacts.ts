@@ -54,10 +54,6 @@ export const GENERATED_ARTIFACTS: readonly (readonly GeneratedArtifact[])[] = [
       ],
     },
     {
-      task: "@zotlit/zotero-compat#generate:known-differences",
-      paths: ["packages/zotero-compat/AGENTS.md"],
-    },
-    {
       task: "@zotlit/filter-expression#generate:parser",
       paths: ["packages/filter-expression/src/generated"],
     },

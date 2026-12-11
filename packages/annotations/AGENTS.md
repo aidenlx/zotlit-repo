@@ -16,4 +16,4 @@ The browser trials of the excerpt images (`*.browser-test.ts`) run in an Electro
 
 ## Feature
 
-Add a service, a registration, a settings page or a link to the value of the layer its code is in.
+Add a service, a registration, a settings page or a link to the value of the layer its code is in: `annotations` in `src/obsidian/feature.ts`, which `src/desktop/feature.ts` extends.
