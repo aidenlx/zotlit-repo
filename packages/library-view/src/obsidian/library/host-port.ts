@@ -7,6 +7,7 @@ import type {
   ViewServices,
 } from "@zotlit/obsidian-kit/view-atoms.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
+import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 
 export interface LibraryWelcomeHost {
   registry: ViewRegistryHandle;
@@ -42,5 +43,6 @@ export class LibraryViewHost extends Context.Service<
   {
     readonly welcome: Option.Option<OpenLibraryWelcome>;
     readonly recovery: LibraryRecovery;
+    readonly onDevice: Option.Option<OnDeviceFiles>;
   }
 >()("zotlit/library-view/LibraryViewHost") {}

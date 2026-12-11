@@ -26,6 +26,7 @@ import {
   NoteReplacedKeys,
 } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 
+import { KeepOnDevice } from "./keep-on-device.ts";
 import { mobileStandIns } from "./stand-ins.ts";
 
 import { layerUnreadViewServices } from "#services/__fixtures__/view-atoms.ts";
@@ -100,7 +101,7 @@ it.effect("reports the local server as unavailable", () =>
 );
 
 it.effect(
-  "gives the Library View no Welcome, and the status of the online library as its recovery",
+  "gives the Library View no Welcome, no files on the device where Keep on this device is absent, and the status of the online library as its recovery",
   () => {
     const source = stubService<LibrarySource["Service"]>("LibrarySource", {
       viewChanges: Stream.concat(
@@ -116,16 +117,22 @@ it.effect(
       ),
     });
     return Effect.gen(function* () {
-      const { welcome, recovery } = yield* LibraryViewHost;
+      const { welcome, recovery, onDevice } = yield* LibraryViewHost;
       expect(Option.isNone(welcome)).toBe(true);
+      expect(Option.isNone(onDevice)).toBe(true);
       const status =
         recovery.kind === "online-library" ? recovery.status : Stream.empty;
       const [sentence] = yield* Stream.runCollect(Stream.take(status, 1));
       expect(sentence).toBe(m.settings_online_status_no_key());
     }).pipe(
       Effect.provide(
-        layerOf<LibraryViewHost, LibrarySource>(LibraryViewHost).pipe(
-          Layer.provide(Layer.succeed(LibrarySource, source)),
+        layerOf<LibraryViewHost, LibrarySource | KeepOnDevice>(
+          LibraryViewHost,
+        ).pipe(
+          Layer.provide([
+            Layer.succeed(LibrarySource, source),
+            Layer.succeed(KeepOnDevice, KeepOnDevice.of(Option.none())),
+          ]),
         ),
       ),
     );
