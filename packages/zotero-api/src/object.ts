@@ -51,6 +51,11 @@ type Guard = (input: unknown) => boolean;
 // The guard of the named fields of each Web API record, by their Struct.
 const recordGuards = new WeakMap<SchemaAST.AST, Guard>();
 
+const isPlainRecord = (input: unknown): input is Record<string, unknown> =>
+  typeof input === "object" &&
+  input !== null &&
+  Object.getPrototypeOf(input) === Object.prototype;
+
 const passes = (
   check: SchemaAST.Check<unknown>,
   input: unknown,
@@ -102,37 +107,38 @@ const shapeGuard = (ast: SchemaAST.AST): Guard => {
     }
     case "Objects": {
       const [index, ...more] = ast.indexSignatures;
-      if (
-        more.length > 0 ||
-        (index !== undefined &&
-          (ast.propertySignatures.length > 0 ||
-            index.parameter._tag !== "String" ||
-            index.parameter.checks !== undefined))
-      )
-        break;
-      const names = ast.propertySignatures.map(({ name }) => name);
-      const values = ast.propertySignatures.map(({ type }) => guard(type));
-      const optional = ast.propertySignatures.map(
-        ({ type }) => type.context?.isOptional === true,
+      if (index !== undefined) {
+        if (
+          more.length > 0 ||
+          ast.propertySignatures.length > 0 ||
+          index.parameter._tag !== "String" ||
+          index.parameter.checks !== undefined
+        )
+          break;
+        const value = guard(index.type);
+        return (input) =>
+          isPlainRecord(input) &&
+          Object.keys(input).every((key) => value(input[key]));
+      }
+      const fields = new Map(
+        ast.propertySignatures.map(({ name, type }) => [
+          name,
+          { check: guard(type), required: type.context?.isOptional !== true },
+        ]),
       );
-      const value = index && guard(index.type);
+      const required = [...fields.values()].filter(
+        (field) => field.required,
+      ).length;
       return (input) => {
-        if (typeof input !== "object" || input === null || Array.isArray(input))
-          return false;
-        const record = input as Record<PropertyKey, unknown>;
-        for (let at = 0; at < names.length; at++) {
-          const name = names[at]!;
-          const field = record[name];
-          if (field === undefined) {
-            if (optional[at] && !(name in record)) continue;
-            return false;
-          }
-          if (!values[at]!(field)) return false;
+        if (!isPlainRecord(input)) return false;
+        let found = 0;
+        for (const key in input) {
+          const field = fields.get(key);
+          if (field === undefined) continue;
+          if (!field.check(input[key])) return false;
+          if (field.required) found++;
         }
-        if (value)
-          for (const key of Object.keys(record))
-            if (!value(record[key])) return false;
-        return true;
+        return found === required;
       };
     }
     case "Declaration": {
