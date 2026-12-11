@@ -8,9 +8,7 @@ beside each case.
 ## Registration
 
 1. Put the page and its supporting vault files under `vault-pages/` at their
-   intended vault-relative paths. `writeVaultNotes` in
-   `packages/scripts/lib/fixture/build.ts` copies that directory recursively into
-   the Fixture Vault; adding the file registers it with the build.
+   intended vault-relative paths.
 2. Add required Zotero data to `packages/scripts/lib/fixture/spec.ts`. Declare
    Citation Keys used by the page in `SEEDED_CITATION_KEYS`, with their expected
    resolutions.
