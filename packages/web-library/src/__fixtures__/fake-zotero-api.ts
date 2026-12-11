@@ -48,7 +48,6 @@ export function crossOriginFetch(fetch: WebApiFetch): WebApiFetch {
 export const FAKE_SCHEMA_VERSION = 42;
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
-export const MAX_KEYS_PER_REQUEST = 50;
 const MAX_START = 50000;
 const MAX_GROUP_LIST_START = 1000;
 const GROUP_FORMATS = ["atom", "json", "etags", "versions"];
@@ -857,9 +856,6 @@ export class FakeZoteroApi {
     const keyParam = queryValue(query, `${objectType}Key`);
     const keyList = keyParam?.split(",").filter(Boolean);
     const keys = (keyList?.length ?? 0) > 0 ? keyList : undefined;
-    if (keys && keys.length > MAX_KEYS_PER_REQUEST) {
-      return text(400, `Cannot request more than ${MAX_KEYS_PER_REQUEST} keys at once`);
-    }
     const source: ReadonlyMap<string, StoredObject<WebApiItemData | WebApiCollectionData>> =
       objectType === "item" ? library.items : library.collections;
     const candidates = keys
