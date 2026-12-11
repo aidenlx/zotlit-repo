@@ -9,7 +9,6 @@ import { decodeAnswer, makeWebApiClient } from "./api-client.ts";
 const KEY = "made-up-web-api-key-4Lm8Rt2";
 const SHOW = { depth: Infinity, showHidden: true, getters: true } as const;
 
-/** Every string that a walk over the own properties of a value reaches. */
 function reachableStrings(root: unknown): string[] {
   const strings: string[] = [];
   const seen = new Set<object>();
@@ -37,7 +36,6 @@ function reachableStrings(root: unknown): string[] {
   return strings;
 }
 
-/** The value in each form that code can log, inspect or serialize. */
 function renderings(value: unknown): Record<string, string> {
   return {
     String: String(value),
@@ -117,10 +115,6 @@ const readVersions = (fetch: WebApiFetch) =>
       }),
   );
 
-/**
- * Runs a read to its end under the test clock, logs its failure the way a
- * caller can, and checks the exit and every log record for the key.
- */
 const failsWithoutKey = <A, E>(read: Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const records: unknown[] = [];

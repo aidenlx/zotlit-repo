@@ -809,9 +809,6 @@ function betterBibtexReady(): Promise<Response> {
   });
 }
 
-// Zotero answers 404 for a path with no endpoint, as when Better BibTeX is
-// not installed. Better BibTeX's Server.startup puts its handler in
-// Zotero.Server.Endpoints; the case takes it out and puts the same one back.
 function removeBetterBibtex(rdp: ZoteroRdp): Promise<string> {
   return rdp.json(`(() => {
     const path = ${JSON.stringify(BETTER_BIBTEX_RPC)};

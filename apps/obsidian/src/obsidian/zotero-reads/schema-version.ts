@@ -22,7 +22,12 @@ export const readServerSchemaVersion = (
               cause: error.reason.cause,
             }),
           )
-        : Effect.succeed(null),
+        : Effect.logDebug(
+            "The Zotero server gave no usable schema version",
+          ).pipe(
+            Effect.annotateLogs({ error: error.message }),
+            Effect.as(null),
+          ),
     ),
     Effect.provideService(HttpClient.HttpClient, requestUrlHttpClient(send)),
   );
