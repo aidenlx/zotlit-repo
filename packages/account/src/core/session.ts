@@ -1,5 +1,6 @@
 import {
   Clock,
+  Context,
   Duration,
   Effect,
   FiberHandle,
@@ -37,9 +38,24 @@ const ACCESS_TOKEN_MARGIN_MS = 30 * 1000;
 
 type SessionEnd = "renewal-lost" | "ended-by-server";
 
+export class OutsideTokenLock extends Context.Service<OutsideTokenLock, true>()(
+  "zotlit/account/OutsideTokenLock",
+) {}
+
+type HeldBody<A, E, R> = Effect.Effect<A, E, R> &
+  ([OutsideTokenLock] extends [R]
+    ? "this body takes tokenLock again: the lock has one permit and no re-entry, so the body waits for itself. Run session.access, api.me and the other users of the lock after the lock"
+    : unknown);
+
+export type TokenLock = <A, E, R>(
+  body: HeldBody<A, E, R>,
+) => Effect.Effect<A, E, R | OutsideTokenLock>;
+
+export const outsideTokenLock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, OutsideTokenLock, true);
+
 interface SessionOptions {
   readonly clientFor: (config: CloudConfig) => OAuthClient;
-  readonly lock: Semaphore.Semaphore;
   readonly ended: (end: SessionEnd) => Effect.Effect<unknown>;
 }
 
@@ -51,9 +67,10 @@ const ofIssuer = (
 
 export const makeSession = Effect.fnUntraced(function* ({
   clientFor,
-  lock,
   ended,
 }: SessionOptions) {
+  const tokenLock = yield* Semaphore.make(1);
+  const lock: TokenLock = (body) => Semaphore.withPermit(tokenLock)(body);
   const tokenStore = yield* TokenStore;
   const online = yield* Online;
   const renewalWait = yield* FiberHandle.make<void, never>();
@@ -216,7 +233,7 @@ export const makeSession = Effect.fnUntraced(function* ({
     if (!(yield* online)) return yield* unsent("transport");
   });
 
-  const forcedRefresh = Semaphore.withPermit(lock)(
+  const forcedRefresh = lock(
     Effect.gen(function* () {
       const current = yield* session.state;
       if (current._tag === "Valid") yield* notSent(current.config);
@@ -231,7 +248,7 @@ export const makeSession = Effect.fnUntraced(function* ({
     }).pipe(Effect.uninterruptible),
   ).pipe(withLogCategory("account"));
 
-  const access = Semaphore.withPermit(lock)(
+  const access = lock(
     Effect.gen(function* () {
       const current = yield* session.state;
       if (current._tag === "None") return yield* AccountSignedOut.make({});
@@ -260,25 +277,26 @@ export const makeSession = Effect.fnUntraced(function* ({
 
   const readAnswered = Effect.option(session.send(TokensEvent.MeAnswered()));
 
-  const readMe = <A>(request: Effect.Effect<A, AccountApiError>) => {
-    const me: Effect.Effect<A, AccountApiError> = Effect.suspend(() =>
-      request.pipe(
-        Effect.tap(() => readAnswered),
-        Effect.catch((error) => {
-          if (error._tag !== "Unauthorized")
-            return Effect.andThen(
-              error._tag === "AccountSignedOut" ||
-                error._tag === "AccountRefreshUnsettled"
-                ? Effect.void
-                : readAnswered,
-              Effect.fail(error),
+  const readMe = <A, R>(request: Effect.Effect<A, AccountApiError, R>) => {
+    const me: Effect.Effect<A, AccountApiError, R | OutsideTokenLock> =
+      Effect.suspend(() =>
+        request.pipe(
+          Effect.tap(() => readAnswered),
+          Effect.catch((error) => {
+            if (error._tag !== "Unauthorized")
+              return Effect.andThen(
+                error._tag === "AccountSignedOut" ||
+                  error._tag === "AccountRefreshUnsettled"
+                  ? Effect.void
+                  : readAnswered,
+                Effect.fail(error),
+              );
+            return Effect.flatMap(forcedRefresh, (refreshed) =>
+              refreshed ? me : Effect.fail(error),
             );
-          return Effect.flatMap(forcedRefresh, (refreshed) =>
-            refreshed ? me : Effect.fail(error),
-          );
-        }),
-      ),
-    );
+          }),
+        ),
+      );
     return me;
   };
 
@@ -335,6 +353,7 @@ export const makeSession = Effect.fnUntraced(function* ({
   );
 
   return {
+    lock,
     access,
     readMe,
     config,

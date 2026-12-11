@@ -180,20 +180,21 @@ const decodeFile = HttpApiClient.decodeResponse(ZotlitApi, {
 const fileOf = (response: HttpClientResponse.HttpClientResponse) =>
   decodeFile(response).pipe(Effect.catch(() => failedResponse(response)));
 
-interface AccountApiOptions {
+interface AccountApiOptions<R> {
   readonly http: HttpClient.HttpClient;
   readonly clientVersion: string;
   readonly access: Effect.Effect<
     { readonly token: Redacted.Redacted; readonly apiOrigin: string },
-    AccountSignedOut | AccountRefreshUnsettled | AccountRefused
+    AccountSignedOut | AccountRefreshUnsettled | AccountRefused,
+    R
   >;
 }
 
-export const makeAccountApi = Effect.fnUntraced(function* ({
+export const makeAccountApi = Effect.fnUntraced(function* <R>({
   http,
   clientVersion,
   access,
-}: AccountApiOptions) {
+}: AccountApiOptions<R>) {
   const client = yield* HttpApiClient.makeWith(ZotlitApi, {
     httpClient: http.pipe(
       HttpClient.mapRequestEffect((request) =>
@@ -223,7 +224,9 @@ export const makeAccountApi = Effect.fnUntraced(function* ({
         (response) => accountOf(response),
       ),
     ),
-    file: (id: AttachmentKey): Effect.Effect<AttachmentFile, AccountApiError> =>
+    file: (
+      id: AttachmentKey,
+    ): Effect.Effect<AttachmentFile, AccountApiError, R> =>
       sealed(
         Effect.flatMap(
           client.files.retrieve({

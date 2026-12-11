@@ -43,9 +43,9 @@ session; workspace restart uses persisted state.
 
 The host supplies an Effect runner tied to its owner. Observers distinguish
 normal completion, interruption, and failure while preserving the host's
-original cause. When joining a host fiber, install the interrupt
-finalizer before the caller can be interrupted so an immediate cancel
-still stops that work. The child fiber stays interruptible.
+original cause. A join of a host fiber goes through `joinForked`, so an
+immediate cancel still stops that work; the lint `zotlit-services/join-forked`
+refuses a raw `Fiber.join` of one. The child fiber stays interruptible.
 [Workbench host effects](../../packages/template-workbench/src/core/language/host-effects.ts)
 
 Read the active messages at

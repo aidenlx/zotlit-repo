@@ -25,7 +25,6 @@ import type {
   ViewArea,
 } from "#/core/viewer/viewer.ts";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 
 import { showPopup } from "./annotations/popup.tsx";
 import type { ChromeElements } from "./chrome/root.tsx";
@@ -45,11 +44,7 @@ import { ExtensionHost } from "#/core/extensions/host.ts";
 import { FindSession } from "#/core/find/find.ts";
 import { bindZoomInput } from "#/core/input/zoom.ts";
 import { logNow } from "#/core/internal/log.ts";
-import {
-  forkIn,
-  readerServices,
-  reportFailure,
-} from "#/core/internal/scheduler.ts";
+import { forkIn, joinIn, reportFailure } from "#/core/internal/scheduler.ts";
 import {
   annotationSubpath,
   builtInItems,
@@ -623,9 +618,7 @@ class Reader<H> {
       canvas.height = drawn.height;
       canvas.getContext("2d")!.drawImage(drawn, 0, 0);
     });
-    return Effect.runPromiseWith(readerServices)(
-      Fiber.join(forkIn(held.scope, render, { signal })),
-    );
+    return joinIn(held.scope, render, { signal });
   }
 
   #observeResize(): void {
