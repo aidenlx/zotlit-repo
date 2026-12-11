@@ -16,6 +16,7 @@ const manifest = `# Models
 | M-design | M |  | design | holds | the design |
 | M-neg-a | M |  | neg control | breaks A | a fails |
 | M-residual | M |  | accepted residual | breaks B | accepted |
+| M-observed | M |  | observation | breaks C | a noted case |
 | chart-m | M | view-m.mjs | chart | holds | the chart |
 `;
 
@@ -48,10 +49,11 @@ describe("model manifest", () => {
       "M-design",
       "M-neg-a",
       "M-residual",
+      "M-observed",
       "chart-m",
     ]);
     expect(rows[1]).toMatchObject({ role: "neg control", expected: ["A"] });
-    expect(rows[3]).toMatchObject({ view: "view-m.mjs", expected: "holds" });
+    expect(rows[4]).toMatchObject({ view: "view-m.mjs", expected: "holds" });
   });
 
   it("reads the rules of a config", () => {
@@ -61,12 +63,10 @@ describe("model manifest", () => {
     ).toEqual(["A", "C"]);
   });
 
-  it("names the rules that no neg control breaks", () => {
+  it("names the rules that no neg control or observation breaks", () => {
     const rows = parseManifest(manifest);
     const rules = new Map(rows.map((row) => [row.config, ["A", "B", "C"]]));
-    expect(uncontrolledRules(rows, rules)).toEqual(
-      new Map([["M", ["B", "C"]]]),
-    );
+    expect(uncontrolledRules(rows, rules)).toEqual(new Map([["M", ["B"]]]));
   });
 });
 

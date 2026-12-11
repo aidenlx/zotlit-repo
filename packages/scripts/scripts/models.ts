@@ -60,7 +60,7 @@ const STATECHART_REPO = "https://github.com/cursor/plugins.git";
 const STATECHART_COMMIT = "ab87fbc2134ca71833bfb23e44ac4cb398960053";
 const STATECHART_DIR = "pstack/skills/statechart/scripts";
 
-async function statechart(): Promise<string> {
+async function pstackStatechart(): Promise<string> {
   const home = join(tmpdir(), "zotlit-statechart");
   const checkout = join(home, STATECHART_COMMIT);
   const script = join(checkout, STATECHART_DIR, "statechart");
@@ -90,6 +90,41 @@ async function statechart(): Promise<string> {
   return script;
 }
 
+interface Tool {
+  readonly command: readonly string[];
+  readonly name: string;
+}
+
+function zotlitHome(): string | undefined {
+  const primary = resolve(root, git("rev-parse", "--git-common-dir"), "..");
+  return [
+    process.env["ZOTLIT_HOME"],
+    join(root, "..", "zotlit-home"),
+    join(primary, "..", "zotlit-home"),
+  ].find(
+    (path) =>
+      path !== undefined &&
+      path !== "" &&
+      existsSync(join(path, "tools", "statechart")),
+  );
+}
+
+async function statechart(): Promise<Tool> {
+  const own = process.env["STATECHART"];
+  if (own !== undefined && own !== "")
+    return { command: [own], name: `STATECHART: ${own}` };
+  const home = zotlitHome();
+  if (home !== undefined)
+    return {
+      command: ["mise", "-C", home, "run", "--quiet", "statechart", "--"],
+      name: `the statechart tool of zotlit-home in ${home}, engine ${process.env["STATECHART_ENGINE"] === "tlc" ? "TLC" : "tlx"}`,
+    };
+  return {
+    command: [await pstackStatechart()],
+    name: `the statechart tool of pstack at ${STATECHART_COMMIT.slice(0, 9)}, engine TLC`,
+  };
+}
+
 async function pool<T, R>(
   items: readonly T[],
   work: (item: T) => Promise<R>,
@@ -117,7 +152,7 @@ interface RunResult {
 }
 
 interface RunPlace {
-  readonly tool: string;
+  readonly tool: Tool;
   readonly dir: string;
   readonly outRoot: string;
 }
@@ -135,7 +170,10 @@ async function runRow(
     "--out",
     out,
   ];
-  const result = await run(tool, args, { maxBuffer: 1 << 26 }).then(
+  const [file = "", ...head] = tool.command;
+  const result = await run(file, [...head, ...args], {
+    maxBuffer: 1 << 26,
+  }).then(
     () => ({ code: 0, output: "" }),
     (error: { code?: number; stdout?: string; stderr?: string }) => ({
       code: error.code ?? -1,
@@ -184,6 +222,7 @@ async function check(): Promise<string[]> {
   const selection = selectionProblems(names, manifests);
   if (selection.length > 0) return selection;
   const tool = await statechart();
+  console.log(`Tool: ${tool.name}`);
   const outRoot =
     values.keep === undefined
       ? await mkdtemp(join(tmpdir(), "zotlit-models-"))
@@ -246,10 +285,10 @@ async function check(): Promise<string[]> {
       ];
       const without = missing.get(model) ?? [];
       for (const rule of without)
-        problems.push(`${model}: no neg control breaks ${rule}`);
+        problems.push(`${model}: no neg control or observation breaks ${rule}`);
       if (without.length === 0)
         console.log(
-          `\n${model}: each of its ${rules.length} rules has a neg control that breaks it: ${rules
+          `\n${model}: each of its ${rules.length} rules has a neg control or an observation that breaks it: ${rules
             .map(
               (rule) =>
                 `${rule} (${controlsOf(runnable, model, rule).join(", ")})`,

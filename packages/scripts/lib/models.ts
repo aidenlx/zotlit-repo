@@ -12,7 +12,8 @@ export interface Verdict {
   readonly held: boolean;
 }
 
-const NEG_CONTROL = "neg control";
+// A neg control turns off one guard of the code; an observation shows a case that a verifier noted. Each shows that its rules can break.
+const CONTROL_ROLES = new Set(["neg control", "observation"]);
 
 const cellsOf = (line: string) =>
   line
@@ -131,7 +132,9 @@ export function uncontrolledRules(
     );
     const controlled = new Set(
       ofModel
-        .filter((row) => row.role === NEG_CONTROL && row.expected !== "holds")
+        .filter(
+          (row) => CONTROL_ROLES.has(row.role) && row.expected !== "holds",
+        )
         .flatMap((row) => (row.expected === "holds" ? [] : row.expected)),
     );
     const without = [...rules].filter((rule) => !controlled.has(rule));
@@ -149,7 +152,7 @@ export function controlsOf(
     .filter(
       (row) =>
         row.model === model &&
-        row.role === NEG_CONTROL &&
+        CONTROL_ROLES.has(row.role) &&
         row.expected !== "holds" &&
         row.expected.includes(rule),
     )

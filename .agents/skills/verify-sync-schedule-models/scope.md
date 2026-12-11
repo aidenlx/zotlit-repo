@@ -1,0 +1,31 @@
+# Scope of the sync schedule models
+
+## Bounds
+
+The checks are exhaustive only inside these bounds:
+
+- **SyncSchedule:** one step of time is 5 minutes. `failures` stops at 5, where `recoveryDelay` reaches its 60 minutes. The configs of HourBound let the stream report at most 2 changes inside the 60 minutes that they count (`MaxCh`), and leave out Sync now (`Users = FALSE`). Outside those 60 minutes the stream can report any number of changes.
+- **LibraryStream:** one step of time is 10 seconds. `failures` stops at 7, where `delayAfter` reaches its 10 minutes. The window of ConnectBound and ResyncBound opens at a connection or at a changed that the session emits: the 60 minutes with the most of them start at one.
+
+## What the steps hide
+
+- **5-minute steps.** Each timer of `schedule.ts` is a multiple of 5 minutes, so the model keeps each wait exact. The steps between two Ticks happen at the same moment, in each order, so the model loses the spacing of events that are less than 5 minutes apart.
+- **The times of the stream in SyncSchedule.** The stream of SyncSchedule can connect again at once after a close. Its count of changes is free there; LibraryStream bounds it.
+- **The length of a sync.** A sync ends at the moment it starts or any number of steps later, as a success or a failure. A real sync takes seconds to minutes.
+- **Same-moment races.** A fiber that wakes at a step (a timer, the loop, the recovery fiber) acts before an outside event of the same moment: a sync that ends, the user, the stream. In the runtime, a sync that ends in the same millisecond as a timer can come first.
+- **The retry of the server.** LibraryStream takes 10 s as the `retry` of `connected`, the `retryTime` of zotero-stream-server and the same as `FIRST_RETRY`. A server that sends a smaller retry makes more connections than ConnectBound.
+
+## What the models assume
+
+- **The user.** `activity.ts` is a free on and off: the user can go away and come back at each step. The models do not check `IDLE_AFTER`.
+- **The outcome of a sync** is free: the Zotero Web API can refuse, fail or succeed at each sync.
+- **4403.** The Zotero stream server sends 4403 only in its key check, before `subscriptionsCreated`. LibraryStream-obs-refuse-after-subscribe shows what another server could cause.
+- **A good sync** comes at any moment in LibraryStream: the model does not tie it to SyncSchedule.
+
+## What the models leave out
+
+- A key change: `libraryStream` starts a new session (`Stream.switchMap`) with `failures = 0` and a connection at once, also while the user is not active. `selectKeySecret`, `followKey`, `reconfigure` and `firstSync` start a sync on a change of the key, the settings or the Resource Pack. Each is the user's own action or a settings change, and each can repeat with no bound.
+- `changesNothing` and `committed`: a `topicUpdated` at the committed version makes no sync. The models let each real change make a sync.
+- The stop of a sync (`stopSync`), the Worker that stops (`halt`), a supersede on a key change (`runs.supersede`).
+- A `syncStep` that starts no Worker request (`!facade`, `unavailable`): the models count it as a sync.
+- The requests inside one sync: a sync is one start. The budget of requests of each sync is another owner's work.
