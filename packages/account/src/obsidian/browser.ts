@@ -1,3 +1,4 @@
+import type { AccountPage } from "#core/cloud.ts";
 import type { PageEnd } from "#core/ports.ts";
 import { Effect, Layer, Queue, Stream } from "effect";
 
@@ -29,7 +30,7 @@ const inAppBrowser = (page: BrowserPage) => page.Capacitor?.Plugins?.Browser;
 
 export function openSignInPage(
   page: BrowserPage,
-  url: string,
+  url: AccountPage,
 ): Effect.Effect<void, BrowserOpenFailed> {
   const browser = inAppBrowser(page);
   if (!browser?.open)
