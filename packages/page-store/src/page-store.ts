@@ -76,30 +76,42 @@ interface Handle {
   level: number;
 }
 
-class MemoryFile implements FileBody {
-  #bytes = new Uint8Array(0);
+/** A file in memory as blocks of one page, so that it grows with no copy and a truncate frees the blocks past the new size. */
+export class MemoryFile implements FileBody {
+  readonly #blocks = new Map<number, Uint8Array>();
   size = 0;
 
   read(dest: Uint8Array, offset: number): number {
     const read = Math.max(0, Math.min(dest.length, this.size - offset));
-    dest.set(this.#bytes.subarray(offset, offset + read));
-    dest.fill(0, read);
+    dest.fill(0);
+    for (let at = 0; at < read;) {
+      const block = Math.floor((offset + at) / PAGE);
+      const start = (offset + at) % PAGE;
+      const length = Math.min(PAGE - start, read - at);
+      const bytes = this.#blocks.get(block);
+      if (bytes) dest.set(bytes.subarray(start, start + length), at);
+      at += length;
+    }
     return read;
   }
 
   write(src: Uint8Array, offset: number): void {
-    const end = offset + src.length;
-    if (end > this.#bytes.length) {
-      const grown = new Uint8Array(Math.max(end, this.#bytes.length * 2));
-      grown.set(this.#bytes.subarray(0, this.size));
-      this.#bytes = grown;
+    for (let at = 0; at < src.length;) {
+      const block = Math.floor((offset + at) / PAGE);
+      const start = (offset + at) % PAGE;
+      const length = Math.min(PAGE - start, src.length - at);
+      let bytes = this.#blocks.get(block);
+      if (!bytes) this.#blocks.set(block, (bytes = new Uint8Array(PAGE)));
+      bytes.set(src.subarray(at, at + length), start);
+      at += length;
     }
-    this.#bytes.set(src, offset);
-    this.size = Math.max(this.size, end);
+    this.size = Math.max(this.size, offset + src.length);
   }
 
   truncate(size: number): void {
-    if (size < this.size) this.#bytes.fill(0, size, this.size);
+    for (const block of this.#blocks.keys())
+      if (block * PAGE >= size) this.#blocks.delete(block);
+    this.#blocks.get(Math.floor(size / PAGE))?.fill(0, size % PAGE);
     this.size = size;
   }
 
