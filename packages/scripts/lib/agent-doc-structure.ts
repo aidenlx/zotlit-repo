@@ -69,9 +69,9 @@ export function checkGlossaryMap(
   ];
 }
 
-export const FEATURE_MAP = ".agents/skills/verify-zotlit-plugin/features";
+const FEATURE_MAP = ".agents/skills/verify-zotlit-plugin/features";
 
-export const FEATURE_SECTIONS = [
+const FEATURE_SECTIONS = [
   "Sub-features",
   "How to get to it (user POV)",
   "Driving it with mise run walk",
