@@ -42,7 +42,7 @@ export type HttpPortAnswer = typeof HttpPortAnswerSchema.Type;
 
 export interface HttpPortSendResponse {
   readonly status: number;
-  /** Obsidian on desktop gives Electron's headers, where a repeated header is an array. */
+  /** Obsidian 1.15.1 on desktop gives `set-cookie` as an array and joins each other repeated header with ", ". */
   readonly headers: Readonly<Record<string, string | readonly string[]>>;
   readonly arrayBuffer: ArrayBuffer;
 }
