@@ -1,6 +1,5 @@
 import type { Cause } from "effect";
 import {
-  Context,
   Deferred,
   Effect,
   Layer,
@@ -12,8 +11,6 @@ import {
 } from "effect";
 import type { HttpClientRequest } from "effect/http";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
-
-import { cannotFail } from "@zotlit/shared/cannot-fail";
 
 import { withLogCategory } from "#worker/effect-log-category.ts";
 import { sentHeaders, webResponse } from "#worker/web-response.ts";
@@ -50,7 +47,6 @@ export interface HttpPortSendResponse {
   readonly arrayBuffer: ArrayBuffer;
 }
 
-/** Obsidian's `requestUrl` has this shape. */
 export type HttpPortSend = (request: {
   readonly url: string;
   readonly method: string;
@@ -63,12 +59,6 @@ export interface HttpMessagePort {
   postMessage(message: unknown, transfer: Transferable[]): void;
   close(): void;
 }
-
-/** The port of a Worker's initial message that `layerHostHttpPort` serves. */
-export const RequestPort = Context.Reference<HttpMessagePort | undefined>(
-  "zotlit/http-port/RequestPort",
-  { defaultValue: () => undefined },
-);
 
 const transportError = (
   request: HttpClientRequest.HttpClientRequest,
@@ -199,22 +189,6 @@ export const layerPortHttpClient = (
           }),
         );
       });
-    }),
-  );
-
-/** `layerPortHttpClient` over the `RequestPort` of the Worker. */
-export const layerRequestPortHttpClient = (options: {
-  readonly concurrency: number;
-}): Layer.Layer<HttpClient.HttpClient> =>
-  Layer.unwrap(
-    Effect.gen(function* () {
-      const port = yield* RequestPort;
-      if (port === undefined)
-        return yield* cannotFail(
-          "The plugin hosts start the Worker with a send function, so its initial message has a request port",
-          new Error("The initial message of the Worker has no request port"),
-        );
-      return layerPortHttpClient(port, options);
     }),
   );
 

@@ -9,9 +9,11 @@ import type { TestContext } from "vitest";
 import { afterAll, vi } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import type { HttpPortSend } from "@zotlit/plugin-kernel/worker/http-port.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import {
   crossOriginFetch,
+  fakeRequestUrl,
   FakeZoteroApi,
 } from "@zotlit/web-library/fake-zotero-api";
 import {
@@ -44,6 +46,7 @@ import {
   setup,
   streamFrame,
   subscribeStream,
+  SYNCED,
 } from "#__fixtures__/library-source.ts";
 
 const BUDGET_FILE =
@@ -75,48 +78,43 @@ const meetsBudget = (
 
 const WORKLOAD = "small@2#1/scattered-edits";
 const SYNCS = ["first sync", "changed sync", "no-change sync"] as const;
-const SAFELISTED_HEADERS = new Set([
-  "accept",
-  "accept-language",
-  "content-language",
-  "content-type",
-  "range",
-]);
-
-const browserWorkerFetch = (api: FakeZoteroApi) => {
+const preflightedFetch = (api: FakeZoteroApi) => {
   const send = crossOriginFetch((url, init) =>
     api.handle(new Request(url, init)),
   );
-  const preflighted = new Set<string>();
+  return async (input: string | URL, init: RequestInit) => {
+    await api.handle(
+      new Request(input, {
+        method: "OPTIONS",
+        headers: { Origin: "app://obsidian.md" },
+      }),
+    );
+    return send(new URL(input), init as Parameters<typeof send>[1]);
+  };
+};
+
+const countedSend = (api: FakeZoteroApi) => {
+  const send = fakeRequestUrl(api);
   let inFlight = 0;
   let mostInFlight = 0;
-  const fetch = async (input: string | URL, init: RequestInit) => {
-    const url = String(input);
-    const custom = Object.keys(init.headers ?? {}).filter(
-      (name) => !SAFELISTED_HEADERS.has(name.toLowerCase()),
-    );
+  const counted: HttpPortSend = async (request) => {
     inFlight++;
     mostInFlight = Math.max(mostInFlight, inFlight);
     try {
       await new Promise((resolve) => setImmediate(resolve));
-      if (custom.length > 0 && !preflighted.has(url)) {
-        preflighted.add(url);
-        await api.handle(
-          new Request(url, {
-            method: "OPTIONS",
-            headers: { Origin: "app://obsidian.md" },
-          }),
-        );
-      }
-      return await send(new URL(url), init as Parameters<typeof send>[1]);
+      return await send(request);
     } finally {
       inFlight--;
     }
   };
-  return { fetch, mostInFlight: () => mostInFlight };
+  return { send: counted, mostInFlight: () => mostInFlight };
 };
 
-const startHost = (host: "desktop" | "Mobile", key: string) =>
+const startHost = (
+  host: "desktop" | "Mobile",
+  send: HttpPortSend,
+  key: string,
+) =>
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     const options = {
@@ -125,6 +123,7 @@ const startHost = (host: "desktop" | "Mobile", key: string) =>
     const shared = {
       config: webApiConfig(key),
       spawn: channel.spawn,
+      send,
       budgetBytes: 64 * 1024 ** 2,
     };
     if (host === "desktop") {
@@ -166,12 +165,12 @@ for (const host of ["desktop", "Mobile"] as const)
         api.addKey(key, READ_ALL_ACCESS);
         const workload = workloadController(api);
         workload.serve(WORKLOAD);
-        const browser = browserWorkerFetch(api);
-        vi.stubGlobal("fetch", browser.fetch);
+        vi.stubGlobal("fetch", preflightedFetch(api));
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => vi.unstubAllGlobals()),
         );
-        const reads = yield* startHost(host, key);
+        const sent = countedSend(api);
+        const reads = yield* startHost(host, sent.send, key);
         for (const sync of SYNCS) {
           if (sync === "changed sync") workload.advance(WORKLOAD);
           api.clearRequests();
@@ -187,7 +186,7 @@ for (const host of ["desktop", "Mobile"] as const)
         meetsBudget(
           context,
           `${host}, requests in flight at most`,
-          browser.mostInFlight(),
+          sent.mostInFlight(),
         );
       }).pipe(Effect.scoped),
     60_000,
@@ -200,6 +199,7 @@ interface Scenario {
   readonly step: "10 seconds" | "1 minute";
   readonly socket?: (socket: MemoryWebSocket) => Effect.Effect<void>;
   readonly minute?: (socket: MemoryWebSocket, minute: number) => void;
+  readonly commands?: boolean;
 }
 
 const changeEachTenMinutes = () => {
@@ -214,6 +214,19 @@ const changeEachTenMinutes = () => {
 
 const SCENARIOS: Readonly<Record<string, () => Scenario>> = {
   "quiet stream": () => ({ stream: true, step: "1 minute" }),
+  "stream reports the committed version each 10 minutes": () => ({
+    stream: true,
+    step: "1 minute",
+    minute: (socket, minute) => {
+      if (minute % 10 === 5)
+        socket.receive(
+          streamFrame("topicUpdated", {
+            topic: "/users/42",
+            version: SYNCED.libraries[0]!.committedVersion,
+          }),
+        );
+    },
+  }),
   "no stream": () => ({ stream: false, step: "1 minute" }),
   "no stream, each sync fails": () => ({
     stream: false,
@@ -240,6 +253,7 @@ const SCENARIOS: Readonly<Record<string, () => Scenario>> = {
   "stream closes 60 s after each subscription": () => ({
     stream: true,
     step: "10 seconds",
+    commands: true,
     socket: (socket) =>
       Effect.gen(function* () {
         yield* subscribeStream(socket, KEY);
@@ -304,6 +318,12 @@ for (const [name, make] of Object.entries(SCENARIOS))
               context,
               `${at}, connections` as Quantity,
               server.sockets.length,
+            );
+          if (scenario.commands)
+            meetsBudget(
+              context,
+              `${at}, commands on one connection at most` as Quantity,
+              Math.max(...server.sockets.map((socket) => socket.sent.length)),
             );
         }
       }).pipe(Effect.scoped),
