@@ -35,7 +35,9 @@ export type Engine = keyof typeof notEmptyError;
 export function originPools(
   tree: OriginTree,
   engine: Engine = "chromium",
+  failedListings = 0,
 ): () => Promise<OriginDirectory> {
+  let listingsToFail = failedListings;
   const directory = (folder: OriginTree): OriginDirectory => ({
     getDirectoryHandle: (name) => {
       const entry = folder[name];
@@ -61,9 +63,16 @@ export function originPools(
           : { kind: "directory", name, ...directory(entry) },
       );
       const iterator = entries.values();
+      const fails = listingsToFail > 0;
+      if (fails) listingsToFail -= 1;
       return {
         [Symbol.asyncIterator]: () => ({
-          next: () => Promise.resolve(iterator.next()),
+          next: () =>
+            fails
+              ? Promise.reject(
+                  new DOMException("The listing failed", "UnknownError"),
+                )
+              : Promise.resolve(iterator.next()),
         }),
       };
     },

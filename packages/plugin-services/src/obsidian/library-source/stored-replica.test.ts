@@ -268,6 +268,25 @@ describe("the replica pools of other folders in the origin private file system",
       }),
   );
 
+  it.effect.each(vaultFolders.filter(([, folder]) => ".opaque" in folder))(
+    "when the listing of a vault folder that holds %s fails, removes the replica, keeps the vault folder, fails, and finishes at the next removal",
+    ([, folder, after]) =>
+      Effect.gen(function* () {
+        const tree: OriginTree = {
+          zotlit: { [THIS_VAULT]: structuredClone(folder) },
+        };
+        const open = originPools(tree, "webkit", 1);
+        const error = yield* Effect.flip(
+          removeOriginDirectory(replicaDirectory(THIS_VAULT), open),
+        );
+        expect(error.message).toBe(m.settings_online_data_this_remove_failed());
+        const { ".opaque": _, ...rest } = folder;
+        expect(tree).toEqual({ zotlit: { [THIS_VAULT]: rest } });
+        yield* removeOriginDirectory(replicaDirectory(THIS_VAULT), open);
+        expect(tree).toEqual({ zotlit: after });
+      }),
+  );
+
   it.effect(
     "removes one of two iOS vaults under documents and keeps the other whole, also when it is already gone",
     () =>
