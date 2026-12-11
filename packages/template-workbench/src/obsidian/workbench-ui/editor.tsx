@@ -76,7 +76,11 @@ export function createWorkbenchEditor<R extends TemplateRenderResult>({
   retain?: (kept: R, result: R) => R;
 }): WorkbenchEditorInstance<R> {
   const registry =
-    providedRegistry ?? AtomRegistry.make({ defaultIdleTTL: 400 });
+    providedRegistry ??
+    AtomRegistry.make({
+      scheduleTask: scheduleBrowserTask,
+      defaultIdleTTL: 400,
+    });
   const initial =
     controller.document?.manifest.id === "default" && state?.tab === "match"
       ? { ...state, tab: "note" as const }
