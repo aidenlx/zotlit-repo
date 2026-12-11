@@ -31,10 +31,9 @@ const fileSyncWith = (
   device: MemoryDeviceStorage,
 ) => {
   const notifier = testNotifier();
-  const layer = layerFileSync(
-    Effect.succeed(offered.map(sourceOf)),
-    Effect.succeed("zotlit-cloud"),
-  ).pipe(Layer.provide([notifier.layer, layerDeviceStorageFrom(device)]));
+  const layer = layerFileSync(Effect.succeed(offered.map(sourceOf))).pipe(
+    Layer.provide([notifier.layer, layerDeviceStorageFrom(device)]),
+  );
   return { layer, notifier };
 };
 

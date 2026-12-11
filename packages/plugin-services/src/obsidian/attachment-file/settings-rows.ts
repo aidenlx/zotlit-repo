@@ -218,7 +218,7 @@ export function fileSyncItems(
 ): SettingDefinitionItem<SettingsKey>[] {
   const sync = ctx.tab.sync(Effect.serviceOption(FileSync));
   if (Option.isNone(sync) || sync.value.offered.length < 2) return [];
-  const { offered, choice, byDefault } = sync.value;
+  const { offered, choice } = sync.value;
   const service = sync.value;
   return [
     {
@@ -241,10 +241,7 @@ export function fileSyncItems(
                 dropdown.addOption(id, SOURCE_NAMES[id]());
               const read = resolveFileSource(
                 "my-library",
-                {
-                  stored: ctx.tab.sync(choice),
-                  byDefault: ctx.tab.sync(byDefault),
-                },
+                ctx.tab.sync(choice),
                 offered,
               );
               if (read.kind === "source") dropdown.setValue(read.source.id);
@@ -263,10 +260,7 @@ export function fileSyncItems(
         ...webDavItems(ctx, () => {
           const read = resolveFileSource(
             "my-library",
-            {
-              stored: ctx.tab.sync(choice),
-              byDefault: ctx.tab.sync(byDefault),
-            },
+            ctx.tab.sync(choice),
             offered,
           );
           return read.kind === "source" && read.source.id === "webdav";

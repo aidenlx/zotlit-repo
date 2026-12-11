@@ -211,7 +211,6 @@ describe("the file sync source row", () => {
           stubService<FileSyncSource>(`source ${id}`, { id }),
         ),
         choice: Effect.succeed(stored),
-        byDefault: Effect.succeed("zotlit-cloud"),
         choose: (id) =>
           chosen
             ? Deferred.succeed(chosen, id).pipe(Effect.asVoid)
@@ -276,6 +275,29 @@ describe("the file sync source row", () => {
         });
       }),
   );
+
+  it("shows ZotLit Cloud with no choice on a build that offers it, and Zotero storage on one that does not", () => {
+    const shownWith = (ids: readonly FileSyncSourceId[]) => {
+      const [group] = fileSyncItems(contextWith(syncOf(ids, null)));
+      const row =
+        group !== undefined && "type" in group && group.type === "group"
+          ? group.items?.[0]
+          : undefined;
+      if (row === undefined) throw new Error("no row of the file sync source");
+      const dropdown = renderRow(row).components.find(
+        (control) => control instanceof DropdownComponent,
+      );
+      const value = dropdown?.getValue();
+      return dropdown?.options.find((option) => option.value === value)?.label;
+    };
+    expect([
+      shownWith(["zotero-storage", "zotlit-cloud", "webdav"]),
+      shownWith(["zotero-storage", "webdav"]),
+    ]).toEqual([
+      m.settings_file_sync_zotlit_cloud(),
+      m.settings_file_sync_zotero_storage(),
+    ]);
+  });
 });
 
 describe("the WebDAV rows", () => {
@@ -308,7 +330,6 @@ describe("the WebDAV rows", () => {
             stubService<FileSyncSource>(`source ${id}`, { id }),
           ),
           choice: Effect.succeed(stored),
-          byDefault: Effect.succeed("zotero-storage"),
         }),
       ).pipe(
         Context.add(

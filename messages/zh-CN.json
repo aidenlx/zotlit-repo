@@ -1212,6 +1212,7 @@
   "notice_open_mobile_plan_required": "从 ZotLit Cloud 打开附件需要 ZotLit Cloud Sync 方案。",
   "notice_open_mobile_plans_action": "查看方案",
   "notice_open_mobile_signed_out": "登录 ZotLit，即可从 ZotLit Cloud 打开附件。",
+  "notice_open_mobile_use_zotero_storage": "如需改从 Zotero 云存储打开附件，请在“设置 → ZotLit → Zotero”中更改“附件文件来源”。",
   "notice_open_mobile_offline": "无法连接 ZotLit Cloud。请检查网络连接后重试。",
   "notice_open_mobile_reader_install": "安装 ZotLit Reader，即可在此设备上打开附件。",
   "notice_open_mobile_reader_turn_on": "启用 ZotLit Reader，即可在此设备上打开附件。",

@@ -248,6 +248,7 @@ export function refusalNotice(
     case "plan-required":
       return {
         title: m.notice_open_mobile_plan_required(),
+        lines: [m.notice_open_mobile_use_zotero_storage()],
         actions: [
           {
             label: m.notice_open_mobile_plans_action(),
@@ -258,6 +259,7 @@ export function refusalNotice(
     case "signed-out":
       return {
         title: m.notice_open_mobile_signed_out(),
+        lines: [m.notice_open_mobile_use_zotero_storage()],
         actions: [
           { label: m.settings_account_sign_in_action(), run: actions.signIn },
         ],
