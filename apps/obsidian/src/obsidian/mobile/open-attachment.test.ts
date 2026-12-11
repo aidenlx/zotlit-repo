@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import type { Scope } from "effect";
 import { Effect, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
 import { createHash } from "node:crypto";
@@ -441,10 +442,17 @@ function zoteroStand() {
   return {
     api,
     access: { apiKey: Redacted.make(ZOTERO_KEY), baseUrl: api.baseUrl },
-    network: Layer.succeed(ZoteroStorageNetwork, {
-      fetch: async (input, init) => api.handle(new Request(input, init)),
-      files: requestUrlHttpClient(send),
-    }),
+    network: Layer.mergeAll(
+      Layer.succeed(ZoteroStorageNetwork, {
+        files: requestUrlHttpClient(send),
+      }),
+      Layer.succeed(FetchHttpClient.Fetch, async (input, init) => {
+        const request = new Request(input, init);
+        return request.url.startsWith(api.baseUrl)
+          ? api.handle(request)
+          : globalThis.fetch(input, init);
+      }),
+    ),
   };
 }
 

@@ -61,13 +61,10 @@ export type ZoteroStorageReason = Extract<
 >;
 
 /**
- * How the source reaches Zotero. `fetch` sends the requests that carry the
- * key to the Web API, always with `redirect: "manual"`, so a redirect is an
- * answer and never a second request; the page's `fetch` when absent. `files` reads the signed address of the file host, which
- * sends no CORS headers, and carries no key.
+ * How the source reaches the file host: `files` reads its signed address,
+ * which sends no CORS headers, and carries no key.
  */
 export interface ZoteroStorageTransport {
-  readonly fetch?: typeof globalThis.fetch;
   readonly files: HttpClient.HttpClient;
 }
 
@@ -146,7 +143,8 @@ type Located =
 
 /**
  * Zotero storage as a whole source. The Web API key goes only to the Web
- * API, with `redirect: "manual"`; the file host gets the signed address with
+ * API, through the HttpClient of the context with `redirect: "manual"`; the
+ * file host gets the signed address with
  * no key. The size comes from the file host before any download, and a file
  * over `WHOLE_FILE_LIMIT` is never downloaded. Backoff on any answer, a 429,
  * and a 503 with Retry-After pause the source: while the pause holds, it
@@ -155,6 +153,7 @@ type Located =
 export const makeZoteroStorage = Effect.fnUntraced(function* (
   transport: ZoteroStorageTransport,
 ) {
+  const http = yield* HttpClient.HttpClient;
   const pausedUntil = yield* Ref.make(0);
   const pauseFor = (seconds: number) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -178,23 +177,15 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
               Redacted.value(access.apiKey),
             ),
           ),
-          (response) =>
-            Effect.provideService(
-              transport.fetch === undefined
-                ? response
-                : Effect.provideService(
-                    response,
-                    FetchHttpClient.Fetch,
-                    transport.fetch,
-                  ),
-              FetchHttpClient.RequestInit,
-              { redirect: "manual", credentials: "omit", cache: "no-store" },
-            ),
+          Effect.provideService(FetchHttpClient.RequestInit, {
+            redirect: "manual",
+            credentials: "omit",
+            cache: "no-store",
+          }),
         ),
     }).pipe(
       Effect.map(({ webApi: api }) => api),
-      // oxlint-disable-next-line effecttsgo/strict-effect-provide -- the Web API client of the source is the entry point of its fetch transport
-      Effect.provide(FetchHttpClient.layer),
+      Effect.provideService(HttpClient.HttpClient, http),
     );
 
   /** Reads the pause that an answer asks for, from any status. */

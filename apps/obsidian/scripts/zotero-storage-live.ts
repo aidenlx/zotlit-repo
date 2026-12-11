@@ -69,7 +69,7 @@ const program = Effect.gen(function* () {
     `PDFs with an md5: ${pdfs.length}; in Zotero storage: ${stored.length}`,
   ];
   const files = yield* HttpClient.HttpClient;
-  const storage = yield* makeZoteroStorage({ fetch, files });
+  const storage = yield* makeZoteroStorage({ files });
   const access = { apiKey: Redacted.make(key), baseUrl: WEB_API_ORIGIN };
   const locate = Effect.fnUntraced(function* (item: Attachment) {
     const md5 = yield* Schema.decodeEffect(Md5)(item.data.md5 ?? "");
