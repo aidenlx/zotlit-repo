@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Context, Effect, Layer, Option } from "effect";
-import type { App, Instruction, Modifier, WorkspaceLeaf } from "obsidian";
+import type { App, Instruction, WorkspaceLeaf } from "obsidian";
 import { Keymap, MarkdownView, Platform, TFile } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,12 +8,22 @@ import { makeItem } from "@zotlit/db/item-fixture";
 import type { InteractiveCreationPorts } from "@zotlit/notes/desktop/note-feature/creation-view.ts";
 import { NoteFeature } from "@zotlit/notes/desktop/note-feature/service.ts";
 import { DEFAULT_LITERATURE_NOTE_PROFILE } from "@zotlit/notes/obsidian/profile/settings.ts";
+import {
+  keymapApp,
+  pressTop,
+} from "@zotlit/obsidian-kit/__fixtures__/keymap.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
 import { MemoryWorkspace } from "@zotlit/obsidian-kit/__fixtures__/obsidian-workspace.ts";
+import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
-import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
+import {
+  layerWorkspaceFrom,
+  OpenLinkFailed,
+} from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import type { ProfileId } from "@zotlit/obsidian-kit/profile-stamp.ts";
 import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
+import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { forwardLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
@@ -35,6 +45,7 @@ import type { QuickSwitchDeps } from "./register.ts";
 
 import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { defaults } from "#__fixtures__/settings.ts";
+import { libraryItemCommand } from "#obsidian/library/item-actions.ts";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -98,34 +109,28 @@ const searchDeps = (app: App = stubService<App>("App", {})) => ({
   }),
 });
 
-function makeModal(): QuickSwitchModal {
+function makeModal(app?: App): QuickSwitchModal {
   return new QuickSwitchModal(
     stubService<QuickSwitchDeps>("QuickSwitchDeps", {
-      ...searchDeps(),
-      navigation: { openItem: vi.fn(), create: Option.some(vi.fn()) },
+      ...searchDeps(app),
+      navigation: {
+        open: vi.fn(),
+        openItem: vi.fn(),
+        create: Option.some(vi.fn()),
+      },
     }),
   );
 }
 
-function findHandler(
-  modal: QuickSwitchModal,
-  modifier: Modifier,
-): ((evt: KeyboardEvent) => boolean | void) | undefined {
-  return modal.scope.handlers?.find(
-    (h) => h.key === "Enter" && h.modifiers?.includes(modifier),
-  )?.func;
-}
-
-function findExactHandler(
-  modal: QuickSwitchModal,
-  modifiers: Modifier[],
-): ((evt: KeyboardEvent) => boolean | void) | undefined {
-  return modal.scope.handlers?.find(
-    (h) =>
-      h.key === "Enter" &&
-      h.modifiers?.length === modifiers.length &&
-      modifiers.every((mod) => h.modifiers?.includes(mod)),
-  )?.func;
+function openOnKeymap(modal: (app: App) => QuickSwitchModal) {
+  const app = keymapApp();
+  const opened = modal(stubService<App>("App", app));
+  app.keymap.pushScope(opened.scope);
+  return {
+    modal: opened,
+    pressEnter: (init: KeyboardEventInit) =>
+      pressTop(app, { key: "Enter", ...init }, document.body),
+  };
 }
 
 function captureInstructions(isMacOS: boolean): string[] {
@@ -141,28 +146,35 @@ function captureInstructions(isMacOS: boolean): string[] {
 }
 
 describe("QuickSwitchModal keymap", () => {
-  it("selects the highlighted suggestion when Mod+Enter fires", () => {
+  it.each([
+    ["Mod", { metaKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["Mod+Shift", { metaKey: true, shiftKey: true }],
+    ["Alt", { altKey: true }],
+  ])("chooses the highlighted result on %s+Enter", (_chord, init) => {
     onPlatform(true);
-    const modal = makeModal();
+    const { modal, pressEnter } = openOnKeymap(makeModal);
     const select = vi
       .spyOn(modal, "selectActiveSuggestion")
       .mockImplementation(() => {});
-    const evt = new KeyboardEvent("keydown", { metaKey: true });
 
-    const result = findHandler(modal, "Mod")?.(evt);
+    const evt = pressEnter(init);
 
-    expect(select).toHaveBeenCalledWith(evt);
-    expect(result).toBe(false);
+    expect(select).toHaveBeenCalledExactlyOnceWith(evt);
+    expect(evt.defaultPrevented).toBe(true);
   });
 
-  it("registers a Shift+Enter handler for the PDF chord", () => {
+  it("leaves Mod+Alt+Enter to the keys beneath it", () => {
     onPlatform(true);
-    expect(findExactHandler(makeModal(), ["Shift"])).toBeDefined();
-  });
+    const { modal, pressEnter } = openOnKeymap(makeModal);
+    const select = vi
+      .spyOn(modal, "selectActiveSuggestion")
+      .mockImplementation(() => {});
 
-  it("registers a Mod+Shift+Enter handler for the PDF-in-new-pane chord", () => {
-    onPlatform(true);
-    expect(findExactHandler(makeModal(), ["Mod", "Shift"])).toBeDefined();
+    const evt = pressEnter({ metaKey: true, altKey: true });
+
+    expect(select).not.toHaveBeenCalled();
+    expect(evt.defaultPrevented).toBe(false);
   });
 });
 
@@ -192,16 +204,19 @@ describe("QuickSwitchModal instructions", () => {
 const PDF_KEY = "PDFA2345";
 const NO_PDF = "NPDF2345";
 
-/**
- * A host whose vault has no folder on disk, as on Mobile: Open PDF gives the
- * Item's first PDF to the host's opener.
- */
-async function libraryEnv(
+const NOTE = file("Papers/Paper.md");
+
+const reachedOn = (reached: { resolve: () => void }) =>
+  Effect.sync(() => reached.resolve());
+
+async function disklessLibraryEnv(
   options: {
     creates?: boolean;
     notes?: Record<string, TFile[]>;
+    openItem?: QuickSwitchDeps["navigation"]["openItem"];
   } = {},
 ) {
+  const reached = Promise.withResolvers<void>();
   const reads = cleanup.use(
     inProcessReadsService(
       memoryOpener(() =>
@@ -228,7 +243,16 @@ async function libraryEnv(
   const host = cleanup.use(
     await makeLibraryHost({
       services: Layer.mergeAll(
-        notifier.layer,
+        Layer.succeed(
+          Notifier,
+          Notifier.of({
+            ...notifier.service,
+            show: (message, options) =>
+              notifier.service
+                .show(message, options)
+                .pipe(Effect.tap(reachedOn(reached))),
+          }),
+        ),
         Layer.succeed(VaultDiskOption, Option.none()),
         Layer.mock(ZoteroReads, {
           reads: reads.reads,
@@ -243,33 +267,51 @@ async function libraryEnv(
           show: (key) =>
             Effect.sync(() => {
               shown.push(key);
-            }),
+            }).pipe(Effect.andThen(reachedOn(reached))),
         }),
       ),
     }),
   );
+  cleanup.defer(host.registry.mount(libraryItemCommand));
   const opened: unknown[] = [];
   const openItem = vi.fn<QuickSwitchDeps["navigation"]["openItem"]>(
-    () => Effect.void,
+    options.openItem ?? (() => reachedOn(reached)),
   );
-  const deps = stubService<QuickSwitchDeps>("QuickSwitchDeps", {
-    ...searchDeps(),
-    registry: host.registry,
-    navigation: {
-      openItem,
-      create: (options.creates ?? true) ? Option.some(vi.fn()) : Option.none(),
-    },
-    opener: {
-      open: (target, pane) =>
-        Effect.sync(() => {
-          opened.push({ target, pane });
-          return { kind: "reader" as const };
+  const open = vi.fn<QuickSwitchDeps["navigation"]["open"]>(() =>
+    reachedOn(reached),
+  );
+  const { modal, pressEnter } = openOnKeymap(
+    (app) =>
+      new QuickSwitchModal(
+        stubService<QuickSwitchDeps>("QuickSwitchDeps", {
+          ...searchDeps(app),
+          registry: host.registry,
+          navigation: {
+            open,
+            openItem,
+            create:
+              (options.creates ?? true) ? Option.some(vi.fn()) : Option.none(),
+          },
+          opener: {
+            open: (target, pane) =>
+              Effect.sync(() => {
+                opened.push({ target, pane });
+                reached.resolve();
+                return { kind: "reader" as const };
+              }),
+          },
         }),
-    },
-  });
+      ),
+  );
+  vi.spyOn(modal, "selectActiveSuggestion").mockImplementation((evt) =>
+    modal.onChooseSuggestion(searchHit(PAPER), evt),
+  );
   return {
-    modal: new QuickSwitchModal(deps),
+    modal,
+    pressEnter,
+    reached: reached.promise,
     opened,
+    open,
     openItem,
     shown,
     notifier,
@@ -279,12 +321,10 @@ async function libraryEnv(
 describe("QuickSwitchModal PDF chord", () => {
   it("opens the Item's PDF instead of its note on Shift+Enter", async () => {
     onPlatform(true);
-    const env = await libraryEnv();
+    const env = await disklessLibraryEnv();
 
-    await env.modal.onChooseSuggestion(
-      searchHit(PAPER),
-      new KeyboardEvent("keydown", { shiftKey: true }),
-    );
+    env.pressEnter({ shiftKey: true });
+    await env.reached;
 
     expect(env.opened).toEqual([
       { target: { kind: "attachment", attachmentKey: PDF_KEY }, pane: false },
@@ -294,13 +334,11 @@ describe("QuickSwitchModal PDF chord", () => {
 
   it("honors Mod+Shift+Enter's new-pane request", async () => {
     onPlatform(true);
-    const env = await libraryEnv();
+    const env = await disklessLibraryEnv();
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(true);
 
-    await env.modal.onChooseSuggestion(
-      searchHit(PAPER),
-      new KeyboardEvent("keydown", { shiftKey: true, metaKey: true }),
-    );
+    env.pressEnter({ shiftKey: true, metaKey: true });
+    await env.reached;
 
     expect(env.opened).toEqual([
       { target: { kind: "attachment", attachmentKey: PDF_KEY }, pane: true },
@@ -309,12 +347,13 @@ describe("QuickSwitchModal PDF chord", () => {
 
   it("tells the user that a paper has no PDF", async () => {
     onPlatform(true);
-    const env = await libraryEnv();
+    const env = await disklessLibraryEnv();
 
-    await env.modal.onChooseSuggestion(
+    env.modal.onChooseSuggestion(
       searchHit(NO_PDF),
       new KeyboardEvent("keydown", { shiftKey: true }),
     );
+    await env.reached;
 
     expect(env.opened).toEqual([]);
     expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
@@ -326,15 +365,10 @@ describe("QuickSwitchModal PDF chord", () => {
 describe("QuickSwitchModal Show in Library chord", () => {
   it("opens the Library View on the Item at Alt+Enter, and nothing else", async () => {
     onPlatform(true);
-    const env = await libraryEnv();
-    const select = vi
-      .spyOn(env.modal, "selectActiveSuggestion")
-      .mockImplementation(() => {});
-    const evt = new KeyboardEvent("keydown", { altKey: true });
-    expect(findExactHandler(env.modal, ["Alt"])?.(evt)).toBe(false);
-    expect(select).toHaveBeenCalledWith(evt);
+    const env = await disklessLibraryEnv();
 
-    await env.modal.onChooseSuggestion(searchHit(PAPER), evt);
+    env.pressEnter({ altKey: true });
+    await env.reached;
 
     expect(env.shown).toEqual([PAPER]);
     expect(env.openItem).not.toHaveBeenCalled();
@@ -343,32 +377,30 @@ describe("QuickSwitchModal Show in Library chord", () => {
 });
 
 describe("QuickSwitchModal on a host that cannot create notes", () => {
-  it("opens the Literature Note of a paper that has one", async () => {
+  it("opens the Literature Note that it found for the paper", async () => {
     onPlatform(false);
-    const env = await libraryEnv({
+    const env = await disklessLibraryEnv({
       creates: false,
-      notes: { [PAPER]: [file("Papers/Paper.md")] },
+      notes: { [PAPER]: [NOTE] },
     });
 
-    await env.modal.onChooseSuggestion(
-      searchHit(PAPER),
-      new MouseEvent("click"),
-    );
+    env.modal.onChooseSuggestion(searchHit(PAPER), new MouseEvent("click"));
+    await env.reached;
 
-    expect(env.openItem).toHaveBeenCalledExactlyOnceWith(PAPER, false);
+    expect(env.open).toHaveBeenCalledExactlyOnceWith(NOTE, false);
+    expect(env.openItem).not.toHaveBeenCalled();
     expect(env.shown).toEqual([]);
   });
 
   it("shows a paper with no Literature Note in the Library View", async () => {
     onPlatform(false);
-    const env = await libraryEnv({ creates: false });
+    const env = await disklessLibraryEnv({ creates: false });
 
-    await env.modal.onChooseSuggestion(
-      searchHit(PAPER),
-      new MouseEvent("click"),
-    );
+    env.modal.onChooseSuggestion(searchHit(PAPER), new MouseEvent("click"));
+    await env.reached;
 
     expect(env.shown).toEqual([PAPER]);
+    expect(env.open).not.toHaveBeenCalled();
     expect(env.openItem).not.toHaveBeenCalled();
     expect(env.notifier.notices).toEqual([]);
   });
@@ -381,10 +413,39 @@ describe("QuickSwitchModal on a host that cannot create notes", () => {
         captured = instructions;
       },
     );
-    await libraryEnv({ creates: false });
+    await disklessLibraryEnv({ creates: false });
     expect(captured.find(({ command }) => command === "↵")?.purpose).toBe(
       m.instruction_open_note_or_show_in_library(),
     );
+  });
+});
+
+describe("QuickSwitchModal with a failed open", () => {
+  it("logs the failure as a Library View row logs a failed action", async () => {
+    onPlatform(true);
+    const warned = Promise.withResolvers<CapturedLogRecord>();
+    using _logs = forwardLogRecords((record) => {
+      if (record.level === "warning") warned.resolve(record);
+    });
+    const env = await disklessLibraryEnv({
+      openItem: () =>
+        Effect.fail(
+          OpenLinkFailed.make({
+            linktext: NOTE.path,
+            message: "No leaf",
+            cause: new Error("No leaf"),
+          }),
+        ),
+    });
+
+    env.pressEnter({});
+    const warning = await warned.promise;
+
+    expect(warning.rawMessage).toBe(
+      "The Library View could not run an Item action",
+    );
+    expect(warning.category).toContain("library-view");
+    expect(env.openItem).toHaveBeenCalledExactlyOnceWith(PAPER, false);
   });
 });
 
@@ -437,10 +498,15 @@ describe("QuickSwitchModal Profile creation", () => {
         ) as never;
       },
     });
-    const openLinkText = vi.fn(async () => {});
+    const reached = Promise.withResolvers<void>();
+    const openLinkText = vi.fn(async () => {
+      reached.resolve();
+    });
     const getLeavesOfType = vi.fn((): WorkspaceLeaf[] => []);
     const revealLeaf = vi.fn(async () => {});
-    const setActiveLeaf = vi.fn();
+    const setActiveLeaf = vi.fn(() => {
+      reached.resolve();
+    });
     const app = stubService<App>("App", {
       metadataCache: stubService<App["metadataCache"]>("MetadataCache", {
         getFileCache: () => ({
@@ -481,6 +547,7 @@ describe("QuickSwitchModal Profile creation", () => {
         ),
       }),
     );
+    cleanup.defer(host.registry.mount(libraryItemCommand));
     const creation: InteractiveCreationPorts = {
       app,
       createProfile: vi.fn(),
@@ -507,6 +574,7 @@ describe("QuickSwitchModal Profile creation", () => {
     });
     return {
       deps,
+      reached: reached.promise,
       itemReads,
       planCreations,
       openLinkText,
@@ -518,12 +586,13 @@ describe("QuickSwitchModal Profile creation", () => {
   }
 
   it("opens an existing stamped note without a picker or a Profile change", async () => {
-    const { modal, planCreations, openLinkText, itemReads } =
+    const { modal, reached, planCreations, openLinkText, itemReads } =
       await creationDeps(file("Books/Existing.md"));
-    await modal.onChooseSuggestion(
+    modal.onChooseSuggestion(
       searchHit("PAPER234"),
       new KeyboardEvent("keydown"),
     );
+    await reached;
     expect(openLinkText).toHaveBeenCalledWith("Books/Existing.md", "", false, {
       active: true,
     });
@@ -536,6 +605,7 @@ describe("QuickSwitchModal Profile creation", () => {
     const {
       modal,
       deps,
+      reached,
       planCreations,
       openLinkText,
       getLeavesOfType,
@@ -561,10 +631,11 @@ describe("QuickSwitchModal Profile creation", () => {
     getLeavesOfType.mockReturnValue([leaf]);
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(newPane);
 
-    await modal.onChooseSuggestion(
+    modal.onChooseSuggestion(
       searchHit("PAPER234"),
       new KeyboardEvent("keydown"),
     );
+    await reached;
     return {
       file: openFile,
       leaf,
@@ -600,39 +671,35 @@ describe("QuickSwitchModal Profile creation", () => {
   it("stops a pending Profile plan when the plugin registry closes", async () => {
     const { modal, deps, planCreations, openLinkText } = await creationDeps();
     const entered = Promise.withResolvers<void>();
-    let interrupted = false;
+    const interrupted = Promise.withResolvers<void>();
     planCreations.mockImplementation(() =>
       Effect.promise((signal) => {
-        signal.addEventListener(
-          "abort",
-          () => {
-            interrupted = true;
-          },
-          { once: true },
-        );
+        signal.addEventListener("abort", () => interrupted.resolve(), {
+          once: true,
+        });
         entered.resolve();
         return new Promise(() => {});
       }),
     );
-    const opening = modal.onChooseSuggestion(
+    modal.onChooseSuggestion(
       searchHit("PAPER234"),
       new KeyboardEvent("keydown"),
     );
     await entered.promise;
     deps.registry.dispose();
-    await opening;
-    expect(interrupted).toBe(true);
+    await interrupted.promise;
     expect(openLinkText).not.toHaveBeenCalled();
   });
 
   it("reads the Item of the picked row, opens the created note and preserves a request for a new pane", async () => {
-    const { modal, planCreations, openLinkText, itemReads } =
+    const { modal, reached, planCreations, openLinkText, itemReads } =
       await creationDeps();
     using _mod = vi.spyOn(Keymap, "isModEvent").mockReturnValue(true);
-    await modal.onChooseSuggestion(
+    modal.onChooseSuggestion(
       searchHit("PAPER234"),
       new KeyboardEvent("keydown", { metaKey: true }),
     );
+    await reached;
     expect(itemReads).toEqual(["PAPER234"]);
     expect(planCreations).toHaveBeenCalledOnce();
     expect(openLinkText).toHaveBeenCalledWith("Books/Paper.md", "", true, {

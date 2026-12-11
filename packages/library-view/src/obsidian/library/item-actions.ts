@@ -58,6 +58,13 @@ export const libraryItemCommand = viewRuntime.fn(
   { concurrent: true },
 );
 
+export function runItemAction<E>(
+  registry: ViewRegistryHandle,
+  effect: Effect.Effect<void, E, ViewServices | Scope.Scope>,
+): void {
+  registry.set(libraryItemCommand, recoverItemAction(effect));
+}
+
 export type ItemActionsDeps = Pick<AttachmentOpenDeps, "app" | "opener"> & {
   registry: ViewRegistryHandle;
   citationTemplate: CitationTemplate;
@@ -87,7 +94,7 @@ class CitationRenderFailed extends Schema.TaggedError<
 export function itemActions(deps: ItemActionsDeps): ItemActions {
   const run = <E>(
     effect: Effect.Effect<void, E, ViewServices | Scope.Scope>,
-  ): void => deps.registry.set(libraryItemCommand, recoverItemAction(effect));
+  ): void => runItemAction(deps.registry, effect);
   const resolveCitation = (item: Item) =>
     Effect.gen(function* () {
       const citationKey =
@@ -207,16 +214,16 @@ export function itemActions(deps: ItemActionsDeps): ItemActions {
   };
 }
 
-/**
- * Opens the PDF of an Item: on a vault with a folder on disk, through the PDF
- * picker; elsewhere, its first PDF through the host's opener.
- */
 export const openItemPdf = Effect.fnUntraced(function* (
   deps: Pick<ItemActionsDeps, "app" | "opener" | "registry">,
   indexedKey: string,
   pane: PaneType | boolean,
 ) {
   const disk = yield* VaultDiskOption;
+  const branch = Option.isNone(disk) ? "first-pdf" : "pdf-picker";
+  yield* Effect.logDebug("Open PDF chose how to open the Item").pipe(
+    Effect.annotateLogs({ branch, indexedKey }),
+  );
   if (Option.isNone(disk)) {
     const attachmentKey = yield* firstPdf(indexedKey);
     if (attachmentKey === null) {
