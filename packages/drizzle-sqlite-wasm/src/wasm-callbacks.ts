@@ -2,7 +2,9 @@ import type { Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 
 import { MissingTrampolineError } from "./errors.ts";
 
-export type SqliteWasmTrampolines = ReadonlyMap<string, WebAssembly.Module>;
+export interface SqliteWasmTrampolines {
+  readonly hook: () => () => void;
+}
 
 type WasmUtil = Sqlite3Static["wasm"];
 type Installer = (target: WasmUtil) => void;
@@ -19,26 +21,33 @@ export function trampolineKey(signature: string): string {
   return `${type(signature.charAt(0))}(${params.split("").map(type).join("")})`;
 }
 
-export function useTrampolines(trampolines: SqliteWasmTrampolines): () => void {
-  let installer: Installer | undefined;
-  const set = (install: Installer) => {
-    installer = (target) => {
-      install(target);
-      target.jsFuncToWasm = ((func: Callback, signature: string) => {
-        const key = trampolineKey(signature);
-        const module = trampolines.get(key);
-        if (!module) throw new MissingTrampolineError(signature, key);
-        return new WebAssembly.Instance(module, { e: { f: func } }).exports.f;
-      }) as WasmUtil["jsFuncToWasm"];
-    };
-  };
-  Object.defineProperty(globalThis, INSTALLER, {
-    configurable: true,
-    get: () => installer,
-    set,
-  });
-  return () => {
-    if (Object.getOwnPropertyDescriptor(globalThis, INSTALLER)?.set === set)
-      Reflect.deleteProperty(globalThis, INSTALLER);
+export function trampolinesFrom(
+  modules: ReadonlyMap<string, WebAssembly.Module>,
+): SqliteWasmTrampolines {
+  return {
+    hook() {
+      let installer: Installer | undefined;
+      const set = (install: Installer) => {
+        installer = (target) => {
+          install(target);
+          target.jsFuncToWasm = ((func: Callback, signature: string) => {
+            const key = trampolineKey(signature);
+            const module = modules.get(key);
+            if (!module) throw new MissingTrampolineError(signature, key);
+            return new WebAssembly.Instance(module, { e: { f: func } }).exports
+              .f;
+          }) as WasmUtil["jsFuncToWasm"];
+        };
+      };
+      Object.defineProperty(globalThis, INSTALLER, {
+        configurable: true,
+        get: () => installer,
+        set,
+      });
+      return () => {
+        if (Object.getOwnPropertyDescriptor(globalThis, INSTALLER)?.set === set)
+          Reflect.deleteProperty(globalThis, INSTALLER);
+      };
+    },
   };
 }

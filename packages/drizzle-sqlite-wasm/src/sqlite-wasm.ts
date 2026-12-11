@@ -16,7 +16,6 @@ import { sqliteError, storageError, toSqliteError } from "./errors.ts";
 import type { SqliteWasmConnection, SqliteWasmRunResult } from "./session.ts";
 import { SqliteWasmSession } from "./session.ts";
 import type { SqliteWasmTrampolines } from "./wasm-callbacks.ts";
-import { useTrampolines } from "./wasm-callbacks.ts";
 
 export type SqliteWasmBinary = BufferSource | WebAssembly.Module;
 
@@ -115,7 +114,7 @@ async function instantiateAlone(
   const init: InitModule = sqlite3InitModule;
   const scope = globalThis as { sqlite3ApiConfig?: unknown };
   scope.sqlite3ApiConfig = API_CONFIG;
-  const releaseTrampolines = trampolines && useTrampolines(trampolines);
+  const releaseTrampolines = trampolines?.hook();
   return new Promise<Sqlite3Static>((resolve, reject) => {
     init({
       instantiateWasm(imports, receive) {
@@ -135,13 +134,64 @@ async function instantiateAlone(
   });
 }
 
-function memoryStorage(sqlite3: Sqlite3Static): Storage {
+function vfsStorage(
+  sqlite3: Sqlite3Static,
+  {
+    kind,
+    vfs,
+    write,
+  }: { kind: "memory" | "custom"; vfs: string; write: Storage["write"] },
+): Storage {
   return {
-    kind: "memory",
-    vfs: "unix",
+    kind,
+    vfs,
     read(_file, database) {
       return sqlite3.capi.sqlite3_js_db_export(database);
     },
+    write,
+    statementFailure: (error) => toSqliteError(sqlite3, error),
+    openFailure: ({ error }) => toSqliteError(sqlite3, error),
+    has(file) {
+      const struct = new sqlite3.capi.sqlite3_vfs(
+        sqlite3.capi.sqlite3_vfs_find(vfs),
+      );
+      const access = sqlite3.wasm.functionEntry(
+        (struct as typeof struct & { $xAccess: number }).$xAccess,
+      )! as (typeof struct)["xAccess"];
+      const stack = sqlite3.wasm.scopedAllocPush();
+      try {
+        const out = sqlite3.wasm.scopedAlloc(4);
+        const rc = access(
+          struct.pointer,
+          sqlite3.wasm.scopedAllocCString(file, false),
+          sqlite3.capi.SQLITE_ACCESS_EXISTS,
+          out,
+        );
+        return rc === sqlite3.capi.SQLITE_OK && sqlite3.wasm.peek32(out) !== 0;
+      } finally {
+        sqlite3.wasm.scopedAllocPop(stack);
+        struct.dispose();
+      }
+    },
+    remove(file) {
+      const unlink = sqlite3.wasm.xWrap("sqlite3__wasm_vfs_unlink", "int", [
+        "sqlite3_vfs*",
+        "string",
+      ]) as (vfs: number, file: string) => number;
+      const pointer = sqlite3.capi.sqlite3_vfs_find(vfs);
+      const removed = unlink(pointer, file) === sqlite3.capi.SQLITE_OK;
+      unlink(pointer, `${file}-journal`);
+      unlink(pointer, `${file}-wal`);
+      return removed;
+    },
+    release() {},
+  };
+}
+
+function memoryStorage(sqlite3: Sqlite3Static): Storage {
+  return vfsStorage(sqlite3, {
+    kind: "memory",
+    vfs: "unix",
     write(file, bytes) {
       const copy = bytes.slice();
       copy[18] = 1;
@@ -152,52 +202,7 @@ function memoryStorage(sqlite3: Sqlite3Static): Storage {
         throw storageError("memory", "failed", error);
       }
     },
-    statementFailure: (error) => toSqliteError(sqlite3, error),
-    openFailure: ({ error }) => toSqliteError(sqlite3, error),
-    ...vfsFiles(sqlite3, "unix"),
-    release() {},
-  };
-}
-
-function vfsFiles(
-  sqlite3: Sqlite3Static,
-  name: string,
-): Pick<Storage, "has" | "remove"> {
-  return {
-    has(file) {
-      const vfs = new sqlite3.capi.sqlite3_vfs(
-        sqlite3.capi.sqlite3_vfs_find(name),
-      );
-      const access = sqlite3.wasm.functionEntry(
-        (vfs as typeof vfs & { $xAccess: number }).$xAccess,
-      )! as (typeof vfs)["xAccess"];
-      const stack = sqlite3.wasm.scopedAllocPush();
-      try {
-        const out = sqlite3.wasm.scopedAlloc(4);
-        const rc = access(
-          vfs.pointer,
-          sqlite3.wasm.scopedAllocCString(file, false),
-          sqlite3.capi.SQLITE_ACCESS_EXISTS,
-          out,
-        );
-        return rc === sqlite3.capi.SQLITE_OK && sqlite3.wasm.peek32(out) !== 0;
-      } finally {
-        sqlite3.wasm.scopedAllocPop(stack);
-        vfs.dispose();
-      }
-    },
-    remove(file) {
-      const unlink = sqlite3.wasm.xWrap("sqlite3__wasm_vfs_unlink", "int", [
-        "sqlite3_vfs*",
-        "string",
-      ]) as (vfs: number, file: string) => number;
-      const vfs = sqlite3.capi.sqlite3_vfs_find(name);
-      const removed = unlink(vfs, file) === sqlite3.capi.SQLITE_OK;
-      unlink(vfs, `${file}-journal`);
-      unlink(vfs, `${file}-wal`);
-      return removed;
-    },
-  };
+  });
 }
 
 function customStorage(
@@ -210,26 +215,17 @@ function customStorage(
   } catch (error) {
     throw storageError("custom", "unavailable", error);
   }
-  return {
+  return vfsStorage(sqlite3, {
     kind: "custom",
     vfs,
-    read(_file, database) {
-      return sqlite3.capi.sqlite3_js_db_export(database);
-    },
-    write(file) {
+    write() {
       throw storageError(
         "custom",
         "unavailable",
-        new Error(
-          `the custom storage cannot import a file: ${file} keeps its content`,
-        ),
+        new Error("the custom storage has no import"),
       );
     },
-    statementFailure: (error) => toSqliteError(sqlite3, error),
-    openFailure: ({ error }) => toSqliteError(sqlite3, error),
-    ...vfsFiles(sqlite3, vfs),
-    release() {},
-  };
+  });
 }
 
 async function sahPoolStorage(

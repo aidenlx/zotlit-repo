@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { collectTrampolines } from "./collect-trampolines.ts";
 import { loadSqliteWasm, MissingTrampolineError } from "./index.ts";
+import { trampolinesFrom } from "./wasm-callbacks.ts";
 
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(
@@ -30,7 +31,7 @@ describe("the trampoline modules", () => {
     const failure = await loadSqliteWasm({
       wasm,
       storage: "memory",
-      trampolines: new Map(),
+      trampolines: trampolinesFrom(new Map()),
     }).then(
       () => undefined,
       (error: unknown) => error,

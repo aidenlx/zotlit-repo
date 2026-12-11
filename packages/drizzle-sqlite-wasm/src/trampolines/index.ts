@@ -14,7 +14,9 @@ import v_i from "./v_i.wasm";
 import v_ii from "./v_ii.wasm";
 import v_iii from "./v_iii.wasm";
 
-export const sqliteWasmTrampolines: ReadonlyMap<string, WebAssembly.Module> =
+import { trampolinesFrom } from "#wasm-callbacks.ts";
+
+export const sqliteWasmTrampolines = trampolinesFrom(
   new Map([
     ["i()", i_],
     ["i(i)", i_i],
@@ -29,4 +31,5 @@ export const sqliteWasmTrampolines: ReadonlyMap<string, WebAssembly.Module> =
     ["v(i)", v_i],
     ["v(ii)", v_ii],
     ["v(iii)", v_iii],
-  ]);
+  ]),
+);

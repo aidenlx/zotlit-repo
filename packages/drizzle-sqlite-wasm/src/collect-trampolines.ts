@@ -2,7 +2,7 @@ import type { Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 
 import type { SqliteWasmBinary } from "./sqlite-wasm.ts";
 import { loadSqliteWasm } from "./sqlite-wasm.ts";
-import { trampolineKey } from "./wasm-callbacks.ts";
+import { trampolineKey, trampolinesFrom } from "./wasm-callbacks.ts";
 
 type StructInfo =
   Sqlite3Static["capi"]["sqlite3_file"]["prototype"]["structInfo"];
@@ -54,10 +54,13 @@ function indexSource(keys: readonly string[]): string {
       (key) => `import ${moduleName(key)} from "./${moduleName(key)}.wasm";`,
     ),
     "",
-    "export const sqliteWasmTrampolines: ReadonlyMap<string, WebAssembly.Module> =",
+    'import { trampolinesFrom } from "#wasm-callbacks.ts";',
+    "",
+    "export const sqliteWasmTrampolines = trampolinesFrom(",
     "  new Map([",
     ...keys.map((key) => `    ["${key}", ${moduleName(key)}],`),
-    "  ]);",
+    "  ]),",
+    ");",
     "",
   ].join("\n");
 }
@@ -85,7 +88,7 @@ export async function collectTrampolines(
   })();
   const engine = await loadSqliteWasm({
     wasm,
-    trampolines: recorder,
+    trampolines: trampolinesFrom(recorder),
     storage: "custom",
     install(sqlite3) {
       for (const signature of vfsSignatures(sqlite3))
