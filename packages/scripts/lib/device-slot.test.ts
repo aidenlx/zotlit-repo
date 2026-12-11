@@ -23,12 +23,15 @@ import {
   findDevice,
   readDevices,
   readDeviceStatus,
+  reattachIphones,
   repairAdb,
 } from "./device-slot.ts";
 
 const PIXEL = "PIXEL0SERIAL00";
 const IPHONE = "00001111-0000AAAABBBBCCCC";
 const EMULATOR = "emulator-5554";
+const PIXEL_PORT = 34668544;
+const IPHONE_PORT = 34865152;
 
 const IOREG = `+-o USB2.0 Hub@02100000  <class IOUSBHostDevice, id 0x10015921d, registered>
       "USB Serial Number" = "0000000000000000"
@@ -38,10 +41,16 @@ const IOREG = `+-o USB2.0 Hub@02100000  <class IOUSBHostDevice, id 0x10015921d, 
       "USB Serial Number" = "${PIXEL}"
       "USB Product Name" = "Pixel 7a"
       "idVendor" = 6353
+      "locationID" = ${PIXEL_PORT}
 +-o iPhone@02140000  <class IOUSBHostDevice, id 0x10015924e, registered>
       "USB Serial Number" = "000011110000AAAABBBBCCCC"
       "USB Product Name" = "iPhone"
       "idVendor" = 1452
+      "locationID" = ${IPHONE_PORT}
+`;
+
+const USBMUXD_LOG = `Timestamp               Ty Process[PID:TID]
+2026-12-12 01:11:57.569 I  usbmuxd[68574:292461d] [com.apple.usbmux:daemon] MuxReceivedUSBData device disconnected: 1-${IPHONE}@0x2140000
 `;
 
 const muxEntry = (serial: string, connection: string) =>
@@ -64,6 +73,7 @@ function fakeMac({
   afterRestart = adb,
   rediscoveryMs = 0,
   locked = false,
+  afterReplug = mux,
 }: {
   adb?: Record<string, string>;
   mux?: string;
@@ -71,13 +81,20 @@ function fakeMac({
   afterRestart?: Record<string, string>;
   rediscoveryMs?: number;
   locked?: boolean;
+  afterReplug?: string;
 } = {}): FakeMac {
   let listed = adb;
+  let muxed = mux;
   let sinceRestart = 0;
   const mac: FakeMac = {
     calls: [],
     forwards: [...forwards],
-    usbmux: () => Promise.resolve(mux),
+    usbmux: () => Promise.resolve(muxed),
+    reenumerate: (location) => {
+      mac.calls.push(`reenumerate ${location}`);
+      muxed = afterReplug;
+      return Promise.resolve();
+    },
     sleep: (ms) => {
       sinceRestart += ms;
       if (mac.calls.includes("start-server") && sinceRestart >= rediscoveryMs)
@@ -86,6 +103,7 @@ function fakeMac({
     },
     run: (command, args) => {
       if (command === "ioreg") return Promise.resolve(IOREG);
+      if (command === "/usr/bin/log") return Promise.resolve(USBMUXD_LOG);
       const call = args.join(" ");
       mac.calls.push(call);
       if (call === "devices -l") {
@@ -164,12 +182,14 @@ describe("the devices of the Mac", () => {
         platform: "android",
         name: "Pixel 7a",
         link: "device",
+        location: PIXEL_PORT,
       },
       {
         serial: IPHONE,
         platform: "ios",
         name: "iPhone",
         link: "device",
+        location: IPHONE_PORT,
       },
       {
         serial: EMULATOR,
@@ -213,16 +233,16 @@ describe("the devices of the Mac", () => {
       why: "adb reports it as offline",
     },
     {
-      name: "usbmuxd lost the phone",
+      name: "usbmuxd dropped the iPhone on the cable",
       query: "iphone",
       mac: {},
-      why: "usbmuxd does not list the phone",
+      why: "its USB device is on the Mac, but usbmuxd dropped its link. Run pnpm device-slot repair",
     },
     {
       name: "usbmuxd sees the iPhone on Wi-Fi only",
       query: "iphone",
       mac: { mux: muxEntry(IPHONE, "Network") },
-      why: "usbmuxd does not list the phone",
+      why: "usbmuxd dropped its link",
     },
     {
       name: "no cable is in",
@@ -265,6 +285,16 @@ describe("the status", () => {
     expect(emulatorUse).toBe("  Free.");
   });
 
+  it("gives the time at which usbmuxd dropped the iPhone", async () => {
+    const status = await readDeviceStatus({
+      dir: await tempDir(),
+      host: fakeMac(),
+    });
+    expect(describeDevices(status, SLOT_HOST.now())).toContain(
+      `iPhone (${IPHONE}): NOT REACHABLE: its USB device is on the Mac, but usbmuxd dropped its link at 2026-12-12 01:11:57 (Mac time).`,
+    );
+  });
+
   it("reads a phone whose screen is off and shows no app in front", async () => {
     const status = await readDeviceStatus({
       dir: await tempDir(),
@@ -285,7 +315,36 @@ describe("the status", () => {
   });
 });
 
+describe("the iPhone that usbmuxd dropped", () => {
+  it("comes back when its USB device is re-enumerated", async () => {
+    const mac = fakeMac({ afterReplug: muxEntry(IPHONE, "USB") });
+    const devices = await reattachIphones(await readDevices(mac), mac);
+    expect(findDevice(devices, "iphone").link).toBe("device");
+    expect(mac.calls).toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+
+  it("stays out of reach when usbmuxd does not take it back", async () => {
+    const mac = fakeMac();
+    const devices = await reattachIphones(await readDevices(mac), mac);
+    expect(refusal(() => findDevice(devices, "iphone")).message).toContain(
+      "usbmuxd dropped its link",
+    );
+  });
+
+  it("is left alone while usbmuxd lists it", async () => {
+    const mac = fakeMac({ mux: muxEntry(IPHONE, "USB") });
+    await reattachIphones(await readDevices(mac), mac);
+    expect(mac.calls).not.toContain(`reenumerate ${IPHONE_PORT}`);
+  });
+});
+
 describe("the repair of adb", () => {
+  it("leaves adb running when it lists every Android device", async () => {
+    const mac = fakeMac({ adb: { [PIXEL]: "device" } });
+    await repairAdb({ host: mac, dir: await tempDir() });
+    expect(mac.calls).not.toContain("kill-server");
+  });
+
   const FORWARD = `${EMULATOR} tcp:9224 localabstract:webview_devtools_remote_7`;
 
   it("waits until adb lists the lost phone, and puts the port forwards back", async () => {
