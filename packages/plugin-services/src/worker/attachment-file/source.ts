@@ -27,6 +27,19 @@ export interface RangedSource extends FileIdentity {
   ): Effect.Effect<Uint8Array, SourceReadFailed>;
 }
 
+/**
+ * Hands the bytes of a whole file to `write` in file order, from offset 0,
+ * each piece a copy of at most `WHOLE_PIECE_BYTES`. The source checks the
+ * md5 of the file before it hands on the last piece, so a writer that got
+ * every piece got the file that the library names.
+ */
+export type WholeDownload = <E>(
+  write: (bytes: Uint8Array) => Effect.Effect<void, E>,
+) => Effect.Effect<void, SourceReadFailed | E>;
+
+/** The most bytes of one piece of a whole download: one message to the store's Worker. */
+export const WHOLE_PIECE_BYTES = 2 * 1024 * 1024;
+
 export interface WholeSource extends FileIdentity {
   readonly kind: "whole";
   readonly download: Effect.Effect<Uint8Array, SourceReadFailed>;
