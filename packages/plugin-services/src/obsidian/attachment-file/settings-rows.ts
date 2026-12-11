@@ -16,7 +16,12 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import type { AttachmentSpaceShape, SpaceLimit, SpaceView } from "./space.ts";
-import { AttachmentSpace, SPACE_LIMITS, spaceLimitOf } from "./space.ts";
+import {
+  AttachmentSpace,
+  DEFAULT_SPACE_LIMIT,
+  SPACE_LIMITS,
+  spaceLimitOf,
+} from "./space.ts";
 
 import { dataSize } from "#obsidian/library-source/settings-rows.ts";
 import { paintEach } from "#obsidian/setting-tab/effect-tab.ts";
@@ -111,7 +116,9 @@ function limitItem(
   return {
     id: "settings_attachment_space_limit",
     name: m.settings_attachment_space_limit_name(),
-    desc: m.settings_attachment_space_limit_desc(),
+    desc: m.settings_attachment_space_limit_desc({
+      size: dataSize(DEFAULT_SPACE_LIMIT),
+    }),
     render: (setting) => {
       setting.addDropdown((dropdown) => {
         for (const limit of SPACE_LIMITS)

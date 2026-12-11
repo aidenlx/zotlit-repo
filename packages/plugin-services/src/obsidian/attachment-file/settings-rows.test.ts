@@ -162,5 +162,14 @@ describe("the storage rows", () => {
       "settings_attachment_space_limit",
       "settings_attachment_space_clear",
     ]);
+    const limit =
+      group !== undefined && "type" in group && group.type === "group"
+        ? group.items?.[1]
+        : undefined;
+    const desc = limit && "desc" in limit ? limit.desc : null;
+    expect(desc).toBe(
+      m.settings_attachment_space_limit_desc({ size: dataSize(2e9) }),
+    );
+    expect(typeof desc === "string" && desc.includes("2 GB")).toBe(true);
   });
 });
