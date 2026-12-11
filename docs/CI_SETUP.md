@@ -76,10 +76,11 @@ GitHub Actions sets for every step. The URLs stay correct when an earlier
 ## Site build
 
 `site-build.yml` calls the Deploy Hook of the Worker `zotlit-docs-beta` on a
-push to `next` that changes a file that the site of `aidenlx/zotlit-site` reads:
-the message catalogs, `project.inlang`, the template contract `ir.json`, the
-Query Schema and the skills. Workers Builds then builds beta from `next` of
-zotlit-site with this product commit (ZotLit Home ADR 0011). The secret
+push to `next` that changes a file that the site build of `aidenlx/zotlit-site`
+reads: the message catalogs, `project.inlang`, the Query Schema, and the
+`SKILL.md` and `agents/openai.yaml` of each skill. Workers Builds then builds
+beta from `next` of zotlit-site, and the build clones the head of `next` of
+this repository (ZotLit Home ADR 0011). The secret
 `SITE_BETA_DEPLOY_HOOK` holds the hook URL; while it is not set, the job
 starts nothing.
 

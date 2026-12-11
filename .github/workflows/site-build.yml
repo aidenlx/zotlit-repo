@@ -6,9 +6,9 @@ on:
     paths:
       - messages/**
       - project.inlang/**
-      - packages/db/src/contract/generated/ir.json
       - packages/item-query/generated/query.schema.json
-      - skills/**
+      - skills/*/SKILL.md
+      - skills/*/agents/openai.yaml
 
 permissions: {}
 
