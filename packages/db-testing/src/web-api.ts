@@ -328,9 +328,6 @@ function exportItems(
           STORED_FILE_RE.exec(row.path ?? "")
             ?.groups.path?.split("/")
             .pop() ?? "";
-        // A stored file names its md5 and mtime, null when it has none
-        // (zotero-dataserver@318c442 model/Item.inc.php:4851-4861, with
-        // includeEmpty from model/Item.inc.php:4497).
         data.md5 = row.storageHash ?? null;
         data.mtime = row.storageModTime ?? null;
       }
