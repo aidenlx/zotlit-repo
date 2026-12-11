@@ -210,6 +210,7 @@ export const storedPresence = (
     .open(file, owner)
     .pipe(Effect.ensuring(Effect.ignore(store.close(file))));
 
+/** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
 export const writeWholeFile = Effect.fnUntraced(function* (
