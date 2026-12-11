@@ -3043,6 +3043,7 @@
   "query_view_copied": "已复制到剪贴板。",
   "query_view_copy_failed": "复制到剪贴板失败。",
   "query_view_export_csv": "导出 CSV…",
+  "query_view_export_failed": "导出 CSV 失败。",
   "query_view_properties": "属性",
   "query_view_properties_search": "查找或创建…",
   "query_view_properties_empty": "未找到结果。",

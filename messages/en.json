@@ -3373,6 +3373,7 @@
   "query_view_copied": "Copied to your clipboard.",
   "query_view_copy_failed": "Failed to copy to clipboard.",
   "query_view_export_csv": "Export CSV…",
+  "query_view_export_failed": "Failed to export CSV.",
   "query_view_properties": "Properties",
   "query_view_properties_search": "Find or create…",
   "query_view_properties_empty": "No results found.",
