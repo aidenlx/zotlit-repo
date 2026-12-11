@@ -32,7 +32,8 @@ import { memoryStreamServer } from "@zotlit/zotero-api/memory-socket";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebSyncStatus } from "@zotlit/zotero-reads/contract/web-worker-rpc.ts";
 
-import { sleepArmed, withReplicaRoot } from "./__fixtures__.ts";
+import type { OriginTree } from "./__fixtures__.ts";
+import { originPools, sleepArmed, withReplicaRoot } from "./__fixtures__.ts";
 import { CONSENTED_ACCOUNT_KEY, PENDING_REMOVAL_KEY } from "./consent.ts";
 import { REQUEST_BUDGET } from "./request-budget.ts";
 import {
@@ -43,7 +44,10 @@ import {
 } from "./service.ts";
 import { formatSyncTime, statusText } from "./status.ts";
 import type { StoredReplicaFolder } from "./stored-replica.ts";
-import { ReplicaFolderRefused } from "./stored-replica.ts";
+import {
+  ReplicaFolderRefused,
+  removeOriginDirectory,
+} from "./stored-replica.ts";
 
 import {
   ACCOUNTS,
@@ -1174,6 +1178,45 @@ it.effect(
       expect(restarted.device.loadLocalStorage(WEB_API_KEY_SECRET_KEY)).toBe(
         SECRET_NAME,
       );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "finishes at the next start a removal left at the attachment folder on iOS, shows no key, and syncs with a new key",
+  () =>
+    Effect.gen(function* () {
+      const tree: OriginTree = { zotlit: { "test-vault": { files: {} } } };
+      const device = new FailingDeviceStorage();
+      device.saveLocalStorage(WEB_API_URL_KEY, "http://127.0.0.1:9");
+      device.saveLocalStorage(PENDING_REMOVAL_KEY, "replica");
+      const built = yield* setup({
+        source: "web-api",
+        device,
+        removal: Effect.suspend(() =>
+          removeOriginDirectory(
+            "/zotlit/test-vault",
+            originPools(tree, "webkit"),
+          ),
+        ),
+      });
+      const source = yield* serviceOf(built);
+      expect(device.loadLocalStorage(PENDING_REMOVAL_KEY)).toBeNull();
+      expect(tree).toEqual({ zotlit: { "test-vault": { files: {} } } });
+      const removed = yield* source.view;
+      expect(removed).toMatchObject({
+        status: { kind: "no-key" },
+        actions: { replace: null },
+      });
+
+      built.secrets.set(SECRET_NAME, KEY);
+      yield* source.selectKeySecret(SECRET_NAME);
+      yield* until(
+        Effect.gen(function* () {
+          expect((yield* source.view).status).toMatchObject({ account: "ada" });
+        }),
+      );
+      expect(built.workers[0]!.calls).toContain("Refresh");
+      expect((yield* source.view).actions.syncNow).toBe(true);
     }).pipe(Effect.scoped),
 );
 

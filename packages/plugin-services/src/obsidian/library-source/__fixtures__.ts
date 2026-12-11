@@ -25,7 +25,19 @@ function notAFolder(name: string): DOMException {
   return new DOMException(`${name} is a file`, "TypeMismatchError");
 }
 
-export function originPools(tree: OriginTree): () => Promise<OriginDirectory> {
+const notEmptyError = {
+  chromium: "InvalidModificationError",
+  webkit: "UnknownError",
+} as const;
+
+export type Engine = keyof typeof notEmptyError;
+
+export function originPools(
+  tree: OriginTree,
+  engine: Engine = "chromium",
+  failedListings = 0,
+): () => Promise<OriginDirectory> {
+  let listingsToFail = failedListings;
   const directory = (folder: OriginTree): OriginDirectory => ({
     getDirectoryHandle: (name) => {
       const entry = folder[name];
@@ -39,7 +51,7 @@ export function originPools(tree: OriginTree): () => Promise<OriginDirectory> {
       if (!entry) return Promise.reject(notFound(name));
       if (!isSlot(entry) && Object.keys(entry).length > 0 && !options.recursive)
         return Promise.reject(
-          new DOMException(`${name} is not empty`, "InvalidModificationError"),
+          new DOMException(`${name} is not empty`, notEmptyError[engine]),
         );
       delete folder[name];
       return Promise.resolve();
@@ -51,9 +63,16 @@ export function originPools(tree: OriginTree): () => Promise<OriginDirectory> {
           : { kind: "directory", name, ...directory(entry) },
       );
       const iterator = entries.values();
+      const fails = listingsToFail > 0;
+      if (fails) listingsToFail -= 1;
       return {
         [Symbol.asyncIterator]: () => ({
-          next: () => Promise.resolve(iterator.next()),
+          next: () =>
+            fails
+              ? Promise.reject(
+                  new DOMException("The listing failed", "UnknownError"),
+                )
+              : Promise.resolve(iterator.next()),
         }),
       };
     },

@@ -23,6 +23,7 @@ A missing global at module load fails the whole bundle. A Worker that fails this
 - In a Worker: `createSyncAccessHandle` works and is fast (2,000 writes of 4 KB and a flush in about 26 ms).
 - In a Worker, `write(bytes, { at })` past the end of a file works, so one file can take the parts of a larger file in any order (64 MiB written and flushed in about 170 ms; a 1 MiB read reaches the page in about 1 ms).
 - `getDirectoryHandle` refuses a name with a slash ("Name is invalid"); nested handles work.
+- `removeEntry(name)` without `recursive` on a folder that holds a file or a folder throws `UnknownError` (iOS 18.6, 2026-12-11), where Chromium throws `InvalidModificationError`. For a missing entry both throw `NotFoundError`, and `getDirectoryHandle` on a file throws `TypeMismatchError`. Do not tell a full folder by the name of the error: list the folder, and remove it only when it is empty.
 - `navigator.storage.estimate().usage` only rises within a session, also after files are removed and after a page reload. To check what is stored, walk the OPFS tree and sum the file sizes.
 - `navigator.storage.persist()` answers `false`, so the storage stays best-effort: the system may clear it when the device runs short of space. Keep there only data that the plugin can fetch or build again.
 - `FileSystemFileHandle.move` takes only `move(directory, name)`. `move(name)` throws `TypeError: Not enough arguments`, though `typeof` says `function`: a floor check by `typeof` or by MDN does not show the form of a call, so run the call on the device.
