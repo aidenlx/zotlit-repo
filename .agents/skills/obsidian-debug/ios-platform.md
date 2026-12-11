@@ -25,6 +25,8 @@ A missing global at module load fails the whole bundle. A Worker that fails this
 - `getDirectoryHandle` refuses a name with a slash ("Name is invalid"); nested handles work.
 - `navigator.storage.estimate().usage` only rises within a session, also after files are removed and after a page reload. To check what is stored, walk the OPFS tree and sum the file sizes.
 - `navigator.storage.persist()` answers `false`, so the storage stays best-effort: the system may clear it when the device runs short of space. Keep there only data that the plugin can fetch or build again.
+- `FileSystemFileHandle.move` takes only `move(directory, name)`. `move(name)` throws `TypeError: Not enough arguments`, though `typeof` says `function`: a floor check by `typeof` or by MDN does not show the form of a call, so run the call on the device.
+- `move(directory, name)` renames, in the page and in a Worker after the sync access handle closed: 0 to 2 ms for 0 B and for 1 MiB, content equal (2026-12-11). Onto an existing name it overwrites. With the sync access handle still open iOS allows it, while desktop WebKit (`InvalidStateError`) and Chromium (`NoModificationAllowedError`) refuse it: close the handle first.
 
 ## Vault files
 
@@ -37,9 +39,13 @@ A missing global at module load fails the whole bundle. A Worker that fails this
 
 - `requestUrl` returns the whole response body over the native bridge, as base64 inside one JSON message. A body too large for the free memory ends Obsidian with an abort that the page cannot catch, so check the size before the call. On an iPhone SE (2nd generation, 3 GB) a fresh process took 144 MiB and ended at 160 MiB; a process that had taken 4 to 96 MiB in earlier calls ended at 128 MiB. The crash report `Obsidian-<date>.ips` (`pymobiledevice3 crash ls`) names `NSJSONSerialization` under Capacitor's `JSResult.jsonPayload()`. Android ends at a smaller body: see [Network in android-platform.md](android-platform.md#network).
 - `requestUrl` sends a `Range` header and returns the 206 status and `Content-Range`, so it can take a large file in parts.
-- `fetch` streams the body and has no such limit: 256 MiB arrived in about 3 s from a server on the LAN. A cross-origin `fetch` needs CORS headers for the origin `capacitor://localhost`.
+- `requestUrl` with `method: "HEAD"` sends a real HEAD and reads no body (`arrayBuffer.byteLength` 0).
+- `fetch` streams the body and has no such limit: 256 MiB arrived in about 3 s from a server on the LAN. Warm, `requestUrl` took 1.1 to 1.2 times as long as `fetch` for 2 MiB (3 samples each, 2026-12-11).
+- A cross-origin `fetch` passes only when the server echoes the origin `capacitor://localhost` (or answers `*`, as api.zotero.org does, also with a `Zotero-API-Key` header). `Access-Control-Allow-Origin: null`, which Backblaze B2 answers for a custom scheme under a `*` rule, is refused with `TypeError: Load failed`, while `requestUrl` reads the same address.
 - A cross-origin `fetch` with `Range: bytes=a-b` or `bytes=a-` goes without a preflight. `bytes=-n` and a list of ranges send a preflight, which passes only when the server allows the `range` request header. The page reads `Content-Range` and `ETag` only when the server exposes them.
-- `requestUrl` and `fetch` both reach a plain `http://` address on the LAN, so a server on the Mac can feed a test.
+- `requestUrl` and `fetch` both reach a plain `http://` address on the LAN, so a server on the Mac can feed a test. Only an IP address and a `.local` name were tried; App Transport Security may refuse a plain-http public host name.
+- On a redirect (301, 302, 307, 308), `requestUrl` drops `Authorization`, also within one origin: a WebDAV server that redirects inside itself sees no credentials. The result holds the final `status` and headers only, with nothing that tells of the redirect or the final address (2026-12-11).
+- A certificate the phone does not trust makes `requestUrl` throw an `Error` whose message names the certificate, also with `throw: false`; there is no status.
 - The page cannot tell Wi-Fi from mobile data: `navigator.connection` is absent, and Obsidian ships no Capacitor Network plugin.
 
 ## Memory and process
