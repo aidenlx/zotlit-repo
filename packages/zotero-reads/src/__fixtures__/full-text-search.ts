@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { Effect, Layer } from "effect";
 
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import { readDatabaseLayout } from "@zotlit/db";
 import type { LocalSearchSource } from "@zotlit/db/search";
 import {
@@ -32,7 +32,9 @@ export const searchSource = (db: ZoteroDatabase): LocalSearchSource => ({
   layout: readDatabaseLayout(db),
 });
 
-function indexed(db: ZoteroDatabase): ZoteroDatabase {
+function indexed(client: ZoteroDatabase): ZoteroDatabase {
+  // the fixture builds the search index on the client of its test database
+  const db = client as ZoteroWriteDatabase;
   const follow = followLocalSearchIndex(db, searchSource(db));
   while (writeLocalSearchStep(db, follow, BATCH_ROWS) > 0);
   return db;

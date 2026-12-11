@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect, expectTypeOf } from "vitest";
 
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import { beginLibraryPass, recordUnchanged } from "@zotlit/db/replica";
 import { toInstant } from "@zotlit/plugin-kernel/worker/effect-clock.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -62,13 +62,13 @@ interface Faults {
 }
 
 function withFailingRollback(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   faults: Faults,
-): ZoteroDatabase {
+): ZoteroWriteDatabase {
   return new Proxy(db, {
     get(target, key) {
       if (key === "transaction" && faults.stageRollbackFails)
-        return (write: (tx: ZoteroDatabase) => unknown) => {
+        return (write: (tx: ZoteroWriteDatabase) => unknown) => {
           target.run("begin");
           const written = write(target);
           target.run("commit");
@@ -95,8 +95,8 @@ function faulty(driver: ReplicaDriver, faults: Faults): ReplicaDriver {
       if (faults.refusing) throw new Error("the replica file is held");
       const handle = driver.open(file);
       faults.onOpen?.();
-      let seen: ZoteroDatabase | undefined;
-      let proxy: ZoteroDatabase | undefined;
+      let seen: ZoteroWriteDatabase | undefined;
+      let proxy: ZoteroWriteDatabase | undefined;
       return {
         get db() {
           if (seen !== handle.db) {
@@ -813,16 +813,16 @@ export function describeReplicaStore(
     it.effect("accepts only a synchronous staging write", () =>
       Effect.gen(function* () {
         const { store } = yield* openStore();
-        expectTypeOf<(db: ZoteroDatabase) => Promise<void>>().not.toExtend<
+        expectTypeOf<(db: ZoteroWriteDatabase) => Promise<void>>().not.toExtend<
           Parameters<typeof store.stage<Promise<void>>>[0]
         >();
-        expectTypeOf<(db: ZoteroDatabase) => Promise<undefined>>().not.toExtend<
+        expectTypeOf<(db: ZoteroWriteDatabase) => Promise<undefined>>().not.toExtend<
           Parameters<typeof store.stage<void>>[0]
         >();
-        expectTypeOf<(db: ZoteroDatabase) => void | Promise<void>>().not.toExtend<
+        expectTypeOf<(db: ZoteroWriteDatabase) => void | Promise<void>>().not.toExtend<
           Parameters<typeof store.stage<void | Promise<void>>>[0]
         >();
-        expectTypeOf<(db: ZoteroDatabase) => void>().toExtend<
+        expectTypeOf<(db: ZoteroWriteDatabase) => void>().toExtend<
           Parameters<typeof store.stage<void>>[0]
         >();
         expect(store.stage(() => 1)).toBe(1);

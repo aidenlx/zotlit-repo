@@ -1,4 +1,4 @@
-import type { ZoteroDatabase } from "#client/database.ts";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
 import type { DatabaseLayout } from "#layout/index.ts";
 import { sql } from "drizzle-orm";
 
@@ -122,7 +122,7 @@ function changedItems({
 }
 
 function rebuild(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   source: LocalSearchSource,
   mark: string,
 ): LocalSearchFollow {
@@ -156,7 +156,7 @@ const countOf = (db: ZoteroDatabase, table: string) =>
   );
 
 export function followLocalSearchIndex(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   source: LocalSearchSource,
   present: Temporal.Instant = Temporal.Now.instant(),
 ): LocalSearchFollow {
@@ -217,7 +217,7 @@ export function followLocalSearchIndex(
 }
 
 function writeLocalSearchChanges(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   follow: Extract<LocalSearchFollow, { _tag: "update" }>,
   batchRows: number,
 ): number {
@@ -254,7 +254,7 @@ function writeLocalSearchChanges(
 }
 
 export function writeLocalSearchStep(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   follow: LocalSearchFollow,
   batchRows: number,
 ): number {
