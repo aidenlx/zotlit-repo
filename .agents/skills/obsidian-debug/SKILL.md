@@ -39,9 +39,9 @@ breakpoints, popout or settings windows, the main process), follow [devtools.md]
 [Driving state](gotchas.md#driving-state).
 
 On desktop, make every Obsidian CLI call through `packages/scripts/scripts/obsidian-cli.ts`
-(written `obsidian-cli.ts` below), from the repo root. Its sibling `obsidian-vault.ts`
-manages the Development Vault. It takes the `obsidian` binary's arguments
-and always sees the end of a reply — the binary can miss it on macOS and wait until killed.
+(written `obsidian-cli.ts` below), from the repo root: the `obsidian` binary can miss the end
+of a reply on macOS and wait until killed. Its sibling `obsidian-vault.ts` manages the
+Development Vault.
 
 ## Vault setup, once per worktree
 
@@ -60,8 +60,8 @@ pnpm exec turbo run build:dev --filter=@zotlit/reader
 They copy ZotLit and the reader into the vault, and both work on a fresh worktree: ZotLit's bundle
 needs no prerequisite build, and the reader's `build:dev` runs its generators first.
 
-Formatted citations read the Resource Pack. The live `open` command installs it without enabling it,
-and builds it first when its development build is missing or older than its sources.
+Formatted citations read the Resource Pack, which the live `open` command installs disabled:
+enable it before you check them.
 
 An edit to the Fixture Spec or its committed vault-page assets changes the next Fixture build, not
 the open Development Vault. Run the live `open` command before you look for those changes.
@@ -70,19 +70,16 @@ the open Development Vault. Run the live `open` command before you look for thos
 
 Run Vault setup first, then take the host desktop’s Exclusive Hold for the walk: wrap it in `pnpm desktop-slot run -- …` (a
 script of the walk, or `sleep 86400` as a background task while you make the calls);
-`pnpm desktop-slot --help` has the exit codes. Each `obsidian-vault.ts` command takes the slot
-itself: while your hold from this worktree has it, the command exits 75 and prints the
-`ZOTLIT_DESKTOP_SLOT=<token>` prefix that runs it inside your hold. When the hold ends with exit 76,
+`pnpm desktop-slot --help` has the exit codes. When the hold ends with exit 76,
 report that the walk yielded, and hold the slot again after that run. End the walk with
 `pnpm desktop-slot status`, which prints each holder as `pid <pid> (<command>) in <worktree>`,
 then `pnpm desktop-slot evict <pid>` with the pid of the line that names this worktree; a script of
 the walk ends by itself.
 
 Write each call as one plain command with literal values, `vault=<id>` first: `<id>` is the vault
-ID `obsidian-vault.ts id` prints, typed out. JS goes through `--code`, or `--js <file>` for
-multi-line probes. `=> ` prefixes a result; a failure reads `Error: …` or `Vault not found.`
+ID `obsidian-vault.ts id` prints, typed out.
 Confirm the vault: `--code 'app.vault.adapter.basePath'` must print the Development Vault path that
-`obsidian-vault.ts --help` reports for this worktree, which `data.json` edits also target.
+`obsidian-vault.ts open --help` gives as its default, which `data.json` edits also target.
 
 1. **Build** — the commands of Vault setup step 4. Prefix them with `ZT_VAULT_CASE=<case>` to copy
    into a Vault Case vault, such as `upgrader`. Hot Reload loads each bundle the moment it lands,
@@ -118,7 +115,8 @@ plugin at another data directory (a data fork, a Stress Build).
   one, so settings read as never opened.
   [Verifying on screen](../obsidian-settings/references/navigation-and-popout.md#verifying-on-screen)
   brings the modal back into the main window, or reaches the separate window.
-- **Async work in `--code`.** `--code` and `--js` code has no top-level `await`. Return the promise from an async IIFE; the CLI prints the settled value. Hold the
+- **Async work in `--code`.** Obsidian's `eval` awaits the value: an expression with `await`
+  prints its settled value, and several statements with `await` print only what they `return`. Hold the
   leaf from `getLeaf(...)` and `revealLeaf(it)` in the same call; re-querying `getLeavesOfType(...)`
   after an async `setViewState` races and returns `[]`.
 - **Stale screenshots.** A capture right after reload or `revealLeaf` may show old DOM. When it
