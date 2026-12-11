@@ -1,4 +1,4 @@
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import attachmentStoreWorker from "virtual:attachment-store-worker";
 
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
@@ -109,24 +109,19 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
     ),
     serviceGroup(
       "AttachmentSpace",
-      { provides: [AttachmentSpace], requires: [AttachmentStore, CloudFiles] },
-      Layer.unwrap(
-        Effect.map(CloudFiles, (cloud) =>
-          Option.isNone(cloud)
-            ? Layer.succeed(AttachmentSpace, AttachmentSpace.of(Option.none()))
-            : layerAttachmentSpace(
-                Effect.flatMap(Workspace, (workspace) =>
-                  Effect.map(workspace.leaves, (leaves) =>
-                    openAttachmentKeys(leaves),
-                  ),
-                ),
-              ),
+      { provides: [AttachmentSpace], requires: [AttachmentStore] },
+      layerAttachmentSpace(
+        Effect.flatMap(Workspace, (workspace) =>
+          Effect.map(workspace.leaves, (leaves) => openAttachmentKeys(leaves)),
         ),
       ),
     ),
     serviceGroup(
       "FileSync",
-      { provides: [FileSync], requires: [CloudFiles, AccountPlan] },
+      {
+        provides: [FileSync],
+        requires: [CloudFiles, AccountPlan, LibrarySource],
+      },
       layerMobileFileSync,
     ),
     serviceGroup(

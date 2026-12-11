@@ -104,6 +104,8 @@ export interface FakeLibraryRecords {
 }
 
 export interface FakeRequest {
+  /** The origin the request went to: the API or `FAKE_FILE_HOST`. */
+  readonly host: string;
   readonly method: string;
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
@@ -132,9 +134,17 @@ export interface FakeRule {
 /**
  * The file of an attachment in Zotero storage, as `storageFileItems` holds it
  * (zotero-dataserver@318c442 model/Storage.inc.php:45-58): a single file has
- * its size, a snapshot stored as a ZIP has none.
+ * its size, a snapshot stored as a ZIP has none. `bytes` is what the file
+ * host serves for its signed address (the attachment proxy serves the main
+ * file of a ZIP); zero bytes of `size`, or none for a ZIP, without it.
  */
-export type FakeStoredFile = { readonly size: number } | { readonly zip: true };
+export type FakeStoredFile = (
+  | { readonly size: number }
+  | { readonly zip: true }
+) & { readonly bytes?: Uint8Array };
+
+/** The host of the signed file addresses (model/Attachments.inc.php:56-108). */
+export const FAKE_FILE_HOST = "https://files.zotero.net";
 
 interface StoredObject<Data> {
   version: number;
@@ -370,6 +380,7 @@ export interface FakeKeyGrant {
 const USER_GROUPS_RE = regex("^/users/(?<userID>[0-9]+)/groups$");
 const GROUP_RE = regex("^/groups/(?<groupID>[0-9]+)$");
 const SCOPED_RE = regex("^/(?<kind>users|groups)/(?<id>[0-9]+)/(?<target>.+)$");
+const FILE_VIEW_URL_RE = regex("^items/(?<key>[^/]+)/file/view/url$");
 
 export interface FakeZoteroApiOptions {
   readonly userID: number;
@@ -408,6 +419,9 @@ export class FakeZoteroApi {
   readonly groups = new Map<number, FakeLibrary>();
   readonly neighbours = new Set<FakeZoteroApi>();
   readonly requests: FakeRequest[] = [];
+  /** The signed addresses served, by their path on the file host. */
+  readonly #signed = new Map<string, Uint8Array>();
+  #signedCount = 0;
   readonly #rules: { rule: FakeRule; left: number }[] = [];
   readonly #holds: { match: (request: FakeRequest) => boolean; gate: Promise<void> }[] = [];
   readonly #waiters: Waiter[] = [];
@@ -519,6 +533,7 @@ export class FakeZoteroApi {
     const presented = presentedApiKey(request.headers);
     const since = request.headers.get("If-Modified-Since-Version");
     const entry: FakeRequest = {
+      host: url.origin,
       method: request.method,
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
@@ -542,7 +557,10 @@ export class FakeZoteroApi {
         if (hold.match(entry)) await hold.gate;
       }
       if (controls?.gate && entry.method !== "OPTIONS") await controls.gate;
-      const response = this.#answer(entry, presented, controls);
+      const response =
+        entry.host === FAKE_FILE_HOST
+          ? this.#fileHost(entry)
+          : this.#answer(entry, presented, controls);
       entry.status = response.status;
       return response;
     } finally {
@@ -604,6 +622,31 @@ export class FakeZoteroApi {
       head || answer.status === 304 ? null : (answer.body ?? null),
       { status: answer.status, headers },
     );
+  }
+
+  /**
+   * The file host of a signed address, as measured on 2026-12-11: HEAD answers
+   * the size in Content-Length, GET the whole file also for a Range, with no
+   * CORS headers.
+   */
+  #fileHost(entry: FakeRequest): Response {
+    const rule = this.#takeRule(entry);
+    rule?.before?.(this);
+    if (rule?.answer)
+      return new Response(rule.answer.body ?? null, {
+        status: rule.answer.status,
+        headers: rule.answer.headers,
+      });
+    const bytes = this.#signed.get(entry.path);
+    if (bytes === undefined || (entry.method !== "GET" && entry.method !== "HEAD"))
+      return new Response(null, { status: 404 });
+    return new Response(entry.method === "HEAD" ? null : bytes.slice(), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Length": String(bytes.byteLength),
+      },
+    });
   }
 
   #baseHeaders(): Record<string, string> {
@@ -699,6 +742,12 @@ export class FakeZoteroApi {
       ref.type === "group" ? (this.#groupHolder(ref.id)?.account.userID ?? this.userID) : this.userID;
     const readable = library !== undefined && canRead(grant, library, memberUserID);
     const target = scoped.groups.target;
+    const fileView = FILE_VIEW_URL_RE.exec(target);
+    if (fileView) {
+      // A request with no key gets 404 (measured on 2026-12-11).
+      if (!library || !readable) return text(presented === null ? 404 : 403, "Forbidden");
+      return this.#fileViewUrl(library, fileView.groups.key, canReadFiles(grant, library, memberUserID));
+    }
     if (
       library &&
       readable &&
@@ -880,6 +929,33 @@ export class FakeZoteroApi {
       ),
       headers,
     );
+  }
+
+  /**
+   * The signed address of an attachment's file (controllers/ItemsController.php:
+   * 163, 758-761, 797-799, 815-824): 404 for a missing item, 403 for a key that
+   * cannot read the files, 400 for an item that is not an attachment, 404 for
+   * an attachment with no file in Zotero storage. api.zotero.org sends the
+   * address as application/json (measured on 2026-12-11).
+   */
+  #fileViewUrl(library: FakeLibrary, key: string, files: boolean): FakeAnswer {
+    const stored = library.items.get(key);
+    if (!stored) return text(404, "Not found");
+    if (!files) return text(403, "Forbidden");
+    const data = stored.data;
+    if (data.itemType !== "attachment") return text(400, "Item is not an attachment");
+    const file = stored.file;
+    if (!file || !STORED_FILE_LINK_MODES.has(data.linkMode ?? "")) {
+      return text(404, "Not found");
+    }
+    this.#signedCount += 1;
+    const path = `/signed-${this.#signedCount}/${encodeURIComponent(data.filename ?? key)}`;
+    this.#signed.set(path, file.bytes ?? new Uint8Array("size" in file ? file.size : 0));
+    return {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+      body: `${FAKE_FILE_HOST}${path}\n`,
+    };
   }
 
   #link(

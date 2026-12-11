@@ -210,6 +210,7 @@ describe("the file sync source row", () => {
           stubService<FileSyncSource>(`source ${id}`, { id }),
         ),
         choice: Effect.succeed(stored),
+        byDefault: Effect.succeed("zotlit-cloud"),
         choose: (id) =>
           Effect.sync(() => {
             chosen.push(id);

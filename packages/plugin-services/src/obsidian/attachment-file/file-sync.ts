@@ -23,6 +23,8 @@ export interface FileSyncShape {
   readonly offered: readonly FileSyncSource[];
   /** The stored choice of My Library; `null` when none is stored. */
   readonly choice: Effect.Effect<FileSyncSourceId | null>;
+  /** The source of My Library while no choice is stored. */
+  readonly byDefault: Effect.Effect<FileSyncSourceId>;
   choose(source: FileSyncSourceId): Effect.Effect<void, DeviceStorageError>;
   /**
    * The source that reads the attachments of a library. A stored choice that
@@ -46,15 +48,21 @@ export const SOURCE_NAMES: Record<FileSyncSourceId, () => string> = {
   webdav: () => m.settings_file_sync_webdav(),
 };
 
-/** The file sync source over `sources`, the sources that this build builds. */
-export const layerFileSync = <R>(
+/**
+ * The file sync source over `sources`, the sources that this build builds,
+ * and `byDefault`, the source of My Library with no stored choice.
+ */
+export const layerFileSync = <R, RDefault>(
   sources: Effect.Effect<readonly FileSyncSource[], never, R>,
+  byDefault: Effect.Effect<FileSyncSourceId, never, RDefault>,
 ) =>
   Layer.effect(
     FileSync,
     Effect.gen(function* () {
       const device = yield* DeviceStorage;
       const notifier = yield* Notifier;
+      const defaultContext = yield* Effect.context<RDefault>();
+      const defaultNow = Effect.provideContext(byDefault, defaultContext);
       const offered = (yield* sources)
         .slice()
         .sort(
@@ -88,6 +96,7 @@ export const layerFileSync = <R>(
       return FileSync.of({
         offered,
         choice,
+        byDefault: defaultNow,
         choose: Effect.fn("FileSync.choose")((source: FileSyncSourceId) =>
           device.save(FILE_SYNC_SOURCE_KEY, source),
         ),
@@ -95,7 +104,12 @@ export const layerFileSync = <R>(
           library: LibraryKind,
         ) {
           const stored = yield* choice;
-          const resolution = resolveFileSource(library, stored, offered);
+          const byDefault = yield* defaultNow;
+          const resolution = resolveFileSource(
+            library,
+            { stored, byDefault },
+            offered,
+          );
           if (resolution.kind === "source" && resolution.fellBackFrom !== null)
             yield* tellFallback(resolution.fellBackFrom, resolution.source.id);
           return resolution;

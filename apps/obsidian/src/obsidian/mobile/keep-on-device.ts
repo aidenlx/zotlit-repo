@@ -13,6 +13,7 @@ import {
 import type { Menu } from "obsidian";
 
 import { PRICING_URL } from "@zotlit/cloud-contract";
+import type { AttachmentFile } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
@@ -23,6 +24,12 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { MENU_SECTION } from "@zotlit/plugin-kernel/menu-section.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type {
+  AttachmentRef,
+  FileSyncSourceId,
+  SourceNeed,
+  SourceReason,
+} from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type {
   DownloadEvent,
   FileDownload,
   ItemKeep,
@@ -32,6 +39,7 @@ import type {
 import {
   fillFile,
   itemKeep,
+  writeWholeFile,
   KEEP_OPTIONS,
   KEPT_ITEMS_KEY,
   keptItemsOf,
@@ -41,9 +49,11 @@ import {
   stepDownload,
   storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
 import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
+import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type { StoreFailed } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
   AttachmentStore,
@@ -54,7 +64,9 @@ import {
   readsReadable,
   ZoteroReads,
 } from "@zotlit/zotero-reads/client/service.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
+
+import { ZOTERO_KEYS_URL } from "./open-attachment.ts";
 
 /** What a menu shows for a top-level item. */
 export type KeepStatus =
@@ -116,14 +128,74 @@ export function stopNotice(
       };
     case "offline":
       return { title: m.keep_stop_offline() };
+    case "zotero-storage-offline":
+      return { title: m.keep_stop_zotero_storage_offline() };
     case "not-in-source":
       return { title: m.keep_stop_not_in_cloud() };
+    case "not-in-zotero-storage":
+      return { title: m.keep_stop_not_in_zotero_storage() };
+    case "no-api-key":
+      return { title: m.keep_stop_no_api_key() };
+    case "no-file-access":
+      return {
+        title: m.keep_stop_no_file_access(),
+        actions: [
+          {
+            label: m.notice_open_mobile_key_settings_action(),
+            run: () => actions.open(ZOTERO_KEYS_URL),
+          },
+        ],
+      };
+    case "rate-limited":
+      return { title: m.keep_stop_rate_limited() };
+    case "over-size-limit":
+      return {
+        title: m.keep_stop_over_size({
+          limit: Math.round(WHOLE_FILE_LIMIT / (1024 * 1024)),
+        }),
+      };
+    case "file-changed":
+      return { title: m.keep_stop_file_changed() };
     case "several-files":
       return { title: m.keep_stop_several_files() };
     case "store-failed":
       return { title: m.keep_stop_store_failed() };
     case "failed":
       return { title: m.keep_stop_failed() };
+  }
+}
+
+/** The stop of a download for the need or the answer of a source. */
+export function keepStopOf(
+  source: FileSyncSourceId,
+  reason: SourceNeed | SourceReason,
+): KeepStop {
+  const storage = source === "zotero-storage";
+  switch (reason.kind) {
+    case "not-in-source":
+      return storage ? "not-in-zotero-storage" : "not-in-source";
+    case "offline":
+      return storage ? "zotero-storage-offline" : "offline";
+    default:
+      return reason.kind;
+  }
+}
+
+/** The stop of the download of a whole source for why the download failed. */
+function wholeStop(
+  source: FileSyncSourceId,
+  reason: SourceReadFailed["reason"],
+): KeepStop {
+  switch (reason) {
+    case "offline":
+      return keepStopOf(source, { kind: "offline" });
+    case "gone":
+      return keepStopOf(source, { kind: "not-in-source" });
+    case "changed":
+      return "file-changed";
+    case "refused":
+    case "failed":
+      return "failed";
   }
 }
 
@@ -154,8 +226,8 @@ export interface KeepMenu {
 }
 
 /**
- * The rows of Keep on this device for a top-level item, in `section`. An item
- * of a group library gets none: ZotLit Cloud holds My Library only.
+ * The rows of Keep on this device for a top-level item of any library, in
+ * `section`; the kept set names it by its Indexed Key.
  */
 export function addKeepItems(
   menu: Menu,
@@ -163,8 +235,9 @@ export function addKeepItems(
   { keep, run, section }: KeepMenu,
 ): void {
   const parsed = parseIndexedKey(itemKey);
-  if (parsed === null || parsed.groupID !== null) return;
-  const status = keep.status(parsed.key);
+  if (parsed === null) return;
+  const key = formatIndexedKey(parsed.key, parsed.groupID);
+  const status = keep.status(key);
   const download = status.kept ? status.download : null;
   if (download?.state === "running") {
     menu.addItem((item) =>
@@ -172,7 +245,7 @@ export function addKeepItems(
         .setSection(section)
         .setTitle(m.keep_menu_stop({ percent: percentOf(download) }))
         .setIcon("circle-stop")
-        .onClick(() => run(keep.release(parsed.key))),
+        .onClick(() => run(keep.release(key))),
     );
     return;
   }
@@ -182,9 +255,7 @@ export function addKeepItems(
       .setTitle(m.keep_menu_keep())
       .setIcon("arrow-down-to-line")
       .setChecked(status.kept)
-      .onClick(() =>
-        run(status.kept ? keep.release(parsed.key) : keep.keep(parsed.key)),
-      ),
+      .onClick(() => run(status.kept ? keep.release(key) : keep.keep(key))),
   );
   if (download?.state === "failed")
     menu.addItem((item) =>
@@ -192,7 +263,7 @@ export function addKeepItems(
         .setSection(section)
         .setTitle(m.keep_menu_retry())
         .setIcon("rotate-ccw")
-        .onClick(() => run(keep.keep(parsed.key))),
+        .onClick(() => run(keep.keep(key))),
     );
 }
 
@@ -305,20 +376,60 @@ export const layerKeepOnDevice = (
       });
 
       /**
+       * The attachments whose whole download was not the file that the
+       * library names, with the md5 and mtime that it named then, for the run
+       * of the plugin: such a file downloads again only once the library
+       * names another md5 or mtime for it.
+       */
+      const notTheFile = new Map<string, AttachmentFile>();
+
+      const unlessNotTheFile = (
+        attachment: AttachmentRef,
+        download: Effect.Effect<void, KeepStop>,
+      ) =>
+        Effect.gen(function* () {
+          const indexedKey = formatIndexedKey(
+            attachment.key,
+            attachment.groupID,
+          );
+          const named = yield* reads.reads
+            .AttachmentFile({ attachmentKey: indexedKey })
+            .pipe(Effect.orElseSucceed(() => null));
+          const failed = notTheFile.get(indexedKey);
+          if (
+            named !== null &&
+            failed?.md5 === named.md5 &&
+            failed.mtime === named.mtime
+          )
+            return yield* Effect.fail<KeepStop>("file-changed");
+          yield* download.pipe(
+            Effect.tapError((stop) =>
+              stop === "file-changed" && named !== null
+                ? Effect.sync(() => notTheFile.set(indexedKey, named))
+                : Effect.void,
+            ),
+          );
+        });
+
+      /**
        * Learns the size of a file before any file of the item downloads: the
-       * store answers a file it names, and the source of My Library the rest.
-       * Answers the download of what the store lacks, or null for a whole
-       * stored file.
+       * store answers a file it names, and the source of the item's library
+       * the rest. Answers the download of what the store lacks, or null for a
+       * whole stored file. A whole source is asked for the file only when its
+       * download starts, as the address it answers expires within a minute;
+       * it downloads the file in one request, under the limit that its size
+       * was checked against.
        */
       const sizeOf = Effect.fnUntraced(
         function* (
-          attachmentKey: string,
+          attachment: AttachmentRef,
           itemKey: string,
           report: (event: DownloadEvent) => Effect.Effect<void>,
         ): Effect.fn.Return<
           { readonly download: Effect.Effect<void, KeepStop> } | null,
           KeepStop | StoreFailed
         > {
+          const attachmentKey = attachment.key;
           const stored = yield* store.find(attachmentKey);
           if (Option.isSome(stored)) {
             const { file, owner } = stored.value;
@@ -336,51 +447,80 @@ export const layerKeepOnDevice = (
               return null;
             }
           }
-          const resolution = yield* fileSync.resolve("my-library");
+          const resolution = yield* fileSync.resolve(
+            attachment.groupID === null ? "my-library" : "group",
+          );
           if (resolution.kind !== "source")
             return yield* Effect.fail<KeepStop>("failed");
           const { source } = resolution;
           const need = yield* source.need;
-          if (need !== null) return yield* Effect.fail<KeepStop>(need.kind);
-          const answer = yield* source
-            .locate(attachmentKey)
-            .pipe(Effect.mapError((): KeepStop => "failed"));
-          if (answer.kind === "unavailable")
-            return yield* Effect.fail<KeepStop>(answer.reason.kind);
-          const located = answer.source;
-          if (located.kind !== "ranged")
-            return yield* Effect.fail<KeepStop>("failed");
-          if (
-            Option.isSome(stored) &&
-            (stored.value.file.md5 !== located.md5 ||
-              stored.value.file.size !== located.size)
-          )
-            yield* store.drop(stored.value.file);
-          const owner = { attachmentKey, itemKey, name: answer.name };
-          const presence = yield* storedPresence(store, located, owner);
-          yield* report({
-            kind: "start",
-            done: presentBytes(presence),
-            total: located.size,
+          if (need !== null)
+            return yield* Effect.fail(keepStopOf(source.id, need));
+          const located = Effect.gen(function* () {
+            const answer = yield* source
+              .locate(attachment)
+              .pipe(Effect.mapError((): KeepStop => "failed"));
+            if (answer.kind === "unavailable")
+              return yield* Effect.fail(keepStopOf(source.id, answer.reason));
+            const file = answer.source;
+            if (
+              Option.isSome(stored) &&
+              (stored.value.file.md5 !== file.md5 ||
+                stored.value.file.size !== file.size)
+            )
+              yield* store.drop(stored.value.file);
+            const owner = { attachmentKey, itemKey, name: answer.name };
+            const presence = yield* storedPresence(store, file, owner);
+            yield* report({
+              kind: "start",
+              done: presentBytes(presence),
+              total: file.size,
+            });
+            if (file.kind === "whole") {
+              const download = Effect.gen(function* () {
+                const bytes = yield* file.download.pipe(
+                  Effect.mapError((error) =>
+                    wholeStop(source.id, error.reason),
+                  ),
+                );
+                yield* writeWholeFile(
+                  { store, file, presence, bytes },
+                  (written) => report({ kind: "progress", bytes: written }),
+                );
+                const whole = yield* storedPresence(store, file, owner);
+                if (rangesToKeep(whole, file.size).length > 0)
+                  return yield* Effect.fail<KeepStop>("store-failed");
+                yield* report({ kind: "finish" });
+              }).pipe(
+                Effect.catchTag("StoreFailed", () =>
+                  Effect.fail<KeepStop>("store-failed"),
+                ),
+              );
+              return { download };
+            }
+            const download = fillFile(
+              { store, file, owner, presence, network: Effect.succeed(file) },
+              report,
+              options,
+            ).pipe(
+              Effect.mapError((error): KeepStop =>
+                error._tag === "SourceReadFailed"
+                  ? READ_STOP[error.reason]
+                  : "store-failed",
+              ),
+            );
+            return { download };
           });
-          const download = fillFile(
-            {
-              store,
-              file: located,
-              owner,
-              presence,
-              network: Effect.succeed(located),
-            },
-            report,
-            options,
+          if (source.shape === "ranged") return yield* located;
+          const download = Effect.flatMap(
+            located,
+            (next) => next.download,
           ).pipe(
-            Effect.mapError((error): KeepStop =>
-              error._tag === "SourceReadFailed"
-                ? READ_STOP[error.reason]
-                : "store-failed",
+            Effect.catchTag("StoreFailed", () =>
+              Effect.fail<KeepStop>("store-failed"),
             ),
           );
-          return { download };
+          return { download: unlessNotTheFile(attachment, download) };
         },
         Effect.catchTag("StoreFailed", () =>
           Effect.fail<KeepStop>("store-failed"),
@@ -421,8 +561,14 @@ export const layerKeepOnDevice = (
               onChange,
             );
           const sized: [string, Effect.Effect<void, KeepStop>][] = [];
+          const item = parseIndexedKey(itemKey);
+          const groupID = item?.groupID ?? null;
           for (const key of pdfs ?? []) {
-            const next = yield* sizeOf(key, itemKey, reportOf(key)).pipe(
+            const next = yield* sizeOf(
+              { key, groupID },
+              item?.key ?? itemKey,
+              reportOf(key),
+            ).pipe(
               Effect.catch((reason) =>
                 Effect.as(reportOf(key)({ kind: "fail", reason }), null),
               ),

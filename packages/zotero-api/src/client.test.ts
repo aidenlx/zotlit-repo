@@ -168,6 +168,79 @@ describe("the client", () => {
   });
 
   it.effect(
+    "reads the signed address of a file as the text that api.zotero.org answers under application/json, and its refusals",
+    () => {
+      const server = serve(({ url }) => {
+        const { pathname } = new URL(url);
+        if (pathname.startsWith("/users/5/"))
+          return new Response("https://files.zotero.net/abc/paper.pdf\n", {
+            status: 200,
+            headers: { "content-type": "application/json", backoff: "5" },
+          });
+        return new Response(pathname.includes("NOFILE01") ? "" : "Forbidden", {
+          status: pathname.includes("NOFILE01") ? 404 : 403,
+          headers: { "content-type": "text/plain" },
+        });
+      });
+      return server
+        .run(
+          Effect.gen(function* () {
+            const { webApi } = yield* makeClient(ZoteroWebApi, {
+              baseUrl: WEB_API_ORIGIN,
+            });
+            const address = yield* webApi.fileViewUrl({
+              params: {
+                libraryType: "users",
+                libraryID: 5,
+                itemKey: "AAAAAAAA",
+              },
+            });
+            const missing = yield* Effect.flip(
+              webApi.fileViewUrl({
+                params: {
+                  libraryType: "groups",
+                  libraryID: 12,
+                  itemKey: "NOFILE01",
+                },
+              }),
+            );
+            const forbidden = yield* Effect.flip(
+              webApi.fileViewUrl({
+                params: {
+                  libraryType: "groups",
+                  libraryID: 12,
+                  itemKey: "AAAAAAAA",
+                },
+              }),
+            );
+            return { address, missing, forbidden };
+          }),
+        )
+        .pipe(
+          Effect.map(({ address, missing, forbidden }) => {
+            expect(server.sent.map(({ url }) => url)).toEqual([
+              "https://api.zotero.org/users/5/items/AAAAAAAA/file/view/url",
+              "https://api.zotero.org/groups/12/items/NOFILE01/file/view/url",
+              "https://api.zotero.org/groups/12/items/AAAAAAAA/file/view/url",
+            ]);
+            expect({
+              address: { headers: address.headers, body: address.body },
+              missing,
+              forbidden,
+            }).toEqual({
+              address: {
+                headers: { backoff: "5" },
+                body: "https://files.zotero.net/abc/paper.pdf\n",
+              },
+              missing: { _tag: "NotFound", text: "" },
+              forbidden: { _tag: "Forbidden", text: "Forbidden" },
+            });
+          }),
+        );
+    },
+  );
+
+  it.effect(
     "sends the Local API and Better BibTeX requests to the port of Zotero",
     () => {
       const server = serve(({ url }) =>

@@ -12,6 +12,7 @@
         "effectFn": ["inferred-span"],
         "allowedUnstableApis": [
           "effect/crypto/SecureRandom#uuidV4Unsafe",
+          "effect/http",
           "effect/rpc",
           "effect/workers"
         ]

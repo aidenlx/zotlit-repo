@@ -2,13 +2,14 @@ import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 import type {
+  CloudPlan,
   FileSyncSource,
   FileSyncSourceId,
   LibraryKind,
   SourceResolution,
 } from "./file-sync.ts";
 import {
-  DEFAULT_FILE_SYNC_SOURCE,
+  defaultFileSyncSource,
   FILE_SYNC_SOURCES,
   fileSyncChoiceOf,
   resolveFileSource,
@@ -35,6 +36,7 @@ type Row = readonly [
   library: LibraryKind,
   stored: FileSyncSourceId | null,
   offered: readonly FileSyncSourceId[],
+  byDefault: FileSyncSourceId,
   reads: string,
 ];
 
@@ -44,39 +46,102 @@ const BOTH = ["zotero-storage", "zotlit-cloud"] as const;
 
 const TABLE: readonly Row[] = [
   // A build that offers no source: a release build has no ZotLit Cloud.
-  ["my-library", null, [], "no-source"],
-  ["my-library", "zotlit-cloud", [], "no-source"],
-  ["group", null, [], "no-source"],
+  ["my-library", null, [], "zotlit-cloud", "no-source"],
+  ["my-library", "zotlit-cloud", [], "zotlit-cloud", "no-source"],
+  ["group", null, [], "zotlit-cloud", "no-source"],
   // ZotLit Cloud is the only source.
-  ["my-library", null, CLOUD, "zotlit-cloud"],
-  ["my-library", "zotlit-cloud", CLOUD, "zotlit-cloud"],
-  ["my-library", "webdav", CLOUD, "zotlit-cloud, fell back from webdav"],
+  ["my-library", null, CLOUD, "zotlit-cloud", "zotlit-cloud"],
+  ["my-library", "zotlit-cloud", CLOUD, "zotlit-cloud", "zotlit-cloud"],
+  [
+    "my-library",
+    "webdav",
+    CLOUD,
+    "zotlit-cloud",
+    "zotlit-cloud, fell back from webdav",
+  ],
   [
     "my-library",
     "zotero-storage",
     CLOUD,
+    "zotlit-cloud",
     "zotlit-cloud, fell back from zotero-storage",
   ],
-  ["group", null, CLOUD, "unregistered zotero-storage"],
-  ["group", "zotlit-cloud", CLOUD, "unregistered zotero-storage"],
+  ["group", null, CLOUD, "zotlit-cloud", "unregistered zotero-storage"],
+  [
+    "group",
+    "zotlit-cloud",
+    CLOUD,
+    "zotlit-cloud",
+    "unregistered zotero-storage",
+  ],
   // Builds that offer more sources.
-  ["my-library", null, BOTH, "zotlit-cloud"],
-  ["my-library", "zotero-storage", BOTH, "zotero-storage"],
-  ["my-library", "webdav", BOTH, "zotlit-cloud, fell back from webdav"],
-  ["my-library", "webdav", ALL, "webdav"],
-  ["group", "webdav", ALL, "zotero-storage"],
-  ["my-library", "webdav", ["zotero-storage"], "unregistered webdav"],
+  ["my-library", null, BOTH, "zotlit-cloud", "zotlit-cloud"],
+  ["my-library", "zotero-storage", BOTH, "zotlit-cloud", "zotero-storage"],
+  [
+    "my-library",
+    "webdav",
+    BOTH,
+    "zotlit-cloud",
+    "zotlit-cloud, fell back from webdav",
+  ],
+  ["my-library", "webdav", ALL, "zotlit-cloud", "webdav"],
+  ["group", "webdav", ALL, "zotlit-cloud", "zotero-storage"],
+  [
+    "my-library",
+    "webdav",
+    ["zotero-storage"],
+    "zotlit-cloud",
+    "unregistered webdav",
+  ],
+  // With no ZotLit Cloud that can read, Zotero storage is the default.
+  ["my-library", null, ["zotero-storage"], "zotero-storage", "zotero-storage"],
+  [
+    "my-library",
+    "zotlit-cloud",
+    ["zotero-storage"],
+    "zotero-storage",
+    "zotero-storage, fell back from zotlit-cloud",
+  ],
+  [
+    "my-library",
+    "webdav",
+    ["zotero-storage"],
+    "zotero-storage",
+    "zotero-storage, fell back from webdav",
+  ],
+  ["my-library", null, BOTH, "zotero-storage", "zotero-storage"],
+  ["my-library", "zotlit-cloud", BOTH, "zotero-storage", "zotlit-cloud"],
+  ["group", null, ["zotero-storage"], "zotero-storage", "zotero-storage"],
 ];
 
 it("answers the source for each library kind, choice and build", () => {
   expect(
-    TABLE.map(([library, stored, ids]) => [
+    TABLE.map(([library, stored, ids, byDefault]) => [
       library,
       stored,
       ids,
-      answer(resolveFileSource(library, stored, offer(ids))),
+      byDefault,
+      answer(resolveFileSource(library, { stored, byDefault }, offer(ids))),
     ]),
   ).toEqual(TABLE);
+});
+
+const DEFAULTS: readonly (readonly [
+  plan: CloudPlan | null,
+  reads: FileSyncSourceId,
+])[] = [
+  // A build with no ZotLit Cloud.
+  [null, "zotero-storage"],
+  ["signed-out", "zotero-storage"],
+  ["none", "zotero-storage"],
+  ["unknown", "zotlit-cloud"],
+  ["active", "zotlit-cloud"],
+];
+
+it("reads My Library with no choice from ZotLit Cloud only when it can read for the account", () => {
+  expect(DEFAULTS.map(([plan]) => [plan, defaultFileSyncSource(plan)])).toEqual(
+    DEFAULTS,
+  );
 });
 
 const subsets = <A>(items: readonly A[]): A[][] =>
@@ -88,15 +153,22 @@ const subsets = <A>(items: readonly A[]): A[][] =>
 it("never answers a source that the build does not offer", () => {
   const answers = (["my-library", "group"] as const).flatMap((library) =>
     [null, ...ALL].flatMap((stored) =>
-      subsets(ALL).map((ids) => {
-        const offered = offer(ids);
-        const resolution = resolveFileSource(library, stored, offered);
-        return {
-          id: resolution.kind === "source" ? resolution.source.id : null,
-          offered:
-            resolution.kind !== "source" || offered.includes(resolution.source),
-        };
-      }),
+      subsets(ALL).flatMap((ids) =>
+        ALL.map((byDefault) => {
+          const offered = offer(ids);
+          const resolution = resolveFileSource(
+            library,
+            { stored, byDefault },
+            offered,
+          );
+          return {
+            id: resolution.kind === "source" ? resolution.source.id : null,
+            offered:
+              resolution.kind !== "source" ||
+              offered.includes(resolution.source),
+          };
+        }),
+      ),
     ),
   );
   expect({
@@ -111,7 +183,6 @@ it("reads a choice from a device key, and no choice from any other value", () =>
       fileSyncChoiceOf(raw),
     ),
   ).toEqual([...ALL, null, null, null, null, null]);
-  expect(DEFAULT_FILE_SYNC_SOURCE).toBe("zotlit-cloud");
 });
 
 it.effect(

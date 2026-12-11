@@ -1,9 +1,15 @@
 import { expect, it } from "@effect/vitest";
 import type { Scope } from "effect";
-import { Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 // @vitest-environment happy-dom
-import type { App, PluginManifest } from "obsidian";
+import { createHash } from "node:crypto";
+import type {
+  App,
+  PluginManifest,
+  RequestUrlParam,
+  RequestUrlResponse,
+} from "obsidian";
 import { afterEach, vi } from "vitest";
 
 import { AccountApiFailed } from "@zotlit/account/core/api.ts";
@@ -34,6 +40,7 @@ import {
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
@@ -51,14 +58,27 @@ import type {
   FileIdentity,
   RangedSource,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  Md5,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   AttachmentStore,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  FakeZoteroApi,
+  READ_ALL_ACCESS,
+} from "@zotlit/web-library/fake-zotero-api";
+import type { Group } from "@zotlit/zotero-api";
+import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
-import { mobileFileSources } from "./file-sync.ts";
+import {
+  mobileDefaultSource,
+  mobileFileSources,
+  ZoteroStorageNetwork,
+} from "./file-sync.ts";
 import type { OpenRefusal } from "./open-attachment.ts";
 import {
   EVICT_AFTER_OPEN,
@@ -104,6 +124,7 @@ afterEach(() => {
 const titleAndLabels = (refusal: OpenRefusal) => {
   const notice = refusalNotice(refusal, {
     web: WEB,
+    cloud: false,
     signIn: () => {},
     open: () => {},
   });
@@ -116,7 +137,7 @@ it.each<[OpenRefusal, string[]]>([
     [m.notice_open_mobile_group_library(), m.notice_open_mobile_web_action()],
   ],
   [
-    { kind: "not-in-source" },
+    { kind: "not-in-source", source: "zotlit-cloud" },
     [m.notice_open_mobile_not_in_cloud(), m.notice_open_mobile_web_action()],
   ],
   [
@@ -135,7 +156,45 @@ it.each<[OpenRefusal, string[]]>([
     { kind: "signed-out" },
     [m.notice_open_mobile_signed_out(), m.settings_account_sign_in_action()],
   ],
-  [{ kind: "offline" }, [m.notice_open_mobile_offline()]],
+  [
+    { kind: "offline", source: "zotlit-cloud" },
+    [m.notice_open_mobile_offline()],
+  ],
+  [
+    { kind: "offline", source: "zotero-storage" },
+    [m.notice_open_mobile_zotero_storage_offline()],
+  ],
+  [
+    { kind: "not-in-source", source: "zotero-storage" },
+    [
+      m.notice_open_mobile_not_in_zotero_storage(),
+      m.notice_open_mobile_web_action(),
+    ],
+  ],
+  [
+    {
+      kind: "over-size-limit",
+      size: 30 * 1024 * 1024,
+      limit: 20 * 1024 * 1024,
+    },
+    [
+      m.notice_open_mobile_over_size({ limit: 20 }),
+      m.notice_open_mobile_web_action(),
+    ],
+  ],
+  [
+    { kind: "no-file-access" },
+    [
+      m.notice_open_mobile_no_file_access(),
+      m.notice_open_mobile_key_settings_action(),
+    ],
+  ],
+  [
+    { kind: "no-api-key" },
+    [m.notice_open_mobile_no_api_key(), m.notice_open_mobile_web_action()],
+  ],
+  [{ kind: "rate-limited" }, [m.notice_open_mobile_rate_limited()]],
+  [{ kind: "file-changed" }, [m.notice_open_mobile_file_changed()]],
   [
     { kind: "reader", status: "install" },
     [
@@ -168,10 +227,32 @@ it.each<[OpenRefusal, string[]]>([
   expect(titleAndLabels(refusal)).toEqual(expected);
 });
 
+it("names ZotLit Cloud in the notice of a file over the limit only on a build that has it", () => {
+  const over = {
+    kind: "over-size-limit",
+    size: null,
+    limit: 20 * 1024 * 1024,
+  } as const;
+  const linesOf = (cloud: boolean) =>
+    refusalNotice(over, { web: WEB, cloud, signIn: () => {}, open: () => {} })
+      .lines ?? [];
+  expect({ release: linesOf(false), cloud: linesOf(true) }).toEqual({
+    release: [],
+    cloud: [m.notice_open_mobile_over_size_cloud()],
+  });
+  expect(
+    [
+      m.notice_open_mobile_over_size({ limit: 20 }),
+      m.notice_open_mobile_no_api_key(),
+      m.notice_open_mobile_not_in_zotero_storage(),
+    ].filter((text) => text.includes("ZotLit Cloud")),
+  ).toEqual([]);
+});
+
 it("offers zotero.org only where the library has a page for the attachment", () => {
   const notice = refusalNotice(
-    { kind: "not-in-source" },
-    { web: null, signIn: () => {}, open: () => {} },
+    { kind: "not-in-source", source: "zotlit-cloud" },
+    { web: null, cloud: false, signIn: () => {}, open: () => {} },
   );
   expect(notice.actions).toEqual([]);
 });
@@ -181,6 +262,7 @@ it("sends each action of a notice where it names", () => {
   let signIns = 0;
   const actions = {
     web: WEB,
+    cloud: false,
     signIn: () => {
       signIns++;
     },
@@ -189,7 +271,7 @@ it("sends each action of a notice where it names", () => {
     },
   };
   for (const refusal of [
-    { kind: "not-in-source" },
+    { kind: "not-in-source", source: "zotlit-cloud" },
     { kind: "plan-required" },
     { kind: "signed-out" },
     { kind: "reader", status: "install" },
@@ -273,6 +355,67 @@ const failingFind = (errorName?: string): Store => ({
     ),
 });
 
+const STORAGE_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(PDF).digest("hex"),
+);
+const ZOTERO_KEY = "k3yOfTheSandboxReader012";
+
+/** The device keys of a user who chose ZotLit Cloud for My Library. */
+const cloudChosen = () =>
+  new Map<string, unknown>([[FILE_SYNC_SOURCE_KEY, "zotlit-cloud"]]);
+
+/**
+ * Zotero storage as the fake Web API serves it: the PDF is the file of the
+ * attachment in My Library and in group 7, and `network` reaches it as the
+ * phone does, the Web API by fetch and the file host by requestUrl.
+ */
+function zoteroStand() {
+  const api = new FakeZoteroApi({
+    userID: 7654321,
+    username: "Sandbox Reader",
+  });
+  api.addKey(ZOTERO_KEY, READ_ALL_ACCESS);
+  const group = api.addGroup({
+    ...(publicGroup.group as Group),
+    id: 7,
+    data: { ...(publicGroup.group as Group).data, id: 7 },
+  });
+  for (const library of [api.user, group])
+    library.putItem(
+      {
+        key: "ABCD2345",
+        itemType: "attachment",
+        linkMode: "imported_file",
+        contentType: "application/pdf",
+        filename: "Zotero 2020.pdf",
+      },
+      {},
+      { file: { size: PDF.byteLength, bytes: PDF } },
+    );
+  const send = async ({
+    url,
+    method,
+    headers,
+  }: RequestUrlParam): Promise<RequestUrlResponse> => {
+    const response = await api.handle(new Request(url, { method, headers }));
+    return {
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      arrayBuffer: await response.arrayBuffer(),
+      json: undefined,
+      text: "",
+    };
+  };
+  return {
+    api,
+    access: { apiKey: Redacted.make(ZOTERO_KEY), baseUrl: api.baseUrl },
+    network: Layer.succeed(ZoteroStorageNetwork, {
+      fetch: async (input, init) => api.handle(new Request(input, init)),
+      files: requestUrlHttpClient(send),
+    }),
+  };
+}
+
 interface Stand {
   /** The folder of the store; an empty one by default. */
   readonly folder?: MemoryStoreFolder;
@@ -297,8 +440,10 @@ interface Stand {
   readonly whileShowing?: () => Promise<void>;
   /** The device keys of the vault; none by default. */
   readonly device?: Map<string, unknown>;
-  /** Sources that the build offers besides those of a Mobile build. */
+  /** Sources that the build offers besides those of a Mobile build, or in place of one with the same id. */
   readonly sources?: readonly FileSyncSource[];
+  /** The online library has an API key; by default it has. */
+  readonly apiKey?: boolean;
 }
 
 function standOf(stand: Stand) {
@@ -306,6 +451,7 @@ function standOf(stand: Stand) {
   const opened: { source: DocumentSource; options: unknown }[] = [];
   const locates: string[] = [];
   const evictions = { count: 0 };
+  const syncs = { count: 0 };
   const resolvers: SourceResolver[] = [];
   const api = stubService<ReaderApi>("ReaderApi", {
     addSourceResolver: (resolver) => {
@@ -341,12 +487,15 @@ function standOf(stand: Stand) {
       ? Layer.succeed(AttachmentStore, stand.store)
       : Layer.effect(AttachmentStore, makeFileStore(folder));
   const device = stand.device ?? new Map<string, unknown>();
+  const extra = stand.sources ?? [];
   const fileSync = layerFileSync(
     Effect.map(mobileFileSources, (sources) => [
-      ...sources,
-      ...(stand.sources ?? []),
+      ...sources.filter(({ id }) => !extra.some((other) => other.id === id)),
+      ...extra,
     ]),
+    mobileDefaultSource,
   ).pipe(Layer.provide(layerFileHttpClient));
+  const zotero = zoteroStand();
   const layer = layerMobileTargetOpener.pipe(
     Layer.provide(fileSync),
     Layer.provide([
@@ -378,7 +527,17 @@ function standOf(stand: Stand) {
       Layer.succeed(
         LibrarySource,
         stubService<LibrarySource["Service"]>("LibrarySource", {
+          syncNow: Effect.sync(() => {
+            syncs.count++;
+          }),
+          webApi: Effect.succeed(stand.apiKey === false ? null : zotero.access),
           reads: stubService<LibrarySource["Service"]["reads"]>("ZoteroReads", {
+            AttachmentFile: (() =>
+              Effect.succeed({
+                md5: STORAGE_MD5,
+                mtime: 1_700_000_000_000,
+                size: PDF.byteLength,
+              })) as LibrarySource["Service"]["reads"]["AttachmentFile"],
             SourceIdentity: (() =>
               Effect.succeed({
                 kind: "web-api",
@@ -386,7 +545,7 @@ function standOf(stand: Stand) {
                 userID: 7654321,
                 username: "Sandbox Reader",
               })) as LibrarySource["Service"]["reads"]["SourceIdentity"],
-            AttachmentSources: (() =>
+            AttachmentSources: (({ attachmentKeys }) =>
               stand.replicaFails
                 ? Effect.fail(
                     DbUnavailable.make({
@@ -395,12 +554,14 @@ function standOf(stand: Stand) {
                   )
                 : Effect.succeed(
                     stubService<AnnotationSources>("AnnotationSources", {
-                      attachments: [
+                      attachments: attachmentKeys.map((indexedKey) =>
                         stubService<Attachment>("Attachment", {
-                          indexedKey: "ABCD2345",
+                          indexedKey,
                           parentItemID: 7,
+                          linkMode: 0,
+                          path: "storage:Zotero 2020.pdf",
                         }),
-                      ],
+                      ),
                       parentItems: [
                         stubService<Item>("Item", {
                           itemID: 7,
@@ -465,7 +626,16 @@ function standOf(stand: Stand) {
       ),
     ]),
   );
-  return { layer, notifier, opened, locates, resolvers, evictions };
+  return {
+    layer: layer.pipe(Layer.provide(zotero.network)),
+    notifier,
+    opened,
+    locates,
+    resolvers,
+    evictions,
+    syncs,
+    zotero: zotero.api,
+  };
 }
 
 /** Reads each range of `stand.reads` from a ranged source. */
@@ -492,7 +662,8 @@ const titlesOf = (notifier: ReturnType<typeof testNotifier>) =>
   );
 
 function openWith(target: OpenTarget, stand: Stand = {}) {
-  const { layer, notifier, opened, locates, evictions } = standOf(stand);
+  const { layer, notifier, opened, locates, evictions, syncs, zotero } =
+    standOf(stand);
   return Effect.gen(function* () {
     const opener = yield* TargetOpener;
     const outcomes: OpenOutcome[] = [];
@@ -517,6 +688,8 @@ function openWith(target: OpenTarget, stand: Stand = {}) {
       reads,
       evictionsAtOpen,
       evictions: evictions.count,
+      syncs: syncs.count,
+      zotero: zotero.requests,
     };
   }).pipe(Effect.provide(layer));
 }
@@ -613,79 +786,119 @@ it.effect(
 );
 
 it.effect(
-  "refuses with no request to ZotLit Cloud a build with no ZotLit Cloud before any other check, then an attachment of a group library, then a signed-out account",
+  "opens My Library from Zotero storage on a release build and for a user ZotLit Cloud cannot read for, a group library from Zotero storage always, and ZotLit Cloud with no plan known to be missing",
   () =>
     Effect.gen(function* () {
       const group = {
         kind: "attachment",
         attachmentKey: "ABCD2345g7",
       } as const;
+      serveR2();
       const cases = {
-        noCloud: yield* openWith(ANNOTATION, { cloud: false }),
-        noCloudNoReader: yield* openWith(ANNOTATION, {
-          cloud: false,
-          reader: "absent",
-        }),
-        noCloudGroup: yield* openWith(group, { cloud: false }),
-        group: yield* openWith(group, { plan: "signed-out", reader: "absent" }),
-        signedOut: yield* openWith(ANNOTATION, {
-          plan: "signed-out",
-          reader: "absent",
-        }),
+        release: yield* openWith(ANNOTATION, { cloud: false }),
+        releaseGroup: yield* openWith(group, { cloud: false }),
+        signedOut: yield* openWith(ANNOTATION, { plan: "signed-out" }),
+        noPlan: yield* openWith(ANNOTATION, { plan: "none" }),
+        group: yield* openWith(group),
+        active: yield* openWith(ANNOTATION, { plan: "active" }),
+        unknown: yield* openWith(ANNOTATION, { plan: "unknown" }),
       };
 
       expect(
         Object.fromEntries(
           Object.entries(cases).map(
-            ([name, { titles, locates, opened, outcome, notices }]) => [
+            ([name, { titles, locates, opened, outcome, zotero }]) => [
               name,
               {
                 titles,
-                actions: notices[0]?.actions?.length ?? 0,
-                locates: locates.length,
-                opened: opened.length,
+                cloud: locates.length,
+                zotero: zotero
+                  .filter(({ path }) => path.endsWith("/file/view/url"))
+                  .map(({ path }) => path),
+                name: opened[0]?.source.name,
                 outcome,
               },
             ],
           ),
         ),
       ).toEqual({
-        noCloud: {
-          titles: [m.notice_open_mobile_unsupported()],
-          actions: 1,
-          locates: 0,
-          opened: 0,
-          outcome: { kind: "failed" },
+        release: {
+          titles: [],
+          cloud: 0,
+          zotero: ["/users/7654321/items/ABCD2345/file/view/url"],
+          name: "Zotero 2020.pdf",
+          outcome: { kind: "reader" },
         },
-        noCloudNoReader: {
-          titles: [m.notice_open_mobile_unsupported()],
-          actions: 1,
-          locates: 0,
-          opened: 0,
-          outcome: { kind: "failed" },
-        },
-        noCloudGroup: {
-          titles: [m.notice_open_mobile_unsupported()],
-          actions: 1,
-          locates: 0,
-          opened: 0,
-          outcome: { kind: "failed" },
-        },
-        group: {
-          titles: [m.notice_open_mobile_group_library()],
-          actions: 1,
-          locates: 0,
-          opened: 0,
-          outcome: { kind: "failed" },
+        releaseGroup: {
+          titles: [],
+          cloud: 0,
+          zotero: ["/groups/7/items/ABCD2345/file/view/url"],
+          name: "Zotero 2020.pdf",
+          outcome: { kind: "reader" },
         },
         signedOut: {
-          titles: [m.notice_open_mobile_signed_out()],
-          actions: 1,
-          locates: 0,
-          opened: 0,
-          outcome: { kind: "failed" },
+          titles: [],
+          cloud: 0,
+          zotero: ["/users/7654321/items/ABCD2345/file/view/url"],
+          name: "Zotero 2020.pdf",
+          outcome: { kind: "reader" },
+        },
+        noPlan: {
+          titles: [],
+          cloud: 0,
+          zotero: ["/users/7654321/items/ABCD2345/file/view/url"],
+          name: "Zotero 2020.pdf",
+          outcome: { kind: "reader" },
+        },
+        group: {
+          titles: [],
+          cloud: 0,
+          zotero: ["/groups/7/items/ABCD2345/file/view/url"],
+          name: "Zotero 2020.pdf",
+          outcome: { kind: "reader" },
+        },
+        active: {
+          titles: [],
+          cloud: 1,
+          zotero: [],
+          name: "Lovelace 2020.pdf",
+          outcome: { kind: "reader" },
+        },
+        unknown: {
+          titles: [],
+          cloud: 1,
+          zotero: [],
+          name: "Lovelace 2020.pdf",
+          outcome: { kind: "reader" },
         },
       });
+    }),
+);
+
+it.effect(
+  "refuses with no request a signed-out account that chose ZotLit Cloud, and a Zotero storage with no API key",
+  () =>
+    Effect.gen(function* () {
+      const signedOut = yield* openWith(ANNOTATION, {
+        plan: "signed-out",
+        reader: "absent",
+        device: cloudChosen(),
+      });
+      const noKey = yield* openWith(ANNOTATION, {
+        cloud: false,
+        apiKey: false,
+        reader: "absent",
+      });
+      expect(
+        [signedOut, noKey].map(({ titles, locates, zotero, outcome }) => [
+          titles,
+          locates.length + zotero.length,
+          outcome,
+        ]),
+      ).toEqual([
+        [[m.notice_open_mobile_signed_out()], 0, { kind: "failed" }],
+        [[m.notice_open_mobile_no_api_key()], 0, { kind: "failed" }],
+      ]);
     }),
 );
 
@@ -761,13 +974,17 @@ it.effect(
     Effect.gen(function* () {
       const planEnded = yield* openWith(ANNOTATION, {
         plan: "none",
+        device: cloudChosen(),
         locate: () =>
           Effect.succeed({
             kind: "unavailable",
             reason: { kind: "plan-required" },
           }),
       });
-      const boughtJustNow = yield* openWith(ANNOTATION, { plan: "none" });
+      const boughtJustNow = yield* openWith(ANNOTATION, {
+        plan: "none",
+        device: cloudChosen(),
+      });
       const notReadYet = yield* openWith(ANNOTATION, { plan: "unknown" });
 
       expect({
@@ -1177,7 +1394,10 @@ it.effect(
   "refuses a restore with the text of the notice that a tap shows, and shows no notice",
   () =>
     Effect.gen(function* () {
-      const signedOut = yield* restoreWith("ABCD2345", { plan: "signed-out" });
+      const signedOut = yield* restoreWith("ABCD2345", {
+        plan: "signed-out",
+        device: cloudChosen(),
+      });
       const offline = yield* restoreWith("ABCD2345", {
         locate: () =>
           Effect.succeed({ kind: "unavailable", reason: { kind: "offline" } }),
@@ -1229,7 +1449,10 @@ it.effect(
       const once = yield* openWith(ANNOTATION);
       const twice = yield* openWith(ANNOTATION, { times: 2 });
       const notShown = yield* openWith(ANNOTATION, { shows: false });
-      const refused = yield* openWith(ANNOTATION, { cloud: false });
+      const refused = yield* openWith(ANNOTATION, {
+        cloud: false,
+        apiKey: false,
+      });
       const noReader = yield* openWith(ANNOTATION, { reader: "absent" });
       expect([
         [once.evictionsAtOpen, once.evictions],
@@ -1348,7 +1571,7 @@ function otherSource(asked: string[]): FileSyncSource {
     id: "webdav",
     shape: "ranged",
     need: Effect.succeed(null),
-    locate: (key) =>
+    locate: ({ key }) =>
       Effect.sync(() => {
         asked.push(key);
         return { kind: "file", name: "WebDAV 2020.pdf", source: ranged };
@@ -1414,6 +1637,173 @@ it.effect(
         ],
         locates: ["ABCD2345", "ABCD2345"],
         stored: "webdav",
+      });
+    }),
+);
+
+/**
+ * Zotero storage as a whole source that holds the PDF: each locate and each
+ * download is counted, and `download` answers what the source downloads.
+ */
+function storageSource(
+  counts: { locates: number; downloads: number },
+  download: Effect.Effect<Uint8Array, SourceReadFailed> = Effect.succeed(PDF),
+): FileSyncSource {
+  return {
+    id: "zotero-storage",
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: () =>
+      Effect.sync(() => {
+        counts.locates++;
+        return {
+          kind: "file",
+          name: "Storage 2020.pdf",
+          source: {
+            kind: "whole",
+            md5: MD5,
+            size: PDF.byteLength,
+            download: Effect.suspend(() => {
+              counts.downloads++;
+              return download;
+            }),
+          },
+        };
+      }),
+  };
+}
+
+const fromStorage = (
+  counts: { locates: number; downloads: number },
+  stand: Stand = {},
+): Stand => ({
+  device: new Map([[FILE_SYNC_SOURCE_KEY, "zotero-storage"]]),
+  ...stand,
+  sources: [storageSource(counts)],
+});
+
+it.effect(
+  "downloads a whole file once, writes it into the store, and opens it from the store as a whole stored file opens; the next open asks no source",
+  () =>
+    Effect.gen(function* () {
+      const counts = { locates: 0, downloads: 0 };
+      const folder = memoryStoreFolder();
+      const stand = fromStorage(counts, {
+        folder,
+        reads: [[0, PDF.byteLength]],
+      });
+      const first = yield* openWith(ANNOTATION, stand);
+      const afterFirst = { ...counts };
+      const second = yield* openWith(ANNOTATION, stand);
+      const stored = yield* storedIn(folder);
+
+      expect({
+        first: [first.outcome, first.titles, first.opened[0]?.source.kind],
+        name: first.opened[0]?.source.name,
+        reads: first.reads,
+        afterFirst,
+        second: [second.outcome, second.reads],
+        counts,
+        cloud: first.locates.length + second.locates.length,
+        stored,
+      }).toEqual({
+        first: [{ kind: "reader" }, [], "ranged"],
+        name: "Storage 2020.pdf",
+        reads: [PDF],
+        afterFirst: { locates: 1, downloads: 1 },
+        second: [{ kind: "reader" }, [PDF]],
+        counts: { locates: 1, downloads: 1 },
+        cloud: 0,
+        stored: {
+          found: Option.some({
+            file: FILE,
+            owner: { ...STORED_OWNER, name: "Storage 2020.pdf" },
+          }),
+          old: false,
+          current: true,
+        },
+      });
+    }),
+);
+
+it.effect(
+  "hands the Reader the downloaded file as a whole source only when the store fails",
+  () =>
+    Effect.gen(function* () {
+      const counts = { locates: 0, downloads: 0 };
+      const { outcome, opened } = yield* openWith(
+        ANNOTATION,
+        fromStorage(counts, { store: failingFind() }),
+      );
+      const [shown] = opened;
+      if (shown?.source.kind !== "whole")
+        return expect.fail("the Reader got no whole source");
+      const bytes = yield* Effect.promise(() =>
+        shown.source.kind === "whole"
+          ? shown.source.read(new AbortController().signal)
+          : Promise.reject(new Error("not whole")),
+      );
+      expect({ outcome, bytes, counts }).toEqual({
+        outcome: { kind: "reader" },
+        bytes: PDF,
+        counts: { locates: 1, downloads: 1 },
+      });
+    }),
+);
+
+it.effect("opens a whole stored file while signed out, with no request", () =>
+  Effect.gen(function* () {
+    const folder = yield* filled(memoryStoreFolder(), FILE, [
+      [0, PDF.byteLength],
+    ]);
+    const { outcome, titles, locates, reads } = yield* openWith(ANNOTATION, {
+      folder,
+      plan: "signed-out",
+      reads: [[0, PDF.byteLength]],
+    });
+    expect({ outcome, titles, locates: locates.length, reads }).toEqual({
+      outcome: { kind: "reader" },
+      titles: [],
+      locates: 0,
+      reads: [PDF],
+    });
+  }),
+);
+
+it.effect(
+  "downloads nothing while the Reader cannot show the file, and tells a changed file with a sync of the library, and offline by its source",
+  () =>
+    Effect.gen(function* () {
+      const noReader = { locates: 0, downloads: 0 };
+      const absent = yield* openWith(
+        ANNOTATION,
+        fromStorage(noReader, { reader: "absent" }),
+      );
+      const failing = (reason: "changed" | "offline") => {
+        const counts = { locates: 0, downloads: 0 };
+        return openWith(ANNOTATION, {
+          ...fromStorage(counts),
+          sources: [
+            storageSource(
+              counts,
+              Effect.fail(SourceReadFailed.make({ reason, message: reason })),
+            ),
+          ],
+        });
+      };
+      const changed = yield* failing("changed");
+      const offline = yield* failing("offline");
+      expect({
+        absent: [absent.titles, noReader],
+        changed: [changed.titles, changed.syncs, changed.opened.length],
+        offline: [offline.titles, offline.syncs],
+      }).toEqual({
+        absent: [
+          [m.notice_open_mobile_reader_install()],
+          { locates: 1, downloads: 0 },
+        ],
+        changed: [[m.notice_open_mobile_file_changed()], 1, 0],
+        offline: [[m.notice_open_mobile_zotero_storage_offline()], 0],
       });
     }),
 );
