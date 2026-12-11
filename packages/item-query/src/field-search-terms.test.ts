@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
 import { fieldSearchTerms, matchesSearchTerm } from "./field-search-terms.ts";
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "./index.ts";
 
 const offers = (
   dataset: Parameters<typeof fieldSearchTerms>[0],
@@ -13,7 +14,30 @@ const offers = (
     matchesSearchTerm(term, query),
   );
 
+/** The fields that had no Search Terms when this test came: each new field gets its words. */
+const FIELDS_WITHOUT_TERMS: Readonly<
+  Record<Parameters<typeof fieldSearchTerms>[0], readonly string[]>
+> = {
+  items: ["custom", "attachments", "annotations", "notes"],
+  attachments: ["annotations", "item"],
+  annotations: ["position", "attachment", "item"],
+};
+
 describe("fieldSearchTerms", () => {
+  it.each([ITEMS, ATTACHMENTS, ANNOTATIONS])(
+    "gives each field of the $noun dataset words beside its name",
+    (dataset) => {
+      expect(
+        dataset.names.filter((name) =>
+          fieldSearchTerms(dataset.id, name).every(
+            (term) => term === name.toLowerCase(),
+          ),
+        ),
+        "Give each new field its Search Terms in src/field-search-terms.ts. When you give words to a field of FIELDS_WITHOUT_TERMS, remove it from that list.",
+      ).toEqual(FIELDS_WITHOUT_TERMS[dataset.id]);
+    },
+  );
+
   it("builds the terms of a path once", () => {
     expect(fieldSearchTerms("items", "publicationTitle")).toBe(
       fieldSearchTerms("items", "publicationTitle"),

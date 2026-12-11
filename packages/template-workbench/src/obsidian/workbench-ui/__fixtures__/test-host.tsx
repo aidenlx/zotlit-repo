@@ -2,7 +2,8 @@ import type { RenderRequest } from "#core/render/request.ts";
 import type { TemplateRenderResult } from "#core/render/result.ts";
 import { Effect, Layer, Queue } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { makeAtomRegistry } from "@zotlit/plugin-kernel/atom-registry.ts";
 import { Scope } from "obsidian";
 import type { App } from "obsidian";
 import { useEffect, useRef } from "react";
@@ -232,10 +233,7 @@ export function mount(
 ): Mounted {
   const host = fakeHost();
   const controller = new WorkbenchDocumentController(source);
-  const registry = AtomRegistry.make({
-    defaultIdleTTL: 0,
-    timeoutResolution: 1,
-  });
+  const registry = makeAtomRegistry({ idleTTL: 0 });
   const editor = createWorkbenchEditor({
     host,
     controller,

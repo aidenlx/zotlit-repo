@@ -44,7 +44,7 @@ const layerNodeReplicaRoot = Layer.effect(
     const userData = () => requireElectronRemote().app.getPath("userData");
     let startedWithSearch: boolean | null = null;
     return ReplicaRoot.of({
-      startWeb: Effect.fn("ReplicaRoot.startReplica")(function* (config) {
+      startWeb: Effect.fn("ReplicaRoot.startWeb")(function* (config) {
         const [{ startReplicaWorker }, source] = yield* Effect.promise(() =>
           Promise.all([
             import("@zotlit/zotero-reads/client/web-worker.ts"),

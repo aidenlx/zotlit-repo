@@ -152,6 +152,16 @@ ZotLit Reader alone runs these PDF reader pages in a vault of its own, with no Z
 
 `tools-for-thought.md` checks Template Data Explorer permissions in its **Template Data Explorer permissions** section: Liquid-only actions, enabling and removing JavaScript permission with an open Explorer, separate searches in two leaves, and cleanup after both leaves close.
 
+`literature-note-citation-test.md` checks how **Export note with citations** reads Literature Note wikilinks as citations: a plain wikilink, a repeated source that keeps one reference number, Citation Fragments for a locator, author-in-text, suppress-author, a prefix and suffix, and a locator label, a Citation Run with and without fragments, an ordinary wikilink and an embed that stay links, an alias that changes only what Obsidian shows, a `#cite:` fragment on an ordinary note that stops the export, and a paragraph with both kinds of wikilink. Open the page in the default `configured` Vault Case and export it as for `pandoc-export.md`; each section states its expected result.
+
+`wikilink-display-test.md` checks how Live Preview and reading mode show Literature Note wikilinks as citations: links with no fragment, a note whose Item has no native Citation Key, each Citation Fragment, malformed fragments that show raw, links that stay untouched (an alias, heading and block subpaths, embeds, and links to no Literature Note), reveal on cursor and selection contact, links at boundary positions, in a `%%` comment or left out of the metadata cache, native link gestures, and the refresh after a change in Zotero or in the vault. Turn on Wikilink Citations and **Show formatted citations** with the Pandoc Engine installed, then follow the page: each case gives its expected Pandoc source in inline code, and the **Gating** section names the settings to turn off for the second and third pass.
+
+`wikilink-parity-test.md` checks that a Literature Note wikilink with a Citation Fragment, and a whole Citation Run, render the same citation text as the equal literal Citation Cluster: a single citation, a link with no fragment, a locator with a label, a prefix and suffix, author-in-text, suppress-author, Citation Runs with fragments, mixed modes or no space around the separator, text or a line break that ends a run, works repeated across both syntaxes, the fallbacks while a render is pending and with no Pandoc Engine, and the editor gestures. Turn on Pandoc Citations, Wikilink Citations and **Show formatted citations** with the Pandoc Engine installed, and compare each pair in Live Preview and in reading mode.
+
+`cited-work-node-test.md` checks the Cited Work Node states of the Citation Graph and the Citation Popover with no source: a key of one Item with no Literature Note, whose node creates the note on click; keys that the `partial` Scope Case drops, whose node becomes an unresolved key; and a key that two Items hold, which keeps its cited-work state and offers both Items on click. Use the default `configured` Vault Case with the `all` Scope Case, then select the `partial` Scope Case and compare.
+
+`knowledge-management-survey.md` and `citation-networks-notes.md` are research notes of the graph showcase that the `configured` Vault Case describes. They hold no checks: they cite the personal knowledge management and the citation analysis Items, and the first links to `tools-for-thought.md`, so that the Citation Graph shows the clusters and their cross-links for screenshots and demonstrations. Open the graph view in the default `configured` Vault Case.
+
 ### Excerpt-rendering acceptance inputs
 
 Each build copies three generated inputs to
@@ -178,6 +188,8 @@ Obsidian on Linux, macOS and Windows.
 `query-files/Reading annotations.zotquery` is a Query File with two Annotations views, grouped by Item: "All annotations" shows every Annotation of the Target Libraries, and "Figures" shows the Annotations tagged `figure`. Open it to check the Query File tab.
 
 `literatures/rougierTenSimpleRules2014.md` is the Literature Note the default note template renders: the Zotero and Attachment links, then a managed region whose Annotations are a Query Block. Below the managed region, the note embeds the "This item" view of `query-files/Lab annotations.zotquery`, so one note holds both a Query Block and a Query File embed. Use it to check that an edit in the embed saves to the Query File, and that **Update Note** leaves the embed in place. The build takes the Annotations section from the shipped `content` template, so the note follows the template.
+
+`query-files/Lab overview.md` embeds the whole of `query-files/Lab annotations.zotquery`, and `literatures/rougierTenSimpleRules2014.md` embeds its "This item" view. Open both notes side by side and make a change in one embed: the change saves to the Query File and shows in the other embed.
 
 `query-files/Reading list.zotquery` is a Query File with one Table view of the Items, sorted by title. Open it to expand an Item into its Attachments and Annotations, and to create a Literature Note from the "Literature note" column.
 
@@ -427,8 +439,6 @@ Before regeneration, align these version declarations with the target Zotero rel
 | `PINNED_ZOTERO_VERSION`     | `packages/scripts/lib/fixture/paired-zotero.ts` |
 | `PRISTINE_SCHEMA_VERSIONS`  | `packages/scripts/lib/fixture/pristine.ts`      |
 | `SUPPORTED_SCHEMA_VERSIONS` | `packages/db/src/queries/schema-version.ts`     |
-
-Raise the pinned application version and the pristine schema values together. Widen the supported schema ranges when the target release writes versions outside the current ranges.
 
 Regenerate the template with one command on macOS or Windows:
 

@@ -35,18 +35,19 @@ describe("a note Query View's waiting reservation", () => {
 
   it("finishes a ready reservation when drawing settles during unload", async () => {
     const drawing = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
     let finished = false;
     settleNoteWaiting(
       "draw",
       () => drawing.promise,
       () => {
         finished = true;
+        finish.resolve();
       },
     );
     expect(finished).toBe(false);
     drawing.resolve();
-    await drawing.promise;
-    await Promise.resolve();
+    await finish.promise;
     expect(finished).toBe(true);
   });
 });

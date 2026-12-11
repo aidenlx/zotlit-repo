@@ -714,7 +714,7 @@ export const noEvalCapture: Rule = {
     type: "problem",
     docs: {
       description:
-        "Keep serialized page callbacks self-contained (policies/testing-strategy.md).",
+        "Keep serialized page callbacks self-contained: a callback of obRun, obRunUntil or readQueryViewUntil, and any function that code turns into source with toString, captures no binding of the host module (policies/testing-strategy.md).",
     },
     schema: [],
     messages: {
@@ -728,6 +728,8 @@ export const noEvalCapture: Rule = {
   },
   create(context) {
     const callbacks = new Set<AnyNode>();
+    /** Functions that other code turns into source with toString, whose this is the caller's to bind. */
+    const serialized = new Set<AnyNode>();
     const thisNodes: AnyNode[] = [];
     function variableOf(node: AnyNode) {
       if (node.type !== "Identifier") return undefined;
@@ -764,7 +766,20 @@ export const noEvalCapture: Rule = {
         variable!.references.every((reference) => !reference.isWrite())
       );
     }
+    function serialize(node: AnyNode | undefined) {
+      if (!node) return;
+      const source = resolve(node);
+      if (
+        source.type === "ArrowFunctionExpression" ||
+        source.type === "FunctionExpression" ||
+        source.type === "FunctionDeclaration"
+      )
+        serialized.add(source);
+    }
     return {
+      TemplateLiteral(node) {
+        for (const expression of node.expressions) serialize(expression);
+      },
       CallExpression(node) {
         const name =
           node.callee.type === "Identifier"
@@ -772,6 +787,14 @@ export const noEvalCapture: Rule = {
             : node.callee.type === "MemberExpression"
               ? staticName(node.callee)
               : undefined;
+        if (
+          name === "toString" &&
+          node.arguments.length === 0 &&
+          node.callee.type === "MemberExpression"
+        )
+          return serialize(node.callee.object);
+        if (name === "String" && node.callee.type === "Identifier")
+          return serialize(node.arguments[0]);
         if (!pageTransports.has(name ?? "")) return;
         const argument = node.arguments[1];
         if (!argument || isForwarded(argument)) return;
@@ -789,11 +812,14 @@ export const noEvalCapture: Rule = {
         thisNodes.push(node);
       },
       "Program:exit"() {
-        for (const callback of callbacks) {
+        const captured = new Set<AnyNode>();
+        for (const callback of [...callbacks, ...serialized]) {
           const scope = context.sourceCode.getScope(callback);
           for (const reference of scope.through) {
+            if (captured.has(reference.identifier)) continue;
             if ("isValueReference" in reference && !reference.isValueReference)
               continue;
+            if (reference.identifier.parent?.type === "TSTypeQuery") continue;
             if (!reference.resolved || reference.resolved.defs.length === 0)
               continue;
             if (
@@ -802,12 +828,14 @@ export const noEvalCapture: Rule = {
               )
             )
               continue;
+            captured.add(reference.identifier);
             context.report({
               node: reference.identifier,
               messageId: "capture",
               data: { name: reference.identifier.name },
             });
           }
+          if (!callbacks.has(callback)) continue;
           for (const node of thisNodes) {
             for (let at: AnyNode | null = node; at; at = at.parent) {
               if (at === callback) {
@@ -821,6 +849,473 @@ export const noEvalCapture: Rule = {
                 break;
             }
           }
+        }
+      },
+    };
+  },
+};
+
+const sideLeafCalls = new Set(["getRightLeaf", "getLeftLeaf"]);
+const pressCalls = new Set([
+  "press",
+  "pick",
+  "tap",
+  "fire",
+  "click",
+  "dblclick",
+]);
+const pointerEvents = new Set(["PointerEvent", "MouseEvent"]);
+const cdpPointerInput = new Set<unknown>([
+  "Input.dispatchMouseEvent",
+  "Input.dispatchTouchEvent",
+]);
+
+/** Reports the first press after an eval reveals a sidebar leaf when no page.stands call comes between them. */
+export const noPressBeforeStands: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects a press, click, tap, pointer event or CDP mouse or touch input in a serialized page callback after it reveals a sidebar leaf (revealLeaf or setViewState on a leaf from getRightLeaf or getLeftLeaf, or ensureSideLeaf with reveal) when no stands call comes between the reveal and the first press.",
+    },
+    schema: [],
+    messages: {
+      press:
+        "Await page.stands(el, what) on the element before this first press after the sidebar reveal: the sidebar opens over an animation, and a press during it reads the element at its old place (packages/e2e/policies/sidebar-reveal.md).",
+    },
+  },
+  create(context) {
+    const callbacks: AnyNode[] = [];
+    const calls: CallNode[] = [];
+    function init(node: AnyNode): AnyNode | undefined {
+      if (node.type !== "Identifier") return undefined;
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope != null;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (!variable) continue;
+        const declaration = variable.defs[0]?.node;
+        return declaration?.type === "VariableDeclarator"
+          ? (declaration.init ?? undefined)
+          : undefined;
+      }
+      return undefined;
+    }
+    function isSideLeaf(
+      node: AnyNode | undefined,
+      seen = new Set<AnyNode>(),
+    ): boolean {
+      if (!node || seen.has(node)) return false;
+      seen.add(node);
+      switch (node.type) {
+        case "TSNonNullExpression":
+        case "TSAsExpression":
+        case "AwaitExpression":
+        case "ParenthesizedExpression":
+          return isSideLeaf(
+            (node as { expression?: AnyNode; argument?: AnyNode }).expression ??
+              (node as { argument?: AnyNode }).argument,
+            seen,
+          );
+        case "Identifier":
+          return isSideLeaf(init(node), seen);
+        case "CallExpression":
+          return (
+            sideLeafCalls.has(calledName(node) ?? "") ||
+            (calledName(node) === "adopt" &&
+              isSideLeaf(node.arguments[0], seen))
+          );
+        default:
+          return false;
+      }
+    }
+    function reveals(node: CallNode): boolean {
+      const name = calledName(node);
+      if (name === "revealLeaf") return isSideLeaf(node.arguments[0]);
+      if (name === "ensureSideLeaf") {
+        const options = node.arguments[2];
+        return (
+          options?.type === "ObjectExpression" &&
+          options.properties.some(
+            (property) =>
+              property.type === "Property" &&
+              property.key.type === "Identifier" &&
+              property.key.name === "reveal" &&
+              !(
+                property.value.type === "Literal" &&
+                property.value.value === false
+              ),
+          )
+        );
+      }
+      return (
+        name === "setViewState" &&
+        node.callee.type === "MemberExpression" &&
+        isSideLeaf(node.callee.object)
+      );
+    }
+    /** Whether CDP input goes to a fixed point, such as the pointer parked at (1, 1), and not to a position read from an element. */
+    function fixedPoint(params: CallNode["arguments"][number] | undefined) {
+      if (params?.type !== "ObjectExpression") return false;
+      const x = params.properties.find(
+        (property) =>
+          property.type === "Property" &&
+          property.key.type === "Identifier" &&
+          property.key.name === "x",
+      );
+      return x?.type === "Property" && x.value.type === "Literal";
+    }
+    function presses(node: CallNode): boolean {
+      const name = calledName(node);
+      if (pressCalls.has(name ?? "")) return true;
+      const [event] = node.arguments;
+      if (event?.type === "Literal")
+        return (
+          cdpPointerInput.has(event.value) && !fixedPoint(node.arguments[1])
+        );
+      return (
+        name === "dispatchEvent" &&
+        event?.type === "NewExpression" &&
+        event.callee.type === "Identifier" &&
+        pointerEvents.has(event.callee.name)
+      );
+    }
+    const within = (node: AnyNode, callback: AnyNode) => {
+      for (let at: AnyNode | null = node; at; at = at.parent)
+        if (at === callback) return true;
+      return false;
+    };
+    return {
+      CallExpression(node) {
+        calls.push(node);
+        if (!pageTransports.has(calledName(node) ?? "")) return;
+        const callback = node.arguments[1];
+        if (
+          callback?.type === "ArrowFunctionExpression" ||
+          callback?.type === "FunctionExpression"
+        )
+          callbacks.push(callback);
+      },
+      "Program:exit"() {
+        for (const callback of callbacks) {
+          const inside = calls
+            .filter((call) => within(call, callback))
+            // A call acts once its arguments are evaluated, so a call ends after the calls inside its arguments.
+            .sort((a, b) => a.end - b.end);
+          let revealed = false;
+          for (const call of inside) {
+            if (reveals(call)) revealed = true;
+            else if (!revealed) continue;
+            else if (calledName(call) === "stands") revealed = false;
+            else if (presses(call)) {
+              context.report({ node: call, messageId: "press" });
+              revealed = false;
+            }
+          }
+        }
+      },
+    };
+  },
+};
+
+const timerCalls = new Set([
+  "setTimeout",
+  "setImmediate",
+  "queueMicrotask",
+  "requestAnimationFrame",
+  "nextTick",
+]);
+/**
+ * The modules that export a sleep, with the names of their sleeps ("*" when each export sleeps).
+ * A test imports its sleep from one of them; add a new shared sleep here.
+ */
+function sleepExports(source: unknown): "*" | readonly string[] | undefined {
+  if (typeof source !== "string") return undefined;
+  if (source === "timers/promises" || source === "node:timers/promises")
+    return "*";
+  if (source === "@zotlit/shared/async") return ["delay"];
+  if (source === "zx") return ["sleep"];
+  if (/(?:^|[/#])test\/reader(?:\.ts)?$/.test(source)) return ["pause"];
+  return undefined;
+}
+const windowObjects = new Set(["window", "activeWindow", "globalThis", "self"]);
+const caseCalls = new Set([
+  "it",
+  "test",
+  "describe",
+  "beforeEach",
+  "afterEach",
+  "beforeAll",
+  "afterAll",
+]);
+
+function rootName(node: AnyNode): string | undefined {
+  let at: AnyNode = node;
+  for (;;) {
+    if (at.type === "Identifier") return at.name;
+    if (at.type === "MemberExpression") at = at.object as AnyNode;
+    else if (at.type === "CallExpression") at = at.callee as AnyNode;
+    else return undefined;
+  }
+}
+
+/** Rejects an awaited fixed sleep or microtask flush in a test case or a helper of the test file. */
+export const noFixedWait: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Rejects, in a test case, a hook or a helper of the file, an await of a promise that a timer resolves (setTimeout, setImmediate, queueMicrotask, requestAnimationFrame, process.nextTick or timers/promises), of a sleep that a module of the repository exports (delay of @zotlit/shared/async, sleep of zx, pause of the pdf-reader test helpers), of the global sleep of Obsidian (sleep with no binding, or sleep on window, activeWindow, globalThis or self) or of a helper of the file that returns one, and a counted microtask flush: an await of Promise.resolve() beside another one or in a loop that only counts. One await of Promise.resolve() passes, since it runs after the microtasks queued before it. A wait in a loop that leaves on a condition other than its count polls and passes, a wait inside a fake passes, and a timer sleep passes in a file that calls vi.useFakeTimers.",
+    },
+    schema: [],
+    messages: {
+      wait: "Await the signal of the operation (its promise, an event, a Deferred or a callback of the fake), or poll the asserted value with vi.waitFor or expect.poll; a fixed sleep or a counted microtask flush passes or fails by timing (policies/test-timing.md).",
+    },
+  },
+  create(context) {
+    const timerImports = new Set<string>();
+    let fakeTimers = false;
+    const waits: AnyNode[] = [];
+    function variableInit(node: AnyNode): AnyNode | undefined {
+      if (node.type !== "Identifier") return undefined;
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope != null;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (!variable) continue;
+        const declaration = variable.defs[0]?.node;
+        if (declaration?.type === "FunctionDeclaration") return declaration;
+        return declaration?.type === "VariableDeclarator"
+          ? (declaration.init ?? undefined)
+          : undefined;
+      }
+      return undefined;
+    }
+    function declared(node: Extract<AnyNode, { type: "Identifier" }>) {
+      for (
+        let scope = context.sourceCode.getScope(node);
+        scope != null;
+        scope = scope.upper!
+      ) {
+        const variable = scope.set.get(node.name);
+        if (variable && variable.defs.length > 0) return true;
+      }
+      return false;
+    }
+    function returned(fn: AnyNode): AnyNode | undefined {
+      if (
+        fn.type !== "ArrowFunctionExpression" &&
+        fn.type !== "FunctionExpression" &&
+        fn.type !== "FunctionDeclaration"
+      )
+        return undefined;
+      const { body } = fn;
+      if (!body) return undefined;
+      if (body.type !== "BlockStatement") return body;
+      const last = body.body.at(-1);
+      return last?.type === "ReturnStatement"
+        ? (last.argument ?? undefined)
+        : undefined;
+    }
+    /** "timer" for a promise that a timer resolves, "flush" for an already resolved one. */
+    function waitKind(
+      node: AnyNode | undefined,
+      seen = new Set<AnyNode>(),
+    ): "timer" | "flush" | undefined {
+      if (!node || seen.has(node)) return undefined;
+      seen.add(node);
+      if (node.type === "NewExpression") {
+        const executor = node.arguments[0] as AnyNode | undefined;
+        if (
+          node.callee.type !== "Identifier" ||
+          node.callee.name !== "Promise" ||
+          !executor ||
+          (executor.type !== "ArrowFunctionExpression" &&
+            executor.type !== "FunctionExpression")
+        )
+          return undefined;
+        const block = executor.body;
+        const [only] = block?.type === "BlockStatement" ? block.body : [];
+        const body =
+          block?.type === "BlockStatement"
+            ? block.body.length === 1 && only?.type === "ExpressionStatement"
+              ? (only.expression as AnyNode)
+              : undefined
+            : ((block as AnyNode | null) ?? undefined);
+        return body?.type === "CallExpression" &&
+          timerCalls.has(calledName(body) ?? "")
+          ? "timer"
+          : undefined;
+      }
+      if (node.type !== "CallExpression") return undefined;
+      const { callee } = node;
+      if (
+        callee.type === "MemberExpression" &&
+        callee.object.type === "Identifier" &&
+        callee.object.name === "Promise" &&
+        staticName(callee) === "resolve"
+      )
+        return "flush";
+      if (callee.type === "Identifier" && timerImports.has(callee.name))
+        return "timer";
+      // The global sleep of Obsidian, called bare or on a window object.
+      if (
+        callee.type === "Identifier" &&
+        callee.name === "sleep" &&
+        !declared(callee)
+      )
+        return "timer";
+      if (
+        callee.type === "MemberExpression" &&
+        callee.object.type === "Identifier" &&
+        windowObjects.has(callee.object.name) &&
+        staticName(callee) === "sleep"
+      )
+        return "timer";
+      if (
+        callee.type === "MemberExpression" &&
+        callee.object.type === "Identifier" &&
+        timerImports.has(callee.object.name)
+      )
+        return "timer";
+      const helper =
+        callee.type === "Identifier" ? variableInit(callee) : undefined;
+      return helper ? waitKind(returned(helper), seen) : undefined;
+    }
+    function enclosing(node: AnyNode): AnyNode | null {
+      let fn: AnyNode | null = node.parent;
+      while (
+        fn &&
+        fn.type !== "ArrowFunctionExpression" &&
+        fn.type !== "FunctionExpression" &&
+        fn.type !== "FunctionDeclaration"
+      )
+        fn = fn.parent;
+      return fn;
+    }
+    /** Whether the function is a case, a hook or a suite body. */
+    function caseBody(fn: AnyNode): boolean {
+      const holder = fn.parent;
+      return (
+        holder?.type === "CallExpression" &&
+        holder.callee !== fn &&
+        caseCalls.has(rootName(holder.callee) ?? "")
+      );
+    }
+    /** Whether the wait runs in a case, a hook, or a helper that the file or a case declares, and not in a fake. */
+    function inTestCode(node: AnyNode): boolean {
+      const fn = enclosing(node);
+      if (!fn || caseBody(fn)) return true;
+      if (
+        fn.type !== "FunctionDeclaration" &&
+        fn.parent?.type !== "VariableDeclarator"
+      )
+        return false;
+      const outer = enclosing(fn);
+      return !outer || caseBody(outer);
+    }
+    /** The loop that holds the wait: a poll leaves on a condition other than its count. */
+    function loop(node: AnyNode): "poll" | "counted" | undefined {
+      for (let at: AnyNode | null = node.parent; at; at = at.parent) {
+        if (
+          at.type === "ArrowFunctionExpression" ||
+          at.type === "FunctionExpression" ||
+          at.type === "FunctionDeclaration"
+        )
+          return undefined;
+        if (
+          at.type === "WhileStatement" ||
+          at.type === "DoWhileStatement" ||
+          at.type === "ForStatement"
+        ) {
+          const { test } = at;
+          const counted =
+            test?.type === "BinaryExpression" &&
+            test.left.type === "Identifier" &&
+            (test.right.type === "Literal" || test.right.type === "Identifier");
+          return counted && !leaves(at.body) ? "counted" : "poll";
+        }
+      }
+      return undefined;
+    }
+    /** Whether the statement before the wait awaits a flush too, which counts microtask turns. */
+    function afterFlush(node: AnyNode): boolean {
+      const statement = node.parent;
+      const block = statement?.parent;
+      if (
+        statement?.type !== "ExpressionStatement" ||
+        (block?.type !== "BlockStatement" && block?.type !== "Program")
+      )
+        return false;
+      const before = block.body[block.body.indexOf(statement) - 1];
+      return (
+        before?.type === "ExpressionStatement" &&
+        before.expression.type === "AwaitExpression" &&
+        waitKind(before.expression.argument) === "flush"
+      );
+    }
+    function leaves(node: AnyNode | null | undefined): boolean {
+      if (!node || typeof node !== "object") return false;
+      if (node.type === "ReturnStatement" || node.type === "BreakStatement")
+        return true;
+      if (
+        node.type === "ArrowFunctionExpression" ||
+        node.type === "FunctionExpression" ||
+        node.type === "FunctionDeclaration"
+      )
+        return false;
+      return Object.entries(node).some(
+        ([key, value]) =>
+          key !== "parent" &&
+          (Array.isArray(value)
+            ? value.some((item) => leaves(item as AnyNode))
+            : typeof value === "object" &&
+              value !== null &&
+              "type" in value &&
+              leaves(value as AnyNode)),
+      );
+    }
+    return {
+      ImportDeclaration(node) {
+        const names = sleepExports(node.source.value);
+        if (names === undefined) return;
+        for (const specifier of node.specifiers) {
+          const imported =
+            specifier.type !== "ImportSpecifier"
+              ? undefined
+              : specifier.imported.type === "Identifier"
+                ? specifier.imported.name
+                : String(specifier.imported.value);
+          if (names === "*" || (imported && names.includes(imported)))
+            timerImports.add(specifier.local.name);
+        }
+      },
+      CallExpression(node) {
+        if (
+          node.callee.type === "MemberExpression" &&
+          rootName(node.callee) === "vi" &&
+          staticName(node.callee) === "useFakeTimers"
+        )
+          fakeTimers = true;
+      },
+      AwaitExpression(node) {
+        waits.push(node);
+      },
+      "Program:exit"() {
+        for (const node of waits) {
+          if (node.type !== "AwaitExpression") continue;
+          const kind = waitKind(node.argument);
+          if (!kind || !inTestCode(node)) continue;
+          const holder = loop(node);
+          const fixed =
+            kind === "timer"
+              ? !fakeTimers && holder !== "poll"
+              : holder === "counted" || afterFlush(node);
+          if (fixed) context.report({ node, messageId: "wait" });
         }
       },
     };
@@ -1324,6 +1819,8 @@ export default {
   meta: { name: "zotlit-tests" },
   rules: {
     "no-eval-capture": noEvalCapture,
+    "no-fixed-wait": noFixedWait,
+    "no-press-before-stands": noPressBeforeStands,
     "no-class-assertion": noClassAssertion,
     "no-markup-assertion": noMarkupAssertion,
     "no-mounted-view-test": noMountedViewTest,

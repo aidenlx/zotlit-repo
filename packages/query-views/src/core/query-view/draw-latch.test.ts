@@ -2,14 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { DrawLatch } from "./draw-latch.ts";
 
+const PENDING = Symbol("pending");
+
+/** A settled promise wins the race against a value given after it. */
 async function settled(promise: Promise<void>): Promise<boolean> {
-  let done = false;
-  void promise.then(() => {
-    done = true;
-  });
-  await Promise.resolve();
-  await Promise.resolve();
-  return done;
+  return (await Promise.race([promise, Promise.resolve(PENDING)])) !== PENDING;
 }
 
 describe("DrawLatch", () => {

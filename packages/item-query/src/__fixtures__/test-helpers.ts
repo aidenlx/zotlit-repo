@@ -56,6 +56,7 @@ export interface RunOptions {
   onResume?: () => void;
   logs?: CapturedLog[];
   keepStatements?: boolean;
+  recentRows?: true;
 }
 
 export type RunEvent =
@@ -89,6 +90,7 @@ export async function runEffect<A, E>(
     Context.add(ItemQueryTuning, { ...PRODUCTION_TUNING, ...options.tuning }),
     Context.add(ItemQueryDatabase, {
       budgetBytes: options.budgetBytes,
+      ...(options.recentRows && { recentRows: options.recentRows }),
       get client(): ZoteroDatabase {
         if (options.client) return options.client;
         throw new Error("the test passed no database client to runEffect.");

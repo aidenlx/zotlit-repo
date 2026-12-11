@@ -4,6 +4,8 @@ import { RuleTester } from "oxlint/plugins-dev";
 
 import {
   noEvalCapture,
+  noFixedWait,
+  noPressBeforeStands,
   noClassAssertion,
   noMarkupAssertion,
   noMountedViewTest,
@@ -402,8 +404,17 @@ tester.run("no-eval-capture", noEvalCapture, {
     "obRun(id, function recur(_, n) { return n > 0 ? recur(_, n - 1) : n; }, 2)",
     "async function obRunUntil(id, callback, args) { for (;;) if (await obRun(id, callback, args)) return; }",
     "function readQueryViewUntil(id, callback, args) { return readUntil(async () => obRun(id, callback, args)); }",
+    "const look = {}; function install(o: { look: typeof look }) { return o.look; } send(`(${install.toString()})(${JSON.stringify(look)})`)",
+    "const stop = function () { return this.gaps; }; client.send('Runtime.callFunctionOn', { functionDeclaration: stop.toString() })",
+    "const install = () => globalThis.name; client.send('Runtime.evaluate', { expression: `(${install.toString()})()` })",
   ],
   invalid: [
+    ...[
+      "const delay = 5; const install = () => setTimeout(() => {}, delay); client.send('Runtime.evaluate', { expression: `(${install.toString()})()` })",
+      "const delay = 5; client.send('Runtime.evaluate', { expression: `(${(() => delay).toString()})()` })",
+      "const delay = 5; function install() { return delay; } cli(['eval', `code=(${install})()`])",
+      "const delay = 5; const install = () => delay; cli(['eval', 'code=(' + String(install) + ')()'])",
+    ].map((code) => ({ code, errors: [{ messageId: "capture" }] })),
     ...[
       // no rule checks the callers of these helpers
       "function runTwice(id, callback) { return obRun(id, callback); } const x = 1; runTwice(id, () => x)",
@@ -559,6 +570,119 @@ tester.run("no-raw-menu-item", noRawMenuItem, {
     filename: join(import.meta.dirname, "../e2e/src/reader-gestures.ts"),
     errors: [{ messageId: "menuItem" }],
   })),
+});
+
+tester.run("no-press-before-stands", noPressBeforeStands, {
+  valid: [
+    `obRun(id, async ({ app, page }) => {
+      const leaf = app.workspace.getRightLeaf(false)!;
+      await app.workspace.revealLeaf(leaf);
+      const button = await page.stands(() => leaf.view.containerEl.querySelector("button"), "the button");
+      page.press(button, "the button");
+      page.press(button, "the button again");
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = app.workspace.getRightLeaf(false)!;
+      await leaf.setViewState({ type: "x" });
+      input.click(await page.stands(leaf.view.containerEl, "the view"));
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = app.workspace.getLeaf("tab");
+      await app.workspace.revealLeaf(leaf);
+      page.press(leaf.view.containerEl, "the view");
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      await app.workspace.revealLeaf(app.workspace.getRightLeaf(false)!);
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      page.press(el, "before");
+      await app.workspace.revealLeaf(app.workspace.getLeftLeaf(false)!);
+    })`,
+    `const leaf = app.workspace.getRightLeaf(false)!;
+    await app.workspace.revealLeaf(leaf);
+    el.click();`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = await app.workspace.ensureSideLeaf("outline", "right", { reveal: false });
+      page.press(leaf.view.containerEl, "the view");
+    })`,
+  ],
+  invalid: [
+    `obRun(id, async ({ app, page }) => {
+      const leaf = app.workspace.getRightLeaf(false)!;
+      await app.workspace.revealLeaf(leaf);
+      page.press(leaf.view.containerEl.querySelector("button"), "the button");
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = await app.workspace.ensureSideLeaf("outline", "right", { active: true, reveal: true });
+      page.press(leaf.view.containerEl.querySelector("button"), "the button");
+    })`,
+    `obRunUntil(id, async ({ app }) => {
+      const sidebar = cleanup.adopt(app.workspace.getRightLeaf(false)!, (leaf) => leaf.detach());
+      await sidebar.setViewState({ type: "zotero-annotation-view" });
+      const menu = await page.menu("the card menu", () => more.click());
+    }, undefined, { what: "x" })`,
+    `obRun(id, async ({ app }) => {
+      await app.workspace.revealLeaf(app.workspace.getLeftLeaf(false)!);
+      link.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = await app.workspace.getRightLeaf(true);
+      await leaf.setViewState({ type: "x" });
+      await page.trusted(window).click(el);
+      await page.stands(el, "too late");
+    })`,
+    `obRun(id, async ({ app, page }) => {
+      const leaf = app.workspace.getRightLeaf(false)!;
+      await app.workspace.revealLeaf(leaf);
+      page.tap(10, 10);
+    })`,
+    `obRun(id, async ({ app }) => {
+      await app.workspace.revealLeaf(app.workspace.getRightLeaf(false)!);
+      const box = card.getBoundingClientRect();
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.left, y: box.top });
+    })`,
+  ].map((code) => ({ code, errors: [{ messageId: "press" }] })),
+});
+
+tester.run("no-fixed-wait", noFixedWait, {
+  valid: [
+    'it("reads", async () => { await read(); })',
+    'it("polls", async () => { await vi.waitFor(() => expect(count).toBe(2)); })',
+    'it("polls", async () => { while (!done) await new Promise((r) => setTimeout(r, 5)); })',
+    'it("polls", async () => { for (let i = 0; i < 10; i++) { await new Promise((r) => setImmediate(r)); if (done()) return; } })',
+    'it("fakes", async () => { const fake = { open: async () => { await new Promise((r) => setTimeout(r, 50)); } }; await check(fake); })',
+    'it("fakes", async () => { await queue.render(async () => { await Promise.resolve(); }); })',
+    'vi.useFakeTimers(); it("waits", async () => { await new Promise((r) => setTimeout(r, 20)); })',
+    'it("waits", async () => { const ready = Promise.withResolvers(); emitter.on("x", ready.resolve); await ready.promise; })',
+    'it("yields once", async () => { render(); await Promise.resolve(); render(); })',
+    'const fakeFetch = () => { const fetch = async (url) => { await new Promise((r) => setImmediate(r)); return send(url); }; return fetch; }; it("syncs", async () => { await sync(fakeFetch()); })',
+    'it("waits for the next second", async () => { const next = Math.ceil(Date.now() / 1000) * 1000; while (Date.now() < next) await delay(next - Date.now()); })',
+    'import { delay } from "./retry.ts"; it("retries", async () => { await delay(retryable); })',
+    'import { $ } from "zx"; it("runs", async () => { await $`ls`; })',
+    'it("advances", async () => { await clock.sleep(d); })',
+    'const sleep = (ms) => clock.advance(ms); it("advances", async () => { await sleep(50); })',
+  ],
+  invalid: [
+    'it("sleeps", async () => { await new Promise((resolve) => setTimeout(resolve, 20)); })',
+    'it("sleeps", async () => { await new Promise((resolve) => { activeWindow.setTimeout(resolve, 20); }); })',
+    'test("flushes", async () => { await Promise.resolve(); await Promise.resolve(); })',
+    'const flush = () => new Promise((r) => setTimeout(r, 0)); it("flushes", async () => { await flush(); })',
+    'function tick() { return new Promise((r) => setImmediate(r)); } it("flushes", async () => { await tick(); })',
+    "async function settled(p) { let done = false; void p.then(() => { done = true; }); await Promise.resolve(); await Promise.resolve(); return done; }",
+    'import { setTimeout as delay } from "node:timers/promises"; it("sleeps", async () => { await delay(100); })',
+    'import { scheduler } from "timers/promises"; beforeEach(async () => { await scheduler.wait(100); })',
+    'it("flushes", async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); })',
+    'it.each([1, 2])("sleeps %i", async () => { await new Promise((r) => queueMicrotask(r)); })',
+    'describe("x", () => { const settle = async () => { await new Promise((r) => setTimeout(r, 20)); }; it("settles", async () => { await settle(); }); })',
+    'import { delay } from "@zotlit/shared/async"; it("waits", async () => { await delay(50); })',
+    'import { delay as wait } from "@zotlit/shared/async"; afterEach(async () => { await wait(50); })',
+    'import { sleep } from "zx"; it("waits", async () => { await sleep(50); })',
+    'import { pause } from "#test/reader.ts"; it("waits", async () => { await pause(300); })',
+    'it("waits", async () => { await sleep(50); })',
+    'it("waits", async () => { await activeWindow.sleep(50); })',
+    'it("waits", async () => { await window.sleep(50); })',
+  ].map((code) => ({ code, errors: [{ messageId: "wait" }] })),
 });
 
 tester.run("no-raw-window-focus", noRawWindowFocus, {

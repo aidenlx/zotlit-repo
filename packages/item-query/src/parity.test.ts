@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { regex } from "@zotlit/config/regex";
 import {
   openScenarioDatabase,
   SCENARIO_LIBRARIES,
@@ -8,6 +9,10 @@ import {
 import type { ScenarioDatabase } from "@zotlit/db-testing/scenario";
 import { connectClient } from "@zotlit/db/client/node";
 import type { NodeDatabaseClient } from "@zotlit/db/client/node";
+import {
+  readCollectionPaths,
+  readFieldVocabulary,
+} from "@zotlit/db/item-query";
 
 import { ATTACHMENT_SCENARIO_QUERIES } from "./__fixtures__/attachment-scenario-queries.ts";
 import {
@@ -17,11 +22,19 @@ import {
 import { RELATION_SCENARIO_QUERIES } from "./__fixtures__/relation-scenario-queries.ts";
 import type { ScenarioQuery } from "./__fixtures__/scenario-queries.ts";
 import {
+  FILTERS,
   PINNED_FILTERS,
   SCENARIO_QUERIES,
 } from "./__fixtures__/scenario-queries.ts";
 import type { RunOptions } from "./__fixtures__/test-helpers.ts";
 import { runEffect } from "./__fixtures__/test-helpers.ts";
+import type { CandidatePlan } from "./candidate-plan.ts";
+import { LOWERINGS, planCandidates } from "./candidate-plan.ts";
+import {
+  GLOBAL_FUNCTION_NAMES,
+  METHOD_NAMES,
+  PROPERTY_NAMES,
+} from "./filter-functions.ts";
 import type { ItemQueryRequest } from "./index.ts";
 import {
   ATTACHMENTS,
@@ -34,6 +47,9 @@ import { ItemQueryScheduler } from "./scheduler.ts";
 type Tuning = NonNullable<RunOptions["tuning"]>;
 
 const FORCED_SCAN: Tuning = { forceScan: true };
+
+/** The filters that predate FILTER_MATCHES and still have no matches there: each new filter pins its matches. */
+const FILTERS_WITHOUT_MATCHES = 266;
 
 const PLANS: readonly { name: string; tuning: Tuning }[] = [
   { name: "the default plan", tuning: {} },
@@ -213,6 +229,79 @@ describe("parity of every plan with the forced scan", () => {
       const names = SCENARIO_QUERIES.map((query) => query.name);
 
       expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+    });
+
+    it.runIf(highest)(
+      "calls every function, method and property of the language",
+      () => {
+        const texts = SCENARIO_QUERIES.map(({ request }) =>
+          JSON.stringify(request),
+        ).join("\n");
+        const uncalled = (
+          names: readonly string[],
+          call: (name: string) => RegExp,
+        ) => names.filter((name) => !call(name).test(texts));
+        expect(
+          {
+            functions: uncalled(GLOBAL_FUNCTION_NAMES, (name) =>
+              regex(`(?<![\\w.])${RegExp.escape(name)}\\(`),
+            ),
+            methods: uncalled(METHOD_NAMES, (name) =>
+              regex(`\\.${RegExp.escape(name)}\\(`),
+            ),
+            properties: uncalled(PROPERTY_NAMES, (name) =>
+              regex(`\\.${RegExp.escape(name)}(?![\\w(])`),
+            ),
+          },
+          "Add a scenario query that calls each of these to SCENARIO_QUERIES.",
+        ).toEqual({ functions: [], methods: [], properties: [] });
+      },
+    );
+
+    it.runIf(highest)(
+      "lowers each candidate leaf in a filter of the list",
+      async () => {
+        const { exit } = await runEffect(
+          Effect.all(
+            {
+              vocabulary: readFieldVocabulary,
+              collectionPaths: readCollectionPaths(SCENARIO_LIBRARIES.personal),
+            },
+            { concurrency: 1 },
+          ),
+          { client: scenario.db },
+        );
+        if (!Exit.isSuccess(exit)) throw new Error(String(exit.cause));
+        const sources = { ...exit.value, library: SCENARIO_LIBRARIES.personal };
+        const leaves = (plan: CandidatePlan | null): string[] =>
+          plan === null
+            ? []
+            : plan.kind === "leaf"
+              ? [plan.leaf.kind]
+              : plan.plans.flatMap(leaves);
+        const lowered = new Set(
+          SCENARIO_QUERIES.flatMap(({ request: { filter } }) => {
+            if (filter === undefined) return [];
+            const planned = ITEMS.planFilter(filter);
+            return "warnings" in planned
+              ? leaves(planCandidates(planned.root, sources))
+              : [];
+          }),
+        );
+        expect(
+          ["keys", ...Object.keys(LOWERINGS)].filter(
+            (kind) => !lowered.has(kind),
+          ),
+          "Add a filter that lowers to each of these leaves to SCENARIO_QUERIES.",
+        ).toEqual([]);
+      },
+    );
+
+    it.runIf(highest)("pins the matches of each new filter", () => {
+      expect(
+        FILTERS.filter((filter) => !PINNED_FILTERS.includes(filter)).length,
+        "Give each new filter its Indexed Keys in FILTER_MATCHES. When you pin or remove an older filter, lower FILTERS_WITHOUT_MATCHES to this count.",
+      ).toBe(FILTERS_WITHOUT_MATCHES);
     });
 
     it.runIf(highest)("pins the matches of filters of the list only", () => {

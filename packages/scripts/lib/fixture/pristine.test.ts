@@ -9,10 +9,15 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { getZoteroBinary, spawnZotero } from "./paired-zotero.ts";
-import { quitZotero } from "./pristine.ts";
+import {
+  getZoteroBinary,
+  PINNED_ZOTERO_VERSION,
+  spawnZotero,
+} from "./paired-zotero.ts";
+import { quitZotero, writePristineDatabase } from "./pristine.ts";
 
 function isAlive(pid: number): boolean {
   try {
@@ -65,4 +70,24 @@ describe("quitZotero", () => {
       expect(isAlive(zoteroBin)).toBe(false);
     },
   );
+});
+
+describe("the pristine template", () => {
+  it("comes from the Zotero release that the Paired Zotero runs", async () => {
+    workDir = await mkdtemp(join(tmpdir(), "zotlit-pristine-"));
+    const databasePath = join(workDir, "zotero.sqlite");
+    await writePristineDatabase(databasePath);
+    using db = new DatabaseSync(databasePath, { readOnly: true });
+    const { value } = db
+      .prepare(
+        "select value from settings where setting = 'client' and key = 'lastVersion'",
+      )
+      .get() as { value: string };
+
+    expect(
+      value,
+      `The pristine template comes from Zotero ${value}, and PINNED_ZOTERO_VERSION is ${PINNED_ZOTERO_VERSION}.` +
+        " Run 'pnpm fixture harvest' after you raise PINNED_ZOTERO_VERSION, and align PRISTINE_SCHEMA_VERSIONS and SUPPORTED_SCHEMA_VERSIONS with that release.",
+    ).toBe(PINNED_ZOTERO_VERSION);
+  });
 });
