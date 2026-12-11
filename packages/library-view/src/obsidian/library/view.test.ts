@@ -308,6 +308,7 @@ const LIST_ROWS = {
 
 async function openWithList(list: ReturnType<QueryService["Service"]["run"]>) {
   const requests: QueryViewRequest[] = [];
+  const treeRequested = Promise.withResolvers<void>();
   const isList = (request: QueryViewRequest) =>
     request.sort?.[0]?.field === "lastActivity";
   const opened = await openView(
@@ -317,6 +318,7 @@ async function openWithList(list: ReturnType<QueryService["Service"]["run"]>) {
         run: (request) =>
           Effect.suspend(() => {
             requests.push(request);
+            if (request.group === "collections[]") treeRequested.resolve();
             return isList(request) ? list : NO_ROWS_READ;
           }),
       }),
@@ -326,13 +328,7 @@ async function openWithList(list: ReturnType<QueryService["Service"]["run"]>) {
   setMockPlatform({ isMacOS: true });
   cleanup.defer(resetMockPlatform);
   cleanup.defer(() => opened.view.close());
-  const treeRead = () =>
-    vi.waitFor(() =>
-      expect(requests).toContainEqual(
-        objectContaining({ group: "collections[]" }),
-      ),
-    );
-  return { ...opened, requests, treeRead };
+  return { ...opened, requests, treeRead: () => treeRequested.promise };
 }
 
 it("reads the tree once the list's read has ended, also when its rows never draw", async () => {
