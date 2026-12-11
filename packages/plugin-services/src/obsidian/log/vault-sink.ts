@@ -89,7 +89,10 @@ export const openVaultFileSink = (
     if (stat === null) yield* tryFile(() => adapter.write(path, ""));
     let size = stat?.size ?? 0;
     const keepNewest = tryFile(async () => {
-      const kept = newestLines(await adapter.read(path), LOG_FILE_KEPT_BYTES);
+      const text = await adapter.read(path);
+      size = byteLength(text);
+      if (size <= LOG_FILE_MAX_BYTES) return;
+      const kept = newestLines(text, LOG_FILE_KEPT_BYTES);
       await adapter.write(path, kept);
       size = byteLength(kept);
     });

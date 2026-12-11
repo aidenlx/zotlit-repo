@@ -176,16 +176,36 @@ export function belowFloorNotice(
       {
         label: m.notice_below_floor_copy(),
         run: () => {
-          void navigator.clipboard.writeText(details).then(() => {
-            new BaseNotice(
-              {
-                title: m.notice_below_floor_copied(),
-                lines: [m.notice_below_floor_copied_next()],
-                actions: [getHelp()],
-              },
-              0,
-            );
-          });
+          void navigator.clipboard.writeText(details).then(
+            () => {
+              new BaseNotice(
+                {
+                  title: m.notice_below_floor_copied(),
+                  lines: [m.notice_below_floor_copied_next()],
+                  actions: [getHelp()],
+                },
+                0,
+              );
+            },
+            (error: unknown) => {
+              // oxlint-disable-next-line effecttsgo/global-console, zotlit-logging/effect-logging-only -- the below-floor notice runs without the plugin's Effect logger
+              console.warn(
+                "Could not copy the details of a below-floor start",
+                error,
+              );
+              new BaseNotice(
+                {
+                  title: m.notice_below_floor_copy_failed(),
+                  lines: [
+                    m.notice_below_floor_copy_failed_next(),
+                    ...details.split("\n"),
+                  ],
+                  actions: [getHelp()],
+                },
+                0,
+              );
+            },
+          );
         },
       },
       getHelp(),
