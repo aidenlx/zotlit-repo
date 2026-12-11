@@ -194,6 +194,7 @@ function wholeStop(
     case "changed":
       return "file-changed";
     case "refused":
+    case "unreadable":
     case "failed":
       return "failed";
   }

@@ -181,9 +181,9 @@ const EMPTY = new Uint8Array(0);
  */
 export function entryReader(
   plan: ZipPlan,
-): (bytes: Uint8Array) => Uint8Array | ZipRefusal {
+): (bytes: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer> | ZipRefusal {
   let received = 0;
-  let head: Uint8Array | null = EMPTY;
+  let head: Uint8Array<ArrayBuffer> | null = EMPTY;
   let dataStart = -1;
   return (bytes) => {
     const from = received;

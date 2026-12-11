@@ -195,6 +195,7 @@ export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   refused: "plan-required",
   gone: "not-in-source",
   changed: "failed",
+  unreadable: "failed",
   failed: "failed",
 };
 

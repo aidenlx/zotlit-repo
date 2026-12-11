@@ -13,7 +13,14 @@ export class SourceReadFailed extends Schema.TaggedError<
   SourceReadFailed,
   { readonly brand: unique symbol }
 >()("SourceReadFailed", {
-  reason: Schema.Literals(["offline", "refused", "gone", "changed", "failed"]),
+  reason: Schema.Literals([
+    "offline",
+    "refused",
+    "gone",
+    "changed",
+    "unreadable",
+    "failed",
+  ]),
   message: Schema.String,
 }) {}
 
