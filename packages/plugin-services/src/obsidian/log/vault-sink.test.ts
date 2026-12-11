@@ -18,23 +18,44 @@ import {
   setLogOutputs,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
-import { openVaultFileSink } from "./vault-sink.ts";
+import {
+  LOG_FILE_KEPT_BYTES,
+  LOG_FILE_MAX_BYTES,
+  openVaultFileSink,
+} from "./vault-sink.ts";
 
-function makeAdapter(append?: (data: string) => Promise<void>) {
-  const writeCalls: string[] = [];
+function makeAdapter(
+  append?: (data: string) => Promise<void>,
+  initial?: string,
+) {
   const appendCalls: string[] = [];
+  const file = { text: initial };
   const adapter = stubService<DataAdapter>("Adapter", {
+    stat: async () =>
+      file.text === undefined
+        ? null
+        : {
+            type: "file",
+            ctime: 0,
+            mtime: 0,
+            size: new TextEncoder().encode(file.text).length,
+          },
+    read: async () => {
+      if (file.text === undefined) throw new Error("ENOENT");
+      return file.text;
+    },
     write: async (_path, data) => {
-      writeCalls.push(data);
+      file.text = data;
     },
     append:
       append === undefined
         ? async (_path, data) => {
             appendCalls.push(data);
+            file.text = (file.text ?? "") + data;
           }
         : (_path, data) => append(data),
   });
-  return { adapter, writeCalls, appendCalls };
+  return { adapter, appendCalls, file };
 }
 
 const reach = (count: SubscriptionRef.SubscriptionRef<number>, n: number) =>
@@ -60,6 +81,8 @@ const openFileLogging = (adapter: DataAdapter) =>
     const scope = yield* Scope.make();
     const sink = yield* openVaultFileSink(
       {
+        stat: (path) => adapter.stat(path),
+        read: (path) => adapter.read(path),
         write: (path, data) => adapter.write(path, data),
         append: (path, data) =>
           adapter
@@ -86,7 +109,9 @@ describe("openVaultFileSink", () => {
       const denied = new Error("EACCES: permission denied");
       const error = yield* openVaultFileSink(
         {
-          write: () => Promise.reject(denied),
+          stat: () => Promise.reject(denied),
+          read: async () => "",
+          write: async () => {},
           append: async () => {},
         },
         "log.jsonl",
@@ -95,11 +120,51 @@ describe("openVaultFileSink", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("truncates the file on open", () =>
+  it.effect("creates an empty file when there is none", () =>
     Effect.gen(function* () {
-      const { adapter, writeCalls } = makeAdapter();
+      const { adapter, file } = makeAdapter();
       yield* openFileLogging(adapter);
-      expect(writeCalls).toEqual([""]);
+      expect(file.text).toBe("");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the records already in the file on open", () =>
+    Effect.gen(function* () {
+      const old = '{"message":"before restart"}\n';
+      const { adapter, file } = makeAdapter(undefined, old);
+      const sink = yield* openFileLogging(adapter);
+
+      yield* Effect.logInfo("after restart");
+      yield* sink.close;
+
+      expect(file.text?.startsWith(old)).toBe(true);
+      expect(file.text).toContain('"message":"after restart"');
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the newest whole records once the file passes its cap", () =>
+    Effect.gen(function* () {
+      const line = (n: number) =>
+        `${JSON.stringify({ message: `old ${n}`, pad: "x".repeat(1000) })}\n`;
+      let old = "";
+      for (let n = 0; old.length < LOG_FILE_MAX_BYTES; n++) old += line(n);
+      const { adapter, file } = makeAdapter(undefined, old);
+      const sink = yield* openFileLogging(adapter);
+
+      yield* Effect.logInfo("newest");
+      yield* sink.close;
+
+      const kept = file.text ?? "";
+      const size = new TextEncoder().encode(kept).length;
+      expect(size).toBeLessThanOrEqual(LOG_FILE_KEPT_BYTES);
+      expect(size).toBeGreaterThan(LOG_FILE_KEPT_BYTES - line(0).length * 2);
+      const lines = kept.split("\n").filter((text) => text.length > 0);
+      const messages = lines.map(
+        (text) => (JSON.parse(text) as { message: string }).message,
+      );
+      expect(messages.at(-1)).toBe("newest");
+      expect(messages).not.toContain("old 0");
+      expect(old.endsWith(`${lines.at(-2)!}\n`)).toBe(true);
     }).pipe(Effect.scoped),
   );
 
