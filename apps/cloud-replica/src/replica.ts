@@ -189,6 +189,10 @@ export class Replica
     );
   }
 
+  protected sourceOpen(): boolean {
+    return this.#source !== undefined;
+  }
+
   protected async perform(effect: LifecycleEffect<Waiter>): Promise<void> {
     switch (effect.type) {
       case "save":
