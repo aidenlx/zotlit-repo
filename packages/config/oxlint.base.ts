@@ -650,7 +650,7 @@ const baseConfig = defineConfig({
           "plugin-messages",
           "config",
         ].map((name) => `**/packages/${name}/**`),
-        ...["zotero", "docs", "resources", "reader"].map(
+        ...["zotero", "resources", "reader"].map(
           (name) => `**/apps/${name}/**`,
         ),
       ],

@@ -39,7 +39,9 @@ Every commit that reaches `next` has a
 
 ### The site check
 
-The site of zotlit.com is in the private repo `zotlit-site`. The site reads
+The site is in the private repo `zotlit-site`. beta.zotlit.com builds from
+it now. Until the production cutover C6, zotlit.com still deploys from
+`stable` of this repo (`docs-deploy.yml`). The site reads
 the Messages, the template contract, the query schema and the skills of this
 repo. A branch of `zotlit-site` with the same name as the pull request
 branch is the pair of the pull request. The `site` check reads the site
@@ -129,8 +131,16 @@ binary with the same interface keeps it.
 
 ### Promote next to stable
 
-`pnpm promote` (`mise run promote`) opens the promotion pull request from
-`next` to `stable`.
+`pnpm promote` (`mise run promote`) opens two promotion pull requests from
+`next` to `stable`: one in this repo and one in `zotlit-site`. It finds the
+`zotlit-site` checkout as `pnpm release` does, or takes `--site-cwd`. When a
+check fails in one repo, it pushes to neither. To start the check of a repo
+after a commit, give `--since <commit>` for this repo and
+`--site-since <commit>` for `zotlit-site`. A promotion that removes
+`.github/workflows/docs-deploy.yml` from `stable` waits for the production
+cutover C6: the command refuses it until
+`https://zotlit.com/site-manifest.json` answers 200 with `site.branch`
+"stable".
 
 ### Forward-port stable to next
 
@@ -163,7 +173,8 @@ commits of earlier issues. Answer each listed commit in one of two ways:
   comment on the issue: it changes only the version lines above and no
   `versions.json` entry, `next` already holds the change, or `next`
   replaces it on purpose. For a commit that `next` replaces on purpose, the
-  next promotion starts its check after it with `--since`.
+  next promotion starts its check after it with `--since` (`--site-since`
+  for a commit of `zotlit-site`).
 
 Close the issue when each listed commit is ported or answered.
 `pnpm promote --dry-run` is the check: it lists each commit of `stable`
@@ -174,7 +185,8 @@ use `pnpm promote --dry-run` to find the commits to port.
 ### Stable hotfix
 
 After `stable` holds a promoted release, a stable patch takes a pull request
-of the fix to `stable`, then `pnpm release --base stable` on `stable`;
+of the fix to `stable` and a pull request of its changelog entry to `stable`
+of `zotlit-site`, then `pnpm release --base stable` on `stable`;
 `release.yml` publishes it from `stable`. Until `stable` holds its first
 promoted release (2.3.0), cut the fix from the latest stable release tag
 instead, as the steps below say. On that path the hotfix commits reach
@@ -209,9 +221,11 @@ them.
    the hotfix version to the root `versions.json`, so the next stable shell
    lists it, and merge it after its CI passes. Then remove the hotfix
    worktree with `wt remove hotfix/2.3.1`.
-6. Open the changelog entry of the hotfix as a pull request to `stable`.
-   `stable` holds `docs-deploy.yml`, so the merge deploys zotlit.com. Bring
-   the same entry to `next` too. The site never builds from the hotfix tag.
+6. Open the changelog entry of the hotfix as a pull request to `stable` of
+   `zotlit-site`, and bring the same entry to `next` of `zotlit-site`. Until
+   the production cutover C6, zotlit.com still deploys from `stable` of this
+   repo: open the entry in the docs app of `stable` here too, so that its
+   merge deploys zotlit.com. The site never builds from the hotfix tag.
 
 ### ZotLit and ZotLit Reader
 

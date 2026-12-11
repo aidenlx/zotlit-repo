@@ -103,9 +103,9 @@ function commitList({ display, since, subjects }: ProductCommits): string[] {
 
 function changelogSection(changelog: ChangelogEntry): string {
   if (changelog.kind === "entry")
-    return `From \`apps/docs/content/changelog/${changelog.version}.mdx\`, with each interface label as its English text:\n\n${changelog.text.trim()}`;
+    return `From \`content/changelog/${changelog.version}.mdx\` of zotlit-site, with each interface label as its English text:\n\n${changelog.text.trim()}`;
   if (changelog.kind === "missing")
-    return `The docs have no changelog entry for ZotLit ${changelog.version}. Write \`apps/docs/content/changelog/${changelog.version}.mdx\` and its \`zh-CN\` page (the \`changelog-entry\` skill) before the merge.`;
+    return `The docs have no changelog entry for ZotLit ${changelog.version}. Write \`content/changelog/${changelog.version}.mdx\` and its \`zh-CN\` page in zotlit-site (the \`changelog-entry\` skill), and merge them to the same branch of zotlit-site before the merge.`;
   return "This release has no new ZotLit version, and the docs changelog has entries for ZotLit versions only. The commits below list the changes.";
 }
 
