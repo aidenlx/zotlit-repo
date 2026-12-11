@@ -2,11 +2,12 @@
 (* When ZotLit starts a sync of the online library. The skill
    verify-sync-schedule-models names the code that each part describes.
    Code: packages/plugin-services/src/obsidian/library-source/
-   - schedule.ts runSyncSchedule: the Plan (due, active, subscribed, failures),
+   - schedule.ts runSyncSchedule: the Plan (due, changed, active, subscribed, failures),
      the first run, the loop until(due && active), the 60-minute fiber
      (NO_STREAM_INTERVAL), the recovery fiber (recoveryDelay, RECOVERY_DELAY,
      LONGEST_RECOVERY_DELAY), the synced fiber (Stream.drop(synced, 1)).
-   - service.ts: syncStep (a due sync joins the sync that runs: runs.current),
+   - service.ts: syncStep (a due sync joins the sync that runs: runs.current, and
+     a change of the stream stays due through the join: onJoin),
      beginSync (goodSyncs + 1 after a good sync), syncNow (the user's sync,
      syncStep(false)).
    - sync-run.ts makeSyncRuns: begin and current, one sync at a time.
@@ -26,8 +27,8 @@ CONSTANTS K, M,                    \* HourBound: own syncs in 60 min <= K + M * 
           Users,                   \* TRUE: the user can press Sync now (syncNow)
           RealChanges,             \* TRUE: the stream reports changes of the library (topicUpdated)
           Refusals,                \* TRUE: the stream server can refuse the key (4403)
-          RearmAfterFire,          \* FALSE: code (the recovery fiber compares failures with the count it read) | TRUE: proposed fix
-          JoinKeepsDue,            \* FALSE: code (syncStep(true) joins runs.current, and due is cleared) | TRUE: proposed fix
+          RearmAfterFire,          \* TRUE: code (the recovery fiber reads failures with the write of due) | FALSE: 2a6fcfbd0 (it compares with the count it read before the wait)
+          JoinKeepsDue,            \* TRUE: code (a join keeps a change of the stream due) | FALSE: 2a6fcfbd0 (syncStep(true) joins runs.current, and due is cleared)
           RecoveryPerFailure,      \* FALSE: code | TRUE: ef2184d02, each failed run forks its own 5-minute recovery
           NoStreamWhileSubscribed, \* FALSE: code | TRUE: control, the 60-minute timer runs on while subscribed
           DueIgnoresActive,        \* FALSE: code | TRUE: control, the loop waits for due only
@@ -59,7 +60,7 @@ PromiseQuietTicks == 12
 Cap == K + M * MaxCh + 1
 
 VARIABLES
-  due, active, subscribed, failures,   \* the Plan of runSyncSchedule
+  due, changed, active, subscribed, failures,   \* the Plan of runSyncSchedule
   noStreamWaits, noStreamLeft,         \* the 60-minute fiber: waits for subscribed, Ticks left
   recovery, recoveryLeft,              \* the recovery fiber: idle | wait | fired, Ticks left
   failuresMoved,                       \* failures changed after the recovery fiber read them
@@ -74,7 +75,7 @@ VARIABLES
   atReturn,                            \* no | returned: the user came back at this moment | timerSynced: and a sync for a timer started
   window, windowAge, ownSyncsInWindow, changesInWindow
 
-vars == <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
+vars == <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
           failuresMoved, forkedArmed, forkedDue, loop, sync, streamState, streamFailed, causes,
           timerBeforeQuietHour, ownSyncThisMoment,
           syncWithNoCause, syncWhileInactive, recoveryTooSoon, twinTimerSyncs, twoSyncsAtReturn,
@@ -88,7 +89,7 @@ windowVars == <<window, windowAge, ownSyncsInWindow, changesInWindow>>
 histVars == <<syncWithNoCause, syncWhileInactive, recoveryTooSoon, twinTimerSyncs, twoSyncsAtReturn>>
 
 Init ==
-  /\ due = FALSE /\ active \in BOOLEAN /\ subscribed = FALSE /\ failures = 0
+  /\ due = FALSE /\ changed = FALSE /\ active \in BOOLEAN /\ subscribed = FALSE /\ failures = 0
   /\ noStreamWaits = TRUE /\ noStreamLeft = NoStreamTicks
   /\ recovery = "idle" /\ recoveryLeft = 0 /\ failuresMoved = FALSE /\ forkedArmed = 0 /\ forkedDue = 0
   /\ loop = "first" /\ sync = "none"
@@ -122,18 +123,22 @@ LoopRunsFirst ==                    \* yield* run, at plugin start
   /\ loop = "first"
   /\ loop' = "firstRun"
   /\ OwnSyncStarts({"start"})
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars,
                  streamState, streamFailed, causes, timerBeforeQuietHour, recoveryTooSoon, ghostVars,
                  window, windowAge, changesInWindow>>
 
 TakeDue ==
-  /\ due' = DueClearedAfterRun /\ causes' = {} /\ timerBeforeQuietHour' = FALSE
+  /\ due' = DueClearedAfterRun /\ changed' = (DueClearedAfterRun /\ changed)
+  /\ causes' = {} /\ timerBeforeQuietHour' = FALSE
 
-LoopTakesDue ==                     \* until(due && active), change({ due: false }), run
+LoopTakesDue ==                     \* until(due && active), modify: take due and changed, run
   /\ loop = "wait" /\ due /\ (active \/ DueIgnoresActive)
   /\ loop' = "run"
   /\ IF sync = "running"
-       THEN /\ IF JoinKeepsDue THEN UNCHANGED <<due, causes, timerBeforeQuietHour>> ELSE TakeDue
+       THEN /\ IF JoinKeepsDue /\ changed   \* onJoin: change({ due: true, changed: true })
+                 THEN /\ due' = TRUE /\ changed' = TRUE
+                      /\ causes' = {"stream"} /\ timerBeforeQuietHour' = FALSE
+                 ELSE TakeDue
             /\ UNCHANGED <<sync, ownSyncThisMoment, changeUnread, atReturn, histVars, ownSyncsInWindow>>
        ELSE /\ TakeDue
             /\ OwnSyncStarts(causes)
@@ -145,7 +150,7 @@ NoStreamFires ==                     \* timeoutOrElse: change({ due: true }), th
   /\ due' = TRUE /\ causes' = causes \cup {"timer"} /\ noStreamLeft' = NoStreamTicks
   /\ timerBeforeQuietHour' = (timerBeforeQuietHour \/ quietTicks < PromiseQuietTicks)
   /\ quietTicks' = 0
-  /\ UNCHANGED <<active, subscribed, failures, noStreamWaits, recoveryVars, loop, sync, streamState,
+  /\ UNCHANGED <<changed, active, subscribed, failures, noStreamWaits, recoveryVars, loop, sync, streamState,
                  streamFailed, ownSyncThisMoment, histVars, failedInARow, recoveryOwed, owedAge,
                  owedFailures, changeUnread, atReturn, windowVars>>
 
@@ -154,33 +159,33 @@ TooSoonForRecovery == ~recoveryOwed \/ owedAge < PromisedDelay(owedFailures)
 RecoveryArms ==                      \* until(failures > 0), get the failures, sleep recoveryDelay
   /\ ~RecoveryPerFailure /\ recovery = "idle" /\ failures > 0
   /\ recovery' = "wait" /\ recoveryLeft' = Delay(failures) /\ failuresMoved' = FALSE
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, forkedArmed, forkedDue,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, forkedArmed, forkedDue,
                  loop, sync, streamState, streamFailed, causes, timerBeforeQuietHour, ownSyncThisMoment,
                  histVars, ghostVars, changeUnread, atReturn, windowVars>>
 
 RecoveryEnds ==                      \* until(failures === 0) wins the race
   /\ ~RecoveryPerFailure /\ recovery = "wait" /\ failures = 0
   /\ recovery' = "idle" /\ recoveryLeft' = 0 /\ failuresMoved' = FALSE
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, forkedArmed, forkedDue,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, forkedArmed, forkedDue,
                  loop, sync, streamState, streamFailed, causes, timerBeforeQuietHour, ownSyncThisMoment,
                  histVars, ghostVars, changeUnread, atReturn, windowVars>>
 
-RecoveryFires ==                     \* the timeout wins: change({ due: true })
+RecoveryFires ==                     \* the timeout wins: modify, due: true, returns failuresAtFire
   /\ ~RecoveryPerFailure /\ recovery = "wait" /\ recoveryLeft = 0
   /\ recovery' = "fired"
   /\ failuresMoved' = (failuresMoved /\ ~RearmAfterFire)
   /\ due' = TRUE /\ causes' = causes \cup {"timer"}
   /\ recoveryTooSoon' = (recoveryTooSoon \/ TooSoonForRecovery)
   /\ recoveryOwed' = FALSE /\ owedAge' = 0 /\ owedFailures' = 1
-  /\ UNCHANGED <<active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryLeft, forkedArmed,
+  /\ UNCHANGED <<changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryLeft, forkedArmed,
                  forkedDue, loop, sync, streamState, streamFailed, timerBeforeQuietHour, ownSyncThisMoment,
                  syncWithNoCause, syncWhileInactive, twinTimerSyncs, twoSyncsAtReturn,
                  quietTicks, failedInARow, changeUnread, atReturn, windowVars>>
 
-RecoveryWaitsAgain ==                \* until(failures !== the count that it read)
+RecoveryWaitsAgain ==                \* until(failures !== failuresAtFire)
   /\ ~RecoveryPerFailure /\ recovery = "fired" /\ failuresMoved
   /\ recovery' = "idle" /\ failuresMoved' = FALSE
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryLeft,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryLeft,
                  forkedArmed, forkedDue, loop, sync, streamState, streamFailed, causes,
                  timerBeforeQuietHour, ownSyncThisMoment, histVars, ghostVars, changeUnread, atReturn,
                  windowVars>>
@@ -191,7 +196,7 @@ ForkedRecoveryFires ==               \* ef2184d02: one of the forked 5-minute wa
   /\ due' = TRUE /\ causes' = causes \cup {"timer"}
   /\ recoveryTooSoon' = (recoveryTooSoon \/ TooSoonForRecovery)
   /\ recoveryOwed' = FALSE /\ owedAge' = 0 /\ owedFailures' = 1
-  /\ UNCHANGED <<active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
+  /\ UNCHANGED <<changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
                  failuresMoved, forkedArmed, loop, sync, streamState, streamFailed, timerBeforeQuietHour,
                  ownSyncThisMoment, syncWithNoCause, syncWhileInactive, twinTimerSyncs, twoSyncsAtReturn,
                  quietTicks, failedInARow, changeUnread, atReturn, windowVars>>
@@ -230,6 +235,7 @@ SyncEnds(ok) ==
          ELSE UNCHANGED <<failures, ghostVars, recoveryVars>>  \* a failed sync of the user only
   /\ loop' = IF loop \in {"firstRun", "run"} THEN "wait" ELSE loop
   /\ due' = IF loop = "run" /\ DueClearedAfterRun THEN FALSE ELSE due
+  /\ changed' = IF loop = "run" /\ DueClearedAfterRun THEN FALSE ELSE changed
   /\ streamState' = IF ok /\ streamState = "refused" THEN "off" ELSE streamState   \* goodSyncs passed the count that the 4403 saw
   /\ UNCHANGED <<active, subscribed, noStreamWaits, noStreamLeft, streamFailed, causes,
                  timerBeforeQuietHour, ownSyncThisMoment, histVars, quietTicks, changeUnread, atReturn,
@@ -240,7 +246,7 @@ UserSyncs ==
   /\ ~FiberMustAct
   /\ Users /\ active /\ sync = "none"
   /\ sync' = "running" /\ changeUnread' = FALSE
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop,
                  streamState, streamFailed, causes, timerBeforeQuietHour, ownSyncThisMoment, histVars,
                  ghostVars, atReturn, windowVars>>
 
@@ -248,7 +254,7 @@ UserSyncs ==
 UserLeaves ==
   /\ ~FiberMustAct
   /\ active /\ active' = FALSE
-  /\ UNCHANGED <<due, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
+  /\ UNCHANGED <<due, changed, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
                  streamState, streamFailed, causes, timerBeforeQuietHour, ownSyncThisMoment, histVars,
                  ghostVars, changeUnread, atReturn, windowVars>>
 
@@ -256,13 +262,13 @@ UserReturns ==
   /\ ~FiberMustAct
   /\ ~active /\ active' = TRUE
   /\ atReturn' = "returned"
-  /\ UNCHANGED <<due, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
+  /\ UNCHANGED <<due, changed, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
                  streamState, streamFailed, causes, timerBeforeQuietHour, ownSyncThisMoment, histVars,
                  ghostVars, changeUnread, windowVars>>
 
 \* library-stream.ts, abstract.
 StreamDue(kind) ==
-  /\ due' = TRUE /\ causes' = causes \cup {kind} /\ changeUnread' = TRUE /\ CountChange
+  /\ due' = TRUE /\ changed' = TRUE /\ causes' = causes \cup {kind} /\ changeUnread' = TRUE /\ CountChange
 
 StreamSubscribes ==                  \* subscriptionsCreated: emit subscribed, and changed after a failure
   /\ ~FiberMustAct
@@ -270,7 +276,7 @@ StreamSubscribes ==                  \* subscriptionsCreated: emit subscribed, a
   /\ streamState' = "up" /\ subscribed' = TRUE /\ quietTicks' = 0
   /\ noStreamWaits' = NoStreamWhileSubscribed
   /\ noStreamLeft' = IF NoStreamWhileSubscribed THEN noStreamLeft ELSE 0
-  /\ IF streamFailed THEN StreamDue("stream") ELSE UNCHANGED <<due, causes, changeUnread, changesInWindow>>
+  /\ IF streamFailed THEN StreamDue("stream") ELSE UNCHANGED <<due, changed, causes, changeUnread, changesInWindow>>
   /\ UNCHANGED <<active, failures, recoveryVars, loop, sync, streamFailed, timerBeforeQuietHour,
                  ownSyncThisMoment, histVars, failedInARow, recoveryOwed, owedAge, owedFailures,
                  atReturn, window, windowAge, ownSyncsInWindow>>
@@ -290,7 +296,7 @@ StreamCloses ==                      \* the socket closes: emit unsubscribed; sl
   /\ IF subscribed /\ ~NoStreamWhileSubscribed
        THEN noStreamWaits' = TRUE /\ noStreamLeft' = NoStreamTicks
        ELSE UNCHANGED <<noStreamWaits, noStreamLeft>>
-  /\ UNCHANGED <<due, active, failures, recoveryVars, loop, sync, causes, timerBeforeQuietHour,
+  /\ UNCHANGED <<due, changed, active, failures, recoveryVars, loop, sync, causes, timerBeforeQuietHour,
                  ownSyncThisMoment, histVars, ghostVars, changeUnread, atReturn, windowVars>>
 
 StreamRefusesKey ==                  \* close 4403 before subscriptionsCreated: emit changed, wait for a good sync
@@ -306,7 +312,7 @@ StreamConnects ==                    \* after the retry wait, waitFor(active): c
   /\ ~FiberMustAct
   /\ streamState = "off" /\ active
   /\ streamState' = "down"
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
                  streamFailed, causes, timerBeforeQuietHour, ownSyncThisMoment, histVars, ghostVars,
                  changeUnread, atReturn, windowVars>>
 
@@ -322,14 +328,14 @@ Tick ==
        THEN /\ windowAge' = windowAge + 1
             /\ window' = IF windowAge + 1 = WindowTicks THEN "done" ELSE "open"
        ELSE UNCHANGED <<windowAge, window>>
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, recovery, failuresMoved, loop, sync,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, recovery, failuresMoved, loop, sync,
                  streamState, streamFailed, causes, timerBeforeQuietHour, histVars, failedInARow,
                  recoveryOwed, owedFailures, changeUnread, ownSyncsInWindow, changesInWindow>>
 
 OpenWindow ==
   /\ CheckWindow /\ window = "before"
   /\ window' = "open" /\ windowAge' = 0
-  /\ UNCHANGED <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
+  /\ UNCHANGED <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recoveryVars, loop, sync,
                  streamState, streamFailed, causes, timerBeforeQuietHour, ownSyncThisMoment, histVars,
                  ghostVars, changeUnread, atReturn, ownSyncsInWindow, changesInWindow>>
 
@@ -345,18 +351,18 @@ Spec == Init /\ [][Next]_vars
 \* A VIEW merges the states that differ only in the variables that it leaves out, so only the rules
 \* that read none of them are sound with it. The runner refuses a config with VIEW X that checks a
 \* rule outside XRules. RulesView leaves out the variables of TimersMerge and OneSyncAtReturn.
-RulesView == <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
+RulesView == <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
                failuresMoved, forkedArmed, forkedDue, loop, sync, streamState, streamFailed, causes,
                timerBeforeQuietHour, syncWithNoCause, syncWhileInactive, recoveryTooSoon, quietTicks,
                failedInARow, recoveryOwed, owedAge, owedFailures, changeUnread, windowVars>>
 RulesViewRules == {"SyncHasCause", "OneRecovery", "RecoveryWaits", "ChangeServed", "InactiveNoSync"}
-BoundView == <<due, active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
+BoundView == <<due, changed, active, subscribed, failures, noStreamWaits, noStreamLeft, recovery, recoveryLeft,
                failuresMoved, forkedArmed, forkedDue, loop, sync, streamState, streamFailed,
                window, windowAge, ownSyncsInWindow, changesInWindow>>
 BoundViewRules == {"HourBound"}
 
 TypeOK ==
-  /\ {due, active, subscribed, noStreamWaits, failuresMoved, streamFailed, timerBeforeQuietHour,
+  /\ {due, changed, active, subscribed, noStreamWaits, failuresMoved, streamFailed, timerBeforeQuietHour,
       ownSyncThisMoment, syncWithNoCause, syncWhileInactive, recoveryTooSoon, twinTimerSyncs,
       twoSyncsAtReturn, recoveryOwed, changeUnread} \subseteq BOOLEAN
   /\ failures \in 0..MaxFail /\ failedInARow \in 0..PromiseMaxFail /\ owedFailures \in 1..PromiseMaxFail

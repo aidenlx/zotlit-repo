@@ -14,6 +14,7 @@ export interface ScheduleInputs<RS> {
 
 interface Plan {
   readonly due: boolean;
+  readonly changed: boolean;
   readonly active: boolean;
   readonly subscribed: boolean;
   readonly failures: number;
@@ -27,11 +28,12 @@ const recoveryDelay = (failures: number) =>
 
 export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
   function* <E, R, RS>(
-    sync: Effect.Effect<void, E, R>,
+    sync: (onJoin: Effect.Effect<void>) => Effect.Effect<void, E, R>,
     { active, stream, synced }: ScheduleInputs<RS>,
   ) {
     const plan = yield* SubscriptionRef.make<Plan>({
       due: false,
+      changed: false,
       active: false,
       subscribed: false,
       failures: 0,
@@ -50,7 +52,7 @@ export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
     yield* Stream.runForEach(stream, (signal) =>
       change(
         signal === "changed"
-          ? { due: true }
+          ? { due: true, changed: true }
           : { subscribed: signal === "subscribed" },
       ),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
@@ -72,28 +74,37 @@ export const runSyncSchedule = Effect.fn("LibrarySource.runSyncSchedule")(
       Effect.gen(function* () {
         yield* until((now) => now.failures > 0);
         const { failures } = yield* SubscriptionRef.get(plan);
-        const fired = yield* until((now) => now.failures === 0).pipe(
-          Effect.as(false),
+        const failuresAtFire = yield* until((now) => now.failures === 0).pipe(
+          Effect.as(null),
           Effect.timeoutOrElse({
             duration: recoveryDelay(failures),
-            orElse: () => Effect.as(change({ due: true }), true),
+            orElse: () =>
+              SubscriptionRef.modify(plan, (before) => [
+                before.failures,
+                { ...before, due: true },
+              ]),
           }),
         );
-        if (fired) yield* until((now) => now.failures !== failures);
+        if (failuresAtFire !== null)
+          yield* until((now) => now.failures !== failuresAtFire);
       }),
     ).pipe(Effect.forkScoped({ startImmediately: true }));
-    const run = Effect.gen(function* () {
-      const exit = yield* Effect.exit(sync);
-      yield* SubscriptionRef.update(plan, (before) => ({
-        ...before,
-        failures: Exit.isSuccess(exit) ? 0 : before.failures + 1,
-      }));
-    });
-    yield* run;
+    const run = (onJoin: Effect.Effect<void>) =>
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(sync(onJoin));
+        yield* SubscriptionRef.update(plan, (before) => ({
+          ...before,
+          failures: Exit.isSuccess(exit) ? 0 : before.failures + 1,
+        }));
+      });
+    yield* run(Effect.void);
     for (;;) {
       yield* until((now) => now.due && now.active);
-      yield* change({ due: false });
-      yield* run;
+      const changed = yield* SubscriptionRef.modify(plan, (before) => [
+        before.changed,
+        { ...before, due: false, changed: false },
+      ]);
+      yield* run(changed ? change({ due: true, changed: true }) : Effect.void);
     }
   },
 );
