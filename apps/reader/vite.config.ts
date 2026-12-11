@@ -60,7 +60,7 @@ const messageSubset: Plugin = {
   name: "reader-message-subset",
   renderError(error) {
     if (SUBSET_FACADE.test(error.message))
-      throw new Error(subsetHint(error.message));
+      throw new Error(`${error.message}\n${OUTSIDE_SUBSET}`);
   },
 };
 
