@@ -15,10 +15,15 @@ import type { StorageKind } from "./errors.ts";
 import { sqliteError, storageError, toSqliteError } from "./errors.ts";
 import type { SqliteWasmConnection, SqliteWasmRunResult } from "./session.ts";
 import { SqliteWasmSession } from "./session.ts";
+import type { SqliteWasmTrampolines } from "./wasm-callbacks.ts";
+import { useTrampolines } from "./wasm-callbacks.ts";
 
 export type SqliteWasmBinary = BufferSource | WebAssembly.Module;
 
-export type LoadSqliteWasmOptions = { wasm: SqliteWasmBinary } & (
+export type LoadSqliteWasmOptions = {
+  wasm: SqliteWasmBinary;
+  trampolines?: SqliteWasmTrampolines;
+} & (
   | { storage: "memory" }
   | { storage: "opfs-sahpool"; directory?: string; minimumCapacity?: number }
   | { storage: "custom"; install: (sqlite3: Sqlite3Static) => string }
@@ -91,8 +96,11 @@ const API_CONFIG = { disable: { vfs: { opfs: true, "opfs-wl": true } } };
 
 let engineLoads: Promise<void> = Promise.resolve();
 
-function instantiate(wasm: SqliteWasmBinary): Promise<Sqlite3Static> {
-  const load = engineLoads.then(() => instantiateAlone(wasm));
+function instantiate(
+  wasm: SqliteWasmBinary,
+  trampolines: SqliteWasmTrampolines | undefined,
+): Promise<Sqlite3Static> {
+  const load = engineLoads.then(() => instantiateAlone(wasm, trampolines));
   engineLoads = load.then(
     () => undefined,
     () => undefined,
@@ -102,10 +110,12 @@ function instantiate(wasm: SqliteWasmBinary): Promise<Sqlite3Static> {
 
 async function instantiateAlone(
   wasm: SqliteWasmBinary,
+  trampolines: SqliteWasmTrampolines | undefined,
 ): Promise<Sqlite3Static> {
   const init: InitModule = sqlite3InitModule;
   const scope = globalThis as { sqlite3ApiConfig?: unknown };
   scope.sqlite3ApiConfig = API_CONFIG;
+  const releaseTrampolines = trampolines && useTrampolines(trampolines);
   return new Promise<Sqlite3Static>((resolve, reject) => {
     init({
       instantiateWasm(imports, receive) {
@@ -121,6 +131,7 @@ async function instantiateAlone(
     }).then(resolve, reject);
   }).finally(() => {
     if (scope.sqlite3ApiConfig === API_CONFIG) delete scope.sqlite3ApiConfig;
+    releaseTrampolines?.();
   });
 }
 
@@ -570,7 +581,7 @@ function openDatabase<TRelations extends AnyRelations>(
 export async function loadSqliteWasm(
   options: LoadSqliteWasmOptions,
 ): Promise<SqliteWasm> {
-  const sqlite3 = await instantiate(options.wasm);
+  const sqlite3 = await instantiate(options.wasm, options.trampolines);
   const storage =
     options.storage === "memory"
       ? memoryStorage(sqlite3)

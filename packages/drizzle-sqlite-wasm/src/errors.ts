@@ -34,6 +34,18 @@ export class SqliteError extends Error {
   }
 }
 
+export class MissingTrampolineError extends Error {
+  override readonly name = "MissingTrampolineError";
+  readonly signature: string;
+
+  constructor(signature: string, key: string) {
+    super(
+      `the trampolines of sqlite-wasm have no module for the callback signature ${signature} (wasm type ${key}); collect them again with \`pnpm --filter @zotlit/drizzle-sqlite-wasm collect:trampolines\``,
+    );
+    this.signature = signature;
+  }
+}
+
 export function toSqliteError(sqlite3: Sqlite3Static, error: unknown): unknown {
   if (!(error instanceof sqlite3.SQLite3Error)) return error;
   return new SqliteError(error.message, {
