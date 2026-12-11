@@ -15,7 +15,7 @@ Each common job has one script in [`scripts/`](scripts/). Each script works on b
 ## Steps
 
 1. **See who uses the phones.** Run `pnpm device-slot status`. Done when the phone you need is reachable. When it is not, its line names the cause and who repairs it: run `pnpm device-slot repair` when the line names it, and otherwise report the cause to the owner and wait.
-2. **Hold the phone** for the whole job, from the first write to the last read. Put the job in one command, a shell script or `sh -c '…'`, and run it as `pnpm device-slot run --device pixel|iphone --wait 10m -- <command>`. For single calls over a longer time, hold the phone with `sleep 86400` as `pnpm device-slot --help` tells.
+2. **Hold the phone** for the whole job, from the first write to the last read. Put the job in one command, a shell script in `.scratch/` or `sh -c '…'`, and run it as `pnpm device-slot run --device pixel|iphone --wait 10m -- <command>`. For single calls over a longer time, hold the phone with `sleep 86400` as `pnpm device-slot --help` tells.
 3. **Do each job with its script**, from the repo root: `node .agents/skills/obsidian-debug-mobile/scripts/<script> …`.
 
    | Job | Script |

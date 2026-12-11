@@ -20,16 +20,18 @@ files back. Run it inside pnpm device-slot run --device pixel|iphone.
            The first put keeps the files it replaces as <file>.before-install
            beside the new ones and writes install-backup.json in the plugin
            folder; a later put keeps that first backup. It copies only those
-           three files. Then it loads the manifests, enables the plugin, and
-           checks that Obsidian reads the version of the build: exit 0 means
-           that Obsidian enabled the plugin from the new files.
+           three files and checks the size of each in the page. Then it loads
+           the manifests and enables the plugin, which loads main.js from the
+           vault again, so exit 0 means that the new build runs. Builds of one
+           version differ only in size: the size lines show which one is in.
            The Resource Pack (${RESOURCE_PACK}) stays disabled: ZotLit reads its
            files. Install it too when the check needs the online library or
            formatted citations: without it the online library reports
            pack-absent.
   restore  puts back the files, and the enabled state, of before the first
-           put, and removes the backup. <plugin id> is the id in manifest.json:
-           zotlit, or zotlit-resources.
+           put, enables the plugin again when it was enabled, which loads the
+           old main.js, and removes the backup. <plugin id> is the id in
+           manifest.json: zotlit, or zotlit-resources.
 
 --vault <name>   the vault you mean. The script refuses to work when Obsidian
                  has another vault open.
@@ -84,7 +86,7 @@ try {
       return JSON.stringify({ version, ...(await enable()) }); })()`, 120);
     if (after.version !== manifest.version) throw new Error("Obsidian reads version " + after.version + " for " + id + ", the build has " + manifest.version);
     if (id !== RESOURCE_PACK && !after.enabled) throw new Error("Obsidian did not enable " + id + ": " + (after.errors.join("; ") || "no message; are community plugins on?"));
-    console.log("Installed " + id + " " + after.version + " in " + values.vault + (id === RESOURCE_PACK ? ", not enabled." : ", enabled.") + " The files of " + before.at + " are beside it as *" + BACKUP + ".");
+    console.log("Installed " + id + " " + after.version + " in " + values.vault + (id === RESOURCE_PACK ? ", not enabled." : ", enabled.") + " The files that it replaced are beside it as *" + BACKUP + " (backup of " + before.at + ").");
     console.log("The build stays after your hold. Before you end the hold, put the old build back (install.mjs restore --vault " + values.vault + " " + id + "), or tell the other sessions that use " + values.vault + " through rex.");
   } else {
     const id = argument;

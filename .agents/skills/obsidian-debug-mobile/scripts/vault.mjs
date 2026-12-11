@@ -14,8 +14,9 @@ puts files in it. Run it inside pnpm device-slot run --device pixel|iphone.
 
   path   prints the folder. It comes from the page (app.vault.adapter.fs.uri
          and basePath), not from a guess: on the Pixel a vault made in app
-         storage is under /sdcard/Android/data/md.obsidian/files/<vault>, and
-         /sdcard/Documents/<vault> is another folder that Obsidian does not open.
+         storage is /storage/emulated/0/Android/data/md.obsidian/files/<vault>
+         (/storage/emulated/0 is /sdcard), and /sdcard/Documents/<vault> is
+         another folder that Obsidian does not open.
   push   copies a file, or each file of a folder, to <path in the vault>, then
          checks the size that the page reads for each file.
          Android: adb push into the folder. iPhone: the page fetches each file
