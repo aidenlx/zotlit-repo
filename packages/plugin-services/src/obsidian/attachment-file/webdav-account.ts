@@ -48,16 +48,18 @@ export const layerWebDavAccount = Layer.effect(
   Effect.gen(function* () {
     const device = yield* DeviceStorage;
     const { secretStorage } = yield* ObsidianApp;
-    const entered = (setting: WebDavSetting) =>
-      device.load(WEBDAV_KEYS[setting]).pipe(
-        Effect.map((value) => (typeof value === "string" ? value : "")),
-        Effect.catch((error) =>
-          Effect.as(
-            Effect.logWarning("A WebDAV setting was not read", error),
-            "",
+    const entered = Effect.fn("WebDavAccount.entered")(
+      (setting: WebDavSetting) =>
+        device.load(WEBDAV_KEYS[setting]).pipe(
+          Effect.map((value) => (typeof value === "string" ? value : "")),
+          Effect.catch((error) =>
+            Effect.as(
+              Effect.logWarning("A WebDAV setting was not read", error),
+              "",
+            ),
           ),
         ),
-      );
+    );
     const password = Effect.flatMap(entered("password"), (name) =>
       name === ""
         ? Effect.succeed(null)
@@ -95,7 +97,7 @@ export const layerWebDavAccount = Layer.effect(
       if (user === "") missing.push("user");
       if (secret === null) missing.push("password");
       return { kind: "setup", missing } satisfies WebDavReadiness;
-    });
+    }).pipe(Effect.withSpan("WebDavAccount.readiness"));
     return WebDavAccount.of({
       entered,
       enter: Effect.fn("WebDavAccount.enter")(
