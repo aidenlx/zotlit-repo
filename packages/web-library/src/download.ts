@@ -79,6 +79,7 @@ import {
 } from "./errors.ts";
 
 export const OBJECTS_PER_REQUEST = 50;
+export const MAX_OBJECTS_PER_REQUEST = 100;
 export const MAX_PASS_ATTEMPTS = 5;
 export const RESTART_DELAYS_SECONDS = [2, 4, 8, 16] as const;
 
@@ -101,6 +102,7 @@ export type LibraryCount =
 
 export interface DownloadOptions extends WebApiClientOptions {
   readonly budgetBytes?: number;
+  readonly objectsPerRequest?: number;
   readonly waveSize?: number;
   readonly onProgress?: (progress: SyncProgress) => void;
   readonly onLibraryCount?: (count: LibraryCount) => void;
@@ -252,6 +254,7 @@ interface BuildTarget {
 
 interface LibraryRun {
   readonly budgetBytes: number;
+  readonly objectsPerRequest: number;
   readonly waveSize: number;
   readonly build: BuildTarget | null;
   readonly inbox: { records: number };
@@ -464,9 +467,15 @@ const downloadObjects = Effect.fnUntraced(function* <
   const report = () =>
     run.onProgress?.({ library: run.library, phase: kind.plural, done, total });
   report();
-  const width = Math.min(
-    OBJECTS_PER_REQUEST,
-    Math.max(1, Math.floor(run.budgetBytes / (512 * 1024))),
+  const width = Math.max(
+    1,
+    Math.floor(
+      Math.min(
+        run.objectsPerRequest,
+        MAX_OBJECTS_PER_REQUEST,
+        run.budgetBytes / (512 * 1024),
+      ),
+    ),
   );
   let after: ManifestPosition | null = null;
   while (done < total) {
@@ -1034,6 +1043,7 @@ export const downloadReplica = Effect.fnUntraced(
       build = false,
       writer: writerOptions = {},
       budgetBytes = workerMemoryBudgetBytes(),
+      objectsPerRequest = OBJECTS_PER_REQUEST,
       waveSize = WAVE_SIZE,
       ...clientOptions
     }: DownloadOptions,
@@ -1138,6 +1148,7 @@ export const downloadReplica = Effect.fnUntraced(
         onLibraryCount,
         mode,
         budgetBytes,
+        objectsPerRequest,
         waveSize,
         notesAccess,
         build: target,

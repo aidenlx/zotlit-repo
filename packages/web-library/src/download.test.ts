@@ -1256,6 +1256,41 @@ describe("downloadReplica", () => {
       ),
   );
 
+  it.effect.each([
+    { objectsPerRequest: 20, mib: 64, most: 20 },
+    { objectsPerRequest: 100, mib: 64, most: 100 },
+    { objectsPerRequest: 250, mib: 64, most: 100 },
+    { objectsPerRequest: 100, mib: 32, most: 64 },
+  ])(
+    "fetches $most keys in one request for objectsPerRequest $objectsPerRequest at $mib MiB",
+    ({ objectsPerRequest, mib, most }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness({
+            objectsPerRequest,
+            budgetBytes: mib * 1024 ** 2,
+          });
+          const added = Array.from(
+            { length: 400 },
+            (_, index) => `MANY${String(index).padStart(4, "0")}`,
+          );
+          for (const key of added)
+            harness.api.user.putItem({ key, itemType: "journalArticle" });
+          yield* harness.download();
+
+          const batches = harness.api.requests
+            .filter(
+              (request) =>
+                request.path === `${USER}/items` &&
+                request.query.itemKey !== undefined,
+            )
+            .map((request) => request.query.itemKey!.split(","));
+          expect(Math.max(...batches.map((keys) => keys.length))).toBe(most);
+          expect(batches.flat()).toEqual(expect.arrayContaining(added));
+        }),
+      ),
+  );
+
   it.effect(
     "asks again for the keys of an answer that holds fewer objects than Total-Results",
     () =>
