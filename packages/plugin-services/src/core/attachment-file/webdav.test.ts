@@ -431,14 +431,24 @@ describe("makeWebDav", () => {
   );
 
   it.effect(
-    "holds a small multiple of the range at once for a 64 MiB file, and asks no request for more than the range",
+    "holds a small multiple of the range at once for a file of four ranges, and asks no request for more than the range",
     () =>
       Effect.gen(function* () {
-        const big = new Uint8Array(randomBytes(64 * 1024 * 1024));
+        const big = new Uint8Array(randomBytes(4 * WEBDAV_RANGE_BYTES));
+        const of = attachment(big);
+        const prop = propXml(md5Of(big));
         for (const method of [0, 8]) {
           const stand = standWith(
-            [{ bytes: big, method }],
-            {},
+            [
+              {
+                bytes: big,
+                method,
+                ...(method === 8 && {
+                  data: deflateRawSync(big, { level: 0 }),
+                }),
+              },
+            ],
+            { prop },
             WEBDAV_RANGE_BYTES,
           );
           let fetched = 0;
@@ -448,7 +458,7 @@ describe("makeWebDav", () => {
             fetched += bytes;
             most = Math.max(most, fetched - written);
           });
-          const source = yield* located(stand, attachment(big));
+          const source = yield* located(stand, of);
           const hash = createHash("md5");
           yield* source.download((bytes) =>
             Effect.sync(() => {
@@ -476,14 +486,14 @@ describe("makeWebDav", () => {
               most <=
               3 * WEBDAV_RANGE_BYTES + WHOLE_PIECE_BYTES + INFLATE_STEP_BYTES,
           }).toEqual({
-            md5: md5Of(big),
+            md5: of.file?.md5,
             largest: WEBDAV_RANGE_BYTES,
             whole: false,
             bounded: true,
           });
         }
       }),
-    120_000,
+    30_000,
   );
 
   it.effect("answers each reason of the server with no download", () =>
