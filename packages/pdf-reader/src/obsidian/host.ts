@@ -80,6 +80,7 @@ export function obsidianHost(
       set: (key, value) => app.saveLocalStorage(prefix + key, value),
     },
     report: layer.report,
+    log: layer.log,
     watchTheme: (onChange) => {
       const ref = app.workspace.on("css-change", onChange);
       return () => app.workspace.offref(ref);

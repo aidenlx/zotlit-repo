@@ -1,4 +1,5 @@
 import { Effect, Stream } from "effect";
+import { apiVersion, Platform } from "obsidian";
 
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import "@zotlit/pdf-reader/styles.css";
@@ -19,6 +20,13 @@ import { provideReaderApi } from "#obsidian/interop/provider.ts";
 
 const READER_VIEW_TYPE = "zotlit-pdf";
 
+const LOG_AT = {
+  debug: Effect.logDebug,
+  info: Effect.logInfo,
+  warn: Effect.logWarning,
+  error: Effect.logError,
+} as const;
+
 export const reader = defineFeature({
   name: "reader",
   settings: [readerSettings],
@@ -32,6 +40,26 @@ export const reader = defineFeature({
       report: (error, where) => {
         log.error("The PDF reader reported an error", { error, ...where });
       },
+      log: ({ level, area, message, fields }) => {
+        bridge.runSync(
+          LOG_AT[level](message).pipe(
+            Effect.annotateLogs(fields),
+            withLogCategory("pdf-reader", area),
+          ),
+        );
+      },
+    });
+    log.info("ZotLit Reader started", {
+      version: plugin.manifest.version,
+      platform: Platform.isIosApp
+        ? "ios"
+        : Platform.isAndroidApp
+          ? "android"
+          : Platform.isMobile
+            ? "mobile"
+            : "desktop",
+      obsidian: apiVersion,
+      pdfjs: registration.api.pdfjsBuild,
     });
     provideReaderApi(plugin, registration.api, (refusal) => {
       bridge.runAndForget(

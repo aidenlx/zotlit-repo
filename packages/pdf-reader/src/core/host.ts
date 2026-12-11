@@ -20,6 +20,13 @@ export interface LegacyText extends Disposable {
   items(pageIndex: number): Promise<readonly string[] | null>;
 }
 
+export interface ReaderLogRecord {
+  readonly level: "debug" | "info" | "warn" | "error";
+  readonly area: string;
+  readonly message: string;
+  readonly fields: Readonly<Record<string, unknown>>;
+}
+
 export interface ReaderHost {
   t(
     key: ReaderStringKey,
@@ -41,4 +48,5 @@ export interface ReaderHost {
     error: unknown,
     where: { readonly extension?: string; readonly phase: string },
   ): void;
+  log?(record: ReaderLogRecord): void;
 }

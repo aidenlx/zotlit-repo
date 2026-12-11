@@ -911,6 +911,9 @@ importers:
       '@zotlit/obsidian-i18n':
         specifier: workspace:*
         version: link:../../packages/obsidian-i18n
+      '@zotlit/pdfjs':
+        specifier: workspace:*
+        version: link:../../packages/pdfjs
       '@zotlit/plugin-messages':
         specifier: workspace:*
         version: link:../../packages/plugin-messages
