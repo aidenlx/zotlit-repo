@@ -35,15 +35,28 @@ export const REPLICA_TABLE_DDL: readonly string[] = [
   "create table collectionItems (collectionID int not null, itemID int not null, orderIndex int not null default 0, primary key (collectionID, itemID)) without rowid",
 ];
 
-export const REPLICA_INDEX_DDL: readonly string[] = [
+const VALUE_INDEX_DDL = [
   "create index if not exists itemDataValuesKey on itemDataValues (case typeof(value) when 'text' then substr(value, 1, 64) else value end)",
   "create index if not exists itemData_valueID on itemData (valueID)",
+];
+
+const MEMBER_INDEX_DDL = [
+  "create index if not exists collectionItems_itemID on collectionItems (itemID)",
+  "create index if not exists replicaCollectionOrder on collectionItems (collectionID, orderIndex)",
+];
+
+export const REPLICA_TABLE_INDEX_DDL: readonly string[] = [
+  ...VALUE_INDEX_DDL,
+  ...MEMBER_INDEX_DDL,
+];
+
+export const REPLICA_INDEX_DDL: readonly string[] = [
+  ...VALUE_INDEX_DDL,
   "create index if not exists itemNotes_parentItemID on itemNotes (parentItemID)",
   "create index if not exists itemAttachments_parentItemID on itemAttachments (parentItemID)",
   "create index if not exists itemAnnotations_parentItemID on itemAnnotations (parentItemID)",
   "create index if not exists itemTags_tagID on itemTags (tagID)",
-  "create index if not exists collectionItems_itemID on collectionItems (itemID)",
-  "create index if not exists replicaCollectionOrder on collectionItems (collectionID, orderIndex)",
+  ...MEMBER_INDEX_DDL,
   "create index if not exists collections_parentCollectionID on collections (parentCollectionID)",
 ];
 
