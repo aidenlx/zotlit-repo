@@ -918,7 +918,7 @@ function makeCitationIndex() {
       );
     });
 
-    const settle = Effect.fn("CitationIndex.settle")(
+    const settle = Effect.fn("CitationIndex.waitUntilSettled")(
       function* (timeoutMs: number) {
         if (timeoutMs <= 0) return "timeout" as const;
         yield* Effect.all([whenIndexed, lookupService.whenResolved], {
