@@ -5,6 +5,7 @@ import type {
   SourceReadFailed,
 } from "#worker/attachment-file/source.ts";
 import type { Cause, Effect } from "effect";
+import { Option, Schema } from "effect";
 
 /**
  * Where Zotero syncs the attachment files of My Library, in the order the
@@ -30,6 +31,15 @@ export const DEFAULT_FILE_SYNC_SOURCE: FileSyncSourceId = "zotlit-cloud";
  * secret in Obsidian's keychain, is set up on each device.
  */
 export const FILE_SYNC_SOURCE_KEY = "zotlit-file-sync-source";
+
+const decodeChoice = Schema.decodeUnknownOption(
+  Schema.Literals(FILE_SYNC_SOURCES),
+);
+
+/** The choice that a device key holds; any other value is no choice. */
+export function fileSyncChoiceOf(raw: unknown): FileSyncSourceId | null {
+  return Option.getOrNull(decodeChoice(raw));
+}
 
 export type LibraryKind = "my-library" | "group";
 
@@ -94,3 +104,31 @@ export type SourceResolution<S extends { readonly id: FileSyncSourceId }> =
     }
   | { readonly kind: "unregistered"; readonly source: FileSyncSourceId }
   | { readonly kind: "no-source" };
+
+/**
+ * The source that reads the attachments of a library, from the sources that
+ * this build offers. A group library reads from Zotero storage, as Zotero
+ * syncs it. My Library reads from the stored choice, or from the default when
+ * none is stored or the build cannot offer the stored one.
+ */
+export function resolveFileSource<S extends { readonly id: FileSyncSourceId }>(
+  library: LibraryKind,
+  stored: FileSyncSourceId | null,
+  offered: readonly S[],
+): SourceResolution<S> {
+  if (offered.length === 0) return { kind: "no-source" };
+  const find = (id: FileSyncSourceId) =>
+    offered.find((source) => source.id === id);
+  const wanted =
+    library === "group"
+      ? "zotero-storage"
+      : (stored ?? DEFAULT_FILE_SYNC_SOURCE);
+  const chosen = find(wanted);
+  if (chosen !== undefined)
+    return { kind: "source", source: chosen, fellBackFrom: null };
+  const fallback =
+    library === "group" ? undefined : find(DEFAULT_FILE_SYNC_SOURCE);
+  return fallback === undefined
+    ? { kind: "unregistered", source: wanted }
+    : { kind: "source", source: fallback, fellBackFrom: wanted };
+}
