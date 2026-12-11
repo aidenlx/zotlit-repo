@@ -166,7 +166,7 @@ describe("the build digest of the Cloud Replica Worker", () => {
     );
     run("pnpm", [
       "install",
-      "--offline",
+      "--prefer-offline",
       "--no-frozen-lockfile",
       "--ignore-scripts",
       "--package-import-method",
