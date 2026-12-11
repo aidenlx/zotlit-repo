@@ -201,6 +201,43 @@ describe("the Web API captures", () => {
     expect(Schema.is(VersionMap)({ "99999999999999999999": 12 })).toBe(false);
   });
 
+  it("read the md5, mtime and stored size of an attachment's file, and refuse a malformed one", () => {
+    const stored = (
+      read("web-api-sandbox-user.json") as { items: Record<string, unknown>[] }
+    ).items.find((item) => item.key === "SBX9ABCD")!;
+    const data = stored.data as Record<string, unknown>;
+    const links = stored.links as Record<string, Record<string, unknown>>;
+    const decoded = Schema.decodeUnknownSync(Item)(stored);
+    expect(decoded.data).toMatchObject({
+      md5: "00000000000000000000000000000000",
+      mtime: 1700000000000,
+    });
+    expect(decoded.links?.enclosure?.length).toBe(100000);
+    const withData = (change: Record<string, unknown>) => ({
+      ...stored,
+      data: { ...data, ...change },
+    });
+    const withLength = (length: unknown) => ({
+      ...stored,
+      links: { ...links, enclosure: { ...links.enclosure, length } },
+    });
+    expect(Schema.is(Item)(withData({ md5: null, mtime: null }))).toBe(true);
+    const { length: _length, ...zip } = links.enclosure!;
+    expect(
+      Schema.is(Item)({ ...stored, links: { ...links, enclosure: zip } }),
+    ).toBe(true);
+    for (const md5 of [
+      "0123456789ABCDEF0123456789ABCDEF",
+      "0123456789abcdef0123456789abcde",
+      "",
+    ])
+      expect(Schema.is(Item)(withData({ md5 }))).toBe(false);
+    for (const mtime of [-1, 1.5])
+      expect(Schema.is(Item)(withData({ mtime }))).toBe(false);
+    for (const length of [-1, 1.5, "100"])
+      expect(Schema.is(Item)(withLength(length))).toBe(false);
+  });
+
   it("keep a link mode and an annotation type that Zotero adds later, which the replica stores as a problem", () => {
     const [item] = (read("web-api-public-group.json") as { items: unknown[] })
       .items as Record<string, unknown>[];
