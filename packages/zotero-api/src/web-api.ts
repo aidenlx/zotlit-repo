@@ -28,6 +28,17 @@ const throttled = (tag: string, status: number) =>
     "retry-after": optional(Schema.String),
   });
 
+/**
+ * The signed address of an attachment's file, as plain text that ends with a
+ * newline. ItemsController sets text/plain, but api.zotero.org answers it as
+ * application/json (measured on 2026-12-11), so the body decodes as text under
+ * that type.
+ */
+const fileAddress = HttpApiSchema.WithHeaders(
+  Schema.String.pipe(HttpApiSchema.asText({ contentType: "application/json" })),
+  paced,
+);
+
 const refusals = [
   refusal("Forbidden", 403),
   refusal("NotFound", 404),
@@ -263,6 +274,32 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Setting.inc.php:189",
     "zotero-dataserver@318c442:controllers/ApiController.php:1319",
     "zotero-dataserver@318c442:controllers/ApiController.php:1326",
+  ]),
+  HttpApiEndpoint.get(
+    "fileViewUrl",
+    "/:libraryType/:libraryID/items/:itemKey/file/view/url",
+    {
+      params: { ...library, itemKey: Schema.String },
+      success: fileAddress,
+      error: refusals,
+    },
+  ).annotate(Source, [
+    ...common,
+    "zotero-dataserver@318c442:include/config/routes.inc.php:28",
+    "zotero-dataserver@318c442:include/config/routes.inc.php:34",
+    "zotero-dataserver@318c442:controllers/ApiController.php:487",
+    "zotero-dataserver@318c442:controllers/ApiController.php:491",
+    "zotero-dataserver@318c442:controllers/ApiController.php:806",
+    "zotero-dataserver@318c442:controllers/ApiController.php:857",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:163",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:758",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:761",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:797",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:799",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:815",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:824",
+    "zotero-dataserver@318c442:model/Attachments.inc.php:56",
+    "zotero-dataserver@318c442:model/Attachments.inc.php:94",
   ]),
   HttpApiEndpoint.head("itemTypes", "/itemTypes", {
     success: HttpApiSchema.WithHeaders(HttpApiSchema.Empty(200), {

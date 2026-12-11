@@ -8,7 +8,7 @@ import type {
   Item as WebApiItem,
 } from "@zotlit/zotero-api";
 
-import { FakeZoteroApi } from "./fake-zotero-api.ts";
+import { FAKE_FILE_HOST, FakeZoteroApi } from "./fake-zotero-api.ts";
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import { selectedApiKey } from "./library-control-page.ts";
 import { newApiKey } from "./scenario.ts";
@@ -103,6 +103,76 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     group.updateItem("ZIP2SNAP", { md5: null, mtime: null }, { file: null });
     const [removed] = await get(reader, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP`);
     expect(removed!.links?.enclosure).toBeUndefined();
+  });
+
+  it("answers the signed address of a file in Zotero storage, and the file host answers HEAD with its size and GET with the whole file, Range or not, with no CORS (controllers/ItemsController.php:163, 758-761, 797-799, 815-824, model/Attachments.inc.php:56-108; the address answers as application/json and the host as measured on 2026-12-11)", async () => {
+    const api = new FakeZoteroApi({ userID: 1000001, username: "reader" });
+    const reader = newApiKey();
+    const outsider = newApiKey();
+    api.addKey(reader, { user: { library: true }, groups: {} });
+    // Library access gives file access, except to a group the key's user is
+    // not a member of (model/Key.inc.php:153, 689-692, model/Permissions.inc.php:81-84).
+    api.addKey(outsider, { groups: { all: { library: true } } }, { userID: 1000002, username: "outsider" });
+    const group = api.addGroup({ ...GROUP, data: { ...GROUP.data, libraryReading: "all" } });
+    group.putItem(
+      { key: "PDF2GRUP", itemType: "attachment", linkMode: "imported_file", contentType: "application/pdf", filename: "group.pdf" },
+      {},
+      { file: { size: 4 } },
+    );
+    const bytes = new TextEncoder().encode("%PDF-1.7 stored");
+    api.user.putItem(
+      { key: "PDF2STOR", itemType: "attachment", linkMode: "imported_file", contentType: "application/pdf", filename: "paper.pdf", md5: "0123456789abcdef0123456789abcdef", mtime: 1700000000000 },
+      {},
+      { file: { size: bytes.byteLength, bytes } },
+    );
+    api.user.putItem(
+      { key: "LNK2FILE", itemType: "attachment", linkMode: "linked_file", contentType: "application/pdf", path: "/paper.pdf" },
+    );
+    api.user.putItem({ key: "BOOK2345", itemType: "book" });
+    const send = (
+      path: string,
+      key: string | null,
+      { method = "GET", headers = {} }: { method?: string; headers?: Record<string, string> } = {},
+    ) =>
+      api.handle(
+        new Request(path.startsWith("https://") ? path : `${BASE}${path}`, {
+          method,
+          headers: { "Zotero-API-Version": "3", ...(key === null ? {} : { "Zotero-API-Key": key }), ...headers },
+        }),
+      );
+    const viewUrl = (key: string) => `/users/1000001/items/${key}/file/view/url`;
+    const answer = await send(viewUrl("PDF2STOR"), reader);
+    const text = await answer.text();
+    const address = text.trimEnd();
+    const statuses = {
+      linked: (await send(viewUrl("LNK2FILE"), reader)).status,
+      missing: (await send(viewUrl("MISSING2"), reader)).status,
+      notAttachment: (await send(viewUrl("BOOK2345"), reader)).status,
+      noFileAccess: (await send(`/groups/${GROUP.id}/items/PDF2GRUP/file/view/url`, outsider)).status,
+      noKey: (await send(viewUrl("PDF2STOR"), null)).status,
+    };
+    const head = await send(address, null, { method: "HEAD" });
+    const ranged = await send(address, null, { headers: { Range: "bytes=0-0" } });
+    const body = new Uint8Array(await ranged.arrayBuffer());
+    expect({
+      status: answer.status,
+      type: answer.headers.get("Content-Type"),
+      newline: text.endsWith("\n"),
+      host: new URL(address).origin,
+      statuses,
+      head: [head.status, head.headers.get("Content-Length"), head.headers.get("Access-Control-Allow-Origin")],
+      ranged: [ranged.status, body],
+      fileHostRequests: api.requests.filter(({ host }) => host === FAKE_FILE_HOST).map(({ method, key }) => [method, key]),
+    }).toEqual({
+      status: 200,
+      type: "application/json",
+      newline: true,
+      host: FAKE_FILE_HOST,
+      statuses: { linked: 404, missing: 404, notAttachment: 400, noFileAccess: 403, noKey: 404 },
+      head: [200, String(bytes.byteLength), null],
+      ranged: [200, bytes],
+      fileHostRequests: [["HEAD", "absent"], ["GET", "absent"]],
+    });
   });
 
   it("answers versions, since, items/top and the deletion log (tests/remote/tests/3/version.test.js, controllers/DeletedController.php, model/Items.inc.php)", async () => {
