@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { PluginOption } from "vite";
 import { build } from "vite";
@@ -10,7 +12,29 @@ import {
   getWorkspaceRoot,
 } from "@zotlit/scripts/package-roots";
 
-export const testElectron = process.env.ZOTLIT_TEST_ELECTRON_PATH;
+/** The binary that `node node_modules/electron/install.js` put in apps/obsidian. It reads electron's path.txt: require("electron") downloads a missing binary, and the test workers would race on that download. */
+function installedElectron(): string | undefined {
+  try {
+    const electron = dirname(
+      createRequire(
+        resolve(import.meta.dirname, "../../../apps/obsidian/package.json"),
+      ).resolve("electron/package.json"),
+    );
+    const binary = join(
+      electron,
+      "dist",
+      readFileSync(join(electron, "path.txt"), "utf8"),
+    );
+    return existsSync(binary) ? binary : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// On Linux the tests need a display, so the variable stays the switch there: CI sets it and runs the tests under xvfb-run.
+export const testElectron =
+  process.env.ZOTLIT_TEST_ELECTRON_PATH ??
+  (process.platform === "darwin" ? installedElectron() : undefined);
 
 export function electronEnvironment(
   parent: NodeJS.ProcessEnv,
