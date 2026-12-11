@@ -63,6 +63,7 @@ export interface ReaderLayer {
   readonly engine: PdfEngine;
   readonly t: ReaderHost["t"];
   readonly report: ReaderHost["report"];
+  readonly log: NonNullable<ReaderHost["log"]>;
   unloading(): boolean;
   claimRestored(leaf: WorkspaceLeaf): boolean;
   claimSource(leaf: WorkspaceLeaf): DocumentSource | null;
@@ -89,6 +90,7 @@ export interface LayerOptions {
   readonly extensions: readonly ObsidianExtension[];
   readonly t: ReaderHost["t"];
   readonly report: ReaderHost["report"];
+  readonly log: NonNullable<ReaderHost["log"]>;
   readonly foundOpen: ReadonlySet<WorkspaceLeaf>;
 }
 
@@ -153,6 +155,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     engine: options.engine,
     t: options.t,
     report: options.report,
+    log: options.log,
     unloading: () => unloading,
     claimRestored: (leaf) => foundOpen.delete(leaf),
     claimSource: (leaf) => {
@@ -209,7 +212,11 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       if (unloading) return null;
       const hostContext: ReaderSourceContext = {
         kind: "view",
-        source: { key: source.key, name: source.name },
+        source: {
+          key: source.key,
+          name: source.name,
+          owner: source.owner ?? null,
+        },
         view,
         restored,
         unloading: () => unloading,

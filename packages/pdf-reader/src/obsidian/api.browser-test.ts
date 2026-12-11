@@ -210,10 +210,10 @@ function sourceRecorder(
       events.push(`attach-file:${id}`);
     },
     attachSource: ({ reader, host }) => {
-      const { key, name } = host.source;
+      const { key, name, owner } = host.source;
       const view = host.view?.getViewType() ?? null;
       events.push(
-        `attach:${id}:${key}:${name}:${host.kind}:${view}:restored=${host.restored}`,
+        `attach:${id}:${key}:${name}:owner=${owner}:${host.kind}:${view}:restored=${host.restored}`,
       );
       if (options.slot) {
         const mark = document.createElement("span");
@@ -371,6 +371,7 @@ export async function run(): Promise<ApiReport> {
     kind: "ranged",
     key: "cloud/navigation.pdf",
     name: "navigation.pdf",
+    owner: "cloud",
     size: NAVIGATION.length,
     read: async (offset, length) => {
       reads++;

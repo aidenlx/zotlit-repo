@@ -12,6 +12,7 @@ it("types each attach by what is open: a vault file or a source with no file", (
       expectTypeOf(host.source).toEqualTypeOf<{
         readonly key: string;
         readonly name: string;
+        readonly owner: string | null;
       }>();
       // @ts-expect-error a source context has no vault file
       void host.file;
