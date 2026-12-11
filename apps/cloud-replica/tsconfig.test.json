@@ -1,0 +1,9 @@
+{
+  "extends": ["./tsconfig.lib.json"],
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["./src/**/*.ts", "./scripts/**/*.ts", "./vitest.config.ts"],
+  "exclude": ["./node_modules"]
+}

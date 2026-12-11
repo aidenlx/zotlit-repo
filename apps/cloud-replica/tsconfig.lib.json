@@ -1,0 +1,24 @@
+{
+  "extends": ["@zotlit/config/tsconfig", "@zotlit/config/tsconfig.node26"],
+  "compilerOptions": {
+    "isolatedDeclarations": false,
+    "lib": [
+      "es2025",
+      "esnext.disposable",
+      "esnext.array",
+      "esnext.collection",
+      "esnext.temporal",
+      "esnext.intl",
+      "esnext.date",
+      "esnext.error",
+      "webworker"
+    ],
+    "types": []
+  },
+  "include": ["./src/**/*.ts"],
+  "exclude": [
+    "./node_modules",
+    "./src/**/*.test.ts",
+    "./src/**/__fixtures__/**"
+  ]
+}
