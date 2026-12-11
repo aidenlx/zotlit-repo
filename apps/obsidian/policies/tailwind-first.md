@@ -16,7 +16,8 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   by `group` / `peer`.
 - A selector's cost stays inside ZotLit's DOM. Its right-most compound is a `zt` class,
   and an ancestor condition is a class, an attribute or `:focus-within` on a ZotLit
-  element: a `group-*` or `group-data-*` variant.- In a recursive tree — a Match group, an explorer node — an item styles its own state
+  element: a `group-*` or `group-data-*` variant.
+- In a recursive tree — a Match group, an explorer node — an item styles its own state
   with a child selector, `zt:[&:hover>[data-part=handle]]:opacity-100`. A named
   `group-*/name` variant matches every ancestor of that name, so one hover lights every
   level. The reviewer checks each `group-*` variant inside a component that renders itself.
