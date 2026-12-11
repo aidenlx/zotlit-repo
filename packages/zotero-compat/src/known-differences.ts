@@ -18,6 +18,12 @@ export interface KnownDifference {
   readonly reason: string;
 }
 
+// The client's results of the note rows are those of a spec-conformant HTML
+// parser (parse5, which the importer used before 2a04ccf62). The client's
+// result of the month-name row comes from the letter table of the client's
+// `xpcom/utilities/xregexp-all.js`. The client's result of the item-date row
+// comes from `fromJSON`, `dateToSQL` and the setter's `sqlToDate` (`Date.UTC`
+// reads a year from 0 to 99 as 1900 + year).
 const BROWSER_PARSER =
   "the client reads the note with the HTML parser of its browser";
 const ACCEPTED = "maintainer, #310";
