@@ -804,8 +804,6 @@ describe("a whole download beside the file of its md5", () => {
     usage: { kept: SIZE, notKept: 0 },
   };
 
-  const settle = Effect.repeat(Effect.yieldNow, { times: 50 });
-
   const end = (
     how: "fails" | "interrupted",
     from: Download,
@@ -866,10 +864,9 @@ describe("a whole download beside the file of its md5", () => {
               const keeping = yield* Effect.forkChild(
                 write(store, keep, owner),
               );
-              yield* settle;
+              const kept = yield* Fiber.await(keeping);
               yield* end(how, open, opening);
               const opened = yield* Fiber.await(opening);
-              const kept = yield* Fiber.await(keeping);
               return {
                 open: Exit.isSuccess(opened),
                 keep: Exit.isSuccess(kept),
@@ -1092,9 +1089,9 @@ describe("a whole download beside the file of its md5", () => {
         const one = yield* Effect.forkChild(write(store, first));
         yield* Deferred.await(first.landed);
         const two = yield* Effect.forkChild(write(store, second, owner));
-        yield* settle;
+        const twoEnded = yield* Fiber.await(two);
         yield* Deferred.succeed(first.gate, undefined);
-        const exits = [yield* Fiber.await(one), yield* Fiber.await(two)];
+        const exits = [yield* Fiber.await(one), twoEnded];
 
         expect({
           succeeded: exits.map(Exit.isSuccess),
