@@ -281,7 +281,8 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     const seen = await obRun(
       run.vaultId,
       async ({ page }, { path, handleLabel }) => {
-        const el = page.workbench({ path })!.contentEl;
+        const view = page.workbench({ path })!;
+        const el = view.contentEl;
         const list = Array.from(
           el.querySelectorAll<HTMLElement>('[data-part="rows"]'),
         ).find((list) => list.checkVisibility())!;
@@ -316,7 +317,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         handle.focus();
         await page.trusted(handle.win).key("Down", ["alt"]);
         await page.until("the rows reordered", () => states.length > 0, 5000);
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await page.until(
+          "the Preview to render the reordered Profile",
+          () => {
+            const shown = view.registry.get(view.workbench.scheduler.state);
+            return (
+              shown.result !== null && shown.staleReason === null && !shown.busy
+            );
+          },
+          5000,
+        );
         observer.disconnect();
         return states;
       },
@@ -1746,7 +1756,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           editor.state.doc.toString().endsWith("{{ zt.DOI }}{{ zt.DOI }}"),
         );
         const kept = popover() !== null;
-        await new Promise((resolve) => el.win.setTimeout(resolve, 300));
+        await until(
+          "the Preview to render the second DOI",
+          () => {
+            const shown = view.registry.get(view.workbench.scheduler.state);
+            return (
+              shown.result !== null && shown.staleReason === null && !shown.busy
+            );
+          },
+          5000,
+        );
         const keptFocus = el.doc.activeElement === doiInsert();
         await input.key("Escape");
         await until(
@@ -1948,7 +1967,9 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             y: Math.round(where.top + where.height / 2),
           });
           await hovered;
-          await new Promise((resolve) => win.setTimeout(resolve, 300));
+          await until("the Title row under the pointer", () =>
+            title.matches(":hover"),
+          );
           const hover = {
             details: details() !== null,
             moved: tops().some((top, at) => top !== before[at]),
@@ -2885,7 +2906,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         await until("the search cleared", () => search()!.value === "");
         const second = dock() !== null;
         await input.key("Escape");
-        await new Promise((resolve) => el.win.setTimeout(resolve, 200));
+        await new Promise((resolve) => el.win.requestAnimationFrame(resolve));
         const third = {
           docked: dock() !== null,
           focusInSearch: el.doc.activeElement === search(),
@@ -3136,7 +3157,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               list().getBoundingClientRect().top,
           );
         const settle = () =>
-          new Promise((resolve) => el.win.setTimeout(resolve, 300));
+          new Promise((resolve) => el.win.requestAnimationFrame(resolve));
         await until("the sections", () =>
           list()?.querySelector("[data-workbench-section=reference]")
             ? true
