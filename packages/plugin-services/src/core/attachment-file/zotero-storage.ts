@@ -143,9 +143,8 @@ type Located =
 
 /**
  * Zotero storage as a whole source. The Web API key goes only to the Web
- * API, through the HttpClient of the context with `redirect: "manual"`; the
- * file host gets the signed address with no key. The size comes from the
- * file host before any download, and a file
+ * API, with `redirect: "manual"`; the file host gets the signed address with
+ * no key. The size comes from the file host before any download, and a file
  * over `WHOLE_FILE_LIMIT` is never downloaded. Backoff on any answer, a 429,
  * and a 503 with Retry-After pause the source: while the pause holds, it
  * answers `rate-limited` with no request, as an open does not wait minutes.

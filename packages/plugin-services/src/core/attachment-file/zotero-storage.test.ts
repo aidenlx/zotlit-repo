@@ -1,6 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
@@ -41,12 +40,6 @@ interface Stored {
   readonly group?: boolean;
 }
 
-/**
- * The Zotero storage source over the fake Web API: `fetch` carries the Web
- * API requests and records each `redirect`, in a graph whose RequestInit
- * refuses redirects as the Mobile graph's does; `files` is the requestUrl
- * client of the device over the fake file host.
- */
 function standOf(
   files: readonly Stored[],
   options: { offline?: boolean } = {},
@@ -103,13 +96,7 @@ function standOf(
     };
   };
   const make = makeZoteroStorage({ files: requestUrlHttpClient(send) }).pipe(
-    Effect.provide(
-      layerFakeFetch(fetch).pipe(
-        Layer.provide(
-          Layer.succeed(FetchHttpClient.RequestInit, { redirect: "error" }),
-        ),
-      ),
-    ),
+    Effect.provide(layerFakeFetch(fetch)),
   );
   const access = { apiKey: Redacted.make(KEY), baseUrl: api.baseUrl };
   const sent = () =>

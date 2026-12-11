@@ -60,9 +60,7 @@ export const zotlitCloudSource = (
 
 /**
  * How Zotero storage reaches the file host on a phone: Obsidian's requestUrl,
- * as the file host sends no CORS headers. The Web API, which allows the
- * origin of Obsidian, gets its requests through the page's `fetch` of
- * `layerFileHttpClient`.
+ * as the file host sends no CORS headers.
  */
 export class ZoteroStorageNetwork extends Context.Reference<ZoteroStorageTransport>(
   "zotlit/attachment-file/ZoteroStorageNetwork",

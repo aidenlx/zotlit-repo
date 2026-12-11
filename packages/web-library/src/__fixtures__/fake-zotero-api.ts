@@ -16,7 +16,6 @@ import type {
 
 import type { FixtureApiControls } from "./api-controls.ts";
 
-/** The fetch that the Web API client calls: a GET that never follows a redirect. */
 export type WebApiFetch = (
   url: URL,
   init: {
