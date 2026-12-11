@@ -325,7 +325,7 @@ export const makeWorkspace = Effect.fnUntraced(function* (
         leaves.push(leaf);
       });
       return leaves;
-    }),
+    }).pipe(Effect.withSpan("Workspace.leaves")),
     sidebarRoots: Effect.sync(() => ({
       leftSplit: source.leftSplit,
       rightSplit: source.rightSplit,
