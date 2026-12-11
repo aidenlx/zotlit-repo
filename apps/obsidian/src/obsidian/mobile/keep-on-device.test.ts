@@ -16,6 +16,7 @@ import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 
 import type { AccountApiFailed } from "@zotlit/account/core/api.ts";
+import { layerFileHttpClient } from "@zotlit/account/core/file-source.ts";
 import type { FileLocation } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
@@ -37,11 +38,14 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import {
   KEPT_ITEMS_KEY,
   rangesToKeep,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import {
   AttachmentSpace,
   layerAttachmentSpace,
@@ -49,12 +53,14 @@ import {
 import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
+import type { RangedSource } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
+import { mobileFileSources } from "./file-sync.ts";
 import { layerKeepControl } from "./keep-control.ts";
 import type { KeepOnDeviceShape } from "./keep-on-device.ts";
 import {
@@ -183,6 +189,8 @@ interface Stand {
   readonly locate?: (
     key: string,
   ) => Effect.Effect<FileLocation, AccountApiFailed>;
+  /** Sources that the build offers besides those of a Mobile build. */
+  readonly sources?: readonly FileSyncSource[];
 }
 
 const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
@@ -207,6 +215,14 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
       concurrentRanges: 2,
       quiet: "5 millis",
     }).pipe(
+      Layer.provide(
+        layerFileSync(
+          Effect.map(mobileFileSources, (sources) => [
+            ...sources,
+            ...(stand.sources ?? []),
+          ]),
+        ).pipe(Layer.provide(layerFileHttpClient)),
+      ),
       Layer.provide([
         notifier.layer,
         Layer.succeed(AttachmentStore, store),
@@ -1489,6 +1505,76 @@ it.effect(
         afterUnload: 0,
         removed: 1,
         labels: [m.keep_menu_keep(), m.keep_menu_keep()],
+      });
+    }),
+);
+
+/** A source that holds the files of `FILES`, and records each locate. */
+function otherSource(asked: string[]): FileSyncSource {
+  const ranged = (key: string): RangedSource => ({
+    kind: "ranged",
+    md5: FILES[key]!.md5,
+    size: FILES[key]!.bytes.byteLength,
+    read: (offset, length) =>
+      Effect.succeed(FILES[key]!.bytes.slice(offset, offset + length)),
+  });
+  return {
+    id: "webdav",
+    shape: "ranged",
+    need: Effect.succeed(null),
+    locate: (key) =>
+      Effect.sync(() => {
+        asked.push(key);
+        return { kind: "file", name: `${key}.pdf`, source: ranged(key) };
+      }),
+    network: (key) => Effect.succeed(ranged(key)),
+  };
+}
+
+it.effect(
+  "leaves stored files when the file sync source changes, and the next fill asks the new source for what the store lacks",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2();
+      const asked: string[] = [];
+      const device = new Map<string, unknown>();
+      const t = yield* keepWith({ device, sources: [otherSource(asked)] });
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* settled(keep);
+      const fromCloud = [...t.account.locates];
+      const fetched = r2.asked.length;
+
+      device.set(FILE_SYNC_SOURCE_KEY, "webdav");
+      const firstAfterChange = yield* isWhole(t.store, FIRST);
+      t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
+      yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* fireTriggers;
+      yield* until(() => {
+        const status = keep.status(ITEM);
+        return status.kept && status.download?.state === "done"
+          ? status.download.files === 2
+          : false;
+      });
+      const first = yield* isWhole(t.store, FIRST);
+      const later = yield* isWhole(t.store, LATER);
+
+      expect({
+        fromCloud,
+        firstAfterChange,
+        first,
+        later,
+        cloudAfterChange: t.account.locates.slice(fromCloud.length),
+        r2AfterChange: r2.asked.slice(fetched),
+        asked,
+      }).toEqual({
+        fromCloud: [FIRST],
+        firstAfterChange: true,
+        first: true,
+        later: true,
+        cloudAfterChange: [],
+        r2AfterChange: [],
+        asked: [LATER],
       });
     }),
 );

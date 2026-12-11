@@ -1,15 +1,8 @@
 import type { Duration } from "effect";
 import { Effect, FiberHandle, Layer, Option, Scope } from "effect";
-import { HttpClient } from "effect/http";
 import type { PaneType, WorkspaceLeaf } from "obsidian";
 import { Platform } from "obsidian";
 
-import {
-  cloudSource,
-  layerFileHttpClient,
-  openCloudFile,
-} from "@zotlit/account/core/file-source.ts";
-import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import type {
   OpenOutcome,
@@ -30,7 +23,6 @@ import {
 import { PRICING_URL } from "@zotlit/cloud-contract";
 import { formatAnnotationSubpath, itemWebUrl } from "@zotlit/db";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
-import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier, withOutcome } from "@zotlit/obsidian-kit/notifier.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
@@ -38,7 +30,9 @@ import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { recover } from "@zotlit/plugin-kernel/effect-cause.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { LibraryKind } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import type {
@@ -46,8 +40,8 @@ import type {
   FileIdentity,
   FileUnavailableReason,
   RangedSource,
-  SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import type {
   FileOwner,
   PresenceMap,
@@ -104,11 +98,11 @@ export function openAttachmentKeys(
  *
  * | Refusal | Why it stands here |
  * |---|---|
- * | `no-cloud` | A build with no ZotLit Cloud; no step of the user helps. |
- * | `group-library` | ZotLit Cloud holds no group file; signing in would not help. |
- * | `signed-out` | Only a signed-in account can ask ZotLit Cloud. |
- * | the answer of ZotLit Cloud | Offline, no plan, no file or a web snapshot. |
- * | `reader` | A free step, worth it only once ZotLit Cloud holds the file. |
+ * | `no-cloud` | The build offers no source; no step of the user helps. |
+ * | `group-library` | The build cannot offer the source of the library; signing in would not help. |
+ * | `signed-out` | The source reads only for a signed-in account. |
+ * | the answer of the source | Offline, no plan, no file or a web snapshot. |
+ * | `reader` | A free step, worth it only once the source holds the file. |
  */
 export type OpenRefusal =
   | { readonly kind: "no-cloud" }
@@ -257,6 +251,20 @@ const chosen = (
   tellAfter: OpenRefusal | null = null,
 ): Choice => ({ kind: "chosen", name, source, tellAfter });
 
+/** The refusal of a library that no source of the build reads. */
+const unoffered = (
+  library: LibraryKind,
+  resolution: "unregistered" | "no-source",
+): OpenRefusal =>
+  resolution === "unregistered" && library === "group"
+    ? { kind: "group-library" }
+    : { kind: "no-cloud" };
+
+const readsNoRange = SourceReadFailed.make({
+  reason: "failed",
+  message: "A whole source reads no range.",
+});
+
 const sourceRefusal = (reason: string, message: string) =>
   Object.assign(new Error(message), { reason });
 
@@ -315,12 +323,10 @@ export const layerMobileTargetOpener = Layer.effect(
     const notifier = yield* Notifier;
     const library = yield* LibrarySource;
     const connection = yield* ReaderConnection;
-    const plan = yield* AccountPlan;
     const entry = yield* AccountEntry;
-    const cloud = yield* CloudFiles;
+    const fileSync = yield* FileSync;
     const app = yield* ObsidianApp;
     const bridge = yield* scopedBridge;
-    const http = yield* HttpClient.HttpClient;
     const store = yield* AttachmentStore;
     const space = yield* AttachmentSpace;
     const scope = yield* Effect.scope;
@@ -467,28 +473,26 @@ export const layerMobileTargetOpener = Layer.effect(
       indexedKey: string,
       onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
     ) {
-      if (Option.isNone(cloud)) return refuse({ kind: "no-cloud" });
-      if (attachment.groupID !== null) return refuse({ kind: "group-library" });
-      const files = cloud.value;
-      const later = cloudSource(files, attachment.key).pipe(
-        Effect.provideService(HttpClient.HttpClient, http),
-      );
+      const kind = attachment.groupID === null ? "my-library" : "group";
+      const resolution = yield* fileSync.resolve(kind);
+      if (resolution.kind !== "source")
+        return refuse(unoffered(kind, resolution.kind));
+      const { source: from } = resolution;
+      const later =
+        from.shape === "ranged"
+          ? from.network(attachment.key)
+          : Effect.fail(readsNoRange);
       const { usable, stored } = yield* storedOf(attachment.key, onStoreFailed);
       if (Option.isSome(stored) && holdsAll(stored.value)) {
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later);
         return chosen(owner.name, source);
       }
-      const signedOut =
-        Option.isSome(plan) && (yield* plan.value.current) === "signed-out";
-      const answer = signedOut
-        ? ({
-            kind: "unavailable",
-            reason: { kind: "signed-out" },
-          } as const)
-        : yield* openCloudFile(files, attachment.key).pipe(
-            Effect.provideService(HttpClient.HttpClient, http),
-          );
+      const need = yield* from.need;
+      const answer =
+        need === null
+          ? yield* from.locate(attachment.key)
+          : ({ kind: "unavailable", reason: need } as const);
       if (answer.kind === "unavailable") {
         if (Option.isNone(stored)) return refuse(answer.reason);
         const { file, owner, presence } = stored.value;
@@ -622,4 +626,4 @@ export const layerMobileTargetOpener = Layer.effect(
       follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),
     });
   }),
-).pipe(Layer.provide(layerFileHttpClient));
+);

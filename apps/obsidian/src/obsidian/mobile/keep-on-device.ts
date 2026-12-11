@@ -10,17 +10,10 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { HttpClient } from "effect/http";
 import type { Menu } from "obsidian";
 
-import {
-  layerFileHttpClient,
-  openCloudFile,
-} from "@zotlit/account/core/file-source.ts";
-import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { PRICING_URL } from "@zotlit/cloud-contract";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
-import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { NoticeContent } from "@zotlit/obsidian-kit/notice.ts";
 import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
@@ -49,6 +42,7 @@ import {
   storedPresence,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import { isPdfAttachment } from "@zotlit/plugin-services/core/attachment-resolver/pdf-attachment.ts";
+import { FileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import type { FileMenuSegment } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import type { StoreFailed } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import {
@@ -80,7 +74,7 @@ export interface KeepOnDeviceShape {
   readonly changes: Stream.Stream<void>;
 }
 
-/** Keep on this device; `None` in a build with no ZotLit Cloud. */
+/** Keep on this device; `None` in a build that offers no source. */
 export class KeepOnDevice extends Context.Service<
   KeepOnDevice,
   Option.Option<KeepOnDeviceShape>
@@ -248,16 +242,13 @@ export const layerKeepOnDevice = (
   Layer.effect(
     KeepOnDevice,
     Effect.gen(function* () {
-      const cloud = yield* CloudFiles;
-      if (Option.isNone(cloud)) return KeepOnDevice.of(Option.none());
-      const files = cloud.value;
+      const fileSync = yield* FileSync;
+      if (fileSync.offered.length === 0) return KeepOnDevice.of(Option.none());
       const notifier = yield* Notifier;
       const reads = yield* ZoteroReads;
-      const plan = yield* AccountPlan;
       const entry = yield* AccountEntry;
       const store = yield* AttachmentStore;
       const device = yield* DeviceStorage;
-      const http = yield* HttpClient.HttpClient;
       const bridge = yield* scopedBridge;
       const workspace = yield* Workspace;
       const fibers = yield* FiberMap.make<string>();
@@ -315,8 +306,9 @@ export const layerKeepOnDevice = (
 
       /**
        * Learns the size of a file before any file of the item downloads: the
-       * store answers a file it names, and ZotLit Cloud the rest. Answers the
-       * download of what the store lacks, or null for a whole stored file.
+       * store answers a file it names, and the source of My Library the rest.
+       * Answers the download of what the store lacks, or null for a whole
+       * stored file.
        */
       const sizeOf = Effect.fnUntraced(
         function* (
@@ -344,15 +336,15 @@ export const layerKeepOnDevice = (
               return null;
             }
           }
-          const state = Option.isSome(plan)
-            ? yield* plan.value.current
-            : "unknown";
-          if (state === "signed-out")
-            return yield* Effect.fail<KeepStop>("signed-out");
-          const answer = yield* openCloudFile(files, attachmentKey).pipe(
-            Effect.provideService(HttpClient.HttpClient, http),
-            Effect.mapError((): KeepStop => "failed"),
-          );
+          const resolution = yield* fileSync.resolve("my-library");
+          if (resolution.kind !== "source")
+            return yield* Effect.fail<KeepStop>("failed");
+          const { source } = resolution;
+          const need = yield* source.need;
+          if (need !== null) return yield* Effect.fail<KeepStop>(need.kind);
+          const answer = yield* source
+            .locate(attachmentKey)
+            .pipe(Effect.mapError((): KeepStop => "failed"));
           if (answer.kind === "unavailable")
             return yield* Effect.fail<KeepStop>(answer.reason.kind);
           const located = answer.source;
@@ -550,4 +542,4 @@ export const layerKeepOnDevice = (
 
       return KeepOnDevice.of(Option.some(shape));
     }).pipe(withLogCategory("keep-on-device")),
-  ).pipe(Layer.provide(layerFileHttpClient));
+  );

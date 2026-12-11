@@ -7,6 +7,7 @@ import type { App, PluginManifest } from "obsidian";
 import { afterEach, vi } from "vitest";
 
 import { AccountApiFailed } from "@zotlit/account/core/api.ts";
+import { layerFileHttpClient } from "@zotlit/account/core/file-source.ts";
 import type { FileLocation } from "@zotlit/account/core/files.ts";
 import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
@@ -34,15 +35,22 @@ import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
+import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { showPluginPage } from "@zotlit/obsidian-kit/plugin-page.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
-import type { FileIdentity } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import type {
+  FileIdentity,
+  RangedSource,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   AttachmentStore,
@@ -50,6 +58,7 @@ import {
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
+import { mobileFileSources } from "./file-sync.ts";
 import type { OpenRefusal } from "./open-attachment.ts";
 import {
   EVICT_AFTER_OPEN,
@@ -286,6 +295,10 @@ interface Stand {
   readonly replicaFails?: boolean;
   /** Runs while the Reader shows the source, before its tab is there. */
   readonly whileShowing?: () => Promise<void>;
+  /** The device keys of the vault; none by default. */
+  readonly device?: Map<string, unknown>;
+  /** Sources that the build offers besides those of a Mobile build. */
+  readonly sources?: readonly FileSyncSource[];
 }
 
 function standOf(stand: Stand) {
@@ -327,9 +340,25 @@ function standOf(stand: Stand) {
     stand.store
       ? Layer.succeed(AttachmentStore, stand.store)
       : Layer.effect(AttachmentStore, makeFileStore(folder));
+  const device = stand.device ?? new Map<string, unknown>();
+  const fileSync = layerFileSync(
+    Effect.map(mobileFileSources, (sources) => [
+      ...sources,
+      ...(stand.sources ?? []),
+    ]),
+  ).pipe(Layer.provide(layerFileHttpClient));
   const layer = layerMobileTargetOpener.pipe(
+    Layer.provide(fileSync),
     Layer.provide([
       notifier.layer,
+      layerDeviceStorageFrom({
+        loadLocalStorage: (key) => device.get(key) ?? null,
+        saveLocalStorage: (key, value) => {
+          if (value) device.set(key, value);
+          else device.delete(key);
+        },
+        keys: () => [...device.keys()],
+      }),
       storeLayer,
       Layer.succeed(
         AttachmentSpace,
@@ -1304,4 +1333,87 @@ it.effect(
         expect(freed).toEqual([0, PDF.byteLength]);
       }),
     ),
+);
+
+/** A source that holds the PDF under another name, and records each locate. */
+function otherSource(asked: string[]): FileSyncSource {
+  const ranged: RangedSource = {
+    kind: "ranged",
+    md5: MD5,
+    size: PDF.byteLength,
+    read: (offset, length) =>
+      Effect.succeed(PDF.slice(offset, offset + length)),
+  };
+  return {
+    id: "webdav",
+    shape: "ranged",
+    need: Effect.succeed(null),
+    locate: (key) =>
+      Effect.sync(() => {
+        asked.push(key);
+        return { kind: "file", name: "WebDAV 2020.pdf", source: ranged };
+      }),
+    network: () => Effect.succeed(ranged),
+  };
+}
+
+it.effect(
+  "opens a tap and a restore from the source that the stored choice names, and asks ZotLit Cloud nothing",
+  () =>
+    Effect.gen(function* () {
+      const asked: string[] = [];
+      const stand: Stand = {
+        sources: [otherSource(asked)],
+        device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+        reads: [[0, 4]],
+      };
+      const tap = yield* openWith(ANNOTATION, stand);
+      const restore = yield* restoreWith("ABCD2345", stand);
+
+      expect({
+        tap: [tap.outcome, tap.opened[0]?.source.name, tap.reads],
+        restore: [restore.source?.name, restore.reads],
+        cloud: [...tap.locates, ...restore.locates],
+        asked,
+        titles: [...tap.titles, ...restore.titles],
+      }).toEqual({
+        tap: [{ kind: "reader" }, "WebDAV 2020.pdf", [PDF.slice(0, 4)]],
+        restore: ["WebDAV 2020.pdf", [PDF.slice(0, 4)]],
+        cloud: [],
+        asked: ["ABCD2345", "ABCD2345"],
+        titles: [],
+      });
+    }),
+);
+
+it.effect(
+  "opens from ZotLit Cloud when the stored choice is a source this build cannot offer, says so once, and keeps the choice",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const device = new Map<string, unknown>([
+        [FILE_SYNC_SOURCE_KEY, "webdav"],
+      ]);
+      const { outcomes, titles, locates } = yield* openWith(ANNOTATION, {
+        device,
+        times: 2,
+      });
+
+      expect({
+        outcomes,
+        titles,
+        locates,
+        stored: device.get(FILE_SYNC_SOURCE_KEY),
+      }).toEqual({
+        outcomes: [{ kind: "reader" }, { kind: "reader" }],
+        titles: [
+          m.notice_file_sync_fallback({
+            chosen: m.settings_file_sync_webdav(),
+            source: m.settings_file_sync_zotlit_cloud(),
+          }),
+        ],
+        locates: ["ABCD2345", "ABCD2345"],
+        stored: "webdav",
+      });
+    }),
 );
