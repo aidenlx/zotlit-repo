@@ -247,7 +247,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(changed.response.status).toBe(200);
   });
 
-  it("pages with limit and Link (model/API.inc.php, tests/remote/tests/3/params.test.js); Fixture accepts synthetic keys and refuses over 50 keys instead of the server's 100-result cap to enforce the sync batch size", async () => {
+  it("pages with limit and Link (model/API.inc.php, tests/remote/tests/3/params.test.js); Fixture accepts synthetic keys", async () => {
     const { get, api } = openApi();
     for (let index = 0; index < 60; index++) {
       api.user.putItem({ key: `PAGE${String(index).padStart(4, "0")}`, itemType: "book" });
@@ -287,8 +287,18 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(capped.response.headers.get("Total-Results")).toBe("30");
     const limited = await get(`/users/1000001/items?itemKey=${keys.join(",")}&limit=30`);
     expect((limited.body as unknown[]).length).toBe(30);
-    const tooMany = Array.from({ length: 51 }, (_, index) => `PAGE${String(index).padStart(4, "0")}`);
-    expect((await get(`/users/1000001/items?itemKey=${tooMany.join(",")}`)).response.status).toBe(400);
+  });
+
+  it("answers at most 100 objects to a request with object keys (MAX_OBJECT_KEYS and the itemKey case of model/API.inc.php)", async () => {
+    const { get, api } = openApi();
+    const keys = Array.from({ length: 101 }, (_, index) => `KEYS${String(index).padStart(4, "0")}`);
+    for (const key of keys) api.user.putItem({ key, itemType: "book" });
+    const full = await get(`/users/1000001/items?itemKey=${keys.slice(0, 100).join(",")}`);
+    expect((full.body as unknown[]).length).toBe(100);
+    expect(full.response.headers.get("Total-Results")).toBe("100");
+    const capped = await get(`/users/1000001/items?itemKey=${keys.join(",")}&limit=101`);
+    expect((capped.body as unknown[]).length).toBe(100);
+    expect(capped.response.headers.get("Total-Results")).toBe("101");
   });
 
   it("refuses an invalid or revoked key and private library outside the grant; Fixture refuses writes by design (controllers/KeysController.php, tests/remote/tests/3/keys.test.js, model/Permissions.inc.php)", async () => {
@@ -378,14 +388,16 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(await anonymous.json()).toEqual(groups.body);
   });
 
-  it("filters collection keys and enforces the same Fixture 50-key sync batch limit as for items, rather than the server's 100-result cap (model/API.inc.php, model/Collections.inc.php)", async () => {
+  it("filters collection keys and answers at most 100 collections, as for items (MAX_OBJECT_KEYS of model/API.inc.php, model/Collections.inc.php)", async () => {
     const { api, get } = openApi();
-    const keys = Array.from({ length: 51 }, (_, index) => `COLL${String(index).padStart(4, "0")}`);
+    const keys = Array.from({ length: 101 }, (_, index) => `COLL${String(index).padStart(4, "0")}`);
     for (const key of keys) api.user.putCollection({ key, name: key, parentCollection: false, relations: {} });
-    const selected = await get(`/users/1000001/collections?collectionKey=${keys.slice(0, 50).join(",")}`);
-    expect((selected.body as WebApiCollection[]).length).toBe(50);
-    expect(selected.response.headers.get("Total-Results")).toBe("50");
-    expect((await get(`/users/1000001/collections?collectionKey=${keys.join(",")}`)).response.status).toBe(400);
+    const selected = await get(`/users/1000001/collections?collectionKey=${keys.slice(0, 100).join(",")}`);
+    expect((selected.body as WebApiCollection[]).length).toBe(100);
+    expect(selected.response.headers.get("Total-Results")).toBe("100");
+    const capped = await get(`/users/1000001/collections?collectionKey=${keys.join(",")}`);
+    expect((capped.body as WebApiCollection[]).length).toBe(100);
+    expect(capped.response.headers.get("Total-Results")).toBe("101");
   });
 
   it("pages explicit version limits and reports filtered totals (model/API.inc.php, tests/remote/tests/3/params.test.js)", async () => {

@@ -12,7 +12,12 @@ const renderer = vi.hoisted(() => ({
   render: vi.fn<typeof import("obsidian").MarkdownRenderer.render>(),
 }));
 const app = stubService<App>("App", {
-  vault: stubService<App["vault"]>("Vault", { getConfig: () => false }),
+  vault: stubService<App["vault"]>("Vault", {
+    getConfig: ((key: string) =>
+      key === "attachmentFolderPath"
+        ? "/"
+        : false) as App["vault"]["getConfig"],
+  }),
 });
 vi.mock("obsidian", async (original) => ({
   ...(await original<typeof import("obsidian")>()),
