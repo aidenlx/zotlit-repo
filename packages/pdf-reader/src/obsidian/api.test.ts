@@ -42,7 +42,7 @@ it.skipIf(!testElectron)(
     });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 7 },
+      api: { major: 1, minor: 8 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",
@@ -73,14 +73,14 @@ it.skipIf(!testElectron)(
     });
     expect(report.openedSource.reads).toBeGreaterThan(0);
     expect(report.sourceExtensions.events).toEqual([
-      "attach:source-option:cloud/navigation.pdf:navigation.pdf:view:trial-pdf-source:restored=false",
-      "attach:source-early:cloud/navigation.pdf:navigation.pdf:view:trial-pdf-source:restored=true",
-      "attach:source-gone:cloud/navigation.pdf:navigation.pdf:view:trial-pdf-source:restored=true",
-      "attach:source-option:shelf.pdf:shelf.pdf:view:trial-pdf-source:restored=false",
-      "attach:source-early:shelf.pdf:shelf.pdf:view:trial-pdf-source:restored=false",
-      "attach:source-gone:shelf.pdf:shelf.pdf:view:trial-pdf-source:restored=false",
-      "attach:source-late:cloud/navigation.pdf:navigation.pdf:view:trial-pdf-source:restored=true",
-      "attach:source-late:shelf.pdf:shelf.pdf:view:trial-pdf-source:restored=true",
+      "attach:source-option:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=false",
+      "attach:source-early:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
+      "attach:source-gone:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
+      "attach:source-option:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=false",
+      "attach:source-early:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=false",
+      "attach:source-gone:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=false",
+      "attach:source-late:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
+      "attach:source-late:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=true",
       "dispose:source-gone:cloud/navigation.pdf:unloading=false",
       "dispose:source-gone:shelf.pdf:unloading=false",
       "dispose:source-late:shelf.pdf:unloading=false",
