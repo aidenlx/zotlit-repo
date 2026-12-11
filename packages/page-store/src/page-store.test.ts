@@ -13,6 +13,7 @@ import {
   openPageStore,
   PageStoreSettingsMismatch,
 } from "#index.ts";
+import { MemoryFile } from "#page-store.ts";
 
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(
@@ -282,6 +283,36 @@ describe("the page store", () => {
     expect(scan()).toBe(0);
   });
 
+  it("rolls back a transaction from its journal and keeps a temporary table that spills to its file", async () => {
+    const { engine } = await load(memoryRowStore());
+    using _engine = engine;
+    using database = engine.open({ file: "library.sqlite" });
+    database.exec(
+      `pragma locking_mode = exclusive; pragma journal_mode = truncate; pragma cache_size = 2; pragma temp_store = file; pragma temp.cache_size = 2; create table notes (id integer primary key, body text not null); ${fill(1, ROWS)}`,
+    );
+    const sum = () =>
+      database.db.get<{ total: string }>(
+        "select sum(length(body)) || ':' || count(*) as total from notes",
+      )?.total;
+    const before = sum();
+    for (let round = 0; round < 2; round++) {
+      database.exec(
+        `begin; update notes set body = body || 'changed'; delete from notes where id % 2 = 0; ${fill(2 * ROWS + 1, 3 * ROWS)}; rollback`,
+      );
+      expect(sum()).toBe(before);
+    }
+    database.exec(
+      "create temp table kept as select id, body from notes; delete from temp.kept where id > 10; insert into temp.kept select id + 10 * 2000, body from notes",
+    );
+    expect(
+      database.db.get<{ n: number }>("select count(*) as n from temp.kept")?.n,
+    ).toBe(ROWS + 10);
+    expect(
+      database.db.get<{ integrity_check: string }>("pragma integrity_check")
+        ?.integrity_check,
+    ).toBe("ok");
+  });
+
   it("refuses an open with another chunk size or codec level than the row store holds", () => {
     const rows = memoryRowStore();
     openPageStore(rows);
@@ -294,5 +325,35 @@ describe("the page store", () => {
     expect(() =>
       openPageStore(rows, { chunkSize: 16 * 1024, level: 1 }),
     ).not.toThrow();
+  });
+});
+
+describe("a memory file", () => {
+  const pattern = (length: number) =>
+    Uint8Array.from({ length }, (_, at) => (at % 251) + 1);
+  const readAll = (file: MemoryFile, length: number) => {
+    const bytes = new Uint8Array(length).fill(0xee);
+    return { read: file.read(bytes, 0), bytes };
+  };
+
+  it("reads zeros in a part that no write reached and past its end", () => {
+    const file = new MemoryFile();
+    file.write(pattern(10), 5000);
+
+    const expected = new Uint8Array(8192);
+    expected.set(pattern(10), 5000);
+    expect(readAll(file, 8192)).toEqual({ read: 5010, bytes: expected });
+  });
+
+  it("reads zeros past a truncate where a later write grows the file again", () => {
+    const file = new MemoryFile();
+    file.write(pattern(8192), 0);
+    file.truncate(100);
+    file.write(pattern(1), 8000);
+
+    const expected = new Uint8Array(8001);
+    expected.set(pattern(100));
+    expected.set(pattern(1), 8000);
+    expect(readAll(file, 8001)).toEqual({ read: 8001, bytes: expected });
   });
 });
