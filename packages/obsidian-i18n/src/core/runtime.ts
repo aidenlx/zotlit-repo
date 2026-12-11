@@ -291,6 +291,7 @@ const ISO_DATE_TIME = regex(
 
 const MAX_EPOCH_MILLISECONDS = 8.64e15;
 
+// Howard Hinnant's days_from_civil.
 function daysFromCivil(year: number, month: number, day: number): number {
   const y = month <= 2 ? year - 1 : year;
   const era = Math.floor(y / 400);

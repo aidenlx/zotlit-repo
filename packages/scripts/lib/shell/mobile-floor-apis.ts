@@ -20,6 +20,7 @@ const ITERATOR_HELPERS = [
 
 // `missing`: probed with feature detection on an iPhone SE with iOS 18.6 and on
 // Android System WebView 133.0.6943.0, on 2026-12-10.
+// `presentDespiteCoreJs`: read from MDN browser-compat-data at the same floors.
 export const MOBILE_FLOOR_APIS = {
   ios: {
     platform: "iOS",
