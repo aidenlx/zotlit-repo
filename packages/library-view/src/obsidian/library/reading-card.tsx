@@ -37,6 +37,11 @@ import { answerOf } from "@zotlit/obsidian-kit/view-runner.ts";
 import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
+import {
+  onDeviceLook,
+  useOnDevice,
+} from "@zotlit/query-views/core/query-view/on-device.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
 import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
@@ -94,6 +99,7 @@ export interface ReadingCardDeps extends QueryViewDeps {
   registry: ViewRegistryHandle;
   run: ViewRun;
   items: ItemActions;
+  onDevice: Option.Option<OnDeviceFiles>;
 }
 
 export interface ReadingCardHost {
@@ -216,6 +222,10 @@ export class ReadingCard extends Component {
 
   get literatureNotes(): ReadingCardDeps["literatureNotes"] {
     return this.#deps.literatureNotes;
+  }
+
+  get onDevice(): OnDeviceFiles | undefined {
+    return Option.getOrUndefined(this.#deps.onDevice);
   }
 
   get readers(): TargetOpenGesture {
@@ -384,6 +394,32 @@ function InfoLine({
         {children}
       </div>
     </section>
+  );
+}
+
+function OnDeviceLine({
+  files,
+  itemKey,
+}: {
+  files: OnDeviceFiles | undefined;
+  itemKey: string;
+}) {
+  const state = useOnDevice(files, itemKey);
+  if (state === null) return null;
+  const look = onDeviceLook(state);
+  return (
+    <div
+      className="zt:mt-(--size-2-3) zt:flex zt:items-start zt:gap-1.5 zt:text-xs zt:text-muted-foreground"
+      data-library-card-device={state.kind}
+    >
+      <FirstLine>
+        <Icon name={look.icon} size="xs" />
+      </FirstLine>
+      <div className="zt:min-w-0">
+        <div>{look.label}</div>
+        {state.kind === "failed" && <div>{state.reason}</div>}
+      </div>
+    </div>
   );
 }
 
@@ -577,6 +613,7 @@ function CardBody({ card }: { card: ReadingCard }) {
               />
             )}
           </div>
+          <OnDeviceLine files={card.onDevice} itemKey={key} />
           {!loading && item?.abstract && (
             <div
               ref={abstractRef}

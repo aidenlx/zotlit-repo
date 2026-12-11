@@ -1,4 +1,5 @@
 import type { ItemRowGestures } from "#core/query-view/item-rows.ts";
+import type { OnDeviceFiles } from "#core/query-view/on-device.ts";
 import type { QueryViewValue } from "#worker/item-query/query-view.ts";
 import type { CSSProperties, ReactNode } from "react";
 import { Fragment, useMemo, useSyncExternalStore } from "react";
@@ -41,6 +42,7 @@ import { isValueList } from "./value-text.ts";
 import type { QueryView } from "./view.tsx";
 
 import { useItemRow } from "#core/query-view/item-rows.ts";
+import { onDeviceLook, useOnDevice } from "#core/query-view/on-device.ts";
 import { ExpanderSpace } from "#obsidian/query-view/expander-space.tsx";
 
 import "./papers-layout.css";
@@ -192,6 +194,7 @@ export function PapersLayout({ view }: { view: QueryView }) {
           expanded={expanded}
           toggle={toggle}
           gestures={gestures}
+          onDevice={view.onDevice}
         />
       ),
     };
@@ -224,6 +227,39 @@ interface Expansion {
   readonly readers: TargetOpenGesture;
 }
 
+function DeviceMark({
+  files,
+  itemKey,
+}: {
+  files: OnDeviceFiles;
+  itemKey: string;
+}) {
+  const state = useOnDevice(files, itemKey);
+  if (state === null) return null;
+  const look = onDeviceLook(state);
+  return (
+    <span className="zt:flex" data-query-papers-device={state.kind}>
+      <span className="zt:sr-only">{look.label}</span>
+      <Icon name={look.icon} size="xs" />
+    </span>
+  );
+}
+
+export function DeviceSlot({
+  files,
+  itemKey,
+}: {
+  files: OnDeviceFiles | undefined;
+  itemKey: string;
+}) {
+  if (files === undefined) return null;
+  return (
+    <span className={MARK_SLOT} data-query-papers-slot="device">
+      <DeviceMark files={files} itemKey={itemKey} />
+    </span>
+  );
+}
+
 function PaperRow({
   item,
   notes,
@@ -232,11 +268,13 @@ function PaperRow({
   toggle,
   reason,
   gestures,
+  onDevice,
 }: Expansion & {
   item: TableRecord;
   notes: LiteratureNotes;
   reason: string | null;
   gestures: ItemRowGestures | undefined;
+  onDevice: OnDeviceFiles | undefined;
 }) {
   const row = useItemRow(gestures, item.key);
   const open = expanded.has(id(item));
@@ -310,6 +348,7 @@ function PaperRow({
               </span>
             )}
           </span>
+          <DeviceSlot files={onDevice} itemKey={item.key} />
         </FirstLine>
       </div>
       {open && (
