@@ -824,19 +824,23 @@ Turning off <UiLabel name={m.settings_local_server_enabled_name()} /> stops Live
 | <UiLabel name={m.settings_log_to_file_name()} />   | `log.to-file` | Toggle   | Off     | None                                                   | Synced  |
 | <UiLabel name={m.settings_log_open_file_name()} /> | None          | Action   | None    | <UiLabel name={m.settings_log_to_file_name()} /> is on | None    |
 | <UiLabel name={m.settings_log_export_name()} />    | None          | Action   | None    | <UiLabel name={m.settings_log_to_file_name()} /> is on | None    |
+| <UiLabel name={m.settings_log_clear_name()} />     | None          | Action   | None    | <UiLabel name={m.settings_log_to_file_name()} /> is on | None    |
 
 <UiLabel name={m.settings_log_level_name()} /> options:
 <UiLabel name={m.settings_log_level_off()} />, trace, debug, info, warning,
 error, fatal.
 
-When <UiLabel name={m.settings_log_to_file_name()} /> is on, logs append to `zotlit.log.jsonl` inside the plugin folder. The file keeps its records across restarts and log level changes. When it grows past 2 MB, ZotLit removes the oldest records and keeps the newest 1 MB. Two additional action rows appear:
+When <UiLabel name={m.settings_log_to_file_name()} /> is on, logs append to `zotlit.log.jsonl` inside the plugin folder. The file keeps its records across restarts and log level changes. When it grows past 2 MB, ZotLit removes the oldest records and keeps the newest 1 MB. Three additional action rows appear:
 
 - <UiLabel name={m.settings_log_open_file_name()} />: opens the JSONL log in the
   system editor.
 - <UiLabel name={m.settings_log_export_name()} />: exports the log file for
   sharing.
+- <UiLabel name={m.settings_log_clear_name()} />: deletes every record in the
+  log file after you confirm. Clear it before you reproduce a problem, so the
+  archive holds only that problem. Logging goes on into the empty file.
 
-Both actions are disabled while <UiLabel name={m.settings_log_to_file_name()} /> is off.
+These actions are disabled while <UiLabel name={m.settings_log_to_file_name()} /> is off.
 
 ### Recovery [#recovery]
 

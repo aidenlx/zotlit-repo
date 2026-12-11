@@ -64,6 +64,7 @@ settings_pages
       settings_log_level
       settings_log_to_file
       settings_log_export
+      settings_log_clear
     settings_advanced_recovery
       settings_citation_index_reset
       settings_language_pack_reset"
@@ -202,6 +203,7 @@ settings_pages
       settings_log_to_file
       settings_log_open_file
       settings_log_export
+      settings_log_clear
     settings_advanced_recovery
       settings_excerpt_cache_clear
       settings_citation_index_reset

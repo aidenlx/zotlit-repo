@@ -17,10 +17,11 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 import { LogTimestamp } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { logLibrary } from "@zotlit/shared/logging";
 
 import { layerLogging, layerLogOutput, LOG_FILENAME } from "./service.ts";
-import { saveLogArchive } from "./settings-rows.ts";
+import { reportClearLogFile, saveLogArchive } from "./settings-rows.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
 import {
@@ -235,14 +236,24 @@ async function startPlugin(vault: MemoryVault) {
       );
     },
     saveArchive: async () => {
-      await vi.waitFor(() =>
-        expect(vault.contents.get(LOG_PATH)).toContain(
-          '"message":"after level change"',
-        ),
-      );
       await graph.runPromise(
         saveLogArchive(LOG_PATH).pipe(
           Effect.provide([layerVaultFrom(vault), testNotifier().layer]),
+        ),
+      );
+    },
+    written: (message: string) =>
+      vi.waitFor(
+        () =>
+          expect(vault.contents.get(LOG_PATH)).toContain(
+            `"message":${JSON.stringify(message)}`,
+          ),
+        { timeout: 3000 },
+      ),
+    clear: async (notifier: ReturnType<typeof testNotifier>) => {
+      await graph.runPromise(
+        reportClearLogFile(adapter, LOG_PATH, Effect.succeed(true)).pipe(
+          Effect.provide(notifier.layer),
         ),
       );
     },
@@ -264,6 +275,7 @@ it("saves an archive with the records from before a restart and a level change",
   second.log("before level change");
   await second.setLevel("debug");
   second.log("after level change");
+  await second.written("after level change");
   await second.saveArchive();
   await second.close();
 
@@ -278,4 +290,34 @@ it("saves an archive with the records from before a restart and a level change",
     "before level change",
     "after level change",
   ]);
+});
+
+const archivedMessages = (vault: MemoryVault) => {
+  const [archive] = [...vault.binaries.values()];
+  return strFromU8(unzipSync(new Uint8Array(archive!))[LOG_FILENAME]!)
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => (JSON.parse(line) as { message: string }).message);
+};
+
+it("saves an archive with only the records written after a clear", async () => {
+  setMockPlatform({ isMobile: true });
+  const vault = new MemoryVault();
+  const notifier = testNotifier();
+
+  const plugin = await startPlugin(vault);
+  plugin.log("before clear");
+  await plugin.written("before clear");
+  await plugin.clear(notifier);
+  expect(vault.contents.get(LOG_PATH)).toBe("");
+  expect(notifier.notices.map((notice) => notice.messages)).toEqual([
+    [m.notice_log_file_cleared()],
+  ]);
+
+  plugin.log("after clear");
+  await plugin.written("after clear");
+  await plugin.saveArchive();
+  await plugin.close();
+
+  expect(archivedMessages(vault)).toEqual(["after clear"]);
 });

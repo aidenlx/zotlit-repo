@@ -1,4 +1,5 @@
 import type { LogLevel } from "#core/log/settings.ts";
+import type { LogFileAdapter } from "#obsidian/log/vault-sink.ts";
 import type {
   SettingsKey,
   SettingTabContext,
@@ -7,14 +8,16 @@ import { Clock, Effect } from "effect";
 import { strToU8, zipSync } from "fflate";
 import type { SettingGroupItem } from "obsidian";
 
+import { awaitConfirm } from "@zotlit/obsidian-kit/confirm.ts";
 import { exportTimestamp, saveFile } from "@zotlit/obsidian-kit/file-save.ts";
 import { reportOutcome } from "@zotlit/obsidian-kit/notifier.ts";
-import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
+import { Vault, vaultTextWriter } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { isLogLevel, LOG_LEVELS } from "#core/log/settings.ts";
 import { LOG_FILENAME } from "#obsidian/log/service.ts";
+import { clearLogFile } from "#obsidian/log/vault-sink.ts";
 import { PluginSettings } from "#obsidian/settings/service.ts";
 
 declare module "#obsidian/setting-tab/context.ts" {
@@ -86,6 +89,28 @@ export function loggingItems(
       disabled: logFileDisabled(ctx),
       action: () => void ctx.tab.run(exportLogArchive(logPath(ctx))),
     },
+    {
+      id: "settings_log_clear",
+      name: m.settings_log_clear_name(),
+      desc: m.settings_log_clear_desc(),
+      disabled: logFileDisabled(ctx),
+      action: () =>
+        void ctx.tab.run(
+          reportClearLogFile(
+            vaultTextWriter(ctx.app),
+            logPath(ctx),
+            awaitConfirm(
+              {
+                title: m.settings_log_clear_name(),
+                content: m.settings_log_clear_confirm_body(),
+                action: m.settings_log_clear_action(),
+                destructive: true,
+              },
+              ctx.app,
+            ),
+          ),
+        ),
+    },
   ];
 }
 
@@ -103,6 +128,29 @@ const exportLogArchive = Effect.fn("SettingTab.exportLogArchive")(
       success: () => undefined,
       error: () => m.notice_export_log_file_failed(),
     }).pipe(Effect.annotateLogs({ path }));
+  },
+  withLogCategory("setting-tab", "advanced"),
+);
+
+/** Asks once, empties the log file, and says that it did. */
+export const reportClearLogFile = Effect.fn("SettingTab.clearLogFile")(
+  function* (
+    adapter: Pick<LogFileAdapter, "write">,
+    path: string,
+    confirm: Effect.Effect<boolean>,
+  ) {
+    yield* reportOutcome(
+      Effect.gen(function* () {
+        if (!(yield* confirm)) return "cancelled" as const;
+        yield* clearLogFile(adapter, path);
+        return "cleared" as const;
+      }),
+      {
+        success: (outcome) =>
+          outcome === "cleared" ? m.notice_log_file_cleared() : undefined,
+        error: () => m.notice_log_file_clear_failed(),
+      },
+    ).pipe(Effect.annotateLogs({ path }));
   },
   withLogCategory("setting-tab", "advanced"),
 );
