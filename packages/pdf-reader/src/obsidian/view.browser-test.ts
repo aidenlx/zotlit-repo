@@ -5,7 +5,8 @@ import type { WorkspaceLeaf } from "obsidian";
 
 import type { SourceResolver } from "@zotlit/reader-api";
 
-import { sourceViewCreator, viewCreator } from "#/obsidian/view.ts";
+import { sourceViewCreator } from "#/obsidian/source-view.ts";
+import { viewCreator } from "#/obsidian/view.ts";
 
 export interface ViewStateReport {
   readonly restored: Record<string, unknown>;
