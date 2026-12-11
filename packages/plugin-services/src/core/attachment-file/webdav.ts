@@ -10,6 +10,7 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 
 import { regex } from "@zotlit/config/regex";
 
+import type { SourceReason } from "./file-sync.ts";
 import type { ZipPlan } from "./webdav-zip.ts";
 import { entryReader, zipPlanOf } from "./webdav-zip.ts";
 import { WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
@@ -74,24 +75,21 @@ export interface WebDavAttachment {
 }
 
 /** Why the WebDAV source has no file to read for one attachment. */
-export type WebDavReason =
-  | { readonly kind: "not-in-source" | "several-files" }
-  /** No answer: no network, a wrong address, or a certificate that the device does not trust. */
-  | { readonly kind: "offline" }
-  | {
-      readonly kind: "over-size-limit";
-      readonly size: number | null;
-      readonly limit: number;
-    }
-  /** 401 or 403 to the user name and password: Basic, or no challenge. */
-  | { readonly kind: "webdav-refused" }
-  /** 401 whose challenge offers only Digest. */
-  | { readonly kind: "webdav-digest" }
-  /** A server that sends no part of a file, and a ZIP over the whole-file limit. */
-  | { readonly kind: "no-range"; readonly size: number; readonly limit: number }
-  | { readonly kind: "unreadable-zip" }
-  /** `.prop` names another md5 than the replica: the replica is older than the server. */
-  | { readonly kind: "file-changed" };
+export type WebDavReason = Extract<
+  SourceReason,
+  {
+    readonly kind:
+      | "not-in-source"
+      | "several-files"
+      | "over-size-limit"
+      | "offline"
+      | "webdav-refused"
+      | "webdav-digest"
+      | "no-range"
+      | "unreadable-zip"
+      | "file-changed";
+  }
+>;
 
 export type WebDavAnswer =
   | {

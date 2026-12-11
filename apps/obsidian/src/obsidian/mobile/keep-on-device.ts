@@ -156,6 +156,24 @@ export function stopNotice(
       };
     case "file-changed":
       return { title: m.keep_stop_file_changed() };
+    case "webdav-setup":
+      return { title: m.keep_stop_webdav_setup() };
+    case "webdav-refused":
+      return { title: m.keep_stop_webdav_refused() };
+    case "webdav-digest":
+      return { title: m.keep_stop_webdav_digest() };
+    case "webdav-offline":
+      return { title: m.keep_stop_webdav_offline() };
+    case "not-on-webdav":
+      return { title: m.keep_stop_not_on_webdav() };
+    case "no-range":
+      return {
+        title: m.keep_stop_no_range({
+          limit: Math.round(WHOLE_FILE_LIMIT / (1024 * 1024)),
+        }),
+      };
+    case "unreadable-zip":
+      return { title: m.keep_stop_unreadable_zip() };
     case "several-files":
       return { title: m.keep_stop_several_files() };
     case "store-failed":
@@ -165,17 +183,30 @@ export function stopNotice(
   }
 }
 
+const NOT_IN_SOURCE_STOP: Record<FileSyncSourceId, KeepStop> = {
+  "zotero-storage": "not-in-zotero-storage",
+  "zotlit-cloud": "not-in-source",
+  webdav: "not-on-webdav",
+};
+
+const OFFLINE_STOP: Record<FileSyncSourceId, KeepStop> = {
+  "zotero-storage": "zotero-storage-offline",
+  "zotlit-cloud": "offline",
+  webdav: "webdav-offline",
+};
+
 /** The stop of a download for the need or the answer of a source. */
 export function keepStopOf(
   source: FileSyncSourceId,
   reason: SourceNeed | SourceReason,
 ): KeepStop {
-  const storage = source === "zotero-storage";
   switch (reason.kind) {
     case "not-in-source":
-      return storage ? "not-in-zotero-storage" : "not-in-source";
+      return NOT_IN_SOURCE_STOP[source];
     case "offline":
-      return storage ? "zotero-storage-offline" : "offline";
+      return OFFLINE_STOP[source];
+    case "no-range":
+      return "no-range";
     default:
       return reason.kind;
   }
@@ -193,8 +224,10 @@ function wholeStop(
       return keepStopOf(source, { kind: "not-in-source" });
     case "changed":
       return "file-changed";
-    case "refused":
     case "unreadable":
+      return "unreadable-zip";
+    case "refused":
+      return source === "webdav" ? "webdav-refused" : "failed";
     case "failed":
       return "failed";
   }

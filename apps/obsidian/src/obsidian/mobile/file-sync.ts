@@ -11,17 +11,21 @@ import { CloudFiles } from "@zotlit/account/obsidian/cloud-files.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import type {
+  AttachmentRef,
   FileSyncSource,
   RangedFileSyncSource,
   WholeFileSyncSource,
 } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { defaultFileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type { WebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
+import { makeWebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import type {
   ZoteroStorage,
   ZoteroStorageTransport,
 } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
+import { WebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
@@ -75,6 +79,29 @@ const notRead = (what: string) =>
 const storedName = (path: string | null, key: string) =>
   path?.startsWith("storage:") ? path.slice("storage:".length) : `${key}.pdf`;
 
+/** What the replica knows of the file of an attachment: its md5 and size, its link mode and its name. */
+const replicaFileOf = Effect.fnUntraced(function* (
+  reads: LibrarySource["Service"]["reads"],
+  { key, groupID }: AttachmentRef,
+) {
+  const indexedKey = formatIndexedKey(key, groupID);
+  const file = yield* reads
+    .AttachmentFile({ attachmentKey: indexedKey })
+    .pipe(Effect.mapError(() => notRead("the file of an attachment")));
+  const { attachments } = yield* reads
+    .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
+    .pipe(Effect.mapError(() => notRead("an attachment")));
+  const row = attachments.find(
+    (attachment) => attachment.indexedKey === indexedKey,
+  );
+  return {
+    key,
+    linkMode: row?.linkMode ?? null,
+    file,
+    name: storedName(row?.path ?? null, key),
+  };
+});
+
 /**
  * Zotero storage as a source: it downloads a whole file with the API key of
  * the online library, for My Library and each group library, and needs that
@@ -89,7 +116,7 @@ export const zoteroStorageSource = (
   need: Effect.map(library.webApi, (access) =>
     access === null ? ({ kind: "no-api-key" } as const) : null,
   ),
-  locate: ({ key, groupID }) =>
+  locate: (attachment) =>
     Effect.gen(function* () {
       const access = yield* library.webApi;
       if (access === null)
@@ -97,39 +124,61 @@ export const zoteroStorageSource = (
           reason: "refused",
           message: "The online library has no API key",
         });
-      const { reads } = library;
-      const indexedKey = formatIndexedKey(key, groupID);
-      const identity = yield* reads
+      const { groupID } = attachment;
+      const identity = yield* library.reads
         .SourceIdentity({})
         .pipe(Effect.mapError(() => notRead("its account")));
       const userID = identity.kind === "web-api" ? identity.userID : null;
       if (groupID === null && userID === null)
         return yield* notRead("its account");
-      const file = yield* reads
-        .AttachmentFile({ attachmentKey: indexedKey })
-        .pipe(Effect.mapError(() => notRead("the file of an attachment")));
-      const { attachments } = yield* reads
-        .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
-        .pipe(Effect.mapError(() => notRead("an attachment")));
-      const row = attachments.find(
-        (attachment) => attachment.indexedKey === indexedKey,
-      );
+      const known = yield* replicaFileOf(library.reads, attachment);
       return yield* storage.locate(access, {
+        ...known,
         library:
           groupID === null
             ? { type: "users", id: userID! }
             : { type: "groups", id: groupID },
-        key,
-        linkMode: row?.linkMode ?? null,
-        file,
-        name: storedName(row?.path ?? null, key),
       });
     }),
 });
 
+/** How the WebDAV source reaches the user's server on a phone: Obsidian's requestUrl, as the server sends no CORS headers. */
+export class WebDavNetwork extends Context.Reference<HttpClient.HttpClient>(
+  "zotlit/attachment-file/WebDavNetwork",
+  { defaultValue: () => requestUrlHttpClient() },
+) {}
+
 /**
- * The sources of a Mobile build: Zotero storage on every build, and ZotLit
- * Cloud when the build has its line.
+ * The user's WebDAV server as a source of My Library: it downloads a whole
+ * file from the ZIP that Zotero wrote there, and needs the address, user name
+ * and password of this device first. Group libraries never read from it.
+ */
+export const webDavSource = (
+  library: LibrarySource["Service"],
+  account: WebDavAccount["Service"],
+  webdav: WebDav,
+): WholeFileSyncSource => ({
+  id: "webdav",
+  shape: "whole",
+  need: Effect.map(account.readiness, (readiness) =>
+    readiness.kind === "ready" ? null : ({ kind: "webdav-setup" } as const),
+  ),
+  locate: (attachment) =>
+    Effect.gen(function* () {
+      const readiness = yield* account.readiness;
+      if (readiness.kind !== "ready")
+        return yield* SourceReadFailed.make({
+          reason: "refused",
+          message: "The WebDAV source is not set up on this device",
+        });
+      const known = yield* replicaFileOf(library.reads, attachment);
+      return yield* webdav.locate(readiness.access, known);
+    }),
+});
+
+/**
+ * The sources of a Mobile build: Zotero storage and WebDAV on every build,
+ * and ZotLit Cloud when the build has its line.
  */
 export const mobileFileSources = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
@@ -139,9 +188,12 @@ export const mobileFileSources = Effect.gen(function* () {
   const network = yield* ZoteroStorageNetwork;
   const storage = yield* makeZoteroStorage(network);
   const zotero = zoteroStorageSource(library, storage);
+  const account = yield* WebDavAccount;
+  const davNetwork = yield* WebDavNetwork;
+  const webdav = webDavSource(library, account, makeWebDav(davNetwork));
   return Option.match(cloud, {
-    onNone: (): FileSyncSource[] => [zotero],
-    onSome: (files) => [zotero, zotlitCloudSource(files, plan, http)],
+    onNone: (): FileSyncSource[] => [zotero, webdav],
+    onSome: (files) => [zotero, webdav, zotlitCloudSource(files, plan, http)],
   });
 });
 

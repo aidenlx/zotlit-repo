@@ -74,7 +74,8 @@ export function wholeKeptItemsOf(
 
 /**
  * Why a download stopped before the file was whole. `offline` and
- * `not-in-source` name ZotLit Cloud; Zotero storage has its own.
+ * `not-in-source` name ZotLit Cloud; Zotero storage and WebDAV have their
+ * own.
  */
 export type KeepStop =
   | "signed-out"
@@ -86,6 +87,13 @@ export type KeepStop =
   | "zotero-storage-offline"
   | "not-in-source"
   | "not-in-zotero-storage"
+  | "webdav-setup"
+  | "webdav-refused"
+  | "webdav-digest"
+  | "webdav-offline"
+  | "not-on-webdav"
+  | "no-range"
+  | "unreadable-zip"
   | "several-files"
   | "over-size-limit"
   | "file-changed"

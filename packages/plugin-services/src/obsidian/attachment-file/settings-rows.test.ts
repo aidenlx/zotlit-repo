@@ -26,9 +26,12 @@ import {
   clearUnkeptFiles,
   fileSyncItems,
   spaceWords,
+  webDavAddressWarning,
 } from "./settings-rows.ts";
 import type { AttachmentSpaceShape } from "./space.ts";
 import { AttachmentSpace } from "./space.ts";
+import type { WebDavAccountShape } from "./webdav-account.ts";
+import { WebDavAccount } from "./webdav-account.ts";
 
 import { testSettingTab } from "#__fixtures__/setting-tab.ts";
 import { dataSize } from "#obsidian/library-source/settings-rows.ts";
@@ -276,4 +279,82 @@ describe("the file sync source row", () => {
         });
       }),
   );
+});
+
+describe("the WebDAV rows", () => {
+  it("tells why an address does not work, and that http sends the password unencrypted", () => {
+    expect(
+      [
+        "https://dav.example.org/dav",
+        "",
+        "http://nas.local:5005",
+        "dav.example.org/dav",
+        "https://reader:pw@dav.example.org",
+        "https://dav.example.org/?x=1",
+      ].map((entered) => webDavAddressWarning(entered)),
+    ).toEqual([
+      null,
+      null,
+      m.settings_webdav_address_clear_text(),
+      m.settings_webdav_address_not_absolute(),
+      m.settings_webdav_address_credentials(),
+      m.settings_webdav_address_malformed(),
+    ]);
+  });
+
+  it("shows the address, user name and password only while My Library reads from WebDAV", () => {
+    const rowsOf = (stored: FileSyncSourceId) => {
+      const services = Context.make(
+        FileSync,
+        stubService<FileSyncShape>("FileSync", {
+          offered: (["zotero-storage", "webdav"] as const).map((id) =>
+            stubService<FileSyncSource>(`source ${id}`, { id }),
+          ),
+          choice: Effect.succeed(stored),
+          byDefault: Effect.succeed("zotero-storage"),
+        }),
+      ).pipe(
+        Context.add(
+          WebDavAccount,
+          stubService<WebDavAccountShape>("WebDavAccount", {
+            entered: () => Effect.succeed(""),
+          }),
+        ),
+      );
+      const [group] = fileSyncItems({
+        tab: testSettingTab(services).tab,
+        app: stubService<App>("App", {}),
+        manifest: stubService<PluginManifest>("PluginManifest", {}),
+        slot: () => [],
+        whenShown: () => {},
+      });
+      const items =
+        group !== undefined && "type" in group && group.type === "group"
+          ? (group.items ?? [])
+          : [];
+      return items.map((item) => [
+        item.id,
+        "visible" in item && typeof item.visible === "function"
+          ? item.visible()
+          : true,
+      ]);
+    };
+    expect({
+      webdav: rowsOf("webdav"),
+      storage: rowsOf("zotero-storage"),
+    }).toEqual({
+      webdav: [
+        ["settings_file_sync", true],
+        ["settings_webdav_address", true],
+        ["settings_webdav_user", true],
+        ["settings_webdav_password", true],
+      ],
+      storage: [
+        ["settings_file_sync", true],
+        ["settings_webdav_address", false],
+        ["settings_webdav_user", false],
+        ["settings_webdav_password", false],
+      ],
+    });
+  });
 });

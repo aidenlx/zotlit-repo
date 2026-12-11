@@ -48,10 +48,19 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import {
+  davStand,
+  propXml,
+} from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
+import { zipOf } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/zip.ts";
 import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import { AttachmentSpace } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
+import {
+  layerWebDavAccount,
+  WEBDAV_KEYS,
+} from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type {
@@ -79,6 +88,7 @@ import {
   mobileDefaultSource,
   mobileFileSources,
   ZoteroStorageNetwork,
+  WebDavNetwork,
 } from "./file-sync.ts";
 import type { OpenRefusal } from "./open-attachment.ts";
 import {
@@ -445,7 +455,26 @@ interface Stand {
   readonly sources?: readonly FileSyncSource[];
   /** The online library has an API key; by default it has. */
   readonly apiKey?: boolean;
+  /** The secrets of Obsidian's keychain, by name. */
+  readonly secrets?: ReadonlyMap<string, string>;
+  /** The user's WebDAV server; an empty one by default. */
+  readonly webdav?: ReturnType<typeof davStand>;
 }
+
+/** The WebDAV settings of this device over the device keys and `secrets`. */
+const webDavAccountOf = (secrets: ReadonlyMap<string, string> = new Map()) =>
+  layerWebDavAccount.pipe(
+    Layer.provide(
+      Layer.succeed(
+        ObsidianApp,
+        stubService<App>("App", {
+          secretStorage: stubService<App["secretStorage"]>("SecretStorage", {
+            getSecret: (name) => secrets.get(name) ?? null,
+          }),
+        }),
+      ),
+    ),
+  );
 
 function standOf(stand: Stand) {
   const notifier = testNotifier();
@@ -495,7 +524,16 @@ function standOf(stand: Stand) {
       ...extra,
     ]),
     mobileDefaultSource,
-  ).pipe(Layer.provide(layerFileHttpClient));
+  ).pipe(
+    Layer.provide(layerFileHttpClient),
+    Layer.provide(webDavAccountOf(stand.secrets)),
+    Layer.provide(
+      Layer.succeed(
+        WebDavNetwork,
+        requestUrlHttpClient(stand.webdav?.send ?? davStand().send),
+      ),
+    ),
+  );
   const zotero = zoteroStand();
   const layer = layerMobileTargetOpener.pipe(
     Layer.provide(fileSync),
@@ -1611,15 +1649,15 @@ it.effect(
 );
 
 it.effect(
-  "opens from ZotLit Cloud when the stored choice is a source this build cannot offer, says so once, and keeps the choice",
+  "opens from Zotero storage when the stored choice is a source this build cannot offer, says so once, and keeps the choice",
   () =>
     Effect.gen(function* () {
-      serveR2();
       const device = new Map<string, unknown>([
-        [FILE_SYNC_SOURCE_KEY, "webdav"],
+        [FILE_SYNC_SOURCE_KEY, "zotlit-cloud"],
       ]);
       const { outcomes, titles, locates } = yield* openWith(ANNOTATION, {
         device,
+        cloud: false,
         times: 2,
       });
 
@@ -1632,12 +1670,12 @@ it.effect(
         outcomes: [{ kind: "reader" }, { kind: "reader" }],
         titles: [
           m.notice_file_sync_fallback({
-            chosen: m.settings_file_sync_webdav(),
-            source: m.settings_file_sync_zotlit_cloud(),
+            chosen: m.settings_file_sync_zotlit_cloud(),
+            source: m.settings_file_sync_zotero_storage(),
           }),
         ],
-        locates: ["ABCD2345", "ABCD2345"],
-        stored: "webdav",
+        locates: [],
+        stored: "zotlit-cloud",
       });
     }),
 );
@@ -1807,6 +1845,159 @@ it.effect(
         ],
         changed: [[m.notice_open_mobile_file_changed()], 1, 0],
         offline: [[m.notice_open_mobile_zotero_storage_offline()], 0],
+      });
+    }),
+);
+
+/** The secret that holds the WebDAV password in the keychain of the test. */
+const DAV_SECRET = "zotlit-webdav-password";
+const DAV_SECRETS = new Map([[DAV_SECRET, "s3cret pass"]]);
+
+/** The device keys of a user who chose WebDAV and set it up, less `without`. */
+const webDavChosen = (without: readonly string[] = []) =>
+  new Map<string, unknown>(
+    (
+      [
+        [FILE_SYNC_SOURCE_KEY, "webdav"],
+        [WEBDAV_KEYS.address, "https://dav.example.org/dav"],
+        [WEBDAV_KEYS.user, "reader"],
+        [WEBDAV_KEYS.password, DAV_SECRET],
+      ] as const
+    ).filter(([key]) => !without.includes(key)),
+  );
+
+/** A WebDAV server that holds the PDF of ABCD2345 as Zotero writes it. */
+const davHolding = (
+  options: Parameters<typeof davStand>[0] = {},
+  entries: Parameters<typeof zipOf>[0] = [{ bytes: PDF, method: 8 }],
+  md5: string = STORAGE_MD5,
+) => {
+  const stand = davStand(options);
+  stand.files.set("ABCD2345.zip", zipOf(entries));
+  stand.files.set("ABCD2345.prop", propXml(md5));
+  return stand;
+};
+
+it.effect(
+  "opens a PDF of My Library from the user's WebDAV server through the store, then from the store with no request",
+  () =>
+    Effect.gen(function* () {
+      const folder = memoryStoreFolder();
+      const webdav = davHolding();
+      const first = yield* openWith(ANNOTATION, {
+        folder,
+        device: webDavChosen(),
+        secrets: DAV_SECRETS,
+        webdav,
+        reads: [[0, PDF.byteLength]],
+      });
+      const sent = webdav.requests.length;
+      const offline = davStand({ offline: true });
+      const again = yield* openWith(ANNOTATION, {
+        folder,
+        device: webDavChosen(),
+        secrets: DAV_SECRETS,
+        webdav: offline,
+        reads: [[0, PDF.byteLength]],
+      });
+      expect({
+        first: [first.outcome, first.titles, first.reads, first.locates],
+        signedIn: webdav.requests.every(({ signedIn }) => signedIn),
+        sent,
+        again: [again.outcome, again.titles, again.reads],
+        offlineRequests: offline.requests.length,
+      }).toEqual({
+        first: [{ kind: "reader" }, [], [PDF], []],
+        signedIn: true,
+        sent: 3,
+        again: [{ kind: "reader" }, [], [PDF]],
+        offlineRequests: 0,
+      });
+    }),
+);
+
+it.effect(
+  "tells what to set up when WebDAV is chosen and a value is missing, and reads from no other source",
+  () =>
+    Effect.gen(function* () {
+      const titles = [];
+      for (const missing of [
+        [WEBDAV_KEYS.address],
+        [WEBDAV_KEYS.user],
+        [WEBDAV_KEYS.password],
+      ]) {
+        const webdav = davHolding();
+        const {
+          outcome,
+          titles: told,
+          locates,
+          zotero,
+        } = yield* openWith(ANNOTATION, {
+          device: webDavChosen(missing),
+          secrets: DAV_SECRETS,
+          webdav,
+        });
+        titles.push([
+          outcome,
+          told,
+          locates,
+          zotero.length,
+          webdav.requests.length,
+        ]);
+      }
+      const notAddress = yield* openWith(ANNOTATION, {
+        device: new Map([
+          ...webDavChosen(),
+          [WEBDAV_KEYS.address, "dav.example.org/dav"],
+        ]),
+        secrets: DAV_SECRETS,
+      });
+      const setup = [
+        { kind: "failed" },
+        [m.notice_open_mobile_webdav_setup()],
+        [],
+        0,
+        0,
+      ];
+      expect({ titles, notAddress: notAddress.titles }).toEqual({
+        titles: [setup, setup, setup],
+        notAddress: [m.notice_open_mobile_webdav_setup()],
+      });
+    }),
+);
+
+it.effect(
+  "tells each reason of the WebDAV server, and asks for a sync of the library when the server holds a newer file",
+  () =>
+    Effect.gen(function* () {
+      const told = (webdav: ReturnType<typeof davStand>) =>
+        Effect.map(
+          openWith(ANNOTATION, {
+            device: webDavChosen(),
+            secrets: DAV_SECRETS,
+            webdav,
+          }),
+          ({ titles, syncs, opened }) => [titles, syncs, opened.length],
+        );
+      const big = new Uint8Array(20 * 1024 * 1024 + 1);
+      expect({
+        missing: yield* told(davStand()),
+        refused: yield* told(davHolding({ password: "other" })),
+        digest: yield* told(
+          davHolding({ password: "other", challenge: 'Digest realm="dav"' }),
+        ),
+        offline: yield* told(davStand({ offline: true })),
+        unreadable: yield* told(davHolding({}, [{ bytes: PDF, flags: 0x1 }])),
+        newer: yield* told(davHolding({}, undefined, MD5)),
+        noRange: yield* told(davHolding({ ranges: false }, [{ bytes: big }])),
+      }).toEqual({
+        missing: [[m.notice_open_mobile_not_on_webdav()], 0, 0],
+        refused: [[m.notice_open_mobile_webdav_refused()], 0, 0],
+        digest: [[m.notice_open_mobile_webdav_digest()], 0, 0],
+        offline: [[m.notice_open_mobile_webdav_offline()], 0, 0],
+        unreadable: [[m.notice_open_mobile_unreadable_zip()], 0, 0],
+        newer: [[m.notice_open_mobile_file_changed()], 1, 0],
+        noRange: [[m.notice_open_mobile_webdav_no_range({ limit: 20 })], 0, 0],
       });
     }),
 );

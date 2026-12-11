@@ -112,7 +112,7 @@ export function openAttachmentKeys(
  * |---|---|
  * | `no-cloud` | The build offers no source; no step of the user helps. |
  * | `group-library` | The build cannot offer the source of the library; signing in would not help. |
- * | the need of the source | A sign-in, or the API key of the online library. |
+ * | the need of the source | A sign-in, the API key of the online library, or the WebDAV address, user name and password. |
  * | the answer of the source | Offline, no plan, no file, a web snapshot, a file over the limit, a key with no file access, a pause. |
  * | `reader` | A free step, worth it only once the source holds the file. |
  * | `file-changed` | The download differs from the file that the replica names. |
@@ -163,6 +163,18 @@ const READER_TITLES: Record<
     m.notice_open_mobile_reader_update({ plugin: "ZotLit" }),
 };
 
+const NOT_IN_SOURCE: Record<FileSyncSourceId, () => string> = {
+  "zotero-storage": () => m.notice_open_mobile_not_in_zotero_storage(),
+  "zotlit-cloud": () => m.notice_open_mobile_not_in_cloud(),
+  webdav: () => m.notice_open_mobile_not_on_webdav(),
+};
+
+const OFFLINE: Record<FileSyncSourceId, () => string> = {
+  "zotero-storage": () => m.notice_open_mobile_zotero_storage_offline(),
+  "zotlit-cloud": () => m.notice_open_mobile_offline(),
+  webdav: () => m.notice_open_mobile_webdav_offline(),
+};
+
 export function refusalNotice(
   refusal: OpenRefusal,
   actions: RefusalActions,
@@ -182,10 +194,7 @@ export function refusalNotice(
       return { title: m.notice_open_mobile_group_library(), actions: onZotero };
     case "not-in-source":
       return {
-        title:
-          refusal.source === "zotero-storage"
-            ? m.notice_open_mobile_not_in_zotero_storage()
-            : m.notice_open_mobile_not_in_cloud(),
+        title: NOT_IN_SOURCE[refusal.source](),
         actions: onZotero,
       };
     case "over-size-limit":
@@ -236,11 +245,27 @@ export function refusalNotice(
         ],
       };
     case "offline":
+      return { title: OFFLINE[refusal.source]() };
+    case "webdav-setup":
+      return { title: m.notice_open_mobile_webdav_setup() };
+    case "webdav-refused":
+      return { title: m.notice_open_mobile_webdav_refused() };
+    case "webdav-digest":
+      return { title: m.notice_open_mobile_webdav_digest() };
+    case "no-range":
       return {
-        title:
-          refusal.source === "zotero-storage"
-            ? m.notice_open_mobile_zotero_storage_offline()
-            : m.notice_open_mobile_offline(),
+        title: m.notice_open_mobile_webdav_no_range({
+          limit: Math.round(refusal.limit / MIB),
+        }),
+        ...(actions.cloud && {
+          lines: [m.notice_open_mobile_over_size_cloud()],
+        }),
+        actions: onZotero,
+      };
+    case "unreadable-zip":
+      return {
+        title: m.notice_open_mobile_unreadable_zip(),
+        actions: onZotero,
       };
     case "reader": {
       const { action } = readerStatusCopy(refusal.status);
@@ -561,6 +586,12 @@ export const layerMobileTargetOpener = Layer.effect(
       status: readerStatus(state, readerInstalled(app)),
     });
 
+    /** A file that is newer at its source than in the replica: the online library syncs, and Open says so. */
+    const changedFile = Effect.as(
+      Effect.forkIn(Effect.ignore(library.syncNow), scope),
+      refuse({ kind: "file-changed" }),
+    );
+
     /**
      * Downloads a whole source once the Reader can show it, writes it into
      * the store as it arrives and opens it from there, as a whole stored file
@@ -611,9 +642,10 @@ export const layerMobileTargetOpener = Layer.effect(
         }
         if (failure.reason === "offline")
           return refuse({ kind: "offline", source: from });
+        if (failure.reason === "unreadable")
+          return refuse({ kind: "unreadable-zip" });
         if (failure.reason !== "changed") return yield* failure;
-        yield* Effect.forkIn(Effect.ignore(library.syncNow), scope);
-        return refuse({ kind: "file-changed" });
+        return yield* changedFile;
       }
       if (storeFailure !== null && held !== null) {
         yield* onStoreFailed(storeFailure);
@@ -657,6 +689,7 @@ export const layerMobileTargetOpener = Layer.effect(
           : ({ kind: "unavailable", reason: need } as const);
       if (answer.kind === "unavailable") {
         const refusal = answered(from.id, answer.reason);
+        if (refusal.kind === "file-changed") return yield* changedFile;
         if (Option.isNone(stored)) return refuse(refusal);
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later);

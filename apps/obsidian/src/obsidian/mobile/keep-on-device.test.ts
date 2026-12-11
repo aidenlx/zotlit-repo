@@ -8,11 +8,14 @@ import {
   Option,
   PubSub,
   Queue,
+  Redacted,
   Schema,
   Scope,
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { createHash } from "node:crypto";
+import type { App } from "obsidian";
 import { afterEach, vi } from "vitest";
 
 import type { AccountApiFailed } from "@zotlit/account/core/api.ts";
@@ -36,27 +39,38 @@ import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import {
+  davStand,
+  propXml,
+} from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
+import { zipOf } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/zip.ts";
 import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import {
   KEPT_ITEMS_KEY,
   rangesToKeep,
+  storedPresence,
   wholeKeptItemsOf,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import type { WebDavRoot } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
+import { makeWebDav } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import {
   AttachmentSpace,
   layerAttachmentSpace,
 } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
+import { layerWebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
@@ -251,7 +265,24 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
             ...(stand.sources ?? []),
           ]),
           Effect.succeed("zotlit-cloud" as const),
-        ).pipe(Layer.provide(layerFileHttpClient)),
+        ).pipe(
+          Layer.provide(layerFileHttpClient),
+          Layer.provide(
+            layerWebDavAccount.pipe(
+              Layer.provide(
+                Layer.succeed(
+                  ObsidianApp,
+                  stubService<App>("App", {
+                    secretStorage: stubService<App["secretStorage"]>(
+                      "SecretStorage",
+                      { getSecret: () => null },
+                    ),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
       Layer.provide([
         notifier.layer,
@@ -1891,6 +1922,68 @@ it.effect(
           download: { state: "failed", reason: "store-failed" },
         },
         notice: m.keep_stop_store_failed(),
+      });
+    }),
+);
+
+/** A PDF on the user's WebDAV server, larger than a few ranges of the test. */
+const DAV_PDF = bytesOf(300_000, 5);
+const DAV_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(DAV_PDF).digest("hex"),
+);
+
+it.effect(
+  "keeps an item of My Library from the user's WebDAV server with the code of any whole source, and stores the file whole",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const dav = davStand();
+      dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: DAV_PDF }]));
+      dav.files.set(`${FIRST}.prop`, propXml(DAV_MD5));
+      const webdav = makeWebDav(requestUrlHttpClient(dav.send), 64 * 1024);
+      const access = {
+        root: dav.root as WebDavRoot,
+        user: Redacted.make("reader"),
+        password: Redacted.make("s3cret pass"),
+      };
+      const source: FileSyncSource = {
+        id: "webdav",
+        shape: "whole",
+        need: Effect.succeed(null),
+        locate: ({ key }) =>
+          webdav.locate(access, {
+            key,
+            linkMode: 0,
+            file: { md5: DAV_MD5, size: null },
+            name: `${key}.pdf`,
+          }),
+      };
+      const t = yield* keepWith({
+        sources: [source],
+        device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+      });
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* settled(keep);
+      const file = { md5: DAV_MD5, size: DAV_PDF.byteLength };
+      const presence = yield* storedPresence(t.store, file, {
+        attachmentKey: FIRST,
+        itemKey: ITEM,
+        name: `${FIRST}.pdf`,
+      });
+      const stored = yield* t.store.read(file, 0, DAV_PDF.byteLength);
+      expect({
+        status: keep.status(ITEM),
+        presence,
+        same: Option.map(stored, (read) =>
+          Buffer.from(read).equals(Buffer.from(DAV_PDF)),
+        ),
+        ranged: dav.requests.filter(({ range }) => range !== null).length > 2,
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        presence: [{ start: 0, end: DAV_PDF.byteLength }],
+        same: Option.some(true),
+        ranged: true,
       });
     }),
 );
