@@ -24,8 +24,6 @@ export const prefs = {
   },
 };
 
-// Zotero's own file sync settings. Without the global flag, Zotero.Prefs
-// reads and writes extensions.zotero.<key>.
 export type ZoteroStoragePrefKey =
   `sync.storage.${"enabled" | "protocol" | "scheme" | "url" | "username" | "verified"}`;
 

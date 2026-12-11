@@ -1,8 +1,10 @@
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { build } from "vite";
 import { describe, expect, it } from "vitest";
 
 import { resolveEnv, zoteroSandboxConfig } from "./vite-zotero-plugin.ts";
+
+const packageRoot = resolve(import.meta.dirname, "..");
 
 const bundle = {
   entry: "src/main.ts",
@@ -34,7 +36,7 @@ describe("the cloud code in main.js", () => {
   };
   const mainOf = async (cloudLine?: string): Promise<string> => {
     const config = zoteroSandboxConfig(
-      join(import.meta.dirname, ".."),
+      packageRoot,
       resolveEnv("production", cloudLine),
       mainBundle,
     );

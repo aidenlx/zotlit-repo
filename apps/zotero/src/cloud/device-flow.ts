@@ -1,3 +1,4 @@
+import type { FluentMessageId } from "#types/fluent.ts";
 import { getLogger } from "@logtape/logtape";
 import type { Redacted } from "effect";
 
@@ -13,7 +14,6 @@ export type FailReason =
   | "denied"
   | "expired"
   | "plan-required"
-  // ZotLit Cloud made a credential, and Zotero did not save its password.
   | "not-saved"
   | "failed";
 
@@ -43,7 +43,6 @@ export interface DeviceCode extends Omit<UserCode, "expiresAt"> {
 export type TokenPoll =
   | { readonly _tag: "Pending" }
   | { readonly _tag: "SlowDown" }
-  // A 5xx or a network failure: RFC 8628 3.5 polls on, less often.
   | { readonly _tag: "Unanswered" }
   | {
       readonly _tag: "Approved";
@@ -92,7 +91,6 @@ function afterPoll(
     case "SlowDown":
       return { ...flow, intervalMs: flow.intervalMs + SLOW_DOWN_MS };
     case "Unanswered":
-      // Back off, and never below the interval that ZotLit Cloud gave.
       return {
         ...flow,
         intervalMs: Math.max(
@@ -146,6 +144,61 @@ export function step(flow: Flow, event: FlowEvent): Flow {
   }
 }
 
+const FAILURE_TEXT = {
+  offline: "zotlit-prefs-cloud-failed-offline",
+  denied: "zotlit-prefs-cloud-failed-denied",
+  expired: "zotlit-prefs-cloud-failed-expired",
+  "plan-required": "zotlit-prefs-cloud-failed-plan",
+  "not-saved": "zotlit-prefs-cloud-failed-not-saved",
+  failed: "zotlit-prefs-cloud-failed",
+} as const satisfies Record<FailReason, FluentMessageId>;
+
+const BUSY_TEXT: Partial<Record<Flow["_tag"], FluentMessageId>> = {
+  Requesting: "zotlit-prefs-cloud-requesting",
+  Minting: "zotlit-prefs-cloud-minting",
+  Writing: "zotlit-prefs-cloud-verifying",
+  Verifying: "zotlit-prefs-cloud-verifying",
+};
+
+export interface PaneView {
+  readonly idle: boolean;
+  readonly status: FluentMessageId | undefined;
+  readonly failure:
+    | {
+        readonly text: FluentMessageId;
+        readonly pricing: boolean;
+        readonly account: boolean;
+      }
+    | undefined;
+  readonly userCode: string | undefined;
+  readonly inUse: { readonly justMade: boolean } | undefined;
+}
+
+export function paneView(flow: Flow): PaneView {
+  return {
+    idle: flow._tag === "Idle" || flow._tag === "Failed",
+    status: BUSY_TEXT[flow._tag],
+    failure:
+      flow._tag === "Failed"
+        ? {
+            text: FAILURE_TEXT[flow.reason],
+            pricing: flow.reason === "plan-required",
+            account: flow.reason === "not-saved",
+          }
+        : undefined,
+    userCode: flow._tag === "Code" ? flow.userCode : undefined,
+    inUse: flow._tag === "InUse" ? { justMade: flow.justMade } : undefined,
+  };
+}
+
+export function refreshedFlow(flow: Flow, state: FileSyncState): Flow {
+  const settled =
+    flow._tag === "Idle" || flow._tag === "Failed" || flow._tag === "InUse";
+  if (!settled || (flow._tag === "InUse") === (state._tag === "InUse"))
+    return flow;
+  return initialFlow(state);
+}
+
 export interface SignInDeps {
   readonly line: WorkerLine;
   readonly clientVersion: string;
@@ -157,8 +210,6 @@ export interface SignInDeps {
   readonly signal: AbortSignal;
 }
 
-// The access token lives only in this function: the add-on keeps no
-// token, because Zotero signs its WebDAV requests with the credential.
 export async function signInAndMint(
   deps: SignInDeps,
   dispatch: (event: FlowEvent) => Flow,
@@ -177,7 +228,7 @@ export async function signInAndMint(
       now: deps.now(),
     });
     if (flow._tag !== "Code") return undefined;
-    logger.info("waiting for approval of the device code");
+    logger.debug("waiting for approval of the device code");
     deps.openPage(flow.page);
     while (flow._tag === "Code") {
       await deps.sleep(flow.intervalMs, deps.signal);
@@ -201,7 +252,7 @@ export async function signInAndMint(
           name: deps.credentialName,
           clientVersion: deps.clientVersion,
         });
-        logger.info("asked for a WebDAV credential", { answer: minted._tag });
+        logger.debug("asked for a WebDAV credential", { answer: minted._tag });
         dispatch(minted._tag === "Minted" ? { _tag: "Minted" } : minted);
         return minted._tag === "Minted" ? minted.login : undefined;
       }

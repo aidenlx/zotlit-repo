@@ -27,7 +27,6 @@ declare global {
     clearCachedCredentials(): void;
   }
 
-  // Zotero 10 encrypts the WebDAV password with the OS key store; Zotero 9 has none.
   interface ZoteroOSKeyStore {
     encrypt(text: string): Promise<string>;
   }

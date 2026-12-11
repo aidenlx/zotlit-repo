@@ -3,7 +3,7 @@ import { configure, reset } from "@logtape/logtape";
 import { Redacted } from "effect";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { Fetch } from "./cloud-api.ts";
 import {
@@ -13,7 +13,8 @@ import {
   decodeTokenPoll,
 } from "./cloud-api.ts";
 import type { Flow, FlowEvent, SignInDeps } from "./device-flow.ts";
-import { signInAndMint, step } from "./device-flow.ts";
+import { paneView, refreshedFlow, signInAndMint, step } from "./device-flow.ts";
+import type { FileSyncState } from "./file-sync.ts";
 import type { SignInPage } from "./sign-in-page.ts";
 
 const DEVICE_CODE = "dc-91b0-secret";
@@ -109,8 +110,7 @@ function run(fetchFn: Fetch, controller = new AbortController()) {
 }
 
 const logs: LogRecord[] = [];
-beforeEach(async () => {
-  logs.length = 0;
+beforeAll(async () => {
   await configure({
     reset: true,
     sinks: { memory: (record) => logs.push(record) },
@@ -120,8 +120,11 @@ beforeEach(async () => {
     ],
   });
 });
-afterEach(async () => {
+afterAll(async () => {
   await reset();
+});
+beforeEach(() => {
+  logs.length = 0;
 });
 
 describe("signing in with the device flow", () => {
@@ -246,13 +249,13 @@ describe("signing in with the device flow", () => {
       response.writeHead(307, { location: "/stolen" }).end();
     });
     await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
+    await using _server = local;
     const { port } = local.address() as AddressInfo;
     const flow = run((url, init) =>
       fetch(`http://127.0.0.1:${port}${new URL(url).pathname}`, init),
     );
 
     expect(await flow.result).toBeUndefined();
-    local.close();
     expect(flow.last()).toEqual({ _tag: "Failed", reason: "offline" });
     expect(stolen).toEqual([]);
   });
@@ -423,6 +426,124 @@ describe("the flow", () => {
     expect(
       step({ _tag: "InUse", justMade: true }, { _tag: "Stopped" }),
     ).toEqual({ _tag: "Idle" });
+  });
+});
+
+describe("what the pane shows", () => {
+  const shown = {
+    idle: false,
+    status: undefined,
+    failure: undefined,
+    userCode: undefined,
+    inUse: undefined,
+  };
+
+  it.each<[string, Flow, Partial<ReturnType<typeof paneView>>]>([
+    ["Idle", { _tag: "Idle" }, { idle: true }],
+    ["Confirm", { _tag: "Confirm", server: "https://dav.example.org" }, {}],
+    [
+      "Requesting",
+      { _tag: "Requesting" },
+      { status: "zotlit-prefs-cloud-requesting" },
+    ],
+    [
+      "Code",
+      {
+        _tag: "Code",
+        userCode: "WDJB-MJHT",
+        page: "https://account-beta.zotlit.com/device" as SignInPage,
+        expiresAt: 900_000,
+        intervalMs: 5000,
+      },
+      { userCode: "WDJB-MJHT" },
+    ],
+    ["Minting", { _tag: "Minting" }, { status: "zotlit-prefs-cloud-minting" }],
+    [
+      "Writing",
+      { _tag: "Writing" },
+      { status: "zotlit-prefs-cloud-verifying" },
+    ],
+    [
+      "Verifying",
+      { _tag: "Verifying" },
+      { status: "zotlit-prefs-cloud-verifying" },
+    ],
+    ["InUse", { _tag: "InUse", justMade: true }, { inUse: { justMade: true } }],
+    [
+      "Failed offline",
+      { _tag: "Failed", reason: "offline" },
+      {
+        idle: true,
+        failure: {
+          text: "zotlit-prefs-cloud-failed-offline",
+          pricing: false,
+          account: false,
+        },
+      },
+    ],
+    [
+      "Failed plan-required",
+      { _tag: "Failed", reason: "plan-required" },
+      {
+        idle: true,
+        failure: {
+          text: "zotlit-prefs-cloud-failed-plan",
+          pricing: true,
+          account: false,
+        },
+      },
+    ],
+    [
+      "Failed not-saved",
+      { _tag: "Failed", reason: "not-saved" },
+      {
+        idle: true,
+        failure: {
+          text: "zotlit-prefs-cloud-failed-not-saved",
+          pricing: false,
+          account: true,
+        },
+      },
+    ],
+  ])("%s", (_, flow, view) => {
+    expect(paneView(flow)).toEqual({ ...shown, ...view });
+  });
+});
+
+describe("the flow after Zotero's file sync settings change", () => {
+  const off: FileSyncState = { _tag: "Off" };
+  const inUse: FileSyncState = {
+    _tag: "InUse",
+    record: {
+      line: "beta",
+      username: "wd_8f2k",
+      prior: {
+        enabled: false,
+        protocol: "zotero",
+        scheme: "https",
+        url: "",
+        username: "",
+      },
+    },
+    address: { scheme: "https", url: "storage-beta.zotlit.com" },
+  };
+  const requesting: Flow = { _tag: "Requesting" };
+  const shownInUse: Flow = { _tag: "InUse", justMade: true };
+
+  it("shows ZotLit Cloud in use once Zotero uses it, and Idle once Zotero stops", () => {
+    expect(refreshedFlow({ _tag: "Idle" }, inUse)).toEqual({
+      _tag: "InUse",
+      justMade: false,
+    });
+    expect(refreshedFlow({ _tag: "Failed", reason: "offline" }, inUse)).toEqual(
+      { _tag: "InUse", justMade: false },
+    );
+    expect(refreshedFlow(shownInUse, off)).toEqual({ _tag: "Idle" });
+  });
+
+  it("keeps the flow when nothing changed or a sign-in runs", () => {
+    expect(refreshedFlow(shownInUse, inUse)).toBe(shownInUse);
+    expect(refreshedFlow(requesting, inUse)).toBe(requesting);
   });
 });
 

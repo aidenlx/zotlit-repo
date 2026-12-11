@@ -1,7 +1,7 @@
 import type { LogRecord } from "@logtape/logtape";
 import { configure, reset } from "@logtape/logtape";
 import { Redacted } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type {
   FileSyncPatch,
@@ -88,8 +88,7 @@ function fakeZotero(
 }
 
 const logs: LogRecord[] = [];
-beforeEach(async () => {
-  logs.length = 0;
+beforeAll(async () => {
   await configure({
     reset: true,
     sinks: { memory: (record) => logs.push(record) },
@@ -99,8 +98,11 @@ beforeEach(async () => {
     ],
   });
 });
-afterEach(async () => {
+afterAll(async () => {
   await reset();
+});
+beforeEach(() => {
+  logs.length = 0;
 });
 
 describe("storageAddress", () => {
@@ -263,6 +265,14 @@ describe("the file sync state", () => {
     expect(zotero.record).not.toBe("");
 
     Object.assign(zotero.settings, { protocol: "webdav" });
+    expect(readFileSyncState(port)._tag).toBe("InUse");
+  });
+
+  it("is still in use while the researcher pauses file sync in Zotero, so the password stays", async () => {
+    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
+    await useCloudFileSync(port, "beta", OURS);
+    Object.assign(zotero.settings, { enabled: false });
+
     expect(readFileSyncState(port)._tag).toBe("InUse");
   });
 });
