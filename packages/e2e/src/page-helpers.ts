@@ -119,6 +119,12 @@ export function createPageHelpers(
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
+  /** Waits a fixed time where the time is the subject of the check: a delay of the product, or a window in which a change must not happen. Every other wait waits on a signal (policies/test-timing.md). A performance trace shows the window under its reason. */
+  async function observeFor(ms: number, reason: string): Promise<void> {
+    const start = performance.now();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    performance.measure(reason, { start, duration: ms });
+  }
   const readerHandle = createReader(app, until);
   function stands<T extends HTMLElement>(
     target: T | null | undefined | (() => T | null | undefined),
@@ -1184,6 +1190,7 @@ export function createPageHelpers(
 
   return {
     json,
+    observeFor,
     reader: readerHandle,
     leavesOfType,
     measure,

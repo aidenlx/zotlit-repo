@@ -662,6 +662,12 @@ tester.run("no-fixed-wait", noFixedWait, {
     'import { $ } from "zx"; it("runs", async () => { await $`ls`; })',
     'it("advances", async () => { await clock.sleep(d); })',
     'const sleep = (ms) => clock.advance(ms); it("advances", async () => { await sleep(50); })',
+    'it("paints", async () => { open(); await new Promise((r) => requestAnimationFrame(r)); read(); })',
+    "function frame() { return new Promise((resolve) => requestAnimationFrame(() => resolve())); } export async function trial() { open(); await frame(); return read(); }",
+    "obRun(id, async ({ page }) => { open(); await new Promise((r) => win.requestAnimationFrame(r)); return read(); })",
+    'obRun(id, async ({ page }) => { open(); await page.until("open", () => read()); return read(); })',
+    'obRun(id, async ({ page }) => { await page.observeFor(350, "the hover delay"); return read(); })',
+    "obRun(id, async () => { await view.render(async () => { await new Promise((r) => setTimeout(r, 50)); }); })",
   ],
   invalid: [
     'it("sleeps", async () => { await new Promise((resolve) => setTimeout(resolve, 20)); })',
@@ -682,6 +688,13 @@ tester.run("no-fixed-wait", noFixedWait, {
     'it("waits", async () => { await sleep(50); })',
     'it("waits", async () => { await activeWindow.sleep(50); })',
     'it("waits", async () => { await window.sleep(50); })',
+    'it("paints", async () => { await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r)); })',
+    'it("paints", async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })',
+    'const frame = () => new Promise((r) => requestAnimationFrame(r)); it("paints", async () => { for (let i = 0; i < 10; i++) await frame(); })',
+    "export async function trial() { open(); await pause(300); return read(); } function pause(ms) { return new Promise((r) => setTimeout(r, ms)); }",
+    "obRun(id, async () => { open(); await new Promise((r) => setTimeout(r, 300)); return read(); })",
+    'obRunUntil(id, async () => { await new Promise((r) => activeWindow.setTimeout(r, 300)); return read(); }, undefined, { what: "read" })',
+    "readQueryViewUntil(id, async () => { const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); await settle(); return read(); })",
   ].map((code) => ({ code, errors: [{ messageId: "wait" }] })),
 });
 
