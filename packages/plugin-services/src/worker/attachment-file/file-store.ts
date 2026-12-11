@@ -30,6 +30,7 @@ import type {
 } from "./store.ts";
 import {
   missingRanges,
+  onePerFile,
   presenceOf,
   presentBytes,
   StoreFailed,
@@ -399,5 +400,6 @@ export const makeFileStore = Effect.fnUntraced(function* (
       const files = yield* inventory;
       return usageOf(files, keptBy(keptItems));
     }, serial),
+    exclusive: onePerFile(),
   };
 });

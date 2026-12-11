@@ -1,5 +1,5 @@
-import type { Brand, Effect, Option } from "effect";
-import { Context, Schema } from "effect";
+import type { Brand, Option } from "effect";
+import { Context, Effect, Schema, Semaphore } from "effect";
 
 import type { FileIdentity } from "./source.ts";
 
@@ -127,6 +127,38 @@ export interface Eviction {
   readonly usage: StoreUsage;
 }
 
+/**
+ * Runs the effects given for one file one after another and those of other
+ * files at once: the `exclusive` of a store. A file is its md5, as the store
+ * keys it.
+ */
+export function onePerFile() {
+  const turns = new Map<
+    string,
+    { readonly lock: Semaphore.Semaphore; users: number }
+  >();
+  return <A, E, R>(
+    file: FileIdentity,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E, R> =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const turn = turns.get(file.md5) ?? {
+          lock: Semaphore.makeUnsafe(1),
+          users: 0,
+        };
+        turn.users++;
+        turns.set(file.md5, turn);
+        return turn;
+      }),
+      (turn) => turn.lock.withPermits(1)(effect),
+      (turn) =>
+        Effect.sync(() => {
+          if (--turn.users === 0) turns.delete(file.md5);
+        }),
+    );
+}
+
 export class StoreFailed extends Schema.TaggedError<
   StoreFailed,
   { readonly brand: unique symbol }
@@ -164,6 +196,16 @@ export class AttachmentStore extends Context.Service<
     ): Effect.Effect<void, StoreFailed>;
     /** Removes the bytes of `file` and each attachment that names it. */
     drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
+    /**
+     * Runs `effect` as the one whole download of `file` in this session: a
+     * call for the same md5 starts once the one before it ended, a call for
+     * another md5 at once. Open and Keep share it through the one store of
+     * the plugin, on the side that downloads.
+     */
+    exclusive<A, E, R>(
+      file: FileIdentity,
+      effect: Effect.Effect<A, E, R>,
+    ): Effect.Effect<A, E, R>;
     /**
      * Removes files that are neither kept nor in use, as far as `goal` says.
      * A file is in use when a source has it open in this session or a tab of
