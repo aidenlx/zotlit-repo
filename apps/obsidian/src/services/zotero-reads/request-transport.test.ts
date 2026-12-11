@@ -15,6 +15,11 @@ import { ResourcePackPlatform } from "@zotlit/plugin-services/obsidian/managed-b
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
 import { fakeRequestUrl } from "@zotlit/web-library/fake-zotero-api";
 import type { WebApiFetch } from "@zotlit/web-library/fake-zotero-api";
+import {
+  countRequestsInWaits,
+  rateLimitNextSync,
+  withFakeTimers,
+} from "@zotlit/zotero-reads/__fixtures__/rate-limited-sync.ts";
 import { SEED } from "@zotlit/zotero-reads/__fixtures__/reads-seed.ts";
 import {
   seededApi,
@@ -56,12 +61,14 @@ const HOSTS = [
     root: layerDesktopReplicaRoot,
     serve: serveZoteroReadsReplica,
     requests: { GET: 21 },
+    rateLimitedRequests: { GET: 22 },
   },
   {
     host: "Mobile",
     root: layerWebReplicaRoot,
     serve: serveZoteroReadsWeb,
     requests: { GET: 21 },
+    rateLimitedRequests: { GET: 22 },
   },
 ] as const;
 
@@ -106,50 +113,70 @@ const hostServices = Layer.mergeAll(
   FileSystem.layerNoop({}),
 );
 
-describe.each(HOSTS)("the $host host", ({ root, serve, requests }) => {
-  it.effect(
-    "sends the Web API requests of its sync through Obsidian's requestUrl, as many as its budget, and none through fetch",
-    () =>
-      Effect.gen(function* () {
-        const seeded = seededApi(SEED, { userID: 42, username: "reader" });
-        vi.mocked(send).mockImplementation(fakeRequestUrl(seeded.api));
-        const fetched: string[] = [];
-        vi.stubGlobal("fetch", (url: URL, init: Parameters<WebApiFetch>[1]) => {
-          fetched.push(url.pathname);
-          return seeded.fetch(url, init);
-        });
-        const channel = yield* workerChannel;
-        serve(channel.scope, { queryJobs });
-        vi.stubGlobal("Worker", function Worker() {
-          return channel.spawn();
-        });
-        const replicaRoot = yield* ReplicaRoot;
-        const started = yield* replicaRoot.startWeb(
-          webApiConfig(seeded.key, {
-            poolDirectory: mkdtempSync(join(folders, "vault-")),
-          }),
-        );
-        assert(started.kind === "ready");
-        yield* started.client.Refresh();
-        const status = yield* started.client.SyncStatus();
-        expect(status.problem).toBeNull();
-        expect(
-          byMethod(
-            vi
-              .mocked(send)
-              .mock.calls.map(([request]) =>
-                typeof request === "string" ? "GET" : (request.method ?? "GET"),
-              ),
-          ),
-        ).toEqual(requests);
-        expect(
-          byMethod(seeded.api.requests.map((request) => request.method)),
-        ).toEqual(requests);
-        expect(fetched).toEqual([]);
-      }).pipe(
-        Effect.provide(root.pipe(Layer.provide(hostServices))),
-        Effect.scoped,
-      ),
-    30_000,
-  );
-});
+describe.each(HOSTS)(
+  "the $host host",
+  ({ root, serve, requests, rateLimitedRequests }) => {
+    it.effect.each([
+      { sync: "its sync", rateLimited: false, budget: requests },
+      {
+        sync: "a sync that the API slows down with Backoff and a 429",
+        rateLimited: true,
+        budget: rateLimitedRequests,
+      },
+    ])(
+      "sends the Web API requests of $sync through Obsidian's requestUrl, as many as its budget, none in a wait, and none through fetch",
+      ({ rateLimited, budget }) =>
+        Effect.gen(function* () {
+          const seeded = seededApi(SEED, { userID: 42, username: "reader" });
+          if (rateLimited) rateLimitNextSync(seeded.api);
+          const counted = countRequestsInWaits(fakeRequestUrl(seeded.api));
+          vi.mocked(send).mockImplementation(counted.send);
+          const fetched: string[] = [];
+          vi.stubGlobal(
+            "fetch",
+            (url: URL, init: Parameters<WebApiFetch>[1]) => {
+              fetched.push(url.pathname);
+              return seeded.fetch(url, init);
+            },
+          );
+          const channel = yield* workerChannel;
+          serve(channel.scope, { queryJobs });
+          vi.stubGlobal("Worker", function Worker() {
+            return channel.spawn();
+          });
+          const replicaRoot = yield* ReplicaRoot;
+          const started = yield* replicaRoot.startWeb(
+            webApiConfig(seeded.key, {
+              poolDirectory: mkdtempSync(join(folders, "vault-")),
+            }),
+          );
+          assert(started.kind === "ready");
+          yield* rateLimited
+            ? withFakeTimers(started.client.Refresh())
+            : started.client.Refresh();
+          const status = yield* started.client.SyncStatus();
+          expect(status.problem).toBeNull();
+          expect(
+            byMethod(
+              vi
+                .mocked(send)
+                .mock.calls.map(([request]) =>
+                  typeof request === "string"
+                    ? "GET"
+                    : (request.method ?? "GET"),
+                ),
+            ),
+          ).toEqual(budget);
+          expect(
+            byMethod(seeded.api.requests.map((request) => request.method)),
+          ).toEqual(budget);
+          expect(counted.inWaits()).toBe(0);
+          expect(fetched).toEqual([]);
+        }).pipe(
+          Effect.provide(root.pipe(Layer.provide(hostServices))),
+          Effect.scoped,
+        ),
+      30_000,
+    );
+  },
+);
