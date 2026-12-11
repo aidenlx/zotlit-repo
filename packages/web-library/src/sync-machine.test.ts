@@ -1,11 +1,12 @@
 import { it } from "@effect/vitest";
 import { sql } from "drizzle-orm";
 import { Effect, Exit, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { describe, expect } from "vitest";
 
 import { closeState } from "@zotlit/db/replica";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
-import type { WebApiKey, WebApiLinkMode } from "@zotlit/zotero-types/web-api";
+import type { ItemData, KeyDescription as WebApiKey } from "@zotlit/zotero-api";
 
 import type { FakeLibrary } from "./__fixtures__/fake-zotero-api.ts";
 import type { SyncHarness } from "./__fixtures__/harness.ts";
@@ -19,6 +20,8 @@ import {
 import { libraryRows } from "./__fixtures__/replica-rows.ts";
 import type { Random } from "./__fixtures__/workload-library.ts";
 import { seededRandom } from "./__fixtures__/workload-library.ts";
+
+type WebApiLinkMode = NonNullable<ItemData["linkMode"]>;
 
 const SEEDS = Number(process.env["ZOTLIT_SYNC_SEEDS"] ?? 200);
 const FIRST_SEED = Number(process.env["ZOTLIT_SYNC_SEED"] ?? 1);
@@ -377,12 +380,11 @@ const stopDownload = (world: World, events: number) => {
     downloadTo(world.harness.replica.db, {
       waveSize: world.waveSize,
       apiKey: Redacted.make(world.harness.key),
-      fetch: (url, init) => globalThis.fetch(url, init),
       baseUrl: world.harness.server.url,
       onProgress: () => {
         if (--left === 0) throw new Error("the app stops");
       },
-    }),
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
   );
 };
 
@@ -423,10 +425,9 @@ const CLIENT_EVENTS: Record<
         downloadTo(beside.db, {
           waveSize: world.waveSize,
           apiKey: Redacted.make(harness.key),
-          fetch: (url, init) => globalThis.fetch(url, init),
           baseUrl: harness.server.url,
           writer: { locale },
-        }),
+        }).pipe(Effect.provide(FetchHttpClient.layer)),
       );
       if (Exit.isFailure(built)) {
         beside.close();

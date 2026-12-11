@@ -141,7 +141,9 @@ async function teardown(): Promise<void> {
   }
 }
 
-export function registerEndToEndRunHooks(): void {
+export function registerEndToEndRunHooks(
+  guard?: Parameters<typeof registerRunVaultGuard>[1],
+): void {
   beforeAll(async () => {
     refCount++;
     if (!initPromise) initPromise = bootstrap();
@@ -162,5 +164,5 @@ export function registerEndToEndRunHooks(): void {
     firstLoadStartupMs = undefined;
   });
 
-  registerRunVaultGuard(() => run.vaultId);
+  registerRunVaultGuard(() => run.vaultId, guard);
 }

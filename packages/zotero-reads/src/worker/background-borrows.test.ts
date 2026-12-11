@@ -1,17 +1,9 @@
 import { it } from "@effect/vitest";
-import {
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Logger,
-  References,
-  Stream,
-} from "effect";
+import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, vi } from "vitest";
 
 import * as db from "@zotlit/db";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 
 import { Connection } from "./connection.ts";
 import type { QueryJobRunner } from "./handlers.ts";
@@ -98,35 +90,6 @@ function observedConnection(
   };
 }
 
-function captureLogs() {
-  const lines: string[] = [];
-  const waiters: { text: string; done: Deferred.Deferred<void> }[] = [];
-  const logger = Logger.make(({ message }) => {
-    const text = Array.isArray(message) ? message.join(" ") : String(message);
-    lines.push(text);
-    for (const waiter of waiters.filter((entry) => entry.text === text)) {
-      waiters.splice(waiters.indexOf(waiter), 1);
-      Deferred.doneUnsafe(waiter.done, Exit.void);
-    }
-  });
-  return {
-    lines,
-    count: (text: string, from = 0) =>
-      lines.slice(from).filter((line) => line === text).length,
-    next: (text: string) =>
-      Effect.sync(() => {
-        const done = Deferred.makeUnsafe<void>();
-        waiters.push({ text, done });
-        return done;
-      }),
-    provide: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.provide(Logger.layer([logger])),
-        Effect.provideService(References.MinimumLogLevel, "All"),
-      ),
-  };
-}
-
 const webApiSource = (api: ReturnType<typeof seeded>) =>
   memoryWebApiSource(api, { holdBack: "50 millis" });
 
@@ -135,71 +98,70 @@ const PUBLISHED = "Citation lookup published";
 describe("background reads over the Web API source", () => {
   it.effect.each(["between two windows", "after the last window"] as const)(
     "a Citation Lookup build holds one borrow for each window, lets a sync commit %s, and publishes only the new library version",
-    (at) => {
-      const logs = captureLogs();
-      return logs.provide(
-        Effect.gen(function* () {
-          const api = seeded();
-          const windows = yield* Effect.acquireDisposable(
-            Effect.sync(() => vi.spyOn(db, "getCitekeyWindow")),
-          );
-          const observed = observedConnection(
-            webApiSource(api),
-            () => windows.mock.calls.length,
-          );
-          const reads = yield* inProcessClient(observed.layer, {
-            citationWindowSize: 100,
-          });
-          const first = yield* reads.CitationLookup({
-            scope: MY_LIBRARY_SCOPE,
-            citekeys: ["main2024"],
-          });
-          expect(first.citekeys.get("main2024")).toMatchObject({
-            kind: "unique",
-          });
-          const lastWindow = windows.mock.calls.at(-1)![1].throughItemID;
-          const library = api.api.library({ type: "user", id: 42 });
-          library.updateItem("MAIN2345", {
-            citationKey: "renamed2024",
-            dateModified: "2025-01-01T00:00:00Z",
-          });
-          library.updateItem(LATE_KEY, {
-            citationKey: "renamedlate",
-            dateModified: "2025-01-01T00:00:00Z",
-          });
-          const since = windows.mock.calls.length;
-          const logged = logs.lines.length;
-          const { parked, release } = yield* observed.parkWhen(() =>
-            at === "between two windows"
-              ? windows.mock.calls.length > since
-              : windows.mock.calls
-                  .slice(since)
-                  .some((call) => call[1].throughItemID === lastWindow),
-          );
-          const lookup = yield* Effect.forkChild(
-            reads.CitationLookup({
-              scope: { mode: "all" },
-              citekeys: ["main2024", "renamed2024", "renamedlate"],
-            }),
-          );
-          yield* Deferred.await(parked);
-          yield* reads.Refresh();
-          yield* Deferred.succeed(release, undefined);
-          const answer = yield* Fiber.join(lookup);
-          expect(answer.citekeys.get("main2024")).toEqual({ kind: "missing" });
-          expect(answer.citekeys.get("renamed2024")).toMatchObject({
-            kind: "unique",
-            item: { indexedKey: "MAIN2345" },
-          });
-          expect(answer.citekeys.get("renamedlate")).toMatchObject({
-            kind: "unique",
-            item: { indexedKey: LATE_KEY },
-          });
-          expect(logs.count(PUBLISHED, logged)).toBe(1);
-          expect(Math.max(...observed.holds)).toBe(1);
-        }).pipe(Effect.scoped),
-      );
-    },
+    (at) =>
+      Effect.gen(function* () {
+        using logs = captureLogRecords();
+        const api = seeded();
+        const windows = yield* Effect.acquireDisposable(
+          Effect.sync(() => vi.spyOn(db, "getCitekeyWindow")),
+        );
+        const observed = observedConnection(
+          webApiSource(api),
+          () => windows.mock.calls.length,
+        );
+        const reads = yield* inProcessClient(observed.layer, {
+          citationWindowSize: 100,
+        });
+        const first = yield* reads.CitationLookup({
+          scope: MY_LIBRARY_SCOPE,
+          citekeys: ["main2024"],
+        });
+        expect(first.citekeys.get("main2024")).toMatchObject({
+          kind: "unique",
+        });
+        const lastWindow = windows.mock.calls.at(-1)![1].throughItemID;
+        const library = api.api.library({ type: "user", id: 42 });
+        library.updateItem("MAIN2345", {
+          citationKey: "renamed2024",
+          dateModified: "2025-01-01T00:00:00Z",
+        });
+        library.updateItem(LATE_KEY, {
+          citationKey: "renamedlate",
+          dateModified: "2025-01-01T00:00:00Z",
+        });
+        const since = windows.mock.calls.length;
+        const logged = logs.records.length;
+        const { parked, release } = yield* observed.parkWhen(() =>
+          at === "between two windows"
+            ? windows.mock.calls.length > since
+            : windows.mock.calls
+                .slice(since)
+                .some((call) => call[1].throughItemID === lastWindow),
+        );
+        const lookup = yield* Effect.forkChild(
+          reads.CitationLookup({
+            scope: { mode: "all" },
+            citekeys: ["main2024", "renamed2024", "renamedlate"],
+          }),
+        );
+        yield* Deferred.await(parked);
+        yield* reads.Refresh();
+        yield* Deferred.succeed(release, undefined);
+        const answer = yield* Fiber.join(lookup);
+        expect(answer.citekeys.get("main2024")).toEqual({ kind: "missing" });
+        expect(answer.citekeys.get("renamed2024")).toMatchObject({
+          kind: "unique",
+          item: { indexedKey: "MAIN2345" },
+        });
+        expect(answer.citekeys.get("renamedlate")).toMatchObject({
+          kind: "unique",
+          item: { indexedKey: LATE_KEY },
+        });
+        expect(
+          logs.records.slice(logged).filter(({ text }) => text === PUBLISHED),
+        ).toHaveLength(1);
+        expect(Math.max(...observed.holds)).toBe(1);
+      }).pipe(Effect.scoped),
     30_000,
   );
 

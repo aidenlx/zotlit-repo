@@ -120,7 +120,7 @@ export interface ConnectWorkerOptions {
 }
 
 export const connectWorker = Effect.fnUntraced(function* (
-  source: string,
+  source: BlobPart,
   config: Effect.Effect<FileReadsConfig>,
   {
     reapSnapshots,

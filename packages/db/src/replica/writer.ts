@@ -2,8 +2,8 @@ import type { ZoteroDatabase } from "#client/database.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
+import type { Item as WebApiItem } from "@zotlit/zotero-api";
 import { instantToSql } from "@zotlit/zotero-compat";
-import type { WebApiItem } from "@zotlit/zotero-types/web-api";
 
 import type {
   ReplicaBatch,
@@ -701,11 +701,19 @@ export class ReplicaWriter {
       yield;
     }
     if (batch.attachments.length > 0) {
-      db.run(sql`insert into itemAttachments (itemID, parentItemID, linkMode, contentType, charsetID, path, syncState, lastRead)
+      const text = json(
+        batch.attachments.map(([key, ...rest]) => [id(key), ...rest]),
+      );
+      db.run(sql`insert into itemAttachments (itemID, parentItemID, linkMode, contentType, charsetID, path, syncState, lastRead, storageModTime, storageHash)
         select j.value ->> 0, ${parentOf}, j.value ->> 2, j.value ->> 3,
-          (select charsetID from charsets where charset = j.value ->> 4), j.value ->> 5, 0, j.value ->> 6
-        from json_each(${json(batch.attachments.map(([key, ...rest]) => [id(key), ...rest]))}) as j`);
+          (select charsetID from charsets where charset = j.value ->> 4), j.value ->> 5, 0, j.value ->> 6, j.value ->> 7, j.value ->> 8
+        from json_each(${text}) as j`);
       yield;
+      if (batch.attachments.some((row) => row[9] !== null)) {
+        db.run(sql`insert into replicaFileSizes (itemID, size)
+          select j.value ->> 0, j.value ->> 9 from json_each(${text}) as j where j.value ->> 9 is not null`);
+        yield;
+      }
       if (delta && libraryID !== USER_LIBRARY_ID)
         for (const [key] of batch.attachments)
           this.#groupAttachments.add(id(key));
@@ -835,6 +843,7 @@ export class ReplicaWriter {
       "itemRelations",
       "itemNotes",
       "itemAttachments",
+      "replicaFileSizes",
       "itemAnnotations",
       "deletedItems",
       "groupItems",

@@ -4,6 +4,7 @@ import { createFromSource } from "fumadocs-core/search/server";
 import { isSiteLocale } from "#lib/i18n.ts";
 import { source } from "#lib/source.ts";
 
+// Keep the default multilingual tokenizer, which can segment Chinese.
 const searchApi = createFromSource(source);
 
 export const Route = createFileRoute("/api/search")({

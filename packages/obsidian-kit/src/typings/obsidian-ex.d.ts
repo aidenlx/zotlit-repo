@@ -1,8 +1,13 @@
 import "obsidian";
 
+// Private interfaces, read in Obsidian 1.13.7 through 1.14.4. Treat an absent
+// registry member as unavailable.
+
 declare global {
+  /** Obsidian bundles Turndown as a global. */
   const TurndownService: typeof import("turndown");
 
+  /** The factories of a window create detached elements in that window's document. */
   interface Window {
     createEl<K extends keyof HTMLElementTagNameMap>(
       tag: K,
@@ -27,17 +32,23 @@ declare module "obsidian" {
     buttonContainerEl: HTMLElement | null;
   }
   interface FileSystemAdapter {
+    /** Run it for a file written directly to disk, before a link to it is used. */
     reconcileInternalFile(normalizedPath: string): Promise<void>;
   }
   interface MarkdownPostProcessorContext {
+    /** Replaces the source of its own code block, and Live Preview keeps the widget mounted. */
     replaceCode?: (code: string) => void;
   }
   interface ViewStateResult {
+    /** Run it after Obsidian assigns the group and hands over the ephemeral state. */
     done?: () => void;
   }
   interface WorkspaceLeaf {
+    /** Refreshes the tab title and tooltip, apart from the content header. In a handoff, run it after `done`. */
     updateHeader(): void;
+    /** A history entry is the view descriptor and the ephemeral state together. */
     recordHistory(state: unknown): void;
+    /** A handoff of a view keeps the serialized id, group and pin. */
     id: string;
     group: string | null;
     pinned: boolean;
@@ -45,6 +56,7 @@ declare module "obsidian" {
   }
   interface EmptyView {
     getViewType(): string;
+    /** Obsidian builds the actions again on each open. */
     actionListEl: HTMLElement;
     onOpen(): Promise<void>;
   }
@@ -65,21 +77,28 @@ declare module "obsidian" {
     focus(): void;
   }
   interface TextFileView {
+    /** `dirty` and `lastSavedData` are the boundaries of a three-way merge. */
     dirty: boolean;
     lastSavedData: string | null;
     loadFileInternal(file: TFile, clear: boolean): Promise<void>;
   }
   interface FileView {
+    /** Lets a draft keep its view open before the first vault write. */
     allowNoFile: boolean;
   }
   interface Vault {
     getConfig(key: "readableLineLength"): boolean;
+    /** The setting "Default location for new attachments": "/", "./", "./<folder>" or a folder path. */
+    getConfig(key: "attachmentFolderPath"): string;
+    /** Tries the exact path first, as the native folder creation does. */
     getAbstractFileByPathInsensitive(path: string): TAbstractFile | null;
   }
   interface Workspace {
     hoverLinkSources: Record<string, HoverLinkSource>;
     requestActiveLeafEvents: { run(): void };
+    /** The view that also drives the navigation of the native Outline. */
     getActiveFileView(): FileView | null;
+    /** Can give an empty object when no saved workspace is available. */
     readWorkspaceFile?(): Promise<unknown>;
 
     on<E extends import("../menu-events.ts").ZotLitMenuEvent>(
@@ -99,8 +118,11 @@ declare module "obsidian" {
   }
   interface MetadataCache {
     onCleanCache(callback: () => void): void;
+    /** The paths that a Graph render can use. */
     getCachedFiles?(): string[];
+    /** The distinct texts that Obsidian suggests for one Property, list entries included; it leaves out blank, multi-line and long texts. */
     getFrontmatterPropertyValuesForKey?(key: string): string[];
+    /** The count of each hashtag. */
     getTags?(): Record<string, number>;
   }
   interface App {
@@ -113,11 +135,14 @@ declare module "obsidian" {
     metadataTypeManager?: Partial<MetadataTypeManager>;
   }
   interface MetadataTypeManager {
+    /** Takes the name in any case. */
     getAssignedWidget(name: string): string | null;
+    /** Gives the changed name in lowercase. */
     on(event: "changed", callback: (name: string) => void): EventRef;
     offref(ref: EventRef): void;
   }
   interface EmbedRegistry {
+    /** Rejects an extension that is already registered. */
     registerExtension(extension: string, creator: EmbedCreator): void;
     unregisterExtension(extension: string): void;
     isExtensionRegistered(extension: string): boolean;
@@ -127,12 +152,15 @@ declare module "obsidian" {
     containerEl: HTMLElement;
     linktext: string;
     sourcePath: string;
+    /** Obsidian stops nesting after depth five. */
     depth: number;
     displayMode?: boolean;
   }
   interface EmbedComponent extends Component {
+    /** Obsidian calls it after it attaches the component. */
     loadFile(): Promise<void> | void;
   }
+  /** `null` gives the native file card. `subpath` is empty when the link has none. */
   type EmbedCreator = (
     context: EmbedContext,
     file: TFile,
@@ -339,10 +367,12 @@ declare module "obsidian" {
     end: EditorPosition;
   }
   interface Editor {
+    /** Resolves the token from its position. */
     getClickableTokenAt(pos: EditorPosition): ClickableToken | null;
     cm: import("@codemirror/view").EditorView;
   }
   interface MarkdownView {
+    /** Present in reading mode too; `getMode()` tells the mode. */
     editMode?: MarkdownEditView;
   }
   interface MarkdownEditView {

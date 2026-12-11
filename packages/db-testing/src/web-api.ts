@@ -1,18 +1,19 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { regex } from "@zotlit/config/regex";
+import type {
+  Collection as WebApiCollection,
+  Creator as WebApiCreator,
+  Group as WebApiGroup,
+  Item as WebApiItem,
+  ItemData as WebApiItemData,
+  Library as WebApiLibrary,
+  Tag as WebApiTag,
+} from "@zotlit/zotero-api";
 import { isMultipartDate } from "@zotlit/zotero-types/date";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
-import type {
-  WebApiCollection,
-  WebApiCreator,
-  WebApiGroup,
-  WebApiItem,
-  WebApiItemData,
-  WebApiLibrary,
-  WebApiLinkMode,
-  WebApiTag,
-} from "@zotlit/zotero-types/web-api";
+
+type WebApiLinkMode = NonNullable<WebApiItemData["linkMode"]>;
 
 export interface WebApiLibraryExport {
   readonly library: WebApiLibrary;
@@ -235,7 +236,7 @@ function exportItems(
   );
   const note = statement("select note from itemNotes where itemID = ?");
   const attachment = statement(
-    "select a.linkMode, a.contentType, a.path, a.lastRead, c.charset from itemAttachments a left join charsets c using (charsetID) where a.itemID = ?",
+    "select a.linkMode, a.contentType, a.path, a.lastRead, a.storageHash, a.storageModTime, c.charset from itemAttachments a left join charsets c using (charsetID) where a.itemID = ?",
   );
   const annotation = statement(
     "select type, authorName, text, comment, color, pageLabel, sortIndex, position from itemAnnotations where itemID = ?",
@@ -312,6 +313,8 @@ function exportItems(
         contentType: string | null;
         path: string | null;
         lastRead: number | null;
+        storageHash: string | null;
+        storageModTime: number | null;
         charset: string | null;
       };
       const linkMode = LINK_MODE[row.linkMode]!;
@@ -325,6 +328,8 @@ function exportItems(
           STORED_FILE_RE.exec(row.path ?? "")
             ?.groups.path?.split("/")
             .pop() ?? "";
+        data.md5 = row.storageHash ?? null;
+        data.mtime = row.storageModTime ?? null;
       }
       if (
         library.type === "user" &&

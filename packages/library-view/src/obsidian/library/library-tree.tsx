@@ -35,6 +35,7 @@ import type { TreeCollection, TreeLibrary } from "./tree.ts";
 import { CLOSED_PREFIX, findNode, knowsNode, sameLibrary } from "./tree.ts";
 
 import { FILTER_CHIP_CLASS } from "#core/library/chip.ts";
+import { TOUCH_TARGET_CLASS } from "#core/library/touch.ts";
 import { waitForReads } from "#obsidian/library/model.ts";
 import { TextAction } from "#obsidian/library/text-action.tsx";
 
@@ -225,6 +226,10 @@ export class LibraryTree extends Component {
     this.#update(refreshTree);
   }
 
+  showListRead(): void {
+    this.#patch({ listRead: true });
+  }
+
   render(el: HTMLElement): void {
     this.#mount(el, <TreePane tree={this} />);
   }
@@ -266,6 +271,7 @@ function TreeToggle({ tree }: { tree: LibraryTree }) {
       <span className="zt:flex zt:@xl:hidden">
         <IconButton
           icon="panel-left"
+          className={TOUCH_TARGET_CLASS}
           data-library-tree-toggle=""
           pressed={open}
           {...tooltipAttrs(m.library_view_show_tree())}
@@ -275,6 +281,7 @@ function TreeToggle({ tree }: { tree: LibraryTree }) {
       <span className="zt:hidden zt:@xl:flex">
         <IconButton
           icon="panel-left"
+          className={TOUCH_TARGET_CLASS}
           data-library-tree-collapse=""
           pressed={!collapsed}
           {...tooltipAttrs(m.library_view_show_tree())}
@@ -412,7 +419,7 @@ function TreePane({ tree }: { tree: LibraryTree }) {
                   : -1
               }
               style={{ "--zt-library-depth": row.level - 1 } as CSSProperties}
-              className="zt:group zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:py-(--size-2-2) zt:ps-[calc(var(--zt-library-depth)*var(--size-4-4)+var(--size-2-1))] zt:pe-(--size-4-2) zt:text-(length:--nav-item-size) zt:text-(--nav-item-color) zt:outline-hidden zt:hover:not-aria-selected:bg-(--nav-item-background-hover) zt:focus-visible:shadow-focus-inset zt:aria-selected:bg-(--nav-item-background-selected) zt:aria-selected:text-(--nav-item-color-selected)"
+              className="zt:group zt:flex zt:min-w-0 zt:cursor-(--cursor) zt:items-center zt:gap-(--size-2-1) zt:rounded-(--radius-s) zt:py-(--size-2-2) zt:group-data-mobile/root:py-0 zt:ps-[calc(var(--zt-library-depth)*var(--size-4-4)+var(--size-2-1))] zt:pe-(--size-4-2) zt:text-(length:--nav-item-size) zt:text-(--nav-item-color) zt:outline-hidden zt:hover:not-aria-selected:bg-(--nav-item-background-hover) zt:focus-visible:shadow-focus-inset zt:aria-selected:bg-(--nav-item-background-selected) zt:aria-selected:text-(--nav-item-color-selected)"
               onClick={() => tree.select(row.node)}
               onKeyDown={(event) => onKeyDown(event, index)}
             >
@@ -420,7 +427,7 @@ function TreePane({ tree }: { tree: LibraryTree }) {
                 data-library-expand={row.expanded === null ? undefined : ""}
                 data-collapsed={row.expanded === false ? "" : undefined}
                 className={cn(
-                  "zt:flex zt:size-(--size-4-4) zt:shrink-0 zt:items-center zt:justify-center zt:text-faint zt:transition-transform zt:data-collapsed:-rotate-90",
+                  "zt:flex zt:size-(--size-4-4) zt:shrink-0 zt:items-center zt:justify-center zt:text-faint zt:group-data-mobile/root:h-(--touch-size-s) zt:group-data-mobile/root:w-(--touch-size-xs)",
                   row.expanded === null && "zt:invisible",
                 )}
                 onClick={(event) => {
@@ -429,7 +436,11 @@ function TreePane({ tree }: { tree: LibraryTree }) {
                   open(row, !row.expanded);
                 }}
               >
-                <Icon name="right-triangle" size="var(--size-4-3)" />
+                <Icon
+                  name="right-triangle"
+                  size="var(--size-4-3)"
+                  className="zt:transition-transform zt:in-data-collapsed:-rotate-90"
+                />
               </span>
               <Icon
                 name={nodeIcon(row.node)}

@@ -26,8 +26,13 @@ import { obsidianEventSource } from "#obsidian-event-source.ts";
 
 export function vaultTextWriter({
   vault,
-}: Pick<App, "vault">): Pick<DataAdapter, "write" | "append"> {
+}: Pick<App, "vault">): Pick<
+  DataAdapter,
+  "stat" | "read" | "write" | "append"
+> {
   return {
+    stat: (path) => vault.adapter.stat(path),
+    read: (path) => vault.adapter.read(path),
     write: (path, text, options) => vault.adapter.write(path, text, options),
     append: (path, text, options) => vault.adapter.append(path, text, options),
   };
@@ -59,12 +64,15 @@ export type VaultSource = Pick<
   | "getMarkdownFiles"
 > & {
   readonly adapter: Pick<DataAdapter, "read" | "getResourcePath">;
+  getConfig(key: "attachmentFolderPath"): string;
 } & ObsidianEventEmitter;
 
 export interface VaultShape {
   read(file: TFile): Effect.Effect<string, VaultError>;
+  /** Can reuse contents that Obsidian already holds. */
   cachedRead(file: TFile): Effect.Effect<string, VaultError>;
   resourcePath(path: string): Effect.Effect<string>;
+  /** Reads through the adapter, for a file outside the vault cache. */
   readPath(path: string): Effect.Effect<string, FileNotFound | VaultError>;
   process(
     file: TFile,
@@ -85,11 +93,18 @@ export interface VaultShape {
   getFileByPath(path: string): Effect.Effect<TFile | null>;
   getFolderByPath(path: string): Effect.Effect<TFolder | null>;
   getAbstractFileByPath(path: string): Effect.Effect<TAbstractFile | null>;
+  /**
+   * The path under the parent's cached spelling. Create or rename there: a disk
+   * that folds case can accept another spelling, and Obsidian then reports a file
+   * that its parent does not hold.
+   */
   underHeldParent(path: string): Effect.Effect<string>;
   getAbstractFileByPathInsensitive(
     path: string,
   ): Effect.Effect<TAbstractFile | null>;
   readonly getMarkdownFiles: Effect.Effect<TFile[]>;
+  /** The setting "Default location for new attachments": "/", "./", "./<folder>" or a folder path. */
+  readonly attachmentLocation: Effect.Effect<string>;
   readonly changes: Stream.Stream<VaultEvent>;
 }
 
@@ -139,6 +154,8 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
         : source.getAbstractFileByPathInsensitive(parent);
     return held instanceof TFolder ? held : null;
   };
+  // Most creates miss, so this looks at the children of the parent and does not
+  // walk the full vault.
   const heldInAnyCase = (path: string): TAbstractFile | null => {
     const exact = source.getAbstractFileByPath(path);
     if (exact) return exact;
@@ -216,6 +233,9 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     ),
     getMarkdownFiles: Effect.sync(() => source.getMarkdownFiles()).pipe(
       Effect.withSpan("Vault.getMarkdownFiles"),
+    ),
+    attachmentLocation: Effect.sync(() =>
+      source.getConfig("attachmentFolderPath"),
     ),
     changes: events.stream,
   });

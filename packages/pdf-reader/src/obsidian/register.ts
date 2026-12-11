@@ -3,15 +3,14 @@ import type {
   Observable,
   PdfEngine,
   PdfReader,
-  ReaderExtension,
   ReaderHost,
 } from "#/core/index.ts";
-import type { ObsidianHostContext } from "#/obsidian/layer.ts";
+import type { ObsidianExtension } from "#/obsidian/layer.ts";
 import type { EmbedRoute, TakeoverState } from "#/obsidian/takeover.ts";
 import type { PaneType, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { View } from "obsidian";
 
-import type { ReaderApi } from "@zotlit/reader-api";
+import type { ReaderApi, SourceResolver } from "@zotlit/reader-api";
 
 import { createPdfEngine, englishStrings } from "#/core/index.ts";
 import { pdfjsBuild } from "#/generated/pdfjs-build.ts";
@@ -19,22 +18,19 @@ import { makeReaderApi } from "#/obsidian/api.ts";
 import { PdfEmbed } from "#/obsidian/embed.ts";
 import { obsidianFetchData } from "#/obsidian/fetch-data.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
+import { PdfSourceView, sourceViewCreator } from "#/obsidian/source-view.ts";
 import { makeTakeover } from "#/obsidian/takeover.ts";
-import {
-  PdfReaderView,
-  PdfSourceView,
-  sourceViewCreator,
-  viewCreator,
-} from "#/obsidian/view.ts";
+import { PdfReaderView, viewCreator } from "#/obsidian/view.ts";
 
 export interface PdfReaderOptions {
   readonly viewType: string;
   readonly displayName?: string;
   readonly icon?: string;
   readonly engine?: PdfEngine;
-  readonly extensions?: readonly ReaderExtension<ObsidianHostContext>[];
+  readonly extensions?: readonly ObsidianExtension[];
   readonly t?: ReaderHost["t"];
   readonly report?: ReaderHost["report"];
+  readonly log?: ReaderHost["log"];
 }
 
 export interface OpenOptions {
@@ -55,9 +51,10 @@ export interface PdfReaderRegistration {
   ): Promise<PdfSourceView | null>;
   views(): readonly PdfReaderView[];
   readerOf(view: View | null | undefined): PdfReader | null;
-  addExtension(extension: ReaderExtension<ObsidianHostContext>): () => void;
+  addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   routeEmbeds(route: EmbedRoute): () => void;
+  addSourceResolver(resolver: SourceResolver): () => void;
   readonly api: ReaderApi;
 }
 
@@ -72,7 +69,7 @@ export function registerPdfReader(
   options: PdfReaderOptions,
 ): PdfReaderRegistration {
   const { app } = plugin;
-  const { viewType } = options;
+  const { viewType, log = () => {} } = options;
   const owned = new DisposableStack();
   const engine =
     options.engine ??
@@ -80,6 +77,7 @@ export function registerPdfReader(
       createPdfEngine({
         idPrefix: plugin.manifest.id,
         fetchData: obsidianFetchData,
+        log,
       }),
     );
   const report: ReaderHost["report"] =
@@ -96,6 +94,7 @@ export function registerPdfReader(
     extensions: options.extensions ?? [],
     t: options.t ?? englishT,
     report,
+    log,
     foundOpen: new Set(
       app.workspace
         .getLeavesOfType(viewType)
@@ -162,6 +161,7 @@ export function registerPdfReader(
     addExtension: (extension) => layer.addExtension(extension),
     onClose: (listener) => layer.onClose(listener),
     routeEmbeds: (route) => takeover.routeEmbeds(route),
+    addSourceResolver: (resolver) => layer.addSourceResolver(resolver),
   };
   return {
     ...registration,

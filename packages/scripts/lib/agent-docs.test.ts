@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isAgentDoc, isAgentDocsOnly, verifyAgentDocs } from "./agent-docs.ts";
+import { isAgentDoc, isAgentDocsOnly } from "./agent-docs.ts";
 
 describe("isAgentDoc", () => {
   it.each([
@@ -12,7 +12,7 @@ describe("isAgentDoc", () => {
     "packages/db/GLOSSARY.md",
     "README.md",
     "CONTRIBUTING.md",
-    "policies/simplicity.md",
+    "policies/logging.md",
     "apps/obsidian/policies/services.md",
     "docs/adr/0076-checks-run-before-push-and-ci-runs-only-to-release.md",
     "docs/agents/issue-tracker.md",
@@ -37,7 +37,7 @@ describe("isAgentDoc", () => {
 
 describe("isAgentDocsOnly", () => {
   it("is true when every changed file is an agent doc", () => {
-    expect(isAgentDocsOnly(["AGENTS.md", "policies/simplicity.md"])).toBe(true);
+    expect(isAgentDocsOnly(["AGENTS.md", "policies/logging.md"])).toBe(true);
   });
 
   it("is false when one changed file is not", () => {
@@ -50,27 +50,5 @@ describe("isAgentDocsOnly", () => {
 
   it("is false when nothing changed", () => {
     expect(isAgentDocsOnly([])).toBe(false);
-  });
-});
-
-describe("verifyAgentDocs", () => {
-  const steps: string[] = [];
-  const step = async (name: string, check: () => Promise<unknown>) => {
-    steps.push(name);
-    await check();
-  };
-
-  it("fails the run of a docs-only branch when the guide check fails", async () => {
-    steps.length = 0;
-    await expect(
-      verifyAgentDocs({
-        step,
-        generated: async () => {},
-        guides: async () => {
-          throw new Error("packages/db/AGENTS.md: 2,400 words");
-        },
-      }),
-    ).rejects.toThrow("packages/db/AGENTS.md: 2,400 words");
-    expect(steps).toEqual(["Generated artifacts", "Agent guides"]);
   });
 });

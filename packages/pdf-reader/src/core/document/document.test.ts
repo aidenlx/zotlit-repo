@@ -37,7 +37,7 @@ it.skipIf(!testElectron)(
 );
 
 it.skipIf(!testElectron)(
-  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, disposes a document that loads just before a reload, stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
+  "answers the waiters of a document that becomes ready, fails, is disposed or reloads, records its open and close at debug, disposes a document that loads just before a reload, stops the load, a render wait, the annotation popup, the context menu, the outline load and a thumbnail render of a document that reloads during them, and cancels the render of a thumbnail that hides",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "lifetime.browser-test.ts"),
@@ -83,6 +83,10 @@ it.skipIf(!testElectron)(
       ready: 0,
     });
     expect(report.renderWait).toEqual({ answer: "null" });
+    expect(report.records).toEqual([
+      "debug Opened a PDF",
+      "debug Closed a PDF",
+    ]);
     expect(report.disposal).toEqual({ loaded: 2, ready: [1], closed: [1, 2] });
     expect(report.popup).toEqual({ shown: true, linked: 0, reports: [] });
     expect(report.menu).toEqual({ before: 1, after: 1, reports: [] });

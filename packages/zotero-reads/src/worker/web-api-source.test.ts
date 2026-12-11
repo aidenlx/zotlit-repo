@@ -14,9 +14,7 @@ import {
   Fiber,
   FileSystem,
   Layer,
-  Logger,
   Option,
-  References,
   Scope,
   Stream,
   SubscriptionRef,
@@ -26,6 +24,7 @@ import { TestClock } from "effect/testing";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { describe, expect, vi } from "vitest";
 
 import { getItemsByKey, getLibraries } from "@zotlit/db";
@@ -36,6 +35,8 @@ import type {
   SqliteWasm,
   SqliteWasmDatabase,
 } from "@zotlit/drizzle-sqlite-wasm";
+import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { browserScheduler } from "@zotlit/plugin-kernel/browser-scheduler.ts";
 import { anyOf, stringContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
@@ -180,15 +181,14 @@ const tags = (events: readonly ChangeEvent[]) =>
         : event._tag,
   );
 
-const lines: string[] = [];
-const logger = Logger.make(({ message, cause, fiber }) => {
-  lines.push(
-    JSON.stringify({
-      message,
-      annotations: fiber.getRef(References.CurrentLogAnnotations),
-    }) + String(cause),
-  );
-});
+const textOf = (records: readonly CapturedLogRecord[]) =>
+  records
+    .flatMap((record) => [
+      JSON.stringify(record),
+      inspect(record, { depth: null }),
+      Cause.pretty(record.cause),
+    ])
+    .join("\n");
 
 describe("the Web API source", () => {
   it.effect(
@@ -321,52 +321,38 @@ describe("the Web API source", () => {
     () =>
       Effect.gen(function* () {
         const api = seeded();
-        const records: unknown[] = [];
-        const capture = Logger.layer([
-          Logger.make(({ message, cause, fiber }) => {
-            records.push({
-              message,
-              annotations: fiber.getRef(References.CurrentLogAnnotations),
-              cause: Cause.pretty(cause),
-            });
-          }),
-        ]);
+        using logs = captureLogRecords();
         const failing: SeededApi = {
           ...api,
           fetch: () =>
             Promise.reject(new TypeError(`Invalid header value: ${api.key}`)),
         };
-        const texts = yield* Effect.gen(function* () {
-          const { connection, sync, sleeping, until } = yield* source(failing);
-          const refresh = yield* Effect.forkChild(
-            Effect.exit(connection.refresh),
-            {
-              startImmediately: true,
-            },
-          );
-          while (refresh.pollUnsafe() === undefined) {
-            yield* until(
-              () => sleeping.length > 0 || refresh.pollUnsafe() !== undefined,
-            );
-            yield* TestClock.adjust("5 minutes");
-          }
-          const failed = yield* Fiber.join(refresh);
-          const status = yield* sync.status;
-          return [
-            String(failed),
-            JSON.stringify(failed),
-            Exit.isFailure(failed) ? Cause.pretty(failed.cause) : "",
-            JSON.stringify(status),
-          ];
-        }).pipe(
-          Effect.provide(capture),
-          Effect.provideService(References.MinimumLogLevel, "Trace"),
+        const { connection, sync, sleeping, until } = yield* source(failing);
+        const refresh = yield* Effect.forkChild(
+          Effect.exit(connection.refresh),
+          {
+            startImmediately: true,
+          },
         );
+        while (refresh.pollUnsafe() === undefined) {
+          yield* until(
+            () => sleeping.length > 0 || refresh.pollUnsafe() !== undefined,
+          );
+          yield* TestClock.adjust("5 minutes");
+        }
+        const failed = yield* Fiber.join(refresh);
+        const status = yield* sync.status;
+        const texts = [
+          String(failed),
+          JSON.stringify(failed),
+          Exit.isFailure(failed) ? Cause.pretty(failed.cause) : "",
+          JSON.stringify(status),
+        ];
 
         expect(texts[0]).toContain("DbUnavailable");
         expect(texts.join("\n")).toContain("TypeError");
-        expect(records.length).toBeGreaterThan(0);
-        expect(JSON.stringify(records)).not.toContain(api.key);
+        expect(logs.records.length).toBeGreaterThan(0);
+        expect(textOf(logs.records)).not.toContain(api.key);
         for (const text of texts) expect(text).not.toContain(api.key);
       }).pipe(Effect.scoped),
   );
@@ -1009,7 +995,6 @@ describe("the Web API source", () => {
     "keeps the error of a failed commit when its rollback also fails, opens the file again with a warning, and recovers on the next sync",
     () =>
       Effect.gen(function* () {
-        const logged: string[] = [];
         const api = seeded();
         const engine = yield* Effect.promise(() => loadMemoryEngine());
         let failing = false;
@@ -1034,17 +1019,9 @@ describe("the Web API source", () => {
           .library({ type: "user", id: 42 })
           .updateItem("MAIN2345", { title: "Committed later" });
         failing = true;
-        yield* Effect.flip(connection.refresh).pipe(
-          Effect.provide(
-            Logger.layer([
-              Logger.make(({ message }) => {
-                logged.push([message].flat().map(String).join(" "));
-              }),
-            ]),
-          ),
-          Effect.provideService(References.MinimumLogLevel, "Debug"),
-        );
-        expect(logged).toContain(
+        using logs = captureLogRecords();
+        yield* Effect.flip(connection.refresh);
+        expect(logs.records.map(({ text }) => text)).toContain(
           "The replica opens its file again after a failed rollback",
         );
         const failed = yield* sync.status;
@@ -2185,6 +2162,7 @@ describe("the Web API source", () => {
     "prints no API key in a log, an error, an event or the status of a failed configure and sync",
     () =>
       Effect.gen(function* () {
+        using logs = captureLogRecords();
         const api = seeded();
         const { connection, events, sync } = yield* source(api);
         yield* connection.refresh;
@@ -2200,7 +2178,7 @@ describe("the Web API source", () => {
         const eventsJson = JSON.stringify(events);
         const status = yield* sync.status;
         const everything = [
-          ...lines,
+          textOf(logs.records),
           eventsJson,
           JSON.stringify(status),
           String(failure),
@@ -2209,14 +2187,10 @@ describe("the Web API source", () => {
           JSON.stringify(second),
           JSON.stringify(api.api.requests),
         ].join("\n");
-        expect(lines.length).toBeGreaterThan(0);
+        expect(logs.records.length).toBeGreaterThan(0);
         expect(everything).not.toContain(revoked);
         expect(everything).not.toContain(api.key);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(Logger.layer([logger])),
-        Effect.provideService(References.MinimumLogLevel, "All"),
-      ),
+      }).pipe(Effect.scoped),
   );
 
   const storedDate = (client: ZoteroDatabase) =>
@@ -2914,7 +2888,6 @@ describe("the progress and the stop of a sync", () => {
             request.query.itemKey !== undefined,
         );
         events.length = 0;
-        lines.length = 0;
         const before = itemRequests(api, "/groups/900/items");
         const refreshing = yield* Effect.forkChild(
           Effect.exit(connection.refresh),
@@ -2950,7 +2923,7 @@ describe("the progress and the stop of a sync", () => {
         );
         expect(changedTitle).toBe("Changed before the stop");
         expect((yield* sync.status).problem).toBeNull();
-      }).pipe(Effect.provide(Logger.layer([logger])), Effect.scoped),
+      }).pipe(Effect.scoped),
   );
 
   it.effect(
@@ -3161,10 +3134,10 @@ describe("the request pause of the Web API source", () => {
         const { connection, sync, eventually } = yield* source({
           ...api,
           fetch: async (url, init) => {
-            if (url.includes("/keys/current"))
+            if (url.href.includes("/keys/current"))
               keysSent.push(clock.currentTimeMillisUnsafe());
             const response = await api.fetch(url, init);
-            if (!backoff || !url.includes("/groups/900/settings"))
+            if (!backoff || !url.href.includes("/groups/900/settings"))
               return response;
             answeredAt = clock.currentTimeMillisUnsafe();
             const headers = new Headers(response.headers);
@@ -3208,7 +3181,7 @@ describe("the request pause of the Web API source", () => {
 
   const keyOf = (init: {
     readonly headers: Readonly<Record<string, string>>;
-  }) => init.headers["Zotero-API-Key"];
+  }) => init.headers["zotero-api-key"];
 
   it.effect(
     "keeps a 429 wait of one key for that key only, so another key of the same address checks itself at once",
@@ -3225,9 +3198,9 @@ describe("the request pause of the Web API source", () => {
         const { connection } = yield* source({
           ...api,
           fetch: (url, init) => {
-            if (url.includes("/keys/current") && keyOf(init) === other)
+            if (url.href.includes("/keys/current") && keyOf(init) === other)
               otherSent.push(clock.currentTimeMillisUnsafe());
-            if (url.includes("/keys/current") && keyOf(init) === api.key) {
+            if (url.href.includes("/keys/current") && keyOf(init) === api.key) {
               Deferred.doneUnsafe(refused, Exit.void);
               return Promise.resolve(
                 new Response("", {
@@ -3259,7 +3232,8 @@ describe("the request pause of the Web API source", () => {
         const { connection, sync, events, until } = yield* source({
           ...api,
           fetch: (url, init) => {
-            if (!url.includes("/keys/current")) return api.fetch(url, init);
+            if (!url.href.includes("/keys/current"))
+              return api.fetch(url, init);
             keysSent.push(clock.currentTimeMillisUnsafe());
             if (refusals >= 5) return api.fetch(url, init);
             refusals += 1;
@@ -3375,7 +3349,7 @@ describe("the sync status of the Web API source", () => {
         const { sync, eventually } = yield* source({
           ...api,
           fetch: (url, init) => {
-            if (!refused && url.includes("/keys/current")) {
+            if (!refused && url.href.includes("/keys/current")) {
               refused = true;
               return Promise.resolve(
                 new Response("", {
@@ -3410,7 +3384,7 @@ describe("the sync status of the Web API source", () => {
         const { sync, events, until } = yield* source({
           ...api,
           fetch: (url, init) =>
-            url.includes("/keys/current")
+            url.href.includes("/keys/current")
               ? Promise.resolve(
                   new Response("", {
                     status: 403,

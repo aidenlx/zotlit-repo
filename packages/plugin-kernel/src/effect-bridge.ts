@@ -56,6 +56,12 @@ const underTestRunner = (): boolean =>
   ).env?.["MODE"] === "test";
 
 export interface BridgeOptions {
+  /**
+   * On under Vitest, where a log alone would let a test pass while its forgotten
+   * Effect fails. Off in production, where an unhandled rejection bypasses the
+   * plugin's log sinks and the `bridge` category: a forgotten failure then shows
+   * only in the developer console and the optional vault log file.
+   */
   readonly rejectsForgottenFailures?: boolean;
 }
 
@@ -94,6 +100,10 @@ function bridgeOver(
   };
 }
 
+/**
+ * Captures the built context, because ManagedRuntime clears its own context on
+ * disposal. Plain code can still read released state through it.
+ */
 export function effectBridge<R>(
   runtime: Pick<
     ManagedRuntime.ManagedRuntime<R, never>,

@@ -43,6 +43,7 @@ async function startPluginBundle(
 
   const appended: string[] = [];
   const adapter = stubService<DataAdapter>("Adapter", {
+    stat: async () => null,
     write: async () => {},
     append: async (_path, data) => {
       appended.push(data);

@@ -11,6 +11,7 @@ import {
   deltaSteps,
   drain,
   emptyReport,
+  MEMBER_RANGE,
   ReplicaWriter,
   SEARCH_RANGE,
   waves,
@@ -21,7 +22,10 @@ import {
 } from "@zotlit/db/replica/invariants";
 import { createReplicaSearchTables } from "@zotlit/db/search";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
-import type { WebApiItem } from "@zotlit/zotero-types/web-api";
+import type {
+  Collection as WebApiCollection,
+  Item as WebApiItem,
+} from "@zotlit/zotero-api";
 
 import { nodeReplicaDriver } from "./replica-driver-node.ts";
 
@@ -48,7 +52,10 @@ function builtWaves(count: number) {
   );
 }
 
-function builtFrom(items: readonly WebApiItem[]) {
+function builtFrom(
+  items: readonly WebApiItem[],
+  collections: readonly WebApiCollection[] = [],
+) {
   const handle = nodeReplicaDriver(mkdtempSync(join(root, "file-")), {
     searchTokenizer: { library: LIBRARY!, version: 1 },
   }).open("replica.sqlite");
@@ -59,6 +66,8 @@ function builtFrom(items: readonly WebApiItem[]) {
     now: Temporal.Instant.from("2026-11-30T00:00:00Z"),
   });
   const report = emptyReport();
+  if (collections.length > 0)
+    drain(writer.wave(db, { libraryID: 1, collections }, { report }));
   for (const wave of waves(items))
     drain(writer.wave(db, { libraryID: 1, items: wave }, { report }));
   return { db, items, close: () => handle.close() };
@@ -72,6 +81,51 @@ const searchRows = (db: ZoteroDatabase) => ({
 });
 
 describe.skipIf(LIBRARY === null)("the close of a first sync", () => {
+  it("numbers the members of each collection in the order they arrived, across member ranges", () => {
+    const library = { type: "user", id: 7, name: "user" } as const;
+    const collections = ["MEMBERSA", "MEMBERSB"].map((key) =>
+      Object.assign({} as WebApiCollection, {
+        key,
+        version: 1,
+        library,
+        data: { key, version: 1, name: key, parentCollection: false },
+      }),
+    );
+    const count = MEMBER_RANGE * 2 + 300;
+    const built = builtFrom(
+      Array.from({ length: count }, (_, n): WebApiItem => {
+        const key = `MEMBER${String(n).padStart(4, "0")}`;
+        return Object.assign({} as WebApiItem, {
+          key,
+          version: 1,
+          library,
+          data: {
+            key,
+            version: 1,
+            itemType: "book",
+            title: `Member ${n}`,
+            collections: [n % 3 === 0 ? "MEMBERSA" : "MEMBERSB"],
+          },
+        });
+      }),
+      collections,
+    );
+    drain(closeBuild(built.db));
+    expect(
+      built.db.all(
+        `select c.key, count(*) as members, min(m.orderIndex) as first, max(m.orderIndex) as last,
+          sum(m.orderIndex <> m.arrival) as misplaced
+        from (select collectionID, orderIndex,
+          row_number() over (partition by collectionID order by itemID) - 1 as arrival from collectionItems) as m
+        join collections as c using (collectionID) group by c.key order by c.key`,
+      ),
+    ).toEqual([
+      { key: "MEMBERSA", members: 1434, first: 0, last: 1433, misplaced: 0 },
+      { key: "MEMBERSB", members: 2866, first: 0, last: 2865, misplaced: 0 },
+    ]);
+    built.close();
+  });
+
   it("resumes a close stopped inside the search ranges at the first range that is not written, and writes each row once", () => {
     const count = SEARCH_RANGE + 300;
     const whole = builtWaves(count);

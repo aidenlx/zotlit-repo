@@ -9,6 +9,11 @@ export interface RichClipboardPayload {
   text: string;
 }
 
+/**
+ * Writes both representations in one item, and the paste target chooses.
+ * Returns the representation that was written, so that the caller can tell the
+ * user whether the formatting reached the clipboard.
+ */
 export async function writeClipboardRichText({
   html,
   text,

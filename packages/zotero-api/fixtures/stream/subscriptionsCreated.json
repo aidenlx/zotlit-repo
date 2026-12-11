@@ -1,0 +1,14 @@
+{
+  "event": "subscriptionsCreated",
+  "subscriptions": [
+    {
+      "apiKey": "made-up-stream-key-Rk4pL2",
+      "topics": [
+        "/users/1234567",
+        "/users/1234567/publications",
+        "/groups/7654321"
+      ]
+    }
+  ],
+  "errors": []
+}

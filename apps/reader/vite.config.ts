@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { cp, mkdir, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 
 import { obsidianI18n } from "@zotlit/obsidian-i18n/vite";
@@ -48,6 +49,21 @@ const pluginCode = [
     .map(({ root }) => join(root, "src")),
 ];
 
+const SUBSET_FACADE = /reader-messages[\\/]generated[\\/]/;
+const OUTSIDE_SUBSET =
+  "This Message is outside the Reader's subset: add its prefix or bundle ID to packages/reader-messages/scripts/language-pack-options.ts.";
+const subsetHint = (message: string) =>
+  SUBSET_FACADE.test(message) ? `${message}\n${OUTSIDE_SUBSET}` : message;
+
+// A named import of a missing export fails at render, which onLog does not see.
+const messageSubset: Plugin = {
+  name: "reader-message-subset",
+  renderError(error) {
+    if (SUBSET_FACADE.test(error.message))
+      throw new Error(`${error.message}\n${OUTSIDE_SUBSET}`);
+  },
+};
+
 export default defineConfig(({ mode }) => {
   const isProd = mode === "production";
   const isDev = mode === "development";
@@ -81,7 +97,8 @@ export default defineConfig(({ mode }) => {
       rolldownOptions: {
         external: HOST_MODULES,
         onLog(level, log, handler) {
-          if (log.code === "IMPORT_IS_UNDEFINED") throw new Error(log.message);
+          if (log.code === "IMPORT_IS_UNDEFINED")
+            throw new Error(subsetHint(log.message));
           handler(level, log);
         },
         output: {
@@ -95,6 +112,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     plugins: [
+      messageSubset,
       floorSyntax(),
       floorApis({ ...READER_FLOOR_APIS, floor: READER_FLOOR }),
       floorApis(READER_PRE_FILL_APIS),

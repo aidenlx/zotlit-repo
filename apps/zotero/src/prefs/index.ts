@@ -24,6 +24,18 @@ export const prefs = {
   },
 };
 
+export type ZoteroStoragePrefKey =
+  `sync.storage.${"enabled" | "protocol" | "scheme" | "url" | "username" | "verified"}`;
+
+export const zoteroStoragePrefs = {
+  get(k: ZoteroStoragePrefKey): unknown {
+    return Zotero.Prefs.get(k);
+  },
+  set(k: ZoteroStoragePrefKey, v: PrefValue): void {
+    Zotero.Prefs.set(k, v);
+  },
+};
+
 export async function registerPrefPane(pluginID: string): Promise<void> {
   const label = await formatValue("zotlit-prefs-pane-label");
   await Zotero.PreferencePanes.register({

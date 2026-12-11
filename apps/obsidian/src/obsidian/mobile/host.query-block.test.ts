@@ -87,7 +87,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
         fetch: crossOriginFetch((url, init) =>
           scenario.api.handle(
             stubService<Request>("Request", {
-              url,
+              url: url.href,
               method: init.method,
               headers: new Headers(
                 Object.entries(init.headers).map(([name, value]) => [
@@ -152,6 +152,7 @@ it("renders the rows of a Query Block in a note from the online library on the M
     app,
     manifest,
     addCommand: (command) => command,
+    addRibbonIcon: () => document.createElement("div"),
     registerEditorSuggest: () => {},
     registerEvent: () => {},
     register: () => {},

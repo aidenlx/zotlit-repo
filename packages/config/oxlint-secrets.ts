@@ -9,6 +9,8 @@ const secretAdapters = [
   "packages/web-library/src/api-client.ts",
   "packages/plugin-kernel/src/zotero-http.ts",
   "packages/plugin-services/src/obsidian/zotero-local-api/client.ts",
+  "packages/plugin-services/src/core/attachment-file/zotero-storage.ts",
+  "packages/plugin-services/src/core/attachment-file/webdav.ts",
   "packages/plugin-services/src/obsidian/zotero-local-api/write-authorization.ts",
   "packages/account/src/obsidian/storage.ts",
   "packages/account/src/core/session-record.ts",
@@ -16,6 +18,9 @@ const secretAdapters = [
   "packages/account/src/core/api.ts",
   "packages/pdf-reader/src/core/document/lifetime.ts",
   "packages/pdf-reader/src/obsidian/legacy-text.ts",
+  "apps/zotero/src/cloud/zotero-port.ts",
+  "apps/zotero/src/cloud/cloud-api.ts",
+  "apps/zotero/src/cloud/password-field.ts",
 ];
 
 export const secretAtSource: OxlintOverride = {

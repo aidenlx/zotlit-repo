@@ -16,7 +16,6 @@ ZotLit validates with Effect Schema, in the Obsidian plugin, the Zotero plugin a
 ## Messages
 
 - Attach the caller-facing message to the check that raises it: a `Schema.makeFilter` that returns the message, or a check annotated with `{ message }`. The entry point answers the first issue: the parameter from the issue path, the message from the issue.
-- CLI wording follows [CLI text](../apps/obsidian/policies/cli-text.md).
 
 ## Obsidian CLI
 
@@ -28,11 +27,4 @@ ZotLit validates with Effect Schema, in the Obsidian plugin, the Zotero plugin a
 
 ## Review check
 
-- A handler reads a raw parameter before the schema decodes it.
-- A validity check on a raw parameter — `RegExp.test`, `JSON.parse`, `Number(...)`, a hand-written key allowlist — sits outside the schema.
-- A diff declares a form that an existing export already validates.
-- A CLI command carries its own copy of the token rules.
-- A `format` flag value is a bare `a|b` list.
-- A rule between parameters that decides which parameters apply is a check after the entries, not a variant.
-- A request type is declared beside the schema that produces it.
-- A changed entry point has no test that gives an invalid input and asserts the parameter and message it answers.
+- A changed entry point has a test that gives an invalid input and asserts the parameter and message it answers.

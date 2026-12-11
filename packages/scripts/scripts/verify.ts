@@ -15,7 +15,7 @@ import {
 } from "@zotlit/config/memory-gate";
 
 import { affectedBase, DEFAULT_AFFECTED_REF } from "#affected-base";
-import { isAgentDocsOnly, verifyAgentDocs } from "#agent-docs";
+import { isAgentDocsOnly } from "#agent-docs";
 import { EXIT_LEASE_ENDED } from "#desktop-slot";
 import { gateSteps } from "#gate-halves";
 import { teeGateOutput } from "#gate-output";
@@ -189,11 +189,7 @@ const planned = new Set<GateStep>(
 await gateStep("Format", () => sh`pnpm exec oxfmt --check`);
 
 if (agentDocsOnly && !tests) {
-  await verifyAgentDocs({
-    step: gateStep,
-    generated: () => checkGenerated(changed, generatedRun),
-    guides: () => sh`pnpm lint:agent-guides`,
-  });
+  await gateStep("Agent guides", () => sh`pnpm lint:agent-guides`);
   console.log("\nOnly agent docs changed, so the other checks skip.");
   process.exit(0);
 }
@@ -212,9 +208,7 @@ if (release) {
 }
 
 async function localSteps(): Promise<void> {
-  await gateStep("Generated artifacts", () =>
-    checkGenerated("all", generatedRun),
-  );
+  await gateStep("Generated artifacts", () => checkGenerated(generatedRun));
 
   await gateStep("Lint", () => sh`pnpm lint`);
 

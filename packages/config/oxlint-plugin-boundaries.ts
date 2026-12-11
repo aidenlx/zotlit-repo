@@ -126,6 +126,10 @@ function options(...keys: string[]) {
 const secretAtSource: Rule = {
   meta: {
     type: "problem",
+    docs: {
+      description:
+        "Keep a secret in Redacted from its read to the adapter that consumes it.",
+    },
     schema: options("use"),
     messages: {
       wrap: "Wrap this secret binding at the read with Redacted.make.",

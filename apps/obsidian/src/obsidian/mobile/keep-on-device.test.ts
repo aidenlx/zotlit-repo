@@ -1,0 +1,1166 @@
+// @vitest-environment happy-dom
+import { expect, it } from "@effect/vitest";
+import { Effect, Fiber, Option, PubSub, Redacted, Schema } from "effect";
+import { createHash } from "node:crypto";
+import { afterEach, vi } from "vitest";
+
+import { noticeContentOf } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryDeviceStorage } from "@zotlit/obsidian-kit/__fixtures__/obsidian-device-storage.ts";
+import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
+import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
+import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import type { DavStandOptions } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
+import {
+  davStand,
+  propXml,
+} from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
+import { zipOf } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/zip.ts";
+import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import {
+  KEPT_ITEMS_KEY,
+  rangesToKeep,
+  storedPresence,
+  wholeKeptItemsOf,
+} from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import type { WebDavRoot } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
+import {
+  makeWebDav,
+  WEBDAV_FILE_LIMIT,
+} from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
+import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
+import {
+  AttachmentSpace,
+  layerAttachmentSpace,
+} from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
+import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
+import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
+import {
+  Md5,
+  SourceReadFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  AttachmentStore,
+  StoreFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+
+import {
+  serveR2,
+  otherSource,
+  storageSource,
+  deviceWith,
+} from "./__fixtures__/file-sources.ts";
+import type { Stand, KeepLibrary } from "./__fixtures__/keep-stand.ts";
+import {
+  ITEM,
+  FIRST,
+  LATER,
+  THIRD,
+  NEW_FIRST,
+  ITEM_ID,
+  bytesOf,
+  FILES,
+  fileOf,
+  located,
+  pdf,
+  keepWith,
+  fireTriggers,
+  someKeep,
+  statusWhen,
+  settled,
+  isDone,
+  keepToEnd,
+  noticesShown,
+  noticeShown,
+  titles,
+  rowsOf,
+  KEEP_ROW,
+  KEPT_ROW,
+  RETRY_ROW,
+  stopRow,
+} from "./__fixtures__/keep-stand.ts";
+import type { KeepOnDeviceShape } from "./keep-on-device.ts";
+import { keepFileMenu, keepStopOf, stopNotice } from "./keep-on-device.ts";
+
+const OLD_MD5 = Schema.decodeSync(Md5)("c".repeat(32));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const stateOf = (keep: KeepOnDeviceShape) =>
+  Effect.map(keep.status(ITEM), (status) =>
+    status.kept ? (status.download?.state ?? "none") : "not kept",
+  );
+
+const isWhole = (store: AttachmentStore["Service"], key: string) =>
+  Effect.gen(function* () {
+    const found = yield* store.find(key);
+    if (Option.isNone(found)) return false;
+    const presence = yield* store.open(found.value.file, found.value.owner);
+    return rangesToKeep(presence, found.value.file.size).length === 0;
+  });
+
+it.effect("keeps a PDF that Zotero adds to a kept item later", () =>
+  Effect.gen(function* () {
+    serveR2(fileOf);
+    const t = yield* keepWith();
+    const keep = someKeep(t.keep);
+
+    yield* keepToEnd(t);
+    const first = yield* isWhole(t.store, FIRST);
+    t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
+    yield* PubSub.publish(t.events, { _tag: "changed" });
+    yield* fireTriggers;
+    yield* statusWhen(keep, isDone(2));
+    const later = yield* isWhole(t.store, LATER);
+
+    expect({ first, later, status: yield* keep.status(ITEM) }).toEqual({
+      first: true,
+      later: true,
+      status: { kept: true, download: { state: "done", files: 2 } },
+    });
+  }),
+);
+
+it.effect(
+  "holds the kept set in a device key, and downloads again what the system cleared from the store",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      const folder = memoryStoreFolder();
+      const device = new MemoryDeviceStorage();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const t = yield* keepWith({ folder, device });
+          yield* keepToEnd(t);
+        }),
+      );
+      const saved = device.loadLocalStorage(KEPT_ITEMS_KEY);
+      const before = r2.asked.length;
+      folder.clear();
+
+      const restarted = yield* keepWith({ folder, device });
+      const keep = someKeep(restarted.keep);
+      yield* statusWhen(keep, isDone(1));
+
+      expect({
+        saved,
+        again: r2.asked.length - before,
+        whole: yield* isWhole(restarted.store, FIRST),
+        kept: (yield* keep.status(ITEM)).kept,
+      }).toEqual({ saved: [ITEM], again: 5, whole: true, kept: true });
+    }),
+);
+
+it.effect("resumes from the ranges the store already holds", () =>
+  Effect.gen(function* () {
+    const { r2 } = serveR2(fileOf);
+    const t = yield* keepWith();
+    const file = { md5: FILES[FIRST]!.md5, size: 40 };
+    yield* t.store.open(file, {
+      attachmentKey: FIRST,
+      itemKey: ITEM,
+      name: "A.pdf",
+    });
+    yield* t.store.write(file, 0, FILES[FIRST]!.bytes.slice(0, 16));
+
+    yield* keepToEnd(t);
+
+    expect({ asked: r2.asked, whole: yield* isWhole(t.store, FIRST) }).toEqual({
+      asked: [
+        `${FIRST} bytes=16-23`,
+        `${FIRST} bytes=24-31`,
+        `${FIRST} bytes=32-39`,
+      ],
+      whole: true,
+    });
+  }),
+);
+
+it.effect("has at most two ranges of a file in flight", () =>
+  Effect.gen(function* () {
+    const { r2 } = serveR2(fileOf);
+    r2.holdFrom = 0;
+    const t = yield* keepWith();
+    const keep = someKeep(t.keep);
+
+    yield* keep.keep(ITEM);
+    yield* r2.requested(2);
+    const held = r2.asked.length;
+    r2.release();
+    yield* settled(keep);
+
+    expect({ held, most: r2.most, state: yield* stateOf(keep) }).toEqual({
+      held: 2,
+      most: 2,
+      state: "done",
+    });
+  }),
+);
+
+it.effect(
+  "stops a download at Cancel, leaves the item unkept, and a later keep reads only the rest",
+  () =>
+    Effect.gen(function* () {
+      const { r2, reopen } = serveR2(fileOf);
+      r2.holdFrom = 2;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+
+      yield* keep.keep(ITEM);
+      yield* r2.requested(4);
+      const running = yield* stateOf(keep);
+      const progress = t.notifier.notices[0]!;
+      const cancel = noticeContentOf(progress.messages.at(-1)).actions![0]!;
+      cancel.run();
+      yield* noticeShown(t, m.keep_notice_cancelled());
+      r2.release();
+      reopen();
+      r2.holdFrom = Number.POSITIVE_INFINITY;
+      const unkept = {
+        device: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        hidden: progress.hidden,
+      };
+      const asked = r2.asked.length;
+
+      yield* keepToEnd(t);
+
+      expect({
+        running,
+        cancel: cancel.label,
+        unkept,
+        notices: titles(t.notifier),
+        resumed: r2.asked.slice(asked),
+      }).toEqual({
+        running: "running",
+        cancel: m.modal_cancel(),
+        unkept: { device: null, hidden: true },
+        notices: [
+          m.keep_notice_downloading(),
+          m.keep_notice_cancelled(),
+          m.keep_notice_downloading(),
+          m.keep_notice_done({ count: 1 }),
+        ],
+        resumed: [
+          `${FIRST} bytes=16-23`,
+          `${FIRST} bytes=24-31`,
+          `${FIRST} bytes=32-39`,
+        ],
+      });
+    }),
+);
+
+it.effect.each<[KeepStop, Stand, AccountPlanState, () => string]>([
+  ["signed-out", {}, "signed-out", m.keep_stop_signed_out],
+  [
+    "plan-required",
+    {
+      locate: () =>
+        Effect.succeed({
+          kind: "unavailable",
+          reason: { kind: "plan-required" },
+        }),
+    },
+    "active",
+    m.keep_stop_plan_required,
+  ],
+  [
+    "offline",
+    {
+      locate: () =>
+        Effect.succeed({ kind: "unavailable", reason: { kind: "offline" } }),
+    },
+    "active",
+    m.keep_stop_offline,
+  ],
+  [
+    "not-in-source",
+    {
+      locate: () =>
+        Effect.succeed({
+          kind: "unavailable",
+          reason: { kind: "not-in-source" },
+        }),
+    },
+    "active",
+    m.keep_stop_not_in_cloud,
+  ],
+  [
+    "several-files",
+    {
+      locate: () =>
+        Effect.succeed({
+          kind: "unavailable",
+          reason: { kind: "several-files" },
+        }),
+    },
+    "active",
+    m.keep_stop_several_files,
+  ],
+])("stops as %s with its notice", ([reason, stand, plan, title]) =>
+  Effect.gen(function* () {
+    const { r2 } = serveR2(fileOf);
+    const t = yield* keepWith(stand);
+    t.account.plan = plan;
+    const keep = someKeep(t.keep);
+
+    yield* keepToEnd(t);
+
+    expect({
+      status: yield* keep.status(ITEM),
+      notice: titles(t.notifier).at(-1),
+      locates: t.account.locates.length,
+      reads: r2.asked.length,
+    }).toEqual({
+      status: { kept: true, download: { state: "failed", reason } },
+      notice: title(),
+      locates: reason === "signed-out" ? 0 : 1,
+      reads: 0,
+    });
+  }),
+);
+
+it.effect(
+  "stops as offline when the device loses the network during a read, and goes on when it is back online",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.offline = true;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+
+      yield* keepToEnd(t);
+      r2.offline = false;
+      const stopped = yield* keep.status(ITEM);
+      window.dispatchEvent(new Event("online"));
+      yield* fireTriggers;
+      yield* statusWhen(
+        keep,
+        (status) =>
+          status.kept &&
+          (status.download?.state === "running" ||
+            status.download?.state === "done"),
+      );
+      yield* settled(keep);
+
+      expect({
+        stopped,
+        after: yield* keep.status(ITEM),
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({
+        stopped: {
+          kept: true,
+          download: { state: "failed", reason: "offline" },
+        },
+        after: { kept: true, download: { state: "done", files: 1 } },
+        whole: true,
+      });
+    }),
+);
+
+it.effect(
+  "replaces part of an older file when ZotLit Cloud holds a new one",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      const old = { md5: OLD_MD5, size: 40 };
+      yield* t.store.open(old, {
+        attachmentKey: FIRST,
+        itemKey: ITEM,
+        name: "A.pdf",
+      });
+      yield* t.store.write(old, 0, new Uint8Array(16));
+
+      yield* keepToEnd(t);
+      const found = yield* t.store.find(FIRST);
+      const oldBytes = yield* t.store.read(old, 0, 16);
+
+      expect({
+        md5: Option.map(found, ({ file }) => file.md5),
+        whole: yield* isWhole(t.store, FIRST),
+        old: Option.isSome(oldBytes),
+      }).toEqual({
+        md5: Option.some(FILES[FIRST]!.md5),
+        whole: true,
+        old: false,
+      });
+    }),
+);
+
+it.effect(
+  "drops the old bytes when the file changes in ZotLit Cloud during a download, and downloads the new file at the next fill",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.removed.add(FIRST);
+      r2.removedFrom = 2;
+      const t = yield* keepWith({
+        locate: (key) =>
+          Effect.sync(() =>
+            r2.asked.length === 0 ? located(key) : located(NEW_FIRST),
+          ),
+      });
+      const keep = someKeep(t.keep);
+      const old = { md5: FILES[FIRST]!.md5, size: 40 };
+      const oldHeld = Effect.map(t.store.read(old, 0, 8), (bytes) =>
+        Option.isSome(bytes),
+      );
+
+      yield* keepToEnd(t);
+      const stopped = {
+        status: yield* keep.status(ITEM),
+        notice: titles(t.notifier).at(-1),
+        found: yield* Effect.map(t.store.find(FIRST), (found) =>
+          Option.isSome(found),
+        ),
+        old: yield* oldHeld,
+        objects: [...new Set(r2.asked.map((asked) => asked.split(" ")[0]))],
+      };
+      const asked = r2.asked.length;
+      yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* fireTriggers;
+      yield* statusWhen(keep, isDone(1));
+      const found = yield* t.store.find(FIRST);
+      const bytes = Option.isSome(found)
+        ? yield* t.store.read(found.value.file, 0, found.value.file.size)
+        : Option.none();
+
+      expect({
+        stopped,
+        after: yield* keep.status(ITEM),
+        md5: Option.map(found, ({ file }) => file.md5),
+        bytes: Option.getOrNull(bytes),
+        objects: [
+          ...new Set(r2.asked.slice(asked).map((a) => a.split(" ")[0])),
+        ],
+        old: yield* oldHeld,
+      }).toEqual({
+        stopped: {
+          status: {
+            kept: true,
+            download: { state: "failed", reason: "failed" },
+          },
+          notice: m.keep_stop_failed(),
+          found: false,
+          old: false,
+          objects: [FIRST],
+        },
+        after: { kept: true, download: { state: "done", files: 1 } },
+        md5: Option.some(FILES[NEW_FIRST]!.md5),
+        bytes: FILES[NEW_FIRST]!.bytes,
+        objects: [NEW_FIRST],
+        old: false,
+      });
+    }),
+);
+
+it.effect(
+  "takes a file that the store holds whole as done, with no request, also signed out",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      const t = yield* keepWith();
+      t.account.plan = "signed-out";
+      const file = { md5: FILES[FIRST]!.md5, size: 40 };
+      yield* t.store.open(file, {
+        attachmentKey: FIRST,
+        itemKey: ITEM,
+        name: "A.pdf",
+      });
+      yield* t.store.write(file, 0, FILES[FIRST]!.bytes);
+      const keep = someKeep(t.keep);
+
+      yield* keepToEnd(t);
+
+      expect({
+        status: yield* keep.status(ITEM),
+        locates: t.account.locates.length,
+        reads: r2.asked.length,
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        locates: 0,
+        reads: 0,
+      });
+    }),
+);
+
+it.effect(
+  "keeps PDF files that Zotero stores, and leaves out links and other files",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      t.library.attachments.set(ITEM_ID, [
+        pdf(FIRST),
+        pdf("LNKD2345", { linkMode: 2 }),
+        pdf("HTML2345", { contentType: "text/html", path: "storage:a.html" }),
+      ]);
+      const keep = someKeep(t.keep);
+
+      yield* keepToEnd(t);
+
+      expect({
+        status: yield* keep.status(ITEM),
+        locates: t.account.locates,
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        locates: [FIRST],
+      });
+    }),
+);
+
+it.effect(
+  "counts the bytes of all PDFs of the item, so its percentage never goes down",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const t = yield* keepWith();
+      t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER), pdf(THIRD)]);
+      const keep = someKeep(t.keep);
+
+      yield* keepToEnd(t);
+      const steps = t.notifier.notices[0]!.messages.map((message) => {
+        const progress = noticeContentOf(message).progress;
+        return typeof progress === "object"
+          ? Math.floor((progress.value / progress.max) * 100)
+          : 0;
+      });
+
+      expect({
+        falls: steps.filter((percent, i) => i > 0 && percent < steps[i - 1]!),
+        hundreds: steps.filter((percent) => percent === 100).length,
+        status: yield* keep.status(ITEM),
+      }).toEqual({
+        falls: [],
+        hundreds: 2,
+        status: { kept: true, download: { state: "done", files: 3 } },
+      });
+    }),
+);
+
+it("tells the limit of the case in the notice of a file too large to keep, and a size that the server did not give", () => {
+  const actions = { signIn: () => {}, open: () => {} };
+  const title = (size: number | null, limit: number) =>
+    stopNotice(
+      keepStopOf("webdav", { kind: "over-size-limit", size, limit }),
+      actions,
+    ).title;
+  expect({
+    whole: title(WHOLE_FILE_LIMIT + 1, WHOLE_FILE_LIMIT),
+    ranged: title(WEBDAV_FILE_LIMIT + 1, WEBDAV_FILE_LIMIT),
+    unknown: title(null, WHOLE_FILE_LIMIT),
+  }).toEqual({
+    whole: m.keep_stop_over_size({ limit: 20 }),
+    ranged: m.keep_stop_over_file_limit({ limit: 1 }),
+    unknown: m.keep_stop_size_unknown(),
+  });
+});
+
+it("adds the redirect case to the stop of a WebDAV server that refused the user name and password", () => {
+  const notice = stopNotice("webdav-refused", {
+    signIn: () => {},
+    open: () => {},
+  });
+  expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
+});
+
+it("titles the notice of each stop with its own message", () => {
+  const actions = { signIn: () => {}, open: () => {} };
+  const reasons: KeepStop[] = [
+    "signed-out",
+    "plan-required",
+    "offline",
+    "not-in-source",
+    "several-files",
+    "store-failed",
+    "device-full",
+    "failed",
+  ];
+  expect(
+    reasons.map((reason) => {
+      const notice = stopNotice(reason, actions);
+      return [
+        reason,
+        notice.title,
+        (notice.actions ?? []).map(({ label }) => label),
+      ];
+    }),
+  ).toEqual([
+    [
+      "signed-out",
+      m.keep_stop_signed_out(),
+      [m.settings_account_sign_in_action()],
+    ],
+    [
+      "plan-required",
+      m.keep_stop_plan_required(),
+      [m.notice_open_mobile_plans_action()],
+    ],
+    ["offline", m.keep_stop_offline(), []],
+    ["not-in-source", m.keep_stop_not_in_cloud(), []],
+    ["several-files", m.keep_stop_several_files(), []],
+    ["store-failed", m.keep_stop_store_failed(), []],
+    ["device-full", m.keep_stop_device_full(), []],
+    ["failed", m.keep_stop_failed(), []],
+  ]);
+});
+
+it.effect("gives the menu rows of each state of a kept item", () =>
+  Effect.gen(function* () {
+    const { r2, reopen } = serveR2(fileOf);
+    const t = yield* keepWith();
+    const keep = someKeep(t.keep);
+    const unkept = yield* rowsOf(keep);
+    r2.holdFrom = 2;
+    yield* keep.keep(ITEM);
+    yield* r2.requested(4);
+    const running = yield* rowsOf(keep);
+    r2.offline = true;
+    r2.release();
+    yield* noticesShown(t, 2);
+    const failed = yield* rowsOf(keep);
+    r2.offline = false;
+    reopen();
+    r2.holdFrom = Number.POSITIVE_INFINITY;
+    yield* keepToEnd(t);
+    const done = yield* rowsOf(keep);
+
+    expect({
+      unkept,
+      running,
+      failed,
+      done,
+      group: yield* rowsOf(keep, "PRNT2345g118"),
+    }).toEqual({
+      unkept: [KEEP_ROW],
+      running: [stopRow(40)],
+      failed: [KEPT_ROW, RETRY_ROW],
+      done: [KEPT_ROW],
+      group: [KEEP_ROW],
+    });
+  }),
+);
+
+it.effect("answers the item menu of the Library View with the same rows", () =>
+  Effect.gen(function* () {
+    serveR2(fileOf);
+    const t = yield* keepWith();
+    const menu = new Menu();
+    t.workspace.trigger("zotlit:item-menu", menu, {
+      source: "library-view",
+      indexedKey: ITEM,
+    });
+    expect(menu.items.map((item) => item.title)).toEqual([m.keep_menu_keep()]);
+  }),
+);
+
+it.effect(
+  "offers Keep from Zotero storage in a build with no ZotLit Cloud",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      const t = yield* keepWith({ cloud: false });
+      const itemMenu = new Menu();
+      t.workspace.trigger("zotlit:item-menu", itemMenu, {
+        source: "library-view",
+        indexedKey: ITEM,
+      });
+      const fileMenu = new Menu();
+      keepFileMenu(t.keep, { runSync: Effect.runSync, runAndForget: () => {} })(
+        fileMenu as never,
+        stubService<FileMenuContext>("FileMenuContext", { itemKey: ITEM }),
+      );
+
+      expect({
+        keep: Option.isSome(t.keep),
+        itemMenu: itemMenu.items.map((item) => item.title),
+        fileMenu: fileMenu.items.map((item) => item.title),
+        reads: r2.asked.length,
+      }).toEqual({
+        keep: true,
+        itemMenu: [m.keep_menu_keep()],
+        fileMenu: [m.keep_menu_keep()],
+        reads: 0,
+      });
+    }),
+);
+
+it.effect(
+  "keeps the part of a file that a Keep download is filling out of a clear of files that are not kept",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      r2.holdFrom = 1;
+      const t = yield* keepWith();
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* r2.requested(3);
+      const space = yield* Effect.map(AttachmentSpace, (found) =>
+        Option.getOrThrow(found),
+      ).pipe(
+        Effect.provide(layerAttachmentSpace(Effect.succeed([]))),
+        Effect.provideService(AttachmentStore, t.store),
+        Effect.provide(layerDeviceStorageFrom(t.device)),
+      );
+      const cleared = yield* space.clear;
+      r2.release();
+      yield* settled(keep);
+      expect({
+        freed: cleared.freed,
+        kept: cleared.usage.kept > 0,
+        state: yield* stateOf(keep),
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({ freed: 0, kept: true, state: "done", whole: true });
+    }),
+);
+
+it.effect(
+  "repairs the owner record that an older build wrote with the attachment key, so a clear leaves the kept file",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const folder = memoryStoreFolder();
+      const { bytes, md5 } = FILES[FIRST]!;
+      const file = { md5, size: bytes.byteLength };
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const older = yield* makeFileStore(folder);
+          yield* older.open(file, {
+            attachmentKey: FIRST,
+            itemKey: FIRST,
+            name: `${FIRST}.pdf`,
+          });
+          yield* older.write(file, 0, bytes);
+        }),
+      );
+      const t = yield* keepWith({ folder });
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t);
+      const cleared = yield* t.store.evict(
+        { kind: "clear" },
+        { keptItems: [ITEM], open: [] },
+      );
+      expect({
+        state: yield* stateOf(keep),
+        freed: cleared.freed,
+        whole: yield* isWhole(t.store, FIRST),
+      }).toEqual({ state: "done", freed: 0, whole: true });
+    }),
+);
+
+it.effect(
+  "leaves stored files when the file sync source changes, and the next fill asks the new source for what the store lacks",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      const asked: string[] = [];
+      const device = new MemoryDeviceStorage();
+      const t = yield* keepWith({
+        device,
+        sources: [otherSource(asked, fileOf)],
+      });
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t);
+      const fromCloud = [...t.account.locates];
+      const fetched = r2.asked.length;
+
+      device.saveLocalStorage(FILE_SYNC_SOURCE_KEY, "webdav");
+      const firstAfterChange = yield* isWhole(t.store, FIRST);
+      t.library.attachments.set(ITEM_ID, [pdf(FIRST), pdf(LATER)]);
+      yield* PubSub.publish(t.events, { _tag: "changed" });
+      yield* fireTriggers;
+      yield* statusWhen(keep, isDone(2));
+      const first = yield* isWhole(t.store, FIRST);
+      const later = yield* isWhole(t.store, LATER);
+
+      expect({
+        fromCloud,
+        firstAfterChange,
+        first,
+        later,
+        cloudAfterChange: t.account.locates.slice(fromCloud.length),
+        r2AfterChange: r2.asked.slice(fetched),
+        asked,
+      }).toEqual({
+        fromCloud: [FIRST],
+        firstAfterChange: true,
+        first: true,
+        later: true,
+        cloudAfterChange: [],
+        r2AfterChange: [],
+        asked: [LATER],
+      });
+    }),
+);
+
+function wholeSource(
+  downloads: string[],
+  answer: (key: string) => "file" | "over-size-limit" | "changed" = () =>
+    "file",
+  log: string[] = [],
+): FileSyncSource {
+  return storageSource(fileOf, {
+    overSize: (key) => answer(key) === "over-size-limit",
+    download: (key) =>
+      answer(key) === "changed"
+        ? Effect.fail(
+            SourceReadFailed.make({
+              reason: "changed",
+              message: "not the file the library names",
+            }),
+          )
+        : Effect.succeed(FILES[key]!.bytes),
+    onLocate: (key) => {
+      log.push(`locate ${key}`);
+    },
+    onDownload: (key) => {
+      downloads.push(key);
+      log.push(`download ${key}`);
+    },
+  });
+}
+
+const GROUP_ITEM = `${ITEM}g118`;
+
+const withGroupItem = (t: { readonly library: KeepLibrary }) => {
+  t.library.items.set(GROUP_ITEM, 8);
+  t.library.attachments.set(8, [
+    pdf(FIRST, { groupID: 118, indexedKey: `${FIRST}g118` }),
+  ]);
+};
+
+it.effect(
+  "keeps a group item from Zotero storage with one whole download, and eviction counts its file as kept",
+  () =>
+    Effect.gen(function* () {
+      const { r2 } = serveR2(fileOf);
+      const downloads: string[] = [];
+      const t = yield* keepWith({ sources: [wholeSource(downloads)] });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, GROUP_ITEM);
+      const found = yield* t.store.find(FIRST);
+      const usage = yield* t.store.usage([
+        ...Option.getOrThrow(
+          wholeKeptItemsOf(t.device.loadLocalStorage(KEPT_ITEMS_KEY)),
+        ),
+      ]);
+      expect({
+        status: yield* keep.status(GROUP_ITEM),
+        kept: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        downloads,
+        r2: r2.asked,
+        owner: Option.map(found, ({ owner }) => owner),
+        usage,
+        outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        kept: [GROUP_ITEM],
+        downloads: [FIRST],
+        r2: [],
+        owner: Option.some({
+          attachmentKey: FIRST,
+          itemKey: ITEM,
+          name: `${FIRST}.pdf`,
+        }),
+        usage: { kept: FILES[FIRST]!.bytes.byteLength, notKept: 0 },
+        outcome: m.keep_notice_done({ count: 1 }),
+      });
+    }),
+);
+
+it.effect(
+  "leaves an item kept whose PDF is over the limit of a whole download, downloads nothing, and stops with the reason",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads, () => "over-size-limit")],
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, GROUP_ITEM);
+      expect({
+        status: yield* keep.status(GROUP_ITEM),
+        kept: t.device.loadLocalStorage(KEPT_ITEMS_KEY),
+        downloads,
+        outcome: noticeText(t.notifier.notices.at(-1)!.messages.at(-1)!),
+      }).toEqual({
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "over-size-limit" },
+        },
+        kept: [GROUP_ITEM],
+        downloads: [],
+        outcome: m.keep_stop_over_size({ limit: 20 }),
+      });
+    }),
+);
+
+it.effect(
+  "asks Zotero storage for each file of an item just before its download, as the address it answers expires within a minute, one file at a time",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const downloads: string[] = [];
+      const log: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads, () => "file", log)],
+      });
+      t.library.items.set(GROUP_ITEM, 8);
+      t.library.attachments.set(8, [
+        pdf(FIRST, { groupID: 118, indexedKey: `${FIRST}g118` }),
+        pdf(LATER, { groupID: 118, indexedKey: `${LATER}g118` }),
+      ]);
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, GROUP_ITEM);
+      expect({ log, status: yield* keep.status(GROUP_ITEM) }).toEqual({
+        log: [
+          `locate ${FIRST}`,
+          `download ${FIRST}`,
+          `locate ${LATER}`,
+          `download ${LATER}`,
+        ],
+        status: { kept: true, download: { state: "done", files: 2 } },
+      });
+    }),
+);
+
+it.effect(
+  "downloads a file that was not the file the library names only once while the library names the same md5 and mtime, also at Retry, and again once they change",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads, () => "changed")],
+      });
+      withGroupItem(t);
+      const named = { md5: FILES[FIRST]!.md5, mtime: 1, size: null };
+      t.library.files.set(`${FIRST}g118`, named);
+      const keep = someKeep(t.keep);
+      const fillOnce = Effect.gen(function* () {
+        const reads = t.library.fileReads;
+        const ran = yield* statusWhen(
+          keep,
+          (status) => status.kept && status.download?.state === "running",
+          GROUP_ITEM,
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* PubSub.publish(t.events, { _tag: "changed" });
+        yield* fireTriggers;
+        yield* Fiber.join(ran);
+        yield* settled(keep, GROUP_ITEM);
+        return t.library.fileReads > reads;
+      });
+
+      yield* keepToEnd(t, GROUP_ITEM);
+      const first = [...downloads];
+      const filled = yield* fillOnce;
+      const afterFill = [...downloads];
+      const menu = yield* rowsOf(keep, GROUP_ITEM);
+      yield* keepToEnd(t, GROUP_ITEM);
+      const afterRetry = [...downloads];
+      const retryNotice = titles(t.notifier).at(-1);
+      t.library.files.set(`${FIRST}g118`, { ...named, mtime: 2 });
+      const changed = yield* fillOnce;
+
+      expect({
+        first,
+        filled,
+        afterFill,
+        status: yield* keep.status(GROUP_ITEM),
+        menu,
+        afterRetry,
+        retryNotice,
+        changed,
+        afterChange: downloads,
+      }).toEqual({
+        first: [FIRST],
+        filled: true,
+        afterFill: [FIRST],
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "file-changed" },
+        },
+        menu: [KEPT_ROW, RETRY_ROW],
+        afterRetry: [FIRST],
+        retryNotice: m.keep_stop_file_changed(),
+        changed: true,
+        afterChange: [FIRST, FIRST],
+      });
+    }),
+);
+
+it.effect(
+  "stops as store-failed when the store lacks part of a whole download after its write",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads)],
+        store: (store) => ({ ...store, stage: () => Effect.void }),
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, GROUP_ITEM);
+      expect({
+        downloads,
+        status: yield* keep.status(GROUP_ITEM),
+        notice: titles(t.notifier).at(-1),
+      }).toEqual({
+        downloads: [FIRST],
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "store-failed" },
+        },
+        notice: m.keep_stop_store_failed(),
+      });
+    }),
+);
+
+it.effect(
+  "stops as device-full and says so when the device has no space left for a whole download",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads)],
+        store: (store) => ({
+          ...store,
+          stage: () =>
+            Effect.fail(
+              StoreFailed.make({
+                message: "QuotaExceededError: The quota has been exceeded.",
+                errorName: "QuotaExceededError",
+              }),
+            ),
+        }),
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t, GROUP_ITEM);
+      expect({
+        status: yield* keep.status(GROUP_ITEM),
+        notice: titles(t.notifier).at(-1),
+      }).toEqual({
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "device-full" },
+        },
+        notice: m.keep_stop_device_full(),
+      });
+    }),
+);
+
+/** A PDF on the user's WebDAV server, larger than a few ranges of the test. */
+const DAV_PDF = bytesOf(300_000, 5);
+const DAV_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(DAV_PDF).digest("hex"),
+);
+
+const davWith = (options: DavStandOptions = {}) => {
+  const dav = davStand(options);
+  dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: DAV_PDF }]));
+  dav.files.set(`${FIRST}.prop`, propXml(DAV_MD5));
+  return dav;
+};
+
+function davSource(dav: ReturnType<typeof davStand>): FileSyncSource {
+  const webdav = makeWebDav(requestUrlHttpClient(dav.send), 64 * 1024);
+  const access = {
+    root: dav.root as WebDavRoot,
+    user: Redacted.make("reader"),
+    password: Redacted.make("s3cret pass"),
+  };
+  return {
+    id: "webdav",
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: ({ key }) =>
+      webdav.locate(access, {
+        key,
+        linkMode: 0,
+        file: { md5: DAV_MD5, size: null },
+        name: `${key}.pdf`,
+      }),
+  };
+}
+
+it.effect(
+  "stops a WebDAV item with the notice of the user's server when it cannot be reached, before or during the download",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const stops = yield* Effect.forEach(
+        [{ offline: true }, { offlineFrom: 4 }],
+        (options) =>
+          Effect.gen(function* () {
+            const t = yield* keepWith({
+              sources: [davSource(davWith(options))],
+              device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+            });
+            const keep = someKeep(t.keep);
+            yield* keepToEnd(t);
+            return {
+              status: yield* keep.status(ITEM),
+              notice: titles(t.notifier).at(-1),
+            };
+          }),
+        { concurrency: 1 },
+      );
+      const stop = {
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "webdav-offline" },
+        },
+        notice: m.keep_stop_webdav_offline(),
+      };
+      expect(stops).toEqual([stop, stop]);
+    }),
+);
+
+it.effect(
+  "keeps an item of My Library from the user's WebDAV server with the code of any whole source, and stores the file whole",
+  () =>
+    Effect.gen(function* () {
+      serveR2(fileOf);
+      const dav = davWith();
+      const t = yield* keepWith({
+        sources: [davSource(dav)],
+        device: deviceWith([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+      });
+      const keep = someKeep(t.keep);
+      yield* keepToEnd(t);
+      const file = { md5: DAV_MD5, size: DAV_PDF.byteLength };
+      const presence = yield* storedPresence(t.store, file, {
+        attachmentKey: FIRST,
+        itemKey: ITEM,
+        name: `${FIRST}.pdf`,
+      });
+      const stored = yield* t.store.read(file, 0, DAV_PDF.byteLength);
+      expect({
+        status: yield* keep.status(ITEM),
+        presence,
+        same: Option.map(stored, (read) =>
+          Buffer.from(read).equals(Buffer.from(DAV_PDF)),
+        ),
+        ranged: dav.requests.filter(({ range }) => range !== null).length > 2,
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        presence: [{ start: 0, end: DAV_PDF.byteLength }],
+        same: Option.some(true),
+        ranged: true,
+      });
+    }),
+);

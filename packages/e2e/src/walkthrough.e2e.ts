@@ -36,7 +36,10 @@ const reachable = await isObsidianReachable(root);
 
 describe.skipIf(!reachable)("Walkthrough regressions", () => {
   let vaultId = "";
-  registerRunVaultGuard(() => vaultId, { leftovers: false });
+  registerRunVaultGuard(() => vaultId, {
+    leftovers: false,
+    restore: "nothing",
+  });
   beforeAll(async () => {
     await clearVault(run, path);
     const opened = await run([
@@ -696,14 +699,14 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
     const source = "Before [@rougier2014, p. 1] after\n\nEnd";
     await obRun(
       vaultId,
-      async ({ app: host }, { source }) => {
+      async ({ app: host, page }, { source }) => {
         const app = host as WalkthroughApp;
 
         const file = await app.vault.create("Citation click.md", source);
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
-        window.focus();
+        await page.activateLeafWindow(leaf);
         (leaf.view as MarkdownView).editor.setCursor({ line: 2, ch: 3 });
         (leaf.view as MarkdownView).editor.focus();
       },
@@ -1188,14 +1191,14 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
   it("keeps the citation suggester closed while entering a page locator", async () => {
     await obRun(
       vaultId,
-      async ({ app: host }) => {
+      async ({ app: host, page }) => {
         const app = host as WalkthroughApp;
 
         const file = await app.vault.create("Citation locator.md", "");
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(file);
         app.workspace.setActiveLeaf(leaf, { focus: true });
-        window.focus();
+        await page.activateLeafWindow(leaf);
         (leaf.view as MarkdownView).editor.focus();
         await (require("@electron/remote") as WalkthroughRemote)
           .getCurrentWebContents()
@@ -1542,14 +1545,14 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       "---\nzotero-key: DMRGRART\n---\n%%zt-managed%%\nstale\n%%/zt-managed%%\n";
     await obRun(
       vaultId,
-      async ({ app: host }, { notePath, fileContent }) => {
+      async ({ app: host, page }, { notePath, fileContent }) => {
         const app = host as WalkthroughApp;
 
         const file = await app.vault.create(notePath, fileContent);
         const leaf = app.workspace.getLeaf("tab");
         await leaf.openFile(file, { state: { mode: "source", source: false } });
         app.workspace.setActiveLeaf(leaf, { focus: true });
-        window.focus();
+        await page.activateLeafWindow(leaf);
       },
       { notePath, fileContent: source },
     );
@@ -1701,47 +1704,32 @@ describe.skipIf(!reachable)("Walkthrough regressions", () => {
       const button = () =>
         element.querySelector<HTMLElement>('[aria-label="Template actions"]');
       await waitFor(() => !!button(), true, "Explorer field actions");
-      const labels = () =>
-        Array.from(
-          document.querySelectorAll<HTMLElement>(".menu .menu-item-title"),
-        ).map((el) => el.textContent);
-      const closeMenu = () => {
-        document.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
+      const labels = async () => {
+        const menu = await page.menu("Explorer menu", () => button()!.click());
+        await menu.close();
+        return menu.rows.map((row) => row.label);
       };
-      cleanup.defer(closeMenu);
-      const menu = async () => {
-        button()!.click();
-        await waitFor(() => labels().length > 0, true, "Explorer menu");
-        return labels();
-      };
-      const disabled = await menu();
-      closeMenu();
+      const disabled = await labels();
       await setPermission(true);
-      await waitFor(
-        () => {
-          closeMenu();
-          button()!.click();
-          return labels().includes("Eta");
-        },
-        true,
+      const enabled = await page.until(
         "Eta actions after permission",
-      );
-      const enabled = labels();
-      closeMenu();
-      await setPermission(false);
-      await waitFor(
-        () => {
-          closeMenu();
-          button()!.click();
-          return labels().includes("Copy output") && !labels().includes("Eta");
+        async () => {
+          const shown = await labels();
+          return shown.includes("Eta") ? shown : null;
         },
-        true,
-        "Liquid actions after permission is removed",
+        5000,
       );
-      const revoked = labels();
-      closeMenu();
+      await setPermission(false);
+      const revoked = await page.until(
+        "Liquid actions after permission is removed",
+        async () => {
+          const shown = await labels();
+          return shown.includes("Copy output") && !shown.includes("Eta")
+            ? shown
+            : null;
+        },
+        5000,
+      );
       return { disabled, enabled, revoked };
     });
     expect(result.disabled).toContain("Copy output");

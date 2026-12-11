@@ -33,7 +33,6 @@ export class WebApiProtocolError extends Schema.TaggedError<
   reason: Schema.Literals([
     "status",
     "body",
-    "missingVersion",
     "truncated",
     "libraryChanging",
     "deleteLogExpired",

@@ -1,4 +1,5 @@
 import type { MobileFloor } from "#obsidian-manifest";
+import compat from "core-js-compat";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { ESTree, Plugin, Rollup } from "vite";
@@ -9,7 +10,7 @@ import type { Floor } from "@zotlit/plugin-kernel/worker/fills.ts";
 
 import { MOBILE_FLOOR_APIS } from "./mobile-floor-apis.ts";
 
-import { walkScopes } from "#scope-walk";
+import { isReference, walkScopes } from "#scope-walk";
 
 export const NO_FILLS: Floor = {};
 
@@ -17,7 +18,6 @@ export interface AllowedUse {
   readonly api: string;
   readonly module: string;
   readonly reason: string;
-  /** The count of feature-tested uses in the module, so a new use fails. */
   readonly uses: number;
 }
 
@@ -27,7 +27,6 @@ export interface FloorApiGate {
   readonly missing: MissingApis;
   readonly floor: Floor;
   readonly allow: readonly AllowedUse[];
-  /** Scan only the modules that these files reach through static imports. */
   readonly roots?: readonly string[];
 }
 
@@ -89,15 +88,13 @@ function coreJsApis(module: string): string[] {
 }
 
 export function missingAtFloor(floor: MobileFloor): MissingApis {
-  const compat = require("core-js-compat") as (options: object) => {
-    list: string[];
-  };
   const { version } = require("core-js/package.json") as { version: string };
-  const missing = new Map<string, string[]>();
-  for (const [key, target] of [
-    ["ios", "ios"],
-    ["androidWebView", "android"],
-  ] as const) {
+  const lacking = (
+    [
+      ["ios", "ios"],
+      ["androidWebView", "android"],
+    ] as const
+  ).flatMap(([key, target]) => {
     const data = MOBILE_FLOOR_APIS[key];
     if (data.version !== floor[key])
       throw new Error(
@@ -109,19 +106,22 @@ export function missingAtFloor(floor: MobileFloor): MissingApis {
       modules: "core-js/es",
       version,
     });
-    const present = new Set<string>(data.present);
-    for (const api of [...list.flatMap(coreJsApis), ...data.missing])
-      if (!present.has(api) && !missing.get(api)?.includes(where))
-        missing.set(api, [...(missing.get(api) ?? []), where]);
-  }
-  return missing;
+    const present = new Set<string>(data.presentDespiteCoreJs);
+    return [...new Set([...list.flatMap(coreJsApis), ...data.missing])]
+      .filter((api) => !present.has(api))
+      .map((api) => ({ api, where }));
+  });
+  return new Map(
+    [...Map.groupBy(lacking, ({ api }) => api)].map(([api, uses]) => [
+      api,
+      uses.map(({ where }) => where),
+    ]),
+  );
 }
 
 export const floorKeys = (floor: Floor): ReadonlySet<string> =>
   new Set(Object.values(floor).flat());
 
-// A method name that a built-in of the floor also has (`map`, `includes`)
-// says nothing about its receiver, so the scan reads only the rest.
 function sharedMethodNames(missing: MissingApis): ReadonlySet<string> {
   const shared = new Set<string>();
   for (const owner of Object.getOwnPropertyNames(globalThis)) {
@@ -157,39 +157,17 @@ const propertyName = (node: ESTree.MemberExpression) => {
   return typeof value === "string" ? value : undefined;
 };
 
-function isReference(parent: Node | undefined, key: string): boolean {
-  switch (parent?.type) {
-    case "MemberExpression":
-      return key !== "property" || parent.computed;
-    case "Property":
-    case "MethodDefinition":
-    case "PropertyDefinition":
-    case "AccessorProperty":
-      return key !== "key" || parent.computed;
-    case "LabeledStatement":
-    case "BreakStatement":
-    case "ContinueStatement":
-    case "ImportSpecifier":
-    case "ImportDefaultSpecifier":
-    case "ImportNamespaceSpecifier":
-    case "ExportSpecifier":
-    case "MetaProperty":
-      return false;
-    default:
-      return true;
-  }
-}
+const isFeatureTest = (parent: Node | undefined) =>
+  parent?.type === "UnaryExpression" && parent.operator === "typeof";
 
-// `typeof X` tests a feature, and `x.union = 1` writes a property.
-const isUse = (parent: Node | undefined, key: string) =>
-  !(parent?.type === "UnaryExpression" && parent.operator === "typeof") &&
-  !(parent?.type === "AssignmentExpression" && key === "left") &&
-  parent?.type !== "UpdateExpression";
+const isWrite = (parent: Node | undefined, key: string) =>
+  (parent?.type === "AssignmentExpression" && key === "left") ||
+  parent?.type === "UpdateExpression";
 
 const MODULE_MARK = regex(`^ (?:\\.\\./)*(?<module>\\S+/\\S+)$`);
 const METHOD = regex(`^\\w+\\.prototype\\.(?<name>\\w+)$`);
 
-// An unminified chunk marks the start of each module with `// <path>`.
+// An unminified Rollup chunk marks the start of each module with `// <path>`.
 function moduleMarks(comments: Comments) {
   return comments.flatMap((comment) => {
     const module =
@@ -205,13 +183,14 @@ export function missingApiUses(
   comments: Comments,
   missing: MissingApis,
 ): ApiUse[] {
-  const statics = new Set<string>();
-  const methods = new Map<string, string[]>();
-  for (const api of missing.keys()) {
-    const name = METHOD.exec(api)?.groups.name;
-    if (name) methods.set(name, [...(methods.get(name) ?? []), api]);
-    else if (api.includes(".")) statics.add(api);
-  }
+  const methods = Map.groupBy(
+    missing.keys(),
+    (api) => METHOD.exec(api)?.groups.name,
+  );
+  const statics = new Set(
+    methods.get(undefined)?.filter((api) => api.includes(".")),
+  );
+  methods.delete(undefined);
   for (const name of sharedMethodNames(missing)) methods.delete(name);
   const marks = moduleMarks(comments);
   const uses: ApiUse[] = [];
@@ -222,7 +201,7 @@ export function missingApiUses(
       module: marks.findLast((mark) => mark.start <= node.start)?.module,
     });
   walkScopes(program, ({ node, parent, key, resolve }) => {
-    if (!isUse(parent, key)) return;
+    if (isFeatureTest(parent) || isWrite(parent, key)) return;
     const globalName = (object: Node) =>
       object.type === "Identifier" && resolve(object.name) === undefined
         ? object.name
@@ -255,14 +234,12 @@ export function missingApiUses(
 
 export interface FloorApiReport {
   readonly failures: readonly string[];
-  /** The allowlist entry of each allowed use. */
   readonly allowed: readonly AllowedUse[];
 }
 
 export interface ScannedCode {
   readonly fileName: string;
   readonly code: string;
-  /** The module of a use that no module mark places. */
   readonly module?: string | undefined;
 }
 
@@ -298,7 +275,6 @@ export function aboveFloorApis(
   return { failures, allowed };
 }
 
-// The modules that run when a root runs: the root and its static imports.
 function staticGraph(
   context: PluginContext,
   roots: readonly string[],
@@ -308,15 +284,16 @@ function staticGraph(
   for (const id of queue) {
     if (graph.has(id)) continue;
     const info = context.getModuleInfo(id);
-    if (!info) context.error(`The floor API gate cannot find the root ${id}`);
+    if (!info)
+      context.error(
+        `The floor API gate cannot find the root ${id}: name in \`roots\` only modules that the build includes`,
+      );
     graph.add(id);
     queue.push(...info.importedIds);
   }
   return graph;
 }
 
-// An allowlist entry fails the build when the count of its uses changes: a
-// new use needs its own reading, and an entry with no use goes away.
 export function floorApis(gate: FloorApiGate): Plugin {
   const counts = new Map<AllowedUse, number>();
   return {

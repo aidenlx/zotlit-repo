@@ -1,18 +1,106 @@
-import { Schema } from "effect";
+import type { SchemaAST } from "effect";
+import { Exit, Schema, SchemaParser } from "effect";
 
-const Rest = [Schema.Record(Schema.String, Schema.Unknown)] as const;
+const firstTransformationPath = (
+  ast: SchemaAST.AST,
+  path = "",
+  seen = new Set<SchemaAST.AST>(),
+): string | undefined => {
+  if (seen.has(ast)) return undefined;
+  seen.add(ast);
+  if (ast.encoding !== undefined) return path || "(root)";
+  const first = (entries: ReadonlyArray<readonly [string, SchemaAST.AST]>) => {
+    for (const [step, inner] of entries) {
+      const found = firstTransformationPath(inner, `${path}${step}`, seen);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  switch (ast._tag) {
+    case "Declaration":
+      return first(ast.typeParameters.map((inner) => ["", inner] as const));
+    case "Objects":
+      return first([
+        ...ast.propertySignatures.map(
+          ({ name, type }) => [`.${String(name)}`, type] as const,
+        ),
+        ...ast.indexSignatures.flatMap(({ parameter, type }) => [
+          ["[key]", parameter] as const,
+          ["[*]", type] as const,
+        ]),
+      ]);
+    case "Arrays":
+      return first(
+        [...ast.elements, ...ast.rest].map((inner) => ["[]", inner] as const),
+      );
+    case "Union":
+      return first(ast.types.map((inner) => ["|", inner] as const));
+    case "Suspend":
+      return first([["", ast.thunk()]]);
+    default:
+      return undefined;
+  }
+};
 
-const withRest = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
-  Schema.StructWithRest(Schema.Struct(fields), Rest);
+const withRest = <const Fields extends Schema.Struct.Fields>(
+  fields: Fields,
+) => {
+  type Kept = Schema.Struct.Type<Fields> & {
+    readonly [key: string]: unknown;
+  };
+  const named = Schema.Struct(fields);
+  const transformed = firstTransformationPath(named.ast);
+  if (transformed !== undefined) {
+    throw new Error(
+      `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
+    );
+  }
+  return Schema.declareConstructor<Kept>()(
+    [named],
+    ([named]) => {
+      const decode = SchemaParser.decodeUnknownExit(named);
+      return (input, _ast, options) => {
+        const exit = decode(input, options);
+        return Exit.isFailure(exit) ? exit : Exit.succeed(input as Kept);
+      };
+    },
+    { toCodecJson: () => undefined },
+  );
+};
 
 const optional = Schema.optionalKey;
 
-export const VersionMap = Schema.Record(Schema.String, Schema.Int);
+// The md5 of a stored file as a Zotero client writes it: the hex digest
+// (zotero@10.0.10:chrome/content/zotero/xpcom/utilities_internal.js:218).
+export const Md5 = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{32}$/u),
+).pipe(Schema.brand("Md5"));
+export type Md5 = typeof Md5.Type;
+
+export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+const isMd5 = Schema.is(Md5);
+const isCount = Schema.is(Count);
+
+const isGroupID = (key: string) =>
+  Number.isSafeInteger(Number(key)) && String(Number(key)) === key;
+
+export const VersionMap = Schema.Record(Schema.String, Schema.Int).check(
+  Schema.makeFilter((versions) =>
+    Object.keys(versions)
+      .filter((key) => !isGroupID(key))
+      .map((key) => ({
+        path: [key],
+        issue: "Expected a group ID, an integer",
+      })),
+  ),
+);
 
 export const Library = withRest({
   type: Schema.Literals(["user", "group"]),
   id: Schema.Int,
 });
+export type Library = typeof Library.Type;
 
 const User = withRest({
   id: Schema.Int,
@@ -21,6 +109,7 @@ const User = withRest({
 });
 
 const Tag = withRest({ tag: Schema.String, type: optional(Schema.Int) });
+export type Tag = typeof Tag.Type;
 
 const Creator = Schema.Union([
   withRest({
@@ -30,6 +119,11 @@ const Creator = Schema.Union([
   }),
   withRest({ creatorType: Schema.String, name: Schema.String }),
 ]);
+export type Creator = typeof Creator.Type;
+
+export const isSingleFieldCreator = (
+  creator: Creator,
+): creator is Extract<Creator, { readonly name: string }> => "name" in creator;
 
 const Relations = Schema.Record(
   Schema.String,
@@ -52,25 +146,15 @@ export const ItemData = withRest({
   deleted: optional(Deleted),
   inPublications: optional(Schema.Boolean),
   note: optional(Schema.String),
-  linkMode: optional(
-    Schema.Literals([
-      "imported_file",
-      "imported_url",
-      "linked_file",
-      "linked_url",
-      "embedded_image",
-    ]),
-  ),
+  linkMode: optional(Schema.String),
   contentType: optional(Schema.String),
   charset: optional(Schema.String),
   filename: optional(Schema.String),
   path: optional(Schema.String),
-  md5: optional(Schema.NullOr(Schema.String)),
-  mtime: optional(Schema.NullOr(Schema.Finite)),
+  md5: optional(Schema.Unknown),
+  mtime: optional(Schema.Unknown),
   lastRead: optional(Schema.NullOr(Schema.Finite)),
-  annotationType: optional(
-    Schema.Literals(["highlight", "underline", "note", "image", "ink", "text"]),
-  ),
+  annotationType: optional(Schema.String),
   annotationAuthorName: optional(Schema.String),
   annotationText: optional(Schema.String),
   annotationComment: optional(Schema.String),
@@ -79,6 +163,7 @@ export const ItemData = withRest({
   annotationSortIndex: optional(Schema.String),
   annotationPosition: optional(Schema.String),
 });
+export type ItemData = typeof ItemData.Type;
 
 export const CollectionData = withRest({
   key: Schema.NonEmptyString,
@@ -88,12 +173,20 @@ export const CollectionData = withRest({
   relations: optional(Relations),
   deleted: optional(Deleted),
 });
+export type CollectionData = typeof CollectionData.Type;
 
-const object = <Data extends Schema.Top>(data: Data) =>
+const object = <
+  Data extends Schema.Top,
+  Links extends Schema.Struct.Fields = Record<never, never>,
+>(
+  data: Data,
+  links?: Links,
+) =>
   withRest({
     key: Schema.NonEmptyString,
     version: Schema.Int,
     library: Library,
+    links: optional(withRest((links ?? {}) as Links)),
     meta: optional(
       withRest({
         createdByUser: optional(User),
@@ -103,8 +196,42 @@ const object = <Data extends Schema.Top>(data: Data) =>
     data,
   });
 
-export const Item = object(ItemData);
+const Enclosure = withRest({ length: optional(Schema.Unknown) });
+
+export const Item = object(ItemData, { enclosure: optional(Enclosure) });
+export type Item = typeof Item.Type;
+
+/**
+ * The md5, mtime and stored size of an attachment's file, each `null` when
+ * the item has none or has a value that is not a usable fact: Zotero clients
+ * write md5 as hex and mtime as whole milliseconds, but the dataserver stores
+ * any md5 a client writes (zotero-dataserver@318c442:model/Items.inc.php:1850),
+ * so one odd item must not stop the read of its library. `unusable` names the
+ * members that had such a value.
+ */
+export interface StoredFileFacts {
+  readonly md5: Md5 | null;
+  readonly mtime: number | null;
+  readonly size: number | null;
+  readonly unusable: ReadonlyArray<"md5" | "mtime" | "length">;
+}
+
+export const storedFileFacts = ({ data, links }: Item): StoredFileFacts => {
+  const unusable: Array<"md5" | "mtime" | "length"> = [];
+  const lowered =
+    typeof data.md5 === "string" ? data.md5.toLowerCase() : undefined;
+  const md5 = isMd5(lowered) ? lowered : null;
+  if (md5 === null && data.md5 != null) unusable.push("md5");
+  const mtime = isCount(data.mtime) ? data.mtime : null;
+  if (mtime === null && data.mtime != null) unusable.push("mtime");
+  const length = links?.enclosure?.length;
+  const size = isCount(length) ? length : null;
+  if (size === null && length != null) unusable.push("length");
+  return { md5, mtime, size, unusable };
+};
+
 export const Collection = object(CollectionData);
+export type Collection = typeof Collection.Type;
 
 export const Group = withRest({
   id: Schema.Int,
@@ -114,12 +241,18 @@ export const Group = withRest({
     description: optional(Schema.String),
   }),
 });
+export type Group = typeof Group.Type;
 
 export const KeyDescription = withRest({
   userID: Schema.Int,
   username: Schema.String,
   access: withRest({
-    user: optional(withRest({ library: optional(Schema.Boolean) })),
+    user: optional(
+      withRest({
+        library: optional(Schema.Boolean),
+        notes: optional(Schema.Boolean),
+      }),
+    ),
     groups: optional(
       Schema.Record(
         Schema.String,
@@ -128,5 +261,7 @@ export const KeyDescription = withRest({
     ),
   }),
 });
+
+export type KeyDescription = typeof KeyDescription.Type;
 
 export const CslItem = withRest({ id: Schema.String, type: Schema.String });

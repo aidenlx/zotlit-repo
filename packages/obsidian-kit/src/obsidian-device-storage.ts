@@ -58,6 +58,10 @@ export class DeviceStorageError extends Schema.TaggedError<
   cause: Schema.Defect(),
 }) {}
 
+/**
+ * Local to this vault on this device. Obsidian loads a missing or malformed value
+ * as `null`, and a falsy save removes the key.
+ */
 export interface DeviceStorageShape {
   load(key: string): Effect.Effect<unknown, DeviceStorageError>;
   save(key: string, value: unknown): Effect.Effect<void, DeviceStorageError>;

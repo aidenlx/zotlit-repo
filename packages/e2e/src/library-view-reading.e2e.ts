@@ -394,7 +394,6 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     await obRun(
       run.vaultId,
       async ({ app, page }, { libraryViewMenuInsertCitationLabel }) => {
-        const { press, until } = page;
         const leaf = (
           app.workspace.getLeavesOfType("zotlit-library") as (WorkspaceLeaf & {
             view: LibraryView;
@@ -406,20 +405,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         const el = leaf!.view.contentEl;
         const card = el.querySelector<HTMLElement>("[data-library-card]");
 
-        press(
-          card!.querySelector<HTMLElement>('[data-library-card-action="more"]'),
-          "More actions",
-        );
-        const item = await until("Insert citation", () =>
-          [
-            ...activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item"),
-          ].find(
-            (n) =>
-              n.querySelector<HTMLElement>(".menu-item-title")?.textContent ===
-              libraryViewMenuInsertCitationLabel,
+        const menu = await page.menu("More actions", () =>
+          page.press(
+            card!.querySelector<HTMLElement>(
+              '[data-library-card-action="more"]',
+            ),
+            "More actions",
           ),
         );
-        press(item, "Insert citation");
+        menu.press(libraryViewMenuInsertCitationLabel);
       },
       {
         libraryViewMenuInsertCitationLabel:
@@ -1628,32 +1622,19 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             );
             return true;
           }
-          page.press(
-            containerEl.querySelector<HTMLElement>(
-              '.view-action[aria-label="More options"]',
-            ),
-            "More options",
-          );
-          await page.until("the More options menu", () =>
-            activeDocument.body.querySelector<HTMLElement>(
-              ":scope > .menu .menu-item",
+          const menu = await page.menu("the More options menu", () =>
+            page.press(
+              containerEl.querySelector<HTMLElement>(
+                '.view-action[aria-label="More options"]',
+              ),
+              "More options",
             ),
           );
-          const entry = [
-            ...activeDocument.body.querySelectorAll<HTMLElement>(
-              ":scope > .menu .menu-item",
-            ),
-          ].find(
-            (item) =>
-              item.querySelector(".menu-item-title")?.textContent === label,
-          );
-          if (!entry) {
-            activeDocument.body.dispatchEvent(
-              new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-            );
+          if (!menu.rows.some((row) => row.label === label)) {
+            await menu.close();
             return false;
           }
-          entry.click();
+          menu.press(label);
           return true;
         },
         { attachmentKey: pdf.key, gesture, label },

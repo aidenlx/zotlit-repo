@@ -19,7 +19,7 @@ EXIT_ERROR, EXIT_NO_ANSWER, EXIT_RELOADED, EXIT_BUSY, EXIT_NO_HOLD = 1, 2, 3, 4,
 def held_device() -> str:
     token = os.environ.get("ZOTLIT_DEVICE_SLOT")
     root = os.environ.get("ZOTLIT_DEVICE_DIR") or f"/tmp/zotlit-device-{os.getuid()}"
-    for path in glob.glob(os.path.join(root, "*", "slot-0", "owner.json")) if token else []:
+    for path in glob.glob(os.path.join(root, "*", "slot-0", "owner.json")):
         with open(path) as owner:
             if json.load(owner)["token"] == token:
                 return path.split(os.sep)[-3]

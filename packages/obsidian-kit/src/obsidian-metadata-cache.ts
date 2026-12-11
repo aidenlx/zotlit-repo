@@ -38,6 +38,7 @@ export type MetadataCacheSource = Pick<
 export interface MetadataCacheShape {
   fileCache(file: TFile): Effect.Effect<CachedMetadata | null>;
   cache(path: string): Effect.Effect<CachedMetadata | null>;
+  /** The host's own object, which Obsidian updates in place. */
   readonly resolvedLinks: Effect.Effect<
     Readonly<Record<string, Readonly<Record<string, number>>>>
   >;
@@ -46,6 +47,10 @@ export interface MetadataCacheShape {
     sourcePath: string,
   ): Effect.Effect<TFile | null>;
   readonly changes: Stream.Stream<MetadataEvent>;
+  /**
+   * At startup, wait for layout-ready first: the cache can report clean before the
+   * vault indexing starts.
+   */
   readonly whenResolved: Effect.Effect<void>;
 }
 
@@ -83,6 +88,7 @@ export const makeMetadataCache = Effect.fnUntraced(function* (
   }));
   yield* events.listen(source, "resolved", () => ({ _tag: "resolved" }));
   return MetadataCache.of({
+    // The reads of one note and of one link run inside loops, so they have no span.
     fileCache: Effect.fnUntraced(function* (file) {
       return yield* Effect.sync(() => source.getFileCache(file));
     }),
@@ -102,6 +108,9 @@ export const makeMetadataCache = Effect.fnUntraced(function* (
   });
 });
 
+// Use `onCleanCache`: it completes at once when the parse and resolution queues are idle.
+// The public `resolved` event reports a queue drain, which may never happen in a
+// vault with no indexable files.
 function whenResolved(source: MetadataCacheSource): Effect.Effect<void> {
   return Effect.callback<void>((resume) => {
     source.onCleanCache(() => resume(Effect.void));

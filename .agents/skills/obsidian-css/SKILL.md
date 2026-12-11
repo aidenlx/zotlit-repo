@@ -3,89 +3,49 @@ name: obsidian-css
 description: "Style Obsidian plugin UI Tailwind-first with native components. Use when writing or reviewing any styled React/JSX or CSS of the plugin UI, in the plugin app or a feature package — picking colors, spacing, typography, borders, radius, shadows, dark-mode tokens, the `zt:` prefix, `.zt-root` preflight setup, component wrapper selection, or deciding between a utility, a native element, and a stylesheet."
 ---
 
-# Obsidian Plugin CSS & Tailwind Style Guide
+# Obsidian plugin CSS
 
-Plugin UI should feel like part of Obsidian under whatever theme the user installed. Theme authors get that by **overriding** Obsidian's CSS variables; plugin authors get it by **consuming** them — through Tailwind tokens that are backed by those variables.
+Read [the Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styles, the `DESIGN.md` it names, and [the Tailwind-first policy](../../../apps/obsidian/policies/tailwind-first.md) before you draw a control or write a selector. `pnpm lint:files <paths>` checks the class lists, and each finding names its fix. The PDF reader has its own prefix: read [the PDF reader guide](../../../packages/pdf-reader/AGENTS.md) → Styles.
 
-[The Obsidian kit guide](../../../packages/obsidian-kit/AGENTS.md) → Styles names the visual decisions (`DESIGN.md`) and the kit registry; read both before you draw a control. `pnpm lint:files <paths>` checks the classes with `@shadcn/lint`: each finding names the token or the kit variant to use.
+## Rules the lint does not check
 
-## Tailwind-first
+- **A bare native element takes layout utilities only.** Obsidian draws `<button>`, `<select>`, `<textarea>` and most `<input>` types (the script under Scoped preflight lists them), so give them `zt:flex`, `zt:w-full`, `zt:mt-2` and the like. The exception is a control whose whole look comes from the caller's utilities, such as a chip, where the wrapper's button box and `mod-*` variants are what the chip takes back off: build the bare element, and write in a comment there why the wrapper adds nothing.
+- **Leave `!important` out of class lists and stylesheets**, so that a user snippet can override ZotLit. Scope a stylesheet rule under a `zt-` class on ZotLit's own DOM, and expose a knob as a `--zt-*` property that defaults to an Obsidian variable.
+- **Obsidian's stylesheet is unlayered**, so its rule beats a `zt:` utility on the same element and property. Override it from a feature stylesheet, as the policy says.
+- **Read Obsidian's semantic variables** (`--background-*`, `--text-*`, `--interactive-*`) and not the `--color-base-*` scale that a theme recolours. Take a z-index from `--layer-*`.
+- **A length variable needs its type hint**: `zt:border-(length:--tag-border-width)`, `zt:text-(length:--font-ui-small)`. Without the hint Tailwind reads `border-(…)` and `text-(…)` as a colour.
+- **A data variant matches presence.** `zt:data-selected:` matches `data-selected="false"` too, so pass `undefined` for an off state.
 
-Use `zt:`-prefixed utilities on the styled element. [The Tailwind-first policy](../../../apps/obsidian/policies/tailwind-first.md) gives the place of a feature stylesheet and the selector cost rule: read it before you write `:has()` or a `group-has-*` variant.
+## Choose the element
 
-- **The `zt:` prefix is on every utility** — `zt:flex`, `zt:gap-2`, `zt:bg-background`, `zt:rounded-md` — and variants chain after it: `zt:hover:opacity-100`, `zt:@md:columns-2`. The prefix keeps the compiled selectors apart from another plugin's output. The `@theme` variables of the kit's theme stylesheet keep their authored names (no prefix).
-- **No token for an Obsidian variable or a component variable** (`--modal-background`, `--button-radius`) → reference it directly with the arbitrary-variable syntax — `zt:bg-(--modal-background)`, `zt:p-(--size-4-3)` — or add a token as the kit guide → Styles says.
-- **Variants are `cva`, merged with `cn()`.** The kit's `cn` knows the `zt:` prefix and the theme tokens; `cva` only joins, so the call site merges: `cn(look({ variant }), className)`. A file that the Reader plugin loads uses `cx` from `class-variance-authority`; the kit guide → Styles names those files.
-- **Obsidian's control classes stay in the wrappers.** `clickable-icon`, `mod-cta`, `setting-item*` and the like reach a component only through the kit's wrappers of Obsidian's controls, and a form row in React is JSX. The `zotlit-css` lint rules report both in `.tsx` files; their messages give the fix.
-- **The PDF reader uses `zpr:`, not `zt:`.** Read [the PDF reader guide](../../../packages/pdf-reader/AGENTS.md) → Styles before you style the reader.
-
-## The three rules
-
-1. **Tokens.** Each colour, size and radius is a token, so it follows the user's theme, the scheme and the accent with no variant of your own. The class lint names the token for a literal it refuses.
-
-   ```tsx
-   <div className="zt:bg-background zt:text-foreground zt:px-3 zt:py-2" />
-   ```
-
-2. **Native elements bare.** Obsidian fully styles `<button>`, `<input>` (every type), `<textarea>`, `<select>`, and the toggle — background, border, padding, radius, height, focus and disabled states. Utilities on them cover layout only (`zt:flex`, `zt:w-full`, `zt:mt-2`); appearance utilities fight Obsidian and drift across releases.
-
-   ```tsx
-   <button className="zt:bg-primary zt:rounded-md zt:px-3 zt:py-1">Save</button>  // bad
-   <Button variant="cta">Save</Button>                                            // good
-   ```
-
-3. **No `!important`; scope custom CSS low.** `!important` blocks user snippets from ever overriding you. Scope under a `zt-`-prefixed class, target your own DOM rather than Obsidian internals (`.workspace-leaf-content[data-type=…] .callout-title` breaks on the next release), and expose knobs as `--zt-…` properties defaulted to an Obsidian variable.
-
-## Quick decision tree
-
-1. **A native component exists** → the kit's React wrapper, or the imperative `obsidian` class in DOM-built UI (see **Native components** below). **A control that draws its own appearance is the exception** — a chip whose whole look is the caller's utilities, where the wrapper's supply, Obsidian's button box and its `mod-*` variants, is exactly what the chip takes back off. Build the bare element and record there why the wrapper would add nothing.
-2. **The value is only known at runtime** → the declaration stays in the class list and `style` carries `--zt-*` keys only; read [`runtime-values.md`](runtime-values.md) for the patterns.
-3. **Color** → a semantic token (`zt:text-muted`, `zt:bg-background`, `zt:text-accent-foreground`), never a raw palette one. For an RGB overlay, pair the `-rgb` variant: `rgba(var(--color-red-rgb), 0.2)`.
-4. **Spacing, radius, type** → the scales in `DESIGN.md` (Layout, Shapes, Typography).
-5. **A modal body can outgrow the window** → `mod-scrollable-content` on `modalEl` plus a `.modal-button-container`; read [`modal-layout.md`](modal-layout.md).
+1. **React** → the kit component (`DESIGN.md` → Components). **Imperative DOM** (a setting tab, a modal built with the API) → `ButtonComponent`, `ToggleComponent`, `TextComponent`, `DropdownComponent` and the other components of `obsidian`.
+2. **A modal whose body can outgrow the window** → `frameDialog`, `dialogFooter` and `footerButton` from `@zotlit/obsidian-kit/dialog-frame.ts`. For a React body, render the footer's buttons with `createPortal(…, footer)` from the same root, so that one tree owns both regions.
+3. **A tooltip** → follow [Tooltips](../../../apps/obsidian/policies/tooltips.md).
+4. **A Bases-style menu, page or form** → [the Bases toolbar menu reference](../../../apps/obsidian/docs/bases-toolbar-menu.md).
 
 ## Scoped preflight (`.zt-root`)
 
-**Mark the container the view owns** with `zt-root` — `ItemView.contentEl`, a modal's `contentEl`, a settings pane — rather than a node inside the React tree:
+Add `zt-root` to the container that the view owns (`ItemView.contentEl`, a modal's `contentEl`, a settings pane) before you render into it, not to a node inside the React tree. Inside it, write semantic HTML (`<blockquote>`, `<p>`, `<ul>`, `<h2>`, `<hr>`). Put `zt-native-markdown` on the element that holds Markdown that Obsidian renders, so that the preflight leaves it to Obsidian.
 
-```tsx
-class AnnotationView extends ItemView {
-  async onOpen() {
-    this.contentEl.classList.add("zt-root");
-    createRoot(this.contentEl).render(<AnnotView />);
-  }
-}
-```
+Obsidian's rules for bare elements still apply inside `.zt-root`. To list them for the extracted Obsidian version, run `node packages/scripts/scripts/bare-element-rules.ts [element …]`.
 
-Inside it, write semantic HTML — `<blockquote>`, `<p>`, `<ul>`/`<li>`, `<h2>`, `<hr>` — and a width utility is a full border (`zt:border-l-2`, `zt:divide-y zt:divide-border`) because preflight supplies `border-style: solid`. Obsidian's unlayered bare-element rules still win inside it (`<hr>`, headings, `<ol>`, `a`, `kbd`, `button`, `:focus { outline: none }`, …). [`references/preflights.md`](references/preflights.md) has how the preflight is layered, the full list of surviving rules, and what to do outside a scoped root.
+Outside a `.zt-root` there is no preflight: a border-width utility needs `zt:border-solid` as well.
 
-## Native components
+## Scroll boxes in a pane
 
-- **React** — the kit: its registry lists each component with its job. Read the source for each API.
-- **Bare in JSX** — `<input>` of every text, date, checkbox and radio type, and `<textarea>`: Obsidian styles these fully, so they take no wrapper ([`references/preflights.md`](references/preflights.md) lists them). `AutosizeTextarea` from `react-textarea-autosize` is the textarea that grows with its content.
-- **Imperative DOM** (setting tabs, API-built modals) — `ButtonComponent`, `ToggleComponent`, `TextComponent`, `TextAreaComponent`, `DropdownComponent`, `ColorComponent`, `SliderComponent` from the `obsidian` module.
-- **Tooltips** are `aria-label`: follow [Tooltips](../../../apps/obsidian/policies/tooltips.md).
+- The status bar overlays the bottom of the panes under it. A scrolling list clears it with end padding and `scroll-padding-bottom` on its own scroll box.
+- On macOS the scrollbar is the native overlay one and is painted as part of the scroll box, so a `mask-image` or `opacity` on the box fades the scrollbar too. Fade an edge with a sticky child of the scrolled content.
+- A strip that blends into its pane takes the pane's background: `--background-secondary` in a side dock, and `--background-primary` with a `zt:[.mod-root_&]:` variant.
+- A sticky child stops at the inner edge of the scroll box's padding. A negative `top` equal to the padding pins it to the visible edge.
 
-## Verifying
+## Verify
 
-Run `/obsidian-debug` for the build → reload → eval → screenshot loop, with these probes:
+Run `/obsidian-debug` for the build, reload, eval and screenshot loop, with these probes:
 
-- `getComputedStyle(el)` to confirm a token resolved, and to catch a leaked UA style (a bare `<blockquote>` outside `.zt-root` reporting `marginLeft: "40px"`).
+- `getComputedStyle(el)` to confirm that a token resolved, and to catch a browser default that leaked (a bare `<blockquote>` outside `.zt-root` with `marginLeft: "40px"`).
 - `getBoundingClientRect()` to compare left edges and heights across components.
-- `document.body.className` to confirm which scheme is live, then toggle **Settings → Appearance → Base color scheme** and change the accent — both need no extra CSS. A popular community theme (Minimal, Things) is the last check; what looks off there is usually a hardcoded value.
+- `document.body.className` to see which scheme is live. Then change **Settings → Appearance → Base color scheme** and the accent colour.
 
-## Reference files
+## Obsidian's variables
 
-Catalogs of Obsidian variables — read on demand, one topic at a time.
-
-- `references/foundations.md` — colors (semantic + accent palette), spacing, typography, radiuses, borders, layers, icons, cursors. **Start here.**
-- `references/preflights.md` — how the `.zt-root` preflight is layered, which bare elements Obsidian styles, which unlayered rules survive `.zt-root`, and the no-preflight fallback.
-- `references/components.md` — buttons, inputs, dropdowns, checkboxes, toggles, sliders, modals, popovers, prompts, tabs, navigation, pills, color inputs, indentation guides, dragging.
-- `references/editor.md` — markdown content: headings, links, tables, callouts, code, blockquotes, lists, tags, embeds, footnotes, properties, bases, inline title.
-- `references/window.md` — workspace chrome: ribbon, sidebar, status bar, dividers, scrollbars, scroll containers, window frame, vault profile.
-- `references/plugins.md` — built-in plugin views: file explorer, search, graph, canvas, sync.
-- `../../../apps/obsidian/docs/bases-toolbar-menu.md` — a Bases-style menu, page, or form: the anatomy, keyboard, and save behaviour of Bases toolbar menus.
-
-When a catalog leaves a question open — exactly what Obsidian applies to an element, whether a rule is layered — read Obsidian's own stylesheet: `/obsidian-asar-extract` writes `app.css` next to `app.js` in `node_modules/.ob-rev-<version>/`, and `rg` over it answers against the exact version you build for.
-
-After you extract a new Obsidian version, run `node .agents/skills/obsidian-css/check-references.mjs`: correct each catalog row it lists against `app.css`, or delete it.
+`node_modules/.ob-rev-<version>/app.css` holds each variable of Obsidian, its default and each rule that reads it. `/obsidian-asar-extract` writes it, and `OBSIDIAN_RUNTIME_VERSION` in `packages/scripts/lib/obsidian-runtime.ts` is the version that the tests use. The file is one line, so list a family with `rg -o -- '--modal-[\w-]+:[^;}]*' app.css`.

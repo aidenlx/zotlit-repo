@@ -6,6 +6,11 @@ import * as ManagedRuntime from "effect/ManagedRuntime";
 import { withLogCategory } from "./effect-log.ts";
 import { runtimeServices } from "./effect-services.ts";
 
+/**
+ * Await `runtime.context()` before synchronous reads from any graph that can
+ * acquire asynchronously. The disposal is on `stack` before the lazy
+ * acquisition starts, so the owner can roll back a partial acquisition.
+ */
 export function buildRuntime<R>(
   layer: Layer.Layer<R>,
   stack: AsyncDisposableStack,

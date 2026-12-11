@@ -19,7 +19,7 @@ import type {
 import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import type { Scope } from "obsidian";
-import { Component } from "obsidian";
+import { Component, Platform } from "obsidian";
 import type { ComponentType } from "react";
 import { useLayoutEffect, useMemo } from "react";
 
@@ -420,6 +420,10 @@ export class QueryView extends Component implements HistorySurface {
     if (this.#host.contextSource !== "note") return null;
     const itemKey = this.#host.context()?.item;
     return itemKey ? { path: this.#host.sourcePath(), itemKey } : null;
+  }
+
+  get read(): Promise<void> {
+    return this.#settled;
   }
 
   get settled(): Promise<void> {
@@ -1286,10 +1290,13 @@ function QueryViewBody({ view }: { view: QueryView }) {
   const has = (control: Parameters<typeof controls.includes>[0]) =>
     controls.includes(control);
   return (
-    <div className="zt:flex zt:h-full zt:min-h-0 zt:grow zt:flex-col zt:in-[.print]:h-auto zt:not-in-[.print]:in-[.zt-query-note]:max-h-[var(--zt-query-note-max-height,500px)]">
+    <div
+      className="zt:group/root zt:flex zt:h-full zt:min-h-0 zt:grow zt:flex-col zt:in-[.print]:h-auto zt:not-in-[.print]:in-[.zt-query-note]:max-h-[var(--zt-query-note-max-height,500px)]"
+      data-mobile={Platform.isMobile ? "" : undefined}
+    >
       {!view.hostsToolbar && (
         <div
-          className="zt:@container zt:flex zt:min-h-(--size-4-10) zt:shrink-0 zt:flex-nowrap zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:in-[.is-mobile]:min-h-(--touch-size-l) zt:in-[.print]:hidden"
+          className="zt:@container zt:flex zt:min-h-(--size-4-10) zt:shrink-0 zt:flex-nowrap zt:items-center zt:gap-(--size-2-2) zt:overflow-hidden zt:border-b-(length:--border-width) zt:border-(--table-border-color) zt:ps-(--zt-query-toolbar-inset-start,var(--size-2-1)) zt:pe-(--zt-query-toolbar-inset-end,var(--size-2-1)) zt:group-data-mobile/root:min-h-(--touch-size-l) zt:in-[.print]:hidden"
           role="toolbar"
           aria-labelledby={toolbarName}
         >

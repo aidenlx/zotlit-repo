@@ -24,6 +24,7 @@ export function startupFailureOf(
     : undefined;
 }
 
+/** Names a defect by the innermost layer that fails, and passes an interruption through. */
 export function startingAs(service: string) {
   return <A, R>(layer: Layer.Layer<A, never, R>): Layer.Layer<A, never, R> =>
     layer.pipe(

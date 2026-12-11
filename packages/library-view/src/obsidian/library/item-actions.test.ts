@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { it as effectIt } from "@effect/vitest";
-import { Cause, Deferred, Effect, Layer, DateTime } from "effect";
+import { Cause, Deferred, Effect, Layer, DateTime, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type {
   App,
@@ -16,6 +16,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { stateEditor } from "@zotlit/annotations/__fixtures__/annot-view/editor.ts";
 import { CitationLookup } from "@zotlit/citations/obsidian/citation-index/lookup-service.ts";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import type { ViewRegistryHandle } from "@zotlit/obsidian-kit/view-atoms.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -36,6 +37,7 @@ import { makeLibraryHost } from "#__fixtures__/library.ts";
 import { whenAtom } from "#__fixtures__/welcome.ts";
 
 const KEY = "ABCD2345";
+const NO_PDF_KEY = "NPDF2345";
 
 let cleanup = new AsyncDisposableStack();
 afterEach(async () => {
@@ -138,11 +140,26 @@ async function setup(
   before(fixture);
   const app = stubService<App>("App", { workspace: fixture.workspace });
   const record = vi.fn();
+  const opened: unknown[] = [];
   const notifier = testNotifier();
   const reads = cleanup.use(
     inProcessReadsService(
       memoryOpener(() =>
-        seedWorksSql([{ itemID: 1, key: KEY, citationKey: "vaswani2017" }]),
+        seedWorksSql(
+          [
+            { itemID: 1, key: KEY, citationKey: "vaswani2017" },
+            { itemID: 2, key: NO_PDF_KEY, citationKey: "doe2020" },
+          ],
+          [
+            { key: "SNAP2345", path: "storage:page.html" },
+            { key: "PDFA2345", path: "storage:vaswani.pdf" },
+          ].map((attachment, index) => ({
+            ...attachment,
+            itemID: 20 + index,
+            parentItemID: 1,
+            linkMode: 0,
+          })),
+        ),
       ).open,
     ),
   );
@@ -171,6 +188,7 @@ async function setup(
       sources: { workspace: fixture.workspace },
       services: Layer.mergeAll(
         notifier.layer,
+        Layer.succeed(VaultDiskOption, Option.none()),
         Layer.mock(ZoteroReads, {
           reads: reads.reads,
           snapshot: Effect.succeed(reads.reads),
@@ -199,6 +217,13 @@ async function setup(
       app,
       registry: host.registry,
       citationTemplate: { renderCitation },
+      opener: {
+        open: (target, pane) =>
+          Effect.sync(() => {
+            opened.push({ target, pane });
+            return { kind: "failed" };
+          }),
+      },
     }),
   );
   const settle =
@@ -212,8 +237,9 @@ async function setup(
       raw.insertCitation(key, target),
     ),
     copyCitationKey: settle((key: string) => raw.copyCitationKey(key)),
+    openPdf: settle((key: string) => raw.openPdf(key, false)),
   };
-  return { ...fixture, raw, actions, record, notifier, host };
+  return { ...fixture, raw, actions, opened, record, notifier, host };
 }
 
 const idle = (registry: ViewRegistryHandle) =>
@@ -504,5 +530,25 @@ it("shows the missing citation destination through Notifier", async () => {
   await env.actions.insertCitation(KEY);
   expect(env.notifier.notices.map((notice) => notice.messages)).toEqual([
     [m.library_view_cite_no_note()],
+  ]);
+});
+
+it("gives the PDF to the host's opener where the vault has no folder on disk", async () => {
+  const env = await setup();
+  await env.actions.openPdf(KEY);
+  expect(env.opened).toEqual([
+    {
+      target: { kind: "attachment", attachmentKey: "PDFA2345" },
+      pane: false,
+    },
+  ]);
+});
+
+it("tells the user that a paper has no PDF where the vault has no folder on disk", async () => {
+  const env = await setup();
+  await env.actions.openPdf(NO_PDF_KEY);
+  expect(env.opened).toEqual([]);
+  expect(env.notifier.notices.map(({ messages }) => messages)).toEqual([
+    [m.notice_no_pdf_attachment()],
   ]);
 });

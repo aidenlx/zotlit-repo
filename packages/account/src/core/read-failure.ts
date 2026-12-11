@@ -35,6 +35,7 @@ export const CODE_WARNINGS: Record<
   insufficient_scope: () => Warning.Refused(),
   resource_missing: other,
   route_missing: other,
+  file_not_readable: other,
   client_update_required: () => Warning.UpdateRequired(),
   internal_error: serverFailed,
 };

@@ -17,8 +17,9 @@ const files = [
 const root = await getWorkspaceRoot(import.meta.dirname);
 const results = newE2eResultsDir();
 const report = join(results, "results.json");
-await $({
+const { exitCode } = await $({
   cwd: root,
+  nothrow: true,
   stdio: "inherit",
   env: {
     ...process.env,
@@ -26,6 +27,7 @@ await $({
     [E2E_PERFORMANCE_ENV]: "1",
   },
 })`pnpm e2e --project=desktop ${files}`;
+if (exitCode !== 0) process.exit(exitCode ?? 1);
 const result = JSON.parse(await readFile(report, "utf8")) as {
   numPassedTests: number;
   numTotalTests: number;

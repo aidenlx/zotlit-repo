@@ -1,13 +1,25 @@
+import type { Stream } from "effect";
 import {
   Clock,
   Duration,
   Effect,
+  Option,
   Redacted,
   Ref,
+  Result,
   Schema,
   Semaphore,
 } from "effect";
+import {
+  FetchHttpClient,
+  HttpClient,
+  HttpClientError,
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 
+import { makeClient, WEB_API_ORIGIN, ZoteroWebApi } from "@zotlit/zotero-api";
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
 
 import type { WebApiError } from "./errors.ts";
@@ -19,21 +31,10 @@ import {
   WebApiRateLimited,
 } from "./errors.ts";
 import type { VersionPages } from "./version-pages.ts";
-import { readVersionPages } from "./version-pages.ts";
+import { readVersionPages, VersionMapInvalid } from "./version-pages.ts";
 
 const isReplicaStorageError = Schema.is(ReplicaStorageError);
-
-export type WebApiFetch = (
-  url: string,
-  init: {
-    readonly method: "GET";
-    readonly headers: Readonly<Record<string, string>>;
-    readonly redirect: "error";
-    readonly signal: AbortSignal;
-  },
-) => Promise<Response>;
-
-export const ZOTERO_API_BASE_URL = "https://api.zotero.org";
+const isVersionMapInvalid = Schema.is(VersionMapInvalid);
 
 const HEADER_SAFE_KEY = /^[\x21-\x7e]+$/;
 
@@ -66,48 +67,159 @@ export interface RequestPauses {
 
 export interface WebApiClientOptions {
   readonly apiKey: Redacted.Redacted<string>;
-  readonly fetch: WebApiFetch;
   readonly baseUrl?: string;
   readonly onWait?: (untilMillis: number) => void;
   readonly pauses?: RequestPauses;
 }
 
-export interface WebApiRequest {
-  readonly path: string;
-  readonly query?: Readonly<Record<string, string | number>>;
-  readonly ifModifiedSinceVersion?: number;
-}
+const answerOf = <const Endpoint extends WebApiEndpointName>(
+  endpoint: Endpoint,
+) => HttpApiClient.decodeResponse(ZoteroWebApi, { group: "webApi", endpoint });
 
-export interface WebApiAnswer {
-  readonly status: 200 | 304;
-  readonly headers: Headers;
-  readonly body: unknown;
-  readonly libraryVersion: number | null;
+type WebApiEndpointName =
+  | "currentKey"
+  | "groupVersions"
+  | "group"
+  | "collectionVersions"
+  | "topItemVersions"
+  | "itemVersions"
+  | "items"
+  | "collections"
+  | "deleted"
+  | "settings";
+
+export const decodeAnswer = {
+  currentKey: answerOf("currentKey"),
+  groupVersions: answerOf("groupVersions"),
+  group: answerOf("group"),
+  collectionVersions: answerOf("collectionVersions"),
+  topItemVersions: answerOf("topItemVersions"),
+  itemVersions: answerOf("itemVersions"),
+  items: answerOf("items"),
+  collections: answerOf("collections"),
+  deleted: answerOf("deleted"),
+  settings: answerOf("settings"),
+};
+
+const connect = ({
+  apiKey,
+  baseUrl,
+}: Pick<WebApiClientOptions, "apiKey"> & { baseUrl: string }) =>
+  makeClient(ZoteroWebApi, {
+    baseUrl,
+    transformClient: (client) =>
+      HttpClient.transformResponse(
+        HttpClient.mapRequest(
+          client,
+          HttpClientRequest.setHeaders({
+            "Zotero-API-Key": Redacted.value(apiKey),
+            "Zotero-Schema-Version": String(ZOTERO_VOCABULARY.version),
+          }),
+        ),
+        Effect.provideService(FetchHttpClient.RequestInit, {
+          redirect: "error",
+        }),
+      ),
+  }).pipe(Effect.map(({ webApi }) => webApi));
+
+export type WebApiMethods = Effect.Success<ReturnType<typeof connect>>;
+
+export type WebApiSend = (
+  api: WebApiMethods,
+) => Effect.Effect<
+  HttpClientResponse.HttpClientResponse,
+  HttpClientError.HttpClientError
+>;
+
+export type WebApiDecode<A, E> = (
+  response: HttpClientResponse.HttpClientResponse,
+) => Effect.Effect<A, E>;
+
+export interface WebApiRead<A, E> {
+  readonly path: string;
+  readonly send: WebApiSend;
+  readonly decode: WebApiDecode<A, E>;
 }
 
 export interface WebApiClient {
-  readonly getVersions: (
-    request: WebApiRequest,
-    pages: VersionPages,
-  ) => Effect.Effect<WebApiAnswer, WebApiError | ReplicaStorageError>;
-  readonly get: (
-    request: WebApiRequest,
-  ) => Effect.Effect<WebApiAnswer, WebApiError>;
+  readonly read: <A, E>(
+    request: WebApiRead<A, E>,
+  ) => Effect.Effect<A, WebApiError | ReplicaStorageError>;
+  readonly readVersions: <E, BodyError>(
+    request: WebApiRead<
+      {
+        readonly headers: { readonly "last-modified-version": number };
+        readonly body: Stream.Stream<Uint8Array, BodyError>;
+      },
+      E
+    > & { readonly pages: VersionPages },
+  ) => Effect.Effect<number, WebApiError | ReplicaStorageError>;
 }
 
-function wholeSeconds(value: string | null): number | undefined {
-  if (value === null) return undefined;
+interface Exchanged<A> {
+  readonly response: HttpClientResponse.HttpClientResponse;
+  readonly burst: number;
+  readonly answer:
+    | Result.Result<
+        A,
+        WebApiNetworkError | WebApiProtocolError | ReplicaStorageError
+      >
+    | undefined;
+}
+
+function wholeSeconds(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
   const seconds = Number(value);
   return Number.isInteger(seconds) && seconds >= 0 ? seconds : undefined;
 }
 
+function networkError(path: string, cause: unknown): WebApiNetworkError {
+  return WebApiNetworkError.make({
+    message: `The request to ${path} failed (${Error.isError(cause) ? cause.name : typeof cause})`,
+    path,
+  });
+}
+
+function unreadable(path: string, cause: unknown) {
+  if (isReplicaStorageError(cause)) return cause;
+  if (isVersionMapInvalid(cause)) {
+    return WebApiProtocolError.make({
+      message: `The answer to ${path} is not a supported version map: ${cause.message}`,
+      path,
+      reason: "body",
+    });
+  }
+  const reason = HttpClientError.isHttpClientError(cause)
+    ? cause.reason
+    : undefined;
+  const malformed =
+    Schema.isSchemaError(cause) ||
+    reason?._tag === "EmptyBodyError" ||
+    (reason?._tag === "DecodeError" &&
+      (reason.cause === undefined || reason.cause instanceof SyntaxError));
+  if (!malformed) return networkError(path, reason ? reason.cause : cause);
+  return WebApiProtocolError.make({
+    message: `The answer to ${path} is not what the Web API contract declares`,
+    path,
+    reason: "body",
+  });
+}
+
+function release(response: HttpClientResponse.HttpClientResponse) {
+  return Effect.promise(async () => {
+    await Option.getOrUndefined(
+      HttpClientResponse.toWeb(response),
+    )?.body?.cancel();
+  });
+}
+
 export const makeWebApiClient = Effect.fnUntraced(function* ({
   apiKey,
-  fetch,
-  baseUrl = ZOTERO_API_BASE_URL,
+  baseUrl = WEB_API_ORIGIN,
   onWait,
   pauses,
 }: WebApiClientOptions) {
+  const api = yield* connect({ apiKey, baseUrl });
   const permits = yield* Semaphore.make(MAX_CONCURRENT_REQUESTS);
   const endpoint = pauses?.endpoint ?? (yield* makeRequestPause);
   const credential = pauses?.credential ?? (yield* makeRequestPause);
@@ -143,64 +255,44 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
     }
   });
 
-  type ReadBody<E> = (
-    response: Response,
-    path: string,
-  ) => Promise<{ body: unknown } | { failure: E }>;
-  const send = <E>(
-    request: { url: string; path: string; headers: Record<string, string> },
-    read: ReadBody<E>,
-  ) =>
+  const exchange = <A, E>({ path, send, decode }: WebApiRead<A, E>) =>
     permits.withPermit(
       Effect.andThen(
         waitWhilePaused,
         Effect.flatMap(Ref.get(rateDelay), ({ burst }) =>
-          Effect.tryPromise({
-            try: (signal) =>
-              fetch(request.url, {
-                method: "GET",
-                headers: {
-                  ...request.headers,
-                  "Zotero-API-Key": Redacted.value(apiKey),
-                },
-                redirect: "error",
-                signal,
-              }).then(async (response) => {
-                if (response.status !== 200) await response.body?.cancel();
-                return {
-                  response,
-                  burst,
-                  answer:
-                    response.status === 200
-                      ? await read(response, request.path)
-                      : { body: null },
-                };
-              }),
-            catch: (cause) =>
-              WebApiNetworkError.make({
-                message: `The request to ${request.path} failed (${Error.isError(cause) ? cause.name : typeof cause})`,
-                path: request.path,
-              }),
-          }),
+          send(api).pipe(
+            Effect.mapError((error) => networkError(path, error.reason.cause)),
+            Effect.flatMap((response) =>
+              response.status === 200 || response.status === 304
+                ? decode(response).pipe(
+                    Effect.mapError((cause) => unreadable(path, cause)),
+                    Effect.result,
+                    Effect.flatMap((answer) =>
+                      Result.isFailure(answer) &&
+                      answer.failure._tag === "WebApiNetworkError"
+                        ? Effect.fail(answer.failure)
+                        : Effect.succeed<Exchanged<A>>({
+                            response,
+                            burst,
+                            answer,
+                          }),
+                    ),
+                  )
+                : Effect.as(release(response), {
+                    response,
+                    burst,
+                    answer: undefined,
+                  } satisfies Exchanged<A>),
+            ),
+          ),
         ),
       ),
     );
 
-  const getWith = Effect.fnUntraced(function* <E>(
-    { path, query = {}, ifModifiedSinceVersion }: WebApiRequest,
-    read: ReadBody<E>,
-  ): Effect.fn.Return<WebApiAnswer, WebApiError | E> {
-    const search = new URLSearchParams(
-      Object.entries(query).map(([name, value]) => [name, String(value)]),
-    ).toString();
-    const target = search ? `${path}?${search}` : path;
-    const headers: Record<string, string> = {
-      "Zotero-API-Version": "3",
-      "Zotero-Schema-Version": String(ZOTERO_VOCABULARY.version),
-    };
-    if (ifModifiedSinceVersion !== undefined)
-      headers["If-Modified-Since-Version"] = String(ifModifiedSinceVersion);
-
+  const read = Effect.fnUntraced(function* <A, E>(
+    request: WebApiRead<A, E>,
+  ): Effect.fn.Return<A, WebApiError | ReplicaStorageError> {
+    const { path } = request;
     let throttledAttempts = 0;
     let transientAttempts = 0;
     const retryTransient = Effect.fnUntraced(function* (status: number | null) {
@@ -217,23 +309,20 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
       return true;
     });
     for (;;) {
-      const sent = yield* send(
-        { url: `${baseUrl}${target}`, path, headers },
-        read,
-      ).pipe(Effect.result);
+      const sent = yield* exchange(request).pipe(Effect.result);
       if (sent._tag === "Failure") {
         if (yield* retryTransient(null)) continue;
         return yield* sent.failure;
       }
       const { response, burst, answer } = sent.success;
-      const backoff = wholeSeconds(response.headers.get("Backoff"));
+      const backoff = wholeSeconds(response.headers["backoff"]);
       if (backoff !== undefined) {
         yield* Effect.logDebug("The Zotero Web API asked for a pause").pipe(
           Effect.annotateLogs({ path, seconds: backoff }),
         );
         yield* pause(endpoint, backoff);
       }
-      const retryAfter = wholeSeconds(response.headers.get("Retry-After"));
+      const retryAfter = wholeSeconds(response.headers["retry-after"]);
       const throttled =
         response.status === 429 ||
         (response.status === 503 && retryAfter !== undefined);
@@ -274,7 +363,7 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
       if (response.status >= 500 && (yield* retryTransient(response.status))) {
         continue;
       }
-      if (response.status !== 200 && response.status !== 304) {
+      if (answer === undefined) {
         return yield* WebApiProtocolError.make({
           message: `The Zotero Web API answered ${response.status} to ${path}`,
           path,
@@ -282,63 +371,24 @@ export const makeWebApiClient = Effect.fnUntraced(function* ({
           status: response.status,
         });
       }
-      const versionHeader = response.headers.get("Last-Modified-Version");
-      const libraryVersion =
-        versionHeader === null ? null : Number(versionHeader);
       yield* Ref.update(rateDelay, ({ burst }) => ({ position: 0, burst }));
-      if (response.status === 304) {
-        return {
-          status: 304,
-          headers: response.headers,
-          body: null,
-          libraryVersion,
-        };
-      }
-      if ("failure" in answer) return yield* Effect.fail(answer.failure);
-      return {
-        status: 200,
-        headers: response.headers,
-        body: answer.body,
-        libraryVersion,
-      };
+      if (Result.isFailure(answer)) return yield* answer.failure;
+      return answer.success;
     }
   });
 
-  const get = (request: WebApiRequest) =>
-    getWith<WebApiProtocolError>(request, async (response, path) => {
-      const text = await response.text();
-      try {
-        return { body: JSON.parse(text) as unknown };
-      } catch {
-        return {
-          failure: WebApiProtocolError.make({
-            message: `The answer to ${path} is not JSON`,
-            path,
-            reason: "body",
-          }),
-        };
-      }
-    });
-  const getVersions = (request: WebApiRequest, pages: VersionPages) =>
-    getWith<WebApiProtocolError | ReplicaStorageError>(
-      request,
-      async (response, path) => {
-        try {
-          await readVersionPages(response, pages);
-          return { body: null };
-        } catch (cause) {
-          if (isReplicaStorageError(cause)) return { failure: cause };
-          if (!(cause instanceof SyntaxError || cause instanceof RangeError))
-            throw cause;
-          return {
-            failure: WebApiProtocolError.make({
-              message: `The answer to ${path} is not a supported version map: ${cause.message}`,
-              path,
-              reason: "body",
-            }),
-          };
-        }
-      },
-    );
-  return { get, getVersions } satisfies WebApiClient;
+  return {
+    read,
+    readVersions: ({ pages, decode, ...request }) =>
+      read({
+        ...request,
+        decode: (response) =>
+          Effect.flatMap(decode(response), ({ headers, body }) =>
+            Effect.as(
+              readVersionPages(body, pages),
+              headers["last-modified-version"],
+            ),
+          ),
+      }),
+  } satisfies WebApiClient;
 });

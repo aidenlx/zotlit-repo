@@ -477,6 +477,28 @@ it.effect.each(["tab"] as const)(
     }),
 );
 
+it.effect(
+  "opens an existing note in the active tab when the link names no pane",
+  () =>
+    Effect.gen(function* () {
+      const harness = creationHarness({
+        selector: BOOKS,
+        source: "headless",
+        shouldAsk: false,
+      });
+      harness.feature.resolveCompanionNote.mockReturnValue(
+        Effect.succeed({ outcome: "existing", files: [harness.file] }),
+      );
+      yield* followCompanionLink(harness.deps, REF, {
+        action: "open",
+        paneType: undefined,
+      }).pipe(Effect.provide(harness.layer));
+      expect(harness.workspace.opened).toEqual([
+        openedAt("Papers/Study.md", false),
+      ]);
+    }),
+);
+
 it.effect("opens a note it just created in the pane the link names", () =>
   Effect.gen(function* () {
     const harness = creationHarness({

@@ -18,6 +18,7 @@ import {
 } from "@zotlit/annotations/obsidian/attachment-open/view-opener.ts";
 import { makeViewRunner } from "@zotlit/obsidian-kit/view-runner.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import { yieldToMain } from "@zotlit/plugin-kernel/yield-to-main.ts";
 import type { SearchState } from "@zotlit/plugin-services/obsidian/item-lookup/search-state.ts";
 import { ItemLookup } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
 import type { SearchHit } from "@zotlit/plugin-services/obsidian/item-lookup/service.ts";
@@ -311,6 +312,7 @@ it.effect(
       const release = host.registry.mount(model.state);
       yield* Effect.addFinalizer(() => Effect.sync(release));
       host.registry.update(model.session, refreshTree);
+      host.registry.update(model.session, patchTree({ listRead: true }));
       yield* waitForRead(host.registry, model.loaded);
       yield* waitForRead(host.registry, model.tagList);
       yield* waitForRead(host.registry, model.unread);
@@ -444,6 +446,7 @@ it.effect("releases the tree's read snapshot when its leaf closes", () =>
     const release = host.registry.mount(model.state);
     yield* Effect.addFinalizer(() => Effect.sync(release));
     host.registry.update(model.session, refreshTree);
+    host.registry.update(model.session, patchTree({ listRead: true }));
     yield* Deferred.await(started);
     expect(Deferred.isDoneUnsafe(released)).toBe(false);
     release();
@@ -592,4 +595,93 @@ it.effect(
       );
       expect(onView).toBe(false);
     }),
+);
+
+const countsHost = Effect.fnUntraced(function* () {
+  const sent: QueryViewRequest[] = [];
+  const treeStarted = yield* Deferred.make<void>();
+  const treeRead = yield* Deferred.make<void>();
+  const host = yield* Effect.acquireDisposable(
+    Effect.promise(() =>
+      makeLibraryHost({
+        services: Layer.mergeAll(
+          Layer.mock(LibraryScope, {
+            changes: Stream.make({
+              current: scope,
+              all: scope,
+              invalid: false,
+              effective: { mode: "all" },
+              libraryRows: null,
+            }),
+            libraries: Effect.succeed(LIBRARIES),
+          }),
+          Layer.mock(QueryService, {
+            run: (request) =>
+              Effect.gen(function* () {
+                sent.push(request);
+                if (request.group === "collections[]") {
+                  yield* Deferred.succeed(treeStarted, undefined);
+                  yield* Deferred.await(treeRead);
+                }
+                return EMPTY;
+              }),
+          }),
+        ),
+      }),
+    ),
+  );
+  const model = makeTreeModel();
+  const release = host.registry.mount(model.state);
+  const releaseStats = host.registry.mount(model.stats);
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      releaseStats();
+      release();
+    }),
+  );
+  host.registry.update(model.session, patchTree({ node: { kind: "recent" } }));
+  host.registry.update(model.session, refreshTree);
+  return {
+    host,
+    model,
+    sent,
+    counts: () =>
+      sent.filter(({ group, limit }) => group === undefined && limit === null),
+    settle: Effect.repeat(
+      Effect.promise(() => yieldToMain()),
+      { times: 4 },
+    ),
+    treeStarted: Deferred.await(treeStarted),
+    endTree: Deferred.succeed(treeRead, undefined),
+  };
+});
+
+it.effect("counts the facets only after the tree has read its counts", () =>
+  Effect.gen(function* () {
+    const { host, model, counts, settle, treeStarted, endTree } =
+      yield* countsHost();
+    host.registry.update(model.session, patchTree({ listRead: true }));
+    yield* treeStarted;
+    yield* settle;
+    expect(counts()).toEqual([]);
+    yield* endTree;
+    yield* waitForRead(host.registry, model.stats);
+    expect(counts()).toHaveLength(4);
+  }),
+);
+
+it.effect("sends no tree read and no count until the list has settled", () =>
+  Effect.gen(function* () {
+    const { host, model, sent, counts, settle, treeStarted, endTree } =
+      yield* countsHost();
+    yield* settle;
+    expect(sent).toEqual([]);
+    host.registry.update(model.session, patchTree({ listRead: true }));
+    yield* treeStarted;
+    yield* endTree;
+    yield* waitForRead(host.registry, model.tagList);
+    yield* waitForRead(host.registry, model.stats);
+    expect(sent.map(({ group }) => group)).toContain("tags[].name");
+    expect(counts()).toHaveLength(4);
+  }),
 );

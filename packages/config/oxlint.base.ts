@@ -464,6 +464,7 @@ const baseConfig = defineConfig({
     "zotlit-errors/no-throw-in-effect": "error",
     "zotlit-keyboard/no-key-event-property": "error",
     "zotlit-messages/no-computed-message": "error",
+    "zotlit-messages/no-message-in-cli": "error",
     "zotlit-types/no-chained-type-assertions": "error",
     "zotlit-types/no-report-text-cast": "error",
     "react/refs": "error",
@@ -657,7 +658,6 @@ const baseConfig = defineConfig({
       rules: { "zotlit-regex/capture-group": "off" },
     },
     {
-      // the publish-shell build and the embedded Worker build; apps/obsidian and apps/reader turn the rule on for their own builds
       files: [
         "**/shell/templates/scripts/build.mjs",
         "**/scripts/lib/shell/embedded-worker.ts",

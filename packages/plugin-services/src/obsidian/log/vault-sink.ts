@@ -52,23 +52,60 @@ export const jsonLine = (record: LogRecord): string =>
     errorFields,
   )}\n`;
 
+export const LOG_FILE_MAX_BYTES = 2 * 1024 * 1024;
+export const LOG_FILE_KEPT_BYTES = 1024 * 1024;
+
+export type LogFileAdapter = Pick<
+  DataAdapter,
+  "stat" | "read" | "write" | "append"
+>;
+
+const byteLength = (text: string) => new TextEncoder().encode(text).length;
+
+const newestLines = (text: string, bytes: number): string => {
+  const encoded = new TextEncoder().encode(text);
+  if (encoded.length <= bytes) return text;
+  const tail = encoded.subarray(encoded.length - bytes);
+  const lineEnd = tail.indexOf(0x0a);
+  return lineEnd === -1
+    ? ""
+    : new TextDecoder().decode(tail.subarray(lineEnd + 1));
+};
+
+const tryFile = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: logFileError });
+
+export const clearLogFile = (
+  adapter: Pick<LogFileAdapter, "write">,
+  path: string,
+): Effect.Effect<void, LogFileError> => tryFile(() => adapter.write(path, ""));
+
 export const openVaultFileSink = (
-  adapter: Pick<DataAdapter, "write" | "append">,
+  adapter: LogFileAdapter,
   path: string,
 ): Effect.Effect<Logger.Logger<LogRecord, void>, LogFileError, Scope.Scope> =>
   Effect.gen(function* () {
-    yield* Effect.tryPromise({
-      try: () => adapter.write(path, ""),
-      catch: logFileError,
+    const stat = yield* tryFile(() => adapter.stat(path));
+    if (stat === null) yield* tryFile(() => adapter.write(path, ""));
+    let size = stat?.size ?? 0;
+    const keepNewest = tryFile(async () => {
+      const text = await adapter.read(path);
+      size = byteLength(text);
+      if (size <= LOG_FILE_MAX_BYTES) return;
+      const kept = newestLines(text, LOG_FILE_KEPT_BYTES);
+      await adapter.write(path, kept);
+      size = byteLength(kept);
     });
     return yield* Logger.batched(
       Logger.make<LogRecord, string>(({ message }) => jsonLine(message)),
       {
         window: "1 second",
         flush: (lines) =>
-          Effect.tryPromise({
-            try: () => adapter.append(path, lines.join("")),
-            catch: logFileError,
+          Effect.gen(function* () {
+            const text = lines.join("");
+            yield* tryFile(() => adapter.append(path, text));
+            size += byteLength(text);
+            if (size > LOG_FILE_MAX_BYTES) yield* keepNewest;
           }).pipe(
             Effect.catchCause((cause) =>
               Console.error(

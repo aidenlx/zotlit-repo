@@ -158,6 +158,9 @@ catalogs:
     '@logtape/logtape':
       specifier: ^2.0.7
       version: 2.1.0
+    '@noble/hashes':
+      specifier: ^2.4.0
+      version: 2.4.0
     '@pnpm/find-workspace-dir':
       specifier: ^1000.1.5
       version: 1000.1.5
@@ -278,6 +281,9 @@ catalogs:
     liquidjs:
       specifier: ^10.27.2
       version: 10.29.0
+    miniflare:
+      specifier: 5.20261207.1
+      version: 5.20261207.1
     monkey-around:
       specifier: 3.0.0
       version: 3.0.0
@@ -663,6 +669,9 @@ importers:
       '@zotlit/citations':
         specifier: workspace:*
         version: link:../../packages/citations
+      '@zotlit/cloud-contract':
+        specifier: workspace:*
+        version: link:../../packages/cloud-contract
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -711,6 +720,9 @@ importers:
       '@zotlit/templates':
         specifier: workspace:*
         version: link:../../packages/templates
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../../packages/zotero-api
       '@zotlit/zotero-reads':
         specifier: workspace:*
         version: link:../../packages/zotero-reads
@@ -784,6 +796,9 @@ importers:
       '@types/turndown':
         specifier: 'catalog:'
         version: 5.0.6
+      '@types/yargs':
+        specifier: 'catalog:'
+        version: 17.0.35
       '@zotlit/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -853,6 +868,9 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.1.2)(happy-dom@20.9.0)(vite@8.4.0(@types/node@26.1.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      yargs:
+        specifier: 'catalog:'
+        version: 18.1.0
 
   apps/reader:
     dependencies:
@@ -905,6 +923,9 @@ importers:
       '@zotlit/obsidian-i18n':
         specifier: workspace:*
         version: link:../../packages/obsidian-i18n
+      '@zotlit/pdfjs':
+        specifier: workspace:*
+        version: link:../../packages/pdfjs
       '@zotlit/plugin-messages':
         specifier: workspace:*
         version: link:../../packages/plugin-messages
@@ -977,6 +998,9 @@ importers:
       '@logtape/logtape':
         specifier: 'catalog:'
         version: 2.1.0
+      '@zotlit/cloud-contract':
+        specifier: workspace:*
+        version: link:../../packages/cloud-contract
       '@zotlit/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -1510,6 +1534,9 @@ importers:
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-compat':
         specifier: workspace:*
         version: link:../zotero-compat
@@ -1562,6 +1589,9 @@ importers:
 
   packages/db-testing:
     dependencies:
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
@@ -1603,6 +1633,9 @@ importers:
       '@zotlit/db-testing':
         specifier: workspace:*
         version: link:../db-testing
+      miniflare:
+        specifier: 'catalog:'
+        version: 5.20261207.1(@types/node@26.1.2)
       oxlint:
         specifier: 'catalog:'
         version: 1.94.0(oxlint-tsgolint@7.0.2008)
@@ -2499,6 +2532,12 @@ importers:
 
   packages/plugin-services:
     dependencies:
+      '@effect/platform-browser':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
       '@tanstack/query-core':
         specifier: 'catalog:'
         version: 5.102.8
@@ -2587,6 +2626,9 @@ importers:
       '@zotlit/search-tokenizer':
         specifier: workspace:*
         version: link:../search-tokenizer
+      '@zotlit/web-library':
+        specifier: workspace:*
+        version: link:../web-library
       happy-dom:
         specifier: 'catalog:'
         version: 20.9.0
@@ -3369,6 +3411,9 @@ importers:
       '@zotlit/shared':
         specifier: workspace:*
         version: link:../shared
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types
@@ -3415,6 +3460,9 @@ importers:
 
   packages/zotero-api:
     dependencies:
+      '@zotlit/shared':
+        specifier: workspace:*
+        version: link:../shared
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -3488,6 +3536,9 @@ importers:
       '@zotlit/web-library':
         specifier: workspace:*
         version: link:../web-library
+      '@zotlit/zotero-api':
+        specifier: workspace:*
+        version: link:../zotero-api
       '@zotlit/zotero-types':
         specifier: workspace:*
         version: link:../zotero-types

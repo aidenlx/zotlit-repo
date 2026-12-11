@@ -47,6 +47,15 @@ function localePrefixEnd(markdown: string, start: number) {
   return decoded === chinesePrefix ? end : undefined;
 }
 
+/**
+ * Edits each link destination by its source offset, to preserve code, image
+ * destinations, labels, titles and unrelated URLs. A definition that an image
+ * uses, and an HTML or JSX link, keep the authored form; a component that renders
+ * ordinary Markdown, such as `ActionLink`, does not. A destination that starts
+ * with `\/` counts as one that starts with `/`. Accepted limit: a character
+ * reference such as `&#47;` or `&sol;` at the start of a destination stays as
+ * written.
+ */
 export function localizeMarkdownLinks(markdown: string, locale: SiteLocale) {
   const tree = markdownParser.parse(markdown);
   const links: (MarkdownLink | Definition)[] = [];

@@ -9,6 +9,7 @@ import type {
   AnnotationSources,
   AnnotViewAttachment,
   Attachment,
+  AttachmentFile,
   AttachmentWithParentKey,
   ChildNote,
   Creator,
@@ -26,6 +27,7 @@ import type {
 } from "@zotlit/db";
 import type { AnnotationPositionRaw } from "@zotlit/db";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import { Count, Md5, WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import type { ItemFields } from "@zotlit/zotero-types";
 
 import type {
@@ -191,6 +193,15 @@ export const AttachmentWithParentKeySchema = Schema.Struct({
 });
 type _AttachmentWithParentKey = Expect<
   Equals<typeof AttachmentWithParentKeySchema.Type, AttachmentWithParentKey>
+>;
+
+export const AttachmentFileSchema = Schema.Struct({
+  md5: Md5,
+  mtime: Count,
+  size: Schema.NullOr(Count),
+});
+type _AttachmentFile = Expect<
+  Equals<typeof AttachmentFileSchema.Type, AttachmentFile>
 >;
 
 type TagType = ItemTag["type"];
@@ -446,14 +457,12 @@ export const FileReadsConfigSchema = Schema.Struct({
 });
 export type FileReadsConfig = typeof FileReadsConfigSchema.Type;
 
-export const ZOTERO_WEB_API_URL = "https://api.zotero.org";
-
 export const WebApiReadsConfigSchema = Schema.Struct({
   source: Schema.Literal("web-api"),
   apiKey: Schema.RedactedFromValue(Schema.String),
   baseUrl: Schema.String.pipe(
     Schema.optionalKey,
-    Schema.withDecodingDefaultKey(Effect.succeed(ZOTERO_WEB_API_URL)),
+    Schema.withDecodingDefaultKey(Effect.succeed(WEB_API_ORIGIN)),
   ),
   poolDirectory: Schema.String,
   zoteroLocale: Schema.optionalKey(Schema.String),
@@ -736,6 +745,11 @@ export class ZoteroReads extends RpcGroup.make(
   Rpc.make("Configure", { payload: ReadsConfigSchema }),
   Rpc.make("SearchIndexStatus", { success: SearchIndexStateSchema }),
   Rpc.make("Ping", {}),
+  Rpc.make("AttachmentFile", {
+    payload: { attachmentKey: Schema.String, ...snapshot },
+    success: Schema.NullOr(AttachmentFileSchema),
+    error: ReadError,
+  }),
   Rpc.make("AttachmentsByKeys", {
     payload: {
       libraryID: Schema.Int,

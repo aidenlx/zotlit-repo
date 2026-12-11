@@ -1,19 +1,10 @@
 import { it } from "@effect/vitest";
-import {
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Logger,
-  ManagedRuntime,
-  References,
-} from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime } from "effect";
 import { describe, expect } from "vitest";
 
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
-import { LogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { readsStub } from "@zotlit/zotero-reads/__fixtures__/reads.ts";
@@ -28,27 +19,10 @@ import { libraryTagNames, libraryTagNamesOf } from "./library-tag-names.ts";
 
 import { ReadRefusalNotice } from "#obsidian/library-source/read-feedback.ts";
 
-interface Logged {
-  level: string;
-  category: readonly string[];
-  annotations: Readonly<Record<string, unknown>>;
-}
-
-function captureLogs() {
-  const logged: Logged[] = [];
-  const layer = Logger.layer([
-    Logger.make(({ logLevel, fiber }) => {
-      logged.push({
-        level: logLevel,
-        category: fiber.getRef(LogCategory),
-        annotations: fiber.getRef(References.CurrentLogAnnotations),
-      });
-    }),
-  ]);
-  return { logged, layer };
-}
-
-const WARNING = { level: "Warn", category: ["database", "library-tag-names"] };
+const WARNING = {
+  level: "warning",
+  category: ["zotlit", "obsidian", "database", "library-tag-names"],
+};
 
 const GROUP_KEY = "ABCD2345g42";
 
@@ -161,18 +135,18 @@ describe("libraryTagNames", () => {
     Effect.gen(function* () {
       const failure = DbUnavailable.make({ message: "database unavailable" });
       const snapshot = snapshotOf(() => Effect.fail(failure));
-      const { logged, layer } = captureLogs();
+      using logs = captureLogRecords();
 
       const libraryTagNamesResult = yield* libraryTagNames(
         readsOf(ready, snapshot.api),
         GROUP_KEY,
-      ).pipe(Effect.provide(layer));
+      );
       expect(libraryTagNamesResult).toEqual([]);
-      expect(logged).toEqual([
-        {
+      expect(logs.records).toEqual([
+        objectContaining({
           ...WARNING,
-          annotations: { annotationKey: GROUP_KEY, error: failure },
-        },
+          properties: { annotationKey: GROUP_KEY, error: failure },
+        }),
       ]);
     }),
   );
@@ -183,24 +157,24 @@ describe("libraryTagNames", () => {
       const snapshot = snapshotOf(() =>
         cannotFail("The test makes the read crash", defect),
       );
-      const { logged, layer } = captureLogs();
+      using logs = captureLogRecords();
 
       const libraryTagNamesResult = yield* libraryTagNames(
         readsOf(ready, snapshot.api),
         GROUP_KEY,
-      ).pipe(Effect.provide(layer));
+      );
       expect(libraryTagNamesResult).toEqual([]);
-      expect(logged).toEqual([
-        {
+      expect(logs.records).toEqual([
+        objectContaining({
           ...WARNING,
-          annotations: {
+          properties: {
             annotationKey: GROUP_KEY,
             error: objectContaining({
               message: "The test makes the read crash",
               cause: defect,
             }),
           },
-        },
+        }),
       ]);
     }),
   );
@@ -228,16 +202,14 @@ describe("libraryTagNames", () => {
         () => Effect.succeed([{ libraryID: 7, groupID: 42 }]),
         () => Effect.interrupt,
       );
-      const { logged, layer } = captureLogs();
+      using logs = captureLogRecords();
 
       const exit = yield* Effect.exit(
-        libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY).pipe(
-          Effect.provide(layer),
-        ),
+        libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY),
       );
 
       expect(Exit.hasInterrupts(exit)).toBe(true);
-      expect(logged).toEqual([]);
+      expect(logs.records).toEqual([]);
     }),
   );
 
@@ -251,11 +223,9 @@ describe("libraryTagNames", () => {
             Effect.andThen(Effect.never),
           ),
       );
-      const { logged, layer } = captureLogs();
+      using logs = captureLogRecords();
       const lookup = yield* Effect.forkChild(
-        libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY).pipe(
-          Effect.provide(layer),
-        ),
+        libraryTagNames(readsOf(ready, snapshot.api), GROUP_KEY),
         { startImmediately: true },
       );
       yield* Deferred.await(reading);
@@ -264,7 +234,7 @@ describe("libraryTagNames", () => {
 
       const lookupResult = yield* Fiber.await(lookup);
       expect(Exit.hasInterrupts(lookupResult)).toBe(true);
-      expect(logged).toEqual([]);
+      expect(logs.records).toEqual([]);
     }),
   );
 });
@@ -280,18 +250,15 @@ it.effect("libraryTagNamesOf resolves an empty list after disposal", () =>
       () => Effect.succeed(["history"]),
     );
     const reads = readsOf(ready, snapshot.api);
-    const { logged, layer } = captureLogs();
+    using logs = captureLogRecords();
     const runtime = ManagedRuntime.make(
-      Layer.mergeAll(
-        Layer.effect(
-          ZoteroReads,
-          Effect.acquireRelease(Effect.succeed(reads), () =>
-            Effect.sync(() => {
-              open = false;
-            }),
-          ),
+      Layer.effect(
+        ZoteroReads,
+        Effect.acquireRelease(Effect.succeed(reads), () =>
+          Effect.sync(() => {
+            open = false;
+          }),
         ),
-        layer,
       ),
     );
     yield* Effect.promise(() => runtime.context());
@@ -305,14 +272,14 @@ it.effect("libraryTagNamesOf resolves an empty list after disposal", () =>
     const tagsAfterDispose = yield* Effect.promise(() => tagsOf(GROUP_KEY));
     expect(tagsAfterDispose).toEqual([]);
     const error: unknown = expect.any(DbUnavailable);
-    expect(logged).toEqual([
-      {
+    expect(logs.records).toEqual([
+      objectContaining({
         ...WARNING,
-        annotations: {
+        properties: {
           annotationKey: GROUP_KEY,
           error,
         },
-      },
+      }),
     ]);
   }),
 );

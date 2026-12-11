@@ -100,7 +100,13 @@ import { m } from "#paraglide/messages.js";
   <Step>
     ### 开启调试日志 [#turn-on-debug-logging]
 
-    将 <UiLabel name={m.settings_log_level_name()} /> 设置为 **debug**，然后开启 <UiLabel name={m.settings_log_to_file_name()} />。日志将追加到插件文件夹内的 `zotlit.log.jsonl` 中。
+    将 <UiLabel name={m.settings_log_level_name()} /> 设置为 **debug**，然后开启 <UiLabel name={m.settings_log_to_file_name()} />。日志将追加到插件文件夹内的 `zotlit.log.jsonl` 中。Obsidian 重启或更改日志级别后，该文件会保留已有记录，因此需要重启才能复现的问题也能记录下来。文件超过 2 MB 时，ZotLit 会删除最旧的记录，保留最新的 1 MB。
+
+  </Step>
+  <Step>
+    ### 清空日志文件 [#clear-the-log-file]
+
+    点击 <UiLabel name={m.settings_log_clear_name()} /> 并确认。ZotLit 会删除日志文件中已有的记录，这样你发送的存档就只包含接下来复现的问题。
 
   </Step>
   <Step>

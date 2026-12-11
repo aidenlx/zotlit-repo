@@ -11,6 +11,7 @@ export function printableCliHandler(handler: CliHandler): CliHandler {
   };
 }
 
+/** Takes `required` away from Obsidian, so that the decoder of the handler reports a missing flag. */
 export function handlerCheckedFlags(flags: CliFlags | null): CliFlags | null {
   if (flags === null) return null;
   return Object.fromEntries(

@@ -15,14 +15,13 @@ export {
 export {
   makeRequestPause,
   MAX_CONCURRENT_REQUESTS,
-  ZOTERO_API_BASE_URL,
   type RequestPause,
   type RequestPauses,
   type WebApiClientOptions,
-  type WebApiFetch,
 } from "./api-client.ts";
 export {
   downloadReplica,
+  MAX_OBJECTS_PER_REQUEST,
   OBJECTS_PER_REQUEST,
   type DownloadOptions,
   type DownloadReport,

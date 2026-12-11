@@ -1,6 +1,6 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { chownSync, existsSync, mkdirSync, statSync } from "node:fs";
-import { constants } from "node:os";
+import { constants, loadavg } from "node:os";
 import { resolve } from "node:path";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
@@ -9,7 +9,9 @@ import {
   ADMISSION_DEADLINE_MS,
   DESKTOP_WAIT_ENV,
   EXIT_ADMISSION_BLOCKED,
+  MEMORY_GATE_ENV,
   desktopStateDir,
+  lastGateStart,
 } from "@zotlit/config/memory-gate";
 import { admitMemoryRun } from "@zotlit/scripts/memory-admission";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
@@ -32,7 +34,7 @@ import {
   worktreeVolumeName,
 } from "./disk-gc.ts";
 import { HOLD_ENV, HOLD_FILE } from "./hold-mode.ts";
-import { E2E_PERFORMANCE_ENV } from "./performance-mode.ts";
+import { E2E_PERFORMANCE_ENV, otherMachine } from "./performance-mode.ts";
 import { formatRepeatReport, writeRepeatReport } from "./repeat-report.ts";
 import {
   E2E_RESULTS_ENV,
@@ -68,7 +70,9 @@ Set ${VNC_ENV}=<port> to watch over VNC at 127.0.0.1. Evidence goes to .scratch/
 
 Set ${IMAGE_ARCHIVE_ENV}=<path> to load a saved image when the local image is absent and save the pinned image when the archive is absent or the loaded archive did not contain it.
 
-Set ${DESKTOP_WAIT_ENV}=<duration> to change the Memory Gate admission deadline (default ${ADMISSION_DEADLINE_MS / 60_000} min). Exit ${EXIT_ADMISSION_BLOCKED} means blocked at admission. The launcher returns the run's exit status.`,
+Set ${DESKTOP_WAIT_ENV}=<duration> to change the Memory Gate admission deadline (default ${ADMISSION_DEADLINE_MS / 60_000} min). Exit ${EXIT_ADMISSION_BLOCKED} means blocked at admission.
+
+\`pnpm e2e:performance\` sets ${E2E_PERFORMANCE_ENV}=1 to enforce the timing limits. It starts only on the reference machine and while no other admitted run is running. It exits ${EXIT_ADMISSION_BLOCKED} with no verdict on another machine, or when another run starts beside it. The launcher returns the run's exit status.`,
   );
 if (launcherArgs.length === 1 && ["--help", "-h"].includes(launcherArgs[0]!)) {
   help.showHelp("log");
@@ -90,6 +94,36 @@ if (parsed.kind === "usage") {
   process.exit(2);
 }
 const { repeat, vitestArgs } = parsed;
+
+const performanceRun = process.env[E2E_PERFORMANCE_ENV] === "1";
+function reportNoVerdict(reason: string) {
+  console.error(
+    `No verdict on the timing limits: ${reason} Exit ${EXIT_ADMISSION_BLOCKED}.`,
+  );
+  process.exitCode = EXIT_ADMISSION_BLOCKED;
+}
+function reportLoad(when: string) {
+  console.log(
+    `Load average ${when} the run: ${loadavg()
+      .map((load) => load.toFixed(2))
+      .join(" ")}`,
+  );
+}
+if (performanceRun) {
+  const other = otherMachine({
+    model:
+      process.platform === "darwin"
+        ? execFileSync("sysctl", ["-n", "hw.model"], {
+            encoding: "utf8",
+          }).trim()
+        : `${process.platform} ${process.arch}`,
+    dockerCpus: Number(docker(["info", "--format", "{{.NCPU}}"])),
+  });
+  if (other) {
+    reportNoVerdict(other);
+    process.exit();
+  }
+}
 
 function removeStaleRuns(worktree: string): number {
   const rows = docker([
@@ -143,7 +177,15 @@ try {
 }
 passDiskGate("pnpm e2e", workspaceRoot);
 
-await admitMemoryRun();
+const admitted = await admitMemoryRun({ alone: performanceRun });
+if (performanceRun && !admitted) {
+  reportNoVerdict(
+    `the Memory Gate was skipped, so nothing shows that this run is alone. Run it without ${MEMORY_GATE_ENV}=off and outside another gated command.`,
+  );
+  process.exit();
+}
+const gateStart = lastGateStart();
+if (performanceRun) reportLoad("before");
 
 const worktree = worktreeId(workspaceRoot);
 const liveRuns = removeStaleRuns(worktree);
@@ -244,4 +286,10 @@ child.on("exit", (code, signal) => {
     signal === null
   )
     console.log(formatRepeatReport(writeRepeatReport(results, repeat)));
+  if (!performanceRun) return;
+  reportLoad("after");
+  if (String(lastGateStart()) !== String(gateStart))
+    reportNoVerdict(
+      "another run started during the measurement. Run it again.",
+    );
 });

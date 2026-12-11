@@ -23,6 +23,7 @@ export const readLiveText = Effect.fnUntraced(function* (file: TFile) {
   return yield* (yield* Vault).cachedRead(file);
 });
 
+/** `processLiveText` of `live-text.ts` over the capability tags; its rules on the view, the save and `fn` apply here. */
 export const processLiveText = Effect.fn("processLiveText")(function* (
   file: TFile,
   fn: (text: string) => string,

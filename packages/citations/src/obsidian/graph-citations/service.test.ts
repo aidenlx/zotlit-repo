@@ -2,17 +2,7 @@ import type { CitationOccurrence } from "#obsidian/citation-index/scan.ts";
 import type { CitationIndexEvent } from "#obsidian/citation-index/service.ts";
 import type { NavigationPane } from "#obsidian/citekey-navigation/index.ts";
 import { it } from "@effect/vitest";
-import {
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Logger,
-  References,
-  Scope,
-  Stream,
-} from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { around } from "monkey-around";
 import type {
@@ -603,12 +593,6 @@ interface FixtureOptions {
 
 const SETTLE = "150 millis";
 
-const warnings = Logger.make(({ logLevel, message, fiber }) => {
-  if (logLevel !== "Warn") return;
-  const text: unknown = Array.isArray(message) ? message[0] : message;
-  warn(String(text), fiber.getRef(References.CurrentLogAnnotations));
-});
-
 const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
   const listeners = new Map<string, Set<(...data: unknown[]) => unknown>>();
   const leaves: WorkspaceLeaf[] = [];
@@ -792,7 +776,6 @@ const makeFixture = Effect.fnUntraced(function* (options: FixtureOptions = {}) {
           Layer.mock(ShowInLibrary, { show: showInLibrary }),
           Layer.mock(CitationPopover, citationPopover),
           settings.layer,
-          Logger.layer([warnings]),
         ),
       ),
     ),

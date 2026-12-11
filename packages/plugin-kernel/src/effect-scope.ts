@@ -18,6 +18,13 @@ export function isScopeClosed(scope: Scope.Scope): boolean {
   return scope.state._tag === "Closed";
 }
 
+/**
+ * `close` runs through the kernel's own runner, so that a cleanup failure reaches
+ * the plugin log. It takes no runner from the caller:
+ * the ZoteroReads lease can close after unload through `FinalizationRegistry`,
+ * where a disposed bridge returns an interrupt Exit. A capture logger that a
+ * test supplies to the caller therefore gets no record of a failed close.
+ */
 export function openScope(): {
   scope: Scope.Closeable;
   close: () => Promise<void>;

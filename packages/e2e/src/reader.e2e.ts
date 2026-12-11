@@ -12,6 +12,7 @@ import { stringMatching } from "@zotlit/shared/__fixtures__/matchers";
 
 import { prepareRunWindow } from "./background-throttling.ts";
 import { obRun, obRunUntil } from "./obsidian-cli.ts";
+import type { OpenMenu } from "./page-helpers.ts";
 import type {
   FileExplorerView,
   PagePdfReaderView,
@@ -287,25 +288,18 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         await page.until("the linked page", () =>
           reader.state.get().pageIndex === 4 ? true : false,
         );
-        page.press(
-          view.containerEl.querySelector<HTMLElement>(
-            '.view-header [aria-label="More options"]',
+        const menu = await page.menu("the reader view's More options", () =>
+          page.press(
+            view.containerEl.querySelector<HTMLElement>(
+              '.view-header [aria-label="More options"]',
+            ),
+            "the reader view's More options",
           ),
-          "the reader view's More options",
         );
-        await page.menuReady();
-        const items = [
-          ...view.containerEl.doc.querySelectorAll<HTMLElement>(
-            ".menu .menu-item",
-          ),
-        ];
-        const titles = items
-          .map((item) => item.textContent)
+        const titles = menu.rows
+          .map((row) => row.label)
           .filter((title) => entries.includes(title));
-        page.press(
-          items.find((item) => item.textContent === "Fit height"),
-          "Fit height",
-        );
+        menu.press("Fit height");
         return {
           subpath: typeof subpath === "string" ? subpath : null,
           sameReader: view.reader === reader,
@@ -672,31 +666,22 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const selected = selection.toString();
           const span = startNode.parentElement!;
           const box = span.getBoundingClientRect();
-          span.dispatchEvent(
-            new MouseEvent("contextmenu", {
-              bubbles: true,
-              cancelable: true,
-              clientX: box.left + 1,
-              clientY: box.top + box.height / 2,
-              button: 2,
-            }),
-          );
-          const item = await page.until(
-            "Copy link to selection",
+          const menu = await page.menu(
+            "the text menu",
             () =>
-              [
-                ...layer.ownerDocument.querySelectorAll<HTMLElement>(
-                  ".menu .menu-item",
-                ),
-              ].find(
-                (entry) =>
-                  entry.querySelector(".menu-item-title")?.textContent ===
-                  "Copy link to selection",
-              ) ?? null,
+              span.dispatchEvent(
+                new MouseEvent("contextmenu", {
+                  bubbles: true,
+                  cancelable: true,
+                  clientX: box.left + 1,
+                  clientY: box.top + box.height / 2,
+                  button: 2,
+                }),
+              ),
             20000,
           );
           await navigator.clipboard.writeText("");
-          page.press(item, "Copy link to selection");
+          menu.press("Copy link to selection");
           const link = await page.until("the copied link", () =>
             navigator.clipboard.readText(),
           );
@@ -831,16 +816,15 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
         )!;
         const third = await shown("excerpt-rendering.pdf#height=300");
         first.embed.scrollIntoView({ block: "start", behavior: "instant" });
-        page.press(
-          first.embed.querySelector<HTMLElement>(
-            '[data-zpr-slot="toolbar-end"] [aria-label="More options"]',
+        const { rows } = await page.menu("the embed's More options", () =>
+          page.press(
+            first.embed.querySelector<HTMLElement>(
+              '[data-zpr-slot="toolbar-end"] [aria-label="More options"]',
+            ),
+            "the embed's More options",
           ),
-          "the embed's More options",
         );
-        await page.menuReady();
-        const menu = [
-          ...root.doc.querySelectorAll(".menu .menu-item-title"),
-        ].map((title) => title.textContent);
+        const menu = rows.map((row) => row.label);
         await page.trusted(root.win).key("Escape");
         const embeds = {
           pageHeight:
@@ -1472,25 +1456,8 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const part = <T extends HTMLElement = HTMLButtonElement>(
             name: string,
           ) => bar.querySelector<T>(`[data-zpr-part="${name}"]`)!;
-          const menuTitles = async () => {
-            await page.menuReady();
-            return [...activeDocument.querySelectorAll(".menu .menu-item")].map(
-              (item) =>
-                item.querySelector(".menu-item-title")?.textContent ?? "",
-            );
-          };
-          const choose = (title: string) =>
-            page.press(
-              [
-                ...activeDocument.querySelectorAll<HTMLElement>(
-                  ".menu .menu-item",
-                ),
-              ].find(
-                (item) =>
-                  item.querySelector(".menu-item-title")?.textContent === title,
-              ),
-              `the menu item ${title}`,
-            );
+          const menuOf = (name: "sidebar-menu" | "display-menu") =>
+            page.menu(name, () => page.press(part(name), name));
           const sidebar = () =>
             reader.root.querySelector<HTMLElement>('[data-zpr-part="sidebar"]');
           const shown = (element: HTMLElement | null) =>
@@ -1512,9 +1479,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             "the sidebar to close",
             () => !reader.state.get().sidebar.open && !shown(sidebar()),
           );
-          page.press(part("sidebar-menu"), "the sidebar menu");
-          const sidebarMenu = await menuTitles();
-          choose("Table of contents");
+          const panels = await menuOf("sidebar-menu");
+          const sidebarMenu = panels.rows.map((row) => row.label);
+          panels.press("Table of contents");
           await page.until(
             "the outline panel",
             () =>
@@ -1541,8 +1508,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const zoomedOut = await pressUntilOff("zoom-out");
           const zoomedIn = await pressUntilOff("zoom-in");
 
-          page.press(part("display-menu"), "the display menu");
-          const displayMenu = await menuTitles();
+          const displayMenu = (await menuOf("display-menu")).rows.map(
+            (row) => row.label,
+          );
           await page.trusted(view.containerEl.win).key("Escape");
           await page.until(
             "the display menu to close",
@@ -1560,15 +1528,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               () => reader.root.classList.contains("mod-themed"),
             ],
           ] as const) {
-            page.press(part("display-menu"), "the display menu");
-            await page.menuReady();
-            choose(title);
+            (await menuOf("display-menu")).press(title);
             await reader.settled();
             display[title] = read();
           }
-          page.press(part("display-menu"), "the display menu");
-          await page.menuReady();
-          choose("Adapt to theme");
+          (await menuOf("display-menu")).press("Adapt to theme");
           await reader.settled();
 
           const trigger = part("display-menu");
@@ -1610,9 +1574,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             value: input().value,
             count: count(),
           };
-          page.press(part("display-menu"), "the display menu");
-          await page.menuReady();
-          choose("Show page labels");
+          (await menuOf("display-menu")).press("Show page labels");
           await page.until("the number input", () => input().type === "number");
           await enter("3");
           const byNumber = {
@@ -1746,22 +1708,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               clickCount: 1,
             });
             await shown;
-            return page.until("the context menu", () => {
-              const items = [
-                ...activeDocument.querySelectorAll<HTMLElement>(
-                  ".menu .menu-item",
-                ),
-              ];
-              return items.length > 0 ? items : null;
-            });
           };
-          const titleOf = (item: HTMLElement) =>
-            item.querySelector(".menu-item-title")?.textContent ?? "";
-          const copyFrom = async (items: HTMLElement[], title: string) => {
-            page.press(
-              items.find((item) => titleOf(item) === title),
-              title,
-            );
+          const contextMenu = (element: Element) =>
+            page.menu("the context menu", () => rightClick(element));
+          const copyFrom = async (menu: OpenMenu, title: string) => {
+            menu.press(title);
             return page.until(`the copied ${title}`, () =>
               win.navigator.clipboard.readText(),
             );
@@ -1785,9 +1736,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const labels = thumbnails.map(
             (thumbnail) => thumbnail.querySelector("span")?.textContent ?? "",
           );
-          const pageMenu = await rightClick(thumbnails[1]!);
+          const pageMenu = await contextMenu(thumbnails[1]!);
           const pageLink = {
-            titles: pageMenu.map(titleOf),
+            titles: pageMenu.rows.map((row) => row.label),
             copied: await copyFrom(pageMenu, "Copy link to page 2"),
           };
           page.press(thumbnails[2], "the third thumbnail");
@@ -1813,23 +1764,15 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             () => rows().filter((row) => row.label !== null).length === 2,
           );
           const before = rows();
-          page.press(
-            reader.root.querySelector<HTMLElement>(
-              '[data-zpr-part="sidebar-menu"]',
-            ),
-            "the sidebar menu",
-          );
-          await page.menuReady();
-          page.press(
-            [
-              ...activeDocument.querySelectorAll<HTMLElement>(
-                ".menu .menu-item",
+          const sidebarMenu = await page.menu("the sidebar menu", () =>
+            page.press(
+              reader.root.querySelector<HTMLElement>(
+                '[data-zpr-part="sidebar-menu"]',
               ),
-            ].find(
-              (item) => titleOf(item) === "Reveal page in table of contents",
+              "the sidebar menu",
             ),
-            "Reveal page in table of contents",
           );
+          sidebarMenu.press("Reveal page in table of contents");
           const revealed = await page.until(
             "the revealed section and its page label",
             () => {
@@ -1844,9 +1787,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               '[data-zpr-part="outline-item"]',
             ),
           ][0]!;
-          const sectionMenu = await rightClick(introduction);
+          const sectionMenu = await contextMenu(introduction);
           const sectionLink = {
-            titles: sectionMenu.map(titleOf),
+            titles: sectionMenu.rows.map((row) => row.label),
             copied: await copyFrom(sectionMenu, "Copy link to “Introduction”"),
           };
 
@@ -2454,8 +2397,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           const span = [
             ...first.div.querySelectorAll<HTMLElement>(".textLayer span"),
           ].find((node) => node.textContent === "The fox and the Fox.")!;
-          const titleOf = (item: HTMLElement) =>
-            item.querySelector(".menu-item-title")?.textContent ?? "";
           const select = () => {
             const node = span.firstChild!;
             const range = win.document.createRange();
@@ -2466,7 +2407,7 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             selection.addRange(range);
             return range.getBoundingClientRect();
           };
-          const menuOf = async () => {
+          const rightClick = async () => {
             const rect = select();
             const point = {
               x: Math.round((rect.left + rect.width / 2) * zoom),
@@ -2491,14 +2432,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               clickCount: 1,
             });
             await shown;
-            return page.until("the text menu", () => {
-              const items = [
-                ...activeDocument.querySelectorAll<HTMLElement>(
-                  ".menu .menu-item",
-                ),
-              ];
-              return items.length > 0 ? items : null;
-            });
           };
           const copied: Record<string, string> = {};
           let titles: string[] = [];
@@ -2508,12 +2441,9 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             "Copy link to selection",
           ]) {
             await win.navigator.clipboard.writeText("");
-            const items = await menuOf();
-            titles = items.map(titleOf);
-            page.press(
-              items.find((item) => titleOf(item) === title),
-              title,
-            );
+            const menu = await page.menu("the text menu", rightClick);
+            titles = menu.rows.map((row) => row.label);
+            menu.press(title);
             copied[title] = await page.until(`the copied ${title}`, () =>
               win.navigator.clipboard.readText(),
             );
@@ -2637,8 +2567,6 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
               box.top + rendered.div.clientTop + top,
             ] as const;
           };
-          const titleOf = (item: HTMLElement) =>
-            item.querySelector(".menu-item-title")?.textContent ?? "";
 
           const first = (await reader.whenRendered(0))!;
           const internal = await page.until("the link to page three", () =>
@@ -2724,20 +2652,11 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
           for (const title of ["Copy annotation", "Copy link to annotation"]) {
             await win.navigator.clipboard.writeText("");
             const [mx, my] = await pdfPoint(1, 205, 604);
-            await press(mx, my, "right");
-            const items = await page.until("the annotation menu", () => {
-              const found = [
-                ...activeDocument.querySelectorAll<HTMLElement>(
-                  ".menu .menu-item",
-                ),
-              ];
-              return found.length > 0 ? found : null;
-            });
-            titles = items.map(titleOf);
-            page.press(
-              items.find((item) => titleOf(item) === title),
-              title,
+            const open = await page.menu("the annotation menu", () =>
+              press(mx, my, "right"),
             );
+            titles = open.rows.map((row) => row.label);
+            open.press(title);
             menu[title] = await page.until(`the copied ${title}`, () =>
               win.navigator.clipboard.readText(),
             );
@@ -3326,16 +3245,15 @@ describe.skipIf(!reachable)("ZotLit Reader alone", () => {
             )
             .catch(() => false);
           onePage.found.scrollIntoView({ block: "start", behavior: "instant" });
-          page.press(
-            onePage.found.querySelector<HTMLElement>(
-              '[data-zpr-slot="toolbar-end"] [aria-label="More options"]',
+          const { rows } = await page.menu("the embed's More options", () =>
+            page.press(
+              onePage.found.querySelector<HTMLElement>(
+                '[data-zpr-slot="toolbar-end"] [aria-label="More options"]',
+              ),
+              "the embed's More options",
             ),
-            "the embed's More options",
           );
-          await page.menuReady();
-          const menu = [
-            ...root.doc.querySelectorAll(".menu .menu-item-title"),
-          ].map((title) => title.textContent);
+          const menu = rows.map((row) => row.label);
           await page.trusted(win).key("Escape");
           const embeds = {
             secondAtPage2,

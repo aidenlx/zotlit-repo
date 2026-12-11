@@ -61,6 +61,10 @@ export class ShellSettingTab extends PluginSettingTab {
     return this.#ctx.tab.sync(controlValue(this.#features, key));
   }
 
+  /**
+   * Obsidian awaits the write before it refreshes visibility and enabled state,
+   * and it shows no notice for a failed write, so this reports the failure.
+   */
   override setControlValue(key: string, value: unknown): Promise<void> {
     return this.#ctx.tab.run(
       writeControlValue(this.#features, key, value),

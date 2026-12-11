@@ -1,16 +1,22 @@
-import { afterEach, beforeEach, expect } from "vitest";
+import { beforeEach, expect } from "vitest";
 
-import { leftOpen } from "./case-leftovers.ts";
+import type { VaultState } from "./case-leftovers.ts";
+import { leftOpen, takeBack, vaultState } from "./case-leftovers.ts";
+import { captureContainerWindows } from "./container-screenshot.ts";
+import { dedicatedDesktop } from "./dedicated-desktop.ts";
 import {
   cli,
   refuseRunVaultCalls,
   RunVaultStoppedError,
 } from "./obsidian-cli.ts";
+import { e2eResultsDir } from "./results-dir.ts";
 
 interface GuardedCase {
   task: {
+    id: string;
     fullName: string;
     file: { filepath: string };
+    fails?: boolean;
     result?: { state?: string; errors?: readonly unknown[] };
   };
 }
@@ -70,52 +76,102 @@ export function createRunVaultGuard(
   vaultId: () => string,
   {
     leftovers = true,
+    restore = "tabs and files",
   }: {
     /**
      * Check after each case for menus, dialogs and popovers left open.
      * @default true
      */
     leftovers?: boolean;
+    /**
+     * What the guard takes back after each case, a failed one included: it
+     * closes the extra tabs and deletes the new files. Use `"tabs"` where a
+     * later case reads a file of an earlier one, and `"nothing"` where a later
+     * case also uses its tab.
+     * @default "tabs and files"
+     */
+    restore?: "tabs and files" | "tabs" | "nothing";
   } = {},
 ): {
-  before: (context: GuardedCase) => void;
+  before: (context: GuardedCase) => Promise<void>;
   after: (context: GuardedCase) => Promise<void>;
 } {
   refuseRunVaultCalls((vault) =>
     stoppedError(expect.getState().testPath ?? "", vault),
   );
+  let found: VaultState | undefined;
+  let deleted: string[] = [];
+  const restoreTo = async (vault: string, state: VaultState) => {
+    const result = await takeBack(vault, state, {
+      keepFiles: restore === "tabs",
+    });
+    deleted = result.deleted;
+    return result.standing;
+  };
   return {
-    before({ task }) {
-      const stopped = stoppedError(task.file.filepath, vaultId());
+    async before({ task }) {
+      found = undefined;
+      const vault = vaultId();
+      const stopped = stoppedError(task.file.filepath, vault);
       if (stopped) throw stopped;
+      if (restore === "nothing") return;
+      const state = await vaultState(vault);
+      const late = deleted.filter((path) => Object.hasOwn(state.files, path));
+      for (const path of late) delete state.files[path];
+      found = state;
+      // A late write of the last case brought a deleted file back.
+      if (late.length > 0)
+        expect(
+          await restoreTo(vault, found),
+          "tabs and files of the last case that the guard could not take back",
+        ).toEqual([]);
     },
     async after({ task }) {
       const file = task.file.filepath;
       const vault = vaultId();
       if (stops.has(stopKey(file, vault))) return;
-      const noReply: unknown[] = [];
-      if (leftovers) {
-        const left = await leftOpen(vault).then(
-          (list) => ({ answered: true as const, list }),
-          (error: unknown) => ({ answered: false as const, error }),
+      if (dedicatedDesktop() && task.result?.state === "fail" && !task.fails)
+        await captureContainerWindows(e2eResultsDir(), task.id).catch(
+          (error: unknown) => {
+            console.warn(
+              `Could not capture a Run Container window: ${String(error)}`,
+            );
+          },
         );
-        if (left.answered) {
-          expect(
-            left.list,
-            "menus, dialogs and popovers the case left open",
-          ).toEqual([]);
-          return;
-        }
-        noReply.push(left.error);
-      } else if (task.result?.state !== "fail") return;
-      if (await answers(vault)) {
-        if (noReply.length > 0)
-          throw new Error("The leftovers check got no reply", {
-            cause: noReply[0],
-          });
+      if (!leftovers && !found && task.result?.state !== "fail") return;
+      const [open] = await Promise.allSettled([
+        leftovers ? leftOpen(vault) : [],
+      ]);
+      const [standing] = await Promise.allSettled([
+        found ? restoreTo(vault, found) : [],
+      ]);
+      const left: string[] = [];
+      const unfinished: unknown[] = [];
+      if (open.status === "rejected") unfinished.push(open.reason);
+      else left.push(...open.value.map((name) => `left open: ${name}`));
+      if (standing.status === "rejected") unfinished.push(standing.reason);
+      else
+        left.push(...standing.value.map((name) => `not taken back: ${name}`));
+      if ((leftovers || found) && unfinished.length === 0) {
+        if (left.length > 0)
+          throw new Error(
+            ["The case left something in the vault", ...left].join("\n  "),
+          );
         return;
       }
-      const failure = [...(task.result?.errors ?? []), ...noReply]
+      if (await answers(vault)) {
+        if (unfinished.length > 0)
+          throw new Error(
+            [
+              "The leftovers check or the restore did not finish",
+              ...unfinished.map((error) => describeError(error, "  ")),
+              ...left.map((name) => `  ${name}`),
+            ].join("\n"),
+            { cause: unfinished[0] },
+          );
+        return;
+      }
+      const failure = [...(task.result?.errors ?? []), ...unfinished]
         .map((error) => `- ${describeError(error, "  ").slice(2)}`)
         .join("\n");
       stops.set(stopKey(file, vault), { caseName: task.fullName, failure });
@@ -130,6 +186,9 @@ export function registerRunVaultGuard(
   ...args: Parameters<typeof createRunVaultGuard>
 ): void {
   const guard = createRunVaultGuard(...args);
-  beforeEach(guard.before);
-  afterEach(guard.after);
+  beforeEach((context) => {
+    // Runs after the `afterEach` hooks, so a held run shows what the case left.
+    context.onTestFinished(() => guard.after(context));
+    return guard.before(context);
+  });
 }

@@ -1,9 +1,10 @@
 import { ZOTERO_VOCABULARY } from "@zotlit/zotero-types/vocabulary";
-import type { WebApiGroup } from "@zotlit/zotero-types/web-api";
+import type { Group as WebApiGroup } from "@zotlit/zotero-api";
 
 import type {
   FakeItemInput,
   FakeLibrary,
+  FakeStoredFile,
   FakeZoteroApi,
 } from "./fake-zotero-api.ts";
 
@@ -918,6 +919,20 @@ function rects(random: Random, count: number): number[][] {
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
+export function storedFile(data: FakeItemInput): FakeStoredFile | undefined {
+  const { md5, linkMode, contentType } = data;
+  if (
+    typeof md5 !== "string" ||
+    (linkMode !== "imported_file" && linkMode !== "imported_url")
+  )
+    return undefined;
+  if (contentType === "text/html") return { zip: true };
+  const digits = Number.parseInt(md5.slice(0, 7), 16);
+  const syncsThroughWebDav = digits % 8 === 0;
+  if (syncsThroughWebDav) return undefined;
+  return { size: 40_000 + (digits % 30_000_000) };
+}
+
 export function annotationItem(
   generated: GeneratedLibrary,
   {
@@ -1277,6 +1292,7 @@ export function fillLibrary(
           ...(random.chance(shape.trashShare / 4) && { deleted: 1 }),
         },
         meta(),
+        { file: storedFile(child) },
       );
     for (const document of documents)
       for (const annotation of annotationsFor(generated, document))

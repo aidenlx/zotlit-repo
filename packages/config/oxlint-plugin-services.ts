@@ -513,6 +513,44 @@ export const layerStreamConsumer: Rule = {
   },
 };
 
+function isStreamRunForEach(node: AstNode | undefined): boolean {
+  if (node?.type !== "CallExpression") return false;
+  const { callee } = node;
+  return (
+    callee?.type === "MemberExpression" &&
+    callee.object?.type === "Identifier" &&
+    callee.object.name === "Stream" &&
+    callee.property?.type === "Identifier" &&
+    callee.property.name === "runForEach"
+  );
+}
+
+export const noHandSubscribe: Rule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow running Stream.runForEach through runFork to subscribe from plain code.",
+    },
+    messages: {
+      subscribe:
+        "Subscribe with `bridge.subscribe(stream, callback)` when you hold the plugin runtime's bridge, or `subscribe(runtime, stream, callback)` from @zotlit/plugin-kernel/effect-stream.ts when you hold a runtime; an Effect consumer in a layer uses `forkEach` (policies/events.md).",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const callee = node.callee as AstNode;
+        if (calledName(callee) !== "runFork") return;
+        const [effect] = node.arguments as readonly AstNode[];
+        if (isStreamRunForEach(effect))
+          context.report({ node, messageId: "subscribe" });
+      },
+    };
+  },
+};
+
 const CAUSE_OR_EXIT = new Set(["Cause", "Exit"]);
 
 export const interruptPredicate: Rule = {
@@ -1142,6 +1180,7 @@ export default {
     "interrupt-predicate": interruptPredicate,
     "layer-stream-consumer": layerStreamConsumer,
     "no-default-runtime": noDefaultRuntime,
+    "no-hand-subscribe": noHandSubscribe,
     "no-legacy-service": noLegacyService,
     "no-nanoevents": noNanoevents,
     "no-plain-service-adapters": noPlainServiceAdapters,

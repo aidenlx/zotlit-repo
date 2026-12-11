@@ -20,8 +20,10 @@ type VaultEvent = "create" | "modify" | "rename" | "delete";
 type VaultCallback = (...args: unknown[]) => void;
 
 export class MockVault implements VaultSource {
-  getConfig(_key: string): boolean {
-    return false;
+  getConfig(key: "attachmentFolderPath"): string;
+  getConfig(key: string): boolean;
+  getConfig(key: string): string | boolean {
+    return key === "attachmentFolderPath" ? "/" : false;
   }
   readonly root = makeFolder("", null, this);
   readonly files = new Map<string, TFile>();

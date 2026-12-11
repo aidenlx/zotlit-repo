@@ -28,6 +28,8 @@ yarn-error.log*
 tests/fixture-vault-*/
 tests/try/
 
+# Ignored here, before the first build writes its own ignore file, so that Git
+# status and the Turbo input hashes agree on fresh and built worktrees.
 project.inlang/*
 !project.inlang/settings.json
 

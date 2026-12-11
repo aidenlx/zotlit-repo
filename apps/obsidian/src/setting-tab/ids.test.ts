@@ -225,3 +225,35 @@ it.each(DEEP_LINKED_ROWS)(
     });
   },
 );
+
+const SETTINGS_WORD =
+  /(?<![\p{L}\p{N}_])(?:settings|options)(?![\p{L}\p{N}_])/iu;
+
+function groupHeadings(items: readonly SettingDefinitionItem[]): string[] {
+  return items.flatMap((item) =>
+    "type" in item
+      ? [
+          ...(item.type !== "page" && item.heading ? [item.heading] : []),
+          ...(item.items ? groupHeadings(item.items) : []),
+        ]
+      : [],
+  );
+}
+
+it.each([
+  ["desktop", realTree],
+  ["Mobile", mobileTree],
+] as const)(
+  "names each group heading of the %s tab by its subject",
+  (_, tree) => {
+    for (const heading of groupHeadings(tree(ctx()))) {
+      const subject = heading.trim().toLowerCase();
+      expect(
+        SETTINGS_WORD.test(heading) ||
+          subject === "general" ||
+          subject === "zotlit",
+        `Heading "${heading}": name its subject, as "Advanced"; leave out "settings", "options", "General" and the plugin name.`,
+      ).toBe(false);
+    }
+  },
+);

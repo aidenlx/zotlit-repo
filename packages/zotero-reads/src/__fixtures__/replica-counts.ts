@@ -22,7 +22,7 @@ import {
   getNoteItemIDsByCollection,
   getNotesByKey,
 } from "@zotlit/db";
-import publicGroup from "@zotlit/db/replica/web-api-public-group.json" with { type: "json" };
+import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
 import { ItemQueryDatabase } from "@zotlit/db/item-query";
 import { WAVE_SIZE } from "@zotlit/db/replica";
 import { collectQuery, consumeQuery, ITEMS } from "@zotlit/item-query";

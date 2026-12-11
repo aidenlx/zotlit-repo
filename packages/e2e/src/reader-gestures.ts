@@ -218,7 +218,7 @@ export async function expectEditorKeepsSelections(
     const gesture = async (kind: "double" | "drag" | "context" | "all") => {
       await obRun(
         vaultId,
-        ({ page }, { kind }) => {
+        async ({ page }, { kind }) => {
           const send = (
             type: string,
             { x, y }: { x: number; y: number },
@@ -282,10 +282,10 @@ export async function expectEditorKeepsSelections(
           if (kind === "context")
             send("contextmenu", at(1, 2), { button: 2, buttons: 2 });
           if (kind === "all") {
-            const menu = [
-              ...document.querySelectorAll(".menu .menu-item"),
-            ].find((item) => item.textContent.trim() === "Select all")!;
-            const box = menu.getBoundingClientRect();
+            const menu = await page.menu("the editor menu");
+            const box = menu.rows
+              .find((row) => row.label === "Select all")!
+              .el.getBoundingClientRect();
             press(
               { x: box.left + box.width / 2, y: box.top + box.height / 2 },
               1,
@@ -312,15 +312,6 @@ export async function expectEditorKeepsSelections(
     await selected("ello wo");
     await type();
     await gesture("context");
-    await obRunUntil(
-      vaultId,
-      () =>
-        [...document.querySelectorAll(".menu .menu-item")].some(
-          (item) => item.textContent.trim() === "Select all",
-        ),
-      undefined,
-      { what: "Select all menu item" },
-    );
     await gesture("all");
     await selected("hello world");
   } finally {

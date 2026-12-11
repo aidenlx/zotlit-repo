@@ -29,7 +29,7 @@ export {
   type WriterOptions,
 } from "./writer.ts";
 export { WAVE_SIZE, waves } from "./wave.ts";
-export { closeBuild, closeState, SEARCH_RANGE } from "./close.ts";
+export { closeBuild, closeState, MEMBER_RANGE, SEARCH_RANGE } from "./close.ts";
 export {
   appendInbox,
   beginLibraryPass,

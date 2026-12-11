@@ -1,4 +1,4 @@
-import type { WorkspaceLeaf } from "obsidian";
+import type { WorkspaceContainer, WorkspaceLeaf } from "obsidian";
 import type { MouseEvent as ReactMouseEvent } from "react";
 
 import type { E2eServices } from "@zotlit/obsidian/e2e";
@@ -40,6 +40,21 @@ export interface NoteQueryView {
 export type QueryViewElement = HTMLElement & {
   zotlitQueryView?: QueryView;
 };
+export interface MenuRow {
+  label: string;
+  el: HTMLElement;
+  checked: boolean;
+  disabled: boolean;
+}
+
+export interface OpenMenu {
+  el: HTMLElement;
+  rows: MenuRow[];
+  press(label: string): void;
+  submenu(label: string): Promise<OpenMenu>;
+  close(): Promise<void>;
+}
+
 export interface PageScratch {
   windowBeforeReload?: boolean;
 }
@@ -306,10 +321,58 @@ export function createPageHelpers(
   function closePopovers(doc: Document) {
     doc.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   }
-  function menuReady(): Promise<string> {
-    return new Promise((resolve) =>
-      activeWindow.setTimeout(() => resolve("ready"), 0),
+  function openMenus(): HTMLElement[] {
+    return [
+      ...new Set([...windowDocuments(), app.setting.containerEl.doc]),
+    ].flatMap((doc) => [...doc.querySelectorAll<HTMLElement>(".menu")]);
+  }
+  async function menu(
+    what: string,
+    open?: () => unknown,
+    timeout = 10_000,
+  ): Promise<OpenMenu> {
+    const before = new Set(open ? openMenus() : []);
+    await open?.();
+    const el = await until(
+      `${what} opens`,
+      () => openMenus().findLast((shown) => !before.has(shown)),
+      timeout,
     );
+    // Obsidian shows a Menu and binds its keys in a timer of the main window, also for a menu in a pop-out. A press before that timer leaves the keys bound with no menu.
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    const rows = Array.from(
+      el.querySelectorAll<HTMLElement>(".menu-item"),
+      (row) => ({
+        label: row.querySelector(".menu-item-title")?.textContent.trim() ?? "",
+        el: row,
+        checked: row.classList.contains("mod-checked"),
+        disabled: row.classList.contains("is-disabled"),
+      }),
+    );
+    const pressRow = (label: string) => {
+      const row = rows.find((each) => each.label === label);
+      if (!row)
+        throw new Error(
+          `Missing: ${label} in ${what} (${rows.map((each) => each.label).join(", ")})`,
+        );
+      press(row.el, label);
+    };
+    return {
+      el,
+      rows,
+      press: pressRow,
+      submenu: (label) =>
+        menu(`${what}: ${label}`, () => pressRow(label), timeout),
+      close: async () => {
+        while (el.isConnected) {
+          const open = openMenus().length;
+          activeDocument.body.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+          );
+          await until(`${what} closes`, () => openMenus().length < open);
+        }
+      },
+    };
   }
   function windowDocuments(): Document[] {
     const docs = new Set([document]);
@@ -317,6 +380,22 @@ export function createPageHelpers(
       docs.add(leaf.view.containerEl.doc);
     });
     return [...docs];
+  }
+  function openTabs(): { leaf: WorkspaceLeaf; name: string }[] {
+    const { leftSplit, rightSplit } = app.workspace;
+    const tabs: { leaf: WorkspaceLeaf; name: string }[] = [];
+    app.workspace.iterateAllLeaves((leaf) => {
+      const { type, state } = leaf.getViewState();
+      if (type === "empty") return;
+      const root = leaf.getRoot();
+      const file =
+        root === leftSplit || root === rightSplit ? undefined : state?.file;
+      tabs.push({
+        leaf,
+        name: typeof file === "string" ? `${type} ${file}` : type,
+      });
+    });
+    return tabs;
   }
   function workbenchSurfaces() {
     const surfaces = (type: keyof WalkthroughViews) =>
@@ -654,8 +733,13 @@ export function createPageHelpers(
       require("node:child_process") as typeof import("node:child_process");
     execFileSync("herbstclient", args);
   }
-  async function activateLeafWindow(leaf: WorkspaceLeaf) {
-    const owner = leaf.getContainer();
+  function activateLeafWindow(leaf: WorkspaceLeaf) {
+    return activateWindow(leaf.getContainer());
+  }
+  function activateMainWindow() {
+    return activateWindow(app.workspace.rootSplit);
+  }
+  async function activateWindow(owner: WorkspaceContainer) {
     if (process.env.ZOTLIT_RUN_CONTAINER) {
       const win = owner.win as Window & typeof globalThis;
       const remote = win.require(
@@ -668,6 +752,7 @@ export function createPageHelpers(
     await until(
       "the selected window to receive focus",
       () => owner.doc.hasFocus() && activeWindow === owner.win,
+      5000,
     );
   }
   function showBehind(win: BackgroundWindow) {
@@ -1127,6 +1212,7 @@ export function createPageHelpers(
     toolButton,
     pageContainer,
     activateLeafWindow,
+    activateMainWindow,
     showBehind,
     press,
     until,
@@ -1140,8 +1226,9 @@ export function createPageHelpers(
     openToolbarPopover,
     closeToolbarPopover,
     closePopovers,
-    menuReady,
+    menu,
     windowDocuments,
+    openTabs,
     popupEditor,
     pickQueryView,
     listAnnotations,

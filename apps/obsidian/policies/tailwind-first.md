@@ -16,11 +16,7 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   by `group` / `peer`.
 - A selector's cost stays inside ZotLit's DOM. Its right-most compound is a `zt` class,
   and an ancestor condition is a class, an attribute or `:focus-within` on a ZotLit
-  element: a `group-*` or `group-data-*` variant. An ancestor state that needs `:has()`
-  names the ancestor in an arbitrary variant,
-  `zt:[:where(.zt-annot-card):has(:focus-visible:not(.cm-content))_&]:opacity-100`, which
-  compiles to `:has()` on the ancestor compound, outside `:is()`. The
-  issue [#772](https://github.com/aidenlx/zotlit-repo/issues/772) gives the reason.
+  element: a `group-*` or `group-data-*` variant.
 - In a recursive tree — a Match group, an explorer node — an item styles its own state
   with a child selector, `zt:[&:hover>[data-part=handle]]:opacity-100`. A named
   `group-*/name` variant matches every ancestor of that name, so one hover lights every
@@ -32,4 +28,4 @@ tokens, the native wrappers, and the `.zt-root` preflight.
   `style.css` in `views/<view>/` or `services/<service>/`, and a shared component's own
   stylesheet in `components/` named after it — `packages/obsidian-kit/src/components/chooser.css` for
   `packages/obsidian-kit/src/components/chooser.tsx`. `packages/obsidian-kit/src/theme.css` holds the Tailwind theme and the styles that
-  belong to no single owner; the host's `src/zt-main.css` imports it and lists the `@source` folders. The theme stylesheet turns off automatic source detection (`source(none)`) and leaves tests, fixtures and Markdown out with `@source not`, so only shipped code adds rules to the sheet; `pnpm check:bundle` fails a sheet whose sources reach those files.
+  belong to no single owner; the host's `src/zt-main.css` imports it and lists the `@source` folders.

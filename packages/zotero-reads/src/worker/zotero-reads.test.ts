@@ -246,6 +246,20 @@ const fileSource: ReadsSource = {
 
 const WEB_API_ACCOUNT = { userID: 42, username: "reader" } as const;
 
+const ATTACHMENT_FILES_SEED = `
+        update itemAttachments set storageHash = '0123456789abcdef0123456789abcdef', storageModTime = 1700000000000
+          where itemID = 10;
+        insert into items (itemID, itemTypeID, dateAdded, dateModified, libraryID, key)
+          values (11, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'TRSA2345'),
+                 (12, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 1, 'NOFL2345'),
+                 (301, 2, '2024-01-01 00:00:00', '2024-01-01 00:00:00', 2, 'GRPATTCH');
+        insert into itemAttachments (itemID, parentItemID, linkMode, contentType, path, storageHash, storageModTime)
+          values (11, 1, 0, 'application/pdf', 'storage:old.pdf', '1123456789abcdef0123456789abcdef', 1700000001000),
+                 (12, 1, 0, 'application/pdf', 'storage:none.pdf', null, null),
+                 (301, 300, 0, 'application/pdf', 'storage:group.pdf', '2123456789abcdef0123456789abcdef', 1700000002000);
+        insert into deletedItems (itemID, dateDeleted) values (11, '2024-01-01 00:00:00');
+`;
+
 const webApiSource: ReadsSource = {
   name: "web-api",
   withReads: (extra, body, options) =>
@@ -826,6 +840,43 @@ function describeReadOperations(source: ReadsSource) {
               [["ATCHSOLO", null, "storage:loose.pdf"]],
             ].toSorted((a, b) => id(a[0]![0]!) - id(b[0]![0]!)),
           );
+        }),
+    );
+
+    it.effect(
+      "AttachmentFile answers the md5 and mtime of an attachment by its indexed key, and null for a trashed, missing or other-library key or an attachment with no file",
+      () =>
+        Effect.gen(function* () {
+          const files = yield* withSource(ATTACHMENT_FILES_SEED, (reads) =>
+            Effect.forEach(
+              [
+                "ATCH2345",
+                "GRPATTCHg900",
+                "TRSA2345",
+                "NOFL2345",
+                "MISS2345",
+                "GRPATTCH",
+              ],
+              (attachmentKey) => reads.AttachmentFile({ attachmentKey }),
+              { concurrency: 1 },
+            ),
+          );
+          expect(files).toEqual([
+            {
+              md5: "0123456789abcdef0123456789abcdef",
+              mtime: 1700000000000,
+              size: null,
+            },
+            {
+              md5: "2123456789abcdef0123456789abcdef",
+              mtime: 1700000002000,
+              size: null,
+            },
+            null,
+            null,
+            null,
+            null,
+          ]);
         }),
     );
 
@@ -1498,6 +1549,48 @@ describe("SourceIdentity over the Zotero file source", () => {
 
 describeReadOperations(fileSource);
 describeReadOperations(webApiSource);
+
+it.effect(
+  "AttachmentFile answers the size that Zotero storage gives for an attachment of the online library, in the personal and a group library",
+  () =>
+    Effect.gen(function* () {
+      const seeded = seededApi(
+        `${SEED}\nupdate libraries set version = 1 where libraryID = 1;\n${ATTACHMENT_FILES_SEED}`,
+        WEB_API_ACCOUNT,
+      );
+      seeded.api.user.updateItem("ATCH2345", {}, { file: { size: 4321 } });
+      seeded.api
+        .library({ type: "group", id: 900 })
+        .updateItem("GRPATTCH", {}, { file: { size: 8765 } });
+      const files = yield* Effect.gen(function* () {
+        const reads = yield* makeInProcessClient({
+          snapshotRevision,
+          itemSearch: layerFullTextItemSearch({ slipTerms: 8 }),
+        });
+        return yield* Effect.forEach(
+          ["ATCH2345", "GRPATTCHg900", "TRSA2345"],
+          (attachmentKey) => reads.AttachmentFile({ attachmentKey }),
+          { concurrency: 1 },
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide([mobileWebApiSource(seeded), layerAbsentFileSystem]),
+      );
+      expect(files).toEqual([
+        {
+          md5: "0123456789abcdef0123456789abcdef",
+          mtime: 1700000000000,
+          size: 4321,
+        },
+        {
+          md5: "2123456789abcdef0123456789abcdef",
+          mtime: 1700000002000,
+          size: 8765,
+        },
+        null,
+      ]);
+    }),
+);
 
 describe("ZoteroReads operations on the file source", () => {
   const sliceIDs = { one: [200], many: [1, 2, 3, 10, 200, 201, 999] };

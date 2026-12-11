@@ -29,6 +29,14 @@ export const readerInstalled = (app: App): boolean =>
   READER_PLUGIN_ID in app.plugins.manifests;
 
 export function readerStatus(
+  state: Exclude<ReaderConnectionState, { status: "connected" }>,
+  installed: boolean,
+): Exclude<ReaderStatus, "connected">;
+export function readerStatus(
+  state: ReaderConnectionState,
+  installed: boolean,
+): ReaderStatus;
+export function readerStatus(
   state: ReaderConnectionState,
   installed: boolean,
 ): ReaderStatus {

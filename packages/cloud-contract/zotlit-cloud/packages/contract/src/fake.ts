@@ -1,9 +1,16 @@
-import { Equal, Clock, Effect, Layer, Redacted } from "effect";
+import { Equal, Clock, DateTime, Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 
 import type { ServiceUnavailable } from "./errors.ts";
 import { Unauthorized } from "./errors.ts";
-import { AccountDirectory, TokenVerifier, layerZotlitApi } from "./server.ts";
+import {
+  AccountDirectory,
+  AttachmentFiles,
+  TokenVerifier,
+  WebdavCredentials,
+  layerZotlitApi,
+} from "./server.ts";
+import { FILE_ADDRESS_SECONDS } from "./tokens.ts";
 
 export interface FakeAccount {
   readonly token: string;
@@ -14,6 +21,17 @@ export interface FakeAccount {
   };
   readonly planUntil?: Date | null;
   readonly scopes?: readonly string[];
+  readonly files?: readonly FakeFile[];
+}
+
+// A row of ZotLit Cloud storage: "raw" is one PDF, "zip" an attachment of
+// several files that stays a ZIP.
+export interface FakeFile {
+  readonly key: string;
+  readonly kind: "raw" | "zip";
+  readonly md5: string;
+  readonly size: number;
+  readonly name: string;
 }
 
 export interface FakeOptions {
@@ -22,7 +40,17 @@ export interface FakeOptions {
     | Effect.Effect<readonly FakeAccount[], ServiceUnavailable>;
   readonly minimumClientVersion: string;
   readonly retryAfterSeconds: number;
+  readonly webdavUrl?: string;
+  // Where the stand-in's file addresses point: <filesUrl>raw/<account>/<key>/<md5>.
+  readonly filesUrl?: string;
 }
+
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+const randomText = (length: number) =>
+  Array.from(
+    crypto.getRandomValues(new Uint8Array(length)),
+    (byte) => BASE32[byte % BASE32.length],
+  ).join("");
 
 export const layerFake = (options: FakeOptions) => {
   const accounts = Effect.map(
@@ -30,7 +58,7 @@ export const layerFake = (options: FakeOptions) => {
       ? options.accounts
       : Effect.succeed(options.accounts),
     (entries) =>
-      entries.map(({ account, token, scopes, planUntil }) => ({
+      entries.map(({ account, token, scopes, planUntil, files }) => ({
         account: {
           id: account.id,
           email: Redacted.make(account.email),
@@ -39,6 +67,7 @@ export const layerFake = (options: FakeOptions) => {
         token: Redacted.make(token),
         scopes,
         planUntil,
+        files: files ?? [],
       })),
   );
   const auth = Layer.succeed(TokenVerifier)({
@@ -68,8 +97,61 @@ export const layerFake = (options: FakeOptions) => {
       };
     }),
   });
+  const credentials = Layer.succeed(WebdavCredentials)({
+    url: options.webdavUrl ?? "http://127.0.0.1:8896/",
+    mint: Effect.fnUntraced(function* ({ accountId }) {
+      const entry = (yield* accounts).findLast(
+        (entry) => entry.account.id === accountId,
+      );
+      if (!entry) return "AccountMissing" as const;
+      const now = yield* DateTime.now;
+      // A credential is a way to export: the plan, or the month after it.
+      if (
+        !entry.planUntil ||
+        !DateTime.isLessThan(
+          now,
+          DateTime.add(DateTime.fromDateUnsafe(entry.planUntil), { months: 1 }),
+        )
+      )
+        return "PlanRequired" as const;
+      return {
+        userName: randomText(12),
+        secret: Redacted.make(randomText(26)),
+        created: DateTime.toDateUtc(now),
+      };
+    }),
+  });
+  const files = Layer.succeed(AttachmentFiles)({
+    locate: Effect.fnUntraced(function* ({ accountId, key }) {
+      const entry = (yield* accounts).findLast(
+        (entry) => entry.account.id === accountId,
+      );
+      const now = yield* Clock.currentTimeMillis;
+      if (!entry?.planUntil || entry.planUntil.getTime() <= now)
+        return "PlanRequired" as const;
+      const file = entry.files.find((file) => file.key === key);
+      if (!file) return "NotStored" as const;
+      if (file.kind === "zip") return "NotReadable" as const;
+      const expires = Math.floor(now / 1000) + FILE_ADDRESS_SECONDS;
+      const url = new URL(
+        `raw/${accountId}/${key}/${file.md5}`,
+        options.filesUrl ?? "https://files.example/",
+      );
+      url.searchParams.set("expires", String(expires));
+      return {
+        url: url.href,
+        expiresAt: DateTime.toDateUtc(DateTime.makeUnsafe(expires * 1000)),
+        size: file.size,
+        md5: file.md5,
+        name: file.name,
+      };
+    }),
+  });
   return layerZotlitApi({
     minimumClientVersion: Effect.succeed(options.minimumClientVersion),
     retryAfterSeconds: options.retryAfterSeconds,
-  }).pipe(HttpRouter.provideRequest(directory), Layer.provide(auth));
+  }).pipe(
+    HttpRouter.provideRequest(Layer.mergeAll(directory, credentials, files)),
+    Layer.provide(auth),
+  );
 };

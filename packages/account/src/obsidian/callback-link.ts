@@ -30,6 +30,7 @@ interface ElectronWindow {
 
 export const FOCUS_WAIT = Duration.millis(500);
 
+/** Detached Settings is a desktop window of its own, so it takes the focus directly. */
 const focusSettingsWindow = (app: App, tabId?: string) =>
   Effect.gen(function* () {
     const { setting } = app;

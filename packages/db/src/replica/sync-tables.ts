@@ -7,6 +7,7 @@ export const SYNC_TABLES = [
   "replicaPending",
   "replicaSkipped",
   "replicaInbox",
+  "replicaFileSizes",
 ] as const;
 
 export const BUILD_TABLES = [
@@ -65,6 +66,9 @@ export const SYNC_DDL: readonly string[] = [
     list text not null check (list in ('collections', 'items', 'deletedItems', 'deletedCollections')),
     json text not null)`,
   "create index replicaInboxLibrary on replicaInbox (libraryType, remoteID, seq)",
+  `create table replicaFileSizes (
+    itemID integer primary key,
+    size integer not null)`,
 ];
 
 export const BUILD_DDL: readonly string[] = [

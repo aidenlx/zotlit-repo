@@ -23,6 +23,7 @@ export function startAfterFill(load: () => Promise<unknown>): void {
   })
     .then(load)
     .catch((error: unknown) => {
+      // Thrown outside the promise, a failed start reaches the host as an error event.
       queueMicrotask(() => {
         throw error;
       });

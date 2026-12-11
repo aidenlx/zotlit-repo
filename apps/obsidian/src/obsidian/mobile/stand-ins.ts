@@ -3,7 +3,6 @@ import { systemError } from "effect/PlatformError";
 
 import { AnnotationNoteActions } from "@zotlit/annotations/obsidian/annot-view/note-actions.ts";
 import { AnnotationViewReveal } from "@zotlit/annotations/obsidian/annot-view/view-reveal.ts";
-import { TargetOpener } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { ExcerptImageService } from "@zotlit/annotations/obsidian/excerpt-image/service.ts";
 import { AnnotationPopover } from "@zotlit/citations/obsidian/annotation-popover/service.ts";
 import { CitationPopover } from "@zotlit/citations/obsidian/citation-popover/service.ts";
@@ -11,7 +10,7 @@ import { CitekeyNoteActions } from "@zotlit/citations/obsidian/citekey-editor/no
 import { vaultPresentation } from "@zotlit/citations/obsidian/pandoc/document-presentation.ts";
 import { ProfileStyles } from "@zotlit/citations/obsidian/pandoc/profile-styles.ts";
 import { BibliographyRender } from "@zotlit/citations/obsidian/pandoc/render-cache.ts";
-import { itemWebUrl } from "@zotlit/db";
+import { LibraryViewHost } from "@zotlit/library-view/obsidian/library/host-port.ts";
 import {
   layerRelease,
   Release,
@@ -32,7 +31,6 @@ import { Notifier } from "@zotlit/obsidian-kit/notifier.ts";
 import { VaultDiskOption } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
-import { ShowInLibrary } from "@zotlit/obsidian-kit/show-in-library.ts";
 import { layerVaultFileSystem } from "@zotlit/obsidian-kit/vault-file-system.ts";
 import {
   layerZoteroHttp,
@@ -44,6 +42,10 @@ import { ZoteroPref } from "@zotlit/plugin-services/core/zotero-pref/service.ts"
 import type { ZoteroPrefSnapshot } from "@zotlit/plugin-services/core/zotero-pref/service.ts";
 import { SearchComponent } from "@zotlit/plugin-services/obsidian/item-lookup/search-component.ts";
 import { layerLibrarySourceSearchComponent } from "@zotlit/plugin-services/obsidian/library-source/search-component.ts";
+import {
+  formatSyncTime,
+  statusText,
+} from "@zotlit/plugin-services/obsidian/library-source/status.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
@@ -55,7 +57,6 @@ import {
 } from "@zotlit/query-views/obsidian/query-view/note-ports.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { sha256Hex } from "@zotlit/zotero-reads/worker/snapshot/sha256.ts";
-import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 const held = <A>(value: A): Stream.Stream<A> =>
   Stream.concat(Stream.succeed(value), Stream.never);
@@ -251,52 +252,6 @@ export const mobileStandIns = [
     ),
   ),
   serviceGroup(
-    "TargetOpener",
-    { provides: [TargetOpener], requires: [LibrarySource] },
-    Layer.effect(
-      TargetOpener,
-      Effect.gen(function* () {
-        const notifier = yield* Notifier;
-        const source = yield* LibrarySource;
-        const username = source.reads.SourceIdentity({}).pipe(
-          Effect.map((identity) =>
-            identity.kind === "web-api" ? identity.username : null,
-          ),
-          Effect.orElseSucceed(() => null),
-        );
-        return TargetOpener.of({
-          open: Effect.fn("TargetOpener.open")(function* (target) {
-            const attachment = parseIndexedKey(target.attachmentKey);
-            if (attachment === null) return { kind: "unknown" } as const;
-            const url = itemWebUrl(
-              attachment.key,
-              attachment.groupID,
-              attachment.groupID === null ? yield* username : null,
-            );
-            const title = m.notice_open_mobile_unsupported();
-            yield* notifier.show(
-              url === null
-                ? title
-                : {
-                    title,
-                    actions: [
-                      {
-                        label: m.notice_open_mobile_web_action(),
-                        run: () => {
-                          window.open(url);
-                        },
-                      },
-                    ],
-                  },
-            );
-            return { kind: "failed" } as const;
-          }),
-          follow: Effect.fn("TargetOpener.follow")(() => Effect.succeed(null)),
-        });
-      }),
-    ),
-  ),
-  serviceGroup(
     "BibliographyRender",
     { provides: [BibliographyRender], requires: [ProfileStyles] },
     Layer.effect(
@@ -403,17 +358,19 @@ export const mobileStandIns = [
     ),
   ),
   serviceGroup(
-    "ShowInLibrary",
-    { provides: [ShowInLibrary] },
+    "LibraryViewHost",
+    { provides: [LibraryViewHost], requires: [LibrarySource] },
     Layer.effect(
-      ShowInLibrary,
-      Effect.map(Notifier, (notifier) =>
-        ShowInLibrary.of({
-          show: Effect.fn("ShowInLibrary.show")(() =>
-            notifier
-              .show(m.notice_library_view_desktop_only())
-              .pipe(Effect.asVoid),
-          ),
+      LibraryViewHost,
+      Effect.map(LibrarySource, (source) =>
+        LibraryViewHost.of({
+          welcome: Option.none(),
+          recovery: {
+            kind: "online-library",
+            status: Stream.map(source.viewChanges, ({ status }) =>
+              statusText(status, formatSyncTime),
+            ),
+          },
         }),
       ),
     ),

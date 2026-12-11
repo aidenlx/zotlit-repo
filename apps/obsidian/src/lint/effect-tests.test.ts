@@ -5,6 +5,7 @@ import { describe, it } from "vitest";
 import {
   noEffectRunInTest,
   noLiveTest,
+  noLocalLogger,
   noNoticeMock,
   noRealTimerInEffectTest,
   serviceStub,
@@ -557,6 +558,41 @@ tester.run("typed-fake", typedFake, {
     {
       code: "format([{ citationKey } as never]);",
       errors: [{ messageId: "neverTyped" }],
+    },
+  ],
+});
+
+const local = [{ messageId: "local" }];
+
+tester.run("no-local-logger", noLocalLogger, {
+  valid: [
+    'import { Logger } from "effect";\nconst sink = Logger.make(() => {});',
+    'import type { Logger } from "effect";\nlet loggers: typeof Logger.CurrentLoggers;',
+    'import { Layer as Logger } from "./layers.ts";\nconst wide = Logger.layer;',
+    'import { References } from "effect";\nreadsLevel(References.MinimumLogLevel);',
+    {
+      code: 'import { Logger } from "effect";\nconst logs = Logger.layer([sink]);',
+      filename: kernelTest("worker/effect-log-port.test.ts"),
+    },
+  ],
+  invalid: [
+    ...[
+      'import { Logger } from "effect";\nrun.pipe(Effect.provide(Logger.layer([sink])));',
+      'import { Logger } from "effect";\nrun.pipe(Effect.provideService(Logger.CurrentLoggers, new Set([sink])));',
+      'import { References } from "effect";\nrun.pipe(Effect.provideService(References.CurrentLoggers, new Set([sink])));',
+      'import { Logger as L } from "effect";\nconst logs = L.layer([sink]);',
+      'import { Logger } from "effect";\nconst logs = Logger["layer"]([sink]);',
+      'import * as Logger from "effect/Logger";\nconst logs = Logger.layer([sink]);',
+      'import * as Fx from "effect";\nconst logs = Fx.Logger.layer([sink]);',
+      'import { layer } from "effect/Logger";\nconst logs = layer([sink]);',
+      'import { CurrentLoggers as Loggers } from "effect/References";\nconst tag = Loggers;',
+      'import { Logger } from "effect";\nconst L = Logger;\nconst logs = L.layer([sink]);',
+      'import { Logger } from "effect";\nconst { layer: over } = Logger;\nconst logs = over([sink]);',
+    ].map((code) => ({ code, errors: local })),
+    {
+      code: 'import { Logger } from "effect";\nconst logs = Logger.layer([sink]);',
+      filename: kernelTest("effect-stream.test.ts"),
+      errors: local,
     },
   ],
 });

@@ -180,6 +180,142 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     expect(answer.diagnostic.report.at(-1)).toBe(answer.diagnostic.hint);
   });
 
+  it("reads template data through zotlit:template-data without creating the attachment folder of Obsidian, and links an excerpt image saved there", async () => {
+    const noteFolder = "Attachment folder probe";
+    const notePath = `${noteFolder}/Probe.md`;
+    const image = attachmentAnnotations.find(({ type }) => type === 3)!;
+    const imageLink = async () => {
+      const answer = JSON.parse(
+        await cli([
+          `vault=${run.vaultId}`,
+          "zotlit:template-data",
+          "root=note",
+          `note=${notePath}`,
+          "full",
+        ]),
+      ) as {
+        ok: boolean;
+        zt?: { annotations: { key: string; imgLink: unknown }[] };
+      };
+      expect(answer.ok, JSON.stringify(answer)).toBe(true);
+      return JSON.stringify(
+        answer.zt!.annotations.find(({ key }) => key === image.key)!.imgLink,
+      );
+    };
+    await using cleanup = new AsyncDisposableStack();
+    const saved = await obRun(
+      run.vaultId,
+      async ({ app, zotlit }, { noteFolder, notePath, itemKey }) => {
+        const settings = zotlit.services.bridge.runSync(
+          zotlit.services.settings.current,
+        );
+        zotlit.services.bridge.runSync(
+          zotlit.services.settings.update({
+            "attachment.import": true,
+            "attachment.folder-path": null,
+          }),
+        );
+        await app.vault.createFolder(noteFolder);
+        await app.vault.create(notePath, `---\nzotero-key: ${itemKey}\n---\n`);
+        return {
+          attachmentFolderPath: app.vault.getConfig("attachmentFolderPath"),
+          importEnabled: settings["attachment.import"],
+          folderPath: settings["attachment.folder-path"],
+        };
+      },
+      { noteFolder, notePath, itemKey: annotationItem.key },
+    );
+    cleanup.defer(() =>
+      obRun(
+        run.vaultId,
+        async ({ app, zotlit }, { noteFolder, saved, imageKey }) => {
+          app.vault.setConfig(
+            "attachmentFolderPath",
+            saved.attachmentFolderPath,
+          );
+          zotlit.services.bridge.runSync(
+            zotlit.services.settings.update({
+              "attachment.import": saved.importEnabled,
+              "attachment.folder-path": saved.folderPath,
+            }),
+          );
+          for (const path of [
+            noteFolder,
+            "zotlit-probe-attachments",
+            `${imageKey}.png`,
+          ]) {
+            const held = app.vault.getAbstractFileByPath(path);
+            if (held) await app.vault.delete(held, true);
+          }
+        },
+        { noteFolder, saved, imageKey: image.key },
+      ),
+    );
+    await obRunUntil(
+      run.vaultId,
+      async ({ zotlit }, { itemKey, notePath }) =>
+        zotlit.services.bridge
+          .runSync(zotlit.services.noteIndex.getNotesByItemKey(itemKey))
+          .some((file) => file.path === notePath),
+      { itemKey: annotationItem.key, notePath },
+      { ready: (indexed) => indexed, what: "the probe note in the note index" },
+    );
+
+    const vaultPaths = () =>
+      obRun(
+        run.vaultId,
+        async ({ app }) =>
+          app.vault.getAllLoadedFiles().map(({ path }) => path),
+        undefined,
+      );
+    const name = `${image.key}.png`;
+    for (const [setting, path] of [
+      ["zotlit-probe-attachments", `zotlit-probe-attachments/${name}`],
+      [
+        "./zotlit-probe-attachments",
+        `${noteFolder}/zotlit-probe-attachments/${name}`,
+      ],
+      ["./", `${noteFolder}/${name}`],
+      ["/", name],
+    ] as const) {
+      await obRun(
+        run.vaultId,
+        async ({ app }, { setting }) => {
+          app.vault.setConfig("attachmentFolderPath", setting);
+        },
+        { setting },
+      );
+      const before = new Set(await vaultPaths());
+      const unsaved = await imageLink();
+      const added = (await vaultPaths()).filter((held) => !before.has(held));
+      const saved = await obRun(
+        run.vaultId,
+        async ({ app }, { notePath, name }) => {
+          const path = await app.fileManager.getAvailablePathForAttachment(
+            name,
+            notePath,
+          );
+          await app.vault.createBinary(path, new ArrayBuffer(8));
+          return path;
+        },
+        { notePath, name },
+      );
+      expect({
+        setting,
+        added,
+        saved,
+        linkedBeforeSave: unsaved.includes(name),
+        linkedAfterSave: (await imageLink()).includes(name),
+      }).toEqual({
+        setting,
+        added: [],
+        saved: path,
+        linkedBeforeSave: false,
+        linkedAfterSave: true,
+      });
+    }
+  });
+
   it("answers zotlit:query over the Library Scope and over named Libraries with the Fixture's Indexed Keys", async () => {
     const [myLibrary, sharedReading] = LIBRARIES;
     const wireOf = (library: (typeof LIBRARIES)[number]) =>

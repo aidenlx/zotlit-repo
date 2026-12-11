@@ -13,6 +13,8 @@ import { composing } from "@zotlit/ui/ime.ts";
 
 const ACTION_CLASS = "zt-empty-state-new-query";
 
+// A New Tab uses the leaf's own empty view, which builds its actions again on each
+// open. Probe that private view by its structure.
 function isEmptyView(view: unknown): view is EmptyView {
   return (
     view instanceof Object &&
@@ -40,6 +42,8 @@ function actionOf(view: EmptyView): HTMLElement | null {
   return view.actionListEl.querySelector(`.${ACTION_CLASS}`);
 }
 
+// The native actions depend on the enabled core plugins and on whether the vault
+// is empty.
 function afterNewPills(app: App, list: HTMLElement): Element | null {
   const newPills =
     1 +

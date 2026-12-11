@@ -1,3 +1,4 @@
+import type { WebApiAccess } from "#core/attachment-file/zotero-storage.ts";
 import type { Effect, Scope, Stream } from "effect";
 import { Context } from "effect";
 
@@ -44,6 +45,11 @@ export class LibrarySource extends Context.Service<
     select(kind: LibrarySourceKind): Effect.Effect<void, DeviceStorageError>;
     readonly reload: Effect.Effect<void>;
     readonly keySecret: Effect.Effect<string | null>;
+    /**
+     * The API key of the online library on this device and the address of
+     * the Web API; `null` while no key is set.
+     */
+    readonly webApi: Effect.Effect<WebApiAccess | null>;
     selectKeySecret(name: string | null): Effect.Effect<void>;
     readonly syncNow: Effect.Effect<void, DbUnavailable | UserCancelled>;
     readonly stopSync: Effect.Effect<void>;

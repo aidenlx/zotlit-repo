@@ -28,6 +28,11 @@ const throttled = (tag: string, status: number) =>
     "retry-after": optional(Schema.String),
   });
 
+const fileAddress = HttpApiSchema.WithHeaders(
+  Schema.String.pipe(HttpApiSchema.asText({ contentType: "application/json" })),
+  paced,
+);
+
 const refusals = [
   refusal("Forbidden", 403),
   refusal("NotFound", 404),
@@ -89,6 +94,7 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Key.inc.php:527",
     "zotero-dataserver@318c442:model/Key.inc.php:528",
     "zotero-dataserver@318c442:model/Key.inc.php:554",
+    "zotero-dataserver@318c442:model/Key.inc.php:559",
     "zotero-dataserver@318c442:model/Key.inc.php:565",
     "zotero-dataserver@318c442:model/Key.inc.php:547",
     "zotero-dataserver@318c442:model/Key.inc.php:571",
@@ -199,6 +205,13 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Item.inc.php:4682",
     "zotero-dataserver@318c442:model/Item.inc.php:4497",
     "zotero-dataserver@318c442:model/Item.inc.php:4728",
+    "zotero-dataserver@318c442:model/Item.inc.php:4391",
+    "zotero-dataserver@318c442:model/Item.inc.php:4404",
+    "zotero-dataserver@318c442:model/Storage.inc.php:57",
+    "zotero-dataserver@318c442:model/Item.inc.php:4855",
+    "zotero-dataserver@318c442:model/Item.inc.php:4860",
+    "zotero-dataserver@318c442:model/Items.inc.php:1861",
+    "zotero-dataserver@318c442:misc/shard.sql:121",
   ]),
   HttpApiEndpoint.get("collections", "/:libraryType/:libraryID/collections", {
     params: library,
@@ -255,6 +268,32 @@ export const WebApi = HttpApiGroup.make("webApi").add(
     "zotero-dataserver@318c442:model/Setting.inc.php:189",
     "zotero-dataserver@318c442:controllers/ApiController.php:1319",
     "zotero-dataserver@318c442:controllers/ApiController.php:1326",
+  ]),
+  HttpApiEndpoint.get(
+    "fileViewUrl",
+    "/:libraryType/:libraryID/items/:itemKey/file/view/url",
+    {
+      params: { ...library, itemKey: Schema.String },
+      success: fileAddress,
+      error: refusals,
+    },
+  ).annotate(Source, [
+    ...common,
+    "zotero-dataserver@318c442:include/config/routes.inc.php:28",
+    "zotero-dataserver@318c442:include/config/routes.inc.php:34",
+    "zotero-dataserver@318c442:controllers/ApiController.php:487",
+    "zotero-dataserver@318c442:controllers/ApiController.php:491",
+    "zotero-dataserver@318c442:controllers/ApiController.php:806",
+    "zotero-dataserver@318c442:controllers/ApiController.php:857",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:163",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:758",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:761",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:797",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:799",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:815",
+    "zotero-dataserver@318c442:controllers/ItemsController.php:824",
+    "zotero-dataserver@318c442:model/Attachments.inc.php:56",
+    "zotero-dataserver@318c442:model/Attachments.inc.php:94",
   ]),
   HttpApiEndpoint.head("itemTypes", "/itemTypes", {
     success: HttpApiSchema.WithHeaders(HttpApiSchema.Empty(200), {

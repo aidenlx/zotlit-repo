@@ -6,9 +6,11 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import {
   Collection,
+  DeletionList,
   Group,
   Item,
   localOrigin,
+  VersionMap,
   ZoteroLocalApi,
 } from "./index.ts";
 
@@ -143,6 +145,114 @@ describe("the Web API captures", () => {
     expect(group.collections).toHaveLength(1);
     expect(group.group.data.name).toBeTypeOf("string");
   });
+
+  it("keep each field that the contract does not name, at every level of a record, and check each named field", () => {
+    const [item] = (read("web-api-public-group.json") as { items: unknown[] })
+      .items as Record<string, unknown>[];
+    const data = item!.data as Record<string, unknown>;
+    const record = {
+      ...item,
+      unnamed: { nested: [1] },
+      data: {
+        ...data,
+        unnamed: "kept",
+        creators: [{ creatorType: "author", name: "Name", unnamed: 1 }],
+        tags: [{ tag: "tag", unnamed: true }],
+      },
+    };
+    expect(Schema.decodeSync(Schema.toCodecJson(Item))(record)).toEqual(record);
+    expect(
+      Schema.is(Item)({
+        ...record,
+        data: { ...record.data, creators: [{ creatorType: 5, name: "Name" }] },
+      }),
+    ).toBe(false);
+  });
+
+  it("accept the empty answers of the public group", () => {
+    expect(Schema.is(VersionMap)({})).toBe(true);
+    expect(
+      Schema.is(DeletionList)({
+        collections: [],
+        items: [],
+        searches: [],
+        tags: [],
+        settings: [],
+      }),
+    ).toBe(true);
+  });
+
+  it("refuse an object without its version or with an empty key, and a version that is not a number", () => {
+    const [item] = (read("web-api-public-group.json") as { items: unknown[] })
+      .items as Record<string, unknown>[];
+    const data = item!.data as Record<string, unknown>;
+    expect(Schema.is(Item)({ ...item, version: undefined })).toBe(false);
+    expect(Schema.is(Item)({ ...item, key: "" })).toBe(false);
+    expect(Schema.is(Item)({ ...item, data: { ...data, key: "" } })).toBe(
+      false,
+    );
+    expect(Schema.is(VersionMap)({ KC6WFG78: "12" })).toBe(false);
+  });
+
+  it("refuse a group version map whose key is not a group ID", () => {
+    expect(Schema.is(VersionMap)({ "4815": 12 })).toBe(true);
+    expect(Schema.is(VersionMap)({ abc: 12 })).toBe(false);
+    expect(Schema.is(VersionMap)({ "4815.5": 12 })).toBe(false);
+    expect(Schema.is(VersionMap)({ "99999999999999999999": 12 })).toBe(false);
+  });
+
+  it("read the md5, mtime and stored size of an attachment's file, and decode an item whose value is not a usable fact", () => {
+    const stored = (
+      read("web-api-sandbox-user.json") as { items: Record<string, unknown>[] }
+    ).items.find((item) => item.key === "SBX9ABCD")!;
+    const data = stored.data as Record<string, unknown>;
+    const links = stored.links as Record<string, Record<string, unknown>>;
+    const decoded = Schema.decodeUnknownSync(Item)(stored);
+    expect(decoded.data).toMatchObject({
+      md5: "00000000000000000000000000000000",
+      mtime: 1700000000000,
+    });
+    expect(decoded.links?.enclosure?.length).toBe(100000);
+    const withData = (change: Record<string, unknown>) => ({
+      ...stored,
+      data: { ...data, ...change },
+    });
+    const withLength = (length: unknown) => ({
+      ...stored,
+      links: { ...links, enclosure: { ...links.enclosure, length } },
+    });
+    expect(Schema.is(Item)(withData({ md5: null, mtime: null }))).toBe(true);
+    const { length: _length, ...zip } = links.enclosure!;
+    expect(
+      Schema.is(Item)({ ...stored, links: { ...links, enclosure: zip } }),
+    ).toBe(true);
+    for (const md5 of [
+      "0123456789ABCDEF0123456789ABCDEF",
+      "0123456789abcdef0123456789abcde",
+      "",
+      123,
+    ])
+      expect(Schema.is(Item)(withData({ md5 }))).toBe(true);
+    for (const mtime of [-1, 1.5, "1700000000000"])
+      expect(Schema.is(Item)(withData({ mtime }))).toBe(true);
+    for (const length of [-1, 1.5, "100"])
+      expect(Schema.is(Item)(withLength(length))).toBe(true);
+  });
+
+  it("keep a link mode and an annotation type that Zotero adds later, which the replica stores as a problem", () => {
+    const [item] = (read("web-api-public-group.json") as { items: unknown[] })
+      .items as Record<string, unknown>[];
+    const data = item!.data as Record<string, unknown>;
+    expect(
+      Schema.is(Item)({ ...item, data: { ...data, linkMode: "hologram" } }),
+    ).toBe(true);
+    expect(
+      Schema.is(Item)({
+        ...item,
+        data: { ...data, annotationType: "hologram" },
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("the answers of a Paired Zotero 10.0.8 with Better BibTeX 9.0.64", () => {
@@ -187,6 +297,42 @@ describe("the answers of a Paired Zotero 10.0.8 with Better BibTeX 9.0.64", () =
         expect(item.body.library).toMatchObject({ type: "user", id: 0 });
       },
     ),
+  );
+
+  it.effect(
+    "reads an attachment whose md5, mtime and stored size are not usable facts",
+    () => {
+      const answer = recorded.get("localRead.item.attachment")!;
+      const body = JSON.parse(answer.body) as {
+        data: Record<string, unknown>;
+        links?: Record<string, unknown>;
+      };
+      const odd = {
+        ...body,
+        links: { ...body.links, enclosure: { href: "", length: -1 } },
+        data: { ...body.data, md5: "not an md5", mtime: 1.5 },
+      };
+      const request = HttpClientRequest.get(
+        localOrigin(23119) + answer.request.path,
+      );
+      return Effect.map(
+        decoders["localRead.item"](
+          HttpClientResponse.fromWeb(
+            request,
+            new Response(JSON.stringify(odd), {
+              status: answer.status,
+              headers: answer.headers,
+            }),
+          ),
+        ),
+        (item) =>
+          expect(item.body.data).toMatchObject({
+            itemType: "attachment",
+            md5: "not an md5",
+            mtime: 1.5,
+          }),
+      );
+    },
   );
 
   it.effect("reads the CSL JSON of each item from its JSON text", () =>

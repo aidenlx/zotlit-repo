@@ -1,23 +1,8 @@
 import type { PdfReader } from "#/core/index.ts";
-import type {
-  ClosingViewStateResult,
-  EmbedComponent,
-  EmbedCreator,
-  EmbedRegistry,
-  ViewRegistry,
-} from "#/obsidian/private.ts";
+import type { EmbedComponent, EmbedCreator } from "#/obsidian/private.ts";
 import type { PdfReaderRegistration } from "#/obsidian/register.ts";
-import type {
-  App,
-  ItemView,
-  PluginManifest,
-  TFile,
-  View,
-  ViewCreator,
-  ViewState,
-  WorkspaceLeaf,
-} from "obsidian";
-import { Plugin, TFile as StandInFile } from "obsidian";
+import type { App, ItemView, PluginManifest, TFile } from "obsidian";
+import { TFile as StandInFile } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ReaderExtension, ReaderHostContext } from "@zotlit/reader-api";
@@ -26,6 +11,7 @@ import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { bytesSource } from "#test/pdf.ts";
 import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
+import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 
@@ -61,98 +47,17 @@ export interface ApiReport {
     readonly returned: boolean;
     readonly reads: number;
   };
+  readonly sourceExtensions: {
+    readonly events: readonly string[];
+    readonly marks: {
+      readonly open: number;
+      readonly afterClose: number;
+      readonly afterUnload: number;
+    };
+  };
   readonly sourceAfterUnload: { readonly connected: boolean };
   readonly unload: readonly string[];
   readonly reports: readonly string[];
-}
-
-class TrialPlugin extends Plugin {
-  readonly views = new Map<string, ViewCreator>();
-
-  registerView(type: string, creator: ViewCreator): void {
-    this.views.set(type, creator);
-  }
-}
-
-function trialApp(): App {
-  const views: ViewRegistry & {
-    typeByExtension: Record<string, string>;
-  } = {
-    typeByExtension: { pdf: "pdf" },
-    registerExtensions(extensions, viewType) {
-      for (const extension of extensions)
-        this.typeByExtension[extension] = viewType;
-    },
-    unregisterExtensions(extensions) {
-      for (const extension of extensions)
-        delete this.typeByExtension[extension];
-    },
-  };
-  const embeds: EmbedRegistry & {
-    embedByExtension: Record<string, EmbedCreator>;
-  } = {
-    embedByExtension: {},
-    registerExtension(extension, creator) {
-      this.embedByExtension[extension] = creator;
-    },
-    unregisterExtension(extension) {
-      delete this.embedByExtension[extension];
-    },
-  };
-  const stored = new Map<string, unknown>();
-  const app = {
-    viewRegistry: views,
-    embedRegistry: embeds,
-    workspace: {
-      getActiveViewOfType: () => null,
-      getLeavesOfType: () => [],
-      on: () => ({}),
-      offref: () => {},
-    },
-    vault: {
-      readBinary: async () => NAVIGATION.slice().buffer,
-      on: () => ({}),
-      offref: () => {},
-    },
-    fileManager: { generateMarkdownLink: () => "" },
-    loadLocalStorage: (key: string) => stored.get(key) ?? null,
-    saveLocalStorage: (key: string, value: unknown) => {
-      stored.set(key, value);
-    },
-  };
-  return Object.assign({} satisfies Partial<App> as App, app);
-}
-
-function trialLeaf(
-  app: App,
-  plugin: TrialPlugin,
-  host: HTMLElement,
-): WorkspaceLeaf {
-  const leaf = {} satisfies Partial<WorkspaceLeaf> as WorkspaceLeaf;
-  const show = (view: View | null) => Object.assign(leaf, { view });
-  Object.assign(leaf, {
-    app,
-    setViewState: async (state: ViewState, eState?: unknown) => {
-      const shown: View | undefined = leaf.view;
-      const view = (
-        shown?.getViewType() === state.type
-          ? shown
-          : plugin.views.get(state.type)!(leaf)
-      ) as ItemView;
-      addStyle(view.contentEl, "width: 100%; height: 100%;");
-      host.append(view.contentEl);
-      const result: ClosingViewStateResult = { history: false };
-      await view.setState(state.state ?? {}, result);
-      if (result.close) {
-        view.contentEl.remove();
-        show(null);
-        return;
-      }
-      show(view);
-      if (eState) view.setEphemeralState(eState);
-    },
-  });
-  return leaf;
 }
 
 function trialFile(): TFile {
@@ -189,6 +94,36 @@ async function embed(
   };
   if (!reader) throw new Error("The embed mounted no reader");
   return { reader, containerEl };
+}
+
+function sourceRecorder(
+  id: string,
+  events: string[],
+  options: { readonly slot?: boolean } = {},
+): ReaderExtension {
+  return {
+    id,
+    attach: () => {
+      events.push(`attach-file:${id}`);
+    },
+    attachSource: ({ reader, host }) => {
+      const { key, name, owner } = host.source;
+      const view = host.view?.getViewType() ?? null;
+      events.push(
+        `attach:${id}:${key}:${name}:owner=${owner}:${host.kind}:${view}:restored=${host.restored}`,
+      );
+      if (options.slot) {
+        const mark = document.createElement("span");
+        mark.dataset.probe = id;
+        reader.slot("toolbar-end").append(mark);
+      }
+      return {
+        [Symbol.dispose]: () => {
+          events.push(`dispose:${id}:${key}:unloading=${host.unloading()}`);
+        },
+      };
+    },
+  };
 }
 
 function recorder(
@@ -233,6 +168,7 @@ export async function run(): Promise<ApiReport> {
   const attached: Attached[] = [];
   const unload: string[] = [];
   const reports: string[] = [];
+  const events: string[] = [];
   const registration: PdfReaderRegistration = registerPdfReader(plugin, {
     viewType: "trial-pdf",
     engine: testEngine(),
@@ -240,6 +176,7 @@ export async function run(): Promise<ApiReport> {
       reports.push(where.phase);
     },
     extensions: [
+      sourceRecorder("source-option", events),
       {
         id: "option",
         kinds: ["embed"],
@@ -331,6 +268,7 @@ export async function run(): Promise<ApiReport> {
     kind: "ranged",
     key: "cloud/navigation.pdf",
     name: "navigation.pdf",
+    owner: "cloud",
     size: NAVIGATION.length,
     read: async (offset, length) => {
       reads++;
@@ -347,6 +285,35 @@ export async function run(): Promise<ApiReport> {
     returned: opened === shown,
     reads,
   };
+
+  api.addExtension(sourceRecorder("source-early", events));
+  api.addExtension({
+    id: "file-only",
+    attach: () => {
+      events.push("attach-file:file-only");
+    },
+  });
+  const removeGone = api.addExtension(sourceRecorder("source-gone", events));
+  const shelfHost = document.createElement("div");
+  addStyle(
+    shelfHost,
+    "position: fixed; top: 0; left: 0; width: 600px; height: 400px;",
+  );
+  document.body.append(shelfHost);
+  const shelfLeaf = trialLeaf(app, plugin, shelfHost);
+  Object.assign(app.workspace, { getLeaf: () => shelfLeaf });
+  const shelf = await api.openSource(bytesSource("shelf.pdf", NAVIGATION));
+  if (!shelf) throw new Error("openSource showed no second reader");
+  api.addExtension(sourceRecorder("source-late", events, { slot: true }));
+  const lateMarks = () =>
+    document.querySelectorAll(
+      '[data-zpr-slot="toolbar-end"] [data-probe="source-late"]',
+    ).length;
+  const marksOpen = lateMarks();
+  removeGone();
+  await (shelfLeaf.view as ItemView).close();
+  const marksAfterClose = lateMarks();
+  shelfHost.remove();
 
   api.onClose(() => {
     unload.push("close:throws");
@@ -365,6 +332,14 @@ export async function run(): Promise<ApiReport> {
   };
   plugin.unload();
   const sourceAfterUnload = { connected: shown.root.isConnected };
+  const sourceExtensions = {
+    events,
+    marks: {
+      open: marksOpen,
+      afterClose: marksAfterClose,
+      afterUnload: lateMarks(),
+    },
+  };
   sourceHost.remove();
   first.containerEl.remove();
   second.containerEl.remove();
@@ -381,6 +356,7 @@ export async function run(): Promise<ApiReport> {
     loaded,
     rejected,
     openedSource,
+    sourceExtensions,
     sourceAfterUnload,
     unload,
     reports,

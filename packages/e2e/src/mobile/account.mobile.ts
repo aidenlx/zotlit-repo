@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import {
   CLOUD_ORIGINS_KEY,
@@ -256,7 +256,25 @@ const sessionRecord = () =>
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `account-${name}.png`));
 
+async function assertCloudRunning() {
+  for (const origin of [ACCOUNT_ORIGIN, API_ORIGIN]) {
+    try {
+      await fetch(origin, { signal: AbortSignal.timeout(10_000) });
+    } catch {
+      throw new Error(
+        `No zotlit-cloud development server answers at ${origin}. Start both servers as the Local development section of the zotlit-cloud guide says.`,
+      );
+    }
+  }
+  if (!process.env.ZOTLIT_E2E_CLOUD_PASSWORD)
+    throw new Error(
+      "Set ZOTLIT_E2E_CLOUD_PASSWORD to the password of the zotlit-cloud development seed.",
+    );
+}
+
 describe("Account on Android", () => {
+  beforeAll(assertCloudRunning);
+
   it("signs in from the settings row through the Sign-in dialog on the real sign-in page in the in-app browser, which returns to Obsidian by itself; signs out with the in-app browser closing by itself; then the next sign-in asks for the password, and a code sign-in in the dialog above the settings through Open sign-in page closes the code page by itself", async ({
     onTestFailed,
   }) => {

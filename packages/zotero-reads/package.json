@@ -29,6 +29,7 @@
     "@zotlit/resource-pack": "workspace:*",
     "@zotlit/shared": "workspace:*",
     "@zotlit/web-library": "workspace:*",
+    "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "effect": "catalog:"
   },

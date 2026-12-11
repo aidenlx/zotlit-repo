@@ -3,6 +3,7 @@ import type { App } from "obsidian";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
+import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import { allVaultsStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { PluginHost } from "@zotlit/obsidian-kit/plugin-host.ts";
 import {
@@ -17,7 +18,13 @@ import {
   authCallbackLink,
   signedOutLink,
 } from "./callback-link.ts";
+import {
+  CloudFiles,
+  layerCloudFiles,
+  layerNoCloudFiles,
+} from "./cloud-files.ts";
 import { layerAccountEntry, layerNoAccountEntry } from "./entry.ts";
+import { layerAccountPlan, layerNoAccountPlan } from "./plan.ts";
 import { accountGroup } from "./settings-page.ts";
 import { layerSignInCommand } from "./sign-in-command.ts";
 import { layerSignInSurface, SignInSurface } from "./sign-in-surface.ts";
@@ -39,8 +46,12 @@ export const accountOff = defineFeature({
   services: [
     serviceGroup(
       "AccountEntry",
-      { provides: [AccountEntry] },
-      layerNoAccountEntry,
+      { provides: [AccountEntry, AccountPlan, CloudFiles] },
+      Layer.mergeAll(
+        layerNoAccountEntry,
+        layerNoAccountPlan,
+        layerNoCloudFiles,
+      ),
     ),
   ],
   settingTab: { entries: { account: () => [] } },
@@ -55,7 +66,15 @@ export function accountOn(
     services: [
       serviceGroup(
         "Account",
-        { provides: [Account, SignInSurface, AccountEntry] },
+        {
+          provides: [
+            Account,
+            SignInSurface,
+            AccountEntry,
+            AccountPlan,
+            CloudFiles,
+          ],
+        },
         Layer.unwrap(
           Effect.gen(function* () {
             const { app, manifest } = yield* PluginHost;
@@ -89,7 +108,11 @@ export function accountOn(
                 layerCloudHttpClient,
               ]),
             );
-            return layerAccountEntry.pipe(
+            return Layer.mergeAll(
+              layerAccountEntry,
+              layerAccountPlan,
+              layerCloudFiles,
+            ).pipe(
               Layer.provideMerge(layerSignInSurface),
               Layer.provideMerge(layer),
             );

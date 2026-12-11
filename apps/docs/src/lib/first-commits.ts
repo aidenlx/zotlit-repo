@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import type { Plugin } from "vite";
 
+/** The publication day of each page: the UTC day of the first Git author date. */
 export function scanFirstCommitDays(
   packageRoot: string,
 ): Record<string, string> {

@@ -2,12 +2,14 @@ import { it } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { describe, expect } from "vitest";
 
+import { getItemsByKey } from "@zotlit/db";
 import type { ZoteroDatabase } from "@zotlit/db";
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import { closeState } from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
 import type { ReplicaCheckOptions } from "@zotlit/db/replica/invariants";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
+import { crossOriginFetch } from "@zotlit/web-library/fake-zotero-api";
 import type { FakeRequest } from "@zotlit/web-library/fake-zotero-api";
 import { READ_ALL_ACCESS } from "@zotlit/web-library/fake-zotero-api/scenario";
 
@@ -329,6 +331,161 @@ it.effect(
       yield* Scope.close(scope, Exit.void);
     }),
 );
+
+describe("a switch to another account", () => {
+  const SECOND = { userID: 99, username: "someone else" } as const;
+
+  const twoAccounts = Effect.gen(function* () {
+    const first = seededApi(SEED, ACCOUNT);
+    const second = seededApi(SEED, SECOND);
+    second.api
+      .library({ type: "user", id: 99 })
+      .updateItem("MAIN2345", { title: "Second Account Study" });
+    const fetch = crossOriginFetch((url, init) => {
+      const request = new Request(url, init);
+      const key = request.headers.get("Zotero-API-Key") ?? "";
+      return (second.api.keys.has(key) ? second : first).api.handle(request);
+    });
+    const memoryEngine = yield* Effect.promise(() => loadMemoryEngine());
+    return { first, second, fetch, sqlite: keptEngine(memoryEngine).engine };
+  });
+  type TwoAccounts = Effect.Success<typeof twoAccounts>;
+
+  const start = (
+    two: TwoAccounts,
+    account: "first" | "second",
+    {
+      zoteroLocale,
+      betweenSlices = Effect.void,
+    }: {
+      readonly zoteroLocale: string;
+      readonly betweenSlices?: Effect.Effect<void>;
+    },
+  ) =>
+    Effect.gen(function* () {
+      const api = two[account];
+      const scope = yield* Scope.make();
+      const context = yield* Layer.buildWithScope(
+        memoryWebApiSource(
+          { ...api, fetch: two.fetch },
+          {
+            holdBack: "50 millis",
+            engine: Effect.succeed(two.sqlite),
+            initial: webApiConfig(api.key, {
+              zoteroLocale,
+              consentedUserID: account === "first" ? 42 : 99,
+            }),
+            slicing: { sliceMillis: 0 },
+            betweenSlices,
+          },
+        ),
+        scope,
+      );
+      const connection = Context.get(context, Connection);
+      return {
+        connection,
+        sync: Context.get(context, WebLibrarySync),
+        reads: yield* fedReads(connection, scope),
+        crash: Scope.close(scope, Exit.void),
+      };
+    });
+
+  it.effect(
+    "lists none of the first account's libraries while the second account downloads, and serves none of its items after a stop inside that download",
+    () =>
+      Effect.gen(function* () {
+        const two = yield* twoAccounts;
+        const first = yield* start(two, "first", { zoteroLocale: "en-US" });
+        yield* first.connection.refresh;
+        yield* first.crash;
+
+        const downloads = (request: FakeRequest) =>
+          request.path.includes("/items");
+        const release = two.second.api.hold(downloads);
+        const switching = yield* start(two, "second", {
+          zoteroLocale: "en-US",
+        });
+        const refreshing = yield* Effect.forkChild(
+          switching.connection.refresh,
+        );
+        yield* Effect.promise(() =>
+          two.second.api.until((fake) => fake.requests.some(downloads)),
+        );
+        const downloading = yield* switching.sync.status;
+        expect(downloading).toMatchObject({ state: "loading", libraries: [] });
+        yield* switching.crash;
+        yield* Fiber.interrupt(refreshing);
+        release();
+
+        const releaseKey = two.second.api.hold(
+          (request) => request.path === "/keys/current",
+        );
+        const restarted = yield* start(two, "second", {
+          zoteroLocale: "en-US",
+        });
+        const served = yield* readable(restarted);
+        expect(served).toBeNull();
+        yield* restarted.crash;
+        releaseKey();
+      }),
+  );
+
+  it.effect(
+    "starts a language rebuild afresh over a rebuild file that another account left, and serves the consented account's items",
+    () =>
+      Effect.gen(function* () {
+        const two = yield* twoAccounts;
+        const first = yield* start(two, "first", { zoteroLocale: "en-US" });
+        yield* first.connection.refresh;
+        yield* first.crash;
+        const applying = Deferred.makeUnsafe<void>();
+        const stopped = yield* start(two, "first", {
+          zoteroLocale: "en-GB",
+          betweenSlices: Effect.andThen(
+            Deferred.succeed(applying, undefined),
+            cannotFail(
+              "The test stops the app inside the close of the rebuild",
+              "the app stops inside the close of the rebuild",
+            ),
+          ),
+        });
+        const rebuilding = yield* Effect.forkChild(
+          Effect.exit(stopped.connection.refresh),
+        );
+        yield* Deferred.await(applying);
+        yield* stopped.crash;
+        yield* Fiber.interrupt(rebuilding);
+        const [, buildFile] = REPLICA_FILES;
+        const leftover = (() => {
+          using database = two.sqlite.open({ file: buildFile });
+          return database.export();
+        })();
+
+        const second = yield* start(two, "second", { zoteroLocale: "en-US" });
+        yield* second.connection.refresh;
+        yield* second.crash;
+        (() => {
+          using database = two.sqlite.open({ file: buildFile });
+          database.import(leftover);
+        })();
+
+        const rebuilt = yield* start(two, "second", { zoteroLocale: "en-GB" });
+        yield* rebuilt.connection.refresh;
+        const title = yield* Effect.scoped(
+          Effect.map(
+            rebuilt.connection.borrow,
+            (client) =>
+              (
+                getItemsByKey(client, ["MAIN2345"], { libraryID: 1 })[0]
+                  ?.fields as { readonly title?: string } | undefined
+              )?.title,
+          ),
+        );
+        expect(title).toBe("Second Account Study");
+        yield* rebuilt.crash;
+      }),
+  );
+});
 
 describe("a language rebuild stopped inside its close", () => {
   it.effect(

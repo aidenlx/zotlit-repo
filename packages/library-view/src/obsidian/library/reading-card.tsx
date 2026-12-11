@@ -38,8 +38,10 @@ import type { ViewRun } from "@zotlit/obsidian-kit/view-runner.ts";
 import { annotationColorLabel } from "@zotlit/plugin-kernel/annotation-colors.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { serializeQueryFile } from "@zotlit/query-views/core/query-view/query-file.ts";
+import type { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
   LOADING_TEXT,
+  noteCellState,
   ReaderLink,
   ZoteroNoteLink,
 } from "@zotlit/query-views/obsidian/query-view/table-layout.tsx";
@@ -68,6 +70,7 @@ import type { MenuItem } from "./row-menu.ts";
 import type { TreeModel } from "./tree-model.ts";
 
 import { FILTER_CHIP_LINE_CLASS, TAG_CHIP_CLASS } from "#core/library/chip.ts";
+import { TOUCH_TARGET_CLASS } from "#core/library/touch.ts";
 import { waitForReads } from "#obsidian/library/model.ts";
 
 function readingCardQueryText(): string {
@@ -95,7 +98,7 @@ export interface ReadingCardDeps extends QueryViewDeps {
 
 export interface ReadingCardHost {
   menu: (item: MenuItem, button: HTMLElement) => void;
-  openInSidebar: (indexedKey: string) => void;
+  openInSidebar: AnnotationViewLink["Service"]["showItem"];
   close: () => void;
   keepDisclosure: (name: keyof ReadingCardDisclosures, open: boolean) => void;
   selectTag: (name: string) => void;
@@ -209,6 +212,10 @@ export class ReadingCard extends Component {
 
   get items(): ItemActions {
     return this.#deps.items;
+  }
+
+  get literatureNotes(): ReadingCardDeps["literatureNotes"] {
+    return this.#deps.literatureNotes;
   }
 
   get readers(): TargetOpenGesture {
@@ -382,9 +389,13 @@ function InfoLine({
 
 function CardBody({ card }: { card: ReadingCard }) {
   const key = useCardState((s) => s.key);
+  const notes = card.literatureNotes;
+  const note = useSyncExternalStore(
+    (listener) => notes.on("changed", listener),
+    () => (key === null ? "no-note" : noteCellState(notes, key)),
+  );
   const item = useCardState((s) => s.item);
   const loading = useCardState((s) => s.loading);
-  const noted = useCardState((s) => s.noted);
   const disclosures = useCardState((s) => s.disclosures);
   const titleId = useUniqueId();
   const fieldsId = useUniqueId();
@@ -405,6 +416,7 @@ function CardBody({ card }: { card: ReadingCard }) {
     <span className="zt:absolute zt:end-(--size-4-4) zt:top-(--size-4-4) zt:z-(--layer-cover) zt:flex zt:rounded-(--radius-s) zt:bg-(--background-primary)">
       <IconButton
         icon="x"
+        className={TOUCH_TARGET_CLASS}
         data-library-card-close=""
         {...tooltipAttrs(m.library_view_card_close())}
         onClick={card.host.close}
@@ -419,6 +431,7 @@ function CardBody({ card }: { card: ReadingCard }) {
       </>
     );
   const { items, host, readers } = card;
+  const { openInSidebar } = host;
   const hasInfo =
     !!item &&
     (item.where.length > 0 ||
@@ -531,18 +544,21 @@ function CardBody({ card }: { card: ReadingCard }) {
                 {m.library_view_menu_open_pdf()}
               </Button>
             )}
-            <Button
-              {...(!item?.pdf && { variant: "cta" as const })}
-              icon={noted ? "notebook-pen" : "file-plus"}
-              data-library-card-action="note"
-              onClick={() => items.openNote(key, false)}
-            >
-              {noted
-                ? m.library_view_menu_open_note()
-                : m.library_view_menu_write_note()}
-            </Button>
+            {note !== "no-note" && (
+              <Button
+                {...(!item?.pdf && { variant: "cta" as const })}
+                icon={note === "note" ? "notebook-pen" : "file-plus"}
+                data-library-card-action="note"
+                onClick={() => items.openNote(key, false)}
+              >
+                {note === "note"
+                  ? m.library_view_menu_open_note()
+                  : m.library_view_menu_write_note()}
+              </Button>
+            )}
             <IconButton
               icon="more-horizontal"
+              className={TOUCH_TARGET_CLASS}
               {...tooltipAttrs(m.library_view_card_more())}
               data-library-card-action="more"
               onClick={(event: ReactMouseEvent<HTMLElement>) =>
@@ -552,12 +568,14 @@ function CardBody({ card }: { card: ReadingCard }) {
                 )
               }
             />
-            <IconButton
-              icon="highlighter"
-              data-library-card-action="sidebar"
-              {...tooltipAttrs(m.library_view_card_open_in_annot_view())}
-              onClick={() => host.openInSidebar(key)}
-            />
+            {Option.isSome(openInSidebar) && (
+              <IconButton
+                icon="highlighter"
+                data-library-card-action="sidebar"
+                {...tooltipAttrs(m.library_view_card_open_in_annot_view())}
+                onClick={() => openInSidebar.value(key)}
+              />
+            )}
           </div>
           {!loading && item?.abstract && (
             <div

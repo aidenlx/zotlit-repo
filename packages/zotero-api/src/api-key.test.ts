@@ -10,6 +10,7 @@ import {
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 
+import { memorySocket } from "./__fixtures__.ts";
 import {
   localOrigin,
   makeClient,
@@ -20,7 +21,6 @@ import {
 
 const KEY = "made-up-api-key-7Qx2Vb9";
 
-/** Sets the key the way each caller of makeClient sets it. */
 const withKey = (client: HttpClient.HttpClient) =>
   Client.mapRequest(
     client,
@@ -76,7 +76,6 @@ function failingBody(headers: Record<string, string> = {}): Response {
 
 const SHOW = { depth: Infinity, showHidden: true, getters: true } as const;
 
-/** Every string that a walk over the own properties of a value reaches. */
 function reachableStrings(root: unknown): string[] {
   const strings: string[] = [];
   const seen = new Set<object>();
@@ -118,7 +117,6 @@ function causeChain(value: unknown): unknown[] {
   return chain;
 }
 
-/** The value in each form that code can log, inspect, serialize or send. */
 function renderings(value: unknown): Record<string, string> {
   const forms: Record<string, string> = {
     String: String(value),
@@ -155,7 +153,6 @@ function leaks(forms: Record<string, string>): string[] {
     .map(([name]) => name);
 }
 
-/** A logger that keeps each record and the lines the Effect formatters write. */
 function captureLogs() {
   const records: unknown[] = [];
   const logger = Logger.make((options) => {
@@ -172,7 +169,6 @@ function captureLogs() {
   return { records, layer: Logger.layer([logger]) };
 }
 
-/** Runs a call, logs its failure at each level, and keeps the records. */
 const exchange = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
   const logs = captureLogs();
   return effect.pipe(
@@ -365,5 +361,51 @@ describe("a failed call through makeClient keeps the API key out of its failure"
           ).toBe("DecodeError");
         }),
       );
+  });
+});
+
+describe("a stream event keeps the API key out of its decoded value and its failure", () => {
+  const created = (topics: unknown) =>
+    JSON.stringify({
+      event: "subscriptionsCreated",
+      subscriptions: [{ apiKey: KEY, topics }],
+      errors: [
+        {
+          apiKey: KEY,
+          topic: "/groups/1",
+          error: "Topic is not valid for provided API key",
+        },
+      ],
+    });
+
+  it.effect("a subscriptionsCreated that decodes", () => {
+    const server = memorySocket();
+    return server.connect(({ events }) =>
+      Effect.gen(function* () {
+        server.receive(created(["/users/1"]));
+        const decoded = yield* Stream.runCollect(Stream.take(events, 1));
+        expect(decoded).toHaveLength(1);
+        expect(leaks(renderings(decoded))).toEqual([]);
+      }),
+    );
+  });
+
+  it.effect("a subscriptionsCreated that fails to decode", () => {
+    const server = memorySocket();
+    return server.connect(({ events }) =>
+      exchange(
+        Effect.gen(function* () {
+          server.receive(created("not a list"));
+          return yield* Stream.runDrain(events);
+        }),
+      ).pipe(
+        Effect.map((exit) =>
+          expect(failureOf(exit)).toMatchObject({
+            _tag: "InvalidStreamEvent",
+            event: "subscriptionsCreated",
+          }),
+        ),
+      ),
+    );
   });
 });

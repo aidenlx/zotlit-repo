@@ -22,11 +22,14 @@ export interface PluginHostShape
       | "registerObsidianProtocolHandler"
     >,
     CliHost {
+  /** On the Scope, so that an interrupted startup removes the commands it added. */
   addCommand(command: Command): Effect.Effect<Command, never, Scope.Scope>;
+  /** Calls back before Obsidian loads the view. Answers `false` when the private registry method does not exist. */
   onViewCreated(
     viewTypes: readonly string[],
     created: (leaf: WorkspaceLeaf, view: View) => void,
   ): Effect.Effect<boolean, never, Scope.Scope>;
+  /** Removes the tab at Scope close, so that its render cleanup runs while its services are available. */
   addSettingTab<T extends PluginSettingTab>(
     build: (plugin: Plugin) => T,
   ): Effect.Effect<T, never, Scope.Scope>;
@@ -56,6 +59,7 @@ export function makePluginHost(plugin: Plugin & CliHost): PluginHostShape {
     registerCliCommand: (name, command) =>
       plugin.registerCliCommand(name, command),
     addCommand: Effect.fn("PluginHost.addCommand")(function* (command) {
+      // `Plugin.addCommand` prefixes the id in place, and the removal takes the original id.
       const id = command.id;
       return yield* Effect.acquireRelease(
         Effect.sync(() => plugin.addCommand(command)),
@@ -98,6 +102,7 @@ export function makePluginHost(plugin: Plugin & CliHost): PluginHostShape {
   };
 }
 
+/** Close Settings before a settings row opens a view. */
 export const leaveSettingsFor = <A, E, R>(open: Effect.Effect<A, E, R>) =>
   PluginHost.use((host) => host.closeSettings).pipe(Effect.andThen(open));
 

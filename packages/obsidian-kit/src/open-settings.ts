@@ -11,6 +11,7 @@ import {
   withLogCategory,
 } from "@zotlit/plugin-kernel/effect-log.ts";
 
+/** Page ids, outermost first, so that a translated or renamed title leaves a link valid. A group adds no segment. */
 export type SettingPagePath = readonly SettingDefinitionPage["id"][];
 
 export function openSettingsTab(
@@ -48,10 +49,15 @@ export function revealSetting(
     );
     return;
   }
+  // Open the page before the scroll, so that the row is rendered.
   app.setting.navigateToSearchResult({ tab, pagePath: hit.pagePath });
   app.setting.scrollToDefinition(tab, hit.definition);
 }
 
+/**
+ * Obsidian identifies a row by its definition object, and a render replaces those
+ * objects, so each call reads the row from the current tab.
+ */
 function locateSetting(
   items: SettingDefinitionItem[],
   settingId: SettingDefinition["id"],

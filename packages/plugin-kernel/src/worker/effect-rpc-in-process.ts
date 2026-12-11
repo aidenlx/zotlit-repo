@@ -4,6 +4,10 @@ import { RpcClient, RpcServer } from "effect/rpc";
 
 const CLIENT_ID = 0;
 
+/**
+ * Uses the JSON codecs and the structured clone boundary of the Worker, so that
+ * a transport defect can reproduce without a Worker.
+ */
 export const makeInMemoryRpcProtocols = Effect.gen(function* () {
   let toServer: (
     message: RpcMessage.FromClientEncoded,

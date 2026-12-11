@@ -37,6 +37,7 @@
     "@zotlit/account": "workspace:*",
     "@zotlit/annotations": "workspace:*",
     "@zotlit/citations": "workspace:*",
+    "@zotlit/cloud-contract": "workspace:*",
     "@zotlit/db": "workspace:*",
     "@zotlit/library-view": "workspace:*",
     "@zotlit/notes": "workspace:*",
@@ -53,6 +54,7 @@
     "@zotlit/shared": "workspace:*",
     "@zotlit/template-workbench": "workspace:*",
     "@zotlit/templates": "workspace:*",
+    "@zotlit/zotero-api": "workspace:*",
     "@zotlit/zotero-reads": "workspace:*",
     "@zotlit/zotero-types": "workspace:*",
     "effect": "catalog:",
@@ -79,6 +81,7 @@
     "@types/react-dom": "catalog:",
     "@types/semver": "^7.7.1",
     "@types/turndown": "catalog:",
+    "@types/yargs": "catalog:",
     "@zotlit/config": "workspace:*",
     "@zotlit/db-testing": "workspace:*",
     "@zotlit/drizzle-sqlite-wasm": "workspace:*",
@@ -101,7 +104,8 @@
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-bundle-analyzer": "^1.3.8",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "yargs": "catalog:"
   },
   "authorUrl": "https://github.com/aidenlx",
   "obsidian": {

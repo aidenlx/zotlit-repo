@@ -26,6 +26,9 @@
     "ZOTLIT_MEMORY_GATE_ADMITTED"
   ],
   "tasks": {
+    // A task that depends on `transit` has the source of each package that its
+    // workspace uses in its hash, with no build. A generated file needs an edge to
+    // its `generate` task.
     "transit": {
       "dependsOn": ["^transit"]
     },
@@ -103,6 +106,7 @@
       "outputLogs": "errors-only"
     },
     "//#lint:format-versions": {
+      // It reads Git tags and HEAD, which are outside the workspace file hash.
       "cache": false,
       "outputLogs": "errors-only"
     },

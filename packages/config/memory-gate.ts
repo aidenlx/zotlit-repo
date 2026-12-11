@@ -282,6 +282,13 @@ function queueVerdict(dir: string, waiter: MemoryWaiter, now: number) {
   return undefined;
 }
 
+function runningVerdict(dir: string): string | undefined {
+  mkdirSync(join(dir, MEMORY_RUNNING), { recursive: true });
+  const running = otherAdmittedRuns(dir);
+  if (running === 0) return undefined;
+  return `${running === 1 ? "1 admitted run is" : `${running} admitted runs are`} still running`;
+}
+
 interface StartVerdict {
   wait?: string;
   warning?: string;
@@ -290,6 +297,7 @@ interface StartVerdict {
 const tryStart = Effect.fnUntraced(function* (
   dir: string,
   waiter: MemoryWaiter,
+  alone: boolean,
 ) {
   const lock = join(dir, `${LAST_START}.lock`);
   const now = yield* Clock.currentTimeMillis;
@@ -310,20 +318,28 @@ const tryStart = Effect.fnUntraced(function* (
       MemoryGateIoError
     > {
       if (!claimed) return { wait: "another run is starting" };
+      if (alone) {
+        const running = yield* io("read admitted runs", () => {
+          const verdict = runningVerdict(dir);
+          // Without a ticket, the runs behind this one start while it waits.
+          if (verdict && waiter.path) {
+            rmSync(waiter.path, { force: true });
+            delete waiter.path;
+          }
+          return verdict;
+        });
+        if (running) return { wait: `${running}, and this run measures alone` };
+      }
       const queued = yield* io("read memory queue", () =>
         queueVerdict(dir, waiter, now),
       );
       if (queued) return { wait: queued };
       const pressure = yield* memoryVerdict();
       if (pressure) {
-        const running = yield* io("read admitted runs", () => {
-          mkdirSync(join(dir, MEMORY_RUNNING), { recursive: true });
-          return otherAdmittedRuns(dir);
-        });
-        if (running > 0)
-          return {
-            wait: `${pressure}, and ${running === 1 ? "1 admitted run is" : `${running} admitted runs are`} still running`,
-          };
+        const running = yield* io("read admitted runs", () =>
+          runningVerdict(dir),
+        );
+        if (running) return { wait: `${pressure}, and ${running}` };
       }
       const started = yield* Clock.currentTimeMillis;
       yield* io("record admitted start", () => {
@@ -357,6 +373,8 @@ export class MemoryGateClosedError extends Error {
 }
 
 export interface MemoryGateOptions {
+  /** Start only while no other admitted run is running. Later runs still start beside this one. */
+  alone?: boolean;
   dir?: string;
   deadline?: number;
   pollMs?: number;
@@ -404,7 +422,7 @@ export const passMemoryGate = Effect.fnUntraced(function* (
           return yield* Effect.fail(
             new MemoryGateClosedError(wait ?? "Admission Deadline passed"),
           );
-        const verdict = yield* tryStart(dir, waiter);
+        const verdict = yield* tryStart(dir, waiter, options.alone ?? false);
         wait = verdict.wait;
         if (!wait) {
           if (verdict.warning) log(`Memory Gate: warning: ${verdict.warning}.`);

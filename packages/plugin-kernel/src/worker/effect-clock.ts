@@ -20,6 +20,7 @@ export function toInstant(dateTime: DateTime.DateTime): Temporal.Instant {
   );
 }
 
+/** `DateTime` has millisecond precision: finer precision is truncated. */
 export function fromInstant(instant: {
   readonly epochMilliseconds: number;
 }): DateTime.Utc {

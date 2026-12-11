@@ -22,6 +22,37 @@ export const OAUTH_SCOPES = [
   "offline_access",
 ] as const;
 
+export const ZOTERO_CLIENT_ID = "zotlit-zotero";
+
+export const ZOTERO_CLIENT_NAME = "ZotLit for Zotero";
+
+export const WEBDAV_SCOPE = "webdav";
+
+// The add-on signs in with the device grant only to make a WebDAV credential
+// for Zotero. It asks for no offline_access: its sign-in ends with its access
+// token, so it holds no refresh token that the vault sign-ins share.
+export const ZOTERO_SCOPES = [WEBDAV_SCOPE] as const;
+
+export type OAuthScope =
+  | (typeof OAUTH_SCOPES)[number]
+  | (typeof ZOTERO_SCOPES)[number];
+
+// Each OAuth client of ZotLit Cloud and the scopes that it may hold. The api
+// refuses a token of any other client, and reads from a token only the scopes
+// that its client may hold.
+export const OAUTH_CLIENTS = {
+  [OAUTH_CLIENT_ID]: { name: OAUTH_CLIENT_NAME, scopes: OAUTH_SCOPES },
+  [ZOTERO_CLIENT_ID]: { name: ZOTERO_CLIENT_NAME, scopes: ZOTERO_SCOPES },
+} as const satisfies Record<
+  string,
+  { readonly name: string; readonly scopes: readonly OAuthScope[] }
+>;
+
+export type OAuthClientId = keyof typeof OAUTH_CLIENTS;
+
+export const isOAuthClientId = (id: unknown): id is OAuthClientId =>
+  typeof id === "string" && Object.hasOwn(OAUTH_CLIENTS, id);
+
 export const PRICING_URL = "https://zotlit.com/pricing";
 
 export const DEVICE_CODE_GRANT_TYPE =

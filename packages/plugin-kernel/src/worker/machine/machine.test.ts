@@ -1,17 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  Data,
-  Deferred,
-  Effect,
-  Fiber,
-  Logger,
-  Option,
-  References,
-  Stream,
-} from "effect";
+import { Data, Deferred, Effect, Fiber, Option, Stream } from "effect";
 
 import type { Machine } from "./machine.ts";
 import { Refused, run } from "./machine.ts";
+
+import { captureLogRecords } from "#__fixtures__/log-capture.ts";
 
 type Lamp = Data.TaggedEnum<{
   Off: object;
@@ -65,45 +58,33 @@ describe("the machine runner", () => {
     "answers a refused event with the state and the event, keeps the state and logs the two tags at Debug",
     () =>
       Effect.gen(function* () {
-        const lines: Array<{
-          readonly level: string;
-          readonly message: unknown;
-          readonly annotations: Readonly<Record<string, unknown>>;
-        }> = [];
-        const recorded = Logger.layer([
-          Logger.make(({ logLevel, message, fiber }) => {
-            lines.push({
-              level: logLevel,
-              message,
-              annotations: fiber.getRef(References.CurrentLogAnnotations),
-            });
-          }),
-        ]);
         const runner = yield* run(lamp);
-        const answer = yield* runner
-          .send(Switch.YouUnplug())
-          .pipe(
-            Effect.flip,
-            Effect.provide(recorded),
-            Effect.provideService(References.MinimumLogLevel, "Debug"),
-          );
+        using logs = captureLogRecords();
+        const answer = yield* Effect.flip(runner.send(Switch.YouUnplug()));
         const state = yield* runner.state;
         assert.deepStrictEqual(
           answer,
           Refused.make({ state: Lamp.Off(), event: Switch.YouUnplug() }),
         );
         assert.deepStrictEqual(state, Lamp.Off());
-        assert.deepStrictEqual(lines, [
-          {
-            level: "Debug",
-            message: ["Refused an event"],
-            annotations: {
-              machine: "Lamp.light",
-              state: "Off",
-              event: "YouUnplug",
+        assert.deepStrictEqual(
+          logs.records.map(({ level, text, properties }) => ({
+            level,
+            text,
+            properties,
+          })),
+          [
+            {
+              level: "debug",
+              text: "Refused an event",
+              properties: {
+                machine: "Lamp.light",
+                state: "Off",
+                event: "YouUnplug",
+              },
             },
-          },
-        ]);
+          ],
+        );
       }),
   );
 

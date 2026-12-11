@@ -171,6 +171,7 @@ export const makePortLogger = (
 ): Logger.Logger<unknown, void> => {
   const failedKinds = MutableRef.make<ReadonlySet<string>>(new Set());
   return Logger.make((options) => {
+    // Read for each record: a level change takes effect without a new runtime.
     const selected = Ref.getUnsafe(level);
     if (
       selected === null ||
@@ -190,6 +191,7 @@ export const makePortLogger = (
           : rejectedText(error);
       if (failedKinds.current.has(kind)) return;
       failedKinds.current = new Set(failedKinds.current).add(kind);
+      // The console, because a log call here would recurse.
       console.error("ZotLit worker log port failed:", kind, error);
     }
   });
@@ -232,6 +234,7 @@ const emitLogPortRecord = (record: LogPortRecord) => {
     record.message,
     ...record.details,
   ).pipe(
+    // The sender's timestamp, so that queue delay does not alter log chronology.
     Effect.provideService(LogTimestamp, record.timestamp),
     Effect.annotateLogs(annotations),
     withLogCategory(...(record.category as [string, ...string[]])),

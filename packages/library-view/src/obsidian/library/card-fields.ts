@@ -1,4 +1,5 @@
 import { resolveVenue } from "@zotlit/db";
+import { creatorLineOf } from "@zotlit/item-query";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import { runtime } from "@zotlit/plugin-messages/runtime.ts";
 import { holdsPdf } from "@zotlit/query-views/obsidian/query-view/papers-layout.tsx";
@@ -14,6 +15,7 @@ type Values = Readonly<Record<string, QueryViewValue>>;
 const OWN_PATHS = [
   "itemType",
   "creators",
+  "date.year",
   "dateAdded",
   "dateModified",
   "collections",
@@ -129,13 +131,28 @@ function venueOf(values: Values): { text: string; from: string } | null {
 }
 
 function yearOf(values: Values): string {
-  const year = record(values.date)?.year;
+  const year = values["date.year"];
   return typeof year === "number" ? String(year) : "";
 }
 
 const WEB = /^https?:\/\//i;
 
 export const CREATOR_CAP = 10;
+
+export const PREVIEW_PATHS: readonly string[] = [
+  "itemType",
+  "title",
+  "creatorLine",
+  "date.year",
+  "publicationTitle",
+  "publisher",
+  "volume",
+  "issue",
+  "pages",
+  "DOI",
+  "citationKey",
+  "attachments[].fileType",
+];
 
 function creatorName(creator: Values): string {
   return (
@@ -176,14 +193,34 @@ const SHOWN_ELSEWHERE = [
   "dateAdded",
 ];
 
-export function cardHeader(values: Values): CardHeader {
+export interface CreatorNames {
+  readonly names: readonly string[];
+  readonly etAl: boolean;
+}
+
+export function allCreatorNames(values: Values): CreatorNames {
   const creators = creatorsOf(values.creators);
   const role = creators[0]?.role;
   const names = creators
     .filter((creator) => creator.role === role)
     .map(creatorName)
     .filter((name) => name !== "");
-  const shownNames = names.slice(0, CREATOR_CAP).join(", ");
+  return {
+    names: names.slice(0, CREATOR_CAP),
+    etAl: names.length > CREATOR_CAP,
+  };
+}
+
+export function lineCreatorNames(values: Values): CreatorNames {
+  const line = creatorLineOf(values.creatorLine);
+  return { names: line?.fullNames ?? [], etAl: line?.etAl ?? false };
+}
+
+export function cardHeader(
+  values: Values,
+  { names, etAl }: CreatorNames,
+): CardHeader {
+  const shownNames = names.join(", ");
   const venue = venueOf(values);
   const source = [venue?.text ?? "", volumeText(values), text(values.pages)]
     .filter((part) => part !== "")
@@ -195,10 +232,9 @@ export function cardHeader(values: Values): CardHeader {
     title: text(values.title),
     itemType,
     type: itemTypeLabel(itemType),
-    creators:
-      names.length > CREATOR_CAP
-        ? m.query_view_papers_more_creators({ names: shownNames })
-        : shownNames,
+    creators: etAl
+      ? m.query_view_papers_more_creators({ names: shownNames })
+      : shownNames,
     venue: [source, yearOf(values)].filter((part) => part !== "").join(" · "),
     doi:
       doi === ""

@@ -2540,7 +2540,7 @@ views:
           await obRun(
             run.vaultId,
             async ({ app, page: pageHelpers }, { targetPath }) => {
-              const { press, until } = pageHelpers;
+              const { until } = pageHelpers;
               const view = app.workspace.getMostRecentLeaf()!.view;
               if (
                 view.getViewType() !== "zotlit-query-file" ||
@@ -2566,56 +2566,29 @@ views:
               const width = (p: string) =>
                 Math.round(th(p).getBoundingClientRect().width);
               const out = await (async () => {
-                const items = () =>
-                  [...activeDocument.querySelectorAll<HTMLElement>(".menu")]
-                    .at(-1)!
-                    .querySelectorAll<HTMLElement>(".menu-item");
-                const read = () =>
-                  [...items()].map(
-                    (n) =>
-                      n.textContent.trim() +
-                      (n.classList.contains("is-disabled")
-                        ? " (disabled)"
-                        : ""),
-                  );
-                const open = async (p: string) => {
+                const open = (p: string) => {
                   const r = th(p).getBoundingClientRect();
-                  th(p).dispatchEvent(
-                    new MouseEvent("contextmenu", {
-                      bubbles: true,
-                      cancelable: true,
-                      clientX: r.left + 5,
-                      clientY: r.top + 5,
-                    }),
-                  );
-                  await until("header menu", () =>
-                    activeDocument.querySelector<HTMLElement>(
-                      ".menu .menu-item",
-                    )!,
+                  return pageHelpers.menu("header menu", () =>
+                    th(p).dispatchEvent(
+                      new MouseEvent("contextmenu", {
+                        bubbles: true,
+                        cancelable: true,
+                        clientX: r.left + 5,
+                        clientY: r.top + 5,
+                      }),
+                    ),
                   );
                 };
-                await open("date");
-                const auto = read();
-                await pageHelpers.menuReady();
-                activeDocument.body.dispatchEvent(
-                  new KeyboardEvent("keydown", {
-                    key: "Escape",
-                    bubbles: true,
-                  }),
-                );
-                await until(
-                  "first menu closes",
-                  () =>
-                    activeDocument.querySelector<HTMLElement>(".menu") == null,
-                );
-                await open("firstAuthor");
-                const sized = read();
-                press(
-                  [...items()].find(
-                    (n) => n.textContent.trim() === "Reset column width",
-                  ),
-                  "Reset column width",
-                );
+                const read = ({ rows }: Awaited<ReturnType<typeof open>>) =>
+                  rows.map(
+                    (row) => row.label + (row.disabled ? " (disabled)" : ""),
+                  );
+                const first = await open("date");
+                const auto = read(first);
+                await first.close();
+                const second = await open("firstAuthor");
+                const sized = read(second);
+                second.press("Reset column width");
                 await until(
                   "auto width",
                   () => !("sized" in th("firstAuthor").dataset),

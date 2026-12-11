@@ -6,6 +6,7 @@ import { runInElectron, testElectron } from "@zotlit/electron-renderer";
 import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 
 import type { ApiReport } from "./api.browser-test.ts";
+import type { RestoreTrialReport } from "./restore.browser-test.ts";
 
 import {
   binaryAssets,
@@ -17,7 +18,7 @@ import {
 const entry = resolve(import.meta.dirname, "api.browser-test.ts");
 
 it.skipIf(!testElectron)(
-  "gives the registration's ReaderApi: live extensions on mounted embeds, documents with a reason on failure, a source with no vault file in a view of its own, and close listeners before the layer goes, past one that throws",
+  "gives the registration's ReaderApi: live extensions on mounted embeds, documents with a reason on failure, a source with no vault file in a view of its own with the extensions that attach to a source, and close listeners before the layer goes, past one that throws",
   async () => {
     const provenance = JSON.parse(
       await readFile(
@@ -41,7 +42,7 @@ it.skipIf(!testElectron)(
     });
 
     expect(report.identity).toEqual({
-      api: { major: 1, minor: 5 },
+      api: { major: 1, minor: 8 },
       readerVersion: "9.9.9-trial",
       pdfjsBuild: provenance.commit,
       viewType: "trial-pdf",
@@ -71,6 +72,29 @@ it.skipIf(!testElectron)(
       returned: true,
     });
     expect(report.openedSource.reads).toBeGreaterThan(0);
+    expect(report.sourceExtensions.events).toEqual([
+      "attach:source-option:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=false",
+      "attach:source-early:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
+      "attach:source-gone:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
+      "attach:source-option:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=false",
+      "attach:source-early:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=false",
+      "attach:source-gone:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=false",
+      "attach:source-late:cloud/navigation.pdf:navigation.pdf:owner=cloud:view:trial-pdf-source:restored=true",
+      "attach:source-late:shelf.pdf:shelf.pdf:owner=null:view:trial-pdf-source:restored=true",
+      "dispose:source-gone:cloud/navigation.pdf:unloading=false",
+      "dispose:source-gone:shelf.pdf:unloading=false",
+      "dispose:source-late:shelf.pdf:unloading=false",
+      "dispose:source-early:shelf.pdf:unloading=false",
+      "dispose:source-option:shelf.pdf:unloading=false",
+      "dispose:source-late:cloud/navigation.pdf:unloading=true",
+      "dispose:source-early:cloud/navigation.pdf:unloading=true",
+      "dispose:source-option:cloud/navigation.pdf:unloading=true",
+    ]);
+    expect(report.sourceExtensions.marks).toEqual({
+      open: 2,
+      afterClose: 1,
+      afterUnload: 0,
+    });
     expect(report.sourceAfterUnload).toEqual({ connected: false });
     expect(report.unload).toEqual([
       "close:throws",
@@ -81,6 +105,137 @@ it.skipIf(!testElectron)(
       "dispose:option:true",
     ]);
     expect(report.reports).toEqual(["close"]);
+  },
+  120_000,
+);
+
+let restoreRun: Promise<RestoreTrialReport> | null = null;
+
+const restoreEntry = resolve(import.meta.dirname, "restore.browser-test.ts");
+
+function restoreTrial(): Promise<RestoreTrialReport> {
+  restoreRun ??= runInElectron({
+    entry: restoreEntry,
+    name: "pdfReaderRestoreTrial",
+    marker: "PDF_READER_RESTORE_RESULT",
+    plugins: [binaryAssets, obsidianSetup(restoreEntry)],
+    alias: { ...readerAlias, ...obsidianStandIn },
+    timeoutMs: 90_000,
+  }) as Promise<RestoreTrialReport>;
+  return restoreRun;
+}
+
+it.skipIf(!testElectron)(
+  "brings a source tab back after a restart through the resolver of its owner, at the page the reader kept for the document",
+  async () => {
+    const report = await restoreTrial();
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    });
+
+    expect(report.saved).toEqual({
+      source: {
+        owner: "cloud",
+        ownerName: "Cloud",
+        key: "cloud/navigation.pdf",
+        name: "navigation.pdf",
+      },
+    });
+    expect(report.before).toEqual({ pageIndex: 4 });
+    expect(report.after).toEqual({
+      status: "ready",
+      pageIndex: 4,
+      title: "navigation.pdf",
+      resolved: ["cloud/navigation.pdf"],
+      restored: [false, true],
+    });
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "keeps a restored source tab on screen with a status whatever its owner's resolver does: throws, answers no source, is added later and throws, or never answers",
+  async () => {
+    const { resolvers } = await restoreTrial();
+    onTestFailed(() => {
+      process.stdout.write(`${JSON.stringify(resolvers, null, 2)}\n`);
+    });
+    const tab = (phase: string, text: string) => ({
+      open: true,
+      rejected: null,
+      title: "n.pdf",
+      status: { phase, text },
+      reader: false,
+    });
+    const refused = tab("refused", "This PDF cannot be opened now.");
+    const waiting = tab(
+      "waiting",
+      "Waiting for Trial. If it is turned off, turn it on.",
+    );
+    expect(resolvers.throws).toEqual(refused);
+    expect(resolvers.answersNull).toEqual(refused);
+    expect(resolvers.answersShapeless).toEqual(refused);
+    expect(resolvers.lateThrowing).toEqual({
+      waiting,
+      addError: null,
+      after: refused,
+    });
+    expect(resolvers.neverAnswers).toEqual(
+      tab("resolving", "Opening this PDF from Trial…"),
+    );
+    expect(resolvers.unhandled).toEqual([]);
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "records at debug why a restored source tab shows a refusal, with the owner of the resolver",
+  async () => {
+    const { resolvers } = await restoreTrial();
+    expect(resolvers.refusals).toEqual([
+      { owner: "throws", reason: null, error: "Error" },
+      { owner: "null", reason: "no-source", error: null },
+      { owner: "shapeless", reason: "no-source", error: null },
+      { owner: "late-throw", reason: null, error: "Error" },
+    ]);
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "restores a source tab before its owner adds a resolver, and shows the PDF when the resolver comes",
+  async () => {
+    const { resolvers } = await restoreTrial();
+    expect(resolvers.restoredFirst).toEqual({
+      waiting: {
+        open: true,
+        rejected: null,
+        title: "n.pdf",
+        status: {
+          phase: "waiting",
+          text: "Waiting for Trial. If it is turned off, turn it on.",
+        },
+        reader: false,
+      },
+      after: {
+        open: true,
+        rejected: null,
+        title: "navigation.pdf",
+        status: null,
+        reader: true,
+      },
+      asked: ["k"],
+    });
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "asks the last resolver added for an owner, and the one before it once the last is removed",
+  async () => {
+    const { resolvers } = await restoreTrial();
+    expect(resolvers.sameOwner.asked).toEqual(["second", "first"]);
+    expect(resolvers.sameOwner.afterBoth.status?.phase).toBe("waiting");
   },
   120_000,
 );

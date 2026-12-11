@@ -1,18 +1,22 @@
 // @vitest-environment happy-dom
-import { Layer, Logger, References } from "effect";
+import { Layer } from "effect";
 import type {
   App,
   PluginManifest,
   SettingDefinitionItem,
   WorkspaceLeaf,
 } from "obsidian";
-import { Events, Plugin } from "obsidian";
+import { apiVersion, Events, Plugin } from "obsidian";
 import { expect, it } from "vitest";
 
+import "@zotlit/pdfjs/worker";
 import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import type { CapturedLogRecord } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { effectBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
+import { jsonLine } from "@zotlit/plugin-services/obsidian/log/vault-sink.ts";
 import type { SettingTabContext } from "@zotlit/plugin-services/obsidian/setting-tab/context.ts";
 import {
   layerPluginSettings,
@@ -96,21 +100,13 @@ async function startReader(options: {
   });
   const plugin = new ReaderPlugin(app, manifest) as ReaderPlugin &
     ShellPluginInstance;
-  const logs: { message: unknown; annotations: Record<string, unknown> }[] = [];
   const writes: Record<string, unknown>[] = [];
   const notifier = testNotifier();
   const stack = new AsyncDisposableStack();
+  const logs = stack.use(captureLogRecords());
   const runtime = buildRuntime(
     Layer.mergeAll(
       notifier.layer,
-      Logger.layer([
-        Logger.make(({ message, fiber }) => {
-          logs.push({
-            message,
-            annotations: { ...fiber.getRef(References.CurrentLogAnnotations) },
-          });
-        }),
-      ]),
       layerPluginSettings(
         {
           loadData: async () => options.saved ?? null,
@@ -141,7 +137,7 @@ async function startReader(options: {
   return {
     app,
     plugin,
-    logs,
+    logs: logs.records,
     notices: notifier.notices,
     writes,
     release: () => bridge.runPromise(runtime.runSync(PluginSettings).release),
@@ -222,6 +218,22 @@ function client(major: number) {
   };
 }
 
+interface ArchiveLine {
+  readonly level: string;
+  readonly message: string;
+  readonly logger: string;
+  readonly properties: Readonly<Record<string, unknown>>;
+}
+
+function logged(records: readonly CapturedLogRecord[], logger: string) {
+  return records
+    .map((record) => JSON.parse(jsonLine(record)) as ArchiveLine)
+    .filter((line) =>
+      line.logger.startsWith(`zotlit-reader.obsidian.${logger}`),
+    )
+    .map(({ level, message, properties }) => ({ level, message, properties }));
+}
+
 it("gives a plugin that asks for version 1 the Reader's API, the same object as plugin.api", async () => {
   await using started = await startReader({ registries: true });
   const probe = client(1);
@@ -234,7 +246,7 @@ it("gives a plugin that asks for version 1 the Reader's API, the same object as 
   expect(api.api.major).toBe(1);
   expect(api.viewType).toBe("zotlit-pdf");
   expect(api.readerVersion).toBe(manifest.version);
-  expect(started.logs).toEqual([]);
+  expect(logged(started.logs, "interop")).toEqual([]);
 });
 
 it("refuses a plugin that asks for version 2, names version 1, and writes one log line", async () => {
@@ -244,8 +256,8 @@ it("refuses a plugin that asks for version 2, names version 1, and writes one lo
   expect(probe.answers).toEqual([
     { refused: { supported: [1], readerVersion: manifest.version } },
   ]);
-  await expect.poll(() => started.logs).toHaveLength(1);
-  expect(started.logs[0]!.annotations).toMatchObject({
+  await expect.poll(() => logged(started.logs, "interop")).toHaveLength(1);
+  expect(logged(started.logs, "interop")[0]!.properties).toMatchObject({
     client: "reader-probe",
     major: 2,
     supported: [1],
@@ -324,4 +336,196 @@ it('shows the Reader page and the "Open all PDFs" row with their descriptions', 
     m.reader_settings_open_all_pdfs_name(),
     m.reader_settings_open_all_pdfs_desc(),
   ]);
+});
+
+interface PdfjsWorkerModule {
+  readonly WorkerMessageHandler: {
+    initializeFromPort(port: MessagePort): void;
+  };
+}
+
+class InProcessWorker extends EventTarget {
+  static readonly started: InProcessWorker[] = [];
+  readonly #port: MessagePort;
+
+  constructor() {
+    super();
+    const { port1, port2 } = new MessageChannel();
+    const pdfjsWorker = Reflect.get(
+      globalThis,
+      "pdfjsWorker",
+    ) as PdfjsWorkerModule;
+    pdfjsWorker.WorkerMessageHandler.initializeFromPort(port2);
+    port1.onmessage = (event: MessageEvent<unknown>) =>
+      this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+    this.#port = port1;
+    InProcessWorker.started.push(this);
+  }
+
+  postMessage(data: unknown, transfer: Transferable[] = []): void {
+    this.#port.postMessage(data, transfer);
+  }
+
+  terminate(): void {
+    this.#port.close();
+  }
+}
+
+function runPdfjsInProcess(): Disposable {
+  const previous = globalThis.Worker;
+  Object.assign(globalThis, { Worker: InProcessWorker });
+  InProcessWorker.started.length = 0;
+  return {
+    [Symbol.dispose]: () => {
+      Object.assign(globalThis, { Worker: previous });
+    },
+  };
+}
+
+const ONE_PAGE_PDF = new TextEncoder().encode(
+  [
+    "%PDF-1.7",
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj",
+    "trailer << /Size 4 /Root 1 0 R >>",
+    "%%EOF",
+  ].join("\n"),
+);
+
+const goodPdf = {
+  key: "Papers/good.pdf",
+  name: "good.pdf",
+  read: async () => ONE_PAGE_PDF.slice(),
+};
+
+it("writes the start of the pdf.js worker and the size, page count and load time of a PDF it opens", async () => {
+  using _pdfjs = runPdfjsInProcess();
+  await using started = await startReader({ registries: true });
+  const document = await started.plugin.api!.loadDocument(goodPdf);
+  await document[Symbol.asyncDispose]();
+  const lines = logged(started.logs, "pdf-reader.engine");
+  expect(lines).toMatchObject([
+    {
+      level: "DEBUG",
+      message: "Started the pdf.js worker",
+      properties: { source: "Papers/good.pdf", kind: "whole" },
+    },
+    {
+      level: "DEBUG",
+      message: "Loaded a PDF",
+      properties: {
+        source: "Papers/good.pdf",
+        kind: "whole",
+        bytes: ONE_PAGE_PDF.byteLength,
+        pages: 1,
+      },
+    },
+  ]);
+  expect(lines[1]!.properties["spans"]).toHaveProperty("load");
+});
+
+it("writes the reason, the error and its cause when a PDF is damaged or missing", async () => {
+  using _pdfjs = runPdfjsInProcess();
+  await using started = await startReader({ registries: true });
+  const api = started.plugin.api!;
+  await expect(
+    api.loadDocument({
+      key: "Papers/damaged.pdf",
+      name: "damaged.pdf",
+      read: async () => new TextEncoder().encode("not a PDF"),
+    }),
+  ).rejects.toMatchObject({ reason: "invalid" });
+  await expect(
+    api.loadDocument({
+      key: "Papers/missing.pdf",
+      name: "missing.pdf",
+      read: async () => {
+        throw new Error("ENOENT: no such file or directory");
+      },
+    }),
+  ).rejects.toMatchObject({ reason: "unreadable" });
+  expect(
+    logged(started.logs, "pdf-reader.engine").filter(
+      ({ level }) => level === "WARN",
+    ),
+  ).toMatchObject([
+    {
+      message: "Could not load a PDF",
+      properties: {
+        source: "Papers/damaged.pdf",
+        error: {
+          _tag: "PdfLoadError",
+          reason: "invalid",
+          cause: {
+            name: "InvalidPDFException",
+            message: "Invalid PDF structure.",
+          },
+        },
+      },
+    },
+    {
+      message: "Could not load a PDF",
+      properties: {
+        source: "Papers/missing.pdf",
+        error: {
+          _tag: "PdfLoadError",
+          reason: "unreadable",
+          cause: {
+            name: "Error",
+            message: "ENOENT: no such file or directory",
+          },
+        },
+      },
+    },
+  ]);
+});
+
+it("writes an error when the pdf.js worker fails", async () => {
+  using _pdfjs = runPdfjsInProcess();
+  await using started = await startReader({ registries: true });
+  const document = await started.plugin.api!.loadDocument(goodPdf);
+  await document[Symbol.asyncDispose]();
+  InProcessWorker.started[0]!.dispatchEvent(
+    new ErrorEvent("error", {
+      message: "Out of memory",
+      filename: "pdf.worker.js",
+      lineno: 7,
+    }),
+  );
+  expect(
+    logged(started.logs, "pdf-reader.engine").filter(
+      ({ level }) => level === "ERROR",
+    ),
+  ).toEqual([
+    {
+      level: "ERROR",
+      message: "The pdf.js worker failed",
+      properties: { message: "Out of memory", file: "pdf.worker.js", line: 7 },
+    },
+  ]);
+});
+
+it("writes the version and the platform of the Reader once, before its first record of a PDF", async () => {
+  using _pdfjs = runPdfjsInProcess();
+  await using started = await startReader({ registries: true });
+  expect(logged(started.logs, "pdf-reader")).toEqual([]);
+  for (let open = 0; open < 2; open++) {
+    const document = await started.plugin.api!.loadDocument(goodPdf);
+    await document[Symbol.asyncDispose]();
+  }
+  const lines = logged(started.logs, "pdf-reader");
+  expect(lines[0]).toEqual({
+    level: "INFO",
+    message: "ZotLit Reader is running",
+    properties: {
+      version: manifest.version,
+      platform: "desktop",
+      obsidian: apiVersion,
+      pdfjs: started.plugin.api!.pdfjsBuild,
+    },
+  });
+  expect(
+    lines.filter(({ message }) => message === "ZotLit Reader is running"),
+  ).toHaveLength(1);
 });

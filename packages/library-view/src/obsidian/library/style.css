@@ -1,5 +1,7 @@
+/* Outranks Obsidian's unlayered .view-content padding. On a phone, the floating
+   navigation bar covers the last --view-bottom-spacing of a view. */
 .view-content.zt-library-view {
-  padding: 0;
+  padding: 0 0 var(--view-bottom-spacing, 0);
   overflow: hidden;
   --zt-query-toolbar-inset-start: var(--size-4-2);
   --zt-query-toolbar-inset-end: var(--size-4-2);

@@ -2,7 +2,7 @@
 
 The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on an emulator or a USB device. Scripts in [`mobile/`](mobile/) do the evaluation. For a USB device, start at [A USB device](#a-usb-device).
 
-**Hold the device first.** Every session on this Mac shares the phones and the running emulators, and each runs one Obsidian. `pnpm device-slot status` shows whether a device is reachable and who uses it. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold. Outside the `run` command, pass `-s <serial>` to every adb call. Restart adb only with `pnpm device-slot repair`.
+**Hold the device first.** Every session on this Mac shares the phones and the running emulators, and each runs one Obsidian. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold. Outside the `run` command, pass `-s <serial>` to every adb call. Restart adb only with `pnpm device-slot repair`.
 
 Before you design or debug against a platform fact (the vault ID, storage), read [android-platform.md](android-platform.md): the Android WebView differs from the desktop renderer and from iOS.
 
@@ -61,7 +61,7 @@ Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, t
 ## Attach
 
 1. Start Obsidian when `adb shell pidof md.obsidian` prints nothing: `adb shell am start -W -n md.obsidian/.MainActivity`.
-2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node mobile/cdp-eval.mjs <file|-> [seconds]`). It finds the held device, forwards a free port for the call, sends `Runtime.evaluate` with `awaitPromise` to the `http://localhost` page, and prints the value or `ERROR <exceptionDetails>`.
+2. Evaluate a file or stdin with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) (`node .agents/skills/obsidian-debug/mobile/cdp-eval.mjs <file|-> [seconds]`). It awaits a returned promise and prints the value or `ERROR <exceptionDetails>`.
 3. A fresh install opens on onboarding, and the WebView is already attachable there. Create a disposable vault by clicking through it in the page: "Create a vault" → "Continue without sync" → set the name input (dispatch an `input` event) → click "App storage" → "Create a vault". Then confirm `app.vault.getName()`. With a vault already open, `app.openVaultChooser()` reloads the page to "Manage vaults": attach again, click "Create new vault", and continue as above.
 
 ## Move files and run a plugin build
@@ -70,7 +70,7 @@ A USB device on the Mac's Wi-Fi reaches the Mac's LAN address. The emulator reac
 
 ## Workers and errors
 
-pdf.js and other libraries run in Blob-URL Workers, whose console the page never sees. [`mobile/cdp-watch.mjs`](mobile/cdp-watch.mjs) evaluates a file while it auto-attaches every Worker (`Target.setAutoAttach` with `flatten`) and prints their exceptions and console output, tagged `W` (worker) or `P` (page). `Log.enable` replays old page entries first; read the `W` lines and the entries after your action.
+pdf.js and other libraries run in Blob-URL Workers, whose console the page never sees. [`mobile/cdp-watch.mjs`](mobile/cdp-watch.mjs) evaluates a file and prints the exceptions and console output of the page (`P`) and of every Worker (`W`). Old page entries come first; read the `W` lines and the entries after your action.
 
 When a plugin fails to load with a `SyntaxError`, the WebView cannot parse a syntax of `main.js`. Send the file text to `Runtime.compileScript` (`persistScript: false`); its `exceptionDetails` give the line and column, and the code there names the syntax.
 

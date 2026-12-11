@@ -33,6 +33,7 @@ export interface RangedReport {
 
 interface Stub extends RangedDocumentSource {
   readonly reads: (readonly [offset: number, length: number])[];
+  settled(): Promise<unknown>;
 }
 
 function rangedStub(
@@ -43,15 +44,19 @@ function rangedStub(
   ) => bytes.slice(offset, offset + length),
 ): Stub {
   const reads: (readonly [number, number])[] = [];
+  const answers: Promise<Uint8Array>[] = [];
   return {
     kind: "ranged",
     key: "padded.pdf",
     name: "padded.pdf",
     size: bytes.length,
     reads,
+    settled: () => Promise.allSettled(answers),
     read: (offset, length) => {
       reads.push([offset, length]);
-      return read(offset, length);
+      const answer = read(offset, length);
+      answers.push(answer);
+      return answer;
     },
   };
 }
@@ -115,18 +120,17 @@ async function disposedDuringRead(bytes: Uint8Array) {
   try {
     const reading = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const load = engine.load(
-      rangedStub(bytes, async (offset, length) => {
-        reading.resolve();
-        await release.promise;
-        return bytes.slice(offset, offset + length);
-      }),
-    );
+    const stub = rangedStub(bytes, async (offset, length) => {
+      reading.resolve();
+      await release.promise;
+      return bytes.slice(offset, offset + length);
+    });
+    const load = engine.load(stub);
     await reading.promise;
     engine[Symbol.dispose]();
     release.resolve();
     const settled = await outcome(load);
-    await wait(100);
+    await stub.settled();
     return { outcome: settled, delivered, errors };
   } finally {
     Object.defineProperty(prototype, "onDataRange", deliver);

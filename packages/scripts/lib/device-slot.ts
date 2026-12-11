@@ -310,6 +310,11 @@ async function androidScreen(
     : "Obsidian is not in front";
 }
 
+function describeLink({ problem, screen }: DeviceStatus): string {
+  if (problem) return `NOT REACHABLE: ${problem}`;
+  return screen ? `reachable; ${screen}` : "reachable";
+}
+
 export function describeDevices(
   statuses: readonly DeviceStatus[],
   now: number,
@@ -319,7 +324,7 @@ export function describeDevices(
     .map((status) => {
       const { holders, waiters } = status.slot;
       return [
-        `${label(status)}: ${status.problem ? `NOT REACHABLE: ${status.problem}.` : `reachable${status.screen ? `; ${status.screen}` : ""}.`}`,
+        `${label(status)}: ${describeLink(status)}.`,
         holders.length > 0
           ? holders
               .map(
@@ -354,7 +359,6 @@ export async function evictDeviceSlot(
   throw new Error(`Device Slot: ${target} names no holder.`);
 }
 
-/** Every Android device shares the one adb server, so a restart needs all of them free. */
 export async function repairAdb({
   host = DEVICE_HOST,
   dir = deviceStateDir(),

@@ -283,23 +283,15 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
             });
           });
 
-          page.press(
-            view.contentEl.querySelector<HTMLElement>(
-              "[data-annot-view-more-options]",
+          const menu = await page.menu("More options", () =>
+            page.press(
+              view.contentEl.querySelector<HTMLElement>(
+                "[data-annot-view-more-options]",
+              ),
+              "More options",
             ),
-            "More options",
           );
-          await page.menuReady();
-          page.press(
-            Array.from(
-              document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-            ).find(
-              (item) =>
-                item.querySelector<HTMLElement>(".menu-item-title")
-                  ?.textContent === filterLabel,
-            ),
-            "Filter",
-          );
+          menu.press(filterLabel);
           const modal = await page.until("annotation filter modal", () =>
             document.querySelector<HTMLElement>(".modal.zt-annot-filter-modal"),
           );
@@ -378,18 +370,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
               Promise.reject(new Error("Clipboard write refused"));
           button.scrollIntoView({ block: "center", behavior: "instant" });
           await stands(button, "card More options");
-          press(button, "card More options");
-          const item = await until(
-            "Copy citation missing from the card menu",
-            () =>
-              Array.from(
-                activeDocument.querySelectorAll<HTMLElement>(
-                  ".menu .menu-item",
-                ),
-              ).find((e) => e.textContent.trim() === menuItemLabel),
-            2500,
+          const menu = await page.menu("the card menu", () =>
+            press(button, "card More options"),
           );
-          press(item, "Copy citation");
+          menu.press(menuItemLabel);
           if (refuse) {
             await until(
               "copy-failed notice",

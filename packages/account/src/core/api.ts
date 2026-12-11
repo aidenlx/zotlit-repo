@@ -14,9 +14,12 @@ import {
 } from "@zotlit/cloud-contract";
 import type {
   Account as CloudAccount,
+  AttachmentFile,
+  AttachmentKey,
   ErrorCode,
 } from "@zotlit/cloud-contract";
 
+import type { AccountFiles } from "./files.ts";
 import { refusalOf } from "./refusal.ts";
 import {
   AccountRefreshUnsettled,
@@ -45,6 +48,7 @@ export type AccountApiError =
 
 export interface AccountApi {
   readonly me: Effect.Effect<CloudAccount, AccountApiError>;
+  readonly files: AccountFiles;
 }
 
 const ProblemBody = Schema.Struct({
@@ -168,6 +172,14 @@ const decodeAccount = HttpApiClient.decodeResponse(ZotlitApi, {
 const accountOf = (response: HttpClientResponse.HttpClientResponse) =>
   decodeAccount(response).pipe(Effect.catch(() => failedResponse(response)));
 
+const decodeFile = HttpApiClient.decodeResponse(ZotlitApi, {
+  group: "files",
+  endpoint: "retrieve",
+});
+
+const fileOf = (response: HttpClientResponse.HttpClientResponse) =>
+  decodeFile(response).pipe(Effect.catch(() => failedResponse(response)));
+
 interface AccountApiOptions {
   readonly http: HttpClient.HttpClient;
   readonly clientVersion: string;
@@ -211,5 +223,15 @@ export const makeAccountApi = Effect.fnUntraced(function* ({
         (response) => accountOf(response),
       ),
     ),
-  } satisfies AccountApi;
+    file: (id: AttachmentKey): Effect.Effect<AttachmentFile, AccountApiError> =>
+      sealed(
+        Effect.flatMap(
+          client.files.retrieve({
+            params: { id },
+            responseMode: "response-only",
+          }),
+          (response) => fileOf(response),
+        ),
+      ),
+  };
 });

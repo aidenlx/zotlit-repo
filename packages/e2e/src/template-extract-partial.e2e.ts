@@ -80,33 +80,14 @@ An annotation.`;
               }),
             );
           };
-          const menuTitles = () => [
-            ...activeDocument.querySelectorAll<HTMLElement>(
-              ".menu .menu-item-title",
-            ),
-          ];
           contextMenu(start);
-          const empty = !menuTitles().some(
-            (el) => el.textContent === labels.extract,
-          );
-          page.closePopovers(activeDocument);
+          const empty = !activeDocument.querySelector(".menu");
           const choose = async (text: string) => {
-            contextMenu(start + picked.length);
-            await page.menuReady();
-            const titles = menuTitles();
-            const menu = titles
-              .find((el) => el.textContent === text)!
-              .closest<HTMLElement>(".menu")!;
-            const names = [...menu.querySelectorAll(".menu-item-title")].map(
-              (el) => el.textContent,
+            const menu = await page.menu("the editor menu", () =>
+              contextMenu(start + picked.length),
             );
-            page.press(
-              titles
-                .find((el) => el.textContent === text)!
-                .closest<HTMLElement>(".menu-item"),
-              text,
-            );
-            return names;
+            menu.press(text);
+            return menu.rows.map((row) => row.label);
           };
           const modal = () =>
             [...activeDocument.querySelectorAll<HTMLElement>(".modal")].find(

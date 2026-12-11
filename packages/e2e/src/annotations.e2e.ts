@@ -973,66 +973,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       undefined,
     );
 
-    await obRunUntil(
-      run.vaultId,
-      async (_context, { groupByLabel }) => {
-        return !!Array.from(
-          document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-        ).find(
-          (item) =>
-            item.querySelector<HTMLElement>(".menu-item-title")?.textContent ===
-            groupByLabel,
-        );
-      },
-      { groupByLabel: run.m.annot_view_group_by() },
-      { what: "the More options menu to offer the group by colour item" },
-    );
     await obRun(
       run.vaultId,
-      async ({ page }, { groupByLabel }) => {
-        const { press } = page;
-        const item = Array.from(
-          document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-        ).find(
-          (item) =>
-            item.querySelector<HTMLElement>(".menu-item-title")?.textContent ===
-            groupByLabel,
-        );
-        item!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-        press(item, "Group by");
+      async ({ page }, { groupByLabel, propertyColorLabel }) => {
+        const menu = await page.menu("More options");
+        (await menu.submenu(groupByLabel)).press(propertyColorLabel);
       },
-      { groupByLabel: run.m.annot_view_group_by() },
-    );
-    await obRunUntil(
-      run.vaultId,
-      async (_context, { propertyColorLabel }) => {
-        return !!Array.from(
-          document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-        ).find(
-          (item) =>
-            item.querySelector<HTMLElement>(".menu-item-title")?.textContent ===
-            propertyColorLabel,
-        );
+      {
+        groupByLabel: run.m.annot_view_group_by(),
+        propertyColorLabel: run.m.query_view_property_color(),
       },
-      { propertyColorLabel: run.m.query_view_property_color() },
-      { what: "the More options menu to offer the colour property item" },
-    );
-    await obRun(
-      run.vaultId,
-      async ({ page }, { propertyColorLabel }) => {
-        const { press } = page;
-        press(
-          Array.from(
-            document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-          ).find(
-            (item) =>
-              item.querySelector<HTMLElement>(".menu-item-title")
-                ?.textContent === propertyColorLabel,
-          ),
-          "Color",
-        );
-      },
-      { propertyColorLabel: run.m.query_view_property_color() },
     );
 
     const grouped = await sidebarWhen(({ cards }) =>
@@ -1069,34 +1019,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
         undefined,
       ),
     ).toBe("true");
-    await obRunUntil(
-      run.vaultId,
-      async (_context, { filterLabel }) => {
-        return !!Array.from(
-          document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-        ).find(
-          (item) =>
-            item.querySelector<HTMLElement>(".menu-item-title")?.textContent ===
-            filterLabel,
-        );
-      },
-      { filterLabel: run.m.annot_view_filter() },
-      { what: "the More options menu to offer the colour filter item" },
-    );
     await obRun(
       run.vaultId,
       async ({ page }, { filterLabel }) => {
-        const { press } = page;
-        press(
-          Array.from(
-            document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-          ).find(
-            (item) =>
-              item.querySelector<HTMLElement>(".menu-item-title")
-                ?.textContent === filterLabel,
-          ),
-          "Filter",
-        );
+        (await page.menu("More options")).press(filterLabel);
       },
       { filterLabel: run.m.annot_view_filter() },
     );
@@ -1200,7 +1126,7 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
           content.textContent.includes(expressionPlaceholder),
         );
         const editor = content.cmTile!.root.view;
-        window.focus();
+        await page.activateMainWindow();
         editor.focus();
         await until(
           "focus in the field",
@@ -1582,34 +1508,10 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
       ),
     ).toEqual({ label: run.m.annot_view_more_tooltip() });
 
-    await obRunUntil(
-      run.vaultId,
-      async (_context, { saveQueryLabel }) => {
-        return !!Array.from(
-          document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-        ).find(
-          (item) =>
-            item.querySelector<HTMLElement>(".menu-item-title")?.textContent ===
-            saveQueryLabel,
-        );
-      },
-      { saveQueryLabel: run.m.annot_view_save_as_query_file() },
-      { what: "the More options menu to offer the save query item" },
-    );
     await obRun(
       run.vaultId,
       async ({ page }, { saveQueryLabel }) => {
-        const { press } = page;
-        press(
-          Array.from(
-            document.querySelectorAll<HTMLElement>(".menu .menu-item"),
-          ).find(
-            (item) =>
-              item.querySelector<HTMLElement>(".menu-item-title")
-                ?.textContent === saveQueryLabel,
-          ),
-          "Save as query file",
-        );
+        (await page.menu("More options")).press(saveQueryLabel);
       },
       { saveQueryLabel: run.m.annot_view_save_as_query_file() },
     );

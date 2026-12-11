@@ -240,27 +240,16 @@ describe.skipIf(!reachable)("End-to-end Run", () => {
     for (const expected of ["Managed one", "Managed two"]) {
       await managedCell();
       await key("F10", ["shift"]);
-      await obRunUntil(
+      const offered = await obRun(
         run.vaultId,
-        (_context) =>
-          activeDocument.querySelectorAll("body > .menu .menu-item").length ===
-          2,
-        undefined,
-        { what: "the managed chip Copy menu" },
-      );
-      await obRun(
-        run.vaultId,
-        (_context, { label }) => {
-          const item = [
-            ...activeDocument.querySelectorAll<HTMLElement>(
-              "body > .menu .menu-item",
-            ),
-          ].find((entry) => entry.textContent === label);
-          if (!item) throw new Error(`Menu item missing: ${label}`);
-          item.click();
+        async ({ page }, { label }) => {
+          const menu = await page.menu("the managed chip Copy menu");
+          menu.press(label);
+          return menu.rows.length;
         },
         { label: `Copy “${expected}”` },
       );
+      expect(offered).toBe(2);
       await obRunUntil(
         run.vaultId,
         ({ require }) => require("electron").clipboard.readText(),

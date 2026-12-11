@@ -24,16 +24,14 @@ import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
+import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
 import {
   settledOnStop,
   stoppedErrors,
 } from "@zotlit/zotero-reads/client/settle-on-stop.ts";
 import type { ReadTooLarge } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type { WebApiReadsConfig } from "@zotlit/zotero-reads/contract/rpc.ts";
-import {
-  DbUnavailable,
-  ZOTERO_WEB_API_URL,
-} from "@zotlit/zotero-reads/contract/rpc.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/rpc.ts";
 import type {
   WebSyncProgress,
   WebSyncStatus,
@@ -386,13 +384,19 @@ const makeLibrarySource = (
       __WEB_API_URL_OVERRIDE__ && ports.webApiUrlOverride
         ? Effect.gen(function* () {
             const url = yield* ports.webApiUrlOverride!;
-            if (typeof url !== "string" || !url) return ZOTERO_WEB_API_URL;
+            if (typeof url !== "string" || !url) return WEB_API_ORIGIN;
             yield* Effect.logWarning(
               "A development build sends the online library requests to another address",
             ).pipe(Effect.annotateLogs({ baseUrl: url }));
             return url;
           })
-        : Effect.succeed(ZOTERO_WEB_API_URL);
+        : Effect.succeed(WEB_API_ORIGIN);
+
+    const webApi = Effect.gen(function* () {
+      const apiKey = yield* readKey;
+      if (!apiKey) return null;
+      return { apiKey, baseUrl: yield* baseUrl };
+    });
 
     const configOf = Effect.fn("LibrarySource.configOf")(function* (
       apiKey: Redacted.Redacted<string>,
@@ -1019,6 +1023,7 @@ const makeLibrarySource = (
       }),
       reload: ports.reload,
       keySecret,
+      webApi,
       selectKeySecret,
       syncNow,
       stopSync,

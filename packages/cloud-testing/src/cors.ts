@@ -28,7 +28,16 @@ export function withCors(
   }: CorsRule,
   handler: Handler,
 ): Handler {
-  const methodsOf = Map.groupBy(routes, (route) => route.path);
+  const patterns = routes.map(({ method, path }) => ({
+    method,
+    pattern: new URLPattern({ pathname: path }),
+  }));
+  const methodsOf = (pathname: string) => {
+    const methods = patterns
+      .filter(({ pattern }) => pattern.test({ pathname }))
+      .map(({ method }) => method);
+    return methods.length === 0 ? undefined : methods;
+  };
   const varied = (response: Response) => {
     const headers = new Headers(response.headers);
     const members = headers
@@ -47,9 +56,7 @@ export function withCors(
     return { status: response.status, headers };
   };
   return async (request) => {
-    const methods = methodsOf
-      .get(new URL(request.url).pathname)
-      ?.map((route) => route.method);
+    const methods = methodsOf(new URL(request.url).pathname);
     const preflight = request.method === "OPTIONS";
     if (!methods || (!preflight && !methods.includes(request.method)))
       return handler(request);

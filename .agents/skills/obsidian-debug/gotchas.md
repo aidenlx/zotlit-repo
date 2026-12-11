@@ -20,8 +20,7 @@ wc.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
 
 Use `mouseDown`/`mouseUp` with `x`, `y`, `button: "left"`, `clickCount: 1` for a click at a
 point. The window must hold focus, `document.hasFocus()` true, or the input and every focus
-event go nowhere while `activeElement` still moves; pass `--no-throttle`, which warns when
-the window lacks focus. Call `getCurrentWindow().focus()` first; when the user is working in
+event go nowhere while `activeElement` still moves; pass `--no-throttle` so the call warns about it. Call `getCurrentWindow().focus()` first; when the user is working in
 another app, the window may not keep it, and the check waits for them.
 
 A pop-out is a window of its own: send its input through its own `webContents`, from
@@ -64,9 +63,8 @@ poll until the editor exists before you drive it.
 
 ### Hidden window
 
-A hidden, minimized, or covered window is throttled (`obsidian-cli.ts --help` lists the effects):
-a probe that awaits `requestAnimationFrame` never answers. Pass `--no-throttle` to every call that
-probes, scrolls, or captures. `document.visibilityState` can still read `hidden` — judge by frames
+A hidden, minimized, or covered window is throttled (`obsidian-cli.ts --help` lists the effects).
+Pass `--no-throttle` to every call that probes, scrolls, or captures. `document.visibilityState` can still read `hidden` — judge by frames
 and events.
 
 A timed run that lasts longer than one call needs the throttling lifted for its whole length: a throttled window ran a 2.6 s job in 345 s. Call `require("@electron/remote").getCurrentWebContents().setBackgroundThrottling(false)` before the run and `(true)` after it.
@@ -81,17 +79,14 @@ Values change through code, and DOM ops check how the UI looks and behaves.
 | Fixture database write | Fork the built data, save `dataDirOverride` from [the active Zotero paths](#read-the-active-zotero-paths), point the plugin at the fork with `setDataDir`, write to the fork, restore the saved override, then remove the fork. Follow [Write to a data fork](../../../docs/fixture.md#write-to-a-data-fork). |
 | ZotLit setting | `app.plugins.plugins.zotlit.settingTab.setControlValue("<key>", <value>)` |
 
-`setControlValue` runs the same `SettingsService` path the rendered control does and persists to
-the plugin's `data.json`; `getControlValue` reads the effective value back. Read the value first
-and put it back when you are done.
+Read the value first with `getControlValue` and put it back when you are done.
 
 ## Zotero data
 
 ### Read the active Zotero paths
 
-`zoteroPref` is an Effect service: read it through the plugin's bridge. The supported check is
-`obsidian-vault.ts check`: it reports whether ZotLit in the open
-Development Vault reads the Fixture's profile and database. For the values themselves:
+`zoteroPref` is an Effect service: read it through the plugin's bridge. `obsidian-vault.ts check`
+answers whether ZotLit reads the Fixture. For the values themselves:
 
 ```bash
 obsidian-cli.ts \

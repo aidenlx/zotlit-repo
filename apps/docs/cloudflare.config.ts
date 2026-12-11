@@ -29,6 +29,9 @@ export default defineConfig((ctx) => {
       },
       assets: {
         htmlHandling: "drop-trailing-slash",
+        // Only the page sections and the clips. A `!` pattern keeps a request with
+        // no asset from the Worker, so the Markdown editions of these sections have
+        // no such pattern: a missing changelog edition uses the pre-release fallback.
         runWorkerFirst: [
           "/zh-CN/docs",
           "/zh-CN/docs/*",

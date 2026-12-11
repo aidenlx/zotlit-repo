@@ -116,7 +116,6 @@ export interface CitationPopoverFixture extends AsyncDisposable {
 export function citationPopoverFixture(
   deps: CitationPopoverFixtureDeps,
   options: {
-    logs?: Layer.Layer<never>;
     notifier?: Layer.Layer<Notifier>;
     openPopover?: HoverPopoverFactory;
   } = {},
@@ -131,7 +130,6 @@ export function citationPopoverFixture(
     stopped: false,
   });
   const services = Layer.mergeAll(
-        options.logs ?? Layer.empty,
         options.notifier ?? testNotifier().layer,
     options.openPopover
       ? Layer.succeed(CitationPopoverFactory, options.openPopover)

@@ -1,0 +1,156 @@
+import type { AttachmentStore } from "#worker/attachment-file/store.ts";
+import * as BrowserWorker from "@effect/platform-browser/BrowserWorker";
+import { Effect, Layer, Option, Scope } from "effect";
+import type { RpcClientError } from "effect/rpc";
+import { RpcClient, RpcWorker } from "effect/rpc";
+
+import { cannotFail } from "@zotlit/shared/cannot-fail";
+
+import {
+  AttachmentStoreInit,
+  AttachmentStoreRpc,
+} from "#worker/attachment-file/rpc.ts";
+import { presenceOf, StoreFailed } from "#worker/attachment-file/store.ts";
+
+export type AttachmentStoreClient = RpcClient.FromGroup<
+  typeof AttachmentStoreRpc,
+  RpcClientError.RpcClientError
+>;
+
+export const ATTACHMENT_STORE_WORKER = "zotlit-attachment-store";
+
+const failed = (error: StoreFailed | RpcClientError.RpcClientError) =>
+  error._tag === "StoreFailed"
+    ? error
+    : StoreFailed.make({
+        message: `The attachment store Worker failed: ${error.message}`,
+      });
+
+/** The AttachmentStore over an RPC client that `client` gives on each call. */
+export function storeOverClient(
+  client: Effect.Effect<AttachmentStoreClient, StoreFailed>,
+): AttachmentStore["Service"] {
+  const call = <A>(
+    run: (
+      rpc: AttachmentStoreClient,
+    ) => Effect.Effect<A, StoreFailed | RpcClientError.RpcClientError>,
+  ) =>
+    Effect.flatMap(client, (rpc) => run(rpc)).pipe(
+      Effect.mapError((error) => failed(error)),
+    );
+  return {
+    find: Effect.fn("AttachmentStore.find")(function* (attachmentKey: string) {
+      const found = yield* call((rpc) => rpc.Find({ attachmentKey }));
+      return Option.fromNullishOr(found);
+    }),
+    open: Effect.fn("AttachmentStore.open")(function* (file, owner) {
+      const ranges = yield* call((rpc) => rpc.Open({ file, owner }));
+      return presenceOf(ranges);
+    }),
+    read: Effect.fn("AttachmentStore.read")(function* (
+      file,
+      offset: number,
+      length: number,
+    ) {
+      const bytes = yield* call((rpc) => rpc.Read({ file, offset, length }));
+      return Option.fromNullishOr(bytes);
+    }),
+    write: Effect.fn("AttachmentStore.write")(function* (
+      file,
+      offset: number,
+      bytes: Uint8Array,
+    ) {
+      yield* call((rpc) => rpc.Write({ file, offset, bytes }));
+    }),
+    close: Effect.fn("AttachmentStore.close")(function* (file) {
+      yield* call((rpc) => rpc.Close({ file }));
+    }),
+    drop: Effect.fn("AttachmentStore.drop")(function* (file) {
+      yield* call((rpc) => rpc.Drop({ file }));
+    }),
+    evict: Effect.fn("AttachmentStore.evict")(function* (goal, guard) {
+      return yield* call((rpc) =>
+        rpc.Evict({ goal, keptItems: guard.keptItems, open: guard.open }),
+      );
+    }),
+    usage: Effect.fn("AttachmentStore.usage")(function* (keptItems) {
+      return yield* call((rpc) => rpc.Usage({ keptItems }));
+    }),
+    begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {
+      return yield* call((rpc) => rpc.Begin({ file, owner }));
+    }),
+    stage: Effect.fn("AttachmentStore.stage")(function* (
+      part,
+      offset: number,
+      bytes: Uint8Array,
+    ) {
+      yield* call((rpc) => rpc.Stage({ part, offset, bytes }));
+    }),
+    commit: Effect.fn("AttachmentStore.commit")(function* (part) {
+      yield* call((rpc) => rpc.Commit({ part }));
+    }),
+    discard: Effect.fn("AttachmentStore.discard")(function* (part) {
+      yield* call((rpc) => rpc.Discard({ part }));
+    }),
+  };
+}
+
+const spawnClient = Effect.fnUntraced(function* (
+  source: BlobPart,
+  folder: readonly string[],
+) {
+  const url = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
+    ),
+    (url) => Effect.sync(() => URL.revokeObjectURL(url)),
+  );
+  const workers = new Set<Worker>();
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const worker of workers) worker.terminate();
+    }),
+  );
+  const protocol = yield* Layer.build(
+    RpcClient.layerProtocolWorker({ size: 1 }).pipe(
+      Layer.provide(
+        BrowserWorker.layer(() => {
+          const worker = new Worker(url, { name: ATTACHMENT_STORE_WORKER });
+          workers.add(worker);
+          return worker;
+        }),
+      ),
+      Layer.provide(
+        RpcWorker.layerInitialMessage(
+          AttachmentStoreInit,
+          Effect.succeed({ folder }),
+        ),
+      ),
+    ),
+  ).pipe(
+    cannotFail(
+      "The Worker pool spawns its Worker in the background, so a spawn failure reaches the requests and not this build",
+    ),
+  );
+  return yield* RpcClient.make(AttachmentStoreRpc, {
+    disableTracing: true,
+  }).pipe(Effect.provideContext(protocol));
+});
+
+/**
+ * The AttachmentStore served by a Worker made from the code that `source`
+ * gives, over the store folder at `folder`. The code is read and the Worker
+ * starts on the first call; the Worker ends with the scope.
+ */
+export const connectAttachmentStore = Effect.fnUntraced(function* (
+  source: Effect.Effect<BlobPart, StoreFailed>,
+  folder: readonly string[],
+) {
+  const scope = yield* Effect.scope;
+  const client = yield* Effect.cached(
+    Effect.flatMap(source, (code) => spawnClient(code, folder)).pipe(
+      Effect.provideService(Scope.Scope, scope),
+    ),
+  );
+  return storeOverClient(client);
+});

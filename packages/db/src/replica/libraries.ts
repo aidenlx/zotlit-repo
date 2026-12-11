@@ -1,7 +1,7 @@
 import type { ZoteroDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 
-import type { WebApiGroup } from "@zotlit/zotero-types/web-api";
+import type { Group as WebApiGroup } from "@zotlit/zotero-api";
 
 import { USER_LIBRARY_ID } from "#lib/constants.ts";
 

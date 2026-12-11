@@ -103,7 +103,13 @@ Each one is a separate collection step. The copied report never carries a log ar
   <Step>
     ### Turn on debug logging
 
-    Set <UiLabel name={m.settings_log_level_name()} /> to **debug**, then turn on <UiLabel name={m.settings_log_to_file_name()} />. Logs now append to `zotlit.log.jsonl` inside the plugin folder.
+    Set <UiLabel name={m.settings_log_level_name()} /> to **debug**, then turn on <UiLabel name={m.settings_log_to_file_name()} />. Logs now append to `zotlit.log.jsonl` inside the plugin folder. The file keeps its records when Obsidian restarts and when you change the log level, so you can reproduce a problem that needs a restart. When the file grows past 2 MB, ZotLit removes the oldest records and keeps the newest 1 MB.
+
+  </Step>
+  <Step>
+    ### Clear the log file
+
+    Select <UiLabel name={m.settings_log_clear_name()} />, then confirm. ZotLit deletes the records already in the log file, so the archive that you send holds only the problem that you reproduce next.
 
   </Step>
   <Step>
