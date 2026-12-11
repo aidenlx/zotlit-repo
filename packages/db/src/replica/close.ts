@@ -8,6 +8,8 @@ import { REPLICA_SEARCH_INDEX_DDL } from "#search/index-tables.ts";
 
 export const SEARCH_RANGE = 2000;
 
+export const MEMBER_RANGE = 2000;
+
 export const CLOSED_KEY = "closed";
 
 export type CloseState = "none" | "started" | "closed";
@@ -80,9 +82,19 @@ export function* closeBuild(
   finish?: (db: ZoteroDatabase) => Generator<void>,
 ): Generator<boolean> {
   if (hasTable(db, "replicaBuildMembers")) {
-    db.run(sql`insert into collectionItems (collectionID, itemID, orderIndex)
-      select collectionID, itemID, row_number() over (partition by collectionID order by seq) - 1
-      from replicaBuildMembers`);
+    for (let after = 0; ;) {
+      const high = db.get<{ high: number | null }>(
+        sql`select max(seq) as high from (select seq from replicaBuildMembers
+          where seq > ${after} order by seq limit ${MEMBER_RANGE})`,
+      )!.high;
+      if (high === null) break;
+      db.run(sql`insert into collectionItems (collectionID, itemID, orderIndex)
+        select collectionID, itemID, (select coalesce(max(orderIndex) + 1, 0) from collectionItems as x
+          where x.collectionID = m.collectionID) + row_number() over (partition by collectionID order by seq) - 1
+        from replicaBuildMembers as m where seq > ${after} and seq <= ${high}`);
+      after = Number(high);
+      yield false;
+    }
     db.run(sql`drop table replicaBuildMembers`);
     yield true;
   }

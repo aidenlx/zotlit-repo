@@ -7,6 +7,7 @@ import {
   REPLICA_CHARSETS,
   REPLICA_SCHEMA_VERSIONS,
   REPLICA_TABLE_DDL,
+  REPLICA_TABLE_INDEX_DDL,
 } from "./schema.ts";
 import { BUILD_DDL, SYNC_DDL } from "./sync-tables.ts";
 import { writeVocabulary } from "./vocabulary.ts";
@@ -25,7 +26,8 @@ export function createReplica(
   db: ZoteroDatabase,
   { randomBytes = defaultRandomBytes }: CreateReplicaOptions = {},
 ): void {
-  for (const statement of REPLICA_TABLE_DDL) db.run(sql.raw(statement));
+  for (const statement of [...REPLICA_TABLE_DDL, ...REPLICA_TABLE_INDEX_DDL])
+    db.run(sql.raw(statement));
   for (const [schema, version] of Object.entries({
     ...REPLICA_SCHEMA_VERSIONS,
     globalSchema: ZOTERO_VOCABULARY.version,
