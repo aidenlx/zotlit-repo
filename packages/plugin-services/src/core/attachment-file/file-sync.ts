@@ -93,10 +93,10 @@ export type SourceReason = Extract<
   }
 >;
 
-interface SourceOf<Need> {
+interface SourceOf {
   readonly id: FileSyncSourceId;
   /** `null` when this user can read from the source now. */
-  readonly need: Effect.Effect<Need | null>;
+  readonly need: Effect.Effect<SourceNeed | null>;
   /** The file of one attachment, or why the source has none. */
   locate(
     attachment: AttachmentRef,
@@ -104,9 +104,7 @@ interface SourceOf<Need> {
 }
 
 /** A source that reads parts of a file when the Reader asks for them. */
-export interface RangedFileSyncSource<
-  Need = SourceNeed,
-> extends SourceOf<Need> {
+export interface RangedFileSyncSource extends SourceOf {
   readonly shape: "ranged";
   /**
    * The file that the source holds now, or why a read fails: the network of
@@ -119,14 +117,12 @@ export interface RangedFileSyncSource<
  * A source that downloads a whole file before the Reader shows it. The size
  * of its answer is known before the download starts.
  */
-export interface WholeFileSyncSource<Need = SourceNeed> extends SourceOf<Need> {
+export interface WholeFileSyncSource extends SourceOf {
   readonly shape: "whole";
 }
 
 /** A source that this build can offer, built and registered by its own code. */
-export type FileSyncSource<Need = SourceNeed> =
-  | RangedFileSyncSource<Need>
-  | WholeFileSyncSource<Need>;
+export type FileSyncSource = RangedFileSyncSource | WholeFileSyncSource;
 
 /**
  * Which source reads the attachments of a library. `fellBackFrom` names a
