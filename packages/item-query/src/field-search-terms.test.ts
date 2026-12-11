@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { FIELD_LABELS } from "@zotlit/zotero-types/field-labels";
 
 import { fieldSearchTerms, matchesSearchTerm } from "./field-search-terms.ts";
+import { ANNOTATIONS, ATTACHMENTS, ITEMS } from "./index.ts";
 
 const offers = (
   dataset: Parameters<typeof fieldSearchTerms>[0],
@@ -14,6 +15,22 @@ const offers = (
   );
 
 describe("fieldSearchTerms", () => {
+  it.each([ITEMS, ATTACHMENTS, ANNOTATIONS])(
+    "gives each value field of the $noun dataset words beside its name",
+    (dataset) => {
+      expect(
+        dataset.names.filter(
+          (name) =>
+            dataset.definition(name)?.shape.kind === "scalar" &&
+            fieldSearchTerms(dataset.id, name).every(
+              (term) => term === name.toLowerCase(),
+            ),
+        ),
+        "Give each of these fields its Search Terms in src/field-search-terms.ts.",
+      ).toEqual([]);
+    },
+  );
+
   it("builds the terms of a path once", () => {
     expect(fieldSearchTerms("items", "publicationTitle")).toBe(
       fieldSearchTerms("items", "publicationTitle"),

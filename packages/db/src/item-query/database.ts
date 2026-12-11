@@ -50,54 +50,63 @@ export const sortOperation = <A>(read: () => A) =>
 export class ItemQueryDatabase extends Context.Service<
   ItemQueryDatabase,
   {
-    readonly client: ZoteroDatabase;
+    /** The readers of this module query it; ZotLit Query passes it on and cannot read it, so `@zotlit/db` owns every statement. */
+    readonly client: object;
     readonly budgetBytes?: number;
     readonly libraryRevision?: (libraryID: number) => object;
     readonly recentRows?: true;
   }
 >()("@zotlit/db/ItemQueryDatabase") {}
 
+export const itemQueryClient = Effect.gen(function* () {
+  const { client } = yield* ItemQueryDatabase;
+  return client as ZoteroDatabase;
+});
+
 export type ItemQueryReaderError =
   | ItemQueryLayoutError
   | ItemQueryDatabaseError;
 
-export type ItemQueryReader =
-  | "parent-leaf-candidate-set"
-  | "parent-child-candidate-set"
-  | "relation-candidate-set"
-  | "item-attachments"
-  | "item-annotations"
-  | "attachment-annotations"
-  | "item-notes"
-  | "attachment-row-count"
-  | "attachment-candidate-set"
-  | "attachment-scan-page"
-  | "attachment-universe-rows"
-  | "attachment-details"
-  | "attachment-tags"
-  | "annotation-row-count"
-  | "annotation-candidate-set"
-  | "annotation-scan-page"
-  | "annotation-universe-rows"
-  | "annotation-details"
-  | "annotation-tags"
-  | "annotation-attachment-titles"
-  | "layout"
-  | "libraries"
-  | "library-row-count"
-  | "scan-page"
-  | "candidate-set"
-  | "max-item-id"
-  | "text-sweep-window"
-  | "universe-rows"
-  | "field-vocabulary"
-  | "collection-paths"
-  | "tag-values"
-  | "hydrate-chunk"
-  | "activity-signals"
-  | "recent-top-rows"
-  | "recent-used-rows"
-  | "recent-row-count";
+export const ITEM_QUERY_READERS = [
+  "parent-leaf-candidate-set",
+  "parent-child-candidate-set",
+  "relation-candidate-set",
+  "item-attachments",
+  "item-annotations",
+  "attachment-annotations",
+  "item-notes",
+  "attachment-row-count",
+  "attachment-candidate-set",
+  "attachment-scan-page",
+  "attachment-universe-rows",
+  "attachment-details",
+  "attachment-tags",
+  "annotation-row-count",
+  "annotation-candidate-set",
+  "annotation-scan-page",
+  "annotation-universe-rows",
+  "annotation-details",
+  "annotation-tags",
+  "annotation-attachment-titles",
+  "layout",
+  "libraries",
+  "library-row-count",
+  "scan-page",
+  "candidate-set",
+  "max-item-id",
+  "text-sweep-window",
+  "universe-rows",
+  "field-vocabulary",
+  "collection-paths",
+  "tag-values",
+  "hydrate-chunk",
+  "activity-signals",
+  "recent-top-rows",
+  "recent-used-rows",
+  "recent-row-count",
+] as const;
+
+export type ItemQueryReader = (typeof ITEM_QUERY_READERS)[number];
 
 export interface StatementRun {
   readonly reader: ItemQueryReader;
@@ -190,7 +199,7 @@ function uncheckedStatement<TParams extends Record<string, unknown>, TRow>(
     sql: (client) => query(client).toSQL().sql,
     all: (params) =>
       Effect.gen(function* () {
-        const { client } = yield* ItemQueryDatabase;
+        const client = yield* itemQueryClient;
         const observe = yield* ItemQueryStatementObserver;
         return yield* Effect.suspend(() => {
           let rows: TRow[];
@@ -223,7 +232,7 @@ export const readLayout: Effect.Effect<
   ItemQueryDatabaseError,
   ItemQueryDatabase
 > = Effect.gen(function* () {
-  const { client } = yield* ItemQueryDatabase;
+  const client = yield* itemQueryClient;
   const known = knownLayout(client);
   if (known) return known;
   const all = yield* columnsStatement.all({});
@@ -240,7 +249,7 @@ export const checkLayout: Effect.Effect<
   ItemQueryDatabase
 > = Effect.gen(function* () {
   const layout = yield* readLayout;
-  const { client } = yield* ItemQueryDatabase;
+  const client = yield* itemQueryClient;
   const error = layoutErrorOf(layout, readLayoutStamps(client));
   if (error) return yield* error;
   return layout;
