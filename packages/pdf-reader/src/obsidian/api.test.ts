@@ -111,12 +111,14 @@ it.skipIf(!testElectron)(
 
 let restoreRun: Promise<RestoreTrialReport> | null = null;
 
+const restoreEntry = resolve(import.meta.dirname, "restore.browser-test.ts");
+
 function restoreTrial(): Promise<RestoreTrialReport> {
   restoreRun ??= runInElectron({
-    entry: resolve(import.meta.dirname, "restore.browser-test.ts"),
+    entry: restoreEntry,
     name: "pdfReaderRestoreTrial",
     marker: "PDF_READER_RESTORE_RESULT",
-    plugins: [binaryAssets, obsidianSetup(entry)],
+    plugins: [binaryAssets, obsidianSetup(restoreEntry)],
     alias: { ...readerAlias, ...obsidianStandIn },
     timeoutMs: 90_000,
   }) as Promise<RestoreTrialReport>;

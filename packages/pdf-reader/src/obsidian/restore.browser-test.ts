@@ -4,14 +4,10 @@ import type { App, ItemView, PluginManifest, WorkspaceLeaf } from "obsidian";
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { RangedDocumentSource } from "@zotlit/reader-api";
 
-import {
-  TrialPlugin,
-  trialApp,
-  trialLeaf,
-} from "#/obsidian/api.browser-test.ts";
 import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
+import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 
