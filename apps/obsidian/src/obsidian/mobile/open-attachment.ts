@@ -392,20 +392,27 @@ export const layerMobileTargetOpener = Layer.effect(
         ),
       );
 
+    /**
+     * The top-level item of the attachment as the replica names it: its parent,
+     * or the attachment itself when it stands alone. `None` when the replica
+     * cannot tell, so Open stores nothing that eviction could read as not kept.
+     */
     const itemKeyOf = (attachment: { key: string }, indexedKey: string) =>
       library.reads
         .AttachmentSources({ attachmentKeys: [indexedKey], username: null })
         .pipe(
           Effect.map(({ attachments, parentItems }) => {
-            const parentID = attachments.find(
-              (found) => found.indexedKey === indexedKey,
-            )?.parentItemID;
-            return (
-              parentItems.find(({ itemID }) => itemID === parentID)?.key ??
-              attachment.key
+            const found = attachments.find(
+              (candidate) => candidate.indexedKey === indexedKey,
+            );
+            if (found === undefined) return Option.none<string>();
+            if (found.parentItemID === null) return Option.some(attachment.key);
+            return Option.fromNullishOr(
+              parentItems.find(({ itemID }) => itemID === found.parentItemID)
+                ?.key,
             );
           }),
-          Effect.orElseSucceed(() => attachment.key),
+          Effect.orElseSucceed(() => Option.none<string>()),
         );
 
     const throughStore = (
@@ -492,9 +499,11 @@ export const layerMobileTargetOpener = Layer.effect(
             Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
           );
       if (!usable) return chosen(answer.name, located);
+      const itemKey = yield* itemKeyOf(attachment, indexedKey);
+      if (Option.isNone(itemKey)) return chosen(answer.name, located);
       const owner = {
         attachmentKey: attachment.key,
-        itemKey: yield* itemKeyOf(attachment, indexedKey),
+        itemKey: itemKey.value,
         name: answer.name,
       };
       const presence = yield* store.open(located, owner).pipe(

@@ -48,6 +48,7 @@ import {
   AttachmentStore,
   StoreFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 
 import type { OpenRefusal } from "./open-attachment.ts";
 import {
@@ -281,6 +282,8 @@ interface Stand {
   readonly reads?: readonly (readonly [offset: number, length: number])[];
   /** What the Reader connection goes through; it stays as it is by default. */
   readonly changes?: Stream.Stream<"connected" | "absent">;
+  /** The read of the replica that names the item of the attachment fails. */
+  readonly replicaFails?: boolean;
 }
 
 function standOf(stand: Stand) {
@@ -352,19 +355,28 @@ function standOf(stand: Stand) {
                 username: "Sandbox Reader",
               })) as LibrarySource["Service"]["reads"]["SourceIdentity"],
             AttachmentSources: (() =>
-              Effect.succeed(
-                stubService<AnnotationSources>("AnnotationSources", {
-                  attachments: [
-                    stubService<Attachment>("Attachment", {
-                      indexedKey: "ABCD2345",
-                      parentItemID: 7,
+              stand.replicaFails
+                ? Effect.fail(
+                    DbUnavailable.make({
+                      message: "The replica could not be read",
                     }),
-                  ],
-                  parentItems: [
-                    stubService<Item>("Item", { itemID: 7, key: "PRNT2345" }),
-                  ],
-                }),
-              )) as LibrarySource["Service"]["reads"]["AttachmentSources"],
+                  )
+                : Effect.succeed(
+                    stubService<AnnotationSources>("AnnotationSources", {
+                      attachments: [
+                        stubService<Attachment>("Attachment", {
+                          indexedKey: "ABCD2345",
+                          parentItemID: 7,
+                        }),
+                      ],
+                      parentItems: [
+                        stubService<Item>("Item", {
+                          itemID: 7,
+                          key: "PRNT2345",
+                        }),
+                      ],
+                    }),
+                  )) as LibrarySource["Service"]["reads"]["AttachmentSources"],
           }),
         }),
       ),
@@ -1222,3 +1234,36 @@ it("names the attachments that a source view of ZotLit shows in any tab", () => 
     ]),
   ).toEqual(["ABCD2345", "EFGH2345"]);
 });
+
+it.effect(
+  "writes nothing to the store when the replica cannot name the item of the attachment, so a kept item's file is never stored under another owner",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const folder = memoryStoreFolder();
+      const opened = yield* openWith(ANNOTATION, {
+        folder,
+        replicaFails: true,
+        reads: [[0, PDF.byteLength]],
+      });
+      const after = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const store = yield* makeFileStore(folder);
+          const found = yield* store.find(ANNOTATION.attachmentKey);
+          const eviction = yield* store.evict(0, {
+            keptItems: [STORED_OWNER.itemKey],
+            open: [],
+          });
+          return {
+            owners: Option.toArray(found).map(({ owner }) => owner.itemKey),
+            freed: eviction.freed,
+          };
+        }),
+      );
+      expect({
+        outcome: opened.outcome?.kind,
+        read: opened.reads[0],
+        ...after,
+      }).toEqual({ outcome: "reader", read: PDF, owners: [], freed: 0 });
+    }),
+);
