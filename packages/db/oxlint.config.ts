@@ -1,17 +1,51 @@
 import { defineConfig } from "oxlint";
 
 import baseConfig, {
+  integerDomainTypes,
   jsonWireText,
-  jsPlugin,
   scriptImports,
 } from "@zotlit/config/oxlint";
 
 export default defineConfig({
   extends: [baseConfig],
   plugins: ["node"],
-  jsPlugins: [jsPlugin("oxlint-plugin-db.ts")],
-  rules: { "zotlit-db/inline-prepared": "error" },
+  rules: {
+    "zotlit-db/inline-prepared": "error",
+    "zotlit-db/private-domain-map": "error",
+    "zotlit-db/no-domain-cast": ["error", { types: integerDomainTypes() }],
+  },
   overrides: [
+    {
+      files: ["src/item-query/**"],
+      rules: { "zotlit-db/item-query-statement": "error" },
+    },
+    {
+      files: ["src/queries/**"],
+      rules: { "zotlit-db/keyed-reads": "error" },
+    },
+    {
+      // defineStatement and defineKeyedQuery are the code that these rules send each read to; the sort spill reads and writes only its own temp tables
+      files: [
+        "src/item-query/database.ts",
+        "src/item-query/sorted-pages.ts",
+        "src/queries/_shared.ts",
+      ],
+      rules: {
+        "zotlit-db/item-query-statement": "off",
+        "zotlit-db/keyed-reads": "off",
+      },
+    },
+    {
+      // tests and fixtures build rows and maps of raw Zotero values, and check the identity that getZoteroIdentity reads
+      files: ["**/*.test.ts", "**/__fixtures__/**"],
+      rules: {
+        "zotlit-db/account-user-id": "off",
+        "zotlit-db/private-domain-map": "off",
+        "zotlit-db/no-domain-cast": "off",
+        "zotlit-db/item-query-statement": "off",
+        "zotlit-db/keyed-reads": "off",
+      },
+    },
     // per-row Item Query reads pass id lists to SQL as JSON arrays of numbers and strings; a Schema encode per chunk costs about twice as much
     jsonWireText([
       "src/item-query/annotations.ts",
