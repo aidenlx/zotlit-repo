@@ -56,7 +56,7 @@ The runner (`packages/scripts/scripts/models.ts`) takes the first of these tools
 
 The Models workflow runs the same command when a model, a covered file or the runner changes, and puts a warning on each covered file that the pull request changes. The check is not required. TLC gives the same verdicts and state counts as tlx, about 4 times slower: 76 s against 18 s for these two models on a 12-core Mac.
 
-Read each run folder with the pstack `/statechart` skill: it gives each broken rule as its shortest path in plain words.
+Read each run folder with the pstack `/statechart` skill: it gives each broken rule as its shortest path in plain words. The `report.md` of the run folder holds the same path.
 
 ## After a change to covered code
 
@@ -73,7 +73,9 @@ Read each run folder with the pstack `/statechart` skill: it gives each broken r
 Replay the shortest path against the code, one action at a time. `schedule.test.ts` drives `runSyncSchedule` with `TestClock`, a held sync and stream signals; `library-stream.test.ts` drives the session with a fake socket. Reproduce a path there with a test that you run and do not commit.
 
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
-- When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Record a code defect row and its `-fixed` row, as SyncSchedule-defect-rearm does: the fix value is a proposed fix until the code has it. Change product code only when the user asks.
+- When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.
+  - A defect in a change under review: report it to the author, and keep the model edit out of `next` until the change is fixed. A broken bound rule is the report; there is no new bound to find.
+  - A defect in code that is on `next`: keep the model edit, add a constant whose code value keeps the defect, and record a code defect row that checks only the broken rule and a `-fixed` row that sets the proposed fix, as SyncSchedule-defect-rearm does. Move the broken rule out of the design row, so that the design row still checks every other rule on the code.
 
 A config that expects `breaks` and now holds has lost its ability to fail: find what made the rule unreachable before you change the Expected column.
 

@@ -12,7 +12,6 @@ export interface Verdict {
   readonly held: boolean;
 }
 
-// A neg control turns off one guard of the code; an observation shows a case that a verifier noted. Each shows that its rules can break.
 const CONTROL_ROLES = new Set(["neg control", "observation"]);
 
 const cellsOf = (line: string) =>
