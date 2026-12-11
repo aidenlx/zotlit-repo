@@ -6,6 +6,7 @@ import { Fragment, useMemo, useSyncExternalStore } from "react";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { resolveVenue } from "@zotlit/db";
+import { CREATOR_LINE_SIZE } from "@zotlit/item-query";
 import {
   FirstLine,
   Icon,
@@ -54,15 +55,10 @@ export const PAPERS_LAYOUT: QueryLayout = {
 export const PAPERS_FIELDS: readonly string[] = [
   "itemType",
   "title",
-  "creators",
-  "date",
+  "creatorLine",
+  "date.year",
   "publicationTitle",
   "publisher",
-  "volume",
-  "issue",
-  "pages",
-  "DOI",
-  "citationKey",
   "attachments[].fileType",
   ...TABLE_FIELDS,
 ];
@@ -70,8 +66,6 @@ export const PAPERS_FIELDS: readonly string[] = [
 const MARK_SLOT = cn(
   "zt:flex zt:w-(--icon-xs) zt:shrink-0 zt:items-center zt:justify-center",
 );
-
-const SHOWN_CREATORS = 3;
 
 const ATTACHMENT_KINDS = [
   {
@@ -108,24 +102,19 @@ function record(
 }
 
 function creatorsText(value: QueryViewValue | undefined): string {
-  const creators = list(value).flatMap((entry) => {
-    const creator = record(entry);
-    return creator ? [creator] : [];
-  });
-  const role = creators[0]?.role;
-  const names = creators
-    .filter((creator) => creator.role === role)
-    .map((creator) => text(creator.literal) || text(creator.family))
-    .filter((name) => name !== "");
-  const shown = names.slice(0, SHOWN_CREATORS).join(", ");
-  return names.length > SHOWN_CREATORS
+  const line = record(value);
+  const shown = list(line?.shortNames)
+    .map(text)
+    .filter((name) => name !== "")
+    .join(", ");
+  const count = line?.count;
+  return typeof count === "number" && count > CREATOR_LINE_SIZE
     ? m.query_view_papers_more_creators({ names: shown })
     : shown;
 }
 
 function yearText(value: QueryViewValue | undefined): string {
-  const year = record(value)?.year;
-  return typeof year === "number" ? String(year) : "";
+  return typeof value === "number" ? String(value) : "";
 }
 
 export function metaText(values: TableRecord["values"]): string {
@@ -136,7 +125,11 @@ export function metaText(values: TableRecord["values"]): string {
     issue: null,
     pages: null,
   });
-  return [creatorsText(values.creators), yearText(values.date), venue ?? ""]
+  return [
+    creatorsText(values.creatorLine),
+    yearText(values["date.year"]),
+    venue ?? "",
+  ]
     .filter((part) => part !== "")
     .join(" · ");
 }

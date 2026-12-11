@@ -66,6 +66,7 @@ import {
   LIBRARY_LAYOUTS,
   TREE_WIDTH_DEFAULT,
   TREE_WIDTH_MIN,
+  libraryRowFields,
   libraryViewDefaults,
   libraryViewQuery,
   libraryViewQueryFileLeftOut,
@@ -93,7 +94,7 @@ import type { ZoteroSetupActions } from "./not-found.tsx";
 import { ZoteroNotFound } from "./not-found.tsx";
 import { PaneWidth } from "./pane-width.ts";
 import { ReadingCard } from "./reading-card.tsx";
-import { recentReason, RECENT_REASON_FIELDS } from "./reason.ts";
+import { recentReason } from "./reason.ts";
 import type { MenuItem } from "./row-menu.ts";
 import { rowMenu } from "./row-menu.ts";
 import type { SearchFound } from "./search-box.tsx";
@@ -298,10 +299,7 @@ export class LibraryView extends ItemView {
               : null,
         }),
       rows,
-      fields: (view) =>
-        view.type === "papers" && this.tree.state.node.kind === "recent"
-          ? RECENT_REASON_FIELDS
-          : [],
+      fields: (view) => libraryRowFields(view, this.tree.state.node),
       reason: (row) => {
         if (this.tree.state.node.kind !== "recent") return null;
         const use = deps.registry.get(useLedgerAtom)[row.indexedKey];
