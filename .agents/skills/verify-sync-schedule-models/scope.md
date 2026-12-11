@@ -28,4 +28,4 @@ The checks are exhaustive only inside these bounds:
 - `changesNothing` and `committed`: a `topicUpdated` at the committed version makes no sync. The models let each real change make a sync.
 - The stop of a sync (`stopSync`), the Worker that stops (`halt`), a supersede on a key change (`runs.supersede`).
 - A `syncStep` that starts no Worker request (`!facade`, `unavailable`): the models count it as a sync.
-- The requests inside one sync: a sync is one start. The budget of requests of each sync is another owner's work.
+- The requests inside one sync: a sync is one start. `request-budget.ts` and `pnpm check:requests` measure the requests of each sync against the fake API.

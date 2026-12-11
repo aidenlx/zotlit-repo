@@ -26,7 +26,7 @@ TimersMerge and OneSyncAtReturn are not promises: they hold the notes of the ver
 
 ## Covered code
 
-Sync commit: `12a076cbb` on `next`. At this commit the models describe the code below. Paths are under `packages/plugin-services/src/obsidian/library-source/`.
+Sync commit: `1757c902a` on `next`. At this commit the models describe the code below. Paths are under `packages/plugin-services/src/obsidian/library-source/`.
 
 | Model | File | What the model describes |
 | --- | --- | --- |
