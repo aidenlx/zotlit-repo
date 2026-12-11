@@ -49,6 +49,7 @@ export interface TreeSession {
   readonly tagFilter: string;
   readonly revision: number;
   readonly enabled: boolean;
+  readonly listRead: boolean;
 }
 export const patchTree =
   (patch: Partial<TreeSession>) =>
@@ -90,9 +91,11 @@ export function makeTreeModel() {
     tagFilter: "",
     revision: 0,
     enabled: false,
+    listRead: false,
   });
   const revision = Atom.map(session, (s) => s.revision);
   const enabled = Atom.map(session, (s) => s.enabled);
+  const listRead = Atom.map(session, (s) => s.listRead);
   const all = Atom.map(session, (s) => s.all);
   const target = Atom.withLabel(
     Atom.make((get) => nodeKey(get(session).node)),
@@ -114,6 +117,7 @@ export function makeTreeModel() {
     const libraries = get(availableLibrariesAtom);
     const widened = get(all) && get(canWiden);
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listRead)) return Effect.never;
     const selected = get.once(session).node;
     const shown = libraries.filter(
       ({ selector }) =>
@@ -133,6 +137,7 @@ export function makeTreeModel() {
     get(target);
     const noted = get(notedItemKeysAtom);
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listRead)) return Effect.never;
     const request = unreadCount(get.once(session).node, {
       find: (key) => (noted.has(key) ? { path: key, basename: key } : null),
     });
@@ -162,6 +167,7 @@ export function makeTreeModel() {
     get(resolvedLibraryScopeAtom);
     const noted = get(notedItemKeysAtom);
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listRead)) return Effect.never;
     const node = get.once(session).node;
     const scope = scopeForLibrary(get.once(libraryScopeStateAtom));
     const notes = {
@@ -170,6 +176,7 @@ export function makeTreeModel() {
     };
     const hasNote = nodeCount(node, ["has-note"], { scope, notes });
     return Effect.gen(function* () {
+      yield* get.resultOnce(loaded, { suspendOnWaiting: true });
       const query = yield* QueryService;
       const rowsOf = (facets: readonly ReadingStateFacet[]) => {
         const { request, count } = nodeCount(node, facets, { scope, notes });
@@ -219,6 +226,7 @@ export function makeTreeModel() {
     get(resolvedLibraryScopeAtom);
     const scope = scopeForLibrary(get.once(libraryScopeStateAtom));
     if (!get(enabled)) return Effect.succeed(null);
+    if (!get(listRead)) return Effect.never;
     return Effect.gen(function* () {
       const outcome = yield* (yield* QueryService).run(
         tagListRequest(get.once(session).node, selected, scope),
