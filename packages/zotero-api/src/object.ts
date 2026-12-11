@@ -44,12 +44,9 @@ const transformation = (
   }
 };
 
-// A check built once from a schema: true when the input passes the schema.
-// It can answer false for a valid input; the parser then decides.
-type Guard = (input: unknown) => boolean;
+type Accept = (input: unknown) => boolean;
 
-// The guard of the named fields of each Web API record, by their Struct.
-const recordGuards = new WeakMap<SchemaAST.AST, Guard>();
+const recordAcceptors = new WeakMap<SchemaAST.AST, Accept>();
 
 const isPlainRecord = (input: unknown): input is Record<string, unknown> =>
   typeof input === "object" &&
@@ -65,8 +62,8 @@ const passes = (
     ? check.run(input, ast, {}) === undefined
     : check.checks.every((inner) => passes(inner, input, ast));
 
-const guard = (ast: SchemaAST.AST): Guard => {
-  const shape = shapeGuard(ast);
+const acceptor = (ast: SchemaAST.AST): Accept => {
+  const shape = shapeAcceptor(ast);
   const checks = ast.checks;
   if (checks === undefined) return shape;
   return (input) => {
@@ -76,7 +73,7 @@ const guard = (ast: SchemaAST.AST): Guard => {
   };
 };
 
-const shapeGuard = (ast: SchemaAST.AST): Guard => {
+const shapeAcceptor = (ast: SchemaAST.AST): Accept => {
   switch (ast._tag) {
     case "String":
       return (input) => typeof input === "string";
@@ -94,12 +91,12 @@ const shapeGuard = (ast: SchemaAST.AST): Guard => {
     }
     case "Union": {
       if (ast.options?.mode === "oneOf") break;
-      const members = ast.types.map(guard);
+      const members = ast.types.map(acceptor);
       return (input) => members.some((member) => member(input));
     }
     case "Arrays": {
       if (ast.elements.length > 0 || ast.rest.length !== 1) break;
-      const element = guard(ast.rest[0]!);
+      const element = acceptor(ast.rest[0]!);
       return (input) => {
         if (!Array.isArray(input)) return false;
         for (let index = 0; index < input.length; index++)
@@ -117,7 +114,7 @@ const shapeGuard = (ast: SchemaAST.AST): Guard => {
           index.parameter.checks !== undefined
         )
           break;
-        const value = guard(index.type);
+        const value = acceptor(index.type);
         return (input) =>
           isPlainRecord(input) &&
           Object.keys(input).every((key) => value(input[key]));
@@ -125,7 +122,10 @@ const shapeGuard = (ast: SchemaAST.AST): Guard => {
       const fields = new Map(
         ast.propertySignatures.map(({ name, type }) => [
           name,
-          { check: guard(type), required: type.context?.isOptional !== true },
+          {
+            check: acceptor(type),
+            required: type.context?.isOptional !== true,
+          },
         ]),
       );
       const required = [...fields.values()].filter(
@@ -144,7 +144,7 @@ const shapeGuard = (ast: SchemaAST.AST): Guard => {
       };
     }
     case "Declaration": {
-      const record = recordGuards.get(ast.typeParameters[0]!);
+      const record = recordAcceptors.get(ast.typeParameters[0]!);
       if (record !== undefined) return record;
       break;
     }
@@ -155,9 +155,7 @@ const shapeGuard = (ast: SchemaAST.AST): Guard => {
 };
 
 // A Web API record: the decode checks the named fields and keeps the record
-// whole, so every other field stays in it unread. The guard of the named
-// fields accepts a valid record; the parser runs only on a record the guard
-// does not accept, and gives its issue.
+// whole, so every other field stays in it unread.
 const withRest = <const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ) => {
@@ -171,14 +169,14 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
       `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
     );
   }
-  const valid = guard(named.ast);
-  recordGuards.set(named.ast, valid);
+  const accepts = acceptor(named.ast);
+  recordAcceptors.set(named.ast, accepts);
   return Schema.declareConstructor<Kept>()(
     [named],
     ([named]) => {
       const decode = SchemaParser.decodeUnknownExit(named);
       return (input, _ast, options) => {
-        if (valid(input)) return Exit.succeed(input as Kept);
+        if (accepts(input)) return Exit.succeed(input as Kept);
         const exit = decode(input, options);
         return Exit.isFailure(exit) ? exit : Exit.succeed(input as Kept);
       };
