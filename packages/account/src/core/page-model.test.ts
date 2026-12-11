@@ -5,6 +5,7 @@ import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
+import type { AccountPage } from "./cloud.ts";
 import {
   ACCOUNT_ROW_ID,
   accountRows,
@@ -31,8 +32,9 @@ const CONFIG = {
 };
 const CODE = {
   userCode: "WDJBMJHT",
-  verificationUri: "https://account.test/device",
-  verificationUriComplete: "https://account.test/device?user_code=WDJBMJHT",
+  verificationUri: "https://account.test/device" as AccountPage,
+  verificationUriComplete:
+    "https://account.test/device?user_code=WDJBMJHT" as AccountPage,
 };
 
 const signedIn = (account: AccountRead) => AccountState.SignedIn({ account });

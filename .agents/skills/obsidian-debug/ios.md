@@ -4,6 +4,8 @@ The Mac drives the iPhone's Obsidian WebView through Web Inspector with `pymobil
 
 **Hold the phone first.** Every session on this Mac shares it, and it runs one Obsidian. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold.
 
+**Drive it with the skill's tools.** Evaluate through [`mobile/ios-eval.py`](mobile/ios-eval.py), starting from a template in [`mobile/`](mobile/). When the device goes silent, ping it and follow [the table](#when-the-device-goes-silent).
+
 Before you design or debug against a platform fact (an API, the vault ID, storage, memory), read [ios-platform.md](ios-platform.md): the iOS WebView differs from the desktop renderer in ways that the desktop tests do not show.
 
 ## Attach
@@ -24,7 +26,7 @@ Before you design or debug against a platform fact (an API, the vault ID, storag
 
    Expect vault, `visibility: "visible"` and a `timeOrigin`. Confirm the vault name before any vault write.
 
-The device takes one inspector session at a time, so calls inside one hold queue behind each other. `ios-eval.py` ends by itself at its deadline: give it the seconds you can wait and let it exit. Exit 2 (`TIMEOUT`, `NO ANSWER`, `NO PAGE`) means the expression is still running or the inspector is silent; exit 3 (`PAGE RELOADED`) means the page that ran it was replaced.
+The device takes one inspector session at a time, so calls inside one hold queue behind each other. On the iPhone SE (2nd generation) with iOS 18.6 (one timed session, 2026-12-11), a call started right after another waited about 8 s to connect, so back-to-back calls took about 10 s each: a reconnect delay, not a stall. `ios-eval.py` ends by itself at its deadline: give it the seconds you can wait and let it exit. Exit 2 (`TIMEOUT`, `NO ANSWER`, `NO PAGE`) means the expression is still running or the inspector is silent; exit 3 (`PAGE RELOADED`) means the page that ran it was replaced.
 
 ## When the device goes silent
 
@@ -82,6 +84,8 @@ For a fresh vault, run `app.openVaultChooser()`: the page reloads (`ios-eval.py`
 ## Workers
 
 The inspector session shows the page only. [`mobile/worker-probe.js`](mobile/worker-probe.js) is the template for both Worker jobs: edit `probe` to run a check inside a Blob-URL Worker and get its value back, or set `vaultPath` to start a built Worker text from the vault and get its `error` events with message, line and column. A Worker that fails at load reaches its RPC client as an error with no message, so start the text this way to read the cause.
+
+Create, await and end each Worker within one evaluation, as `worker-probe.js` does, and [start a fresh process](#start-a-fresh-process) before a Worker check in a page that has run earlier probes. Twice, a home-made session that kept a Blob Worker alive across evaluations in such a page got no answer to the evaluation that created the Worker (iOS 18.6, cause not settled); after a relaunch the unchanged `worker-probe.js` answered.
 
 ## Memory
 

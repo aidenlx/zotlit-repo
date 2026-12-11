@@ -1,20 +1,21 @@
-// Opens files of the maintainer's online library from Zotero storage with the
-// source that the phone runs (makeZoteroStorage), Node's fetch in place of the
-// page's fetch and requestUrl. Read-only. It prints sizes, statuses and
-// whether the md5 matches: no key, no address, no file name, no item key.
-//
-//   varlock run --path ~/.config/varlock-zotlit --inject vars \
-//     --filter ZOTERO_API_KEY -- node apps/obsidian/scripts/zotero-storage-live.ts
+// Read-only. It prints sizes, statuses and whether the md5 matches: no key, no
+// address, no file name, no item key.
 import { Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { createHash } from "node:crypto";
 
 import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
-import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  collectWhole,
+  Md5,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
 
 const key = process.env["ZOTERO_API_KEY"]?.trim();
-if (!key) throw new Error("ZOTERO_API_KEY is not set");
+if (!key)
+  throw new Error(
+    "ZOTERO_API_KEY is not set; run: varlock run --path ~/.config/varlock-zotlit --inject vars --filter ZOTERO_API_KEY -- node apps/obsidian/scripts/zotero-storage-live.ts",
+  );
 const headers = { "Zotero-API-Key": key, "Zotero-API-Version": "3" };
 
 interface Attachment {
@@ -37,7 +38,10 @@ async function read<A>(path: string): Promise<A> {
     headers,
     redirect: "error",
   });
-  if (!response.ok) throw new Error(`The Web API answered ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      `The Web API answered ${response.status} to ${path}; check that ZOTERO_API_KEY can read the library and its files`,
+    );
   return (await response.json()) as A;
 }
 
@@ -66,7 +70,7 @@ const program = Effect.gen(function* () {
     `PDFs with an md5: ${pdfs.length}; in Zotero storage: ${stored.length}`,
   ];
   const files = yield* HttpClient.HttpClient;
-  const storage = yield* makeZoteroStorage({ fetch, files });
+  const storage = yield* makeZoteroStorage({ files });
   const access = { apiKey: Redacted.make(key), baseUrl: WEB_API_ORIGIN };
   const locate = Effect.fnUntraced(function* (item: Attachment) {
     const md5 = yield* Schema.decodeEffect(Md5)(item.data.md5 ?? "");
@@ -96,7 +100,7 @@ const program = Effect.gen(function* () {
       `#${index + 1}: file, size by HEAD ${answer.source.size}, enclosure length ${listed}`,
     );
     if (downloaded || answer.source.kind !== "whole") continue;
-    const bytes = yield* answer.source.download;
+    const bytes = yield* collectWhole(answer.source);
     const hash = createHash("md5").update(bytes).digest("hex");
     lines.push(
       `#${index + 1}: downloaded ${bytes.byteLength} bytes, md5 ${hash === item.data.md5 ? "equal" : "differs"}`,

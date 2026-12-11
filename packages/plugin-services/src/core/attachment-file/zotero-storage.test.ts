@@ -1,11 +1,14 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientError } from "effect/http";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
 
 import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
+import { layerFakeFetch } from "@zotlit/plugin-kernel/__fixtures__/fake-fetch.ts";
 import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
+import { RATE_LIMIT_DELAYS_SECONDS } from "@zotlit/web-library";
 import {
   FAKE_FILE_HOST,
   FakeZoteroApi,
@@ -18,7 +21,7 @@ import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" 
 import type { ZoteroStorageAttachment } from "./zotero-storage.ts";
 import { makeZoteroStorage, WHOLE_FILE_LIMIT } from "./zotero-storage.ts";
 
-import { Md5 } from "#worker/attachment-file/source.ts";
+import { collectWhole, Md5 } from "#worker/attachment-file/source.ts";
 
 const PUBLIC_GROUP = publicGroup.group as Group;
 const USER_ID = 7654321;
@@ -31,19 +34,11 @@ const md5Of = (bytes: Uint8Array) =>
 interface Stored {
   readonly key: string;
   readonly bytes?: Uint8Array;
-  /** The size that the file host has; the bytes' length by default. */
-  readonly size?: number;
   readonly linkMode?: string;
-  /** Holds no file in Zotero storage, as for a file synced through WebDAV. */
   readonly unstored?: boolean;
   readonly group?: boolean;
 }
 
-/**
- * The Zotero storage source over the fake Web API: `fetch` carries the Web
- * API requests and records each `redirect`; `files` is the requestUrl client
- * of the device over the fake file host.
- */
 function standOf(
   files: readonly Stored[],
   options: { offline?: boolean } = {},
@@ -68,7 +63,7 @@ function standOf(
       {},
       stored.unstored
         ? { file: null }
-        : { file: { size: stored.size ?? bytes.byteLength, bytes } },
+        : { file: { size: bytes.byteLength, bytes } },
     );
   }
   const redirects: string[] = [];
@@ -99,7 +94,9 @@ function standOf(
       text: "",
     };
   };
-  const make = makeZoteroStorage({ fetch, files: requestUrlHttpClient(send) });
+  const make = makeZoteroStorage({ files: requestUrlHttpClient(send) }).pipe(
+    Effect.provide(layerFakeFetch(fetch)),
+  );
   const access = { apiKey: Redacted.make(KEY), baseUrl: api.baseUrl };
   const sent = () =>
     api.requests.map(({ host, method, path, key }) => ({
@@ -123,8 +120,7 @@ const attachment = (
   ...overrides,
 });
 
-/** An exit as the user or a log could see it: "" for a success, else each error's message and the cause in full. */
-const told = (exit: Exit.Exit<unknown, unknown>) =>
+const failureText = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit)
     ? ""
     : `${Cause.pretty(exit.cause)} ${JSON.stringify(exit.cause)}`;
@@ -146,7 +142,7 @@ it.effect(
       if (answer.kind !== "file" || answer.source.kind !== "whole")
         return expect.fail("no whole file");
       const located = stand.sent();
-      const bytes = yield* answer.source.download;
+      const bytes = yield* collectWhole(answer.source);
       expect({
         name: answer.name,
         size: answer.source.size,
@@ -191,7 +187,7 @@ it.effect(
       );
       if (atLimit.kind !== "file" || atLimit.source.kind !== "whole")
         return expect.fail("20 MiB was refused");
-      const downloaded = yield* atLimit.source.download;
+      const downloaded = yield* collectWhole(atLimit.source);
       const atLimitSent = stand.sent();
       stand.api.clearRequests();
       const overLimit = yield* storage.locate(
@@ -265,7 +261,6 @@ it.effect(
         { key: "GROUP234", group: true },
         { key: "NOSIZE23" },
       ]);
-      // A key that reads the public group, of a user who is not a member.
       const outsider = "k3yOfAnOutsider012345678";
       stand.api.addKey(
         outsider,
@@ -381,6 +376,35 @@ it.effect(
 );
 
 it.effect(
+  "pauses for the first step of the sync's wait after a 429 with no Retry-After",
+  () =>
+    Effect.gen(function* () {
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      const storage = yield* stand.make;
+      const locate = Effect.map(
+        storage.locate(stand.access, attachment("PDF2STOR")),
+        (answer) =>
+          answer.kind === "unavailable" ? answer.reason.kind : answer.kind,
+      );
+      stand.api.inject({
+        match: ({ path }) => path.endsWith("/file/view/url"),
+        answer: { status: 429, body: "Too many" },
+        times: 1,
+      });
+      const refused = yield* locate;
+      yield* TestClock.adjust(`${RATE_LIMIT_DELAYS_SECONDS[0] - 1} seconds`);
+      const during = yield* locate;
+      yield* TestClock.adjust("1 second");
+      const after = yield* locate;
+      expect([refused, during, after]).toEqual([
+        "rate-limited",
+        "rate-limited",
+        "file",
+      ]);
+    }),
+);
+
+it.effect(
   "fails a download as changed when its bytes are not the file that the replica names",
   () =>
     Effect.gen(function* () {
@@ -403,7 +427,7 @@ it.effect(
             );
             if (answer.kind !== "file" || answer.source.kind !== "whole")
               return expect.fail("no whole file");
-            const error = yield* Effect.flip(answer.source.download);
+            const error = yield* Effect.flip(collectWhole(answer.source));
             return error.reason;
           }),
         { concurrency: 1 },
@@ -450,7 +474,7 @@ it.effect(
         );
         exits.push(exit);
       }
-      const told = JSON.stringify([
+      const toldText = JSON.stringify([
         exits,
         logs.records.map(({ text, properties }) => [text, properties]),
       ]);
@@ -473,7 +497,7 @@ it.effect(
         ),
         sent: refusedSent,
         told: ["zotero.net", "evil", "signed-x", "hosts", "alert", "pw"].filter(
-          (word) => told.includes(word),
+          (word) => toldText.includes(word),
         ),
         atBound: Exit.isFailure(atBound),
         atBoundSent: stand.sent(),
@@ -580,7 +604,7 @@ it.effect(
         );
         if (answer.kind !== "file" || answer.source.kind !== "whole")
           return expect.fail("no whole file");
-        return yield* answer.source.download;
+        return yield* collectWhole(answer.source);
       });
       stand.api.inject(expired(1));
       const renewed = yield* downloadOf;
@@ -628,7 +652,7 @@ it.effect(
       );
       if (answer.kind !== "file" || answer.source.kind !== "whole")
         return expect.fail("no whole file");
-      const error = yield* Effect.flip(answer.source.download);
+      const error = yield* Effect.flip(collectWhole(answer.source));
       expect({ reason: error.reason, sent: stand.sent() }).toEqual({
         reason: "changed",
         sent: [ADDRESS, HEAD, GET, ADDRESS, HEAD],
@@ -668,19 +692,19 @@ it.effect(
         const located = yield* Effect.exit(
           storage.locate(stand.access, attachment(key)),
         );
-        outcomes.push(told(located));
+        outcomes.push(failureText(located));
         if (Exit.isFailure(located)) continue;
         const answer = located.value;
         if (answer.kind !== "file" || answer.source.kind !== "whole") continue;
-        const downloaded = yield* Effect.exit(answer.source.download);
-        outcomes.push(told(downloaded));
+        const downloaded = yield* Effect.exit(collectWhole(answer.source));
+        outcomes.push(failureText(downloaded));
       }
       const offline = standOf([{ key: "PDF2STOR" }], { offline: true });
       const unreachable = yield* offline.make;
       const offlineExit = yield* Effect.exit(
         unreachable.locate(offline.access, attachment("PDF2STOR")),
       );
-      outcomes.push(told(offlineExit));
+      outcomes.push(failureText(offlineExit));
       const all = JSON.stringify([
         outcomes,
         logs.records.map(({ text, properties }) => [text, properties]),
@@ -700,5 +724,44 @@ it.effect(
         host: false,
         signed: false,
       });
+    }),
+);
+
+it.effect(
+  "names neither the key nor the signed address when the file host request fails other than offline",
+  () =>
+    Effect.gen(function* () {
+      using logs = captureLogRecords();
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      const files = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.InvalidUrlError({
+              request,
+              description: `cannot send ${request.url}`,
+            }),
+          }),
+        ),
+      );
+      const storage = yield* makeZoteroStorage({ files }).pipe(
+        Effect.provide(
+          layerFakeFetch((input, init) =>
+            stand.api.handle(new Request(input, init)),
+          ),
+        ),
+      );
+      const exit = yield* Effect.exit(
+        storage.locate(stand.access, attachment("PDF2STOR")),
+      );
+      const all = JSON.stringify([
+        failureText(exit),
+        logs.records.map(({ text, properties }) => [text, properties]),
+      ]);
+      expect({
+        failed: Exit.isFailure(exit),
+        key: all.includes(KEY),
+        host: all.includes("files.zotero.net"),
+        signed: all.includes("signed-"),
+      }).toEqual({ failed: true, key: false, host: false, signed: false });
     }),
 );

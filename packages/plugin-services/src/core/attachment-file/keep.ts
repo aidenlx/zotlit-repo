@@ -1,6 +1,7 @@
 import type {
   FileIdentity,
   SourceReadFailed,
+  WholeSource,
 } from "#worker/attachment-file/source.ts";
 import type {
   AttachmentStore,
@@ -8,7 +9,7 @@ import type {
   FileOwner,
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 
 import { INDEXED_KEY_RE, parseIndexedKey } from "@zotlit/zotero-types/keys";
 
@@ -17,7 +18,6 @@ import { storeBackedSource } from "./stored-source.ts";
 
 import {
   missingRanges,
-  presenceOf,
   presentBytes,
   StoreFailed,
 } from "#worker/attachment-file/store.ts";
@@ -46,11 +46,6 @@ export const KeptItems = Schema.Array(KeptItem);
 const decodeKept = Schema.decodeUnknownOption(KeptItems);
 const isKeptItem = Schema.is(KeptItem);
 
-/**
- * The kept set that a device key holds, each entry read on its own: an entry
- * that is not an Indexed Key is left out, and a value that is no list is
- * empty.
- */
 export function keptItemsOf(raw: unknown): ReadonlySet<KeptItem> {
   return new Set(Array.isArray(raw) ? raw.filter(isKeptItem) : []);
 }
@@ -73,7 +68,8 @@ export function wholeKeptItemsOf(
 
 /**
  * Why a download stopped before the file was whole. `offline` and
- * `not-in-source` name ZotLit Cloud; Zotero storage has its own.
+ * `not-in-source` name ZotLit Cloud; Zotero storage and WebDAV have their
+ * own.
  */
 export type KeepStop =
   | "signed-out"
@@ -85,13 +81,22 @@ export type KeepStop =
   | "zotero-storage-offline"
   | "not-in-source"
   | "not-in-zotero-storage"
+  | "webdav-setup"
+  | "webdav-refused"
+  | "webdav-digest"
+  | "webdav-offline"
+  | "not-on-webdav"
+  | "no-range"
+  | "unreadable-zip"
   | "several-files"
   | "over-size-limit"
+  | "over-file-limit"
+  | "size-unknown"
   | "file-changed"
   | "store-failed"
+  | "device-full"
   | "failed";
 
-/** The download of one file of a kept item. */
 export type FileDownload =
   | { readonly state: "queued" }
   | { readonly state: "running"; readonly done: number; readonly total: number }
@@ -150,7 +155,6 @@ export function stepDownload(
   }
 }
 
-/** What a kept item shows: the state of the download of its files together. */
 export type ItemKeep =
   | { readonly state: "running"; readonly done: number; readonly total: number }
   | { readonly state: "done"; readonly files: number }
@@ -188,20 +192,15 @@ export function itemKeep(files: Iterable<FileDownload>): ItemKeep {
   return { state: "done", files: all.length };
 }
 
-/** The reason a read of the network gives, as the stop of a download. */
 export const READ_STOP: Record<SourceReadFailed["reason"], KeepStop> = {
   offline: "offline",
   refused: "plan-required",
   gone: "not-in-source",
   changed: "failed",
+  unreadable: "failed",
   failed: "failed",
 };
 
-/**
- * What the store holds of `file`, read with an open that ends at once. A
- * file of a kept item is safe from eviction because it is kept, so Keep holds
- * no open of it.
- */
 export const storedPresence = (
   store: AttachmentStore["Service"],
   file: FileIdentity,
@@ -214,35 +213,37 @@ export const storedPresence = (
 /** Large sequential reads: the store keeps them as written. */
 export const KEEP_RANGE_BYTES = 2 * 1024 * 1024;
 
-/**
- * Writes the download of a whole source into the store: each range that
- * `presence` lacks, in steps of `KEEP_RANGE_BYTES`, each step reported in
- * `onWritten`. Each step is a copy of its bytes, so a message to the store's
- * Worker carries that step only. Open and Keep both write a whole download
- * here; it answers the presence of the whole file.
- */
 export const writeWholeFile = Effect.fnUntraced(function* (
   options: {
     readonly store: AttachmentStore["Service"];
-    readonly file: FileIdentity;
-    readonly presence: PresenceMap;
-    readonly bytes: Uint8Array;
+    readonly source: WholeSource;
+    readonly owner: FileOwner;
   },
   onWritten: (bytes: number) => Effect.Effect<void> = () => Effect.void,
-): Effect.fn.Return<PresenceMap, StoreFailed> {
-  const { store, file, presence, bytes } = options;
-  for (const range of rangesToKeep(presence, file.size)) {
-    yield* store.write(file, range.start, bytes.slice(range.start, range.end));
-    yield* onWritten(range.end - range.start);
-  }
-  return presenceOf([{ start: 0, end: file.size }]);
+): Effect.fn.Return<PresenceMap, StoreFailed | SourceReadFailed> {
+  const { store, source, owner } = options;
+  const before = yield* storedPresence(store, source, owner);
+  if (missingRanges(before, { start: 0, end: source.size }).length === 0)
+    return before;
+  yield* Effect.acquireUseRelease(
+    store.begin(source, owner),
+    (part) => {
+      let offset = 0;
+      return source
+        .download((bytes) =>
+          Effect.gen(function* () {
+            yield* store.stage(part, offset, bytes);
+            offset += bytes.byteLength;
+            yield* onWritten(bytes.byteLength);
+          }),
+        )
+        .pipe(Effect.andThen(store.commit(part)));
+    },
+    (part, exit) =>
+      Exit.isSuccess(exit) ? Effect.void : Effect.ignore(store.discard(part)),
+  );
+  return yield* storedPresence(store, source, owner);
 });
-/**
- * At most this many ranges of a download between the start of their fetch and
- * the end of their write to the store, also while the store is slow: a
- * download holds at most this many ranges in memory, a few copies of each (the
- * fetched body, the message to the store's Worker).
- */
 export const KEEP_CONCURRENT_RANGES = 2;
 
 /** The ranges a download of a file of `size` bytes still reads, in file order. */

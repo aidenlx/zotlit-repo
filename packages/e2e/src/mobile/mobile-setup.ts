@@ -31,6 +31,11 @@ const pluginDirs: Record<string, string> = {
   zotlit: join(root, "apps/obsidian/dist-dev"),
   "zotlit-reader": join(root, "apps/reader/dist-dev"),
 };
+const PACK_ID = "zotlit-resources";
+const servedDirs: Record<string, string> = {
+  ...pluginDirs,
+  [PACK_ID]: join(root, "apps/resources/dist-dev"),
+};
 const apkCache = join(root, ".scratch/android-e2e");
 const LOCK_MESSAGE = "another Mobile run holds the emulator";
 
@@ -178,7 +183,7 @@ async function servePlugin() {
       "http://host",
     ).pathname.split("/");
     response.setHeader("Access-Control-Allow-Origin", "*");
-    const dir = Object.hasOwn(pluginDirs, id) ? pluginDirs[id] : undefined;
+    const dir = Object.hasOwn(servedDirs, id) ? servedDirs[id] : undefined;
     if (!dir || !["main.js", "manifest.json", "styles.css"].includes(name)) {
       response.writeHead(404).end();
       return;
@@ -190,6 +195,24 @@ async function servePlugin() {
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return server;
+}
+
+async function installPack(origin: string) {
+  await inObsidian(
+    async ({ app }, { origin, dir }) => {
+      await app.vault.adapter.mkdir(dir);
+      for (const name of ["manifest.json", "main.js"]) {
+        const answer = await fetch(`${origin}/${name}`);
+        if (!answer.ok) throw new Error(`${dir}/${name}: ${answer.status}`);
+        await app.vault.adapter.writeBinary(
+          `${dir}/${name}`,
+          await answer.arrayBuffer(),
+        );
+      }
+    },
+    { origin: `${origin}/${PACK_ID}`, dir: `.obsidian/plugins/${PACK_ID}` },
+    300_000,
+  );
 }
 
 export default async function setup() {
@@ -276,15 +299,23 @@ export default async function setup() {
       { vaultName: "ZotLit E2E" },
     );
     await waitForDevice(
-      () => inObsidian(({ app }) => app.vault.getName(), undefined),
+      () =>
+        inObsidian(
+          ({ app }) => ({
+            name: app.vault.getName(),
+            ready: app.workspace.layoutReady,
+          }),
+          undefined,
+        ),
       {
-        ready: (name) => name === "ZotLit E2E",
-        what: "Obsidian to open the new vault",
+        ready: ({ name, ready }) => name === "ZotLit E2E" && ready,
+        what: "Obsidian to open the new vault and finish its start-up",
       },
     );
     const { port } = server.address() as AddressInfo;
     for (const reversed of [8898, 8897, port])
       await adb(["reverse", `tcp:${reversed}`, `tcp:${reversed}`]);
+    await installPack(`http://127.0.0.1:${port}`);
     await inObsidian(
       async ({ app }, { origin, ids }) => {
         for (const id of ids) {

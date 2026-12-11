@@ -37,10 +37,8 @@ import {
 import { DeviceStorage } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import type { DeviceStorageError } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { ObsidianEnv } from "@zotlit/obsidian-kit/obsidian-env.ts";
-import {
-  FileManager,
-  markdownLinker,
-} from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import { markdownLinker } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import type { FileManager } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { VaultDisk } from "@zotlit/obsidian-kit/obsidian-vault-disk.ts";
 import { Vault } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { ensureVaultFolder } from "@zotlit/obsidian-kit/vault-folder.ts";
@@ -181,7 +179,6 @@ export const layerAttachmentImport: Layer.Layer<
   Effect.gen(function* () {
     const settings = yield* PluginSettings;
     const pref = yield* ZoteroPref;
-    const fileManager = yield* FileManager;
     const vault = yield* Vault;
     const platform = (yield* ObsidianEnv).os;
     const { basePath } = yield* VaultDisk;
@@ -499,7 +496,7 @@ export const layerAttachmentImport: Layer.Layer<
               folderPath = yield* attachmentFolderPath(
                 current["attachment.folder-path"],
                 notePath,
-              ).pipe(Effect.provideService(FileManager, fileManager));
+              ).pipe(Effect.provideService(Vault, vault));
               cache?.set(cacheKey, folderPath);
             } else {
               folderPath = cached;

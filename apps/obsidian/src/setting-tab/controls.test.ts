@@ -106,6 +106,7 @@ it.effect(
           poolDirectory: Effect.succeed("/zotlit/controls-test"),
           systemLanguage: Effect.succeed("en-US"),
           focused: Stream.make(true),
+          input: Stream.never,
           secrets: {
             getSecret: (id) => (id === "zotero-reading-key" ? key : null),
           },

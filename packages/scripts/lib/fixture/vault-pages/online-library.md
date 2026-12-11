@@ -85,6 +85,49 @@ Run `pnpm fixture mobile` to use the LAN address, or `pnpm fixture mobile --adve
 
 Expected: the printed address uses the LAN address or `10.0.2.2`, according to the command. The first build completes with the same account and library as on a real phone.
 
+### The Library View and the quick switcher on a phone
+
+Use a phone vault after its first build, with **Online library** "Up to date" and no ZotLit account signed in. After the build step of `pnpm e2e:mobile`, `pnpm --filter @zotlit/e2e mobile src/mobile/library-view.mobile.ts` runs steps 1, 2, 4 and 5 on the Android emulator with a library of its own. To add a paper in steps 3 and 6, select the personal library and run the command from the repository root as in **Change the served library while it runs**, then select **Sync now** on the phone.
+
+1. Run **ZotLit: Open Zotero library**.
+
+Expected: the Library View lists the papers of My Library under **Recent**. No welcome banner shows, and the view has no **Welcome & help** button. The search box does not have the focus, so the on-screen keyboard stays closed until you tap the search box.
+
+2. Tap the row of As We May Think, which has a Literature Note. Then tap the row of Alpha of the personal library, which has no Literature Note and no PDF.
+
+Expected: the Reading Card shows each paper that you tap. For As We May Think, it shows **Open literature note**. For Alpha of the personal library, it shows no note button, because a phone cannot write a Literature Note, and no **Open PDF**.
+
+3. Add a paper with a PDF that Zotero storage does not hold:
+
+```sh
+pnpm fixture change <address> user 7700001 add-item NEWBK226 '{"itemType":"journalArticle","title":"A paper whose PDF is not uploaded"}'
+pnpm fixture change <address> user 7700001 add-item NEWAT226 '{"itemType":"attachment","parentItem":"NEWBK226","linkMode":"imported_file","title":"Full Text PDF","contentType":"application/pdf","filename":"paper.pdf"}'
+```
+
+Tap the row of A paper whose PDF is not uploaded, then tap **Open PDF** in the Reading Card.
+
+Expected: the Reading Card shows **Open PDF** and no note button. After **Open PDF**, a notice says "Zotero storage does not hold the file of this attachment. It can be a linked file, a file that Zotero syncs through WebDAV, or a file that Zotero has not uploaded yet." and offers **Open on zotero.org**. The notice is the same with or without ZotLit Reader in the vault.
+
+4. Run **ZotLit: Open literature note quick switcher**, type `preprint`, and tap A preprint whose Venue is its repository, which has no Literature Note.
+
+Expected: the quick switcher closes. The Library View opens, selects the preprint and shows it in the Reading Card. No notice says that a Literature Note needs the desktop app.
+
+5. Run **ZotLit: Open literature note quick switcher** again, type `as we may`, and tap As We May Think.
+
+Expected: the Literature Note of As We May Think opens.
+
+6. Add a paper with five authors:
+
+```sh
+pnpm fixture change <address> user 7700001 add-item NEWBK225 '{"itemType":"journalArticle","title":"A paper with five authors","date":"2026","creators":[{"creatorType":"author","firstName":"Ada","lastName":"Lovelace"},{"creatorType":"author","firstName":"Charles","lastName":"Babbage"},{"creatorType":"author","firstName":"Grace","lastName":"Hopper"},{"creatorType":"author","firstName":"Alan","lastName":"Turing"},{"creatorType":"author","firstName":"Emmy","lastName":"Noether"}]}'
+```
+
+Expected: in **Recent**, the row of A paper with five authors shows "Lovelace, Babbage, Hopper et al. · 2026". Each row of Ten Simple Rules for Better Figures, which has three authors, shows "Rougier, Droettboom, Bourne" with no "et al.". Tap the new row: the Reading Card names all five authors, "Ada Lovelace, Charles Babbage, Grace Hopper, Alan Turing, Emmy Noether".
+
+7. Make a new copy of the phone vault and delete its folder `.obsidian/plugins/zotlit-resources`. Open the copy and run **ZotLit: Open Zotero library**.
+
+Expected: the Library View shows "Online library not available", then "ZotLit Resource Pack is not installed. Install it from Community plugins. You do not need to turn it on.", and **Open settings**. **Open settings** opens **Settings → ZotLit → Zotero**.
+
 ### Manual phone checklist
 
 Do the following checks on a real iPhone and Android phone. Use the detailed cases on this page for the actions and fields. Record the results for each device separately.
@@ -93,6 +136,7 @@ Do the following checks on a real iPhone and Android phone. Use the detailed cas
 - [ ] Check the four Libraries, the Shared Reading title and the Citation Keys in **Sync the Fixture with the Mobile engine on desktop**. The same Items and Annotations resolve on the phone, including the ambiguous and unresolved Citation Key cases. Open the existing Literature Note for Ten Simple Rules for Better Figures and check that its Item resolves.
 - [ ] Follow **Change the served library while it runs**. After each change, check the library version in the desktop browser and sync the phone. New and edited Items, trash and restore, deletions, child Notes and Annotations, and Collection changes are visible as specified in the table. Record a short video of a change arriving on the phone if the check is for a recording.
 - [ ] Follow **Pause the Fixture Web API and change keys**. Backoff, 429 and 503 show the wait notice; held answers show progress. Release the answers to finish the sync. A revoked key leaves the last good data readable, and a second account offers **Replace data**.
+- [ ] Follow **The Library View and the quick switcher on a phone**. The view opens with the keyboard closed, a tapped row shows in the Reading Card, a quick switcher tap shows a paper with no Literature Note in the Library View and opens the note of a paper with one, Open PDF shows its notice, and a row with more than three authors ends with "et al.".
 - [ ] Follow **Reset and stop the Mobile Fixture**. Reset and transfer the new setup file; the next start builds the original library again. Stop the server; the next sync reports a connection failure and the last good data stays readable.
 
 ## Change the served library while it runs
@@ -223,13 +267,13 @@ Expected: "Up to date. Last sync: <date and time>."
 
 Expected: the notice "Zotero online library synced." The search finds the item by its new title. A sync that runs longer than 2 seconds also shows the notice "Syncing Zotero online library…" with its progress, and no second notice with the same title.
 
-2. Change one more title in Zotero, keep Obsidian in front, and wait 5 minutes.
+2. Change one more title in Zotero. Keep Obsidian in front and keep using it.
 
-Expected: the search finds the new title with no action.
+Expected: after Zotero syncs the change, the search finds the new title in less than a minute with no action. In the DevTools network log, the one WebSocket to `wss://stream.zotero.org` shows a `topicUpdated` frame, and then the requests of one sync go to `api.zotero.org`.
 
-3. Change a title, move Obsidian to the background for more than 5 minutes, then bring it to the front.
+3. Change a title, then move Obsidian to the background, or leave it with no key, mouse or touch input, for more than 15 minutes. Then bring Obsidian to the front and click in it.
 
-Expected: no sync runs while Obsidian is in the background. The sync runs when Obsidian has the focus again.
+Expected: no request goes to `api.zotero.org` while you are away. The sync runs when you come back.
 
 4. Turn off the network and select **Sync now**.
 

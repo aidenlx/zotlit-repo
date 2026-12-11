@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { AttachmentFileAnswer, AttachmentSource } from "./source.ts";
-import { Md5 } from "./source.ts";
+import { downloadOfBytes, Md5 } from "./source.ts";
 
 const emptyFileMd5 = "d41d8cd98f00b204e9800998ecf8427e";
 const md5 = Schema.decodeSync(Md5)(emptyFileMd5);
@@ -11,7 +11,7 @@ const wholeSource: AttachmentSource = {
   kind: "whole",
   md5,
   size: 0,
-  download: bytes,
+  download: downloadOfBytes(bytes),
 };
 
 const source = (value: AttachmentSource) => value;
@@ -23,7 +23,7 @@ describe("AttachmentSource", () => {
       kind: "whole",
       md5,
       size: 0,
-      download: bytes,
+      download: downloadOfBytes(bytes),
       // @ts-expect-error a whole source has no read
       read: () => bytes,
     });
@@ -36,7 +36,7 @@ describe("AttachmentSource", () => {
       size: 0,
       read: () => bytes,
       // @ts-expect-error a ranged source has no download
-      download: bytes,
+      download: downloadOfBytes(bytes),
     });
   });
 

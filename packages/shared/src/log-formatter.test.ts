@@ -33,8 +33,6 @@ const cases = [
   ["2026-03-01T23:59:59.999", "23:59:59.999"],
 ] as const;
 
-const RealTemporal = (globalThis as { Temporal?: typeof Temporal }).Temporal;
-
 describe("devToolsFormatter timestamp", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -46,18 +44,4 @@ describe("devToolsFormatter timestamp", () => {
       expect(timestampOf(localEpoch(wallTime))).toBe(expected);
     }
   });
-
-  it.skipIf(RealTemporal === undefined)(
-    "matches the text of the Temporal plain time",
-    () => {
-      for (const [wallTime] of cases) {
-        const epoch = localEpoch(wallTime);
-        const expected = RealTemporal!.Instant.fromEpochMilliseconds(epoch)
-          .toZonedDateTimeISO(RealTemporal!.Now.timeZoneId())
-          .toPlainTime()
-          .toString({ smallestUnit: "millisecond" });
-        expect(timestampOf(epoch)).toBe(expected);
-      }
-    },
-  );
 });

@@ -6,7 +6,7 @@ import { Fragment, useMemo, useSyncExternalStore } from "react";
 import type { TargetOpenGesture } from "@zotlit/annotations/obsidian/attachment-open/actions.ts";
 import type { OpenTarget } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { resolveVenue } from "@zotlit/db";
-import { CREATOR_LINE_SIZE } from "@zotlit/item-query";
+import { creatorLineOf } from "@zotlit/item-query";
 import {
   FirstLine,
   Icon,
@@ -93,22 +93,10 @@ function list(value: QueryViewValue | undefined): readonly QueryViewValue[] {
   return isValueList(value) ? value : [];
 }
 
-function record(
-  value: QueryViewValue | undefined,
-): Readonly<Record<string, QueryViewValue>> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Readonly<Record<string, QueryViewValue>>)
-    : null;
-}
-
 function creatorsText(value: QueryViewValue | undefined): string {
-  const line = record(value);
-  const shown = list(line?.shortNames)
-    .map(text)
-    .filter((name) => name !== "")
-    .join(", ");
-  const count = line?.count;
-  return typeof count === "number" && count > CREATOR_LINE_SIZE
+  const line = creatorLineOf(value);
+  const shown = line?.shortNames.join(", ") ?? "";
+  return line?.etAl
     ? m.query_view_papers_more_creators({ names: shown })
     : shown;
 }

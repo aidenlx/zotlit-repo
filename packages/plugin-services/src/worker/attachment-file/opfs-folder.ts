@@ -7,6 +7,8 @@ declare global {
   interface FileSystemFileHandle {
     /** Exists in a dedicated Worker only. */
     createSyncAccessHandle(): Promise<StoreFile>;
+    /** Android System WebView 109 and Safari 15.2 have it (MDN browser-compat-data). */
+    move(destination: FileSystemDirectoryHandle, name: string): Promise<void>;
   }
 }
 
@@ -43,7 +45,6 @@ async function removeEntry(directory: FileSystemDirectoryHandle, name: string) {
   }
 }
 
-/** The store folder in OPFS, one directory handle per segment of `path`. */
 export const opfsFolder = Effect.fnUntraced(function* (
   path: readonly string[],
 ) {
@@ -61,6 +62,11 @@ export const opfsFolder = Effect.fnUntraced(function* (
     open: (name, mode) =>
       inDirectory((opened) => openFile(opened, name, mode === "create")),
     remove: (name) => inDirectory((opened) => removeEntry(opened, name)),
+    move: (from, to) =>
+      inDirectory(async (opened) => {
+        const handle = await opened.getFileHandle(from);
+        await handle.move(opened, to);
+      }),
   };
   return folder;
 });

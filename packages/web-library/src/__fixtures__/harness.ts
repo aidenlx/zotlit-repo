@@ -20,6 +20,8 @@ import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import type { KeyDescription as WebApiKey } from "@zotlit/zotero-api";
 
+import { layerWebApiFetch } from "./fake-zotero-api.ts";
+import type { WebApiFetch } from "./fake-zotero-api.ts";
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import type { FakeZoteroServer } from "./fake-zotero-server.ts";
 import { openScenarioApi } from "./scenario.ts";
@@ -37,7 +39,7 @@ import type {
   DownloadReport,
   ReplicaStage,
   SyncProgress,
-  WebApiFetch,
+  WebLibrarySyncError,
 } from "#index.ts";
 import type { ScenarioApi } from "./scenario.ts";
 
@@ -50,12 +52,13 @@ export interface SyncHarness extends ScenarioApi {
   readonly download: (
     key?: string,
     fetch?: WebApiFetch,
-  ) => ReturnType<typeof downloadReplica>;
+  ) => Effect.Effect<DownloadReport, WebLibrarySyncError>;
   readonly apply: () => AppliedLibrary[];
 }
 
 export interface SyncHarnessOptions {
   readonly budgetBytes?: number;
+  readonly objectsPerRequest?: number;
   readonly waveSize?: number;
   readonly access?: WebApiKey["access"];
   readonly openReplica?: () => ReplicaClient;
@@ -197,6 +200,7 @@ export function applyDownloaded(
 export function syncHarness({
   access,
   budgetBytes,
+  objectsPerRequest,
   waveSize,
   openReplica = openNodeReplica,
   onAnswer,
@@ -230,7 +234,6 @@ export function syncHarness({
         ) => {
           const client = {
             apiKey: Redacted.make(key),
-            fetch,
             baseUrl: server.url,
           };
           const observed =
@@ -251,6 +254,7 @@ export function syncHarness({
           return Effect.flatMap(observed, (observedKey) =>
             downloadTo(replica.db, {
               budgetBytes,
+              ...(objectsPerRequest !== undefined && { objectsPerRequest }),
               ...(waveSize !== undefined && { waveSize }),
               ...client,
               ...observedKey,
@@ -274,6 +278,7 @@ export function syncHarness({
                 expectReplicaInvariants(replica.db, { inPass: true }),
               ),
             ),
+            Effect.provide(layerWebApiFetch(fetch)),
           );
         },
         apply: () => applyDownloaded(replica.db),

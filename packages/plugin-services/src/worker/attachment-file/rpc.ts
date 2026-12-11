@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Transferable } from "effect/workers";
 
+import { PartId } from "./layout.ts";
 import { Md5 } from "./source.ts";
 import { StoreFailed } from "./store.ts";
 
@@ -77,6 +78,23 @@ export class AttachmentStoreRpc extends RpcGroup.make(
   Rpc.make("Usage", {
     payload: { keptItems: Schema.Array(Schema.String) },
     success: StoreUsageSchema,
+    error: StoreFailed,
+  }),
+  Rpc.make("Begin", {
+    payload: { file: FileIdentitySchema, owner: FileOwnerSchema },
+    success: PartId,
+    error: StoreFailed,
+  }),
+  Rpc.make("Stage", {
+    payload: { part: PartId, offset: Offset, bytes: Schema.Uint8Array },
+    error: StoreFailed,
+  }),
+  Rpc.make("Commit", {
+    payload: { part: PartId },
+    error: StoreFailed,
+  }),
+  Rpc.make("Discard", {
+    payload: { part: PartId },
     error: StoreFailed,
   }),
 ) {}

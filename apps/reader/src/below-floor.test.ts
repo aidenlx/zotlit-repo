@@ -7,6 +7,7 @@ import {
   setMockPlatform,
 } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { ShellEntryPlugin } from "@zotlit/plugin-shell/obsidian/entry.ts";
 
 import { start } from "./below-floor.ts";
@@ -26,33 +27,31 @@ afterEach(() => {
   resetMockPlatform();
 });
 
-const plugin = {
-  manifest: { name: "ZotLit Reader", version: "1.0.0" },
-} as ShellEntryPlugin;
+const plugin = stubService<ShellEntryPlugin>("Plugin", {
+  manifest: stubService<PluginManifest>("PluginManifest", {
+    name: "ZotLit Reader",
+    version: "1.0.0",
+  }),
+});
 
-it.each([
-  [
-    "isAndroidApp",
-    ANDROID_120,
-    `ZotLit Reader needs version ${androidWebView} or later.`,
-  ],
-  [
-    "isIosApp",
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
-    `ZotLit Reader needs iOS ${ios} or later.`,
-  ],
-] as const)(
-  "names the Mobile floor of the package in the below-floor notice (%s)",
-  async (platform, userAgent, floor) => {
-    setMockPlatform({ isDesktopApp: false, isMobile: true, [platform]: true });
-    vi.stubGlobal("navigator", { userAgent });
-    const shown = Notice.instances.length;
+it("names the iOS floor of the package in the below-floor notice", async () => {
+  setMockPlatform({ isDesktopApp: false, isMobile: true, isIosApp: true });
+  vi.stubGlobal("navigator", {
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+  });
+  const shown = Notice.instances.length;
 
-    await start(plugin);
+  await start(plugin);
 
-    expect(Notice.instances.slice(shown)[0]?.message).toContain(floor);
-  },
-);
+  expect(Notice.instances.slice(shown)[0]?.message).toContain(
+    m.notice_below_floor_ios_found({
+      plugin: "ZotLit Reader",
+      found: "17.5",
+      needed: ios,
+    }),
+  );
+});
 
 const manifest: PluginManifest = {
   id: "zotlit-reader",
@@ -88,10 +87,14 @@ it("shows the below-floor notice and starts no reader on a WebView that cannot i
   const notices = Notice.instances.slice(shown);
   expect(notices).toHaveLength(1);
   expect(notices[0]?.message).toContain(
-    "Update Android System WebView to use ZotLit Reader",
+    m.notice_below_floor_android_title({ plugin: "ZotLit Reader" }),
   );
   expect(notices[0]?.message).toContain(
-    `This device has Android System WebView 120. ZotLit Reader needs version ${androidWebView} or later.`,
+    m.notice_below_floor_android_found({
+      plugin: "ZotLit Reader",
+      found: "120",
+      needed: androidWebView,
+    }),
   );
   expect(piece).not.toHaveBeenCalled();
   expect(registerView).not.toHaveBeenCalled();

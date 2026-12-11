@@ -76,6 +76,32 @@ describe("the attachment store over RPC", () => {
     }),
   );
 
+  it.effect(
+    "writes a whole download into a part that no read sees until its commit, and a discard removes a part",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* inProcessStore;
+        yield* store.open(file, owner);
+        yield* store.close(file);
+        const part = yield* store.begin(file, owner);
+        yield* store.stage(part, 0, bytes);
+        const staged = yield* store.read(file, 0, 32);
+        const counted = yield* store.usage([owner.itemKey]);
+        yield* store.commit(part);
+        const committed = yield* store.read(file, 0, 32);
+        const other = yield* store.begin(file, owner);
+        yield* store.stage(other, 0, bytes.slice(0, 16));
+        yield* store.discard(other);
+        const after = yield* store.usage([owner.itemKey]);
+        expect({ staged, counted, committed, after }).toEqual({
+          staged: Option.none(),
+          counted: { kept: 32, notKept: 0 },
+          committed: Option.some(bytes),
+          after: { kept: 32, notKept: 0 },
+        });
+      }),
+  );
+
   it.effect("fails with StoreFailed for a key that is not a Zotero key", () =>
     Effect.gen(function* () {
       const store = yield* inProcessStore;

@@ -15,11 +15,16 @@ import { layerAttachmentStore } from "@zotlit/plugin-services/obsidian/attachmen
 import {
   attachmentSpaceItems,
   fileSyncItems,
+  webDavControl,
 } from "@zotlit/plugin-services/obsidian/attachment-file/settings-rows.ts";
 import {
   AttachmentSpace,
   layerAttachmentSpace,
 } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
+import {
+  layerWebDavAccount,
+  WebDavAccount,
+} from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import { LibraryScope } from "@zotlit/plugin-services/obsidian/library-scope/service.ts";
 import {
   layerWebLibrarySource,
@@ -117,10 +122,15 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       ),
     ),
     serviceGroup(
+      "WebDavAccount",
+      { provides: [WebDavAccount], requires: [] },
+      layerWebDavAccount,
+    ),
+    serviceGroup(
       "FileSync",
       {
         provides: [FileSync],
-        requires: [CloudFiles, AccountPlan, LibrarySource],
+        requires: [CloudFiles, AccountPlan, LibrarySource, WebDavAccount],
       },
       layerMobileFileSync,
     ),
@@ -155,12 +165,11 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       [zoteroPageSlots.source]: (ctx) => fileSyncItems(ctx),
       [zoteroPageSlots.sync]: (ctx) => attachmentSpaceItems(ctx),
     },
+    controls: [webDavControl],
   },
   onload: ({ bridge, read }) => ({
     fileMenu: {
-      "keep-on-device": keepFileMenu(read(KeepOnDevice), (effect) =>
-        bridge.runAndForget(effect),
-      ),
+      "keep-on-device": keepFileMenu(read(KeepOnDevice), bridge),
     },
   }),
 });

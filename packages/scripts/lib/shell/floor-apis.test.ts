@@ -212,8 +212,11 @@ describe("floorApis", () => {
     ).toThrow(
       /runs code before the fill[\s\S]*Temporal .+ in \/app\/body\.ts /,
     );
+  });
+
+  it("fails on a root that the build does not hold", () => {
     expect(() =>
-      build("", [], { roots: ["/app/gone.ts"], graph, modules }),
+      build("", [], { roots: ["/app/gone.ts"], graph: {}, modules: {} }),
     ).toThrow(/cannot find the root \/app\/gone\.ts/);
   });
 });

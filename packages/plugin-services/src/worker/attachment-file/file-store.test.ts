@@ -1,10 +1,12 @@
 import type { MemoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
+import { Rpc } from "effect/rpc";
 import { TestClock } from "effect/testing";
 
 import { makeFileStore } from "./file-store.ts";
 import type { StoreFile, StoreFolder } from "./layout.ts";
+import { AttachmentStoreRpc } from "./rpc.ts";
 import type { FileIdentity } from "./source.ts";
 import { Md5 } from "./source.ts";
 import type { AttachmentStore, EvictionGuard, StoreFailed } from "./store.ts";
@@ -61,7 +63,6 @@ const writeWhole = (store: Store, file: FileIdentity) =>
 
 const NOTHING_KEPT: EvictionGuard = { keptItems: [], open: [] };
 
-/** The folder, with the name of each entry whose bytes or size a call read. */
 const countingReads = (folder: MemoryStoreFolder) => {
   const reads: string[] = [];
   const counted = (name: string, file: StoreFile): StoreFile => ({
@@ -78,6 +79,7 @@ const countingReads = (folder: MemoryStoreFolder) => {
   const wrapped: StoreFolder = {
     names: folder.names,
     remove: (name) => folder.remove(name),
+    move: (from, to) => folder.move(from, to),
     open: (name, mode) =>
       Effect.map(folder.open(name, mode), (file) =>
         Option.map(file, (handle) => counted(name, handle)),
@@ -653,6 +655,35 @@ describe("the file store", () => {
   );
 
   it.effect(
+    "gives the page the name and message of the error the file system threw, over the Worker's codec",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const error = yield* inStore(folder, (first) =>
+          Effect.andThen(
+            writeRange(first, fileA, 0),
+            Effect.flip(inStore(folder, (second) => second.read(fileA, 0, 16))),
+          ),
+        );
+        const codec = Schema.toCodecJson(
+          Rpc.exitSchema(AttachmentStoreRpc.requests.get("Read")!),
+        );
+        const wire = yield* Schema.encodeEffect(codec)(Exit.fail(error));
+        const received = yield* Schema.decodeEffect(codec)(
+          structuredClone(wire),
+        );
+        const onPage = Exit.findErrorOption(received);
+        const cause = Option.getOrUndefined(onPage)?.cause;
+        expect(cause).toBeInstanceOf(Error);
+        expect(cause).toMatchObject({
+          name: "NoModificationAllowedError",
+          message:
+            "Access Handles cannot be created if there is another open Access Handle",
+        });
+      }),
+  );
+
+  it.effect(
     "keeps a file with no owner record, or a torn one, out of an eviction to the limit, and counts it as not kept",
     () =>
       Effect.gen(function* () {
@@ -793,6 +824,36 @@ describe("the file store", () => {
           freed: 16,
           files: 1,
           usage: { kept: 0, notKept: 0 },
+        });
+      }),
+  );
+  it.effect(
+    "counts a running whole download on the side of its item, removes none of it in an eviction, and makes it the file at its commit",
+    () =>
+      Effect.gen(function* () {
+        const [counted, evicted, read] = yield* inStore(
+          memoryStoreFolder(),
+          (store) =>
+            Effect.gen(function* () {
+              const kept = yield* store.begin(fileA, ownerA);
+              yield* store.stage(kept, 0, range(fileA, 0, 32));
+              const other = yield* store.begin(fileB, ownerB);
+              yield* store.stage(other, 0, range(fileB, 0, 16));
+              const usage = yield* store.usage([ownerA.itemKey]);
+              const eviction = yield* store.evict(
+                { kind: "clear" },
+                NOTHING_KEPT,
+              );
+              yield* store.stage(kept, 32, range(fileA, 32, SIZE));
+              yield* store.commit(kept);
+              const whole = yield* store.read(fileA, 0, SIZE);
+              return [usage, eviction, whole] as const;
+            }),
+        );
+        expect({ counted, evicted, read }).toEqual({
+          counted: { kept: 32, notKept: 16 },
+          evicted: { freed: 0, files: 0, usage: { kept: 0, notKept: 48 } },
+          read: Option.some(bytesOf(fileA)),
         });
       }),
   );

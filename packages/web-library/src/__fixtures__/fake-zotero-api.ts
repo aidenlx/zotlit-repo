@@ -1,3 +1,7 @@
+import { Layer } from "effect";
+import type { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
+
 import { regex } from "@zotlit/config/regex";
 
 import type {
@@ -10,9 +14,29 @@ import type {
   Library as WebApiLibrary,
 } from "@zotlit/zotero-api";
 
-import type { WebApiFetch } from "#api-client.ts";
-
 import type { FixtureApiControls } from "./api-controls.ts";
+
+export type WebApiFetch = (
+  url: URL,
+  init: {
+    readonly method: "GET";
+    readonly headers: Readonly<Record<string, string>>;
+    readonly redirect: "error";
+    readonly signal: AbortSignal;
+  },
+) => Promise<Response>;
+
+export function layerWebApiFetch(
+  fetch: WebApiFetch,
+): Layer.Layer<HttpClient.HttpClient> {
+  return FetchHttpClient.layer.pipe(
+    Layer.provide(
+      Layer.succeed(FetchHttpClient.Fetch, (url, init) =>
+        fetch(url as URL, init as Parameters<WebApiFetch>[1]),
+      ),
+    ),
+  );
+}
 
 const SAFELISTED_RESPONSE_HEADERS = [
   "cache-control",
@@ -48,7 +72,6 @@ export function crossOriginFetch(fetch: WebApiFetch): WebApiFetch {
 export const FAKE_SCHEMA_VERSION = 42;
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
-export const MAX_KEYS_PER_REQUEST = 50;
 const MAX_START = 50000;
 const MAX_GROUP_LIST_START = 1000;
 const GROUP_FORMATS = ["atom", "json", "etags", "versions"];
@@ -104,7 +127,6 @@ export interface FakeLibraryRecords {
 }
 
 export interface FakeRequest {
-  /** The origin the request went to: the API or `FAKE_FILE_HOST`. */
   readonly host: string;
   readonly method: string;
   readonly path: string;
@@ -143,7 +165,6 @@ export type FakeStoredFile = (
   | { readonly zip: true }
 ) & { readonly bytes?: Uint8Array };
 
-/** The host of the signed file addresses (model/Attachments.inc.php:56-108). */
 export const FAKE_FILE_HOST = "https://files.zotero.net";
 
 interface StoredObject<Data> {
@@ -154,7 +175,6 @@ interface StoredObject<Data> {
 }
 
 export interface FakeItemOptions {
-  /** The stored file; `undefined` keeps the one stored, `null` removes it. */
   readonly file?: FakeStoredFile | null;
 }
 
@@ -419,8 +439,7 @@ export class FakeZoteroApi {
   readonly groups = new Map<number, FakeLibrary>();
   readonly neighbours = new Set<FakeZoteroApi>();
   readonly requests: FakeRequest[] = [];
-  /** The signed addresses served, by their path on the file host. */
-  readonly #signed = new Map<string, Uint8Array>();
+  readonly #bytesBySignedPath = new Map<string, Uint8Array>();
   #signedCount = 0;
   readonly #rules: { rule: FakeRule; left: number }[] = [];
   readonly #holds: { match: (request: FakeRequest) => boolean; gate: Promise<void> }[] = [];
@@ -624,11 +643,6 @@ export class FakeZoteroApi {
     );
   }
 
-  /**
-   * The file host of a signed address, as measured on 2026-12-11: HEAD answers
-   * the size in Content-Length, GET the whole file also for a Range, with no
-   * CORS headers.
-   */
   #fileHost(entry: FakeRequest): Response {
     const rule = this.#takeRule(entry);
     rule?.before?.(this);
@@ -637,7 +651,7 @@ export class FakeZoteroApi {
         status: rule.answer.status,
         headers: rule.answer.headers,
       });
-    const bytes = this.#signed.get(entry.path);
+    const bytes = this.#bytesBySignedPath.get(entry.path);
     if (bytes === undefined || (entry.method !== "GET" && entry.method !== "HEAD"))
       return new Response(null, { status: 404 });
     return new Response(entry.method === "HEAD" ? null : bytes.slice(), {
@@ -744,7 +758,6 @@ export class FakeZoteroApi {
     const target = scoped.groups.target;
     const fileView = FILE_VIEW_URL_RE.exec(target);
     if (fileView) {
-      // A request with no key gets 404 (measured on 2026-12-11).
       if (!library || !readable) return text(presented === null ? 404 : 403, "Forbidden");
       return this.#fileViewUrl(library, fileView.groups.key, canReadFiles(grant, library, memberUserID));
     }
@@ -867,9 +880,6 @@ export class FakeZoteroApi {
     const keyParam = queryValue(query, `${objectType}Key`);
     const keyList = keyParam?.split(",").filter(Boolean);
     const keys = (keyList?.length ?? 0) > 0 ? keyList : undefined;
-    if (keys && keys.length > MAX_KEYS_PER_REQUEST) {
-      return text(400, `Cannot request more than ${MAX_KEYS_PER_REQUEST} keys at once`);
-    }
     const source: ReadonlyMap<string, StoredObject<WebApiItemData | WebApiCollectionData>> =
       objectType === "item" ? library.items : library.collections;
     const candidates = keys
@@ -931,13 +941,6 @@ export class FakeZoteroApi {
     );
   }
 
-  /**
-   * The signed address of an attachment's file (controllers/ItemsController.php:
-   * 163, 758-761, 797-799, 815-824): 404 for a missing item, 403 for a key that
-   * cannot read the files, 400 for an item that is not an attachment, 404 for
-   * an attachment with no file in Zotero storage. api.zotero.org sends the
-   * address as application/json (measured on 2026-12-11).
-   */
   #fileViewUrl(library: FakeLibrary, key: string, files: boolean): FakeAnswer {
     const stored = library.items.get(key);
     if (!stored) return text(404, "Not found");
@@ -950,7 +953,7 @@ export class FakeZoteroApi {
     }
     this.#signedCount += 1;
     const path = `/signed-${this.#signedCount}/${encodeURIComponent(data.filename ?? key)}`;
-    this.#signed.set(path, file.bytes ?? new Uint8Array("size" in file ? file.size : 0));
+    this.#bytesBySignedPath.set(path, file.bytes ?? new Uint8Array("size" in file ? file.size : 0));
     return {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -1004,9 +1007,6 @@ export class FakeZoteroApi {
     const plural = objectType === "item" ? "items" : "collections";
     const self = `${this.baseUrl}/${prefix}/${plural}/${key}`;
     const data = stored.data as WebApiItemData;
-    // The file link of zotero-dataserver@318c442 model/Item.inc.php:4391-4405,
-    // for a stored file (model/Storage.inc.php:45-58) and a key that reads the
-    // files of the library (model/Item.inc.php:4193).
     const enclosure =
       files &&
       stored.file !== undefined &&
@@ -1072,9 +1072,6 @@ function canRead(
   return !!((member && groups.all?.library) || groups[String(ref.id)]?.library);
 }
 
-// Files go with the library access of the key; through the access to all
-// groups, only a member reads the files of a group (zotero-dataserver@318c442
-// model/Key.inc.php:153, model/Key.inc.php:689-692, model/Permissions.inc.php:81-84).
 function canReadFiles(
   grant: FakeKeyGrant | undefined,
   library: FakeLibrary,

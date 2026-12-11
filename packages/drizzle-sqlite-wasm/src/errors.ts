@@ -1,6 +1,6 @@
 import type { Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 
-export type StorageKind = "memory" | "opfs-sahpool";
+export type StorageKind = "memory" | "opfs-sahpool" | "custom";
 
 export type StorageFailure = "unavailable" | "capacity" | "failed";
 
@@ -31,6 +31,18 @@ export class SqliteError extends Error {
     super(message, options);
     this.resultCode = options.resultCode;
     this.code = options.code;
+  }
+}
+
+export class MissingTrampolineError extends Error {
+  override readonly name = "MissingTrampolineError";
+  readonly signature: string;
+
+  constructor(signature: string, key: string) {
+    super(
+      `the trampolines of sqlite-wasm have no module for the callback signature ${signature} (wasm type ${key}); collect them again with \`pnpm --filter @zotlit/drizzle-sqlite-wasm collect:trampolines\``,
+    );
+    this.signature = signature;
   }
 }
 

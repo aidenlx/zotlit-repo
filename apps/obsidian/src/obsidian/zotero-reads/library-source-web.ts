@@ -3,7 +3,10 @@ import { requestUrl } from "obsidian";
 
 import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { Workspace } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
-import { windowFocus } from "@zotlit/plugin-services/obsidian/library-source/focus.ts";
+import {
+  windowFocus,
+  windowInput,
+} from "@zotlit/plugin-services/obsidian/library-source/focus.ts";
 import type {
   LibrarySourcePorts,
   WebStart,
@@ -78,6 +81,8 @@ export const sharedPorts = Effect.fn("LibrarySource.sharedPorts")(function* (
     systemLanguage,
     onReadRefused: readRefusalNotice(),
     focused: windowFocus(workspace.changes, workspace.windows),
+    input: windowInput(workspace.changes, workspace.windows),
+    webSocket: (url) => new WebSocket(url),
     secrets: app.secretStorage,
     ...(__WEB_API_URL_OVERRIDE__ && {
       webApiUrlOverride: Effect.sync((): unknown =>

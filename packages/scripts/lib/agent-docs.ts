@@ -25,10 +25,3 @@ export function isAgentDoc(path: string): boolean {
 export function isAgentDocsOnly(changed: readonly string[]): boolean {
   return changed.length > 0 && changed.every((path) => isAgentDoc(path));
 }
-
-export async function verifyAgentDocs(run: {
-  step: (name: "Agent guides", check: () => Promise<unknown>) => Promise<void>;
-  guides: () => Promise<unknown>;
-}): Promise<void> {
-  await run.step("Agent guides", run.guides);
-}

@@ -150,10 +150,11 @@ export const layerAccount = (options: AccountOptions) =>
       });
 
       const api: AccountApi = {
-        me: session.readMe(requests.me),
+        me: session.readMe(requests.me).pipe(Effect.withSpan("Account.api.me")),
         files: {
-          locate: (key) =>
+          locate: Effect.fn("Account.api.files.locate")((key: string) =>
             locateFile(key, (id) => session.readMe(requests.file(id))),
+          ),
         },
       };
 

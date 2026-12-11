@@ -1,4 +1,5 @@
-import { Layer } from "effect";
+import { Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 
 import type { LibrarySourcePorts } from "./service.ts";
 import { ReplicaRoot } from "./service.ts";
@@ -59,6 +60,15 @@ export function originPools(tree: OriginTree): () => Promise<OriginDirectory> {
   });
   return () => Promise.resolve(directory(tree));
 }
+
+export const sleepArmed = (delay: Duration.Input) =>
+  TestClock.testClockWith((clock) =>
+    Effect.gen(function* () {
+      const at = clock.stateUnsafe().timestamp + Duration.toMillis(delay);
+      while (!clock.stateUnsafe().sleeps.some(([deadline]) => deadline === at))
+        yield* Effect.yieldNow;
+    }),
+  );
 
 export const withReplicaRoot =
   <A, E, R>(make: (ports: LibrarySourcePorts) => Layer.Layer<A, E, R>) =>

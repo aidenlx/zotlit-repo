@@ -848,7 +848,7 @@ export async function closeOtherWindow(vaultId: string): Promise<void> {
   });
 }
 
-export const SYNC_INTERVAL_MS = 5 * 60_000;
+export const SYNC_INTERVAL_MS = 60 * 60_000;
 
 export async function shortenSyncInterval(
   vaultId: string,

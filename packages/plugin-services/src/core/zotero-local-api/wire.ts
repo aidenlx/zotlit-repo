@@ -1,4 +1,4 @@
-import { Duration, Predicate, Redacted, Schema, SchemaIssue } from "effect";
+import { Duration, Redacted, Schema, SchemaIssue } from "effect";
 import type { HttpClientError } from "effect/http";
 
 import { parseAnnotationPosition } from "@zotlit/db";
@@ -68,8 +68,7 @@ export type LocalWrite =
   | {
       readonly endpoint: "createItems";
       readonly params: LibraryParams;
-      // oxlint-disable-next-line zotlit-boundaries/secret-at-source -- an idempotency key for one write, not a secret
-      readonly writeToken: string;
+      readonly idempotencyKey: string;
       readonly payload: readonly (typeof AnnotationDraft.Type)[];
     }
   | {
@@ -97,7 +96,17 @@ export type LocalApiError =
   | HttpClientError.HttpClientError
   | Schema.SchemaError
   | { readonly _tag: "Denied" }
-  | { readonly _tag: string; readonly text: string }
+  | {
+      readonly _tag:
+        | "BadRequest"
+        | "Unauthorized"
+        | "Forbidden"
+        | "NotFound"
+        | "PreconditionFailed"
+        | "PreconditionRequired"
+        | "NotImplemented";
+      readonly text: string;
+    }
   | {
       readonly body: {
         readonly _tag: "TooManyRequests";
@@ -151,13 +160,13 @@ export function failureOf(
   error: Exclude<LocalApiError, HttpClientError.HttpClientError>,
   label: string,
 ): LocalApiFailure {
-  if (Predicate.hasProperty(error, "headers")) {
-    return { kind: "cooldown", retryAfter: retryAfter(error.headers) };
-  }
   if (Schema.isSchemaError(error)) {
     return invalid(`${label}: ${issueOf(error)}`);
   }
-  if (!("text" in error)) return { kind: "denied" };
+  if ("body" in error) {
+    return { kind: "cooldown", retryAfter: retryAfter(error.headers) };
+  }
+  if (error._tag === "Denied") return { kind: "denied" };
   const body = error.text.trim();
   switch (error._tag) {
     case "BadRequest":

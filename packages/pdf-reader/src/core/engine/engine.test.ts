@@ -8,7 +8,7 @@ import type { EngineReport } from "./engine.browser-test.ts";
 import { binaryAssets, readerAlias } from "#test/vite.ts";
 
 it.skipIf(!testElectron)(
-  "keeps each engine's fonts apart, decodes JBIG2 and JPX through the embedded wasm, inflates the embedded assets once at the first load, and settles every load as a PdfLoadError",
+  "keeps each engine's fonts apart, decodes JBIG2 and JPX through the embedded wasm, inflates the embedded assets once at the first load, settles every load as a PdfLoadError, and records a password prompt at debug",
   async () => {
     const report = (await runInElectron({
       entry: resolve(import.meta.dirname, "engine.browser-test.ts"),
@@ -41,6 +41,12 @@ it.skipIf(!testElectron)(
       aborted: "aborted",
       afterDispose: "engine-disposed",
     });
+    expect(
+      report.failureRecords.filter((record) => record.includes("password")),
+    ).toEqual([
+      "debug The PDF asks for a password",
+      "debug The PDF asks for a password",
+    ]);
     expect(report.interrupted).toEqual({
       disposedDuringRead: "engine-disposed",
       disposedDuringLoad: "engine-disposed",

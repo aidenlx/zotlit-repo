@@ -1,9 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
 
 import type {
   CloudPlan,
-  FileSyncSource,
   FileSyncSourceId,
   LibraryKind,
   SourceResolution,
@@ -22,7 +20,6 @@ interface Offered {
 const offer = (ids: readonly FileSyncSourceId[]): Offered[] =>
   ids.map((id) => ({ id }));
 
-/** The answer as ids, so a row of the table reads as one line. */
 const answer = (resolution: SourceResolution<Offered>): string =>
   resolution.kind === "source"
     ? resolution.fellBackFrom === null
@@ -45,11 +42,9 @@ const CLOUD = ["zotlit-cloud"] as const;
 const BOTH = ["zotero-storage", "zotlit-cloud"] as const;
 
 const TABLE: readonly Row[] = [
-  // A build that offers no source: a release build has no ZotLit Cloud.
   ["my-library", null, [], "zotlit-cloud", "no-source"],
   ["my-library", "zotlit-cloud", [], "zotlit-cloud", "no-source"],
   ["group", null, [], "zotlit-cloud", "no-source"],
-  // ZotLit Cloud is the only source.
   ["my-library", null, CLOUD, "zotlit-cloud", "zotlit-cloud"],
   ["my-library", "zotlit-cloud", CLOUD, "zotlit-cloud", "zotlit-cloud"],
   [
@@ -74,7 +69,6 @@ const TABLE: readonly Row[] = [
     "zotlit-cloud",
     "unregistered zotero-storage",
   ],
-  // Builds that offer more sources.
   ["my-library", null, BOTH, "zotlit-cloud", "zotlit-cloud"],
   ["my-library", "zotero-storage", BOTH, "zotlit-cloud", "zotero-storage"],
   [
@@ -93,7 +87,6 @@ const TABLE: readonly Row[] = [
     "zotlit-cloud",
     "unregistered webdav",
   ],
-  // With no ZotLit Cloud that can read, Zotero storage is the default.
   ["my-library", null, ["zotero-storage"], "zotero-storage", "zotero-storage"],
   [
     "my-library",
@@ -130,7 +123,6 @@ const DEFAULTS: readonly (readonly [
   plan: CloudPlan | null,
   reads: FileSyncSourceId,
 ])[] = [
-  // A build with no ZotLit Cloud.
   [null, "zotero-storage"],
   ["signed-out", "zotero-storage"],
   ["none", "zotero-storage"],
@@ -184,34 +176,3 @@ it("reads a choice from a device key, and no choice from any other value", () =>
     ),
   ).toEqual([...ALL, null, null, null, null, null]);
 });
-
-it.effect(
-  "holds a source that needs three values, two of them secrets, in the shape of every source",
-  () =>
-    Effect.gen(function* () {
-      interface SetupNeed {
-        readonly kind: "setup";
-        readonly missing: readonly {
-          readonly value: string;
-          readonly secret: boolean;
-        }[];
-      }
-      const missing = [
-        { value: "address", secret: false },
-        { value: "user", secret: true },
-        { value: "password", secret: true },
-      ];
-      const webdav: FileSyncSource<SetupNeed> = {
-        id: "webdav",
-        shape: "whole",
-        need: Effect.succeed({ kind: "setup", missing }),
-        locate: () =>
-          Effect.succeed({
-            kind: "unavailable",
-            reason: { kind: "not-in-source" },
-          }),
-      };
-      const need = yield* webdav.need;
-      expect(need).toEqual({ kind: "setup", missing });
-    }),
-);

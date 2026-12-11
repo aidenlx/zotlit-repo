@@ -14,7 +14,10 @@ const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
 const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
-/** Bytes with no head and no owner, as a write after a drop leaves them. */
+const downloaded = {
+  md5: Schema.decodeSync(Md5)("2".repeat(32)),
+  size: 4 * RANGE,
+};
 const leftover = { md5: Schema.decodeSync(Md5)("1".repeat(32)), size: RANGE };
 const owner = {
   attachmentKey: "ABCD2345",
@@ -82,6 +85,14 @@ async function removeFolder() {
   }
 }
 
+async function partNames() {
+  let directory = await navigator.storage.getDirectory();
+  for (const name of FOLDER)
+    directory = await directory.getDirectoryHandle(name, { create: true });
+  const names = await Array.fromAsync(directory.keys());
+  return names.filter((name) => name.endsWith(".part"));
+}
+
 const equal = (a: Uint8Array, b: Uint8Array) =>
   a.byteLength === b.byteLength && a.every((byte, i) => byte === b[i]);
 
@@ -134,6 +145,27 @@ export async function run(): Promise<unknown> {
       };
     }),
   );
+  const staged = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const part = yield* store.begin(downloaded, owner);
+      for (let at = 0; at < downloaded.size; at += RANGE)
+        yield* store.stage(part, at, bytes.slice(at, at + RANGE));
+      const unseen = yield* store.read(downloaded, 0, RANGE);
+      yield* store.commit(part);
+      const read = yield* store.read(downloaded, 0, downloaded.size);
+      const left = yield* store.begin(downloaded, owner);
+      yield* store.stage(left, 0, bytes.slice(0, RANGE));
+      return {
+        unseen: unseen._tag,
+        equal:
+          read._tag === "Some" &&
+          equal(read.value, bytes.subarray(0, downloaded.size)),
+      };
+    }),
+  );
+  const leftByCrash = (await partNames()).length;
+  await withStore(source, (store) => store.usage([]));
+  const leftAfterStart = (await partNames()).length;
   await removeFolder();
   const removed = await withStore(source, (store) =>
     Effect.gen(function* () {
@@ -142,6 +174,17 @@ export async function run(): Promise<unknown> {
       const read = yield* store.read(file, 0, RANGE);
       return { found: found._tag, presence, read: read._tag };
     }),
+  );
+  await removeFolder();
+  const held = await withStore(source, (first) =>
+    Effect.andThen(
+      first.write(leftover, 0, bytes.slice(0, RANGE)),
+      Effect.promise(() =>
+        withStore(source, (second) =>
+          Effect.flip(second.read(leftover, 0, RANGE)),
+        ),
+      ),
+    ),
   );
   await removeFolder();
   const dead = await withStore('throw new Error("dead")', (store) =>
@@ -155,7 +198,15 @@ export async function run(): Promise<unknown> {
     answered: reopened.answered,
     evictedLeftover: reopened.evictedLeftover,
     openFileFreed: reopened.openFileFreed,
+    staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
+    held: {
+      errorName: held.errorName,
+      cause:
+        held.cause instanceof Error
+          ? { name: held.cause.name, message: held.cause.message }
+          : held.cause,
+    },
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,
   };

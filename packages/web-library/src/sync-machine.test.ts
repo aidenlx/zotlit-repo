@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { sql } from "drizzle-orm";
 import { Effect, Exit, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { describe, expect } from "vitest";
 
 import { closeState } from "@zotlit/db/replica";
@@ -379,12 +380,11 @@ const stopDownload = (world: World, events: number) => {
     downloadTo(world.harness.replica.db, {
       waveSize: world.waveSize,
       apiKey: Redacted.make(world.harness.key),
-      fetch: (url, init) => globalThis.fetch(url, init),
       baseUrl: world.harness.server.url,
       onProgress: () => {
         if (--left === 0) throw new Error("the app stops");
       },
-    }),
+    }).pipe(Effect.provide(FetchHttpClient.layer)),
   );
 };
 
@@ -425,10 +425,9 @@ const CLIENT_EVENTS: Record<
         downloadTo(beside.db, {
           waveSize: world.waveSize,
           apiKey: Redacted.make(harness.key),
-          fetch: (url, init) => globalThis.fetch(url, init),
           baseUrl: harness.server.url,
           writer: { locale },
-        }),
+        }).pipe(Effect.provide(FetchHttpClient.layer)),
       );
       if (Exit.isFailure(built)) {
         beside.close();

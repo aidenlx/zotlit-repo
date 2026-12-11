@@ -429,7 +429,7 @@ it("drops the page label pass of a view closed before it ran, in a window withou
   const labels = vi.spyOn(reader.document!.proxy, "getPageLabels");
 
   service.detach(view);
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => view.containerEl.win.setTimeout(resolve));
 
   expect(service.bindings).toEqual([]);
   expect(labels).not.toHaveBeenCalled();

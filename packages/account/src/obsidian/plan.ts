@@ -26,7 +26,7 @@ export const layerAccountPlan: Layer.Layer<AccountPlan, never, Account> =
             account.state,
             Clock.currentTimeMillis,
             (state, now) => planState(state, now),
-          ),
+          ).pipe(Effect.withSpan("AccountPlan.current")),
         }),
       ),
     ),

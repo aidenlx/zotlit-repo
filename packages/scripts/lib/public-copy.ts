@@ -1,7 +1,3 @@
-/**
- * Text of a zotlit:* command is an English literal beside its handler, not a
- * Message, so the catalog holds no `cli_` key.
- */
 export function cliKeyProblems(keys: readonly string[]): string[] {
   return keys
     .filter((key) => key.startsWith("cli_"))
@@ -13,7 +9,6 @@ export function cliKeyProblems(keys: readonly string[]): string[] {
 
 const OLD_COMPANION_NAME = /\b(?:Zotero companion|companion plugin)\b/giu;
 
-/** Public copy names the Zotero add-on ZotLit Companion, then the Companion. */
 export function companionNameProblems(
   files: readonly { path: string; text: string }[],
 ): string[] {

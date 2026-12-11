@@ -86,6 +86,7 @@ catalog:
   fflate: ^0.8.2
   jsonc-parser: ^3.3.1
   lightningcss: 1.32.0
+  miniflare: 5.20261207.1
   monkey-around: 3.0.0
   obsidian: 1.14.4
   oxc-parser: ^0.158.0

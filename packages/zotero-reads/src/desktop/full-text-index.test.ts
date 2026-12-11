@@ -10,6 +10,7 @@ import { afterAll, describe, expect } from "vitest";
 
 import { getIndexedItemsByID } from "@zotlit/db";
 import { hostLibrary } from "@zotlit/search-tokenizer/libraries.ts";
+import { layerWebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 import type {
   Collection as WebApiCollection,
   Group as WebApiGroup,
@@ -174,11 +175,10 @@ const openReplica = (seeded: SeededApi, driver: ReplicaDriver) =>
         layerFullTextItemSearch({ slipTerms: 8 }),
         layerWebApiSource({
           driver: Effect.succeed(driver),
-          fetch: seeded.fetch,
           initial: webApiConfig(seeded.key, {
             consentedUserID: keyOwner(seeded),
           }),
-        }),
+        }).pipe(Layer.provide(layerWebApiFetch(seeded.fetch))),
       ),
     );
     const connection = Context.get(context, Connection);

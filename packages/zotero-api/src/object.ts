@@ -1,9 +1,7 @@
 import type { SchemaAST } from "effect";
 import { Exit, Schema, SchemaParser } from "effect";
 
-// The path of the first transformation (an encoding link) in a schema, at any
-// depth, or undefined.
-const transformation = (
+const firstTransformationPath = (
   ast: SchemaAST.AST,
   path = "",
   seen = new Set<SchemaAST.AST>(),
@@ -13,7 +11,7 @@ const transformation = (
   if (ast.encoding !== undefined) return path || "(root)";
   const first = (entries: ReadonlyArray<readonly [string, SchemaAST.AST]>) => {
     for (const [step, inner] of entries) {
-      const found = transformation(inner, `${path}${step}`, seen);
+      const found = firstTransformationPath(inner, `${path}${step}`, seen);
       if (found !== undefined) return found;
     }
     return undefined;
@@ -154,8 +152,6 @@ const shapeAcceptor = (ast: SchemaAST.AST): Accept => {
   return Schema.is(Schema.make<Schema.Top>(ast));
 };
 
-// A Web API record: the decode checks the named fields and keeps the record
-// whole, so every other field stays in it unread.
 const withRest = <const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ) => {
@@ -163,7 +159,7 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
     readonly [key: string]: unknown;
   };
   const named = Schema.Struct(fields);
-  const transformed = transformation(named.ast);
+  const transformed = firstTransformationPath(named.ast);
   if (transformed !== undefined) {
     throw new Error(
       `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
@@ -194,15 +190,14 @@ export const Md5 = Schema.String.check(
 ).pipe(Schema.brand("Md5"));
 export type Md5 = typeof Md5.Type;
 
+export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 const isMd5 = Schema.is(Md5);
-const isCount = (value: unknown): value is number =>
-  Number.isSafeInteger(value) && (value as number) >= 0;
+const isCount = Schema.is(Count);
 
 const isGroupID = (key: string) =>
   Number.isSafeInteger(Number(key)) && String(Number(key)) === key;
 
-// The dataserver writes each key of the group version map as a group ID, an
-// integer (zotero-dataserver@318c442:controllers/GroupsController.php:279).
 export const VersionMap = Schema.Record(Schema.String, Schema.Int).check(
   Schema.makeFilter((versions) =>
     Object.keys(versions)
@@ -314,8 +309,6 @@ const object = <
     data,
   });
 
-// The file that Zotero storage holds for an attachment; `length` is its size
-// in bytes, absent for a snapshot stored as a ZIP.
 const Enclosure = withRest({ length: optional(Schema.Unknown) });
 
 export const Item = object(ItemData, { enclosure: optional(Enclosure) });
@@ -338,18 +331,18 @@ export interface StoredFileFacts {
 
 export const storedFileFacts = ({ data, links }: Item): StoredFileFacts => {
   const unusable: Array<"md5" | "mtime" | "length"> = [];
-  const md5 =
-    typeof data.md5 === "string" && isMd5(data.md5.toLowerCase())
-      ? data.md5.toLowerCase()
-      : null;
+  const lowered =
+    typeof data.md5 === "string" ? data.md5.toLowerCase() : undefined;
+  const md5 = isMd5(lowered) ? lowered : null;
   if (md5 === null && data.md5 != null) unusable.push("md5");
   const mtime = isCount(data.mtime) ? data.mtime : null;
   if (mtime === null && data.mtime != null) unusable.push("mtime");
   const length = links?.enclosure?.length;
   const size = isCount(length) ? length : null;
   if (size === null && length != null) unusable.push("length");
-  return { md5: md5 as Md5 | null, mtime, size, unusable };
+  return { md5, mtime, size, unusable };
 };
+
 export const Collection = object(CollectionData);
 export type Collection = typeof Collection.Type;
 

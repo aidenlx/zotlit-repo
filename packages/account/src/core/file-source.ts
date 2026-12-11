@@ -2,6 +2,7 @@ import { Clock, Effect, Layer, Semaphore } from "effect";
 import type { HttpClientError } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {
   AttachmentFileAnswer,
   RangedSource,
@@ -77,8 +78,17 @@ export const openCloudFile = Effect.fnUntraced(function* (
         if (next.file.md5 !== md5 || next.file.size !== size)
           return yield* failed("changed", "The file changed in ZotLit Cloud.");
         current = next.file;
+        yield* Effect.logDebug("Renewed the address of a ZotLit Cloud file");
         return current;
-      }),
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logDebug(
+            "Could not renew the address of a ZotLit Cloud file",
+          ).pipe(Effect.annotateLogs({ reason: error.reason })),
+        ),
+        Effect.annotateLogs({ key, md5 }),
+        withLogCategory("account"),
+      ),
     );
 
   const fresh = Effect.flatMap(Clock.currentTimeMillis, (now) =>

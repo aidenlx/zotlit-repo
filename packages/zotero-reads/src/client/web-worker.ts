@@ -17,6 +17,7 @@ import { refusalStatus } from "@zotlit/resource-pack/status.ts";
 import type { PackBinaryRefusal } from "@zotlit/resource-pack/status.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
+import { MAX_OBJECTS_PER_REQUEST } from "@zotlit/web-library";
 
 import type { ClosingWorkers } from "./worker-host.ts";
 import { terminateWhenClosed, watchWorkerClose } from "./worker-host.ts";
@@ -198,6 +199,7 @@ export const startReplicaWorker = Effect.fnUntraced(function* (
           searchTokenizer,
           config,
           budgetBytes,
+          objectsPerRequest: MAX_OBJECTS_PER_REQUEST,
           logs,
         }),
       ),

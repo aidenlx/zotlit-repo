@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Fiber, PubSub, Queue, Stream } from "effect";
 
 import type { FocusWindow, WindowChange } from "./focus.ts";
-import { windowFocus } from "./focus.ts";
+import { windowFocus, windowInput } from "./focus.ts";
 
 class FakeWindow extends EventTarget implements FocusWindow {
   focused = false;
@@ -14,6 +14,11 @@ class FakeWindow extends EventTarget implements FocusWindow {
   blur() {
     this.focused = false;
     this.dispatchEvent(new Event("blur"));
+  }
+  input(type: string, at: number) {
+    const event = new Event(type);
+    Object.defineProperty(event, "timeStamp", { value: at });
+    this.dispatchEvent(event);
   }
 }
 
@@ -66,4 +71,42 @@ it.effect("counts a popout window that was open before the subscription", () =>
     expect(afterPopoutFocus).toBe(true);
     yield* Fiber.interrupt(fiber);
   }),
+);
+
+it.effect(
+  "reports the key and pointer input of each app window, at most once in 10 seconds of a window",
+  () =>
+    Effect.gen(function* () {
+      const main = new FakeWindow();
+      const popout = new FakeWindow();
+      const changes = yield* PubSub.unbounded<WindowChange>();
+      const seen = yield* Queue.unbounded<void>();
+      yield* Stream.runForEach(
+        windowInput(Stream.fromPubSub(changes), Effect.succeed([popout]), main),
+        () => Queue.offer(seen, undefined),
+      ).pipe(Effect.forkScoped({ startImmediately: true }));
+      const settled = Effect.gen(function* () {
+        for (let turn = 0; turn < 10; turn++) yield* Effect.yieldNow;
+      });
+      const quiet = Effect.andThen(
+        settled,
+        Effect.map(Queue.size(seen), (size) => expect(size).toBe(0)),
+      );
+      popout.input("pointerdown", 1_000);
+      yield* Queue.take(seen);
+      popout.input("keydown", 5_000);
+      yield* quiet;
+      main.input("pointermove", 2_000);
+      yield* Queue.take(seen);
+      popout.input("wheel", 11_000);
+      yield* Queue.take(seen);
+      main.input("focus", 30_000);
+      yield* quiet;
+      yield* PubSub.publish(changes, { _tag: "window-close", window: popout });
+      yield* settled;
+      popout.input("keydown", 60_000);
+      yield* quiet;
+      main.input("keydown", 60_000);
+      yield* Queue.take(seen);
+    }).pipe(Effect.scoped),
 );

@@ -18,13 +18,9 @@ import { makeReaderApi } from "#/obsidian/api.ts";
 import { PdfEmbed } from "#/obsidian/embed.ts";
 import { obsidianFetchData } from "#/obsidian/fetch-data.ts";
 import { makeLayer } from "#/obsidian/layer.ts";
+import { PdfSourceView, sourceViewCreator } from "#/obsidian/source-view.ts";
 import { makeTakeover } from "#/obsidian/takeover.ts";
-import {
-  PdfReaderView,
-  PdfSourceView,
-  sourceViewCreator,
-  viewCreator,
-} from "#/obsidian/view.ts";
+import { PdfReaderView, viewCreator } from "#/obsidian/view.ts";
 
 export interface PdfReaderOptions {
   readonly viewType: string;

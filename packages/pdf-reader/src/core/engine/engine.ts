@@ -289,7 +289,7 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
     }).pipe(
       Effect.tapError((error) =>
         (error.reason.startsWith("password")
-          ? Effect.logInfo("The PDF asks for a password")
+          ? Effect.logDebug("The PDF asks for a password")
           : Effect.logWarning("Could not load a PDF")
         ).pipe(Effect.annotateLogs({ error })),
       ),

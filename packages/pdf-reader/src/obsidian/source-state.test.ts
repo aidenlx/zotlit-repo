@@ -1,17 +1,23 @@
-import type { DocumentSource } from "#/core/index.ts";
+import type { DocumentSource, ReaderLogRecord } from "#/core/index.ts";
 import type {
   ReadStall,
   SavedSource,
+  SourceEvent,
   SourcePhase,
 } from "#/obsidian/source-state.ts";
 import { describe, expect, it } from "vitest";
+
+import type { SourceResolver } from "@zotlit/reader-api";
 
 import {
   NAME_LIMIT,
   askResolver,
   parseSavedSource,
   parseSource,
+  savedOfPhase,
   sourceStatus,
+  sourceStep,
+  sourceTitle,
 } from "#/obsidian/source-state.ts";
 
 const SAVED: SavedSource = {
@@ -31,9 +37,11 @@ const SOURCE: DocumentSource = {
   read: async (_offset, length) => new Uint8Array(length),
 };
 
+const RESTORE = { restored: true, subpath: null };
+const HERE = { restored: true, subpath: "#page=3" };
+
 const STALLS: readonly ReadStall[] = ["failed", "gone", "refused", "changed"];
 
-/** One or more phases of each kind: a new kind fails to compile here. */
 const PHASES: {
   readonly [K in SourcePhase["kind"]]: readonly Extract<
     SourcePhase,
@@ -41,12 +49,12 @@ const PHASES: {
   >[];
 } = {
   waiting: [
-    { kind: "waiting", saved: SAVED },
-    { kind: "waiting", saved: UNNAMED },
+    { kind: "waiting", saved: SAVED, mount: RESTORE },
+    { kind: "waiting", saved: UNNAMED, mount: RESTORE },
   ],
   resolving: [
-    { kind: "resolving", saved: SAVED },
-    { kind: "resolving", saved: UNNAMED },
+    { kind: "resolving", saved: SAVED, mount: RESTORE },
+    { kind: "resolving", saved: UNNAMED, mount: RESTORE },
   ],
   refused: [
     { kind: "refused", saved: SAVED, message: "Sign in to open this PDF." },
@@ -145,15 +153,31 @@ describe("parseSavedSource", () => {
     expect(long?.name).toHaveLength(NAME_LIMIT);
     expect(long).not.toHaveProperty("ownerName");
   });
+
+  it("drops an owner name it cannot read and keeps the rest, and reads no source from a state that is no object", () => {
+    expect(
+      [5, "", null].map((ownerName) =>
+        parseSavedSource({ source: { ...SAVED, ownerName, extra: true } }),
+      ),
+    ).toEqual(Array(3).fill(UNNAMED));
+    expect(
+      [
+        null,
+        "state",
+        { source: "paper.pdf" },
+        { source: { ...SAVED, key: "" } },
+      ].map(parseSavedSource),
+    ).toEqual(Array(4).fill(null));
+  });
 });
 
 describe("askResolver", () => {
+  const records: ReaderLogRecord[] = [];
   const ask = (resolve: (key: string) => unknown) =>
-    askResolver(
-      { owner: "cloud", resolve: resolve as never },
-      SAVED,
-      new AbortController().signal,
-    );
+    askResolver({ owner: "cloud", resolve: resolve as never }, SAVED, {
+      signal: new AbortController().signal,
+      log: (record) => records.push(record),
+    });
 
   it("reads a throw, a rejection and an answer that is no source as a refusal", async () => {
     expect(
@@ -182,6 +206,34 @@ describe("askResolver", () => {
     ]);
   });
 
+  it("records why it read an answer as a refusal at debug, with the owner and no key, name or message", async () => {
+    records.length = 0;
+    await ask(() => {
+      throw new TypeError("Failed to fetch https://example.com/K1");
+    });
+    await ask(() =>
+      Promise.reject(
+        Object.assign(new Error("x"), {
+          reason: "signed-out",
+          message: "Sign in to open this PDF.",
+        }),
+      ),
+    );
+    await ask(async () => null);
+    const refusal = (fields: object) => ({
+      level: "debug",
+      area: "source",
+      message: "The resolver gave no source",
+      fields: { owner: "cloud", ...fields },
+    });
+    expect(records).toEqual([
+      refusal({ reason: null, error: "TypeError" }),
+      refusal({ reason: "signed-out", error: "Error" }),
+      refusal({ reason: "no-source", error: null }),
+    ]);
+    expect(JSON.stringify(records)).not.toMatch(/K1|paper|example|Sign in/);
+  });
+
   it("gives the source of an answer that is one", async () => {
     const answer = await ask(async () => SOURCE);
     expect(answer.kind === "source" && answer.source).toMatchObject({
@@ -190,5 +242,191 @@ describe("askResolver", () => {
       owner: "cloud",
       size: 8,
     });
+  });
+});
+
+describe("sourceStep", () => {
+  const RESOLVER: SourceResolver = {
+    owner: "cloud",
+    resolve: async () => SOURCE,
+  };
+  const withResolver = (owner: string) => (owner === "cloud" ? RESOLVER : null);
+  const noResolver = () => null;
+  const shown = (stall: ReadStall | null): SourcePhase => ({
+    kind: "shown",
+    source: SOURCE,
+    stall,
+  });
+  const { owner: _owner, ...UNOWNED } = SOURCE;
+  const waiting: SourcePhase = { kind: "waiting", saved: SAVED, mount: HERE };
+  const resolving: SourcePhase = { ...waiting, kind: "resolving" };
+  const refused: SourcePhase = { kind: "refused", saved: SAVED, message: null };
+  const retry: SourceEvent = { kind: "retry", reopenAt: HERE };
+
+  it("shows a source offered to its leaf at its start, and an offer that is no source as unreadable", () => {
+    const step = sourceStep(
+      shown("failed"),
+      { kind: "offered", value: SOURCE },
+      noResolver,
+    );
+    expect(step).toMatchObject({
+      kind: "show",
+      source: { key: "K1", name: "paper.pdf" },
+      mount: { restored: false, subpath: null },
+    });
+    expect(
+      sourceStep(null, { kind: "offered", value: { key: "K1" } }, noResolver),
+    ).toEqual({ kind: "end", phase: { kind: "unreadable" } });
+  });
+
+  it("restores a saved source from its owner's resolver, waits for one when there is none, and reads a source it cannot parse as unreadable", () => {
+    const opened = (state: unknown): SourceEvent => ({ kind: "opened", state });
+    expect(sourceStep(null, opened({ source: SAVED }), withResolver)).toEqual({
+      kind: "ask",
+      phase: { kind: "resolving", saved: SAVED, mount: RESTORE },
+      resolver: RESOLVER,
+    });
+    expect(sourceStep(null, opened({ source: SAVED }), noResolver)).toEqual({
+      kind: "wait",
+      phase: { kind: "waiting", saved: SAVED, mount: RESTORE },
+    });
+    expect(
+      sourceStep(null, opened({ source: { owner: 1 } }), withResolver),
+    ).toEqual({ kind: "end", phase: { kind: "unreadable" } });
+    expect(sourceStep(null, opened({}), withResolver)).toEqual({
+      kind: "stay",
+    });
+    expect(
+      sourceStep(shown(null), opened({ source: SAVED }), withResolver),
+    ).toEqual({ kind: "stay" });
+  });
+
+  it("asks a resolver added for the owner it waits for, at the place it waited to open", () => {
+    const added: SourceEvent = { kind: "resolver-added" };
+    expect(sourceStep(waiting, added, withResolver)).toEqual({
+      kind: "ask",
+      phase: resolving,
+      resolver: RESOLVER,
+    });
+    expect(sourceStep(waiting, added, noResolver)).toEqual({ kind: "stay" });
+    expect(sourceStep(refused, added, withResolver)).toEqual({ kind: "stay" });
+  });
+
+  it("shows the source a resolver answers at the place it was asked for, and shows a refusal with its message", () => {
+    expect(
+      sourceStep(
+        resolving,
+        { kind: "answered", answer: { kind: "source", source: SOURCE } },
+        noResolver,
+      ),
+    ).toEqual({ kind: "show", source: SOURCE, mount: HERE });
+    const refusal: SourceEvent = {
+      kind: "answered",
+      answer: { kind: "refused", message: "Sign in to open this PDF." },
+    };
+    expect(sourceStep(resolving, refusal, noResolver)).toEqual({
+      kind: "end",
+      phase: {
+        kind: "refused",
+        saved: SAVED,
+        message: "Sign in to open this PDF.",
+      },
+    });
+    expect(sourceStep(waiting, refusal, noResolver)).toEqual({ kind: "stay" });
+  });
+
+  it("marks a stall of the reads of a shown source only", () => {
+    const stalled: SourceEvent = { kind: "stalled", stall: "gone" };
+    expect(sourceStep(shown(null), stalled, noResolver)).toEqual({
+      kind: "mark",
+      phase: shown("gone"),
+    });
+    expect(sourceStep(waiting, stalled, noResolver)).toEqual({ kind: "stay" });
+  });
+
+  it("asks the owner again at the current page when the source changed, and marks the change when no resolver can give it", () => {
+    const changed: SourceEvent = { kind: "changed", reopenAt: HERE };
+    expect(sourceStep(shown(null), changed, withResolver)).toEqual({
+      kind: "ask",
+      phase: {
+        kind: "resolving",
+        saved: { owner: "cloud", key: "K1", name: "paper.pdf" },
+        mount: HERE,
+      },
+      resolver: RESOLVER,
+    });
+    expect(sourceStep(shown(null), changed, noResolver)).toEqual({
+      kind: "mark",
+      phase: shown("changed"),
+    });
+    expect(
+      sourceStep(
+        { kind: "shown", source: UNOWNED, stall: null },
+        changed,
+        withResolver,
+      ),
+    ).toEqual({
+      kind: "mark",
+      phase: { kind: "shown", source: UNOWNED, stall: "changed" },
+    });
+  });
+
+  it("on Try again restores a refused source from its start, rereads a failed read, and restores a changed source at the current page", () => {
+    expect(sourceStep(refused, retry, noResolver)).toEqual({
+      kind: "wait",
+      phase: { kind: "waiting", saved: SAVED, mount: RESTORE },
+    });
+    expect(sourceStep(shown("failed"), retry, noResolver)).toEqual({
+      kind: "reread",
+      phase: shown(null),
+    });
+    expect(sourceStep(shown("changed"), retry, withResolver)).toMatchObject({
+      kind: "ask",
+      phase: { kind: "resolving", mount: HERE },
+    });
+    expect(
+      [
+        shown(null),
+        { kind: "shown", source: UNOWNED, stall: "changed" } as const,
+        waiting,
+      ].map((phase) => sourceStep(phase, retry, withResolver)),
+    ).toEqual(Array(3).fill({ kind: "stay" }));
+  });
+
+  it("ends every phase when the view closes", () => {
+    expect(sourceStep(resolving, { kind: "closed" }, noResolver)).toEqual({
+      kind: "end",
+      phase: null,
+    });
+  });
+});
+
+describe("sourceTitle and savedOfPhase", () => {
+  it("name the source of each phase that has one, and keep the owner's source in the view state", () => {
+    const { owner: _owner, ...unowned } = SOURCE;
+    const phases: (SourcePhase | null)[] = [
+      null,
+      { kind: "unreadable" },
+      PHASES.waiting[0]!,
+      PHASES.refused[0]!,
+      { kind: "shown", source: SOURCE, stall: null },
+      { kind: "shown", source: unowned, stall: null },
+    ];
+    expect(phases.map(sourceTitle)).toEqual([
+      null,
+      null,
+      "paper.pdf",
+      "paper.pdf",
+      "paper.pdf",
+      "paper.pdf",
+    ]);
+    expect(phases.map(savedOfPhase)).toEqual([
+      null,
+      null,
+      SAVED,
+      SAVED,
+      { owner: "cloud", key: "K1", name: "paper.pdf" },
+      null,
+    ]);
   });
 });

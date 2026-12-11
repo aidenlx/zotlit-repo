@@ -52,9 +52,7 @@ export const jsonLine = (record: LogRecord): string =>
     errorFields,
   )}\n`;
 
-/** The log file grows to this size, then keeps its newest records. */
 export const LOG_FILE_MAX_BYTES = 2 * 1024 * 1024;
-/** What the log file keeps of its newest records when it reaches its cap. */
 export const LOG_FILE_KEPT_BYTES = 1024 * 1024;
 
 export type LogFileAdapter = Pick<
@@ -64,7 +62,6 @@ export type LogFileAdapter = Pick<
 
 const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
-/** The newest whole lines of `text` that fit in `bytes`. */
 const newestLines = (text: string, bytes: number): string => {
   const encoded = new TextEncoder().encode(text);
   if (encoded.length <= bytes) return text;
@@ -78,7 +75,6 @@ const newestLines = (text: string, bytes: number): string => {
 const tryFile = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: logFileError });
 
-/** Empties the log file; the open sink appends its next records to it. */
 export const clearLogFile = (
   adapter: Pick<LogFileAdapter, "write">,
   path: string,
@@ -93,7 +89,10 @@ export const openVaultFileSink = (
     if (stat === null) yield* tryFile(() => adapter.write(path, ""));
     let size = stat?.size ?? 0;
     const keepNewest = tryFile(async () => {
-      const kept = newestLines(await adapter.read(path), LOG_FILE_KEPT_BYTES);
+      const text = await adapter.read(path);
+      size = byteLength(text);
+      if (size <= LOG_FILE_MAX_BYTES) return;
+      const kept = newestLines(text, LOG_FILE_KEPT_BYTES);
       await adapter.write(path, kept);
       size = byteLength(kept);
     });

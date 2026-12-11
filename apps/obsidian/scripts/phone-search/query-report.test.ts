@@ -13,10 +13,12 @@ import {
   cellProblems,
   CONTROL_SURFACE,
   imeProblems,
+  phoneCells,
   pickerProblems,
   queryMarkdown,
   queryProblems,
   refusals,
+  sampleLine,
   scopedProblems,
   spread,
   workerPeakMiB,
@@ -403,5 +405,41 @@ describe("the Query View cells of the phone pass", () => {
       'The typing in the Citation Suggester at 10000 items, run 1: the note shows "[@Smi", not the typed query',
       "The typing in the Citation Suggester at 10000 items, run 1: 1 keys had no next frame",
     ]);
+  });
+});
+
+describe("the progress of the phone pass", () => {
+  it("prints one plain line for each sample", () => {
+    expect(
+      sampleLine({ surface: "Recent", items: 6936, sample: 2 }, run()),
+    ).toBe(
+      "Recent at 6936 items, run 2: first row 180 ms, longest block 30 ms",
+    );
+    expect(
+      sampleLine(
+        { surface: "Search", items: 6936, sample: 1 },
+        run({ firstRowMs: null, refused: ["Too many items", "Busy"] }),
+      ),
+    ).toBe(
+      "Search at 6936 items, run 1: no first row, longest block 30 ms, refused: Too many items; Busy",
+    );
+  });
+});
+
+describe("the PHONE_CELLS value of the phone pass", () => {
+  it("runs every cell when the value is not set", () => {
+    expect(phoneCells(undefined)).toBeUndefined();
+    expect(phoneCells("")).toBeUndefined();
+  });
+
+  it("takes each known value", () => {
+    expect(phoneCells("suggester")).toBe("suggester");
+    expect(phoneCells("library")).toBe("library");
+  });
+
+  it("stops on an unknown value and lists the known ones", () => {
+    expect(() => phoneCells("libary")).toThrow(
+      'PHONE_CELLS is "libary": set it to suggester or library, or unset it to run every cell',
+    );
   });
 });

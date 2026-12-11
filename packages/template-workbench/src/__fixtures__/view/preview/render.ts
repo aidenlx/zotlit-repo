@@ -164,7 +164,8 @@ export async function createRenderFixture(options: { existing?: string; javascri
       process: (file, fn) => vault.process(file, fn),
       create: (path, data) => vault.create(path, data),
       trash: async (file) => vault.deleteFile(file.path),
-      getConfig: () => false,
+      getConfig: ((key: string) =>
+        key === "attachmentFolderPath" ? "/" : false) as App["vault"]["getConfig"],
       getFileByPath: (path) => vault.getFileByPath(path),
       getFolderByPath: (path) => vault.getFolderByPath(path),
       getAbstractFileByPath: (path) => vault.getAbstractFileByPath(path),
@@ -174,7 +175,6 @@ export async function createRenderFixture(options: { existing?: string; javascri
       getMarkdownFiles: () => vault.getMarkdownFiles(),
     }),
     fileManager: stubService<App["fileManager"]>("FileManager", {
-      getAvailablePathForAttachment: async () => "notes/preview.png",
       generateMarkdownLink: (target: { path: string }) =>
         `[[${target.path}]]`,
     }),

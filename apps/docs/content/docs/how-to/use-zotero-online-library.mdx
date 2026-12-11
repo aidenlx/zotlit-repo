@@ -78,7 +78,9 @@ The copy of your library stays on this device, outside the vault, so vault sync 
 
 ## Keep the library up to date [#sync]
 
-ZotLit syncs when Obsidian starts, then every 5 minutes while an Obsidian window has focus. A change you make in Zotero shows in Obsidian after Zotero syncs it to zotero.org and ZotLit syncs next.
+ZotLit syncs when Obsidian starts. After that, zotero.org tells ZotLit when one of your libraries changes, and ZotLit syncs while you use Obsidian: an Obsidian window has the focus, and you used the keyboard, the mouse or the touch screen in the last 15 minutes. A change that comes while you are away waits until you come back. A change you make in Zotero shows in Obsidian after Zotero syncs it to zotero.org.
+
+If zotero.org cannot tell ZotLit about changes, for example on a network that blocks the connection, ZotLit syncs each 60 minutes while you use Obsidian.
 
 To sync at once, select <UiLabel name={m.settings_online_sync_now()} /> in the row <UiLabel name={m.settings_online_status_name()} />, or run <Command inline name={m.command_sync_online_library_name()} />. A sync that runs longer than 2 seconds shows the notice <UiLabel name={m.notice_online_syncing()} /> with its progress and a <UiLabel name={m.notice_online_stop_action()} /> button.
 

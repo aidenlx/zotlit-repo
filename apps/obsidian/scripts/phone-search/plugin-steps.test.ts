@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   blocksSince,
   pluginExpression,
+  searchWord,
   showsAnswer,
-  unlisted,
 } from "./plugin-steps.ts";
 
 describe("the interface blocks of a phone step", () => {
@@ -59,8 +59,19 @@ describe("the search step of the Library View", () => {
 
   it("takes the first word that no row of the earlier list holds", () => {
     const rows = ["On Reading, Smith · 2019", "Field notes, Okafor · 2021"];
-    expect(unlisted(["smith", "okaf", "Tanak", "Lopez"], rows)).toBe("Tanak");
-    expect(unlisted(["smith"], rows)).toBeUndefined();
+    expect(searchWord(["smith", "okaf", "Tanak", "Lopez"], rows, false)).toBe(
+      "Tanak",
+    );
+    expect(() => searchWord(["smith"], rows, false)).toThrow(
+      /^Every search word is in a row of Recent: add a search word/,
+    );
+  });
+
+  it("stops when Recent shows no rows and no refusal, and goes on after a refusal", () => {
+    expect(() => searchWord(["Tanak"], [], false)).toThrow(
+      /^Recent showed no rows and no refusal: check that the library synced/,
+    );
+    expect(searchWord(["Tanak"], [], true)).toBe("Tanak");
   });
 });
 
