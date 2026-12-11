@@ -1627,7 +1627,8 @@
     },
     "prefs_cloud_stop_note": "这个连接仍保留在您的 ZotLit 账户页面上，请在那里移除它。在此之前，使用它的手机仍会继续同步文件。",
     "cloud_credential_name": "{host} 上的 Zotero",
-    "cloud_credential_name_fallback": "这台电脑上的 Zotero"
+    "cloud_credential_name_fallback": "这台电脑上的 Zotero",
+    "cloud_upload_address_refused": "ZotLit Cloud 给出的上传地址不在它的存储中，Zotero 没有发送文件。请稍后再同步。"
   },
   "settings_profile_match_status": [
     {

@@ -1,6 +1,10 @@
 import { getLogger } from "@logtape/logtape";
+import { around } from "monkey-around";
 
 import type { WorkerLine } from "@zotlit/cloud-contract/lines";
+import { storageOrigins } from "@zotlit/cloud-contract/lines";
+
+import { requireMessage } from "#lib/l10n.ts";
 
 const logger = getLogger(["zotlit", "zotero", "storage"]);
 
@@ -90,4 +94,83 @@ export function signedPut(
     host: address?.host,
   });
   return undefined;
+}
+
+function zoteroHeaders(options: RequestOptions): Map<string, string> {
+  const headers: unknown = options.headers;
+  if (typeof headers !== "object" || headers === null) return new Map();
+  return new Map(
+    Object.entries(headers).flatMap(([name, value]) =>
+      typeof value === "string" ? [[name.toLowerCase(), value] as const] : [],
+    ),
+  );
+}
+
+async function putInBucket(
+  call: { readonly next: Request; readonly self: unknown; line: WorkerLine },
+  { url, options, size }: ZipUpload,
+): Promise<XMLHttpRequest> {
+  const headers = zoteroHeaders(options);
+  const authorization = headers.get("authorization");
+  const contentType = headers.get("content-type");
+  // A refusal (507, 413, 401, 400) rejects here with its status, which
+  // Zotero reads as the status of its PUT.
+  const signed = await call.next.call(call.self, "POST", url, {
+    headers: {
+      ...(authorization !== undefined && { Authorization: authorization }),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ size }),
+    responseType: "json",
+    errorDelayIntervals: options.errorDelayIntervals,
+    errorDelayMax: options.errorDelayMax,
+  });
+  const address = signedPut(call.line, signed.response);
+  if (address === undefined) {
+    throw new Error(
+      await requireMessage("zotlit-cloud-upload-address-refused"),
+    );
+  }
+  const observe = options.requestObserver;
+  // Zotero logs the address that it is given. It gets the address without
+  // the query, and the request opens again with the whole address before it
+  // is sent, so the signature reaches R2 and no log. anon: true sends no
+  // cookie of the host.
+  const put = {
+    ...options,
+    headers: contentType === undefined ? {} : { "Content-Type": contentType },
+    anon: true,
+    requestObserver: (xhr: XMLHttpRequest) => {
+      xhr.open("PUT", address.href, true);
+      observe?.(xhr);
+    },
+  };
+  return call.next.call(
+    call.self,
+    "PUT",
+    `${address.origin}${address.pathname}`,
+    put,
+  );
+}
+
+// Sends each ZIP that Zotero uploads to the storage Worker of the line to a
+// signed address in the bucket. Every other call reaches Zotero.HTTP.request
+// as it was made. Dispose to take the patch off.
+export function registerDirectUpload(line: WorkerLine): Disposable {
+  const origin = storageOrigins[line];
+  const remove = around(Zotero.HTTP, {
+    request: (next) =>
+      function (this: unknown, ...args: RequestArgs) {
+        let upload: ZipUpload | undefined;
+        try {
+          upload = zipUpload(origin, args);
+        } catch {
+          upload = undefined;
+        }
+        if (upload === undefined) return next.apply(this, args);
+        return putInBucket({ next, self: this, line }, upload);
+      },
+  });
+  logger.info("direct upload to the bucket registered", { line });
+  return { [Symbol.dispose]: remove };
 }

@@ -1,15 +1,105 @@
-import { describe, expect, it } from "vitest";
+import type { LogRecord } from "@logtape/logtape";
+import { configure, reset } from "@logtape/logtape";
+import { around } from "monkey-around";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { signedPut, zipUpload } from "./direct-upload.ts";
+import { registerDirectUpload, signedPut, zipUpload } from "./direct-upload.ts";
+
+vi.hoisted(() => {
+  (globalThis as { Localization?: unknown }).Localization = class {
+    formatValue(id: string): Promise<string> {
+      return Promise.resolve(`text of ${id}`);
+    }
+  };
+});
 
 const STORAGE = "https://storage-beta.zotlit.com";
 const ZIP = `${STORAGE}/zotero/ABCD2345.zip`;
 const BUCKET =
   "https://59e07522f32f1f75ab9c2b26c3fbcb57.r2.cloudflarestorage.com/zotlit-storage-beta";
-const zipFile = { size: 123_456 };
 const SIGNATURE = "X-Amz-Signature=5ec2e7";
 const SIGNED = `${BUCKET}/stage/acct1/ABCD2345?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=300&X-Amz-SignedHeaders=content-length%3Bhost&${SIGNATURE}`;
-describe("which call of Zotero.HTTP.request is a ZIP upload to ZotLit Cloud", () => {
+const AUTHORIZATION = "Basic d2RfOGYyazpwdw==";
+
+interface Call {
+  readonly self: unknown;
+  readonly args: unknown[];
+}
+
+interface FakeXhr {
+  readonly opened: unknown[][];
+  open(...args: unknown[]): void;
+}
+
+// zotero.http.request as a recorder: the POST answers the signed address
+// (or the answer given), a PUT calls the observer with a request object.
+function fakeZotero(
+  signAnswer: () => Promise<unknown> = async () => ({ url: SIGNED }),
+) {
+  const calls: Call[] = [];
+  const xhrs: FakeXhr[] = [];
+  const results: Promise<unknown>[] = [];
+  const http: {
+    request: (this: unknown, ...args: unknown[]) => Promise<unknown>;
+  } = {
+    request: function (this: unknown, ...args: unknown[]): Promise<unknown> {
+      calls.push({ self: this, args });
+      const [method, , options] = args as [
+        string,
+        unknown,
+        { requestObserver?: (xhr: FakeXhr) => void } | undefined,
+      ];
+      const result =
+        method === "POST"
+          ? signAnswer().then((response) => ({ status: 200, response }))
+          : Promise.resolve({ status: 201 });
+      if (method === "PUT" && options?.requestObserver) {
+        const xhr: FakeXhr = {
+          opened: [],
+          open(...openArgs) {
+            this.opened.push(openArgs);
+          },
+        };
+        xhrs.push(xhr);
+        options.requestObserver(xhr);
+      }
+      results.push(result);
+      return result;
+    },
+  };
+  (globalThis as { Zotero?: unknown }).Zotero = { HTTP: http };
+  return { http, original: http.request, calls, xhrs, results };
+}
+
+const zipFile = { size: 123_456 };
+const zoteroPut = (observer = vi.fn()) => ({
+  headers: { Authorization: AUTHORIZATION, "Content-Type": "application/zip" },
+  body: zipFile,
+  requestObserver: observer,
+  errorDelayIntervals: [2500],
+  errorDelayMax: 3000,
+  timeout: 0,
+  debug: true,
+});
+
+const logs: LogRecord[] = [];
+beforeEach(async () => {
+  logs.length = 0;
+  await configure({
+    reset: true,
+    sinks: { memory: (record) => logs.push(record) },
+    loggers: [
+      { category: "zotlit", lowestLevel: "trace", sinks: ["memory"] },
+      { category: ["logtape", "meta"], lowestLevel: "warning", sinks: [] },
+    ],
+  });
+});
+afterEach(async () => {
+  await reset();
+  delete (globalThis as { Zotero?: unknown }).Zotero;
+});
+
+describe("which call of zotero.http.request is a ZIP upload to ZotLit Cloud", () => {
   const zip = { body: zipFile };
   const other = (path: string) => `${STORAGE}${path}`;
   it.each([
@@ -101,5 +191,222 @@ describe("the signed address", () => {
     expect(signedPut("beta", null)).toBeUndefined();
     expect(signedPut("beta", { url: 5 })).toBeUndefined();
     expect(signedPut("beta", "text")).toBeUndefined();
+  });
+});
+
+describe("the patch on zotero.http.request", () => {
+  it("passes a call that is not a ZIP upload to Zotero as it came, with no step between", () => {
+    const zotero = fakeZotero();
+    using _ = registerDirectUpload("beta");
+    const options = {
+      headers: { Authorization: AUTHORIZATION },
+      body: zipFile,
+    };
+
+    const returned = zotero.http.request(
+      "PUT",
+      "https://dav.example.org/zotero/ABCD2345.zip",
+      options,
+    );
+
+    // The original ran before the patched call returned: no await between.
+    expect(zotero.calls).toEqual([
+      {
+        self: zotero.http,
+        args: ["PUT", "https://dav.example.org/zotero/ABCD2345.zip", options],
+      },
+    ]);
+    expect(zotero.calls[0]?.args[2]).toBe(options);
+    expect(returned).toBe(zotero.results[0]);
+  });
+
+  it("keeps the number of arguments of a call that is not ours", () => {
+    const zotero = fakeZotero();
+    using _ = registerDirectUpload("beta");
+
+    void zotero.http.request("GET", "https://api.zotero.org/");
+
+    expect(zotero.calls[0]?.args).toEqual(["GET", "https://api.zotero.org/"]);
+  });
+
+  it("passes the call to Zotero when its own match throws", () => {
+    const zotero = fakeZotero();
+    using _ = registerDirectUpload("beta");
+    const url = {
+      get spec(): string {
+        throw new Error("a broken nsIURI");
+      },
+    };
+
+    const returned = zotero.http.request("PUT", url, {
+      body: zipFile,
+    });
+
+    expect(zotero.calls).toHaveLength(1);
+    expect(zotero.calls[0]?.args[1]).toBe(url);
+    expect(returned).toBe(zotero.results[0]);
+  });
+
+  it("asks ZotLit Cloud with Zotero's credential and sends the ZIP to the signed address with no credential", async () => {
+    const zotero = fakeZotero();
+    using _ = registerDirectUpload("beta");
+    const observer = vi.fn();
+    const options = zoteroPut(observer);
+
+    const answer = await zotero.http.request("PUT", ZIP, options);
+
+    const [sign, put] = zotero.calls;
+    expect(sign?.self).toBe(zotero.http);
+    expect(sign?.args).toEqual([
+      "POST",
+      ZIP,
+      {
+        headers: {
+          Authorization: AUTHORIZATION,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ size: zipFile.size }),
+        responseType: "json",
+        errorDelayIntervals: [2500],
+        errorDelayMax: 3000,
+      },
+    ]);
+    expect(put?.self).toBe(zotero.http);
+    const [method, address, putOptions] = put?.args ?? [];
+    expect(method).toBe("PUT");
+    // Zotero logs this address: it has no query.
+    expect(address).toBe(`${BUCKET}/stage/acct1/ABCD2345`);
+    expect(putOptions).toMatchObject({
+      headers: { "Content-Type": "application/zip" },
+      anon: true,
+      timeout: 0,
+      errorDelayIntervals: [2500],
+      errorDelayMax: 3000,
+    });
+    expect(JSON.stringify(putOptions)).not.toContain(AUTHORIZATION);
+    expect((putOptions as { body: unknown }).body).toBe(zipFile);
+    // The request opens again with the signed address before Zotero's
+    // observer adds its progress listener and takes the channel for cancel.
+    const [xhr] = zotero.xhrs;
+    expect(xhr?.opened).toEqual([["PUT", SIGNED, true]]);
+    expect(observer).toHaveBeenCalledWith(xhr);
+    expect(answer).toEqual({ status: 201 });
+    expect(zotero.calls).toHaveLength(2);
+  });
+
+  it("gives Zotero the refusal of the sign request as the error of its PUT, and sends no ZIP", async () => {
+    const refusal = Object.assign(new Error("HTTP POST failed with 507"), {
+      status: 507,
+    });
+    const zotero = fakeZotero(() => Promise.reject(refusal));
+    using _ = registerDirectUpload("beta");
+
+    await expect(zotero.http.request("PUT", ZIP, zoteroPut())).rejects.toBe(
+      refusal,
+    );
+    expect(zotero.calls.map(({ args }) => args[0])).toEqual(["POST"]);
+  });
+
+  it("sends no ZIP to an address outside the bucket, and logs only its host", async () => {
+    const zotero = fakeZotero(async () => ({
+      url: "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/b/k?X-Amz-Signature=5ec2e7",
+    }));
+    using _ = registerDirectUpload("beta");
+
+    await expect(zotero.http.request("PUT", ZIP, zoteroPut())).rejects.toThrow(
+      "text of zotlit-cloud-upload-address-refused",
+    );
+    expect(zotero.calls.map(({ args }) => args[0])).toEqual(["POST"]);
+    expect(JSON.stringify(logs)).not.toContain("5ec2e7");
+    expect(logs.at(-1)?.properties).toEqual({
+      scheme: "https:",
+      host: "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+    });
+  });
+
+  it("writes neither the signed address nor the credential to its log", async () => {
+    const zotero = fakeZotero();
+    using _ = registerDirectUpload("beta");
+
+    await zotero.http.request("PUT", ZIP, zoteroPut());
+
+    expect(logs.length).toBeGreaterThan(0);
+    const logged = JSON.stringify(logs);
+    expect(logged).not.toContain(SIGNATURE);
+    expect(logged).not.toContain(AUTHORIZATION);
+  });
+});
+
+describe("taking the patch off", () => {
+  it("gives Zotero back its own function, and the next upload goes to the storage Worker", async () => {
+    const zotero = fakeZotero();
+    const patch = registerDirectUpload("beta");
+    expect(zotero.http.request).not.toBe(zotero.original);
+
+    patch[Symbol.dispose]();
+    await zotero.http.request("PUT", ZIP, zoteroPut());
+
+    expect(zotero.http.request).toBe(zotero.original);
+    expect(zotero.calls.map(({ args }) => args.slice(0, 2))).toEqual([
+      ["PUT", ZIP],
+    ]);
+  });
+
+  it("lets an upload that runs end in the bucket", async () => {
+    const { promise, resolve } = Promise.withResolvers<unknown>();
+    const zotero = fakeZotero(() => promise);
+    const patch = registerDirectUpload("beta");
+
+    const upload = zotero.http.request("PUT", ZIP, zoteroPut());
+    patch[Symbol.dispose]();
+    resolve({ url: SIGNED });
+
+    await expect(upload).resolves.toEqual({ status: 201 });
+    expect(zotero.calls.map(({ args }) => args[0])).toEqual(["POST", "PUT"]);
+    expect(zotero.http.request).toBe(zotero.original);
+  });
+
+  it("keeps a patch of another add-on that came after it working", async () => {
+    const zotero = fakeZotero();
+    const ours = registerDirectUpload("beta");
+    const seen: unknown[] = [];
+    const theirs = around(zotero.http, {
+      request: (next) =>
+        function (this: unknown, ...args: Parameters<typeof next>) {
+          seen.push(args[1]);
+          return next.apply(this, args);
+        },
+    });
+
+    ours[Symbol.dispose]();
+    await zotero.http.request("PUT", ZIP, zoteroPut());
+
+    // Theirs still runs; ours passes the call on as it came.
+    expect(seen).toEqual([ZIP]);
+    expect(zotero.calls.map(({ args }) => args.slice(0, 2))).toEqual([
+      ["PUT", ZIP],
+    ]);
+    // Theirs puts back what it found, our pass-through wrapper, which
+    // takes itself out at the next call (monkey-around).
+    theirs();
+    await zotero.http.request("PUT", ZIP, zoteroPut());
+    expect(zotero.calls.map(({ args }) => args[1])).toEqual([ZIP, ZIP]);
+    expect(zotero.http.request).toBe(zotero.original);
+  });
+
+  it("gives Zotero back its own function when the other add-on's patch goes first", () => {
+    const zotero = fakeZotero();
+    const ours = registerDirectUpload("beta");
+    const theirs = around(zotero.http, {
+      request: (next) =>
+        function (this: unknown, ...args: Parameters<typeof next>) {
+          return next.apply(this, args);
+        },
+    });
+
+    theirs();
+    ours[Symbol.dispose]();
+
+    expect(zotero.http.request).toBe(zotero.original);
   });
 });

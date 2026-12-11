@@ -17,6 +17,7 @@ export type FluentMessages = {
   "zotlit-batch-update-server-needed-title": never;
   "zotlit-cloud-credential-name": { host: string | number };
   "zotlit-cloud-credential-name-fallback": never;
+  "zotlit-cloud-upload-address-refused": never;
   "zotlit-column-obsidian-note": never;
   "zotlit-database-status": never;
   "zotlit-database-status-automatic-off": never;

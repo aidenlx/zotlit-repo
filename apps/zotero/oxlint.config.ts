@@ -47,6 +47,8 @@ const monkeyAround = {
     "The reader lives in the content compartment, and around() reparents prototypes across compartments, which trips Gecko's security membrane. Patch a reader method by plain assignment and restore it on dispose (apps/zotero/policies/reader-patching.md).",
 };
 
+const companionImports = restrictImports(baseImports, { add: [monkeyAround] });
+
 export default defineConfig({
   extends: [nonEffectConfig],
   jsPlugins: [jsPlugin("oxlint-plugin-zotero.ts")],
@@ -54,10 +56,7 @@ export default defineConfig({
     "zotlit-zotero/l10n-args-string": "error",
     "zotlit-runtime/no-node-builtin": ["error", { message: companionNodeFix }],
     "no-restricted-properties": ["error", zoteroPrefs, zoteroDebug, zoteroHttp],
-    "no-restricted-imports": [
-      "error",
-      restrictImports(baseImports, { add: [monkeyAround] }),
-    ],
+    "no-restricted-imports": ["error", companionImports],
   },
   overrides: [
     { ...secretAtSource, files: ["{src,scripts}/**/*.{ts,tsx}"] },
@@ -86,6 +85,17 @@ export default defineConfig({
       files: ["src/prefs/index.ts"],
       rules: {
         "no-restricted-properties": ["error", zoteroDebug, zoteroHttp],
+      },
+    },
+    {
+      // The one patch of Zotero.HTTP.request: Zotero's WebDAV upload has no other hook. Zotero.HTTP is a chrome object, so around() crosses no content compartment.
+      files: ["src/storage/direct-upload.ts"],
+      rules: {
+        "no-restricted-properties": ["error", zoteroPrefs, zoteroDebug],
+        "no-restricted-imports": [
+          "error",
+          restrictImports(companionImports, { allow: [monkeyAround] }),
+        ],
       },
     },
     {
