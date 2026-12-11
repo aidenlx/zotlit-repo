@@ -50,7 +50,6 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { NoteIndex } from "@zotlit/plugin-services/obsidian/note-index/service.ts";
 import { PluginSettings } from "@zotlit/plugin-services/obsidian/settings/service.ts";
 import { serviceGroup } from "@zotlit/plugin-shell/obsidian/feature.ts";
-import type { OnDeviceFiles } from "@zotlit/query-views/core/query-view/on-device.ts";
 import { AnnotationViewLink } from "@zotlit/query-views/obsidian/annot-view/annotation-view-link.ts";
 import {
   LiteratureNoteNavigation,
@@ -369,11 +368,9 @@ export const mobileStandIns = [
       Effect.gen(function* () {
         const source = yield* LibrarySource;
         const keep = yield* KeepOnDevice;
-        let onDevice = Option.none<OnDeviceFiles>();
-        if (Option.isSome(keep)) {
-          const files = yield* onDeviceFiles(keep.value);
-          onDevice = Option.some(files);
-        }
+        const onDevice = yield* Effect.transposeOption(
+          Option.map(keep, (shape) => onDeviceFiles(shape)),
+        );
         return LibraryViewHost.of({
           welcome: Option.none(),
           recovery: {

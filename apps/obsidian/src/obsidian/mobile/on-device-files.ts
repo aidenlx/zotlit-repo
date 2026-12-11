@@ -44,12 +44,6 @@ interface Entry {
   readonly listeners: Set<() => void>;
 }
 
-/**
- * The files of each item on the device, for the rows that show them. Each
- * change of KeepOnDevice re-reads only the items that a row listens to now,
- * and wakes only the rows of an item whose state changed. An item with no
- * row is read at the ask, and its entry goes at the next change.
- */
 export const onDeviceFiles = Effect.fnUntraced(function* (
   keep: KeepOnDeviceShape,
 ) {
