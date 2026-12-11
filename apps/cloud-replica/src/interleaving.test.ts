@@ -277,9 +277,9 @@ async function checkEnd(
     },
   );
   if (end === undefined) return;
-  const { sourceOpenAt } = await settledProbe(object);
-  violations.hold(INVARIANT.sourceCloses, sourceOpenAt.length === 0, {
-    sourceOpenAt,
+  const { answersWithSourceOpen } = await settledProbe(object);
+  violations.hold(INVARIANT.sourceCloses, answersWithSourceOpen.length === 0, {
+    answersWithSourceOpen,
   });
   violations.hold(
     INVARIANT.syncRuns,

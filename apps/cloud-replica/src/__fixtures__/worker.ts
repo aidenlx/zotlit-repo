@@ -33,8 +33,7 @@ export interface LifecycleProbe {
   readonly status: ReplicaStatus;
   readonly alarmAt: number | null;
   readonly alarmRuns: number;
-  /** Each answer of erase() or of an alarm that found a source open. */
-  readonly sourceOpenAt: readonly ("erase" | "alarm")[];
+  readonly answersWithSourceOpen: readonly ("erase" | "alarm")[];
 }
 
 export interface TextHits {
@@ -73,7 +72,7 @@ export class TestReplica extends Replica {
   #failChunkWrites = false;
   readonly #incarnation = ++incarnations;
   #alarmRuns = 0;
-  readonly #sourceOpenAt: ("erase" | "alarm")[] = [];
+  readonly #answersWithSourceOpen: ("erase" | "alarm")[] = [];
   #stop: StopPoint | undefined;
 
   incarnation(): number {
@@ -104,12 +103,12 @@ export class TestReplica extends Replica {
     } finally {
       this.#alarmRuns--;
     }
-    if (this.sourceOpen()) this.#sourceOpenAt.push("alarm");
+    if (this.sourceOpen()) this.#answersWithSourceOpen.push("alarm");
   }
 
   override async erase(): Promise<void> {
     await super.erase();
-    if (this.sourceOpen()) this.#sourceOpenAt.push("erase");
+    if (this.sourceOpen()) this.#answersWithSourceOpen.push("erase");
   }
 
   stopAt(stop: StopPoint): void {
@@ -139,7 +138,7 @@ export class TestReplica extends Replica {
       status: await this.status(),
       alarmAt,
       alarmRuns,
-      sourceOpenAt: [...this.#sourceOpenAt],
+      answersWithSourceOpen: [...this.#answersWithSourceOpen],
     };
   }
 

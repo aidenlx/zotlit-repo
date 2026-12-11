@@ -85,7 +85,7 @@ async function heapSampler() {
     await send("HeapProfiler.collectGarbage");
     return send<HeapUsage>("Runtime.getHeapUsage");
   };
-  /** With GC_BEFORE_SAMPLE, the lower of two readings, each after a collection: the first collection can leave garbage that the second collects. */
+  /** One collection of the inspector can leave garbage that a second collection frees. */
   const usage = async () => {
     if (!GC_BEFORE_SAMPLE) return send<HeapUsage>("Runtime.getHeapUsage");
     const first = await collectedUsage();

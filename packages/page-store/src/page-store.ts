@@ -76,7 +76,6 @@ interface Handle {
   level: number;
 }
 
-/** A file in memory as blocks of one page, so that it grows with no copy and a truncate frees the blocks past the new size. */
 export class MemoryFile implements FileBody {
   readonly #blocks = new Map<number, Uint8Array>();
   size = 0;

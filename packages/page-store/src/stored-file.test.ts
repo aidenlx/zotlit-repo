@@ -123,7 +123,7 @@ describe("a stored file", () => {
     );
     const commit = (seed: number) =>
       chunks.commit("file", {
-        chunks: [{ index: 0, bytes: pattern(CHUNK, seed) }],
+        chunks: [{ index: 0, bytes: pattern(CHUNK, seed) }].values(),
         deleteFrom: undefined,
         size: CHUNK,
       });

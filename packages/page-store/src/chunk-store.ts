@@ -13,8 +13,7 @@ export interface PageStoreCounters {
 }
 
 export interface ChunkCommit {
-  /** Read once, in order: the commit keeps no decoded chunk that the cache drops. */
-  readonly chunks: Iterable<{ index: number; bytes: Uint8Array }>;
+  readonly chunks: IteratorObject<{ index: number; bytes: Uint8Array }>;
   readonly deleteFrom: number | undefined;
   readonly size: number | undefined;
 }
