@@ -103,21 +103,14 @@ function ignoredGenerators(): string[] {
     .sort();
 }
 
-const REVIEW_UNREAD: Record<string, string> = {
-  "@zotlit/item-query#generate:schema":
-    "plugin source may not import query.schema.json (no-restricted-imports in packages/config/oxlint.base.ts)",
-};
-
 function reviewedGenerators(): string[] {
   const packages = new Set(
     plan(["@zotlit/obsidian#transit", "@zotlit/reader#transit"]).tasks.map(
       ({ taskId }) => taskId.slice(0, taskId.lastIndexOf("#")),
     ),
   );
-  return ignoredGenerators().filter(
-    (task) =>
-      packages.has(task.slice(0, task.lastIndexOf("#"))) &&
-      !(task in REVIEW_UNREAD),
+  return ignoredGenerators().filter((task) =>
+    packages.has(task.slice(0, task.lastIndexOf("#"))),
   );
 }
 
