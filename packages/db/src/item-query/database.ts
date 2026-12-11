@@ -127,14 +127,33 @@ interface Builder<TRow> {
   prepare(): { all(params?: Record<string, unknown>): TRow[] };
 }
 
-const readerStatements: ((client: ZoteroDatabase) => string)[] = [];
+const readerStatements: {
+  readonly reader: ItemQueryReader;
+  readonly startsAtLibrary: boolean;
+  readonly sql: (client: ZoteroDatabase) => string;
+}[] = [];
 
 /**
  * @internal The SQL text of every reader statement defined so far. The layout
  * manifest test compiles each one; load the reader modules first.
  */
 export function readerStatementSQL(client: ZoteroDatabase): string[] {
-  return readerStatements.map((sqlOf) => sqlOf(client));
+  return readerStatements.map((statement) => statement.sql(client));
+}
+
+/**
+ * @internal Every reader statement defined so far, with its SQL text. The plan
+ * test reads it; load the reader modules first.
+ */
+export function readerStatementsOf(client: ZoteroDatabase): {
+  readonly reader: ItemQueryReader;
+  readonly startsAtLibrary: boolean;
+  readonly sql: string;
+}[] {
+  return readerStatements.map((statement) => ({
+    ...statement,
+    sql: statement.sql(client),
+  }));
 }
 
 export function unindexed(column: AnyColumn): SQL {
@@ -162,11 +181,18 @@ type Build<TParams, TRow> = (
 
 export function defineStatement<TParams extends Record<string, unknown>>(
   reader: ItemQueryReader,
-  { readsSearchRows = false }: { readonly readsSearchRows?: boolean } = {},
+  {
+    readsSearchRows = false,
+    startsAtLibrary = false,
+  }: {
+    readonly readsSearchRows?: boolean;
+    readonly startsAtLibrary?: boolean;
+  } = {},
 ): <TRow>(build: Build<TParams, TRow>) => Statement<TParams, TRow> {
   return <TRow>(build: Build<TParams, TRow>) => {
     const statement = uncheckedStatement<TParams, TRow>(reader, build);
-    if (!readsSearchRows) readerStatements.push(statement.sql);
+    if (!readsSearchRows)
+      readerStatements.push({ reader, startsAtLibrary, sql: statement.sql });
     return {
       all: (params) => Effect.andThen(checkLayout, statement.all(params)),
     };

@@ -1,4 +1,4 @@
-import type { ZoteroDatabase } from "#client/database.ts";
+import type { ZoteroWriteDatabase } from "#client/database.ts";
 import { sql } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 
@@ -280,7 +280,7 @@ export const PARITY_LEAVES_OUT_SENTINELS: Readonly<Record<string, string | numbe
   "libraries.filesEditable": 1,
 };
 
-export function writeParitySentinels(db: ZoteroDatabase): void {
+export function writeParitySentinels(db: ZoteroWriteDatabase): void {
   for (const [column, sentinel] of Object.entries(PARITY_LEAVES_OUT_SENTINELS)) {
     const [table, name] = column.split(".") as [string, string];
     db.run(
@@ -298,12 +298,12 @@ function prepareDesktop(sqlite: DatabaseSync): void {
 
 
 export interface ReplicaClient {
-  readonly db: ZoteroDatabase;
+  readonly db: ZoteroWriteDatabase;
   close(): void;
 }
 
 export interface ParityPair extends Disposable {
-  readonly desktop: ScenarioDatabase<ZoteroDatabase>;
+  readonly desktop: ScenarioDatabase<ZoteroWriteDatabase>;
   readonly replica: ReplicaClient;
   readonly records: readonly WebApiLibraryExport[];
   readonly results: readonly WaveReport[];
@@ -331,7 +331,7 @@ export function openParityPair({
   withSentinels = false,
   seed,
 }: ParityPairOptions = {}): ParityPair {
-  const desktop = openScenarioDatabase<ZoteroDatabase>(connectClient, {
+  const desktop = openScenarioDatabase<ZoteroWriteDatabase>(connectClient, {
     annotations: true,
   });
   prepareDesktop(desktop.sqlite);
@@ -376,7 +376,7 @@ export function typedOrder(items: readonly WebApiItem[]): WebApiItem[][] {
 }
 
 export function buildRecords(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   libraries: readonly Pick<WebApiLibraryExport, "group" | "collections" | "items">[],
   options?: WriterOptions,
 ): WaveReport[] {

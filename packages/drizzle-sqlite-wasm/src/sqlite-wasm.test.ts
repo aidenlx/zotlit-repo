@@ -1,5 +1,5 @@
 import type { AnyRelations } from "drizzle-orm";
-import { eq, sql } from "drizzle-orm";
+import { DrizzleQueryError, eq, sql } from "drizzle-orm";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,7 +11,14 @@ import { describeDriverConformance } from "@zotlit/db-testing/conformance";
 
 import { installMemoryVfs } from "./__fixtures__/memory-vfs.ts";
 import type { SqliteWasmDatabase } from "./index.ts";
-import { loadSqliteWasm, SqliteError, StorageError } from "./index.ts";
+import * as entry from "./index.ts";
+import {
+  loadSqliteWasm,
+  MissingTrampolineError,
+  SqliteError,
+  StorageError,
+} from "./index.ts";
+import { SqliteWasmSession, SqliteWasmTransaction } from "./session.ts";
 
 const require = createRequire(import.meta.url);
 const wasm = readFileSync(
@@ -720,5 +727,156 @@ describe("custom storage", () => {
     );
     expect(failure).toBeInstanceOf(StorageError);
     expect(failure).toMatchObject({ storage: "custom", reason: "unavailable" });
+  });
+});
+
+type Failure = () => unknown;
+
+const NO_FAILURE = "no failure on memory or custom storage";
+
+type Failures = Record<string | symbol, Failure | typeof NO_FAILURE>;
+
+function closedDatabase() {
+  const database = openNotes();
+  database.close();
+  return database;
+}
+
+const moduleFailures: Failures = {
+  open: () => sqlite.open({ file: nextFile(), readOnly: true }),
+  has: async () => {
+    const loaded = await loadSqliteWasm({ wasm, storage: "memory" });
+    loaded.close();
+    return loaded.has("closed.sqlite");
+  },
+  remove: () => {
+    using database = openNotes();
+    return sqlite.remove(database.file);
+  },
+  close: NO_FAILURE,
+  [Symbol.dispose]: NO_FAILURE,
+};
+
+const databaseFailures: Failures = {
+  renew: () => closedDatabase().renew(),
+  inTransaction: () => closedDatabase().inTransaction(),
+  exec: () => {
+    using database = openNotes();
+    database.exec("selec 1");
+  },
+  run: () => {
+    using database = openNotes();
+    database.run("selec 1");
+  },
+  export: () => closedDatabase().export(),
+  import: () => {
+    using source = openNotes();
+    using database = custom.open({ file: nextFile() });
+    database.import(source.export());
+  },
+  close: NO_FAILURE,
+  [Symbol.dispose]: NO_FAILURE,
+};
+
+const sessionFailures: Failures = {
+  prepareQuery: () => {
+    using database = openNotes();
+    database.db.insert(note).values({ id: 1, body: "again" }).run();
+  },
+  transaction: () => {
+    using database = openNotes();
+    database.db.transaction(() => {}, { behavior: "concurrent" });
+  },
+};
+
+const transactionFailures: Failures = {
+  transaction: () => {
+    const database = openNotes();
+    database.db.transaction((tx) => {
+      tx.transaction(() => database.close());
+    });
+  },
+};
+
+const entryFailures: Failures = {
+  loadSqliteWasm: () =>
+    loadSqliteWasm({
+      wasm,
+      storage: "custom",
+      install: () => {
+        throw new Error("no VFS here");
+      },
+    }),
+};
+
+function methods(surface: object): (string | symbol)[] {
+  return Reflect.ownKeys(surface).filter(
+    (key) =>
+      key !== "constructor" &&
+      typeof Object.getOwnPropertyDescriptor(surface, key)?.value ===
+        "function",
+  );
+}
+
+const operations = Object.fromEntries(
+  Object.entries(entry).filter(
+    ([, value]) =>
+      typeof value === "function" && !(value.prototype instanceof Error),
+  ),
+);
+
+const surfaces: [string, (string | symbol)[], Failures][] = [
+  ["the package entry", methods(operations), entryFailures],
+  ["the module", methods(sqlite), moduleFailures],
+  ["a database", methods(closedDatabase()), databaseFailures],
+  [
+    "the Drizzle session",
+    methods(SqliteWasmSession.prototype),
+    sessionFailures,
+  ],
+  [
+    "a Drizzle transaction",
+    methods(SqliteWasmTransaction.prototype),
+    transactionFailures,
+  ],
+];
+
+async function errorLeaving(fail: Failure): Promise<unknown> {
+  let error: unknown = "the call ran without an error";
+  try {
+    await fail();
+  } catch (caught) {
+    error = caught;
+  }
+  while (error instanceof DrizzleQueryError) error = error.cause;
+  return error;
+}
+
+describe("errors that leave the package", () => {
+  it.each(surfaces)(
+    "names a failure for each operation of %s",
+    (_, operations, failures) => {
+      expect(operations.map(String).toSorted()).toEqual(
+        Reflect.ownKeys(failures).map(String).toSorted(),
+      );
+    },
+  );
+
+  it.each(
+    surfaces.flatMap(([surface, , failures]) =>
+      Reflect.ownKeys(failures).flatMap((key) => {
+        const fail = failures[key];
+        return typeof fail === "function"
+          ? [[surface, String(key), fail] as const]
+          : [];
+      }),
+    ),
+  )("gives a typed error when %s fails in %s", async (_, __, fail) => {
+    const error = await errorLeaving(fail);
+    const typed =
+      error instanceof SqliteError ||
+      error instanceof StorageError ||
+      error instanceof MissingTrampolineError;
+    expect(typed ? "a typed error" : error).toBe("a typed error");
   });
 });

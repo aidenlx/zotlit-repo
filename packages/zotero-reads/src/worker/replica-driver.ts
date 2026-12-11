@@ -1,4 +1,4 @@
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 
 export interface ReplicaWrites {
   readonly statements: number;
@@ -6,7 +6,7 @@ export interface ReplicaWrites {
 }
 
 export interface ReplicaHandle {
-  readonly db: ZoteroDatabase;
+  readonly db: ZoteroWriteDatabase;
   readonly statements: () => number;
   readonly changes: () => number;
   readonly inTransaction: () => boolean;

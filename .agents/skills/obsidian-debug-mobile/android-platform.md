@@ -1,6 +1,6 @@
 # What differs in Obsidian's Android WebView
 
-Observed on a Pixel 7a with Android 17, WebView 158 and Obsidian 1.15.1 (2026-12). [ios-platform.md](ios-platform.md) holds the same facts for iOS, and the two differ. Confirm a fact on the device with [`mobile/cdp-eval.mjs`](mobile/cdp-eval.mjs) when the WebView version moved, and make a device check an acceptance criterion of any ticket that depends on one.
+Observed on a Pixel 7a with Android 17, WebView 158 and Obsidian 1.15.1 (2026-12). [ios-platform.md](ios-platform.md) holds the same facts for iOS, and the two differ. Confirm a fact on the device with [`scripts/cdp-eval.mjs`](scripts/cdp-eval.mjs) when the WebView version moved, and make a device check an acceptance criterion of any ticket that depends on one.
 
 ## Identity
 

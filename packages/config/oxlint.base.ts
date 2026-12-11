@@ -1,5 +1,5 @@
 import { recommended } from "@effect/tsgo/oxlint-presets";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OxlintOverride } from "oxlint";
@@ -29,6 +29,20 @@ export const itemQuerySchemaPaths = [
       "The generated Item Query Schema is build-only and must stay out of runtime bundles.",
   },
 ];
+
+/** The key type of each Zotero integer domain, as its packages/db/src/lib/zt-*.ts module declares it. */
+export function integerDomainTypes(): string[] {
+  const lib = join(import.meta.dirname, "../db/src/lib");
+  return readdirSync(lib)
+    .filter((name) => name.startsWith("zt-") && !name.includes(".test."))
+    .flatMap((name) =>
+      [
+        ...readFileSync(join(lib, name), "utf8").matchAll(
+          /(?<=^export type )\w+(?=\s*=\s*keyof\s+typeof\s)/gmu,
+        ),
+      ].map(([type]) => type),
+    );
+}
 
 export const fileSystemAdapterPath = {
   name: "obsidian",
@@ -458,6 +472,7 @@ const baseConfig = defineConfig({
     join(import.meta.dirname, "oxlint-plugin-build.ts"),
     join(import.meta.dirname, "oxlint-plugin-classes.ts"),
     join(import.meta.dirname, "oxlint-plugin-comments.ts"),
+    join(import.meta.dirname, "oxlint-plugin-db.ts"),
     join(import.meta.dirname, "oxlint-plugin-errors.ts"),
     join(import.meta.dirname, "oxlint-plugin-keyboard.ts"),
     join(import.meta.dirname, "oxlint-plugin-messages.ts"),
@@ -471,6 +486,7 @@ const baseConfig = defineConfig({
     "zotlit-classes/no-ts-private": "error",
     "zotlit-comments/no-tracker-reference": "error",
     "zotlit-comments/require-description": "error",
+    "zotlit-db/account-user-id": "error",
     "zotlit-errors/no-effect-die": "error",
     "zotlit-errors/no-effect-or-die": "error",
     "zotlit-errors/no-throw-in-effect": "error",

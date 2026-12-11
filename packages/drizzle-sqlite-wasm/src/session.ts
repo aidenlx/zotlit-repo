@@ -24,6 +24,8 @@ import {
   SQLiteAsyncTransaction,
 } from "drizzle-orm/sqlite-core";
 
+import { sqliteError } from "./errors.ts";
+
 export interface SqliteWasmRunResult {
   changes: number;
   lastInsertRowid: number | bigint;
@@ -201,7 +203,12 @@ export class SqliteWasmSession<
     config: SQLiteTransactionConfig = {},
   ): T {
     if (config.behavior === "concurrent") {
-      throw new Error("Concurrent transactions are not supported by driver");
+      const { sqlite3 } = this.#connection;
+      throw sqliteError(
+        sqlite3,
+        sqlite3.capi.SQLITE_MISUSE,
+        "Concurrent transactions are not supported by driver",
+      );
     }
     const tx = new SqliteWasmTransaction(
       "sync",

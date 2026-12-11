@@ -18,7 +18,7 @@ import {
 } from "effect";
 
 import { getLibraries } from "@zotlit/db";
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "@zotlit/db";
 import {
   createReplica,
   readReplicaCommit,
@@ -267,7 +267,7 @@ function readGeneration(db: ZoteroDatabase): number {
 }
 
 function createFile(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   {
     stamp,
     fullText,
@@ -721,7 +721,7 @@ export const makeReplicaStore = Effect.fnUntraced(function* (
 
   const writeOn = <A>(
     writer: ReplicaHandle,
-    write: (db: ZoteroDatabase) => A,
+    write: (db: ZoteroWriteDatabase) => A,
     broken: () => void,
   ): A => {
     let written: A | undefined;
