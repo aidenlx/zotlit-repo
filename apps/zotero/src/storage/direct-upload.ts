@@ -29,7 +29,9 @@ type RequestOptions = NonNullable<RequestArgs[2]>;
 
 // Zotero's PUT of an attachment's ZIP to the storage Worker of the line.
 export interface ZipUpload {
-  readonly url: string;
+  // The address as Zotero gave it: Zotero 9 passes an nsIURI that holds the
+  // WebDAV login, which it takes out and hides in its log only from an nsIURI.
+  readonly url: RequestArgs[1];
   readonly options: RequestOptions;
   readonly size: number;
 }
@@ -65,7 +67,7 @@ export function zipUpload(
       ? body.size
       : undefined;
   return typeof size === "number" && Number.isSafeInteger(size) && size > 0
-    ? { url: target.href, options, size }
+    ? { url: url as RequestArgs[1], options, size }
     : undefined;
 }
 

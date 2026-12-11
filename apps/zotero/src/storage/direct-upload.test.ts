@@ -294,6 +294,17 @@ describe("the patch on zotero.http.request", () => {
     expect(zotero.calls).toHaveLength(2);
   });
 
+  it("asks with the address object that Zotero gave, so Zotero 9 keeps the login out of its log", async () => {
+    const zotero = fakeZotero();
+    using _ = registerDirectUpload("beta");
+    const uri = { spec: ZIP.replace("https://", "https://wd8f2k:pw@") };
+
+    await zotero.http.request("PUT", uri, zoteroPut());
+
+    expect(zotero.calls[0]?.args[0]).toBe("POST");
+    expect(zotero.calls[0]?.args[1]).toBe(uri);
+  });
+
   it("gives Zotero the refusal of the sign request as the error of its PUT, and sends no ZIP", async () => {
     const refusal = Object.assign(new Error("HTTP POST failed with 507"), {
       status: 507,
