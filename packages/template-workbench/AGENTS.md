@@ -32,7 +32,3 @@ Each layer is one folder of `src/` and one runtime zone ([ADR 0117](../../docs/a
 ## Tests
 
 The Match test of a real Item over the host's ZotLit Query service stays in the app (`apps/obsidian/src/services/template-workbench/match-data.test.ts`).
-
-## Feature
-
-Add a service, a registration, a settings page or a link to the value of the layer its code is in.

@@ -10,12 +10,9 @@ Consumed by both `apps/zotero` (encoder) and `apps/obsidian` (decoder). See `GLO
 
 The two transports evolve under two different policies (see `GLOSSARY.md`).
 
-**Public URI Link** (`obsidian://zotlit/*`, `url.ts`) — unversioned and permanent, so **additive-only**:
+**Public URI Link** (`obsidian://zotlit/*`, `url.ts`) — unversioned and permanent:
 
-- Existing action ids and their required query fields are a frozen contract; an embedded link must keep working across plugin versions.
-- Only add **optional** fields with a safe default (as `scope` does). The receiver does not version-check URLs.
-- A genuine breaking change requires a **new** action id, with the old handler preserved indefinitely. There is no runtime gate.
-- Declare each handler with `linkHandler` and its `publicLinks` entry, so it decodes with the query bound to its action id. `apps/obsidian/src/released-links.json` holds links that releases made. Its test fails for each field and each enumerated value of a `publicLinks` query that no entry gives, unless `newSinceLastRelease` in `released-links.test.ts` names it: add the link when a release makes it, and leave each entry as it is. `pnpm lint` refuses a change to an entry that the latest semver release tag holds.
+- Declare each handler with `linkHandler` and its `publicLinks` entry, so it decodes with the query bound to its action id. `apps/obsidian/src/released-links.json` holds links that releases made: add the link when a release makes it, and leave each entry as it is. `pnpm lint` refuses a change to an entry that the latest semver release tag holds.
 
 **Ephemeral HTTP Request** (`POST /notify`, `PUT …`, `notify.ts` + the `*RequestSchema` bodies) — strictly version-matched:
 

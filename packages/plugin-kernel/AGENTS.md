@@ -4,7 +4,7 @@ The build cannot see a prototype method of a post-floor API (`Floor` in `src/wor
 
 ## Boundary
 
-Code that needs the Obsidian API goes to `@zotlit/obsidian-kit`. Take a host capability as a value or a service tag.
+Take a host capability as a value or a service tag.
 
 ## Machines
 
