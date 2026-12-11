@@ -16,7 +16,6 @@ describe("the gate halves", () => {
   it("checks the size of the agent guides on a branch that changes only agent docs", () => {
     expect(gateSteps("local", { agentDocsOnly: true })).toEqual([
       "Format",
-      "Generated artifacts",
       "Agent guides",
     ]);
     expect(gateSteps("pr", { agentDocsOnly: true })).toEqual([]);

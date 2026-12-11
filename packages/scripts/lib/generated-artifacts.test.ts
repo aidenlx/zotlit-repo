@@ -67,7 +67,7 @@ describe("checkGenerated", () => {
 
   it("regenerates and compares every registered output on a code change, stage by stage", async () => {
     const run = runner({});
-    await checkGenerated("all", run);
+    await checkGenerated(run);
     expect(run.tasks).toEqual(
       GENERATED_ARTIFACTS.map((stage) =>
         stage.map((artifact) => artifact.task),
@@ -81,20 +81,6 @@ describe("checkGenerated", () => {
 
   it("fails a code change whose generated table differs from its source", async () => {
     const run = runner({ [TABLE]: "regenerated" });
-    await expect(checkGenerated("all", run)).rejects.toThrow(TABLE);
-  });
-
-  it("runs only the generator of a changed output, and fails when it differs", async () => {
-    const run = runner({ [TABLE]: "regenerated" });
-    await expect(checkGenerated([TABLE], run)).rejects.toThrow(TABLE);
-    expect(run.tasks).toEqual([
-      ["@zotlit/zotero-reads#generate:machine-table"],
-    ]);
-  });
-
-  it("passes a changed output that its generator reproduces", async () => {
-    const run = runner({});
-    await expect(checkGenerated([TABLE], run)).resolves.toBeUndefined();
-    expect(run.tasks).toHaveLength(1);
+    await expect(checkGenerated(run)).rejects.toThrow(TABLE);
   });
 });

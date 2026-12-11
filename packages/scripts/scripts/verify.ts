@@ -211,9 +211,7 @@ if (release) {
 }
 
 async function localSteps(): Promise<void> {
-  await gateStep("Generated artifacts", () =>
-    checkGenerated("all", generatedRun),
-  );
+  await gateStep("Generated artifacts", () => checkGenerated(generatedRun));
 
   await gateStep("Lint", () => sh`pnpm lint`);
 
