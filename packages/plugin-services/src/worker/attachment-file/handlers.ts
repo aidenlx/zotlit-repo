@@ -19,9 +19,9 @@ export const layerAttachmentStoreHandlers = (folder: StoreFolder) =>
           ),
         Write: ({ file, offset, bytes }) => store.write(file, offset, bytes),
         Drop: ({ file }) => store.drop(file),
-        Keep: ({ itemKey, kept }) => store.keep(itemKey, kept),
-        Evict: ({ limit }) => store.evict(limit),
-        Usage: () => store.usage,
+        Evict: ({ limit, keptItems, open }) =>
+          store.evict(limit, { keptItems, open }),
+        Usage: ({ keptItems }) => store.usage(keptItems),
       }),
     ),
   );

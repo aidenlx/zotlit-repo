@@ -387,7 +387,6 @@ export const layerKeepOnDevice = (
 
       const fillItem = (itemKey: string, onChange: Effect.Effect<void>) =>
         Effect.gen(function* () {
-          yield* store.keep(itemKey, true).pipe(Effect.ignore);
           const pdfs = yield* pdfsOf(itemKey).pipe(
             Effect.catch((error) =>
               Effect.as(
@@ -497,7 +496,6 @@ export const layerKeepOnDevice = (
         yield* save(next);
         yield* FiberMap.remove(fibers, itemKey);
         downloads.delete(itemKey);
-        yield* store.keep(itemKey, false).pipe(Effect.ignore);
         if (running) yield* notifier.show(m.keep_notice_cancelled());
       });
 

@@ -17,6 +17,8 @@ const FileOwnerSchema = Schema.Struct({
 
 const ByteRangeSchema = Schema.Struct({ start: Offset, end: Offset });
 
+const StoreUsageSchema = Schema.Struct({ kept: Offset, notKept: Offset });
+
 export const AttachmentStoreInit = Schema.Struct({
   folder: Schema.Array(Schema.String),
 });
@@ -52,16 +54,22 @@ export class AttachmentStoreRpc extends RpcGroup.make(
     payload: { file: FileIdentitySchema },
     error: StoreFailed,
   }),
-  Rpc.make("Keep", {
-    payload: { itemKey: Schema.String, kept: Schema.Boolean },
-    error: StoreFailed,
-  }),
   Rpc.make("Evict", {
-    payload: { limit: Offset },
+    payload: {
+      limit: Offset,
+      keptItems: Schema.Array(Schema.String),
+      open: Schema.Array(Schema.String),
+    },
+    success: Schema.Struct({
+      freed: Offset,
+      files: Offset,
+      usage: StoreUsageSchema,
+    }),
     error: StoreFailed,
   }),
   Rpc.make("Usage", {
-    success: Schema.Struct({ kept: Offset, notKept: Offset }),
+    payload: { keptItems: Schema.Array(Schema.String) },
+    success: StoreUsageSchema,
     error: StoreFailed,
   }),
 ) {}

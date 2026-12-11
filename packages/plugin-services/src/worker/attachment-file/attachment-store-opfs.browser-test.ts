@@ -14,6 +14,8 @@ const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
 const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
+/** Bytes with no head and no owner, as a write after a drop leaves them. */
+const leftover = { md5: Schema.decodeSync(Md5)("1".repeat(32)), size: RANGE };
 const owner = {
   attachmentKey: "ABCD2345",
   itemKey: "WXYZ6789",
@@ -111,10 +113,13 @@ export async function run(): Promise<unknown> {
         if (read._tag === "Some" && read.value.byteLength === MIB) answered++;
       }
       times.sort((a, b) => a - b);
-      const unkept = yield* Effect.exit(store.keep(owner.itemKey, false));
+      yield* store.write(leftover, 0, bytes.slice(0, RANGE));
+      const evicted = yield* Effect.exit(
+        store.evict(0, { keptItems: [owner.itemKey], open: [] }),
+      );
       return {
         presence,
-        unkept: unkept._tag,
+        evictedLeftover: evicted._tag,
         equal: whole._tag === "Some" && equal(whole.value, bytes),
         answered,
         medianMs: (times[4]! + times[5]!) / 2,
@@ -140,7 +145,7 @@ export async function run(): Promise<unknown> {
     presence: reopened.presence,
     equal: reopened.equal,
     answered: reopened.answered,
-    unkept: reopened.unkept,
+    evictedLeftover: reopened.evictedLeftover,
     removed,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,

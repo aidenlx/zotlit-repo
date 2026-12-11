@@ -24,8 +24,8 @@ import {
  *   kept item is kept, also one that Zotero adds to it later.
  * - It is a device key of the vault (`app.saveLocalStorage`), so Obsidian Sync
  *   carries none of it to another device, and a store that the system cleared
- *   still knows what to download again. The store's `.kept` entries are its
- *   copy for eviction, written again at each fill.
+ *   still knows what to download again. Eviction reads the kept set from
+ *   this key at each call; the store keeps no copy of it.
  */
 export const KEPT_ITEMS_KEY = "zotlit-kept-items";
 

@@ -46,11 +46,8 @@ describe("the attachment store over RPC", () => {
       yield* store.write(file, 0, bytes.slice(0, 16));
       const whole = yield* store.read(file, 0, 32);
       const found = yield* store.find(owner.attachmentKey);
-      yield* store.keep(owner.itemKey, true);
-      const kept = yield* store.usage;
-      yield* store.keep(owner.itemKey, false);
-      yield* store.evict(0);
-      const evicted = yield* store.usage;
+      const kept = yield* store.usage([owner.itemKey]);
+      const evicted = yield* store.evict(0, { keptItems: [], open: [] });
       yield* store.open(file, owner);
       yield* store.write(file, 0, bytes);
       yield* store.drop(file);
@@ -61,7 +58,11 @@ describe("the attachment store over RPC", () => {
       expect(whole).toEqual(Option.some(bytes));
       expect(found).toEqual(Option.some({ file, owner }));
       expect(kept).toEqual({ kept: 32, notKept: 0 });
-      expect(evicted).toEqual({ kept: 0, notKept: 0 });
+      expect(evicted).toEqual({
+        freed: 32,
+        files: 1,
+        usage: { kept: 0, notKept: 0 },
+      });
       expect(dropped).toEqual(Option.none());
     }),
   );
@@ -69,7 +70,7 @@ describe("the attachment store over RPC", () => {
   it.effect("fails with StoreFailed for a key that is not a Zotero key", () =>
     Effect.gen(function* () {
       const store = yield* inProcessStore;
-      const error = yield* Effect.flip(store.keep("../kept", true));
+      const error = yield* Effect.flip(store.find("../ABCD2345"));
       expect(error._tag).toBe("StoreFailed");
     }),
   );

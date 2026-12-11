@@ -41,7 +41,7 @@ it.skipIf(!testElectron)(
       presence: [{ start: 0, end: SIZE }],
       equal: true,
       answered: 10,
-      unkept: "Success",
+      evictedLeftover: "Success",
       removed: { found: "None", presence: [], read: "None" },
       dead: "StoreFailed",
       readRoundTripMs: anyNumber,

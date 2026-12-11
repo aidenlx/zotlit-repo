@@ -65,18 +65,14 @@ export function storeOverClient(
     drop: Effect.fn("AttachmentStore.drop")(function* (file) {
       yield* call((rpc) => rpc.Drop({ file }));
     }),
-    keep: Effect.fn("AttachmentStore.keep")(function* (
-      itemKey: string,
-      kept: boolean,
-    ) {
-      yield* call((rpc) => rpc.Keep({ itemKey, kept }));
+    evict: Effect.fn("AttachmentStore.evict")(function* (limit, guard) {
+      return yield* call((rpc) =>
+        rpc.Evict({ limit, keptItems: guard.keptItems, open: guard.open }),
+      );
     }),
-    evict: Effect.fn("AttachmentStore.evict")(function* (limit: number) {
-      yield* call((rpc) => rpc.Evict({ limit }));
+    usage: Effect.fn("AttachmentStore.usage")(function* (keptItems) {
+      return yield* call((rpc) => rpc.Usage({ keptItems }));
     }),
-    usage: call((rpc) => rpc.Usage()).pipe(
-      Effect.withSpan("AttachmentStore.usage"),
-    ),
   };
 }
 

@@ -7,7 +7,7 @@ import type { ByteRange, StoreFailed } from "./store.ts";
 /**
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
- * It holds five kinds of entry, each named by the key it describes:
+ * It holds four kinds of entry, each named by the key it describes:
  *
  * - `<md5>`: the file's bytes at their own offsets. A range that was never
  *   written is a hole, so the file is only as long as its last written byte.
@@ -19,7 +19,6 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
  *   and the key of its top-level item, then the file name in UTF-8 and a
  *   newline that ends the record.
- * - `<itemKey>.kept`: empty; it exists while the item is kept on this device.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range
@@ -39,8 +38,7 @@ export type StoreEntry =
   | { readonly kind: "data"; readonly md5: Md5 }
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
-  | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
-  | { readonly kind: "kept"; readonly itemKey: ZoteroKey };
+  | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey };
 
 export interface FileHead {
   readonly size: number;
@@ -101,8 +99,6 @@ export function entryName(entry: StoreEntry): string {
       return entry.md5 + SUFFIX[entry.kind];
     case "owner":
       return `${entry.attachmentKey}.owner`;
-    case "kept":
-      return `${entry.itemKey}.kept`;
   }
 }
 
@@ -121,7 +117,6 @@ export function parseEntryName(name: string): StoreEntry | null {
   }
   if (!isZoteroKey(stem)) return null;
   if (suffix === ".owner") return { kind: "owner", attachmentKey: stem };
-  if (suffix === ".kept") return { kind: "kept", itemKey: stem };
   return null;
 }
 

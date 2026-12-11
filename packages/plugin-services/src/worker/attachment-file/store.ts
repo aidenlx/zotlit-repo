@@ -139,8 +139,14 @@ export class AttachmentStore extends Context.Service<
     ): Effect.Effect<void, StoreFailed>;
     /** Removes the bytes of `file` and each attachment that names it. */
     drop(file: FileIdentity): Effect.Effect<void, StoreFailed>;
-    keep(itemKey: string, kept: boolean): Effect.Effect<void, StoreFailed>;
-    evict(limit: number): Effect.Effect<void, StoreFailed>;
-    readonly usage: Effect.Effect<StoreUsage, StoreFailed>;
+    /**
+     * Removes the least recently opened files that are neither kept nor open
+     * until the files that are not kept use at most `limit` bytes.
+     */
+    evict(
+      limit: number,
+      guard: EvictionGuard,
+    ): Effect.Effect<Eviction, StoreFailed>;
+    usage(keptItems: readonly string[]): Effect.Effect<StoreUsage, StoreFailed>;
   }
 >()("zotlit/attachment-file/AttachmentStore") {}
