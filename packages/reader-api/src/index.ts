@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 7 } as const;
+export const READER_API = { major: 1, minor: 8 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -300,7 +300,12 @@ export interface ReaderHostContext {
 
 export interface ReaderSourceContext {
   readonly kind: SurfaceKind;
-  readonly source: { readonly key: string; readonly name: string };
+  /** `owner` is the source's `owner`, or null when it names none. */
+  readonly source: {
+    readonly key: string;
+    readonly name: string;
+    readonly owner: string | null;
+  };
   readonly view: View | null;
   readonly restored: boolean;
   unloading(): boolean;
