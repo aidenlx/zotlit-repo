@@ -53,6 +53,8 @@ Use Worktrunk so the repository hooks bootstrap dependencies. Create a worktree 
 
 A PR that changes an interaction has a section "试用", written by the owner: what is new, where to find it, how to try it, and what to expect. The maintainer tries it after the merge; the merge does not wait.
 
+The `site` check compares a product PR with the site in `zotlit-site`. A `zotlit-site` branch with the same name as the PR branch is the pair of the PR. When the PR changes an interface file and the site needs no change, write the reason in a section "网站" of the PR description. A push to the pair does not start the check. Run the check again after the Preview build of the pair. [The site check](CONTRIBUTING.md#the-site-check) lists the three failures.
+
 A deploy is an action that reaches users: a merge into `stable`, the approval of a plugin release in the environment `release`, or a cloud production deploy. Each is the maintainer's own action. CI updates beta.zotlit.com after a merge into `next`; that is integration, not a deploy. Agents run no deploy command.
 
 ## Effect
