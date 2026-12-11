@@ -2,9 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { format } from "node:util";
-import yargs from "yargs";
-import { hideBin } from "yargs/helpers";
+import { format, parseArgs } from "node:util";
 
 import {
   packageRoot,
@@ -21,28 +19,26 @@ import {
   startBenchServer,
 } from "./server.ts";
 
-const args = await yargs(hideBin(process.argv))
-  .scriptName("replica-benchmark")
-  .version(false)
-  .option("label", { type: "string" })
-  .option("runs", { type: "string", default: "3" })
-  .option("items", { type: "string", default: "50000" })
-  .option("changed", { type: "string", default: "5000" })
-  .option("daily", { type: "string", default: "100" })
-  .option("cases", { type: "string", default: "" })
-  .option("target", { type: "string", default: "ios" })
-  .option("host", { type: "string" })
-  .option("port", { type: "string", default: "8765" })
-  .option("vault", { type: "string", default: "Test" })
-  .option("vault-id", { type: "string" })
-  .option("keep-serving", { type: "boolean", default: false })
-  .option("matrix", { type: "string", default: "perceived" })
-  .option("profiles", { type: "string", default: "small" })
-  .option("scale", { type: "string", default: "1" })
-  .option("interact-ops", { type: "string" })
-  .help()
-  .strict()
-  .parseAsync();
+const { values: args } = parseArgs({
+  options: {
+    label: { type: "string" },
+    runs: { type: "string", default: "3" },
+    items: { type: "string", default: "50000" },
+    changed: { type: "string", default: "5000" },
+    daily: { type: "string", default: "100" },
+    cases: { type: "string", default: "" },
+    target: { type: "string", default: "ios" },
+    host: { type: "string" },
+    port: { type: "string", default: "8765" },
+    vault: { type: "string", default: "Test" },
+    "vault-id": { type: "string" },
+    "keep-serving": { type: "boolean", default: false },
+    matrix: { type: "string", default: "perceived" },
+    profiles: { type: "string", default: "small" },
+    scale: { type: "string", default: "1" },
+    "interact-ops": { type: "string" },
+  },
+});
 const label =
   args.label ??
   execFileSync(

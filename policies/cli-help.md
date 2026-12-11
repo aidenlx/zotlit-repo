@@ -2,7 +2,7 @@
 
 ## Node.js scripts
 
-Build the yargs epilogue from the same constants the handlers run.
+Use yargs for argument parsing. The epilogue carries the detailed reference, built from the same constants the handlers run — agents read `--help` for the full contract.
 
 ## Obsidian CLI
 
