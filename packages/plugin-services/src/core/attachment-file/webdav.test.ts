@@ -331,6 +331,75 @@ describe("makeWebDav", () => {
   );
 
   it.effect(
+    "asks nothing of the server for a key that is not an item key",
+    () =>
+      Effect.gen(function* () {
+        const stand = standWith([{ bytes: PDF }]);
+        const keys = [
+          "../WEBDA",
+          "WEB/DAV2",
+          "WE%2fDAV",
+          "WEBDAV2?",
+          "WEBDAV2#",
+        ];
+        const reasons = yield* Effect.forEach(
+          keys,
+          (key) => reasonOf(stand, attachment(PDF, { key })),
+          { concurrency: 1 },
+        );
+        expect({ reasons, requests: stand.stand.requests.length }).toEqual({
+          reasons: keys.map(() => ({ kind: "not-in-source" })),
+          requests: 0,
+        });
+      }),
+  );
+
+  it.effect(
+    "fails a 206 that names another range than the one asked for, or holds another length",
+    () =>
+      Effect.gen(function* () {
+        const failure = (options: DavStandOptions) =>
+          Effect.flip(
+            located(standWith([{ bytes: PDF }], options), attachment(PDF)),
+          ).pipe(Effect.map(({ reason, message }) => ({ reason, message })));
+        const zip = (
+          answer: (asked: {
+            readonly file: Uint8Array;
+            readonly start: number;
+            readonly end: number;
+          }) => { readonly contentRange: string; readonly body: Uint8Array },
+        ): DavStandOptions => ({
+          partial: ({ path, ...asked }) =>
+            path.endsWith(".zip") ? answer(asked) : null,
+        });
+        expect({
+          otherRange: yield* failure(
+            zip(({ file, start, end }) => ({
+              contentRange: `bytes ${start - 1}-${end - 1}/${file.length}`,
+              body: file.subarray(start - 1, end),
+            })),
+          ),
+          shorter: yield* failure(
+            zip(({ file, start, end }) => ({
+              contentRange: `bytes ${start}-${end}/${file.length}`,
+              body: file.subarray(start, end),
+            })),
+          ),
+        }).toEqual({
+          otherRange: {
+            reason: "failed",
+            message:
+              "The WebDAV server answered another range than the one asked for",
+          },
+          shorter: {
+            reason: "failed",
+            message: "The WebDAV server sent another length than its range",
+          },
+        });
+      }),
+  );
+
+  it.effect(
     "holds a small multiple of the range at once for a 64 MiB file, and asks no request for more than the range",
     () =>
       Effect.gen(function* () {

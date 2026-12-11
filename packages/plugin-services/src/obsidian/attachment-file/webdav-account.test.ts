@@ -89,4 +89,29 @@ describe("WebDavAccount", () => {
         });
       }),
   );
+
+  it.effect(
+    "names the password as missing when its secret is not in the keychain or is empty",
+    () =>
+      Effect.gen(function* () {
+        const device = new Map<string, unknown>([
+          [WEBDAV_KEYS.address, "https://dav.example.org/dav"],
+          [WEBDAV_KEYS.user, "reader"],
+        ]);
+        const readiness = (secrets: ReadonlyMap<string, string>) =>
+          Effect.flatMap(WebDavAccount, ({ readiness: r }) => r).pipe(
+            Effect.provide(accountOf(device, secrets)),
+          );
+        const none = yield* readiness(new Map());
+        device.set(WEBDAV_KEYS.password, "dav-password");
+        const gone = yield* readiness(new Map());
+        const empty = yield* readiness(new Map([["dav-password", ""]]));
+        const missing = { kind: "setup", missing: ["password"] };
+        expect({ none, gone, empty }).toEqual({
+          none: missing,
+          gone: missing,
+          empty: missing,
+        });
+      }),
+  );
 });

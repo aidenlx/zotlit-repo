@@ -132,4 +132,13 @@ describe("zipPlanOf and entryReader", () => {
       notAHeader: "outside",
     });
   });
+
+  it("refuses a local header whose name and extra field reach past the entry's span", () => {
+    const zip = zipOf([{ bytes: PDF }]);
+    new DataView(zip.buffer).setUint16(28, 0xff_ff, true);
+    const found = dataOf(zip, planned(zip), 1024);
+    expect(found instanceof Uint8Array ? "read" : found).toEqual({
+      kind: "outside",
+    });
+  });
 });

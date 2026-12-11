@@ -48,6 +48,7 @@ import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts"
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import type { DavStandOptions } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
 import {
   davStand,
   propXml,
@@ -1932,34 +1933,78 @@ const DAV_MD5 = Schema.decodeSync(Md5)(
   createHash("md5").update(DAV_PDF).digest("hex"),
 );
 
+/** A WebDAV server that holds DAV_PDF as the file of FIRST. */
+const davWith = (options: DavStandOptions = {}) => {
+  const dav = davStand(options);
+  dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: DAV_PDF }]));
+  dav.files.set(`${FIRST}.prop`, propXml(DAV_MD5));
+  return dav;
+};
+
+/** The user's WebDAV server `dav` as the source of each file, which the library names as DAV_PDF. */
+function davSource(dav: ReturnType<typeof davStand>): FileSyncSource {
+  const webdav = makeWebDav(requestUrlHttpClient(dav.send), 64 * 1024);
+  const access = {
+    root: dav.root as WebDavRoot,
+    user: Redacted.make("reader"),
+    password: Redacted.make("s3cret pass"),
+  };
+  return {
+    id: "webdav",
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: ({ key }) =>
+      webdav.locate(access, {
+        key,
+        linkMode: 0,
+        file: { md5: DAV_MD5, size: null },
+        name: `${key}.pdf`,
+      }),
+  };
+}
+
+it.effect(
+  "stops a WebDAV item with the notice of the user's server when it cannot be reached, before or during the download",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const stops = yield* Effect.forEach(
+        [{ offline: true }, { offlineFrom: 4 }],
+        (options) =>
+          Effect.gen(function* () {
+            const t = yield* keepWith({
+              sources: [davSource(davWith(options))],
+              device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+            });
+            const keep = someKeep(t.keep);
+            yield* keep.keep(ITEM);
+            yield* settled(keep);
+            return {
+              status: keep.status(ITEM),
+              notice: titles(t.notifier).at(-1),
+            };
+          }),
+        { concurrency: 1 },
+      );
+      const stop = {
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "webdav-offline" },
+        },
+        notice: m.keep_stop_webdav_offline(),
+      };
+      expect(stops).toEqual([stop, stop]);
+    }),
+);
+
 it.effect(
   "keeps an item of My Library from the user's WebDAV server with the code of any whole source, and stores the file whole",
   () =>
     Effect.gen(function* () {
       serveR2();
-      const dav = davStand();
-      dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: DAV_PDF }]));
-      dav.files.set(`${FIRST}.prop`, propXml(DAV_MD5));
-      const webdav = makeWebDav(requestUrlHttpClient(dav.send), 64 * 1024);
-      const access = {
-        root: dav.root as WebDavRoot,
-        user: Redacted.make("reader"),
-        password: Redacted.make("s3cret pass"),
-      };
-      const source: FileSyncSource = {
-        id: "webdav",
-        shape: "whole",
-        need: Effect.succeed(null),
-        locate: ({ key }) =>
-          webdav.locate(access, {
-            key,
-            linkMode: 0,
-            file: { md5: DAV_MD5, size: null },
-            name: `${key}.pdf`,
-          }),
-      };
+      const dav = davWith();
       const t = yield* keepWith({
-        sources: [source],
+        sources: [davSource(dav)],
         device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
       });
       const keep = someKeep(t.keep);
