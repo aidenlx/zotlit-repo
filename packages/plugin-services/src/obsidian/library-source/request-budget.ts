@@ -146,7 +146,7 @@ export const REQUEST_BUDGET = {
       "Connections to the Zotero stream in 6 hours of TestClock: an active user, the stream closes each subscription with 4403, and each sync fails",
   },
   "change each 10 minutes, each sync fails, 2 h, syncs": {
-    budget: 17,
+    budget: 16,
     measures:
       "Syncs that LibrarySource starts in 2 hours of TestClock: an active user, the stream subscribed, a change each 10 minutes, and each sync fails",
   },
@@ -156,7 +156,7 @@ export const REQUEST_BUDGET = {
       "Connections to the Zotero stream in 2 hours of TestClock: an active user, the stream subscribed, a change each 10 minutes, and each sync fails",
   },
   "change each 10 minutes, each sync fails, 6 h, syncs": {
-    budget: 45,
+    budget: 44,
     measures:
       "Syncs that LibrarySource starts in 6 hours of TestClock: an active user, the stream subscribed, a change each 10 minutes, and each sync fails",
   },

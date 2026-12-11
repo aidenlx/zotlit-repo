@@ -22,7 +22,7 @@ const setup = Effect.fn("setup")(function* (options: {
     if (gate) yield* Deferred.await(gate);
     if (fails) return yield* Effect.fail("offline" as const);
   });
-  yield* runSyncSchedule(sync, {
+  yield* runSyncSchedule(() => sync, {
     active: SubscriptionRef.changes(active),
     stream: Stream.fromQueue(signals),
     synced: SubscriptionRef.changes(synced),

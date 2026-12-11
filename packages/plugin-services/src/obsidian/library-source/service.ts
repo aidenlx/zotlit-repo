@@ -836,11 +836,12 @@ const makeLibrarySource = (
         return started && now ? Effect.asVoid(beginSync(now)) : Effect.void;
       });
 
-    const syncStep = (scheduled: boolean) =>
+    const syncStep = (scheduled: boolean, onJoin: Effect.Effect<void>) =>
       Effect.gen(function* () {
         if (!facade) return;
         const joined = runs.current(running?.client ?? null);
-        if (joined) return yield* Deferred.await(joined.done);
+        if (joined)
+          return yield* Effect.andThen(onJoin, Deferred.await(joined.done));
         const entry = yield* enqueue(
           Effect.gen(function* () {
             const refusal = (yield* status.get).kind;
@@ -934,7 +935,7 @@ const makeLibrarySource = (
           )
         : Stream.empty;
       yield* Effect.forkScoped(
-        runSyncSchedule(syncStep(true), {
+        runSyncSchedule((onJoin) => syncStep(true, onJoin), {
           active: SubscriptionRef.changes(active),
           stream: changes,
           synced: SubscriptionRef.changes(goodSyncs),
@@ -969,7 +970,7 @@ const makeLibrarySource = (
       },
     );
 
-    const syncNow = syncStep(false).pipe(
+    const syncNow = syncStep(false, Effect.void).pipe(
       Effect.withSpan("LibrarySource.syncNow"),
     );
 

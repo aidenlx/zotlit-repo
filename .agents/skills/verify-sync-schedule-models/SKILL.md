@@ -12,7 +12,7 @@ ZotLit reads the library of a user from the Zotero Web API of another organisati
 
 ## The promises
 
-Each rule is one promise to the user. Read [promises.md](promises.md) before you judge a change: the promises, their harms and bounds, the two code defects of `next` (RecoveryWaits, ChangeServed), the actions that can break each rule, and the ghosts of the promises.
+Each rule is one promise to the user. Read [promises.md](promises.md) before you judge a change: the promises, their harms and bounds, the two defects of 2a6fcfbd0 that are fixed (RecoveryWaits, ChangeServed), the actions that can break each rule, and the ghosts of the promises.
 
 ## Covered code
 
@@ -20,8 +20,8 @@ Sync commit: `11ed5264a` on `next`. At this commit the models describe the code 
 
 | Model | File | What the model describes |
 | --- | --- | --- |
-| SyncSchedule | `schedule.ts` | `runSyncSchedule`: the Plan (`due`, `active`, `subscribed`, `failures`), the first `run`, the loop `until(due && active)`, the 60-minute fiber (`NO_STREAM_INTERVAL`), the recovery fiber (`recoveryDelay`, `RECOVERY_DELAY`, `LONGEST_RECOVERY_DELAY`), the synced fiber |
-| SyncSchedule | `service.ts` | `syncStep` (a due sync joins the running sync through `runs.current`), `beginSync` (`goodSyncs` + 1 after a good sync), `syncNow`, and the wiring of `userActivity`, `libraryStream` and `runSyncSchedule(syncStep(true), …)` |
+| SyncSchedule | `schedule.ts` | `runSyncSchedule`: the Plan (`due`, `changed`, `active`, `subscribed`, `failures`), the first `run`, the loop `until(due && active)` and its `onJoin`, the 60-minute fiber (`NO_STREAM_INTERVAL`), the recovery fiber (`recoveryDelay`, `RECOVERY_DELAY`, `LONGEST_RECOVERY_DELAY`, `failuresAtFire`), the synced fiber |
+| SyncSchedule | `service.ts` | `syncStep` (a due sync joins the running sync through `runs.current`, after `onJoin`), `beginSync` (`goodSyncs` + 1 after a good sync), `syncNow`, and the wiring of `userActivity`, `libraryStream` and `runSyncSchedule((onJoin) => syncStep(true, onJoin), …)` |
 | SyncSchedule | `sync-run.ts` | `makeSyncRuns`: `begin` and `current`, one sync of a Worker at a time |
 | LibraryStream; SyncSchedule as signals | `library-stream.ts` | `session`: `handle` (`subscriptionsCreated`, `changed` after a failure), the loop of `connection`, `delayAfter` (`FIRST_RETRY`, `LONGEST_RETRY`, `RATE_LIMIT_WAIT`), the reset of `failures` after a subscription of `LONGEST_RETRY`, the `invalidKey` wait on `ports.synced`, `waitFor(ports.active)` |
 | both | `activity.ts` | `userActivity`, as a free on and off |
@@ -46,7 +46,7 @@ Read each run folder with the pstack `/statechart` skill; its `report.md` gives 
 2. Change the model from the code, before you run it. A green run before this step proves nothing. One indivisible step of the code stays one action. Where the code allows two orders, enable both actions and let the check try both. An action that starts a sync or a connection, or makes a sync due, writes the variable of each rule that guards it (the cause, `active`, the wait, the window), also where a guard of the code keeps it true: then a removed guard breaks the rule. Keep the table of promises.md in step. A changed wait must stay a whole number of steps (5 minutes in SyncSchedule, 10 seconds in LibraryStream); for a wait that is not, make the step smaller and say what that costs.
 3. Change a rule only for a promise that changed on purpose. Never weaken a rule or a model to make a run pass.
 4. When a bound moves, up or down (its neg row then holds), lower its constant until the bound config breaks: the last value that holds is the bound, and its neg row takes that value minus 1. Change the numbers in promises.md and MANIFEST.md.
-5. Update MANIFEST.md for each config whose role or expected verdict changes, and run the two models. The design row does not check RecoveryWaits and ChangeServed: for a change that touches one, read its `-fixed` row, and check that its defect row breaks on the path of promises.md. Then run `pnpm exec oxfmt packages/plugin-services/models/MANIFEST.md`.
+5. Update MANIFEST.md for each config whose role or expected verdict changes, and run the two models. For a change that touches RecoveryWaits or ChangeServed, check that its neg control of 2a6fcfbd0 breaks on the path of promises.md. Then run `pnpm exec oxfmt packages/plugin-services/models/MANIFEST.md`.
 6. When the check passes, break the new code the way the rule guards against, and confirm that a neg control breaks the rule. Add one when none does.
 7. Move the sync commit to a commit on `next` only after you confirmed that the models describe the code there.
 
@@ -57,7 +57,7 @@ Replay the shortest path against the code, one action at a time. `schedule.test.
 - A step that cannot happen in the code means the model is wrong. Fix the model from the code and say what was wrong.
 - When every step can happen, the code has a defect. Report the path in the code's words and the harm in one sentence. Change product code only when the user asks.
   - A defect in a change under review: report it to the author, and keep the model edit out of `next` until the change is fixed. A broken bound rule is the report; there is no new bound to find.
-  - A defect in code that is on `next`: keep the model edit, add a constant whose code value keeps the defect, and record a code defect row that checks only the broken rule and a `-fixed` row that sets the proposed fix, as SyncSchedule-defect-rearm and SyncSchedule-defect-join do. Move the broken rule out of the design row, so that the design row still checks every other rule on the code.
+  - A defect in code that is on `next`: keep the model edit, add a constant whose code value keeps the defect, and record a code defect row that checks only the broken rule and a `-fixed` row that sets the proposed fix. Move the broken rule out of the design row, so that the design row still checks every other rule on the code. When the fix lands, set the constant to the fixed value in each row, check the rule in the design row again, make the code defect row a neg control named after the commit of the defect, and delete the `-fixed` row, as SyncSchedule-neg-2a6fcfbd0-rearm and SyncSchedule-neg-2a6fcfbd0-join show.
 
 A config that expects `breaks` and now holds has lost its ability to fail: find what made the rule unreachable before you change the Expected column.
 

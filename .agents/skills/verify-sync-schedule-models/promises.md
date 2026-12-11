@@ -12,12 +12,12 @@ Each rule of SyncSchedule and LibraryStream is one promise to the user. The harm
 
 TimersMerge and OneSyncAtReturn are not promises: they hold the notes of the verifier of #1117, and their observation rows break them on purpose.
 
-## Code defects
+## Fixed defects
 
-The code on `next` breaks two rules. Each has a code defect row that breaks the rule and a `-fixed` row that holds with the proposed fix (MANIFEST.md):
+The code of 2a6fcfbd0 (#1117) broke two rules. The code now keeps both, and a neg control sets the code of 2a6fcfbd0 and breaks each rule (MANIFEST.md):
 
-- **RecoveryWaits** (SyncSchedule-defect-rearm): a sync fails during a recovery wait. When the recovery fires, `until((now) => now.failures !== failures)` passes at once, so the fiber waits again from the fire with the count of that moment. The next recovery comes one doubling early (10 minutes after the third failure in a row, not 20), and at 60-minute waits a second recovery fires with no failure after the first.
-- **ChangeServed** (SyncSchedule-defect-join): the stream reports a change during Sync now. The loop takes `due`, `syncStep(true)` joins `runs.current`, the sync that began before the change, and `due` is cleared. No sync begins after the change until the next cause.
+- **RecoveryWaits** (SyncSchedule-neg-2a6fcfbd0-rearm): a sync fails during a recovery wait. When the recovery fires, `until((now) => now.failures !== failures)` passes at once, so the fiber waits again from the fire with the count of that moment. The next recovery comes one doubling early (10 minutes after the third failure in a row, not 20), and at 60-minute waits a second recovery fires with no failure after the first. The fix: the fire writes `due` and reads `failuresAtFire` in one `SubscriptionRef.modify`, and the fiber waits for `failures !== failuresAtFire`. A read after the write can miss a failure of the recovery sync, and then no recovery waits.
+- **ChangeServed** (SyncSchedule-neg-2a6fcfbd0-join): the stream reports a change during Sync now. The loop takes `due`, `syncStep(true)` joins `runs.current`, the sync that began before the change, and `due` is cleared. No sync begins after the change until the next cause. The fix: the Plan records `changed` with `due`, and when `syncStep(true)` joins a sync, `onJoin` sets both again, so the loop begins its own sync when the joined sync ends and the user is active. A join for the timer or a recovery sets nothing.
 
 ## The actions that can break each rule
 
@@ -27,8 +27,8 @@ An action that starts a sync or a connection, or makes a sync due, writes the va
 | --- | --- |
 | SyncHasCause | LoopTakesDue: SyncSchedule-neg-timerWhileSubscribed |
 | OneRecovery | SyncEnds (a failed run forks a recovery): SyncSchedule-neg-ef2184d02 |
-| RecoveryWaits | RecoveryFires: SyncSchedule-defect-rearm; ForkedRecoveryFires: SyncSchedule-neg-ef2184d02 |
-| ChangeServed | SyncEnds: SyncSchedule-defect-join, SyncSchedule-neg-dueAfterRun |
+| RecoveryWaits | RecoveryFires: SyncSchedule-neg-2a6fcfbd0-rearm; ForkedRecoveryFires: SyncSchedule-neg-ef2184d02 |
+| ChangeServed | SyncEnds: SyncSchedule-neg-2a6fcfbd0-join, SyncSchedule-neg-dueAfterRun |
 | InactiveNoSync | LoopTakesDue: SyncSchedule-neg-dueIgnoresActive |
 | HourBound | LoopTakesDue: SyncSchedule-neg-bound, SyncSchedule-neg-ef2184d02-bound |
 | TimersMerge, OneSyncAtReturn | LoopTakesDue: SyncSchedule-obs-timers, SyncSchedule-obs-return |
@@ -60,4 +60,4 @@ A ghost is a variable of the promise side. A ghost that reads a variable or an o
 | The windows (both models) | No: they count the syncs, connections and `changed` that the code makes, at the action that makes each one. |
 | SyncSchedule `ownSyncThisMoment`, `atReturn` | Notes of a verifier, not promises. |
 
-A scratch model of each fix breaks its rule, and the model before the fix holds: `delayAfter` without the doubling (BackoffKept), a Plan that does not record `subscribed` and a timer that runs on (SyncHasCause), `recoveryDelay` without the doubling (RecoveryWaits, in SyncSchedule-defect-rearm-fixed).
+A scratch model of each fix breaks its rule, and the model before the fix holds: `delayAfter` without the doubling (BackoffKept), a Plan that does not record `subscribed` and a timer that runs on (SyncHasCause), `recoveryDelay` without the doubling (RecoveryWaits, in SyncSchedule-design).
