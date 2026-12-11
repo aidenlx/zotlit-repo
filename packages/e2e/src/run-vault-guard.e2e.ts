@@ -40,6 +40,33 @@ describe.skipIf(!reachable)("Run Vault Guard", () => {
     expect(await shown()).toEqual({ tab: false, file: false });
   });
 
+  const sidebarViews = () =>
+    obRun(
+      run.vaultId,
+      ({ app }) =>
+        app.workspace
+          .getLeavesOfType("zotero-annotation-view")
+          .filter((leaf) => leaf.getRoot() === app.workspace.rightSplit).length,
+    );
+  const counts: number[] = [];
+
+  it.fails("fails after it opens a sidebar view", async () => {
+    counts.push(await sidebarViews());
+    await obRun(run.vaultId, async ({ app }) => {
+      await app.workspace
+        .getRightLeaf(true)!
+        .setViewState({ type: "zotero-annotation-view" });
+    });
+    counts.push(await sidebarViews());
+    throw new Error("The case fails here");
+  });
+
+  it("starts the next case without the sidebar view", async () => {
+    const [before] = counts;
+    expect(counts).toEqual([before, before! + 1]);
+    expect(await sidebarViews()).toBe(before);
+  });
+
   const note = { from: "Scan target.md", to: "Moved by a failed case.md" };
   const rename = (from: string, to: string) =>
     obRun(

@@ -4,10 +4,9 @@ The Android journey runs on an emulator of the Mac ([Android journey](src/mobile
 
 ## Edit a journey
 
-1. Use `registerEndToEndRunHooks()` for the shared Fixture. A file that opens its own vault registers `registerRunVaultGuard` for that vault.
-2. Run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone.
-3. Read the evidence directory printed by the launcher. For a run started by another tool, give it a dedicated `ZOTLIT_E2E_RESULTS` directory. Concurrent runs can move the `latest` link. When a case fails, run it at most 3 times without a code change (`--repeat=3` does this in one start), then decide from the evidence of a failed run.
-4. Rerun the complete changed file after the focused case passes.
+1. Run `pnpm e2e --project=desktop src/<area>.e2e.ts`. Use `--project=paired` for Zotero interaction. Each paired area file sets up its own Zotero session, so it runs alone.
+2. Read the evidence directory printed by the launcher. For a run started by another tool, give it a dedicated `ZOTLIT_E2E_RESULTS` directory. Concurrent runs can move the `latest` link. When a case fails, run it at most 3 times without a code change (`--repeat=3` does this in one start), then decide from the evidence of a failed run.
+3. Rerun the complete changed file after the focused case passes.
 
 ### Inspect a held run
 

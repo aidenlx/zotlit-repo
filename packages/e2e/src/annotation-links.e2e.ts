@@ -151,6 +151,7 @@ async function insertFromCard(
             ).contentEl.querySelector<HTMLElement>(cardSelector),
           () => "The Annotation card did not render",
         );
+        await page.stands(more, "the card menu button");
         const menu = await page.menu("the card menu", () => more.click());
         menu.press("Insert into note");
         await until(
@@ -502,6 +503,7 @@ async function follow({
             inline: "nearest",
             behavior: "instant",
           });
+          await page.stands(link, "the page chip");
           const box = link.getBoundingClientRect();
           link.dispatchEvent(
             new MouseEvent("click", {

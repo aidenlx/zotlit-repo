@@ -21,6 +21,7 @@ import {
   checkNoSubmodules,
 } from "#agent-doc-structure";
 import { checkSkill, coversSkill, SKILL_CEILINGS } from "#agent-guide-size";
+import { checkFixturePages } from "#fixture/vault-pages";
 import { getWorkspaceRoot } from "#package-roots";
 
 const root = await getWorkspaceRoot(import.meta.dirname);
@@ -148,6 +149,7 @@ failures.push(
   ...checkFeatureRecipes(tracked, readText),
   ...checkAdrNames(tracked),
   ...checkNoSubmodules(index),
+  ...checkFixturePages(tracked, readText),
 );
 
 if (failures.length > 0) {
