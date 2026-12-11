@@ -29,6 +29,7 @@ import type {
 import {
   isLanguagePackFileName,
   isSupportedLanguagePackFormatter,
+  LANGUAGE_PACK_FORMATTERS,
   parseNumericLiteral,
 } from "./core/language-pack.ts";
 import { validateLanguagePack } from "./core/validation.ts";
@@ -1043,7 +1044,11 @@ function normalizeExpression(
 
   if (expression.annotation === undefined) return argument;
   if (!isSupportedLanguagePackFormatter(expression.annotation.name)) {
-    return unsupported(bundleId, `formatter "${expression.annotation.name}"`);
+    return unsupported(
+      bundleId,
+      `formatter "${expression.annotation.name}"`,
+      `Use ${new Intl.ListFormat("en", { type: "disjunction" }).format(LANGUAGE_PACK_FORMATTERS)}.`,
+    );
   }
 
   const options = Object.fromEntries(
@@ -1103,10 +1108,14 @@ function safeLocalName(bundleId: string): string {
   return isIdentifier(replaced) ? replaced : `_${replaced}`;
 }
 
-function unsupported(bundleId: string, construct: string): never {
+function unsupported(
+  bundleId: string,
+  construct: string,
+  remedy?: string,
+): never {
   throw new LanguagePackCompilerError(
     bundleId,
-    `Unsupported ${construct} in message "${bundleId}"`,
+    `Unsupported ${construct} in message "${bundleId}"${remedy === undefined ? "" : `. ${remedy}`}`,
   );
 }
 

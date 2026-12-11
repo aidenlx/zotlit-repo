@@ -102,15 +102,7 @@ Declarations run in source order:
 Matching is evaluated in source order. Use literal matches where needed and
 `*` as the catch-all.
 
-### Supported formatters
-
-| Formatter | Runtime |
-| --- | --- |
-| `plural` | `Intl.PluralRules` |
-| `number` | `Intl.NumberFormat` |
-| `datetime` | `Intl.DateTimeFormat` |
-
-Examples:
+### Formatter examples
 
 ```json
 {
@@ -137,9 +129,6 @@ Examples:
 ```
 
 Use an explicit `timeZone` when output must be stable across environments.
-
-Markup, unknown declarations, unknown expressions, and unknown formatters are
-rejected by the compiler.
 
 ## Locale behavior
 
