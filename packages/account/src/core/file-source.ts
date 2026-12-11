@@ -2,6 +2,7 @@ import { Clock, Effect, Layer, Semaphore } from "effect";
 import type { HttpClientError } from "effect/http";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
+import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type {
   AttachmentFileAnswer,
   RangedSource,
@@ -77,8 +78,17 @@ export const openCloudFile = Effect.fnUntraced(function* (
         if (next.file.md5 !== md5 || next.file.size !== size)
           return yield* failed("changed", "The file changed in ZotLit Cloud.");
         current = next.file;
+        yield* Effect.logDebug("Renewed the address of a ZotLit Cloud file");
         return current;
-      }),
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logDebug(
+            "Could not renew the address of a ZotLit Cloud file",
+          ).pipe(Effect.annotateLogs({ reason: error.reason })),
+        ),
+        Effect.annotateLogs({ key, md5 }),
+        withLogCategory("account"),
+      ),
     );
 
   const fresh = Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -138,3 +148,28 @@ export const openCloudFile = Effect.fnUntraced(function* (
   };
   return { kind: "file", source, name: location.file.name };
 });
+
+/**
+ * The ranged source of the file that ZotLit Cloud holds for `key` now, or the
+ * reason that a read of it fails: the network of a file the store already
+ * names, asked for only when a read needs it.
+ */
+export const cloudSource = (
+  files: AccountFiles,
+  key: string,
+): Effect.Effect<RangedSource, SourceReadFailed, HttpClient.HttpClient> =>
+  openCloudFile(files, key).pipe(
+    Effect.catch((error) =>
+      failed("failed", `ZotLit Cloud gave no address: ${error._tag}`),
+    ),
+    Effect.flatMap((answer) =>
+      answer.kind === "unavailable"
+        ? failed(
+            RENEWAL_REFUSED[answer.reason.kind],
+            `ZotLit Cloud gave no address: ${answer.reason.kind}`,
+          )
+        : answer.source.kind === "ranged"
+          ? Effect.succeed(answer.source)
+          : failed("failed", "ZotLit Cloud gave no ranged source."),
+    ),
+  );

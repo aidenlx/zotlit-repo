@@ -17,11 +17,14 @@ export {
 } from "./local-write.ts";
 export {
   Collection,
+  Count,
   CslItem,
   Group,
   isSingleFieldCreator,
   Item,
   KeyDescription,
+  Md5,
+  storedFileFacts,
   VersionMap,
 } from "./object.ts";
 export type {
@@ -32,6 +35,18 @@ export type {
   Tag,
 } from "./object.ts";
 export { Source } from "./source.ts";
+export {
+  connectStream,
+  InvalidStreamEvent,
+  STREAM_ORIGIN,
+  StreamCloseReasons,
+  StreamClosed,
+  StreamCommand,
+  StreamEvent,
+  StreamMessages,
+  topicLibrary,
+} from "./stream.ts";
+export type { StreamCloseReason, StreamConnection } from "./stream.ts";
 export { DeletionList, SettingList, WebApi } from "./web-api.ts";
 
 export const ZoteroWebApi =

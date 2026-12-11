@@ -83,7 +83,7 @@ it.effect(
 );
 
 it.effect(
-  "answers Open on an attachment of a group library with a notice that offers the item on zotero.org in the browser",
+  "answers Open on an attachment of a group library, which reads from Zotero storage, with the need of an API key and the item on zotero.org in the browser",
   () => {
     const notifier = testNotifier();
     const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -107,7 +107,7 @@ it.effect(
       );
       expect(open).not.toHaveBeenCalled();
       const notice = noticeContentOf(notifier.notices[0]?.messages[0]);
-      expect(notice.title).toBe(m.notice_open_mobile_group_library());
+      expect(notice.title).toBe(m.notice_open_mobile_no_api_key());
       expect(notice.actions?.map(({ label }) => label)).toEqual([
         m.notice_open_mobile_web_action(),
       ]);
@@ -243,6 +243,7 @@ it("runs the features' handles and start-up hooks of the Mobile host on its star
   expect(commands.length).toBeGreaterThan(0);
   expect(commands).toContain("insert-citation");
   expect(commands).toContain("open-library-view");
+  expect(commands).toContain("note-quick-switcher");
   expect(ribbons).toEqual([ZOTLIT_MARK_ICON]);
   expect(editorSuggests).toHaveLength(1);
   expect(menus.fileMenu).toHaveLength(mobileHost.fileMenu.length);

@@ -1,12 +1,16 @@
 import type { ZoteroDatabase } from "#client/database.ts";
-import type { Attachment } from "#lib/zt-attach.ts";
+import type { Attachment, AttachmentFile } from "#lib/zt-attach.ts";
 import { sql } from "drizzle-orm";
+import { Schema } from "effect";
 
+import { Count, Md5 } from "@zotlit/zotero-api";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
 import type { FindManyOptions, QueryRow } from "./_shared.ts";
 import { defineQuery, defineKeyedQuery, itemIDOfKey } from "./_shared.ts";
 import { libraryGroupID } from "./libraries.ts";
+
+import { readDatabaseLayout } from "#layout/index.ts";
 
 const attachmentFindOptions = {
   columns: {
@@ -199,4 +203,53 @@ export function getAttachmentByItemId(
 ): Attachment | null {
   const row = attachmentByItemIdQuery.prepared(db).all({ itemID })[0];
   return row ? toAttachment(row) : null;
+}
+
+const attachmentFileQuery = defineQuery<{ libraryID: number; key: string }>()(
+  (db, { placeholder }, { sizes }: { sizes: boolean }) =>
+    db.query.itemAttachments.findMany({
+      columns: { storageHash: true, storageModTime: true },
+      where: {
+        RAW: (attachment) =>
+          itemIDOfKey(
+            attachment.itemID,
+            placeholder("libraryID"),
+            sql`= ${placeholder("key")}`,
+          ),
+        item_itemID: { deletedItem: false },
+      },
+      extras: {
+        size: (attachment) =>
+          sizes
+            ? sql<
+                number | null
+              >`(select size from replicaFileSizes as s where s.itemID = ${attachment.itemID})`.mapWith(
+                Number,
+              )
+            : sql<number | null>`null`,
+      },
+    }),
+);
+
+const isMd5 = Schema.is(Md5);
+const isCount = Schema.is(Count);
+
+/**
+ * The file that the library names for the attachment `key`, or `null` when
+ * it names none: the attachment is missing or in the trash, or its md5 or
+ * mtime is not known. The size is read only on a copy that keeps sizes (the
+ * Web Library Replica).
+ */
+export function getAttachmentFile(
+  db: ZoteroDatabase,
+  libraryID: number,
+  key: string,
+): AttachmentFile | null {
+  const sizes = readDatabaseLayout(db).has("replicaFileSizes", "size");
+  const row = attachmentFileQuery
+    .prepared(db, { sizes })
+    .all({ libraryID, key })[0];
+  if (!row || !isMd5(row.storageHash) || !isCount(row.storageModTime))
+    return null;
+  return { md5: row.storageHash, mtime: row.storageModTime, size: row.size };
 }

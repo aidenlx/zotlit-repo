@@ -6,6 +6,7 @@ import { describe, expect } from "vitest";
 
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { sqliteEngine } from "@zotlit/search-tokenizer/libraries.ts";
+import { layerWebApiFetch } from "@zotlit/web-library/fake-zotero-api";
 
 import { startWebWorker } from "./web-worker.ts";
 
@@ -20,7 +21,7 @@ const startReads = (api: ReturnType<typeof seededApi>) =>
   Effect.gen(function* () {
     const channel = yield* workerChannel;
     serveZoteroReadsWeb(channel.scope, {
-      fetch: api.fetch,
+      httpClient: layerWebApiFetch(api.fetch),
       queryJobs: stubService<QueryJobRunner>("QueryJobRunner", {}),
     });
     return yield* startWebWorker(

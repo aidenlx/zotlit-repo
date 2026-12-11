@@ -46,6 +46,7 @@ export function fakeReaderApi(
     loadDocument: (source, options) => engine.load(source, options),
     onClose: () => () => {},
     routeEmbeds: () => () => {},
+    addSourceResolver: () => () => {},
   };
 }
 

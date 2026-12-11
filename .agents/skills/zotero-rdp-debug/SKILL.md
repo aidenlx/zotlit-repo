@@ -25,7 +25,7 @@ first: the guest runs the pinned Zotero, and API names follow that version.
 2. **Paired Run** — reuse a running one: the Fixture database admits one Zotero, so a second
    launch fails. Otherwise start one in the background — it keeps running after readiness
    (prerequisites: `docs/fixture.md`, "Run a Paired Run"):
-   `pnpm fixture dev > .scratch/fixture-dev.log 2>&1 &`. It holds a Desktop Slot while it runs, so it also wraps the walk; exit 75 in the log means blocked by the holder it names. When another run waits, the log shows a notice and the run stops 5 min later with exit 76; start it again after that run. Done when `zotero-rdp.ts 'Zotero.version'` prints a version — the
+   `pnpm fixture dev > .scratch/fixture-dev.log 2>&1 &`. It holds a Desktop Slot while it runs, so it also wraps the walk (`pnpm desktop-slot --help` gives exits 75 and 76); after exit 76, start it again once that run ends. Done when `zotero-rdp.ts 'Zotero.version'` prints a version — the
    Fixture's Zotero, which can differ from the source checkout.
 3. **Probe** — evaluate until the runtime answers your question. Eval can also drive the app
    (open readers, select tabs, save items) and fires the same notifiers and observers as a
@@ -39,12 +39,10 @@ first: the guest runs the pinned Zotero, and API names follow that version.
 
 ## Gotchas
 
-- **`Zotero.Prefs.get` prepends `extensions.zotero.`** unless the second argument is `true`.
-  `Zotero.Prefs.get("extensions.zotlit.notify")` returns `undefined`; use
-  `Zotero.Prefs.get("extensions.zotlit.notify", true)`.
-- **Notifier types are validated.** An unknown type string throws. When an observer never
-  fires, confirm in the Zotero source that `Zotero.Notifier.trigger` runs for that event and
-  type.
+- **A ZotLit pref read** passes `true` as the second argument of `Zotero.Prefs.get`
+  (`chrome/content/zotero/xpcom/prefs.js` in `refs/zotero-9.0.3` says why).
+- **An observer that never fires:** confirm in the Zotero source that `Zotero.Notifier.trigger`
+  runs for that event and type.
 
 ## Outbound HTTP
 

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { connectAttachmentStore } from "@zotlit/plugin-services/core/attachment-file/worker-host.ts";
 import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
@@ -67,9 +67,9 @@ const read = (store: Store, file: Identity) =>
       times.push(performance.now() - start);
     }
     times.sort((a, b) => a - b);
-    yield* store.keep(PROBE_OWNER.itemKey, false);
-    yield* store.evict(0);
-    const usage = yield* store.usage;
+    yield* store.close(file);
+    yield* store.evict({ kind: "clear" }, { keptItems: [], open: [] });
+    const usage = yield* store.usage([]);
     return { presence, whole, times, usage };
   });
 
@@ -80,13 +80,14 @@ export async function run(): Promise<unknown> {
     throw new Error(
       'Set globalThis.zotlitAttachmentStoreProbe to "write" or "read" first',
     );
-  const inStore = <A, E>(
-    run: (store: AttachmentStore["Service"]) => Effect.Effect<A, E>,
-  ) =>
+  const inStore = <A, E>(run: (store: Store) => Effect.Effect<A, E>) =>
     Effect.runPromise(
       Effect.scoped(
         Effect.flatMap(
-          connectAttachmentStore(__ATTACHMENT_STORE_WORKER__, FOLDER),
+          connectAttachmentStore(
+            Effect.succeed(__ATTACHMENT_STORE_WORKER__),
+            FOLDER,
+          ),
           (store) => run(store),
         ),
       ),
@@ -107,8 +108,9 @@ export async function run(): Promise<unknown> {
     };
   }
   const answer = await inStore((store) => read(store, file));
-  const actual = answer.whole._tag === "Some" ? answer.whole.value : null;
-  const equal = actual !== null && firstDifference(actual, bytes) === null;
+  const actual = Option.getOrNull(answer.whole);
+  const difference = actual === null ? null : firstDifference(actual, bytes);
+  const equal = actual !== null && difference === null;
   return {
     phase,
     ...identity,
@@ -116,12 +118,15 @@ export async function run(): Promise<unknown> {
     read: actual === null ? "missing" : equal ? "equal" : "different",
     ...(actual !== null && !equal
       ? {
-          firstDifference: firstDifference(actual, bytes),
+          firstDifference: difference,
           sha256: { expected: await hex(bytes), actual: await hex(actual) },
         }
       : {}),
     readRoundTripMs: {
-      median: answer.times.slice(9, 11).reduce((a, b) => a + b) / 2,
+      median:
+        answer.times
+          .slice(ROUND_TRIPS / 2 - 1, ROUND_TRIPS / 2 + 1)
+          .reduce((a, b) => a + b) / 2,
       max: answer.times.at(-1),
       samples: answer.times.length,
     },

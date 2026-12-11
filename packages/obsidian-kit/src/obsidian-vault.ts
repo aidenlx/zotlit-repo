@@ -26,8 +26,13 @@ import { obsidianEventSource } from "#obsidian-event-source.ts";
 
 export function vaultTextWriter({
   vault,
-}: Pick<App, "vault">): Pick<DataAdapter, "write" | "append"> {
+}: Pick<App, "vault">): Pick<
+  DataAdapter,
+  "stat" | "read" | "write" | "append"
+> {
   return {
+    stat: (path) => vault.adapter.stat(path),
+    read: (path) => vault.adapter.read(path),
     write: (path, text, options) => vault.adapter.write(path, text, options),
     append: (path, text, options) => vault.adapter.append(path, text, options),
   };
@@ -59,6 +64,7 @@ export type VaultSource = Pick<
   | "getMarkdownFiles"
 > & {
   readonly adapter: Pick<DataAdapter, "read" | "getResourcePath">;
+  getConfig(key: "attachmentFolderPath"): string;
 } & ObsidianEventEmitter;
 
 export interface VaultShape {
@@ -97,6 +103,8 @@ export interface VaultShape {
     path: string,
   ): Effect.Effect<TAbstractFile | null>;
   readonly getMarkdownFiles: Effect.Effect<TFile[]>;
+  /** The setting "Default location for new attachments": "/", "./", "./<folder>" or a folder path. */
+  readonly attachmentLocation: Effect.Effect<string>;
   readonly changes: Stream.Stream<VaultEvent>;
 }
 
@@ -225,6 +233,9 @@ export const makeVault = Effect.fnUntraced(function* (source: VaultSource) {
     ),
     getMarkdownFiles: Effect.sync(() => source.getMarkdownFiles()).pipe(
       Effect.withSpan("Vault.getMarkdownFiles"),
+    ),
+    attachmentLocation: Effect.sync(() =>
+      source.getConfig("attachmentFolderPath"),
     ),
     changes: events.stream,
   });

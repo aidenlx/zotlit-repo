@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { watched } from "./hang.ts";
 import { hangRecord } from "./ios.ts";
@@ -61,6 +61,7 @@ function phone(
     gap: (gap) => gaps.push(gap),
     hang: async (gap) => {
       hangs.push(gap);
+      return "/out/hang.md";
     },
   });
   return { guarded, calls, files, gaps, hangs };
@@ -74,12 +75,12 @@ describe("the hang guard of the phone pass", () => {
         status: 2,
       });
     await expect(guarded.evaluate("poll.js", 20)).rejects.toThrow(
-      /no answer for 120 s/,
+      /no answer for 120 s.*Read \/out\/hang\.md, then force-quit Obsidian on the phone before the next pass$/,
     );
     expect(hangs).toEqual([
       { from: 0, ms: 120_000, phase: "read at 1030 items" },
     ]);
-    await expect(guarded.relaunch()).rejects.toThrow(/no answer/);
+    await expect(guarded.relaunch()).rejects.toThrow(/Read \/out\/hang\.md/);
     await expect(guarded.evaluate("unstage.js", 60)).rejects.toThrow(
       /no answer/,
     );
@@ -155,23 +156,21 @@ describe("the hang guard of the phone pass", () => {
 
 describe("the record of a hang on the iPhone", () => {
   it("keeps a process list that is not JSON as text", async () => {
+    using stack = new DisposableStack();
     const dir = mkdtempSync(join(tmpdir(), "zotlit-hang-record-"));
+    stack.defer(() => rmSync(dir, { recursive: true, force: true }));
+    stack.defer(() => vi.unstubAllEnvs());
     const uv = join(dir, "uv");
     writeFileSync(
       uv,
       '#!/bin/sh\ncase "$*" in *"processes ps"*) echo "ERROR: device lost";; *) exit 1;; esac\n',
     );
     chmodSync(uv, 0o755);
-    const path = process.env.PATH;
-    process.env.PATH = `${dir}:${path}`;
-    try {
-      await hangRecord(dir, "no answer for 120 s");
-    } finally {
-      process.env.PATH = path;
-    }
-    const record = readFileSync(join(dir, "hang.md"), "utf8");
+    vi.stubEnv("PATH", `${dir}:${process.env.PATH}`);
+    const path = await hangRecord(dir, "no answer for 120 s");
+    expect(path).toBe(join(dir, "hang.md"));
+    const record = readFileSync(path, "utf8");
     expect(record).toContain("ERROR: device lost");
     expect(record).toContain("Screenshot: exited 1");
-    rmSync(dir, { recursive: true, force: true });
   });
 });

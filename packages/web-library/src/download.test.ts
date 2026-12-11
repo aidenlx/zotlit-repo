@@ -11,9 +11,11 @@ import {
   Logger,
   Redacted,
   References,
+  Schema,
   Stream,
   SubscriptionRef,
 } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { readFileSync } from "node:fs";
 import type { IncomingHttpHeaders } from "node:http";
@@ -22,6 +24,7 @@ import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { describe, expect, vi } from "vitest";
 
+import { getAttachmentFile, getLibraryByGroupID } from "@zotlit/db";
 import { openWasmClient } from "@zotlit/db/client/wasm";
 import { closeState, createReplica, readSyncStatus } from "@zotlit/db/replica";
 import { replicaViolations } from "@zotlit/db/replica/invariants";
@@ -29,10 +32,17 @@ import { openNodeReplica, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
 import { installStatementMeter } from "@zotlit/db/replica/statement-meter";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
+import { Md5 } from "@zotlit/zotero-api";
+import type { ItemData as WebApiItemData } from "@zotlit/zotero-api";
 import zoteroSchema from "@zotlit/zotero-types/schema.json" with { type: "json" };
 
-import type { FakeRequest } from "./__fixtures__/fake-zotero-api.ts";
+import type {
+  FakeRequest,
+  FakeStoredFile,
+  WebApiFetch,
+} from "./__fixtures__/fake-zotero-api.ts";
 import { crossOriginFetch } from "./__fixtures__/fake-zotero-api.ts";
 import type { SyncHarness } from "./__fixtures__/harness.ts";
 import {
@@ -47,7 +57,8 @@ import {
 import { readerView } from "./__fixtures__/reader-view.ts";
 import { replicaRows } from "./__fixtures__/replica-rows.ts";
 import { newApiKey, READ_ALL_ACCESS } from "./__fixtures__/scenario.ts";
-import type { WebApiFetch } from "./index.ts";
+import { generateAccount } from "./__fixtures__/workload-library.ts";
+import { PROFILES } from "./__fixtures__/workload-profiles.ts";
 import { listKeyLibraries, verifyKey } from "./index.ts";
 
 const isParentKey = (parent: string | false | undefined): parent is string =>
@@ -1245,6 +1256,41 @@ describe("downloadReplica", () => {
       ),
   );
 
+  it.effect.each([
+    { objectsPerRequest: 20, mib: 64, most: 20 },
+    { objectsPerRequest: 100, mib: 64, most: 100 },
+    { objectsPerRequest: 250, mib: 64, most: 100 },
+    { objectsPerRequest: 100, mib: 32, most: 64 },
+  ])(
+    "fetches $most keys in one request for objectsPerRequest $objectsPerRequest at $mib MiB",
+    ({ objectsPerRequest, mib, most }) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness({
+            objectsPerRequest,
+            budgetBytes: mib * 1024 ** 2,
+          });
+          const added = Array.from(
+            { length: 400 },
+            (_, index) => `MANY${String(index).padStart(4, "0")}`,
+          );
+          for (const key of added)
+            harness.api.user.putItem({ key, itemType: "journalArticle" });
+          yield* harness.download();
+
+          const batches = harness.api.requests
+            .filter(
+              (request) =>
+                request.path === `${USER}/items` &&
+                request.query.itemKey !== undefined,
+            )
+            .map((request) => request.query.itemKey!.split(","));
+          expect(Math.max(...batches.map((keys) => keys.length))).toBe(most);
+          expect(batches.flat()).toEqual(expect.arrayContaining(added));
+        }),
+      ),
+  );
+
   it.effect(
     "asks again for the keys of an answer that holds fewer objects than Total-Results",
     () =>
@@ -1512,9 +1558,8 @@ describe("downloadReplica", () => {
           const verify = (key: string) =>
             verifyKey({
               apiKey: Redacted.make(key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
           const libraries = (key: string) =>
             Effect.flatMap(verify(key), (verified) =>
               listKeyLibraries(verified),
@@ -1687,10 +1732,12 @@ describe("downloadReplica", () => {
           const beside = harness.openReplica();
           const rebuilt = yield* downloadTo(beside.db, {
             apiKey: Redacted.make(harness.key),
-            fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
             writer: { locale: "en-GB" },
-          }).pipe(Effect.ensuring(Effect.sync(() => beside.close())));
+          }).pipe(
+            Effect.provide(FetchHttpClient.layer),
+            Effect.ensuring(Effect.sync(() => beside.close())),
+          );
           expect(rebuilt.libraries.map((library) => library.outcome)).toEqual([
             "staged",
             "failed",
@@ -1724,10 +1771,9 @@ describe("downloadReplica", () => {
           const download = (db: ReplicaClient["db"], locale = "en-US") =>
             downloadTo(db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               writer: { now, locale },
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
           yield* download(harness.replica.db);
           applyDownloaded(harness.replica.db, { now, locale: "en-US" });
           const user = harness.api.user;
@@ -1809,10 +1855,9 @@ describe("downloadReplica", () => {
           const download = (db: ReplicaClient["db"], locale = "en-US") =>
             downloadTo(db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               writer: { now, locale },
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
           const sameAsFresh = (locale: string) =>
             Effect.gen(function* () {
               const fresh = openNodeReplica();
@@ -1932,10 +1977,9 @@ describe("downloadReplica", () => {
           const beside = harness.openReplica();
           yield* downloadTo(beside.db, {
             apiKey: Redacted.make(harness.key),
-            fetch: (url, init) => globalThis.fetch(url, init),
             baseUrl: harness.server.url,
             writer: { now, locale: "en-GB" },
-          });
+          }).pipe(Effect.provide(FetchHttpClient.layer));
           applyDownloaded(beside.db, { now, locale: "en-GB" });
           harness.replaceReplica(beside);
           expect(lastRead()).toBe(1700000200);
@@ -1945,10 +1989,9 @@ describe("downloadReplica", () => {
             createReplica(fresh.db);
             yield* downloadTo(fresh.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               writer: { now, locale: "en-GB" },
-            });
+            }).pipe(Effect.provide(FetchHttpClient.layer));
             applyDownloaded(fresh.db, { now, locale: "en-GB" });
             expect(
               fresh.db.get<{ lastRead: number | null }>(
@@ -2989,12 +3032,11 @@ describe("a first sync that stops and resumes", () => {
     return Effect.exit(
       downloadTo(harness.replica.db, {
         apiKey: Redacted.make(harness.key),
-        fetch: (url, init) => globalThis.fetch(url, init),
         baseUrl: harness.server.url,
         onProgress: () => {
           if (--left === 0) throw new Error("the app stops");
         },
-      }),
+      }).pipe(Effect.provide(FetchHttpClient.layer)),
     );
   };
   const resume = (harness: SyncHarness) =>
@@ -3010,9 +3052,8 @@ describe("a first sync that stops and resumes", () => {
         createReplica(fresh.db);
         yield* downloadTo(fresh.db, {
           apiKey: Redacted.make(harness.key),
-          fetch: (url, init) => globalThis.fetch(url, init),
           baseUrl: harness.server.url,
-        });
+        }).pipe(Effect.provide(FetchHttpClient.layer));
         applyDownloaded(fresh.db);
         return data(readerView(fresh.db));
       } finally {
@@ -3057,13 +3098,12 @@ describe("a first sync that stops and resumes", () => {
           const stopped = yield* Effect.exit(
             downloadTo(harness.replica.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               onProgress: (event) => {
                 if (event.library.type === "group")
                   throw new Error("the app stops");
               },
-            }),
+            }).pipe(Effect.provide(FetchHttpClient.layer)),
           );
           expect(Exit.isFailure(stopped)).toBe(true);
           expect(
@@ -3213,13 +3253,12 @@ describe("a first sync that stops and resumes", () => {
           const stopped = yield* Effect.exit(
             downloadTo(harness.replica.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               onProgress: (event) => {
                 if (event.phase === "items" && event.done >= 200)
                   throw new Error("the app stops");
               },
-            }),
+            }).pipe(Effect.provide(FetchHttpClient.layer)),
           );
           expect(Exit.isFailure(stopped)).toBe(true);
           expect(absentChecks(resumed)).toBe(0);
@@ -3287,14 +3326,13 @@ describe("a first sync that stops and resumes", () => {
           const stopped = yield* Effect.exit(
             downloadTo(harness.replica.db, {
               apiKey: Redacted.make(harness.key),
-              fetch: (url, init) => globalThis.fetch(url, init),
               baseUrl: harness.server.url,
               onProgress: (event) => {
                 events++;
                 if (event.phase === "items" && event.done >= 500)
                   throw new Error("the app stops");
               },
-            }),
+            }).pipe(Effect.provide(FetchHttpClient.layer)),
           );
           expect(Exit.isFailure(stopped)).toBe(true);
           const { db } = harness.replica;
@@ -3369,6 +3407,280 @@ describe("a first sync that stops and resumes", () => {
             ),
           ).toEqual([]);
           expect(events).toBeGreaterThan(0);
+        }),
+      ),
+    60_000,
+  );
+});
+
+describe("the file of an attachment", () => {
+  const MD5 = Schema.decodeSync(Md5)("0123456789abcdef0123456789abcdef");
+  const NEXT_MD5 = Schema.decodeSync(Md5)("fedcba9876543210fedcba9876543210");
+  const fileIn = (
+    harness: SyncHarness,
+    library: "user" | number,
+    key: string,
+  ) => {
+    const { db } = harness.replica;
+    const libraryID =
+      library === "user" ? 1 : getLibraryByGroupID(db, library)?.libraryID;
+    return libraryID === undefined
+      ? undefined
+      : getAttachmentFile(db, libraryID, key);
+  };
+
+  for (const [name, library, key] of [
+    ["the personal library", "user", "PDF2LIVE"],
+    ["a group library", GROUP_ID, "PDF2GRUP"],
+  ] as const)
+    it.effect(
+      `keeps the md5, mtime and stored size of an attachment in ${name} after a full sync, and replaces them after an incremental sync that changes only the file`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const harness = yield* syncHarness();
+            const fake = harness.api.library(
+              library === "user"
+                ? { type: "user", id: PARITY_USER.userID }
+                : { type: "group", id: library },
+            );
+            fake.updateItem(
+              key,
+              { md5: MD5, mtime: 1700000000000 },
+              { file: { size: 123456 } },
+            );
+            yield* syncAndApply(harness);
+            expect(fileIn(harness, library, key)).toEqual({
+              md5: MD5,
+              mtime: 1700000000000,
+              size: 123456,
+            });
+
+            fake.updateItem(
+              key,
+              { md5: NEXT_MD5, mtime: 1700000009000 },
+              { file: { size: 654321 } },
+            );
+            expect(isBuilding(harness.replica.db)).toBe(false);
+            yield* syncAndApply(harness);
+            expect(fileIn(harness, library, key)).toEqual({
+              md5: NEXT_MD5,
+              mtime: 1700000009000,
+              size: 654321,
+            });
+
+            fake.updateItem(key, {}, { file: null });
+            yield* syncAndApply(harness);
+            expect(fileIn(harness, library, key)).toEqual({
+              md5: NEXT_MD5,
+              mtime: 1700000009000,
+              size: null,
+            });
+          }),
+        ),
+    );
+
+  it.effect(
+    "names no file of a linked file, a link or an imported attachment with no file, and no size of a file with no enclosure",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const { user } = harness.api;
+          user.updateItem("PDF2CHLD", { md5: null, mtime: null });
+          user.updateItem("PDF2SOLO", { md5: MD5, mtime: 1700000000000 });
+          yield* syncAndApply(harness);
+          expect(
+            Object.fromEntries(
+              ["PDF2LINK", "URL2LIVE", "PDF2CHLD", "PDF2SOLO"].map((key) => [
+                key,
+                fileIn(harness, "user", key),
+              ]),
+            ),
+          ).toEqual({
+            PDF2LINK: null,
+            URL2LIVE: null,
+            PDF2CHLD: null,
+            PDF2SOLO: { md5: MD5, mtime: 1700000000000, size: null },
+          });
+        }),
+      ),
+  );
+
+  it.effect("keeps an md5 in upper case as its lower case", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* syncHarness();
+        harness.api.user.updateItem(
+          "PDF2LIVE",
+          { md5: MD5.toUpperCase(), mtime: 1700000000000 },
+          { file: { size: 123456 } },
+        );
+        yield* syncAndApply(harness);
+        expect(fileIn(harness, "user", "PDF2LIVE")).toEqual({
+          md5: MD5,
+          mtime: 1700000000000,
+          size: 123456,
+        });
+      }),
+    ),
+  );
+
+  const THREE = ["PDF2LIVE", "PDF2SOLO", "PDF2CHLD"] as const;
+  const GOOD = {
+    PDF2LIVE: { md5: MD5, mtime: 1700000000000, size: 1000 },
+    PDF2SOLO: { md5: NEXT_MD5, mtime: 1700000002000, size: 2000 },
+    PDF2CHLD: { md5: MD5, mtime: 1700000003000, size: 3000 },
+  };
+  for (const [name, change, size, member] of [
+    ["an md5 of 31 digits", { md5: MD5.slice(1) }, undefined, "md5"],
+    ["an empty md5", { md5: "" }, undefined, "md5"],
+    ["an md5 that is not hex", { md5: "g".repeat(32) }, undefined, "md5"],
+    ["an md5 that is a number", { md5: 123 }, undefined, "md5"],
+    ["a negative mtime", { mtime: -1 }, undefined, "mtime"],
+    ["an mtime with a fraction", { mtime: 1.5 }, undefined, "mtime"],
+    ["an mtime in a string", { mtime: "1700000002000" }, undefined, "mtime"],
+    ["a negative length", {}, -1, "length"],
+    ["a length with a fraction", {}, 1.5, "length"],
+    ["a length in a string", {}, "2000", "length"],
+  ] as const)
+    it.effect(
+      `syncs a library whose middle attachment of three has ${name}, keeps that attachment without the fact, and gains it when the server sends a good value`,
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const logs: LibraryLogRecord[] = [];
+            setLibraryLogSink((record) => logs.push(record));
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => setLibraryLogSink(undefined)),
+            );
+            const harness = yield* syncHarness();
+            const { user } = harness.api;
+            for (const key of THREE) {
+              const { size: good, ...facts } = GOOD[key];
+              const odd = key === "PDF2SOLO";
+              user.updateItem(
+                key,
+                { ...facts, ...(odd ? change : {}) },
+                {
+                  file: {
+                    size: (odd && size !== undefined ? size : good) as number,
+                  },
+                },
+              );
+            }
+            const { report } = yield* syncAndApply(harness);
+            expect(
+              report.libraries.map(({ outcome }) => outcome),
+            ).not.toContain("failed");
+            const files = () =>
+              Object.fromEntries(
+                THREE.map((key) => [key, fileIn(harness, "user", key)]),
+              );
+            expect(files()).toEqual({
+              ...GOOD,
+              PDF2SOLO:
+                member === "length" ? { ...GOOD.PDF2SOLO, size: null } : null,
+            });
+            expect(
+              logs
+                .filter(({ properties }) => properties.dropped !== undefined)
+                .map(({ level, properties }) => ({
+                  level,
+                  dropped: properties.dropped,
+                  keys: properties.keys,
+                })),
+            ).toEqual([{ level: "warn", dropped: 1, keys: ["PDF2SOLO"] }]);
+
+            const { size: good, ...facts } = GOOD.PDF2SOLO;
+            user.updateItem("PDF2SOLO", facts, { file: { size: good } });
+            yield* syncAndApply(harness);
+            expect(files()).toEqual(GOOD);
+          }),
+        ),
+    );
+
+  it.effect(
+    "keeps no size of a deleted attachment, nor of a later version with no enclosure",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          const { user } = harness.api;
+          user.updateItem(
+            "PDF2LIVE",
+            { md5: MD5, mtime: 1700000000000 },
+            { file: { size: 1000 } },
+          );
+          user.updateItem(
+            "PDF2SOLO",
+            { md5: MD5, mtime: 1700000000000 },
+            { file: { size: 2000 } },
+          );
+          yield* syncAndApply(harness);
+          expect(fileIn(harness, "user", "PDF2SOLO")?.size).toBe(2000);
+
+          user.deleteItem("PDF2SOLO");
+          user.updateItem("PDF2LIVE", {}, { file: null });
+          yield* syncAndApply(harness);
+          expect(fileIn(harness, "user", "PDF2SOLO")).toBeNull();
+          expect(fileIn(harness, "user", "PDF2LIVE")).toEqual({
+            md5: MD5,
+            mtime: 1700000000000,
+            size: null,
+          });
+          expect(
+            harness.replica.db.get<{ n: number }>(
+              sql`select count(*) as n from replicaFileSizes`,
+            )!.n,
+          ).toBe(0);
+        }),
+      ),
+  );
+
+  it.effect(
+    "keeps the file of each attachment of a workload account as the Web API answers it",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const harness = yield* syncHarness();
+          generateAccount(harness.api, PROFILES.small.account(0.2), 11);
+          yield* syncAndApply(harness);
+          const expected = (stored: {
+            data: WebApiItemData;
+            file?: FakeStoredFile;
+          }) =>
+            stored.data.deleted === 1 ||
+            stored.data.deleted === true ||
+            typeof stored.data.md5 !== "string" ||
+            typeof stored.data.mtime !== "number"
+              ? null
+              : {
+                  md5: stored.data.md5,
+                  mtime: stored.data.mtime,
+                  size:
+                    stored.file !== undefined && "size" in stored.file
+                      ? stored.file.size
+                      : null,
+                };
+          const seen = { sized: 0, unsized: 0, none: 0 };
+          for (const library of [
+            harness.api.user,
+            ...harness.api.groups.values(),
+          ]) {
+            const ref = library.ref.type === "user" ? "user" : library.ref.id;
+            for (const [key, stored] of library.items) {
+              if (stored.data.itemType !== "attachment") continue;
+              const want = expected(stored);
+              expect(fileIn(harness, ref, key), key).toEqual(want);
+              if (want === null) seen.none++;
+              else if (want.size === null) seen.unsized++;
+              else seen.sized++;
+            }
+          }
+          expect(seen.sized).toBeGreaterThan(0);
+          expect(seen.unsized).toBeGreaterThan(0);
+          expect(seen.none).toBeGreaterThan(0);
         }),
       ),
     60_000,

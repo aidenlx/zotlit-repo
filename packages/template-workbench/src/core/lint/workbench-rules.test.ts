@@ -1,7 +1,9 @@
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
-import { noControllerSourceSlice } from "./oxlint-plugin.ts";
+import { assertRuleDescriptions } from "@zotlit/config/oxlint-rule-docs";
+
+import plugin, { noControllerSourceSlice } from "./oxlint-plugin.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -27,4 +29,8 @@ tester.run("no-controller-source-slice", noControllerSourceSlice, {
       errors: [{ messageId: "sourceSlice" }],
     },
   ],
+});
+
+it("each rule states what it rejects in meta.docs.description", () => {
+  assertRuleDescriptions([plugin]);
 });

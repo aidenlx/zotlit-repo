@@ -21,10 +21,6 @@ This folder is the maintained source for verifying the user-facing behaviour of 
 - Record the feature file and the entry point with each piece of evidence.
 - Report an unreachable path with the command you ran and the unmet precondition. Do not report an entry point as verified through a different path.
 
-## Feature entry contract
-
-Each feature file has an H1 title, one paragraph, then four H2 sections in this order: `Sub-features`, `How to get to it (user POV)`, `Driving it with mise run walk`, `Gotchas`.
-
 ## Features
 
 - [Welcome banner](./welcome-banner.md) covers the setup steps, Show steps and Hide steps, the saved choice and dismissal.

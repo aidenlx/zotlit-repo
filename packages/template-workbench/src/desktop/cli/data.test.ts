@@ -30,10 +30,8 @@ import { Profile } from "@zotlit/notes/obsidian/profile/service.ts";
 import { Template } from "@zotlit/notes/obsidian/template/service.ts";
 import type { CompileError } from "@zotlit/notes/obsidian/template/service.ts";
 import { fakeCliHost } from "@zotlit/obsidian-kit/__fixtures__/cli-host.ts";
-import {
-  FileManager,
-  layerFileManagerFrom,
-} from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
+import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
+import { layerFileManagerFrom } from "@zotlit/obsidian-kit/obsidian-file-manager.ts";
 import { MetadataCache } from "@zotlit/obsidian-kit/obsidian-metadata-cache.ts";
 import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
@@ -171,15 +169,16 @@ describe("registered field discovery", () => {
     Effect.gen(function* () {
       const fixture = yield* scopedFixture();
       const run = registeredData(fixture.deps);
-      Object.assign(fixture.deps.app.fileManager, {
-        getAvailablePathForAttachment: async (name: string) =>
-          `attachments/${name}`,
-      });
       const notes = [
         { path: "Notes/One.md", basename: "One" },
         { path: "Notes/Two.md", basename: "Two" },
       ];
       fixture.deps.app.vault.getMarkdownFiles = () => notes as never;
+      fixture.deps.app.vault.getConfig = ((key: string) =>
+        key === "attachmentFolderPath"
+          ? "attachments"
+          : false) as typeof fixture.deps.app.vault.getConfig;
+      fixture.deps.app.vault.getAbstractFileByPathInsensitive = () => null;
       fixture.deps.noteIndex.getNotesByItemKey = () =>
         Effect.succeed(notes as never);
 
@@ -1141,10 +1140,9 @@ function seed(sqlite: DatabaseSync): void {
 describe("excerptImageContext", () => {
   const NOTE_PATH = "Literature/Smith 2024.md";
   const VAULT_FOLDER = "attachments/zotero";
-  const fileManager = Layer.mock(FileManager, {
-    getAvailablePathForAttachment: (filename, sourcePath) =>
-      Effect.succeed(`${sourcePath ? "Literature/" : ""}${filename}`),
-  });
+  const vault = new MemoryVault();
+  vault.attachmentFolderPath = "./";
+  vault.add(NOTE_PATH).parent = vault.addFolder("Literature");
   const contextOf = (
     attachmentImport: boolean,
     folderPath: string | null,
@@ -1156,7 +1154,7 @@ describe("excerptImageContext", () => {
         "attachment.folder-path": folderPath,
       },
       litNotePath,
-    ).pipe(Effect.provide(fileManager));
+    ).pipe(Effect.provide(layerVaultFrom(vault)));
 
   it.effect("links the file itself while attachment import is off", () =>
     Effect.gen(function* () {
@@ -1198,13 +1196,15 @@ describe("excerptImageContext", () => {
     }),
   );
 
-  it.effect("asks Obsidian for the default folder of the Literature Note", () =>
-    Effect.gen(function* () {
-      const context = yield* contextOf(true, null, NOTE_PATH);
-      expect(context).toEqual({
-        kind: "vault",
-        folderPath: "Literature",
-      });
-    }),
+  it.effect(
+    "takes Obsidian's attachment location for the Literature Note",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* contextOf(true, null, NOTE_PATH);
+        expect(context).toEqual({
+          kind: "vault",
+          folderPath: "Literature",
+        });
+      }),
   );
 });

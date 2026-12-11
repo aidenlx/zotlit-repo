@@ -19,10 +19,9 @@ import {
   ZotlitApi,
 } from "@zotlit/cloud-contract";
 
-import { startApi } from "./api.ts";
 import type { KeySetFetch } from "./auth.ts";
 import type { Cloud } from "./index.ts";
-import { answerCode, completeSignIn, startCloud } from "./index.ts";
+import { answerCode, completeSignIn, startApi, startCloud } from "./index.ts";
 
 const PASSWORD = "a long test password";
 const ADA = { email: "ada@example.edu", name: "Ada", password: PASSWORD };

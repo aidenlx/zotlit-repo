@@ -25,6 +25,7 @@ import * as Scope from "effect/Scope";
 import { holdDocument } from "#/core/document/document.ts";
 import { acquireDocument } from "#/core/engine/acquire.ts";
 import { PdfLoadError } from "#/core/engine/error.ts";
+import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices, reportFailure } from "#/core/internal/scheduler.ts";
 import { askPassword, fail, loading, ready } from "#/core/state/transitions.ts";
 import { SelectionLinks } from "#/core/subpath/legacy-selection.ts";
@@ -247,6 +248,13 @@ export class DocumentLifetime<K> {
     this.#session?.interruptUnsafe();
     this.#session = null;
     this.#end("disposed");
+    logNow(
+      this.#options.host,
+      "document",
+      Effect.logDebug("Closed a PDF").pipe(
+        Effect.annotateLogs({ source: this.#options.source.key }),
+      ),
+    );
     Effect.runForkWith(readerServices)(Scope.close(this.#scope, Exit.void));
   }
 
@@ -321,8 +329,7 @@ export class DocumentLifetime<K> {
         Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
       );
     });
-    return Effect.gen({ self: this }, function* () {
-      if (options.deferred) yield* untilVisible(root);
+    const show = Effect.gen({ self: this }, function* () {
       const held = yield* adopt.pipe(
         Effect.catch((error: PdfLoadError) =>
           Effect.sync(() => {
@@ -370,14 +377,28 @@ export class DocumentLifetime<K> {
         },
       ).pipe(
         Effect.catch((error: PdfLoadError) =>
-          Effect.sync(() => {
-            this.#failed(error);
-            return false;
-          }),
+          Effect.logWarning("Could not show a PDF").pipe(
+            Effect.annotateLogs({ error }),
+            Effect.andThen(
+              Effect.sync(() => {
+                this.#failed(error);
+                return false;
+              }),
+            ),
+          ),
         ),
       );
-      if (viewShown) this.#ready(held);
-    });
+      if (!viewShown) return;
+      this.#ready(held);
+      yield* Effect.logDebug("Opened a PDF").pipe(
+        Effect.annotateLogs({ pages: held.headless.proxy.numPages }),
+      );
+    }).pipe(
+      Effect.withLogSpan("open"),
+      Effect.annotateLogs({ source: source.key }),
+      logTo(host, "document"),
+    );
+    return options.deferred ? Effect.andThen(untilVisible(root), show) : show;
   }
 
   #failed(error: PdfLoadError): void {

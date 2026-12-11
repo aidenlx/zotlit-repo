@@ -17,7 +17,8 @@ Write it as [BRIEFS.md](BRIEFS.md) describes, with the contract of its kind: res
 codex exec -c model_reasoning_effort='"high"' --approve-for-me \
   -C <worktree> --add-dir <main checkout>/.git \
   --color never -o .scratch/<task>/codex-last.md \
-  "Read <absolute path to BRIEF.md> and carry it out exactly." < /dev/null > .scratch/<task>/log.txt 2>&1
+  "Read <pstack>/skills/poteto-mode/worker.md before anything else.
+Read <absolute path to BRIEF.md> and carry it out." < /dev/null > .scratch/<task>/log.txt 2>&1
 ```
 
 Run it in the background: `run_in_background` in Bash, or `.timeout(3000)` on the REPL `$` call; the harness notifies on exit. The log header names the `model`, `provider`, `sandbox` and `session id`: read it once the run starts.
@@ -27,7 +28,7 @@ Run it in the background: `run_in_background` in Bash, or `.timeout(3000)` on th
 - **Session:** the run keeps its session for a second turn: a fix batch, a changed brief, a handoff. Add `--ephemeral` to a one-shot whose report is the whole product (an audit, a classification, a review).
 - **Approvals:** `--approve-for-me` routes Codex's approval requests through its automatic reviewer in the `workspace-write` sandbox. The `sandbox:` line of the log says whether the sandbox has network access, which web research needs. Use the flag alone, without `-s`: the auto-mode classifier denies `approval_policy="never"` as an unsafe agent.
 - **Fast mode:** the config's `service_tier` sets it; `~/.codex/models_cache.json` lists each model's tiers under `service_tiers`. Pass `-c service_tier='"<tier>"'` when the user asks to change it.
-- **Prompt:** always the one sentence that points at the brief. Prompt text that quotes a `git` command makes a worktree-isolated session refuse the launch.
+- **Prompt:** always the two lines of [BRIEFS.md](BRIEFS.md) that point at `worker.md` and the brief. Prompt text that quotes a `git` command makes a worktree-isolated session refuse the launch.
 - **Writable dirs:** a `wt` worktree keeps its git data in the main checkout. For a run that commits, `--add-dir` that checkout's `.git` (`git rev-parse --git-common-dir`); leave it out when the brief says "do not commit". Add any cache outside the worktree that the build writes to.
 - **Slices:** for a many-file audit or cleanup, split by directory into slices of similar size, one `codex exec` per slice, each writing its own report and a ledger (`path | action | reason | retained cover`). Slices that edit one worktree share no files.
 - **Memory:** each run starts its own test and build processes, and memory pressure makes the harness kill background runs. Start with two parallel runs, and tell each to run one heavy check at a time.

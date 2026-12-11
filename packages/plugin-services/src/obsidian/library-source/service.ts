@@ -392,6 +392,12 @@ const makeLibrarySource = (
           })
         : Effect.succeed(WEB_API_ORIGIN);
 
+    const webApi = Effect.gen(function* () {
+      const apiKey = yield* readKey;
+      if (!apiKey) return null;
+      return { apiKey, baseUrl: yield* baseUrl };
+    });
+
     const configOf = Effect.fn("LibrarySource.configOf")(function* (
       apiKey: Redacted.Redacted<string>,
       url: string,
@@ -1017,6 +1023,7 @@ const makeLibrarySource = (
       }),
       reload: ports.reload,
       keySecret,
+      webApi,
       selectKeySecret,
       syncNow,
       stopSync,

@@ -19,10 +19,15 @@ export class MemoryVault implements VaultSource {
   readonly contents = new Map<string, string>();
   readonly folders = new Map<string, TFolder>();
   readonly trashed: TAbstractFile[] = [];
+  attachmentFolderPath = "/";
   readonly #listeners = new Map<string, Set<Callback>>();
 
   static with<Stub extends object>(stub: Stub): MemoryVault & Stub {
     return Object.assign(new MemoryVault(), stub);
+  }
+
+  getConfig(_key: "attachmentFolderPath"): string {
+    return this.attachmentFolderPath;
   }
 
   getFileByPath(path: string): TFile | null {

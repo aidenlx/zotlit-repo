@@ -4,9 +4,10 @@ import { Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 
 import { makeFileStore } from "./file-store.ts";
+import type { StoreFile, StoreFolder } from "./layout.ts";
 import type { FileIdentity } from "./source.ts";
 import { Md5 } from "./source.ts";
-import type { AttachmentStore, StoreFailed } from "./store.ts";
+import type { AttachmentStore, EvictionGuard, StoreFailed } from "./store.ts";
 
 import { memoryStoreFolder } from "#__fixtures__/memory-store-folder.ts";
 
@@ -18,9 +19,21 @@ const fileA: FileIdentity = { md5: md5("a".repeat(32)), size: SIZE };
 const fileB: FileIdentity = { md5: md5("b".repeat(32)), size: SIZE };
 const fileC: FileIdentity = { md5: md5("c".repeat(32)), size: SIZE };
 const fileD: FileIdentity = { md5: md5("d".repeat(32)), size: SIZE };
-const ownerA = { attachmentKey: "AAAA2345", itemKey: "IAAA2345" };
-const ownerB = { attachmentKey: "BBBB2345", itemKey: "IBBB2345" };
-const ownerC = { attachmentKey: "CCCC2345", itemKey: "ICCC2345" };
+const ownerA = {
+  attachmentKey: "AAAA2345",
+  itemKey: "IAAA2345",
+  name: "Lovelace 1843.pdf",
+};
+const ownerB = {
+  attachmentKey: "BBBB2345",
+  itemKey: "IBBB2345",
+  name: "B.pdf",
+};
+const ownerC = {
+  attachmentKey: "CCCC2345",
+  itemKey: "ICCC2345",
+  name: "C.pdf",
+};
 
 const bytesOf = (file: FileIdentity) =>
   Uint8Array.from(
@@ -32,7 +45,7 @@ const range = (file: FileIdentity, start: number, end: number) =>
   bytesOf(file).slice(start, end);
 
 const inStore = <A, E>(
-  folder: MemoryStoreFolder,
+  folder: StoreFolder,
   run: (store: Store) => Effect.Effect<A, E>,
 ) =>
   Effect.scoped(Effect.flatMap(makeFileStore(folder), (store) => run(store)));
@@ -45,6 +58,34 @@ const writeWhole = (store: Store, file: FileIdentity) =>
     concurrency: 1,
     discard: true,
   });
+
+const NOTHING_KEPT: EvictionGuard = { keptItems: [], open: [] };
+
+/** The folder, with the name of each entry whose bytes or size a call read. */
+const countingReads = (folder: MemoryStoreFolder) => {
+  const reads: string[] = [];
+  const counted = (name: string, file: StoreFile): StoreFile => ({
+    ...file,
+    getSize: () => {
+      reads.push(name);
+      return file.getSize();
+    },
+    read: (buffer, options) => {
+      reads.push(name);
+      return file.read(buffer, options);
+    },
+  });
+  const wrapped: StoreFolder = {
+    names: folder.names,
+    remove: (name) => folder.remove(name),
+    move: (from, to) => folder.move(from, to),
+    open: (name, mode) =>
+      Effect.map(folder.open(name, mode), (file) =>
+        Option.map(file, (handle) => counted(name, handle)),
+      ),
+  };
+  return { folder: wrapped, reads };
+};
 
 const failure = <A>(effect: Effect.Effect<A, StoreFailed>) =>
   Effect.map(Effect.flip(effect), (error) => error._tag);
@@ -106,7 +147,7 @@ describe("the file store", () => {
               [
                 store.open(fileA, ownerA),
                 store.read(fileA, 16, 16),
-                store.usage,
+                store.usage([]),
               ],
               { concurrency: 1 },
             );
@@ -219,29 +260,69 @@ describe("the file store", () => {
     }),
   );
 
-  it.effect("finds the file an attachment was last opened with", () =>
-    Effect.gen(function* () {
-      const folder = memoryStoreFolder();
-      const found = yield* inStore(folder, (store) =>
-        Effect.gen(function* () {
-          const before = yield* store.find(ownerA.attachmentKey);
-          yield* store.open(fileA, ownerA);
-          const opened = yield* store.find(ownerA.attachmentKey);
-          yield* store.open(fileB, ownerA);
-          return [before, opened, yield* store.find(ownerA.attachmentKey)];
-        }),
-      );
-      expect(found).toEqual([
-        Option.none(),
-        Option.some(fileA),
-        Option.some(fileB),
-      ]);
-      folder.tear(`${ownerA.attachmentKey}.owner`, 1);
-      const torn = yield* inStore(folder, (store) =>
-        store.find(ownerA.attachmentKey),
-      );
-      expect(torn).toEqual(Option.none());
-    }),
+  it.effect(
+    "finds the file, the item and the name an attachment was last opened with",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const renamed = { ...ownerA, name: "論文.pdf" };
+        const found = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            const before = yield* store.find(ownerA.attachmentKey);
+            yield* store.open(fileA, ownerA);
+            const opened = yield* store.find(ownerA.attachmentKey);
+            yield* store.open(fileB, renamed);
+            return [before, opened, yield* store.find(ownerA.attachmentKey)];
+          }),
+        );
+        expect(found).toEqual([
+          Option.none(),
+          Option.some({ file: fileA, owner: ownerA }),
+          Option.some({ file: fileB, owner: renamed }),
+        ]);
+        folder.tear(`${ownerA.attachmentKey}.owner`, 1);
+        const torn = yield* inStore(folder, (store) =>
+          store.find(ownerA.attachmentKey),
+        );
+        expect(torn).toEqual(Option.none());
+      }),
+  );
+
+  it.effect(
+    "drops the bytes of a file and each attachment that names it, and keeps the others",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const [found, readA, readB] = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* store.open(fileA, { ...ownerC, name: "copy.pdf" });
+            yield* writeWhole(store, fileA);
+            yield* store.open(fileB, ownerB);
+            yield* writeWhole(store, fileB);
+            yield* store.drop(fileA);
+            yield* store.drop(fileA);
+            return yield* Effect.all(
+              [
+                Effect.forEach(
+                  [ownerA, ownerB, ownerC],
+                  ({ attachmentKey }) =>
+                    Effect.map(store.find(attachmentKey), (found) =>
+                      Option.isSome(found),
+                    ),
+                  { concurrency: 1 },
+                ),
+                store.read(fileA, 0, SIZE),
+                store.read(fileB, 0, SIZE),
+              ],
+              { concurrency: 1 },
+            );
+          }),
+        );
+        expect(found).toEqual([false, true, false]);
+        expect(readA).toEqual(Option.none());
+        expect(readB).toEqual(Option.some(bytesOf(fileB)));
+      }),
   );
 
   it.effect("finds no file whose head is torn", () =>
@@ -263,7 +344,6 @@ describe("the file store", () => {
         const folder = memoryStoreFolder();
         const [afterFirst, afterSecond] = yield* inStore(folder, (store) =>
           Effect.gen(function* () {
-            yield* writeWhole(store, fileD);
             for (const [file, owner] of [
               [fileB, ownerB],
               [fileA, ownerA],
@@ -272,76 +352,259 @@ describe("the file store", () => {
               yield* TestClock.adjust("1 second");
               yield* store.open(file, owner);
               yield* writeWhole(store, file);
+              yield* store.close(file);
             }
             yield* TestClock.adjust("1 second");
             yield* store.open(fileB, ownerB);
-            yield* store.evict(3 * SIZE);
+            yield* store.close(fileB);
+            const evicted = yield* store.evict(
+              { kind: "fit", limit: 2 * SIZE },
+              NOTHING_KEPT,
+            );
             const first = yield* Effect.all(
-              [store.read(fileD, 0, SIZE), store.read(fileA, 0, SIZE)],
+              [store.read(fileA, 0, SIZE), store.read(fileC, 0, SIZE)],
               { concurrency: 1 },
             );
-            yield* store.evict(2 * SIZE);
+            const again = yield* store.evict(
+              { kind: "fit", limit: SIZE },
+              NOTHING_KEPT,
+            );
             const second = yield* Effect.all(
               [
-                store.read(fileA, 0, SIZE),
-                store.find(ownerA.attachmentKey),
+                store.read(fileC, 0, SIZE),
+                store.find(ownerC.attachmentKey),
                 store.read(fileB, 0, SIZE),
-                store.usage,
+                store.usage([]),
               ],
               { concurrency: 1 },
             );
-            return [first, second] as const;
+            return [
+              [evicted, ...first],
+              [again, ...second],
+            ] as const;
           }),
         );
         expect(afterFirst).toEqual([
+          { freed: SIZE, files: 1, usage: { kept: 0, notKept: 2 * SIZE } },
           Option.none(),
-          Option.some(bytesOf(fileA)),
+          Option.some(bytesOf(fileC)),
         ]);
         expect(afterSecond).toEqual([
+          { freed: SIZE, files: 1, usage: { kept: 0, notKept: SIZE } },
           Option.none(),
           Option.none(),
           Option.some(bytesOf(fileB)),
-          { kept: 0, notKept: 2 * SIZE },
+          { kept: 0, notKept: SIZE },
         ]);
         expect(folder.removals).toEqual([
-          `${fileD.md5}.ranges`,
-          fileD.md5,
           `${fileA.md5}.ranges`,
           fileA.md5,
           `${fileA.md5}.head`,
           `${ownerA.attachmentKey}.owner`,
+          `${fileC.md5}.ranges`,
+          fileC.md5,
+          `${fileC.md5}.head`,
+          `${ownerC.attachmentKey}.owner`,
         ]);
       }),
   );
 
-  it.effect("never evicts or counts a kept file as not kept", () =>
+  it.effect(
+    "never evicts a file of a kept item and never counts it against the limit",
+    () =>
+      Effect.gen(function* () {
+        const [counted, evicted, read, released] = yield* inStore(
+          memoryStoreFolder(),
+          (store) =>
+            Effect.gen(function* () {
+              const kept = [ownerA.itemKey];
+              yield* store.open(fileA, ownerA);
+              yield* writeRange(store, fileA, 0);
+              yield* store.close(fileA);
+              yield* TestClock.adjust("1 second");
+              yield* store.open(fileB, ownerB);
+              yield* writeWhole(store, fileB);
+              yield* store.close(fileB);
+              const usage = yield* store.usage(kept);
+              const eviction = yield* store.evict(
+                { kind: "clear" },
+                {
+                  keptItems: kept,
+                  open: [],
+                },
+              );
+              return [
+                usage,
+                eviction,
+                yield* store.read(fileA, 0, 16),
+                yield* store.usage([]),
+              ] as const;
+            }),
+        );
+        expect(counted).toEqual({ kept: 16, notKept: SIZE });
+        expect(evicted).toEqual({
+          freed: SIZE,
+          files: 1,
+          usage: { kept: 16, notKept: 0 },
+        });
+        expect(read).toEqual(Option.some(range(fileA, 0, 16)));
+        expect(released).toEqual({ kept: 0, notKept: 16 });
+      }),
+  );
+
+  it.effect("never evicts the file of an attachment that a tab shows", () =>
     Effect.gen(function* () {
-      const [kept, evicted, read, released] = yield* inStore(
+      const [eviction, readA, readB] = yield* inStore(
         memoryStoreFolder(),
         (store) =>
           Effect.gen(function* () {
             yield* store.open(fileA, ownerA);
-            yield* writeRange(store, fileA, 0);
+            yield* writeWhole(store, fileA);
+            yield* store.close(fileA);
             yield* TestClock.adjust("1 second");
             yield* store.open(fileB, ownerB);
             yield* writeWhole(store, fileB);
-            yield* store.keep(ownerA.itemKey, true);
-            const usage = yield* store.usage;
-            yield* store.evict(0);
-            const after = yield* Effect.all(
-              [store.usage, store.read(fileA, 0, 16)],
+            yield* store.close(fileB);
+            return yield* Effect.all(
+              [
+                store.evict(
+                  { kind: "clear" },
+                  {
+                    keptItems: [],
+                    open: [ownerA.attachmentKey],
+                  },
+                ),
+                store.read(fileA, 0, SIZE),
+                store.read(fileB, 0, SIZE),
+              ],
               { concurrency: 1 },
             );
-            yield* store.keep(ownerA.itemKey, false);
-            yield* store.keep(ownerA.itemKey, false);
-            return [usage, ...after, yield* store.usage] as const;
           }),
       );
-      expect(kept).toEqual({ kept: 16, notKept: SIZE });
-      expect(evicted).toEqual({ kept: 16, notKept: 0 });
-      expect(read).toEqual(Option.some(range(fileA, 0, 16)));
-      expect(released).toEqual({ kept: 0, notKept: 16 });
+      expect(eviction).toEqual({
+        freed: SIZE,
+        files: 1,
+        usage: { kept: 0, notKept: SIZE },
+      });
+      expect(readA).toEqual(Option.some(bytesOf(fileA)));
+      expect(readB).toEqual(Option.none());
     }),
+  );
+
+  it.effect(
+    "counts and evicts the bytes that a write after a drop left with no owner, also after a restart",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const late = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* store.drop(fileA);
+            yield* writeRange(store, fileA, 32);
+            return yield* store.usage([ownerA.itemKey]);
+          }),
+        );
+        const [restarted, eviction, after] = yield* inStore(folder, (store) =>
+          Effect.all(
+            [
+              store.usage([ownerA.itemKey]),
+              store.evict(
+                { kind: "clear" },
+                { keptItems: [ownerA.itemKey], open: [] },
+              ),
+              store.usage([]),
+            ],
+            { concurrency: 1 },
+          ),
+        );
+        expect(late).toEqual({ kept: 0, notKept: 16 });
+        expect(restarted).toEqual({ kept: 0, notKept: 16 });
+        expect(eviction).toEqual({
+          freed: 16,
+          files: 1,
+          usage: { kept: 0, notKept: 0 },
+        });
+        expect(after).toEqual({ kept: 0, notKept: 0 });
+        expect(folder.removals).toContain(fileA.md5);
+      }),
+  );
+
+  it.effect(
+    "answers the space in use after an eviction as a new count of the folder does",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        const eviction = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            for (const [file, owner] of [
+              [fileA, ownerA],
+              [fileB, ownerB],
+              [fileC, ownerC],
+            ] as const) {
+              yield* TestClock.adjust("1 second");
+              yield* store.open(file, owner);
+              yield* writeRange(store, file, 0);
+              yield* writeRange(store, file, 32);
+              yield* store.close(file);
+            }
+            yield* store.usage([]);
+            yield* writeRange(store, fileC, 16);
+            return yield* store.evict(
+              { kind: "fit", limit: 50 },
+              {
+                keptItems: [ownerB.itemKey],
+                open: [],
+              },
+            );
+          }),
+        );
+        const counted = yield* inStore(folder, (store) =>
+          store.usage([ownerB.itemKey]),
+        );
+        expect(eviction.usage).toEqual(counted);
+        expect(counted).toEqual({ kept: 32, notKept: 48 });
+      }),
+  );
+
+  it.effect(
+    "reads again only the files written since the last count of the space in use",
+    () =>
+      Effect.gen(function* () {
+        const { folder, reads } = countingReads(memoryStoreFolder());
+        const counts = yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            for (const [file, owner] of [
+              [fileA, ownerA],
+              [fileB, ownerB],
+              [fileC, ownerC],
+            ] as const) {
+              yield* store.open(file, owner);
+              yield* writeWhole(store, file);
+            }
+            const first = yield* store.usage([]);
+            reads.length = 0;
+            const second = yield* store.usage([]);
+            const unchanged = [...reads];
+            yield* writeRange(store, fileA, 0);
+            yield* store.open(fileB, ownerB);
+            reads.length = 0;
+            const third = yield* store.usage([]);
+            return { first, second, unchanged, third, read: [...reads] };
+          }),
+        );
+        expect(counts.second).toEqual(counts.first);
+        expect(counts.third).toEqual(counts.first);
+        expect(counts.unchanged).toEqual([]);
+        expect(
+          counts.read.every(
+            (name) => name.startsWith(fileA.md5) || name.startsWith(fileB.md5),
+          ),
+        ).toBe(true);
+        expect(counts.read.some((name) => name.startsWith(fileC.md5))).toBe(
+          false,
+        );
+      }),
   );
 
   it.effect("refuses a key that is not a Zotero key", () =>
@@ -351,12 +614,11 @@ describe("the file store", () => {
           [
             failure(store.find("../ABCD2345")),
             failure(store.open(fileA, { ...ownerA, itemKey: "x" })),
-            failure(store.keep("a.kept", true)),
           ],
           { concurrency: 1 },
         ),
       );
-      expect(failures).toEqual(Array(3).fill("StoreFailed"));
+      expect(failures).toEqual(Array(2).fill("StoreFailed"));
     }),
   );
 
@@ -387,6 +649,182 @@ describe("the file store", () => {
       );
       expect(error._tag).toBe("StoreFailed");
       expect(error.message).toMatch(/^NoModificationAllowedError: /u);
+      expect(error.errorName).toBe("NoModificationAllowedError");
     }),
+  );
+
+  it.effect(
+    "keeps a file with no owner record, or a torn one, out of an eviction to the limit, and counts it as not kept",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, (store) =>
+          Effect.gen(function* () {
+            yield* writeWhole(store, fileD);
+            yield* store.open(fileA, ownerA);
+            yield* writeWhole(store, fileA);
+            yield* TestClock.adjust("1 second");
+            yield* store.open(fileB, ownerB);
+            yield* writeWhole(store, fileB);
+          }),
+        );
+        folder.tear(`${ownerA.attachmentKey}.owner`, 1);
+        const [usage, eviction, ...held] = yield* inStore(folder, (store) =>
+          Effect.all(
+            [
+              store.usage([ownerA.itemKey]),
+              store.evict(
+                { kind: "fit", limit: SIZE },
+                {
+                  keptItems: [ownerA.itemKey],
+                  open: [ownerA.attachmentKey],
+                },
+              ),
+              Effect.map(store.read(fileD, 0, SIZE), (read) =>
+                Option.isSome(read),
+              ),
+              Effect.map(store.read(fileA, 0, SIZE), (read) =>
+                Option.isSome(read),
+              ),
+              Effect.map(store.read(fileB, 0, SIZE), (read) =>
+                Option.isSome(read),
+              ),
+            ],
+            { concurrency: 1 },
+          ),
+        );
+        expect(usage).toEqual({ kept: 0, notKept: 3 * SIZE });
+        expect(eviction).toEqual({
+          freed: SIZE,
+          files: 1,
+          usage: { kept: 0, notKept: 2 * SIZE },
+        });
+        expect(held).toEqual([true, true, false]);
+      }),
+  );
+
+  it.effect(
+    "counts a file whose range log is gone at the length of its data, and a clear removes it",
+    () =>
+      Effect.gen(function* () {
+        const folder = memoryStoreFolder();
+        yield* inStore(folder, (store) =>
+          Effect.andThen(store.open(fileA, ownerA), writeWhole(store, fileA)),
+        );
+        yield* folder.remove(`${fileA.md5}.ranges`);
+        const [usage, eviction, after] = yield* inStore(folder, (store) =>
+          Effect.all(
+            [
+              store.usage([]),
+              store.evict({ kind: "clear" }, NOTHING_KEPT),
+              store.usage([]),
+            ],
+            { concurrency: 1 },
+          ),
+        );
+        expect({
+          usage,
+          freed: eviction.freed,
+          files: eviction.files,
+          after,
+          left: yield* folder.names,
+        }).toEqual({
+          usage: { kept: 0, notKept: SIZE },
+          freed: SIZE,
+          files: 1,
+          after: { kept: 0, notKept: 0 },
+          left: [],
+        });
+      }),
+  );
+
+  it.effect(
+    "never evicts a file that a source has open in this session until the source closes it, with no tab that names it",
+    () =>
+      Effect.gen(function* () {
+        const [whileOpen, afterOneClose, afterClose] = yield* inStore(
+          memoryStoreFolder(),
+          (store) =>
+            Effect.gen(function* () {
+              yield* store.open(fileA, ownerA);
+              yield* writeWhole(store, fileA);
+              yield* store.open(fileA, ownerA);
+              const first = yield* store.evict({ kind: "clear" }, NOTHING_KEPT);
+              yield* store.close(fileA);
+              const second = yield* store.evict(
+                { kind: "clear" },
+                NOTHING_KEPT,
+              );
+              yield* store.close(fileA);
+              const third = yield* store.evict({ kind: "clear" }, NOTHING_KEPT);
+              return [first.freed, second.freed, third.freed] as const;
+            }),
+        );
+        expect([whileOpen, afterOneClose, afterClose]).toEqual([0, 0, SIZE]);
+      }),
+  );
+
+  it.effect(
+    "clears a file that belongs to no attachment only when no source has it open",
+    () =>
+      Effect.gen(function* () {
+        const [whileOpen, afterClose] = yield* inStore(
+          memoryStoreFolder(),
+          (store) =>
+            Effect.gen(function* () {
+              yield* store.open(fileA, ownerA);
+              yield* writeWhole(store, fileA);
+              yield* store.drop(fileA);
+              yield* writeRange(store, fileA, 32);
+              const first = yield* store.evict({ kind: "clear" }, NOTHING_KEPT);
+              yield* store.close(fileA);
+              const second = yield* store.evict(
+                { kind: "clear" },
+                NOTHING_KEPT,
+              );
+              return [first, second] as const;
+            }),
+        );
+        expect(whileOpen).toEqual({
+          freed: 0,
+          files: 0,
+          usage: { kept: 0, notKept: 16 },
+        });
+        expect(afterClose).toEqual({
+          freed: 16,
+          files: 1,
+          usage: { kept: 0, notKept: 0 },
+        });
+      }),
+  );
+  it.effect(
+    "counts a running whole download on the side of its item, removes none of it in an eviction, and makes it the file at its commit",
+    () =>
+      Effect.gen(function* () {
+        const [counted, evicted, read] = yield* inStore(
+          memoryStoreFolder(),
+          (store) =>
+            Effect.gen(function* () {
+              const kept = yield* store.begin(fileA, ownerA);
+              yield* store.stage(kept, 0, range(fileA, 0, 32));
+              const other = yield* store.begin(fileB, ownerB);
+              yield* store.stage(other, 0, range(fileB, 0, 16));
+              const usage = yield* store.usage([ownerA.itemKey]);
+              const eviction = yield* store.evict(
+                { kind: "clear" },
+                NOTHING_KEPT,
+              );
+              yield* store.stage(kept, 32, range(fileA, 32, SIZE));
+              yield* store.commit(kept);
+              const whole = yield* store.read(fileA, 0, SIZE);
+              return [usage, eviction, whole] as const;
+            }),
+        );
+        expect({ counted, evicted, read }).toEqual({
+          counted: { kept: 32, notKept: 16 },
+          evicted: { freed: 0, files: 0, usage: { kept: 0, notKept: 48 } },
+          read: Option.some(bytesOf(fileA)),
+        });
+      }),
   );
 });

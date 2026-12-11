@@ -14,11 +14,7 @@ import { Vault } from "#obsidian-vault.ts";
 
 export type FileManagerSource = Pick<
   ObsidianFileManager,
-  | "processFrontMatter"
-  | "renameFile"
-  | "generateMarkdownLink"
-  | "getAvailablePathForAttachment"
-  | "trashFile"
+  "processFrontMatter" | "renameFile" | "generateMarkdownLink" | "trashFile"
 >;
 
 export interface FileManagerShape {
@@ -36,11 +32,6 @@ export interface FileManagerShape {
     sourcePath: string,
     options?: { readonly subpath?: string; readonly alias?: string },
   ): Effect.Effect<string>;
-  /** Obsidian chooses the folder from the user's settings. */
-  getAvailablePathForAttachment(
-    filename: string,
-    sourcePath?: string,
-  ): Effect.Effect<string, VaultError>;
   /** Obsidian chooses the system trash, the vault trash or a permanent delete from the user's settings. */
   trashFile(file: TAbstractFile): Effect.Effect<void, VaultError>;
 }
@@ -92,14 +83,6 @@ export const makeFileManager = Effect.fnUntraced(function* (
             options.alias,
           ),
         ),
-    ),
-    getAvailablePathForAttachment: Effect.fn(
-      "FileManager.getAvailablePathForAttachment",
-    )((filename, sourcePath) =>
-      Effect.tryPromise({
-        try: () => source.getAvailablePathForAttachment(filename, sourcePath),
-        catch: vaultError("getAvailablePathForAttachment", sourcePath ?? "/"),
-      }),
     ),
     trashFile: Effect.fn("FileManager.trashFile")((file) =>
       Effect.tryPromise({

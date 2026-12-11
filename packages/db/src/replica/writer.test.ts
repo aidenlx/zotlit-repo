@@ -32,7 +32,11 @@ import { WAVE_SIZE } from "./wave.ts";
 import { drain, emptyReport, ReplicaWriter } from "./writer.ts";
 
 import { connectClient } from "#desktop/node-client.ts";
-import { getAttachmentsByKey } from "#queries/attachments.ts";
+import {
+  getAttachmentByKey,
+  getAttachmentFile,
+  getAttachmentsByKey,
+} from "#queries/attachments.ts";
 import { getItemsByLibrary } from "#queries/items.ts";
 
 const GROUP = golden.group as WebApiGroup;
@@ -617,6 +621,195 @@ describe("records of a real personal library", () => {
     ).toEqual([1700000000]);
     expect(text).not.toMatch(/"(?:createdByUser|lastModifiedByUser|email)"/);
     expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
+  });
+});
+
+describe("the file of an attachment", () => {
+  const MD5 = "0123456789abcdef0123456789abcdef";
+  const NEXT_MD5 = "fedcba9876543210fedcba9876543210";
+  const library = { type: "user", id: 1, name: "reader" } as const;
+  const attachment = (
+    key: string,
+    version: number,
+    file: {
+      readonly md5?: string | null;
+      readonly mtime?: number | null;
+      readonly length?: number;
+      readonly linkMode?: string;
+    } = {},
+  ): WebApiItem => ({
+    key,
+    version,
+    library,
+    links: {
+      self: {
+        href: `https://api.zotero.org/users/1/items/${key}`,
+        type: "application/json",
+      },
+      ...(file.length !== undefined && {
+        enclosure: {
+          type: "application/pdf",
+          href: `https://api.zotero.org/users/1/items/${key}/file/view`,
+          title: "paper.pdf",
+          length: file.length,
+        },
+      }),
+    },
+    data: {
+      key,
+      version,
+      itemType: "attachment",
+      linkMode: file.linkMode ?? "imported_file",
+      contentType: "application/pdf",
+      filename: "paper.pdf",
+      ...(file.md5 !== undefined && { md5: file.md5 }),
+      ...(file.mtime !== undefined && { mtime: file.mtime }),
+    },
+  });
+  const fileOf = (db: ReturnType<typeof openReplica>["db"], key: string) =>
+    getAttachmentFile(db, 1, key);
+
+  it("keeps the md5, mtime and stored size of a recorded attachment, and none for a linked URL", () => {
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
+    writeRecords(db, { libraryID: 1, items: recordedItems(sandbox.items) });
+    expect(fileOf(db, "SBX9ABCD")).toEqual({
+      md5: "00000000000000000000000000000000",
+      mtime: 1700000000000,
+      size: 100000,
+    });
+    expect(fileOf(db, "SBXQRSTU")).toBeNull();
+  });
+
+  it("keeps a file with no size when the record has no enclosure length, and none when it has no md5 or mtime", () => {
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        attachment("WEBDAV01", 1, { md5: MD5, mtime: 1700000000000 }),
+        attachment("NOFILE01", 1, { md5: null, mtime: null }),
+        attachment("LINKED01", 1, { linkMode: "linked_file" }),
+      ],
+    });
+    expect(fileOf(db, "WEBDAV01")).toEqual({
+      md5: MD5,
+      mtime: 1700000000000,
+      size: null,
+    });
+    expect(fileOf(db, "NOFILE01")).toBeNull();
+    expect(fileOf(db, "LINKED01")).toBeNull();
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("replaces the file of a later version, and keeps no size when the later version has no enclosure", () => {
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        attachment("PAPER001", 1, {
+          md5: MD5,
+          mtime: 1700000000000,
+          length: 1000,
+        }),
+      ],
+    });
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        attachment("PAPER001", 2, {
+          md5: NEXT_MD5,
+          mtime: 1700000001000,
+          length: 2000,
+        }),
+      ],
+    });
+    expect(fileOf(db, "PAPER001")).toEqual({
+      md5: NEXT_MD5,
+      mtime: 1700000001000,
+      size: 2000,
+    });
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        attachment("PAPER001", 3, { md5: NEXT_MD5, mtime: 1700000001000 }),
+      ],
+    });
+    expect(fileOf(db, "PAPER001")).toEqual({
+      md5: NEXT_MD5,
+      mtime: 1700000001000,
+      size: null,
+    });
+    expect(replicaViolations(db)).toEqual([]);
+  });
+
+  it("keeps no size of a deleted attachment for an attachment that reuses its item ID, nor of an item that stops being an attachment", () => {
+    const { sqlite, db } = openReplica();
+    using _sqlite = sqlite;
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        attachment("GONE0001", 1, {
+          md5: MD5,
+          mtime: 1700000000000,
+          length: 1000,
+        }),
+      ],
+    });
+    const itemID = getAttachmentByKey(db, "GONE0001", 1)!.itemID;
+    writeRecords(db, { libraryID: 1, deleted: { items: ["GONE0001"] } });
+    expect(fileOf(db, "GONE0001")).toBeNull();
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        attachment("REUSED01", 2, { md5: NEXT_MD5, mtime: 1700000002000 }),
+      ],
+    });
+    expect(getAttachmentByKey(db, "REUSED01", 1)!.itemID).toBe(itemID);
+    expect(fileOf(db, "REUSED01")).toEqual({
+      md5: NEXT_MD5,
+      mtime: 1700000002000,
+      size: null,
+    });
+
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        attachment("TURNED01", 3, {
+          md5: MD5,
+          mtime: 1700000000000,
+          length: 1000,
+        }),
+      ],
+    });
+    writeRecords(db, {
+      libraryID: 1,
+      items: [
+        {
+          key: "TURNED01",
+          version: 4,
+          library,
+          data: {
+            key: "TURNED01",
+            version: 4,
+            itemType: "note",
+            note: "<p>A note</p>",
+          },
+        },
+      ],
+    });
+    expect(fileOf(db, "TURNED01")).toBeNull();
+    writeRecords(db, {
+      libraryID: 1,
+      items: [attachment("TURNED01", 5, { md5: MD5, mtime: 1700000000000 })],
+    });
+    expect(fileOf(db, "TURNED01")).toEqual({
+      md5: MD5,
+      mtime: 1700000000000,
+      size: null,
+    });
+    expect(replicaViolations(db)).toEqual([]);
   });
 });
 

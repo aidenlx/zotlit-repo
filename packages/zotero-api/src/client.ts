@@ -49,11 +49,6 @@ const keylessDecode = <A, E, R>(decoded: Effect.Effect<A, E, R>) =>
     onSuccess: keylessBody,
   });
 
-/**
- * A failed request keeps the request it sent, and the Zotero-API-Key header of
- * that request holds the key as plain text. Each error leaves the client with a
- * copy of its request, and of its response, without that header.
- */
 function withoutApiKey<E>(error: E): E {
   if (!HttpClientError.isHttpClientError(error)) return error;
   const { reason } = error;
@@ -104,7 +99,6 @@ function withoutApiKey<E>(error: E): E {
   }
 }
 
-/** A streamed body fails after the call has answered, so its errors map too. */
 function keylessBody<A>(value: A): A {
   if (Stream.isStream(value)) return Stream.mapError(value, withoutApiKey) as A;
   if (Predicate.hasProperty(value, "body") && Stream.isStream(value.body))

@@ -1,23 +1,8 @@
 import type { PdfReader } from "#/core/index.ts";
-import type {
-  ClosingViewStateResult,
-  EmbedComponent,
-  EmbedCreator,
-  EmbedRegistry,
-  ViewRegistry,
-} from "#/obsidian/private.ts";
+import type { EmbedComponent, EmbedCreator } from "#/obsidian/private.ts";
 import type { PdfReaderRegistration } from "#/obsidian/register.ts";
-import type {
-  App,
-  ItemView,
-  PluginManifest,
-  TFile,
-  View,
-  ViewCreator,
-  ViewState,
-  WorkspaceLeaf,
-} from "obsidian";
-import { Plugin, TFile as StandInFile } from "obsidian";
+import type { App, ItemView, PluginManifest, TFile } from "obsidian";
+import { TFile as StandInFile } from "obsidian";
 
 import { setMockPlatform } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import type { ReaderExtension, ReaderHostContext } from "@zotlit/reader-api";
@@ -26,6 +11,7 @@ import { registerPdfReader } from "#/obsidian/register.ts";
 import { fixturePdf } from "#test/fixtures.ts";
 import { bytesSource } from "#test/pdf.ts";
 import { addStyle, installStyles, testEngine, within } from "#test/reader.ts";
+import { TrialPlugin, trialApp, trialLeaf } from "#test/trial-host.ts";
 
 const NAVIGATION = fixturePdf("pdf-reader/navigation.pdf");
 
@@ -72,95 +58,6 @@ export interface ApiReport {
   readonly sourceAfterUnload: { readonly connected: boolean };
   readonly unload: readonly string[];
   readonly reports: readonly string[];
-}
-
-class TrialPlugin extends Plugin {
-  readonly views = new Map<string, ViewCreator>();
-
-  registerView(type: string, creator: ViewCreator): void {
-    this.views.set(type, creator);
-  }
-}
-
-function trialApp(): App {
-  const views: ViewRegistry & {
-    typeByExtension: Record<string, string>;
-  } = {
-    typeByExtension: { pdf: "pdf" },
-    registerExtensions(extensions, viewType) {
-      for (const extension of extensions)
-        this.typeByExtension[extension] = viewType;
-    },
-    unregisterExtensions(extensions) {
-      for (const extension of extensions)
-        delete this.typeByExtension[extension];
-    },
-  };
-  const embeds: EmbedRegistry & {
-    embedByExtension: Record<string, EmbedCreator>;
-  } = {
-    embedByExtension: {},
-    registerExtension(extension, creator) {
-      this.embedByExtension[extension] = creator;
-    },
-    unregisterExtension(extension) {
-      delete this.embedByExtension[extension];
-    },
-  };
-  const stored = new Map<string, unknown>();
-  const app = {
-    viewRegistry: views,
-    embedRegistry: embeds,
-    workspace: {
-      getActiveViewOfType: () => null,
-      getLeavesOfType: () => [],
-      on: () => ({}),
-      offref: () => {},
-    },
-    vault: {
-      readBinary: async () => NAVIGATION.slice().buffer,
-      on: () => ({}),
-      offref: () => {},
-    },
-    fileManager: { generateMarkdownLink: () => "" },
-    loadLocalStorage: (key: string) => stored.get(key) ?? null,
-    saveLocalStorage: (key: string, value: unknown) => {
-      stored.set(key, value);
-    },
-  };
-  return Object.assign({} satisfies Partial<App> as App, app);
-}
-
-function trialLeaf(
-  app: App,
-  plugin: TrialPlugin,
-  host: HTMLElement,
-): WorkspaceLeaf {
-  const leaf = {} satisfies Partial<WorkspaceLeaf> as WorkspaceLeaf;
-  const show = (view: View | null) => Object.assign(leaf, { view });
-  Object.assign(leaf, {
-    app,
-    setViewState: async (state: ViewState, eState?: unknown) => {
-      const shown: View | undefined = leaf.view;
-      const view = (
-        shown?.getViewType() === state.type
-          ? shown
-          : plugin.views.get(state.type)!(leaf)
-      ) as ItemView;
-      addStyle(view.contentEl, "width: 100%; height: 100%;");
-      host.append(view.contentEl);
-      const result: ClosingViewStateResult = { history: false };
-      await view.setState(state.state ?? {}, result);
-      if (result.close) {
-        view.contentEl.remove();
-        show(null);
-        return;
-      }
-      show(view);
-      if (eState) view.setEphemeralState(eState);
-    },
-  });
-  return leaf;
 }
 
 function trialFile(): TFile {
@@ -210,10 +107,10 @@ function sourceRecorder(
       events.push(`attach-file:${id}`);
     },
     attachSource: ({ reader, host }) => {
-      const { key, name } = host.source;
+      const { key, name, owner } = host.source;
       const view = host.view?.getViewType() ?? null;
       events.push(
-        `attach:${id}:${key}:${name}:${host.kind}:${view}:restored=${host.restored}`,
+        `attach:${id}:${key}:${name}:owner=${owner}:${host.kind}:${view}:restored=${host.restored}`,
       );
       if (options.slot) {
         const mark = document.createElement("span");
@@ -371,6 +268,7 @@ export async function run(): Promise<ApiReport> {
     kind: "ranged",
     key: "cloud/navigation.pdf",
     name: "navigation.pdf",
+    owner: "cloud",
     size: NAVIGATION.length,
     read: async (offset, length) => {
       reads++;

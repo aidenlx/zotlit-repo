@@ -33,6 +33,7 @@ import {
 } from "#queries/annotations.ts";
 import {
   getAttachmentByKey,
+  getAttachmentFile,
   getAttachmentsByKey,
   getAttachmentsByParents,
 } from "#queries/attachments.ts";
@@ -253,6 +254,10 @@ function readAll(side: Side): unknown {
         keysOf(side, ref, ITEM_TYPE("attachment")),
       ),
       attachmentsByParents: getAttachmentsByParents(side.db, all),
+      files: keysOf(side, ref, ITEM_TYPE("attachment")).map((key) => [
+        key,
+        getAttachmentFile(side.db, id, key),
+      ]),
       notes: getNotesByKey(side.db, id, keysOf(side, ref, ITEM_TYPE("note"))),
       childNotes: getChildNotesByParentIDs(side.db, all),
       noteIDs: getNoteItemIDsByLibrary(side.db, id),
@@ -560,6 +565,7 @@ describe.each(CLIENTS)(
             getAttachmentByKey(side.db, key, lib(side, ref)),
           attachments: (side, key) =>
             getAttachmentsByKey(side.db, lib(side, ref), [key]),
+          file: (side, key) => getAttachmentFile(side.db, lib(side, ref), key),
         });
         each(ITEM_TYPE("note"), {
           note: (side, key) =>
@@ -592,6 +598,7 @@ describe.each(CLIENTS)(
         "user annotationParents": 14,
         "user attachment": 8,
         "user attachments": 8,
+        "user file": 3,
         "user note": 1,
         "user notes": 1,
         "user collection items": 7,
@@ -600,6 +607,7 @@ describe.each(CLIENTS)(
         "group:4815 annotationParents": 1,
         "group:4815 attachment": 1,
         "group:4815 attachments": 1,
+        "group:4815 file": 1,
         "group:4815 note": 1,
         "group:4815 notes": 1,
         "group:4815 collection items": 1,

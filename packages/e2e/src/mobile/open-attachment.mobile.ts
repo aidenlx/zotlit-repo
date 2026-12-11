@@ -1,12 +1,17 @@
 import { DateTime } from "effect";
 import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { CLOUD_ORIGINS_KEY } from "@zotlit/account/obsidian/storage.ts";
+import {
+  CLOUD_ORIGINS_KEY,
+  SESSION_SECRET_KEY,
+} from "@zotlit/account/obsidian/storage.ts";
 import { answerCode, startCloud } from "@zotlit/cloud-testing";
 import type { Cloud } from "@zotlit/cloud-testing";
 import * as m from "@zotlit/plugin-messages/messages.ts";
+import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
+import { getWorkspaceRoot } from "@zotlit/scripts/package-roots";
 import {
   FakeZoteroApi,
   READ_ALL_ACCESS,
@@ -25,9 +30,9 @@ import {
 
 import { e2eResultsDir } from "#results-dir.ts";
 
-const root = resolve(import.meta.dirname, "../../../..");
+const workspaceRoot = await getWorkspaceRoot(import.meta.dirname);
 const PDF_PATH = join(
-  root,
+  workspaceRoot,
   "packages/scripts/lib/fixture/assets/wilson-2014/wilson-2014.pdf",
 );
 const RESEARCHER = { email: "reader@zotlit.test", password: "a reader's pass" };
@@ -42,6 +47,7 @@ const SOURCE_VIEW = "zotlit-pdf-source";
 const CUSTOM_TAB =
   "com.android.chrome/org.chromium.chrome.browser.customtabs.CustomTabActivity";
 const OBSIDIAN = "md.obsidian/.MainActivity";
+const SETUP_FILE = ".obsidian/plugins/zotlit/mobile-fixture-setup.json";
 
 const capture = (name: string) =>
   screenshot(join(e2eResultsDir(), `open-attachment-${name}.png`));
@@ -106,7 +112,7 @@ const pressInNotice = (text: string, label: string) =>
         document.querySelectorAll<HTMLElement>(".notice"),
       ).find((candidate) => candidate.textContent.includes(text));
       const button = Array.from(
-        notice?.querySelectorAll<HTMLElement>("button") ?? [],
+        notice?.querySelectorAll<HTMLElement>('[role="button"]') ?? [],
       ).find((candidate) => candidate.textContent.trim() === label);
       if (!button) throw new Error(`The notice "${text}" has no ${label}`);
       button.click();
@@ -164,7 +170,7 @@ const openPdfFromCard = (item: string) =>
   inObsidian(
     async (_context, { item }) => {
       const row = document.querySelector<HTMLElement>(
-        `[data-query-papers-row="${item}"]`,
+        `[data-query-papers-row="${item}"] [tabindex]`,
       );
       if (!row) throw new Error(`The Library View shows no row ${item}`);
       row.click();
@@ -172,7 +178,7 @@ const openPdfFromCard = (item: string) =>
         const button = document.querySelector<HTMLElement>(
           '[data-library-card-action="pdf"]',
         );
-        if (button && row.hasAttribute("data-selected")) {
+        if (button && row.getAttribute("aria-current") === "true") {
           button.click();
           return;
         }
@@ -248,13 +254,35 @@ describe("Open an attachment on Android", () => {
       await writeFile(join(e2eResultsDir(), "logcat.txt"), await savedLogcat());
     });
 
+    await using cleanup = new AsyncDisposableStack();
+    const kept = await inObsidian(
+      ({ app }, { keys }) =>
+        keys.map((key): [string, unknown] => [key, app.loadLocalStorage(key)]),
+      { keys: [CLOUD_ORIGINS_KEY, FILE_SYNC_SOURCE_KEY] },
+    );
+    cleanup.defer(() =>
+      inObsidian(
+        async ({ app }, { kept, sessionKey, setupFile }) => {
+          const session = app.loadLocalStorage(sessionKey);
+          if (typeof session === "string")
+            app.secretStorage.setSecret(session, "");
+          for (const [key, value] of kept) app.saveLocalStorage(key, value);
+          if (await app.vault.adapter.exists(setupFile))
+            await app.vault.adapter.remove(setupFile);
+          await app.plugins.disablePlugin("zotlit");
+          await app.plugins.enablePlugin("zotlit");
+        },
+        { kept, sessionKey: SESSION_SECRET_KEY, setupFile: SETUP_FILE },
+      ),
+    );
     await inObsidian(
-      async ({ app }, { originsKey, origins, marker }) => {
+      async (
+        { app },
+        { originsKey, origins, marker, sourceKey, setupFile },
+      ) => {
         app.saveLocalStorage(originsKey, origins);
-        await app.vault.adapter.write(
-          ".obsidian/plugins/zotlit/mobile-fixture-setup.json",
-          JSON.stringify(marker),
-        );
+        app.saveLocalStorage(sourceKey, "zotlit-cloud");
+        await app.vault.adapter.write(setupFile, JSON.stringify(marker));
         await app.plugins.disablePlugin("zotlit");
         await app.plugins.enablePlugin("zotlit");
       },
@@ -264,7 +292,9 @@ describe("Open an attachment on Android", () => {
           accountOrigin: cloud.accountOrigin,
           apiOrigin: cloud.apiOrigin,
         },
-        marker: { address: zotero.url, key: ZOTERO_KEY },
+        marker: { address: zotero.url, key: ZOTERO_KEY, reset: true },
+        sourceKey: FILE_SYNC_SOURCE_KEY,
+        setupFile: SETUP_FILE,
       },
     );
     await showLibraryRow(HELD.item);

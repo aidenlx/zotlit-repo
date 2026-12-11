@@ -1,3 +1,7 @@
+import { Layer } from "effect";
+import type { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
+
 import { regex } from "@zotlit/config/regex";
 
 import type {
@@ -10,9 +14,29 @@ import type {
   Library as WebApiLibrary,
 } from "@zotlit/zotero-api";
 
-import type { WebApiFetch } from "#api-client.ts";
-
 import type { FixtureApiControls } from "./api-controls.ts";
+
+export type WebApiFetch = (
+  url: URL,
+  init: {
+    readonly method: "GET";
+    readonly headers: Readonly<Record<string, string>>;
+    readonly redirect: "error";
+    readonly signal: AbortSignal;
+  },
+) => Promise<Response>;
+
+export function layerWebApiFetch(
+  fetch: WebApiFetch,
+): Layer.Layer<HttpClient.HttpClient> {
+  return FetchHttpClient.layer.pipe(
+    Layer.provide(
+      Layer.succeed(FetchHttpClient.Fetch, (url, init) =>
+        fetch(url as URL, init as Parameters<WebApiFetch>[1]),
+      ),
+    ),
+  );
+}
 
 const SAFELISTED_RESPONSE_HEADERS = [
   "cache-control",
@@ -48,7 +72,6 @@ export function crossOriginFetch(fetch: WebApiFetch): WebApiFetch {
 export const FAKE_SCHEMA_VERSION = 42;
 export const DEFAULT_LIMIT = 25;
 export const MAX_LIMIT = 100;
-export const MAX_KEYS_PER_REQUEST = 50;
 const MAX_START = 50000;
 const MAX_GROUP_LIST_START = 1000;
 const GROUP_FORMATS = ["atom", "json", "etags", "versions"];
@@ -104,6 +127,7 @@ export interface FakeLibraryRecords {
 }
 
 export interface FakeRequest {
+  readonly host: string;
   readonly method: string;
   readonly path: string;
   readonly query: Readonly<Record<string, string>>;
@@ -129,11 +153,36 @@ export interface FakeRule {
   readonly truncate?: number;
 }
 
+/**
+ * The file of an attachment in Zotero storage, as `storageFileItems` holds it
+ * (zotero-dataserver@318c442 model/Storage.inc.php:45-58): a single file has
+ * its size, a snapshot stored as a ZIP has none. `bytes` is what the file
+ * host serves for its signed address (the attachment proxy serves the main
+ * file of a ZIP); zero bytes of `size`, or none for a ZIP, without it.
+ */
+export type FakeStoredFile = (
+  | { readonly size: number }
+  | { readonly zip: true }
+) & { readonly bytes?: Uint8Array };
+
+export const FAKE_FILE_HOST = "https://files.zotero.net";
+
 interface StoredObject<Data> {
   version: number;
   data: Data;
   meta: object;
+  file?: FakeStoredFile;
 }
+
+export interface FakeItemOptions {
+  readonly file?: FakeStoredFile | null;
+}
+
+const STORED_FILE_LINK_MODES = new Set([
+  "imported_file",
+  "imported_url",
+  "embedded_image",
+]);
 
 export interface FakeItemInput {
   readonly key: string;
@@ -175,10 +224,17 @@ export class FakeLibrary {
     }
     for (const item of records.items) {
       const version = Math.max(item.version, 1);
+      const enclosure = item.links?.enclosure;
       this.items.set(item.key, {
         version,
         data: { ...item.data, version },
         meta: item.meta ?? {},
+        ...(enclosure && {
+          file:
+            typeof enclosure.length === "number"
+              ? { size: enclosure.length }
+              : { zip: true },
+        }),
       });
       this.version = Math.max(this.version, version);
     }
@@ -198,22 +254,32 @@ export class FakeLibrary {
     }
   }
 
-  putItem(data: FakeItemInput, meta: object = {}): number {
+  putItem(
+    data: FakeItemInput,
+    meta: object = {},
+    { file }: FakeItemOptions = {},
+  ): number {
     const version = this.#bump();
     this.#forgetDeletion("item", data.key);
     const previous = this.items.get(data.key);
+    const stored = file === undefined ? previous?.file : (file ?? undefined);
     this.items.set(data.key, {
       version,
       data: { ...data, version },
       meta: previous?.meta ?? meta,
+      ...(stored && { file: stored }),
     });
     return version;
   }
 
-  updateItem(key: string, change: Partial<WebApiItemData>): number {
+  updateItem(
+    key: string,
+    change: Partial<WebApiItemData>,
+    options?: FakeItemOptions,
+  ): number {
     const stored = this.items.get(key);
     if (!stored) throw new Error(`The fake library has no item ${key}`);
-    return this.putItem({ ...stored.data, ...change, key });
+    return this.putItem({ ...stored.data, ...change, key }, {}, options);
   }
 
   trashItem(key: string): number {
@@ -334,6 +400,7 @@ export interface FakeKeyGrant {
 const USER_GROUPS_RE = regex("^/users/(?<userID>[0-9]+)/groups$");
 const GROUP_RE = regex("^/groups/(?<groupID>[0-9]+)$");
 const SCOPED_RE = regex("^/(?<kind>users|groups)/(?<id>[0-9]+)/(?<target>.+)$");
+const FILE_VIEW_URL_RE = regex("^items/(?<key>[^/]+)/file/view/url$");
 
 export interface FakeZoteroApiOptions {
   readonly userID: number;
@@ -372,6 +439,8 @@ export class FakeZoteroApi {
   readonly groups = new Map<number, FakeLibrary>();
   readonly neighbours = new Set<FakeZoteroApi>();
   readonly requests: FakeRequest[] = [];
+  readonly #bytesBySignedPath = new Map<string, Uint8Array>();
+  #signedCount = 0;
   readonly #rules: { rule: FakeRule; left: number }[] = [];
   readonly #holds: { match: (request: FakeRequest) => boolean; gate: Promise<void> }[] = [];
   readonly #waiters: Waiter[] = [];
@@ -483,6 +552,7 @@ export class FakeZoteroApi {
     const presented = presentedApiKey(request.headers);
     const since = request.headers.get("If-Modified-Since-Version");
     const entry: FakeRequest = {
+      host: url.origin,
       method: request.method,
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
@@ -506,7 +576,10 @@ export class FakeZoteroApi {
         if (hold.match(entry)) await hold.gate;
       }
       if (controls?.gate && entry.method !== "OPTIONS") await controls.gate;
-      const response = this.#answer(entry, presented, controls);
+      const response =
+        entry.host === FAKE_FILE_HOST
+          ? this.#fileHost(entry)
+          : this.#answer(entry, presented, controls);
       entry.status = response.status;
       return response;
     } finally {
@@ -568,6 +641,26 @@ export class FakeZoteroApi {
       head || answer.status === 304 ? null : (answer.body ?? null),
       { status: answer.status, headers },
     );
+  }
+
+  #fileHost(entry: FakeRequest): Response {
+    const rule = this.#takeRule(entry);
+    rule?.before?.(this);
+    if (rule?.answer)
+      return new Response(rule.answer.body ?? null, {
+        status: rule.answer.status,
+        headers: rule.answer.headers,
+      });
+    const bytes = this.#bytesBySignedPath.get(entry.path);
+    if (bytes === undefined || (entry.method !== "GET" && entry.method !== "HEAD"))
+      return new Response(null, { status: 404 });
+    return new Response(entry.method === "HEAD" ? null : bytes.slice(), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Length": String(bytes.byteLength),
+      },
+    });
   }
 
   #baseHeaders(): Record<string, string> {
@@ -663,6 +756,11 @@ export class FakeZoteroApi {
       ref.type === "group" ? (this.#groupHolder(ref.id)?.account.userID ?? this.userID) : this.userID;
     const readable = library !== undefined && canRead(grant, library, memberUserID);
     const target = scoped.groups.target;
+    const fileView = FILE_VIEW_URL_RE.exec(target);
+    if (fileView) {
+      if (!library || !readable) return text(presented === null ? 404 : 403, "Forbidden");
+      return this.#fileViewUrl(library, fileView.groups.key, canReadFiles(grant, library, memberUserID));
+    }
     if (
       library &&
       readable &&
@@ -685,6 +783,7 @@ export class FakeZoteroApi {
       entry,
       truncate,
       notes: canReadNotes(grant, library, memberUserID),
+      files: canReadFiles(grant, library, memberUserID),
     });
   }
 
@@ -695,7 +794,14 @@ export class FakeZoteroApi {
       entry,
       truncate,
       notes,
-    }: { target: string; entry: FakeRequest; truncate: number | undefined; notes: boolean },
+      files,
+    }: {
+      target: string;
+      entry: FakeRequest;
+      truncate: number | undefined;
+      notes: boolean;
+      files: boolean;
+    },
   ): FakeAnswer {
     const versionHeader = { "Last-Modified-Version": String(library.version) };
     const since = Number(entry.query.since ?? 0);
@@ -741,11 +847,11 @@ export class FakeZoteroApi {
           Link: this.#link(entry, { ...pageBounds(entry.query), total: 0 }),
         });
       case "collections":
-        return this.#list(library, { objectType: "collection", entry, truncate, target, notes });
+        return this.#list(library, { objectType: "collection", entry, truncate, target, notes, files });
       case "items":
       case "items/top":
       case "items/trash":
-        return this.#list(library, { objectType: "item", entry, truncate, target, notes });
+        return this.#list(library, { objectType: "item", entry, truncate, target, notes, files });
       default:
         return text(404, "Not found");
     }
@@ -759,12 +865,14 @@ export class FakeZoteroApi {
       truncate,
       target,
       notes,
+      files,
     }: {
       objectType: "collection" | "item";
       entry: FakeRequest;
       truncate: number | undefined;
       target: string;
       notes: boolean;
+      files: boolean;
     },
   ): FakeAnswer {
     const { query } = entry;
@@ -772,9 +880,6 @@ export class FakeZoteroApi {
     const keyParam = queryValue(query, `${objectType}Key`);
     const keyList = keyParam?.split(",").filter(Boolean);
     const keys = (keyList?.length ?? 0) > 0 ? keyList : undefined;
-    if (keys && keys.length > MAX_KEYS_PER_REQUEST) {
-      return text(400, `Cannot request more than ${MAX_KEYS_PER_REQUEST} keys at once`);
-    }
     const source: ReadonlyMap<string, StoredObject<WebApiItemData | WebApiCollectionData>> =
       objectType === "item" ? library.items : library.collections;
     const candidates = keys
@@ -830,10 +935,30 @@ export class FakeZoteroApi {
     return json(
       200,
       matched.map(([key, stored]) =>
-        this.#object(library, { objectType, key, stored }),
+        this.#object(library, { objectType, key, stored, files }),
       ),
       headers,
     );
+  }
+
+  #fileViewUrl(library: FakeLibrary, key: string, files: boolean): FakeAnswer {
+    const stored = library.items.get(key);
+    if (!stored) return text(404, "Not found");
+    if (!files) return text(403, "Forbidden");
+    const data = stored.data;
+    if (data.itemType !== "attachment") return text(400, "Item is not an attachment");
+    const file = stored.file;
+    if (!file || !STORED_FILE_LINK_MODES.has(data.linkMode ?? "")) {
+      return text(404, "Not found");
+    }
+    this.#signedCount += 1;
+    const path = `/signed-${this.#signedCount}/${encodeURIComponent(data.filename ?? key)}`;
+    this.#bytesBySignedPath.set(path, file.bytes ?? new Uint8Array("size" in file ? file.size : 0));
+    return {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+      body: `${FAKE_FILE_HOST}${path}\n`,
+    };
   }
 
   #link(
@@ -867,10 +992,12 @@ export class FakeZoteroApi {
       objectType,
       key,
       stored,
+      files,
     }: {
       objectType: "collection" | "item";
       key: string;
       stored: StoredObject<WebApiItemData | WebApiCollectionData>;
+      files: boolean;
     },
   ): WebApiItem | WebApiCollection {
     const prefix =
@@ -878,15 +1005,31 @@ export class FakeZoteroApi {
         ? `users/${library.ref.id}`
         : `groups/${library.ref.id}`;
     const plural = objectType === "item" ? "items" : "collections";
+    const self = `${this.baseUrl}/${prefix}/${plural}/${key}`;
+    const data = stored.data as WebApiItemData;
+    const enclosure =
+      files &&
+      stored.file !== undefined &&
+      data.itemType === "attachment" &&
+      STORED_FILE_LINK_MODES.has(data.linkMode ?? "")
+        ? {
+            ...(data.contentType ? { type: data.contentType } : {}),
+            href: `${self}/file/view`,
+            ...("size" in stored.file
+              ? {
+                  ...(data.filename ? { title: data.filename } : {}),
+                  length: stored.file.size,
+                }
+              : {}),
+          }
+        : undefined;
     return {
       key,
       version: stored.version,
       library: library.libraryJSON(this.baseUrl),
       links: {
-        self: {
-          href: `${this.baseUrl}/${prefix}/${plural}/${key}`,
-          type: "application/json",
-        },
+        self: { href: self, type: "application/json" },
+        ...(enclosure && { enclosure }),
       },
       meta: stored.meta,
       data: stored.data,
@@ -924,6 +1067,18 @@ function canRead(
   const { ref, group } = library;
   if (ref.type === "user") return grant?.userID === ref.id && !!grant.access.user?.library;
   if (group?.data.type !== "Private" && group?.data.libraryReading === "all") return true;
+  const groups = grant?.access.groups ?? {};
+  const member = grant?.userID === memberUserID;
+  return !!((member && groups.all?.library) || groups[String(ref.id)]?.library);
+}
+
+function canReadFiles(
+  grant: FakeKeyGrant | undefined,
+  library: FakeLibrary,
+  memberUserID: number,
+): boolean {
+  const { ref } = library;
+  if (ref.type === "user") return canRead(grant, library, memberUserID);
   const groups = grant?.access.groups ?? {};
   const member = grant?.userID === memberUserID;
   return !!((member && groups.all?.library) || groups[String(ref.id)]?.library);

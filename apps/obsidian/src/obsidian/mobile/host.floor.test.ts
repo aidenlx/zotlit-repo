@@ -98,11 +98,17 @@ it.effect(
         (restore) => Effect.sync(restore),
       );
       expect(missingFloorApis(globalThis, ZOTLIT_FLOOR)).toContain("Temporal");
-      vi.stubGlobal("window", globalThis);
-      vi.stubGlobal("document", scriptHost);
-      const filled = yield* Effect.promise(() =>
-        fillWindow(ZOTLIT_FLOOR, () => Promise.resolve(piece)),
-      ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals())));
+      const filled = yield* Effect.acquireUseRelease(
+        Effect.sync(() => {
+          vi.stubGlobal("window", globalThis);
+          vi.stubGlobal("document", scriptHost);
+        }),
+        () =>
+          Effect.promise(() =>
+            fillWindow(ZOTLIT_FLOOR, () => Promise.resolve(piece)),
+          ),
+        () => Effect.sync(() => vi.unstubAllGlobals()),
+      );
       expect(filled).toBe(true);
       const [
         { mobileFeatures },

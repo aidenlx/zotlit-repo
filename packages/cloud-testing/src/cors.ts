@@ -28,19 +28,14 @@ export function withCors(
   }: CorsRule,
   handler: Handler,
 ): Handler {
+  const patterns = routes.map(({ method, path }) => ({
+    method,
+    pattern: new URLPattern({ pathname: path }),
+  }));
   const methodsOf = (pathname: string) => {
-    const parts = pathname.split("/");
-    const methods = routes
-      .filter(({ path }) => {
-        const pattern = path.split("/");
-        return (
-          pattern.length === parts.length &&
-          pattern.every((part, index) =>
-            part.startsWith(":") ? parts[index] !== "" : part === parts[index],
-          )
-        );
-      })
-      .map((route) => route.method);
+    const methods = patterns
+      .filter(({ pattern }) => pattern.test({ pathname }))
+      .map(({ method }) => method);
     return methods.length === 0 ? undefined : methods;
   };
   const varied = (response: Response) => {

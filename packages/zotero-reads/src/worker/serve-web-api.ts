@@ -1,6 +1,8 @@
 import type { DbUnavailable, WebApiReadsConfig } from "#contract/rpc.ts";
 import type { Schema } from "effect";
 import { Effect, FileSystem, Layer, Logger, Ref } from "effect";
+import type { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { RpcServer, RpcWorker } from "effect/rpc";
 
 import {
@@ -9,7 +11,6 @@ import {
 } from "@zotlit/plugin-kernel/worker/effect-log-port.ts";
 import { cannotFail } from "@zotlit/shared/cannot-fail";
 import { workerMemoryBudgetBytes } from "@zotlit/shared/worker-memory";
-import type { WebApiFetch } from "@zotlit/web-library";
 
 import type { Connection } from "./connection.ts";
 import type { QueryJobRunner } from "./handlers.ts";
@@ -22,8 +23,6 @@ import type { WorkerScope } from "./worker-launch.ts";
 import { launchWorker } from "./worker-launch.ts";
 
 import { ReplicaRequests, ZoteroReadsWeb } from "#contract/web-worker-rpc.ts";
-
-const globalFetch: WebApiFetch = (url, init) => fetch(url, init);
 
 export const layerAbsentFileSystem: Layer.Layer<FileSystem.FileSystem> =
   FileSystem.layerNoop({});
@@ -42,7 +41,7 @@ export const layerReplicaRequests = ReplicaRequests.toLayer(
 
 export interface WebRootOptions {
   readonly budgetBytes?: number;
-  readonly fetch?: WebApiFetch;
+  readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
   readonly queryJobs: QueryJobRunner;
 }
 
@@ -68,7 +67,7 @@ export function serveWebApiReads<S extends WebApiInit>(
   root: WebApiRoot<S>,
   {
     budgetBytes: fallbackBudget = workerMemoryBudgetBytes(),
-    fetch = globalFetch,
+    httpClient = FetchHttpClient.layer,
     queryJobs,
   }: WebRootOptions,
 ): void {
@@ -83,10 +82,8 @@ export function serveWebApiReads<S extends WebApiInit>(
         const source = layerWebApiSource({
           driver: root.driver(init, budgetBytes),
           budgetBytes,
-          betweenSlices: Effect.sleep("1 millis"),
-          fetch,
           initial: init.config,
-        });
+        }).pipe(Layer.provide(httpClient));
         return Layer.mergeAll(
           handlersLayer({
             budgetBytes,

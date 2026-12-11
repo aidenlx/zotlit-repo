@@ -14,7 +14,17 @@ const ROUND_TRIPS = 10;
 const ROOT = "zotlit-attachment-store-test";
 const FOLDER = [ROOT, "vault", "files"];
 const file = { md5: Schema.decodeSync(Md5)("0".repeat(32)), size: SIZE };
-const owner = { attachmentKey: "ABCD2345", itemKey: "WXYZ6789" };
+const downloaded = {
+  md5: Schema.decodeSync(Md5)("2".repeat(32)),
+  size: 4 * RANGE,
+};
+/** Bytes with no head and no owner, as a write after a drop leaves them. */
+const leftover = { md5: Schema.decodeSync(Md5)("1".repeat(32)), size: RANGE };
+const owner = {
+  attachmentKey: "ABCD2345",
+  itemKey: "WXYZ6789",
+  name: "Probe.pdf",
+};
 
 function seeded(seed: number) {
   let state = seed;
@@ -50,8 +60,9 @@ const withStore = <A, E>(
 ) =>
   Effect.runPromise(
     Effect.scoped(
-      Effect.flatMap(connectAttachmentStore(source, FOLDER), (store) =>
-        run(store),
+      Effect.flatMap(
+        connectAttachmentStore(Effect.succeed(source), FOLDER),
+        (store) => run(store),
       ),
     ),
   );
@@ -73,6 +84,14 @@ async function removeFolder() {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   }
+}
+
+async function partNames() {
+  let directory = await navigator.storage.getDirectory();
+  for (const name of FOLDER)
+    directory = await directory.getDirectoryHandle(name, { create: true });
+  const names = await Array.fromAsync(directory.keys());
+  return names.filter((name) => name.endsWith(".part"));
 }
 
 const equal = (a: Uint8Array, b: Uint8Array) =>
@@ -106,16 +125,48 @@ export async function run(): Promise<unknown> {
         if (read._tag === "Some" && read.value.byteLength === MIB) answered++;
       }
       times.sort((a, b) => a - b);
-      const unkept = yield* Effect.exit(store.keep(owner.itemKey, false));
+      yield* store.write(leftover, 0, bytes.slice(0, RANGE));
+      const evicted = yield* Effect.exit(
+        store.evict(
+          { kind: "clear" },
+          { keptItems: [owner.itemKey], open: [] },
+        ),
+      );
+      const whileOpen = yield* store.evict(
+        { kind: "clear" },
+        { keptItems: [], open: [] },
+      );
       return {
         presence,
-        unkept: unkept._tag,
+        evictedLeftover: evicted._tag,
+        openFileFreed: whileOpen.freed,
         equal: whole._tag === "Some" && equal(whole.value, bytes),
         answered,
         medianMs: (times[4]! + times[5]!) / 2,
       };
     }),
   );
+  const staged = await withStore(source, (store) =>
+    Effect.gen(function* () {
+      const part = yield* store.begin(downloaded, owner);
+      for (let at = 0; at < downloaded.size; at += RANGE)
+        yield* store.stage(part, at, bytes.slice(at, at + RANGE));
+      const unseen = yield* store.read(downloaded, 0, RANGE);
+      yield* store.commit(part);
+      const read = yield* store.read(downloaded, 0, downloaded.size);
+      const left = yield* store.begin(downloaded, owner);
+      yield* store.stage(left, 0, bytes.slice(0, RANGE));
+      return {
+        unseen: unseen._tag,
+        equal:
+          read._tag === "Some" &&
+          equal(read.value, bytes.subarray(0, downloaded.size)),
+      };
+    }),
+  );
+  const leftByCrash = (await partNames()).length;
+  await withStore(source, (store) => store.usage([]));
+  const leftAfterStart = (await partNames()).length;
   await removeFolder();
   const removed = await withStore(source, (store) =>
     Effect.gen(function* () {
@@ -135,7 +186,9 @@ export async function run(): Promise<unknown> {
     presence: reopened.presence,
     equal: reopened.equal,
     answered: reopened.answered,
-    unkept: reopened.unkept,
+    evictedLeftover: reopened.evictedLeftover,
+    openFileFreed: reopened.openFileFreed,
+    staged: { ...staged, leftByCrash, leftAfterStart },
     removed,
     dead: dead._tag,
     readRoundTripMs: reopened.medianMs,

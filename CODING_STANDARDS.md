@@ -1,16 +1,12 @@
 # Coding standards
 
-Review-only policy index for repository. Load these during standards review. Keep implementation context in `AGENTS.md`.
-
-Record each meaningful agent mistake in the relevant policy on its first occurrence, through a direct edit.
-State the expected behavior and what the reviewer must check.
+Judgment calls that no check enforces. A review of a diff that touches these paths checks them. Keep implementation context in `AGENTS.md`.
 
 ## Policies
 
 - [CLI help](policies/cli-help.md)
 - [CLI + skill pair](policies/cli-skill-pair.md)
 - [Fixture pages](policies/fixture-pages.md)
-- [Grouping](policies/grouping.md)
 - [Host state](policies/host-state.md)
 - [IME input](policies/ime-input.md)
 - [Input validation](policies/input-validation.md)
@@ -19,12 +15,8 @@ State the expected behavior and what the reviewer must check.
 - [Observability](policies/observability.md)
 - [Package and workspace roots](policies/package-roots.md)
 - [Provided capabilities](policies/provided-capabilities.md)
-- [Deep modules](policies/pure-logic.md)
 - [Resource disposal](policies/resource-disposal.md)
-- [Root fixes](policies/root-fixes.md)
-- [Simplicity](policies/simplicity.md)
 - [Tautological tests](policies/tautological-tests.md)
-- [Test isolation](policies/test-isolation.md)
 - [Test timing](policies/test-timing.md)
 - [Testing strategy](policies/testing-strategy.md)
 - [UI testing](policies/ui-testing.md)
@@ -36,4 +28,4 @@ For an Obsidian host or feature package that uses views, vault state, services, 
 
 ## Shared desktop app
 
-- For changes to desktop admission, windows, clipboard, or vault ownership, check the [e2e standards](packages/e2e/CODING_STANDARDS.md). Verify that the guest uses isolated app state and that host tools preserve the developer’s desktop. Update the guide when the operating procedure changes and the relevant ADR when the decision changes.
+- For changes to desktop admission, windows, clipboard, or vault ownership, check the [e2e standards](packages/e2e/CODING_STANDARDS.md). Verify that the guest uses isolated app state and that host tools preserve the developer’s desktop. Update the guide when the operating procedure changes.

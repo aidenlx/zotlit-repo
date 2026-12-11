@@ -9,6 +9,7 @@ import {
 } from "@zotlit/db-testing";
 
 import {
+  getAttachmentFile,
   getAttachmentPage,
   getAttachmentByKey,
   getAttachmentsByKey,
@@ -179,6 +180,63 @@ describe("getAttachmentsByKey", () => {
     const compiled = compiles();
     cost(["ATTA1", "ATTA2", "ATTB1", "URLATTCH", "MISSING"]);
     expect(compiles()).toBe(compiled);
+  });
+});
+
+describe("getAttachmentFile", () => {
+  const MD5 = "0123456789abcdef0123456789abcdef";
+  const synced = (itemID: number, md5: unknown, mtime: unknown) =>
+    sqlite
+      .prepare(
+        "update itemAttachments set storageHash = ?, storageModTime = ? where itemID = ?",
+      )
+      .run(md5 as string | null, mtime as number | null, itemID);
+
+  it("answers the md5 and mtime of the file as last synced, with no size in a Zotero database", () => {
+    synced(101, MD5, 1700000000000);
+    expect(getAttachmentFile(db, USER_LIBRARY_ID, "ATTA1")).toEqual({
+      md5: MD5,
+      mtime: 1700000000000,
+      size: null,
+    });
+  });
+
+  it("answers null for a missing, trashed or other-library attachment, and one whose md5 or mtime is not known or not valid", () => {
+    for (const itemID of [103, 301]) synced(itemID, MD5, 1700000000000);
+    synced(201, MD5, null);
+    synced(102, null, 1700000000000);
+    synced(401, MD5.toUpperCase(), 1700000000000);
+    expect(
+      [
+        "MISSING",
+        "TRASHED",
+        "ATTOTHER",
+        "ATTB1",
+        "ATTA2",
+        "URLATTCH",
+        "ATTA1",
+      ].map((key) => getAttachmentFile(db, USER_LIBRARY_ID, key)),
+    ).toEqual([null, null, null, null, null, null, null]);
+    synced(101, MD5, -1);
+    expect(getAttachmentFile(db, USER_LIBRARY_ID, "ATTA1")).toBeNull();
+  });
+
+  it("reads the stored size on a copy that keeps sizes, and null where it has no size", () => {
+    synced(101, MD5, 1700000000000);
+    synced(201, MD5, 1700000000001);
+    sqlite.exec(`
+      create table replicaFileSizes (itemID integer primary key, size integer not null);
+      insert into replicaFileSizes (itemID, size) values (101, 123456);
+    `);
+    const replica = connectClient(sqlite);
+    expect(getAttachmentFile(replica, USER_LIBRARY_ID, "ATTA1")).toEqual({
+      md5: MD5,
+      mtime: 1700000000000,
+      size: 123456,
+    });
+    expect(
+      getAttachmentFile(replica, USER_LIBRARY_ID, "ATTB1")?.size,
+    ).toBeNull();
   });
 });
 

@@ -1,0 +1,220 @@
+import { Effect, Layer, Option, Stream } from "effect";
+
+import type { IconButtonSpec } from "@zotlit/annotations/obsidian/pdf-annotation-editor/icon-button.ts";
+import {
+  renderIconButton,
+  updateIconButton,
+} from "@zotlit/annotations/obsidian/pdf-annotation-editor/icon-button.ts";
+import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import {
+  ReaderConnection,
+  whileConnected,
+} from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import { cn } from "@zotlit/obsidian-kit/utils.ts";
+import { scopedBridge } from "@zotlit/plugin-kernel/effect-bridge.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
+import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
+import { changed } from "@zotlit/zotero-reads/client/events.ts";
+import {
+  readsReadable,
+  ZoteroReads,
+} from "@zotlit/zotero-reads/client/service.ts";
+import { formatIndexedKey, parseIndexedKey } from "@zotlit/zotero-types/keys";
+
+import type { KeepOnDeviceShape, KeepStatus } from "./keep-on-device.ts";
+import { KeepOnDevice, percentOf, stopNotice } from "./keep-on-device.ts";
+import { itemKeyOf, SOURCE_OWNER } from "./open-attachment.ts";
+
+type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
+type ReaderExtension = Parameters<ReaderApi["addExtension"]>[0];
+
+type SourceItem =
+  | { readonly kind: "item"; readonly itemKey: string }
+  | { readonly kind: "unnamed" };
+
+type KeepControlState =
+  | { readonly kind: "unnamed" }
+  | { readonly kind: "not-kept"; readonly itemKey: string }
+  | { readonly kind: "kept"; readonly itemKey: string }
+  | {
+      readonly kind: "downloading";
+      readonly itemKey: string;
+      readonly percent: number;
+    }
+  | {
+      readonly kind: "stopped";
+      readonly itemKey: string;
+      readonly reason: KeepStop;
+    };
+
+function keepControlState(
+  itemKey: string,
+  status: KeepStatus,
+): KeepControlState {
+  if (!status.kept) return { kind: "not-kept", itemKey };
+  const { download } = status;
+  if (download?.state === "running")
+    return { kind: "downloading", itemKey, percent: percentOf(download) };
+  if (download?.state === "failed")
+    return { kind: "stopped", itemKey, reason: download.reason };
+  return { kind: "kept", itemKey };
+}
+
+const NO_ACTIONS = { signIn: () => {}, open: () => {} };
+
+function keepControlLook(
+  state: KeepControlState,
+): IconButtonSpec & { readonly text: string } {
+  switch (state.kind) {
+    case "unnamed":
+      return {
+        icon: "arrow-down-to-line",
+        tooltip: m.keep_control_unnamed(),
+        pressed: false,
+        disabled: true,
+        text: "",
+      };
+    case "not-kept":
+      return {
+        icon: "arrow-down-to-line",
+        tooltip: m.keep_menu_keep(),
+        pressed: false,
+        text: "",
+      };
+    case "kept":
+      return {
+        icon: "circle-check",
+        tooltip: m.keep_control_kept(),
+        pressed: true,
+        text: "",
+      };
+    case "downloading":
+      return {
+        icon: "circle-stop",
+        tooltip: m.keep_menu_stop({ percent: state.percent }),
+        pressed: true,
+        text: `${state.percent}%`,
+      };
+    case "stopped":
+      return {
+        icon: "circle-alert",
+        tooltip: m.keep_control_stopped({
+          reason: stopNotice(state.reason, NO_ACTIONS).title,
+        }),
+        pressed: true,
+        text: "",
+      };
+  }
+}
+
+function tapOf(state: KeepControlState, keep: KeepOnDeviceShape) {
+  switch (state.kind) {
+    case "unnamed":
+      return null;
+    case "not-kept":
+      return keep.keep(state.itemKey);
+    default:
+      return keep.release(state.itemKey);
+  }
+}
+
+const UNNAMED: SourceItem = { kind: "unnamed" };
+
+const KEEP_CONTROL_ID = "zotlit-keep-on-device";
+
+export const layerKeepControl = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const keepOption = yield* KeepOnDevice;
+    if (Option.isNone(keepOption)) return;
+    const keep = keepOption.value;
+    const library = yield* LibrarySource;
+    const reads = yield* ZoteroReads;
+    const connection = yield* ReaderConnection;
+    const bridge = yield* scopedBridge;
+    const scope = yield* Effect.scope;
+
+    const itemOf = (key: string): Effect.Effect<SourceItem> => {
+      const attachment = parseIndexedKey(key);
+      if (attachment === null) return Effect.succeed(UNNAMED);
+      return Effect.map(
+        itemKeyOf(library.reads, attachment, key),
+        Option.match({
+          onNone: () => UNNAMED,
+          onSome: (itemKey): SourceItem => ({
+            kind: "item",
+            itemKey: formatIndexedKey(itemKey, attachment.groupID),
+          }),
+        }),
+      );
+    };
+    const lookups = Stream.mergeAll(
+      [
+        Stream.succeed(undefined),
+        changed(reads),
+        reads.changes.pipe(
+          Stream.map((state) => readsReadable(state)),
+          Stream.changes,
+          Stream.filter((readable) => readable),
+          Stream.as(undefined),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const statesOf = (key: string) =>
+      Stream.zipLatest(
+        Stream.mapEffect(lookups, () => itemOf(key)),
+        keep.changes,
+      ).pipe(
+        Stream.mapEffect(([item]) =>
+          item.kind === "unnamed"
+            ? Effect.succeed<KeepControlState>({ kind: "unnamed" })
+            : Effect.map(keep.status(item.itemKey), (status) =>
+                keepControlState(item.itemKey, status),
+              ),
+        ),
+      );
+
+    const extension: ReaderExtension = {
+      id: KEEP_CONTROL_ID,
+      attachSource: ({ reader, host }) => {
+        if (host.source.owner !== SOURCE_OWNER) return;
+        let current: KeepControlState | null = null;
+        const root = reader.slot("toolbar-end").createDiv({
+          cls: [cn("zt:flex"), cn("zt:items-center"), cn("zt:gap-0.5")],
+        });
+        root.hidden = true;
+        const button = renderIconButton(
+          root,
+          { icon: "arrow-down-to-line", tooltip: m.keep_menu_keep() },
+          () => {
+            const tap = current && tapOf(current, keep);
+            if (tap) bridge.runAndForget(tap);
+          },
+        );
+        const text = root.createSpan({
+          cls: [cn("zt:text-xs"), cn("zt:text-muted-foreground")],
+        });
+        const stop = bridge.subscribe(statesOf(host.source.key), (state) => {
+          current = state;
+          root.hidden = false;
+          const look = keepControlLook(state);
+          updateIconButton(button, look);
+          text.setText(look.text);
+        });
+        return {
+          [Symbol.dispose]: () => {
+            stop();
+            root.remove();
+          },
+        };
+      },
+    };
+    yield* whileConnected(connection, scope, (api) =>
+      Effect.acquireRelease(
+        Effect.sync(() => api.addExtension(extension)),
+        (remove) => Effect.sync(remove),
+      ),
+    );
+  }),
+);

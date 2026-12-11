@@ -14,7 +14,6 @@ export type GateStep = keyof typeof GATE_STEPS;
 
 const AGENT_DOCS_STEPS: ReadonlySet<GateStep> = new Set([
   "Format",
-  "Generated artifacts",
   "Agent guides",
 ]);
 const LINT_COVERS: ReadonlySet<GateStep> = new Set(["Agent guides"]);

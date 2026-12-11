@@ -1,4 +1,5 @@
 import type { HeadlessDocument } from "#/core/document/document.ts";
+import type { ReaderLogRecord } from "#/core/host.ts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,6 +16,7 @@ import {
 
 import { manageDocument } from "#/core/document/document.ts";
 import { PdfLoadError } from "#/core/engine/error.ts";
+import { logNow, logTo } from "#/core/internal/log.ts";
 import { readerServices } from "#/core/internal/scheduler.ts";
 import { jbig2, openjpeg } from "#/generated/wasm.ts";
 import workerSource from "#/generated/worker-source.ts";
@@ -26,12 +28,15 @@ export interface PdfEngineOptions {
     filename: string,
     signal: AbortSignal,
   ): Promise<Uint8Array>;
+  log?(record: ReaderLogRecord): void;
 }
 
 export interface WholeDocumentSource {
   readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
+  readonly owner?: string;
+  readonly ownerName?: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
 }
@@ -40,6 +45,8 @@ export interface RangedDocumentSource {
   readonly kind: "ranged";
   readonly key: string;
   readonly name: string;
+  readonly owner?: string;
+  readonly ownerName?: string;
   readonly size: number;
   read(
     offset: number,
@@ -152,6 +159,19 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
         new Blob([script], { type: "text/javascript" }),
       );
       const worker = new Worker(url, { name: `${options.idPrefix}-pdfjs` });
+      worker.addEventListener("error", (event) =>
+        logNow(
+          options,
+          "engine",
+          Effect.logError("The pdf.js worker failed").pipe(
+            Effect.annotateLogs({
+              message: event.message,
+              file: event.filename,
+              line: event.lineno,
+            }),
+          ),
+        ),
+      );
       spawned = { url, worker, port: PDFWorker.create({ port: worker }) };
     }
     return spawned.port;
@@ -212,8 +232,11 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
               catch: (cause) =>
                 PdfLoadError.make({ reason: "unreadable", cause }),
             });
+      const bytes = source.kind === "ranged" ? source.size : data?.byteLength;
       const scriptResult = yield* Effect.promise(() => script);
+      const starts = spawned === null;
       const worker = pdfWorker(scriptResult);
+      if (starts) yield* Effect.logDebug("Started the pdf.js worker");
       const task = getDocument({
         ...(transport
           ? {
@@ -246,6 +269,9 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
           }),
         ),
       );
+      yield* Effect.logDebug("Loaded a PDF").pipe(
+        Effect.annotateLogs({ bytes, pages: proxy.numPages }),
+      );
       const managed = manageDocument(proxy, source.key);
       const retire = () => {
         managed.retire();
@@ -260,7 +286,17 @@ export function createPdfEngine(options: PdfEngineOptions): PdfEngine {
           await destroy(task);
         },
       };
-    });
+    }).pipe(
+      Effect.tapError((error) =>
+        (error.reason.startsWith("password")
+          ? Effect.logDebug("The PDF asks for a password")
+          : Effect.logWarning("Could not load a PDF")
+        ).pipe(Effect.annotateLogs({ error })),
+      ),
+      Effect.annotateLogs({ source: source.key, kind: source.kind ?? "whole" }),
+      Effect.withLogSpan("load"),
+      logTo(options, "engine"),
+    );
   };
 
   return {

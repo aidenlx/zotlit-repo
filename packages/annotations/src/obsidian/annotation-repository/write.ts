@@ -250,7 +250,7 @@ export function createRequest(
   return {
     endpoint: "createItems",
     params: library,
-    writeToken,
+    idempotencyKey: writeToken,
     payload: [
       {
         annotationType: draft.type,

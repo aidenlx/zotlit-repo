@@ -22,6 +22,8 @@ import type {
   QueryViewRow,
 } from "@zotlit/query-views/worker/item-query/query-view.ts";
 import { objectContaining } from "@zotlit/shared/__fixtures__/matchers";
+import { noWorker } from "@zotlit/zotero-reads/client/settle-on-stop.ts";
+import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
 import type { AvailableLibrary } from "@zotlit/zotero-reads/contract/library-scope.ts";
 
 import type { ItemActions } from "./item-actions.ts";
@@ -90,7 +92,7 @@ async function openView(
           )
         : Option.none(),
       setupActions: {
-        recovery: { kind: "locate-zotero", locate: () => {} },
+        recovery: { kind: "locate-zotero", locate: Effect.void },
         openSettings: () => {},
       },
       annotationView: { showItem: Option.none() },
@@ -286,3 +288,78 @@ it("leaves the keyboard closed on arrival on Mobile", async () => {
   await view.arrived;
   expect(focus).not.toHaveBeenCalled();
 });
+
+const LIST_ROWS = {
+  kind: "result",
+  result: stubService<QueryViewResult>("QueryViewResult", {
+    rows: [
+      { indexedKey: "1:ABCD2345", values: { title: "Attention" } },
+      { indexedKey: "1:BCDE3456", values: { title: "Transformers" } },
+    ],
+    groups: undefined,
+    formulaDiagnostics: undefined,
+    truncated: false,
+    matchedCount: 2,
+    returnedCount: 2,
+    warnings: [],
+    libraries: [],
+  }),
+} as const;
+
+async function openWithList(list: ReturnType<QueryService["Service"]["run"]>) {
+  const requests: QueryViewRequest[] = [];
+  const treeRequested = Promise.withResolvers<void>();
+  const isList = (request: QueryViewRequest) =>
+    request.sort?.[0]?.field === "lastActivity";
+  const opened = await openView(
+    Layer.merge(
+      libraryScopeLayer(),
+      Layer.mock(QueryService, {
+        run: (request) =>
+          Effect.suspend(() => {
+            requests.push(request);
+            if (request.group === "collections[]") treeRequested.resolve();
+            return isList(request) ? list : NO_ROWS_READ;
+          }),
+      }),
+    ),
+    { withWelcome: false },
+  );
+  setMockPlatform({ isMacOS: true });
+  cleanup.defer(resetMockPlatform);
+  cleanup.defer(() => opened.view.close());
+  return { ...opened, requests, treeRead: () => treeRequested.promise };
+}
+
+it("reads the tree once the list's read has ended, also when its rows never draw", async () => {
+  const { view, treeRead } = await openWithList(Effect.succeed(LIST_ROWS));
+  vi.spyOn(view.query, "drewRecords").mockImplementation(() => {});
+  await view.onOpen();
+  await treeRead();
+  expect(view.query.state.getState().phase).toBe("ready");
+});
+
+it("reads the tree once a list read has failed because the database worker is gone", async () => {
+  const { view, treeRead } = await openWithList(
+    Effect.fail(
+      noWorker(DbUnavailable.make({ message: "The database worker failed" })),
+    ),
+  );
+  await view.onOpen();
+  await treeRead();
+  expect(view.query.state.getState().phase).toBe("failed");
+});
+
+const NO_ROWS_READ = Effect.succeed({
+  kind: "result",
+  result: stubService<QueryViewResult>("QueryViewResult", {
+    rows: [],
+    groups: undefined,
+    formulaDiagnostics: undefined,
+    truncated: false,
+    matchedCount: 0,
+    returnedCount: 0,
+    warnings: [],
+    libraries: [],
+  }),
+} as const);

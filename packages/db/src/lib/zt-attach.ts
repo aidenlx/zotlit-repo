@@ -1,4 +1,5 @@
 import { logLibrary } from "@zotlit/shared/logging";
+import type { Md5 } from "@zotlit/zotero-api";
 import { isItemKey } from "@zotlit/zotero-types/keys";
 
 const LINK_MODE = {
@@ -44,6 +45,25 @@ export interface Attachment {
   linkMode: LinkMode | null;
   dateAdded: Temporal.Instant;
   dateModified: Temporal.Instant;
+}
+
+/**
+ * The file that the synced library names for a stored attachment: what
+ * Zotero sent for it when it last synced the file. It exists only when both
+ * `md5` and `mtime` are known: a linked file, a link, and an attachment
+ * whose file never synced have none.
+ */
+export interface AttachmentFile {
+  readonly md5: Md5;
+  /** Modification time in milliseconds since the epoch, as Zotero sends it. */
+  readonly mtime: number;
+  /**
+   * Bytes of the file that Zotero storage holds, from the `length` of the
+   * item's `enclosure` link. `null` when Zotero storage gave no length: the
+   * file syncs through WebDAV, it is a snapshot stored as a ZIP, the API key
+   * cannot read files, or the source is a Zotero database.
+   */
+  readonly size: number | null;
 }
 
 const STORAGE_PREFIX = "storage:";

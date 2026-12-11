@@ -11,6 +11,16 @@ import baseConfig, {
 import { shadcnLintPlugin } from "@zotlit/config/oxlint-plugin-code";
 import { restrictImports } from "@zotlit/config/restrict-imports";
 
+const messageFacade = {
+  group: [
+    "**/paraglide/messages",
+    "**/paraglide/messages.js",
+    "**/paraglide/messages/**",
+  ],
+  message:
+    "Import messages from #paraglide/messages.js and call m.docs_*() where the page renders, so the locale resolves at use time (policies/i18n.md).",
+};
+
 const drawings = [
   "src/components/landing/replica/**",
   "src/components/logo.tsx",
@@ -68,7 +78,10 @@ export default defineConfig({
     // One React root hydrates the site, so its useId ids match.
     "no-restricted-imports": [
       "error",
-      restrictImports(baseImports, { allow: uniqueIdPaths }),
+      restrictImports(baseImports, {
+        allow: uniqueIdPaths,
+        add: [messageFacade],
+      }),
     ],
   },
   overrides: [
@@ -86,7 +99,7 @@ export default defineConfig({
               {
                 name: "fetch",
                 message:
-                  "Read data through TanStack Query with Start's integration (https://tanstack.com/start/latest/docs/framework/react/guide/tanstack-query): queryOptions whose queryFn calls a createServerFn. A server function reads an outside API through the shared stale-while-revalidate cache.",
+                  "Read data through TanStack Query with Start's integration (https://tanstack.com/start/latest/docs/framework/react/guide/tanstack-query): queryOptions whose queryFn calls a createServerFn. A server function reads an outside API through cached() in src/lib/swr-cache.ts, the shared stale-while-revalidate cache.",
               },
             ],
           },
@@ -94,7 +107,6 @@ export default defineConfig({
       },
     },
     {
-      // The shared stale-while-revalidate cache is the one caller of outside APIs (AGENTS.md, Outside APIs).
       files: ["src/lib/swr-cache.ts"],
       rules: { "no-restricted-globals": ["error", dateGlobals] },
     },
@@ -153,7 +165,10 @@ export default defineConfig({
       // Codegen scripts read src/ by relative path; the @/ alias resolves only for the bundler.
       files: ["scripts/**"],
       rules: {
-        "no-restricted-imports": ["error", scriptImports],
+        "no-restricted-imports": [
+          "error",
+          restrictImports(scriptImports, { add: [messageFacade] }),
+        ],
       },
     },
   ],

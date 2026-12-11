@@ -118,6 +118,7 @@ function fakeApi(viewType = "zotlit-pdf") {
       };
     },
     routeEmbeds: () => () => {},
+    addSourceResolver: () => () => {},
   };
   return {
     api,

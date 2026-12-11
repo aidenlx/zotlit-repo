@@ -1,3 +1,4 @@
+import type { ZotLitMenuEvent, ZotLitMenuEvents } from "#menu-events.ts";
 import type { ObsidianEventEmitter } from "#obsidian-event-source.ts";
 import type { Scope, Stream } from "effect";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -159,6 +160,8 @@ export interface WorkspaceShape {
   readonly layoutReady: Effect.Effect<void>;
   readonly changes: Stream.Stream<WorkspaceEvent>;
   readonly windows: Effect.Effect<readonly Window[]>;
+  /** Every leaf of every window, also one that has not loaded its view yet. */
+  readonly leaves: Effect.Effect<readonly WorkspaceLeaf[]>;
   readonly getActiveFile: Effect.Effect<TFile | null>;
   readonly activeMarkdownView: Effect.Effect<MarkdownView | null>;
   readonly markdownViews: Effect.Effect<readonly MarkdownView[]>;
@@ -219,6 +222,13 @@ export interface WorkspaceShape {
       menu: Menu,
       editor: Editor,
       info: MarkdownView | MarkdownFileInfo,
+    ) => Effect.Effect<void, never, R>,
+  ): Effect.Effect<void, never, R | Scope.Scope>;
+  onZotLitMenu<E extends ZotLitMenuEvent, R = never>(
+    event: E,
+    handler: (
+      menu: Menu,
+      info: ZotLitMenuEvents[E],
     ) => Effect.Effect<void, never, R>,
   ): Effect.Effect<void, never, R | Scope.Scope>;
   onEditorChange<R = never>(
@@ -308,6 +318,13 @@ export const makeWorkspace = Effect.fnUntraced(function* (
       });
       return [...windows];
     }).pipe(Effect.withSpan("Workspace.windows")),
+    leaves: Effect.sync(() => {
+      const leaves: WorkspaceLeaf[] = [];
+      source.iterateAllLeaves((leaf) => {
+        leaves.push(leaf);
+      });
+      return leaves;
+    }).pipe(Effect.withSpan("Workspace.leaves")),
     sidebarRoots: Effect.sync(() => ({
       leftSplit: source.leftSplit,
       rightSplit: source.rightSplit,
@@ -421,6 +438,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
           ]
         ) => handler(menu, file, { source: from, leaf }),
       ),
+    ),
+    onZotLitMenu: Effect.fn("Workspace.onZotLitMenu")((event, handler) =>
+      callbackHook(event, "Menu handler failed", handler),
     ),
     onEditorMenu: Effect.fn("Workspace.onEditorMenu")((handler) =>
       callbackHook(

@@ -192,9 +192,10 @@ them.
 ### ZotLit and ZotLit Reader
 
 ZotLit's annotation tools come with ZotLit Reader: ZotLit adds them to the
-Reader's view. Before you start a ZotLit release, check this item:
+Reader's view. Before you start a ZotLit release, check these items:
 
 - [ ] A ZotLit release that has no overlay on Obsidian's PDF view waits until the community directory lists ZotLit Reader.
+- [ ] A ZotLit release that asks for a Reader API minor (`READER_API` in `packages/reader-api/src/index.ts`) above the one of the released ZotLit Reader waits until a ZotLit Reader with that minor is released, or ships with it.
 
 The release order is: a ZotLit Reader beta on BRAT, then the community
 directory listing of ZotLit Reader, then that ZotLit release.

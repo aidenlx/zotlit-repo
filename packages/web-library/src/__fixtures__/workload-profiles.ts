@@ -17,6 +17,7 @@ import {
   keyMaker,
   noteHtml,
   seededRandom,
+  storedFile,
 } from "./workload-library.ts";
 
 export const PROFILE_NAMES = [
@@ -913,7 +914,8 @@ export const CHANGE_SETS: Readonly<Record<ChangeSetName, ChangeSet>> = {
       for (let index = 0; index < SIZES.import(); index++) {
         const { parent, children } = itemWithChildren(made);
         api.user.putItem(parent);
-        for (const child of children) api.user.putItem(child);
+        for (const child of children)
+          api.user.putItem(child, {}, { file: storedFile(child) });
       }
     },
   },
@@ -929,7 +931,8 @@ export const CHANGE_SETS: Readonly<Record<ChangeSetName, ChangeSet>> = {
       for (let index = 0; index < SIZES.smallImport(); index++) {
         const { parent, children } = itemWithChildren(made);
         api.user.putItem(parent);
-        for (const child of children) api.user.putItem(child);
+        for (const child of children)
+          api.user.putItem(child, {}, { file: storedFile(child) });
       }
     },
   },

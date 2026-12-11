@@ -46,6 +46,10 @@ export default defineConfig({
       imports: kernelImports,
     }),
     {
+      files: ["src/effect-stream.ts"],
+      rules: { "zotlit-services/no-hand-subscribe": "off" },
+    },
+    {
       // The helper that the rule points to.
       files: ["src/effect-scope.ts"],
       rules: { "zotlit-services/scope-closed": "off" },

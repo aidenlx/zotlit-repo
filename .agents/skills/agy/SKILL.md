@@ -19,7 +19,8 @@ Write it as [BRIEFS.md](../codex/BRIEFS.md) describes, with the contract of its 
 From the worktree the work belongs to, with `<skill dir>` the folder of this file:
 
 ```bash
-agy -p "Read <absolute path to BRIEF.md> and carry it out exactly." \
+agy -p "Read <pstack>/skills/poteto-mode/worker.md before anything else.
+Read <absolute path to BRIEF.md> and carry it out." \
   --model gemini-4-neon-high --settings <skill dir>/guard.json \
   --output-format stream-json --print-timeout 40m \
   < /dev/null > .scratch/<task>/events.jsonl 2> .scratch/<task>/agy-log.txt
@@ -28,9 +29,9 @@ agy -p "Read <absolute path to BRIEF.md> and carry it out exactly." \
 Run it in the background: `run_in_background` in Bash, or `.timeout(3000)` on the REPL `$` call; the harness notifies on exit. Shell wrapper text that names `git` makes a worktree-isolated session refuse the launch: keep the command as written, with the brief in its file.
 
 - **Workspace:** agy works in the directory it starts in and loads that directory's `AGENTS.md`. Add `--add-dir <dir>` for each other directory it must write.
-- **Model:** Gemini 4 Neon, `gemini-4-neon-<low|medium|high|xhigh>`. `high` suits most work, `xhigh` a hard review or design, `medium` a lookup. Use the model the user names; `agy models` lists them.
-- **Time limit:** always set `--print-timeout`; its default of `0` waits for ever. Use the brief's time limit; without one, take 20–40 minutes for research and review, and up to 60 for implementation.
-- **Permissions:** run in agy's default mode. Its commands start in a terminal sandbox (no network, no `pnpm`, no git data outside the worktree), and agy's own reviewer decides, command by command, whether one may run outside it. In the trials it let out `pnpm` tests, `git` in a `wt` worktree, `gh` and network calls, and refused one `gh release view`; a refused command returns `permission check failed for unsandboxed …` to agy, and the run goes on. `guard.json` adds deny rules for commits, pushes, history rewrites, `git stash` and pull-request changes. The rules match a command's plain prefix only (`git -C . commit` and `sh -c '…'` pass), so they catch slips; the brief and the lead's diff review stay the control. The auto-mode classifier denies `--dangerously-skip-permissions`, and `--mode auto` falls back to the default mode on this account.
+- **Model:** Gemini 4 Neon, `gemini-4-neon-<low|medium|high|xhigh>`. `high` suits most work, `xhigh` a hard review or design, `medium` a lookup. Use the model the user names.
+- **Time limit:** always set `--print-timeout`. Use the brief's time limit; without one, take 20–40 minutes for research and review, and up to 60 for implementation.
+- **Permissions:** run in agy's default mode. Its commands start in a terminal sandbox (no network, no `pnpm`, no git data outside the worktree), and agy's own reviewer decides, command by command, whether one may run outside it. In the trials it let out `pnpm` tests, `git` in a `wt` worktree, `gh` and network calls, and refused one `gh release view`; a refused command returns `permission check failed for unsandboxed …` to agy, and the run goes on. The deny rules of `guard.json` match a command's plain prefix only (`git -C . commit` and `sh -c '…'` pass), so they catch slips; the brief and the lead's diff review stay the control. The auto-mode classifier denies `--dangerously-skip-permissions`, and `--mode auto` falls back to the default mode on this account.
 - **Untrusted content** (a stranger's pull request): add `--sandbox`. In the trials it blocked `pnpm`, `curl`, writes outside the workspace and `read_url_content`, and `gh` failed on its unreadable config in one of two runs. It narrows what injected text can do, and suits a read-only review only.
 - **Waiting:** end the turn or do other work until the exit notice arrives, then read the result.
 - **Progress:** when the user asks how the run goes, arm `Monitor` on `tail -n +1 -F .scratch/<task>/events.jsonl | jq --unbuffered -r -f <skill dir>/progress.jq`: one line per finished tool call (`DONE` or `ERROR`), then the outcome.

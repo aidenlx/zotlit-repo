@@ -825,6 +825,61 @@ describe("collectQuery(ITEMS) first author", () => {
   });
 });
 
+describe("collectQuery(ITEMS) creator line", () => {
+  function moreAuthors(
+    database: ScenarioDatabase<NodeDatabaseClient>,
+    count: number,
+  ): void {
+    const itemID = itemIDsOf(database, ["CHP2YEAR"])[0]!;
+    const { sqlite } = database;
+    for (let i = 0; i < count; i++) {
+      const creatorID = sqlite
+        .prepare(
+          "insert into creators (firstName, lastName, fieldMode) values (?, ?, 0)",
+        )
+        .run(`Given${i}`, `Family${i}`).lastInsertRowid;
+      sqlite
+        .prepare(
+          "insert into itemCreators (itemID, creatorID, creatorTypeID, orderIndex) select ?, ?, creatorTypeID, ? from creatorTypes where creatorType = 'author'",
+        )
+        .run(itemID, creatorID, 10 + i);
+    }
+  }
+
+  it("projects the first three creators of the first creator's role and the count of that role", async () => {
+    using scenario = openScenarioDatabase(connectClient);
+    moreAuthors(scenario, 4);
+    const found = await result(scenario, {
+      libraries: [personal],
+      fields: ["creatorLine", "creatorLine.count"],
+    });
+    const values = valuesByKey(found);
+
+    expect(values["CHP2YEAR"]).toEqual({
+      creatorLine: {
+        shortNames: ["Turing", "Family0", "Family1"],
+        fullNames: ["Alan Turing", "Given0 Family0", "Given1 Family1"],
+        count: 5,
+      },
+      "creatorLine.count": 5,
+    });
+    expect(values["ART2FULL"]?.["creatorLine"]).toEqual({
+      shortNames: ["Lovelace", "World Health Organization"],
+      fullNames: ["Ada Lovelace", "World Health Organization"],
+      count: 2,
+    });
+    expect(values["BK2MNTH2"]?.["creatorLine"]).toEqual({
+      shortNames: ["Hopper"],
+      fullNames: ["Grace Hopper"],
+      count: 1,
+    });
+    expect(values["RPT2NDTE"]).toEqual({
+      creatorLine: null,
+      "creatorLine.count": null,
+    });
+  });
+});
+
 describe("collectQuery(ITEMS) failures", () => {
   it("fails a custom field that the source does not define", async () => {
     using scenario = openScenarioDatabase(connectClient);

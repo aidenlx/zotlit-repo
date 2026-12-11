@@ -7,7 +7,10 @@ import {
   sameSort,
   serializeQueryFile,
 } from "@zotlit/query-views/core/query-view/query-file.ts";
-import type { QueryFileSort } from "@zotlit/query-views/core/query-view/query-file.ts";
+import type {
+  QueryFileSort,
+  QueryFileView,
+} from "@zotlit/query-views/core/query-view/query-file.ts";
 import type { LiteratureNotes } from "@zotlit/query-views/obsidian/query-view/table-notes.ts";
 import type { QueryRowPass } from "@zotlit/query-views/obsidian/query-view/view.tsx";
 import type {
@@ -23,6 +26,9 @@ import type {
   LibraryScope,
   LibrarySelector,
 } from "@zotlit/zotero-reads/contract/library-scope.ts";
+
+import { PREVIEW_PATHS } from "./card-fields.ts";
+import { RECENT_REASON_FIELDS } from "./reason.ts";
 
 export const READING_STATE_FACETS = [
   "unread",
@@ -418,6 +424,16 @@ export interface LibraryViewQuery {
 }
 
 export const LIBRARY_VIEW_ROW_LIMIT = 1000;
+
+export function libraryRowFields(
+  view: QueryFileView,
+  node: LibraryNode,
+): readonly string[] {
+  if (view.type !== "papers") return [];
+  return node.kind === "recent"
+    ? [...PREVIEW_PATHS, ...RECENT_REASON_FIELDS]
+    : PREVIEW_PATHS;
+}
 
 const FACETS: Readonly<
   Record<ReadingStateFacet, { filter?: string; vault?: VaultCondition }>

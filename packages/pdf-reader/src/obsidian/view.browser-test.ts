@@ -1,15 +1,22 @@
 import type { DocumentSource, PdfReader } from "#/core/index.ts";
-import type { ReaderLayer } from "#/obsidian/layer.ts";
+import type { ReaderLayer, SourceMountRequest } from "#/obsidian/layer.ts";
 import type { ClosingViewStateResult } from "#/obsidian/private.ts";
 import type { WorkspaceLeaf } from "obsidian";
 
-import { sourceViewCreator, viewCreator } from "#/obsidian/view.ts";
+import type { SourceResolver } from "@zotlit/reader-api";
+
+import { sourceViewCreator } from "#/obsidian/source-view.ts";
+import { viewCreator } from "#/obsidian/view.ts";
+import { within } from "#test/reader.ts";
+import { recordWaiter } from "#test/records.ts";
 
 export interface ViewStateReport {
   readonly restored: Record<string, unknown>;
   readonly sameFile: Record<string, unknown>;
   readonly otherFile: Record<string, unknown>;
   readonly source: SourceViewReport;
+  readonly restore: RestoreReport;
+  readonly reads: ReadsReport;
 }
 
 interface SourceStep {
@@ -57,7 +64,7 @@ async function sourceView(): Promise<SourceViewReport> {
         offers.delete(leaf);
         return source;
       },
-      mountSource: (_element: HTMLElement, source: DocumentSource) => {
+      mountSource: ({ source }: SourceMountRequest) => {
         log.push(`mount:${source.name}`);
         const reader = {} satisfies Partial<PdfReader> as PdfReader;
         names.set(reader, source.name);
@@ -93,6 +100,390 @@ async function sourceView(): Promise<SourceViewReport> {
   return { offered, kept, replaced, fresh };
 }
 
+interface StatusShot {
+  readonly phase: string | null;
+  readonly reason: string | null;
+  readonly role: string | null;
+  readonly text: string | null;
+  readonly button: string | null;
+}
+
+interface Shot {
+  readonly title: string;
+  readonly shown: string | null;
+  readonly status: StatusShot | null;
+  readonly log: readonly string[];
+}
+
+export interface RestoreReport {
+  readonly withResolver: {
+    readonly close: boolean;
+    readonly before: Shot;
+    readonly after: Shot;
+    readonly asked: readonly string[];
+    readonly state: Record<string, unknown>;
+  };
+  readonly lateResolver: {
+    readonly close: boolean;
+    readonly waiting: Shot;
+    readonly state: Record<string, unknown>;
+    readonly shown: Shot;
+  };
+  readonly refusing: {
+    readonly refused: Shot;
+    readonly retried: Shot;
+    readonly plainError: Shot;
+  };
+  readonly states: {
+    readonly owned: Record<string, unknown>;
+    readonly unowned: Record<string, unknown>;
+  };
+  readonly closedWhileResolving: {
+    readonly aborted: boolean;
+    readonly afterLateAnswer: Shot;
+  };
+  readonly unreadable: { readonly close: boolean; readonly shot: Shot };
+}
+
+export interface ReadsReport {
+  readonly changed: {
+    readonly asked: readonly string[];
+    readonly after: Shot;
+  };
+  readonly changedNoResolver: Shot;
+  readonly changedRetry: {
+    readonly asked: readonly string[];
+    readonly oldReads: number;
+    readonly after: Shot;
+  };
+  readonly failed: {
+    readonly stalled: Shot;
+    readonly retried: Shot;
+    readonly delivered: number | null;
+  };
+}
+
+const SAVED = {
+  owner: "cloud",
+  ownerName: "Cloud",
+  key: "cloud/K1",
+  name: "paper.pdf",
+};
+
+function ownedSource(
+  name: string,
+  read: (offset: number, length: number) => Promise<Uint8Array> = async (
+    _offset,
+    length,
+  ) => new Uint8Array(length),
+): DocumentSource {
+  return {
+    kind: "ranged",
+    key: SAVED.key,
+    name,
+    owner: SAVED.owner,
+    ownerName: SAVED.ownerName,
+    size: 1024,
+    read: (offset, length) => read(offset, length),
+  };
+}
+
+function rejection(fields: object): Promise<never> {
+  return Promise.reject(Object.assign(new Error("trial"), fields));
+}
+
+function restoreHarness() {
+  const { log: record, logged, step } = recordWaiter();
+  const offers = new Map<WorkspaceLeaf, DocumentSource>();
+  const resolvers = new Map<string, SourceResolver>();
+  const listeners = new Set<() => void>();
+  const log: string[] = [];
+  const mounts: SourceMountRequest[] = [];
+  const names = new Map<PdfReader, string>();
+  const layer = Object.assign(
+    {} satisfies Partial<ReaderLayer> as ReaderLayer,
+    {
+      displayName: "PDF",
+      icon: "lucide-file-text",
+      t: (key: string, vars?: Readonly<Record<string, string>>) =>
+        [key, ...Object.values(vars ?? {})].join(":"),
+      claimSource: (leaf: WorkspaceLeaf) => {
+        const source = offers.get(leaf) ?? null;
+        offers.delete(leaf);
+        return source;
+      },
+      log: record,
+      resolverOf: (owner: string) => resolvers.get(owner) ?? null,
+      onResolvers: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      mountSource: (request: SourceMountRequest) => {
+        const { source, restored, subpath } = request;
+        mounts.push(request);
+        log.push(`mount:${source.name}:restored=${restored}:${subpath}`);
+        const reader = {
+          position: () => ({ pageIndex: 2, subpath: "#page=3" }),
+        } satisfies Partial<PdfReader> as PdfReader;
+        names.set(reader, source.name);
+        return {
+          reader,
+          [Symbol.dispose]: () => {
+            log.push(`release:${source.name}`);
+          },
+        };
+      },
+    },
+  );
+  const create = sourceViewCreator(layer, "trial-pdf-source");
+  const addResolver = (resolver: SourceResolver) => {
+    resolvers.set(resolver.owner, resolver);
+    for (const listener of listeners) listener();
+  };
+  const shot = (view: ReturnType<typeof create>): Shot => {
+    const status = view.contentEl.querySelector<HTMLElement>(
+      '[data-zpr-part="source-status"]',
+    );
+    const { reader } = view;
+    return {
+      title: view.getDisplayText(),
+      shown: reader ? (names.get(reader) ?? null) : null,
+      status: status && {
+        phase: status.dataset.phase ?? null,
+        reason: status.dataset.reason ?? null,
+        role: status.getAttribute("role"),
+        text: status.querySelector("p")?.textContent ?? null,
+        button: status.querySelector("button")?.textContent ?? null,
+      },
+      log: log.splice(0),
+    };
+  };
+  const open = async (state: unknown, offer?: DocumentSource) => {
+    const view = create(trialLeaf());
+    if (offer) offers.set(view.leaf, offer);
+    const result: ClosingViewStateResult = { history: false };
+    await view.setState(state, result);
+    return { view, close: result.close === true };
+  };
+  return { addResolver, shot, open, mounts, logged, step };
+}
+
+function readFirst(mounts: readonly SourceMountRequest[]): Promise<Uint8Array> {
+  const source = mounts[0]?.source;
+  if (source?.kind !== "ranged") throw new Error("No ranged source mounted");
+  return source.read(0, 8, new AbortController().signal);
+}
+
+function click(view: { readonly contentEl: HTMLElement }): void {
+  view.contentEl
+    .querySelector<HTMLButtonElement>('[data-zpr-part="source-status"] button')
+    ?.click();
+}
+
+async function restore(): Promise<RestoreReport> {
+  const asked: string[] = [];
+  const first = restoreHarness();
+  const resolved = Promise.withResolvers<DocumentSource>();
+  first.addResolver({
+    owner: "cloud",
+    resolve: (key) => {
+      asked.push(key);
+      return resolved.promise;
+    },
+  });
+  const opened = await first.open({ source: SAVED });
+  const before = first.shot(opened.view);
+  const answered = first.step("answered");
+  resolved.resolve(ownedSource("paper.pdf"));
+  await answered;
+  const withResolver = {
+    close: opened.close,
+    before,
+    after: first.shot(opened.view),
+    asked,
+    state: opened.view.getState(),
+  };
+
+  const late = restoreHarness();
+  const waitingView = await late.open({ source: SAVED });
+  const waiting = late.shot(waitingView.view);
+  const waitingState = waitingView.view.getState();
+  const lateAnswer = late.step("answered");
+  late.addResolver({
+    owner: "other",
+    resolve: () => Promise.resolve(ownedSource("other.pdf")),
+  });
+  late.addResolver({
+    owner: "cloud",
+    resolve: () => Promise.resolve(ownedSource("paper.pdf")),
+  });
+  await lateAnswer;
+  const lateResolver = {
+    close: waitingView.close,
+    waiting,
+    state: waitingState,
+    shown: late.shot(waitingView.view),
+  };
+
+  const refusals = restoreHarness();
+  let answers = 0;
+  refusals.addResolver({
+    owner: "cloud",
+    resolve: () =>
+      answers++ === 0
+        ? rejection({
+            reason: "plan-required",
+            message: "Renew ZotLit Cloud to open this PDF.",
+          })
+        : Promise.resolve(ownedSource("paper.pdf")),
+  });
+  const refusal = refusals.step("answered");
+  const refusedView = (await refusals.open({ source: SAVED })).view;
+  await refusal;
+  const refused = refusals.shot(refusedView);
+  const retry = refusals.step("answered");
+  click(refusedView);
+  await retry;
+  const retried = refusals.shot(refusedView);
+  const plain = restoreHarness();
+  plain.addResolver({
+    owner: "cloud",
+    resolve: () => Promise.reject(new Error("TypeError: Failed to fetch")),
+  });
+  const plainAnswer = plain.step("answered");
+  const plainView = (await plain.open({ source: SAVED })).view;
+  await plainAnswer;
+  const plainError = plain.shot(plainView);
+
+  const states = restoreHarness();
+  const owned = (
+    await states.open({}, ownedSource("paper.pdf"))
+  ).view.getState();
+  const unowned = (
+    await states.open({}, namedSource("loose.pdf"))
+  ).view.getState();
+
+  const closing = restoreHarness();
+  const answer = Promise.withResolvers<DocumentSource>();
+  let signal: AbortSignal | null = null;
+  closing.addResolver({
+    owner: "cloud",
+    resolve: (_key, given) => {
+      signal = given;
+      return answer.promise;
+    },
+  });
+  const closingView = (await closing.open({ source: SAVED })).view;
+  await closingView.close();
+  const dropped = closing.logged(
+    "the late answer",
+    ({ message }) => message === "A source view dropped a late answer",
+  );
+  answer.resolve(ownedSource("paper.pdf"));
+  await dropped;
+
+  const broken = restoreHarness();
+  const brokenView = await broken.open({ source: { owner: 1, key: "k" } });
+  const unreadable = {
+    close: brokenView.close,
+    shot: broken.shot(brokenView.view),
+  };
+
+  return {
+    unreadable,
+    withResolver,
+    lateResolver,
+    refusing: { refused, retried, plainError },
+    states: { owned, unowned },
+    closedWhileResolving: {
+      aborted: (signal as AbortSignal | null)?.aborted === true,
+      afterLateAnswer: closing.shot(closingView),
+    },
+  };
+}
+
+async function reads(): Promise<ReadsReport> {
+  const changing = restoreHarness();
+  const asked: string[] = [];
+  changing.addResolver({
+    owner: "cloud",
+    resolve: async (key) => {
+      asked.push(key);
+      return ownedSource("paper-v2.pdf");
+    },
+  });
+  const changingView = (
+    await changing.open(
+      {},
+      ownedSource("paper.pdf", () => rejection({ reason: "changed" })),
+    )
+  ).view;
+  changing.shot(changingView);
+  const reasked = changing.step("answered");
+  void readFirst(changing.mounts);
+  await reasked;
+  const changed = { asked, after: changing.shot(changingView) };
+
+  const stranded = restoreHarness();
+  let oldReads = 0;
+  const strandedView = (
+    await stranded.open(
+      {},
+      ownedSource("paper.pdf", () => {
+        oldReads++;
+        return rejection({ reason: "changed" });
+      }),
+    )
+  ).view;
+  stranded.shot(strandedView);
+  const marked = stranded.step("changed");
+  void readFirst(stranded.mounts);
+  await marked;
+  const changedNoResolver = stranded.shot(strandedView);
+  const readsBefore = oldReads;
+  const retryAsked: string[] = [];
+  stranded.addResolver({
+    owner: "cloud",
+    resolve: async (key) => {
+      retryAsked.push(key);
+      return ownedSource("paper-v2.pdf");
+    },
+  });
+  const retriedAnswer = stranded.step("answered");
+  click(strandedView);
+  await retriedAnswer;
+  const changedRetry = {
+    asked: retryAsked,
+    oldReads: oldReads - readsBefore,
+    after: stranded.shot(strandedView),
+  };
+
+  const failing = restoreHarness();
+  let attempts = 0;
+  const failingView = (
+    await failing.open(
+      {},
+      ownedSource("paper.pdf", async (_offset, length) => {
+        if (attempts++ < 2) return rejection({ reason: "offline" });
+        return new Uint8Array(length);
+      }),
+    )
+  ).view;
+  failing.shot(failingView);
+  const stall = failing.step("stalled");
+  const reading = readFirst(failing.mounts);
+  await stall;
+  const stalled = failing.shot(failingView);
+  click(failingView);
+  const delivered = (await within("the retried read", reading)).byteLength;
+  return {
+    changed,
+    changedNoResolver,
+    changedRetry,
+    failed: { stalled, retried: failing.shot(failingView), delivered },
+  };
+}
+
 export async function run(): Promise<ViewStateReport> {
   const leaf = trialLeaf();
   const view = viewCreator({} as ReaderLayer)(leaf);
@@ -107,5 +498,12 @@ export async function run(): Promise<ViewStateReport> {
   const sameFile = view.getState();
   await view.setState({ file: "papers/other.pdf" }, result);
   const otherFile = view.getState();
-  return { restored, sameFile, otherFile, source: await sourceView() };
+  return {
+    restored,
+    sameFile,
+    otherFile,
+    source: await sourceView(),
+    restore: await restore(),
+    reads: await reads(),
+  };
 }

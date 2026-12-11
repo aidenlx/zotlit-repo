@@ -69,6 +69,68 @@ export function checkGlossaryMap(
   ];
 }
 
+const FEATURE_MAP = ".agents/skills/verify-zotlit-plugin/features";
+
+const FEATURE_SECTIONS = [
+  "Sub-features",
+  "How to get to it (user POV)",
+  "Driving it with mise run walk",
+  "Gotchas",
+] as const;
+
+const FENCE_LINE = regex("^\\s*(?:```|~~~)");
+
+export function checkFeatureRecipes(
+  tracked: readonly string[],
+  read: (path: string) => string,
+): string[] {
+  const index = `${FEATURE_MAP}/README.md`;
+  const recipes = tracked.filter(
+    (path) =>
+      posix.dirname(path) === FEATURE_MAP &&
+      path.endsWith(".md") &&
+      path !== index,
+  );
+  if (recipes.length === 0) return [];
+  const listed = new Set(
+    [...(tracked.includes(index) ? read(index) : "").matchAll(MAP_LINK)]
+      .map((match) => match.groups?.target)
+      .filter((target) => target !== undefined)
+      .map((target) => posix.join(FEATURE_MAP, target)),
+  );
+  const expected = FEATURE_SECTIONS.map((title) => `"${title}"`).join(", ");
+  const problems: string[] = [];
+  for (const path of recipes) {
+    if (!listed.has(path))
+      problems.push(
+        `${path} is a feature recipe that ${index} does not list: add a line that links it under "Features" in ${index}.`,
+      );
+    let fenced = false;
+    const lines = read(path)
+      .split("\n")
+      .filter((line) => {
+        if (FENCE_LINE.test(line)) {
+          fenced = !fenced;
+          return false;
+        }
+        return !fenced && line.trim() !== "";
+      });
+    const [title = "", opening = ""] = lines;
+    if (!title.startsWith("# ") || opening.startsWith("#"))
+      problems.push(
+        `${path}: start the recipe with an H1 title and then one paragraph that says what the user does.`,
+      );
+    const sections = lines
+      .filter((line) => line.startsWith("## "))
+      .map((line) => line.slice(3).trim());
+    if (sections.join("\n") !== FEATURE_SECTIONS.join("\n"))
+      problems.push(
+        `${path}: give the recipe the H2 sections ${expected}, in this order and no others; it has ${sections.map((section) => `"${section}"`).join(", ") || "none"}.`,
+      );
+  }
+  return problems;
+}
+
 const ADR_NAME = regex("^(?<number>\\d{4})-[a-z0-9-]+\\.md$");
 
 export function checkAdrNames(tracked: readonly string[]): string[] {

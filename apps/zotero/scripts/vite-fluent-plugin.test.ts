@@ -53,6 +53,7 @@ async function runPlugin(root: string): Promise<{
       mode: "development",
       isProd: false,
       isDev: true,
+      cloudLine: "beta",
       addonStaging: "staging",
       xpiOutDir: "out",
     },

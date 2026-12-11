@@ -41,6 +41,7 @@ import {
   getAttachmentAnnotationCount,
   getAttachmentByItemId,
   getAttachmentByKey,
+  getAttachmentFile,
   getAttachmentPage,
   getAttachmentsByKey,
   getAttachmentsByParents,
@@ -733,6 +734,14 @@ export function handlersLayer(options: HandlersOptions) {
         SearchIndexStatus: () => itemSearch.status,
 
         Ping: () => Effect.void,
+
+        AttachmentFile: ({ attachmentKey, snapshot }) =>
+          withClient(snapshot, (client) => {
+            const library = resolveIndexedKeyLibrary(client, attachmentKey);
+            return library
+              ? getAttachmentFile(client, library.libraryID, library.key)
+              : null;
+          }),
 
         AttachmentsByKeys: ({ libraryID, keys, snapshot }) =>
           withClient(snapshot, (client) =>

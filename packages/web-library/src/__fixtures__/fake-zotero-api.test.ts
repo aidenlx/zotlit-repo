@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import publicGroup from "@zotlit/zotero-api/fixtures/web-api-public-group.json" with { type: "json" };
+import sandbox from "@zotlit/zotero-api/fixtures/web-api-sandbox-user.json" with { type: "json" };
 import type {
   Collection as WebApiCollection,
   Group as WebApiGroup,
   Item as WebApiItem,
 } from "@zotlit/zotero-api";
 
-import { FakeZoteroApi } from "./fake-zotero-api.ts";
+import { FAKE_FILE_HOST, FakeZoteroApi } from "./fake-zotero-api.ts";
 import { startFakeZoteroServer } from "./fake-zotero-server.ts";
 import { selectedApiKey } from "./library-control-page.ts";
 import { newApiKey } from "./scenario.ts";
@@ -61,6 +62,117 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect((collections.body as WebApiCollection[]).map(shape)).toEqual(COLLECTIONS.map(shape));
     const group = await get(`/groups/${GROUP.id}`);
     expect(group.body).toEqual(GROUP);
+  });
+
+  it("links the file of an attachment in Zotero storage as the server does: a single file with its name and size, a ZIP with neither, and only for a key that reads the files (model/Item.inc.php:4391-4405, model/Storage.inc.php:45-58, model/Key.inc.php:689-692, model/Permissions.inc.php:81-84)", async () => {
+    const recorded = (sandbox.items as WebApiItem[]).find((item) => item.key === "SBX9ABCD")!;
+    const api = new FakeZoteroApi({ userID: recorded.library.id, username: "sandbox-reader" });
+    const reader = newApiKey();
+    const outsider = newApiKey();
+    api.addKey(reader, { user: { library: true }, groups: { all: { library: true } } });
+    api.addKey(outsider, { user: { library: false }, groups: { all: { library: true } } }, { userID: 1000002, username: "outsider" });
+    api.user.load({ library: recorded.library, group: null, collections: [], items: [recorded] });
+    const group = api.addGroup({ ...GROUP, data: { ...GROUP.data, libraryReading: "all" } });
+    group.putItem(
+      { key: "ZIP2SNAP", itemType: "attachment", linkMode: "imported_url", contentType: "text/html", filename: "page.html", md5: "0123456789abcdef0123456789abcdef", mtime: 1700000000000 },
+      {},
+      { file: { zip: true } },
+    );
+    group.putItem(
+      { key: "LNK2FILE", itemType: "attachment", linkMode: "linked_file", contentType: "application/pdf", path: "/paper.pdf" },
+      {},
+      { file: { size: 10 } },
+    );
+    const get = async (key: string, path: string) => {
+      const response = await api.handle(new Request(`${BASE}${path}`, { headers: { "Zotero-API-Version": "3", "Zotero-API-Key": key } }));
+      return (await response.json()) as WebApiItem[];
+    };
+    const [served] = await get(reader, `/users/${recorded.library.id}/items`);
+    expect(served!.links?.enclosure).toEqual(recorded.links?.enclosure);
+    expect(served!.data).toEqual(recorded.data);
+    const groupItems = await get(reader, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP,LNK2FILE`);
+    expect(Object.fromEntries(groupItems.map((item) => [item.key, item.links?.enclosure]))).toEqual({
+      LNK2FILE: undefined,
+      ZIP2SNAP: { type: "text/html", href: `${BASE}/groups/${GROUP.id}/items/ZIP2SNAP/file/view` },
+    });
+    const [unlinked] = await get(outsider, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP`);
+    expect(unlinked!.links?.enclosure).toBeUndefined();
+    group.updateItem("ZIP2SNAP", { title: "Renamed" });
+    const [kept] = await get(reader, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP`);
+    expect(kept!.links?.enclosure).toBeDefined();
+    group.updateItem("ZIP2SNAP", { md5: null, mtime: null }, { file: null });
+    const [removed] = await get(reader, `/groups/${GROUP.id}/items?itemKey=ZIP2SNAP`);
+    expect(removed!.links?.enclosure).toBeUndefined();
+  });
+
+  it("answers the signed address of a file in Zotero storage, and the file host answers HEAD with its size and GET with the whole file, Range or not, with no CORS (controllers/ItemsController.php:163, 758-761, 797-799, 815-824, model/Attachments.inc.php:56-108; the address answers as application/json and the host as measured on 2026-12-11)", async () => {
+    const api = new FakeZoteroApi({ userID: 1000001, username: "reader" });
+    const reader = newApiKey();
+    const outsider = newApiKey();
+    api.addKey(reader, { user: { library: true }, groups: {} });
+    // Library access gives file access, except to a group the key's user is
+    // not a member of (model/Key.inc.php:153, 689-692, model/Permissions.inc.php:81-84).
+    api.addKey(outsider, { groups: { all: { library: true } } }, { userID: 1000002, username: "outsider" });
+    const group = api.addGroup({ ...GROUP, data: { ...GROUP.data, libraryReading: "all" } });
+    group.putItem(
+      { key: "PDF2GRUP", itemType: "attachment", linkMode: "imported_file", contentType: "application/pdf", filename: "group.pdf" },
+      {},
+      { file: { size: 4 } },
+    );
+    const bytes = new TextEncoder().encode("%PDF-1.7 stored");
+    api.user.putItem(
+      { key: "PDF2STOR", itemType: "attachment", linkMode: "imported_file", contentType: "application/pdf", filename: "paper.pdf", md5: "0123456789abcdef0123456789abcdef", mtime: 1700000000000 },
+      {},
+      { file: { size: bytes.byteLength, bytes } },
+    );
+    api.user.putItem(
+      { key: "LNK2FILE", itemType: "attachment", linkMode: "linked_file", contentType: "application/pdf", path: "/paper.pdf" },
+    );
+    api.user.putItem({ key: "BOOK2345", itemType: "book" });
+    const send = (
+      path: string,
+      key: string | null,
+      { method = "GET", headers = {} }: { method?: string; headers?: Record<string, string> } = {},
+    ) =>
+      api.handle(
+        new Request(path.startsWith("https://") ? path : `${BASE}${path}`, {
+          method,
+          headers: { "Zotero-API-Version": "3", ...(key === null ? {} : { "Zotero-API-Key": key }), ...headers },
+        }),
+      );
+    const viewUrl = (key: string) => `/users/1000001/items/${key}/file/view/url`;
+    const answer = await send(viewUrl("PDF2STOR"), reader);
+    const text = await answer.text();
+    const address = text.trimEnd();
+    const statuses = {
+      linked: (await send(viewUrl("LNK2FILE"), reader)).status,
+      missing: (await send(viewUrl("MISSING2"), reader)).status,
+      notAttachment: (await send(viewUrl("BOOK2345"), reader)).status,
+      noFileAccess: (await send(`/groups/${GROUP.id}/items/PDF2GRUP/file/view/url`, outsider)).status,
+      noKey: (await send(viewUrl("PDF2STOR"), null)).status,
+    };
+    const head = await send(address, null, { method: "HEAD" });
+    const ranged = await send(address, null, { headers: { Range: "bytes=0-0" } });
+    const body = new Uint8Array(await ranged.arrayBuffer());
+    expect({
+      status: answer.status,
+      type: answer.headers.get("Content-Type"),
+      newline: text.endsWith("\n"),
+      host: new URL(address).origin,
+      statuses,
+      head: [head.status, head.headers.get("Content-Length"), head.headers.get("Access-Control-Allow-Origin")],
+      ranged: [ranged.status, body],
+      fileHostRequests: api.requests.filter(({ host }) => host === FAKE_FILE_HOST).map(({ method, key }) => [method, key]),
+    }).toEqual({
+      status: 200,
+      type: "application/json",
+      newline: true,
+      host: FAKE_FILE_HOST,
+      statuses: { linked: 404, missing: 404, notAttachment: 400, noFileAccess: 403, noKey: 404 },
+      head: [200, String(bytes.byteLength), null],
+      ranged: [200, bytes],
+      fileHostRequests: [["HEAD", "absent"], ["GET", "absent"]],
+    });
   });
 
   it("answers versions, since, items/top and the deletion log (tests/remote/tests/3/version.test.js, controllers/DeletedController.php, model/Items.inc.php)", async () => {
@@ -135,7 +247,7 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(changed.response.status).toBe(200);
   });
 
-  it("pages with limit and Link (model/API.inc.php, tests/remote/tests/3/params.test.js); Fixture accepts synthetic keys and refuses over 50 keys instead of the server's 100-result cap to enforce the sync batch size", async () => {
+  it("pages with limit and Link (model/API.inc.php, tests/remote/tests/3/params.test.js); Fixture accepts synthetic keys", async () => {
     const { get, api } = openApi();
     for (let index = 0; index < 60; index++) {
       api.user.putItem({ key: `PAGE${String(index).padStart(4, "0")}`, itemType: "book" });
@@ -175,8 +287,18 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(capped.response.headers.get("Total-Results")).toBe("30");
     const limited = await get(`/users/1000001/items?itemKey=${keys.join(",")}&limit=30`);
     expect((limited.body as unknown[]).length).toBe(30);
-    const tooMany = Array.from({ length: 51 }, (_, index) => `PAGE${String(index).padStart(4, "0")}`);
-    expect((await get(`/users/1000001/items?itemKey=${tooMany.join(",")}`)).response.status).toBe(400);
+  });
+
+  it("answers at most 100 objects to a request with object keys (MAX_OBJECT_KEYS and the itemKey case of model/API.inc.php)", async () => {
+    const { get, api } = openApi();
+    const keys = Array.from({ length: 101 }, (_, index) => `KEYS${String(index).padStart(4, "0")}`);
+    for (const key of keys) api.user.putItem({ key, itemType: "book" });
+    const full = await get(`/users/1000001/items?itemKey=${keys.slice(0, 100).join(",")}`);
+    expect((full.body as unknown[]).length).toBe(100);
+    expect(full.response.headers.get("Total-Results")).toBe("100");
+    const capped = await get(`/users/1000001/items?itemKey=${keys.join(",")}&limit=101`);
+    expect((capped.body as unknown[]).length).toBe(100);
+    expect(capped.response.headers.get("Total-Results")).toBe("101");
   });
 
   it("refuses an invalid or revoked key and private library outside the grant; Fixture refuses writes by design (controllers/KeysController.php, tests/remote/tests/3/keys.test.js, model/Permissions.inc.php)", async () => {
@@ -266,14 +388,16 @@ describe(`the fake Zotero Web API against ${DATASERVER}`, () => {
     expect(await anonymous.json()).toEqual(groups.body);
   });
 
-  it("filters collection keys and enforces the same Fixture 50-key sync batch limit as for items, rather than the server's 100-result cap (model/API.inc.php, model/Collections.inc.php)", async () => {
+  it("filters collection keys and answers at most 100 collections, as for items (MAX_OBJECT_KEYS of model/API.inc.php, model/Collections.inc.php)", async () => {
     const { api, get } = openApi();
-    const keys = Array.from({ length: 51 }, (_, index) => `COLL${String(index).padStart(4, "0")}`);
+    const keys = Array.from({ length: 101 }, (_, index) => `COLL${String(index).padStart(4, "0")}`);
     for (const key of keys) api.user.putCollection({ key, name: key, parentCollection: false, relations: {} });
-    const selected = await get(`/users/1000001/collections?collectionKey=${keys.slice(0, 50).join(",")}`);
-    expect((selected.body as WebApiCollection[]).length).toBe(50);
-    expect(selected.response.headers.get("Total-Results")).toBe("50");
-    expect((await get(`/users/1000001/collections?collectionKey=${keys.join(",")}`)).response.status).toBe(400);
+    const selected = await get(`/users/1000001/collections?collectionKey=${keys.slice(0, 100).join(",")}`);
+    expect((selected.body as WebApiCollection[]).length).toBe(100);
+    expect(selected.response.headers.get("Total-Results")).toBe("100");
+    const capped = await get(`/users/1000001/collections?collectionKey=${keys.join(",")}`);
+    expect((capped.body as WebApiCollection[]).length).toBe(100);
+    expect(capped.response.headers.get("Total-Results")).toBe("101");
   });
 
   it("pages explicit version limits and reports filtered totals (model/API.inc.php, tests/remote/tests/3/params.test.js)", async () => {

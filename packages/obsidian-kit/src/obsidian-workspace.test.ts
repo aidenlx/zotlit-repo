@@ -246,6 +246,34 @@ it.effect(
     }),
 );
 
+declare module "#menu-events.ts" {
+  interface ZotLitMenuEvents {
+    "zotlit:test-row-menu": { readonly indexedKey: string };
+  }
+}
+
+it.effect(
+  "fills a menu that ZotLit raises inside the raise, until the Scope closes",
+  () =>
+    Effect.gen(function* () {
+      const source = new MemoryWorkspace();
+      const { workspace } = yield* open(layerWorkspaceFrom(source));
+      const menuScope = yield* Scope.make();
+      yield* workspace
+        .onZotLitMenu("zotlit:test-row-menu", (menu, { indexedKey }) =>
+          Effect.sync(() => {
+            menu.addItem((item) => item.setTitle(indexedKey));
+          }),
+        )
+        .pipe(Scope.provide(menuScope));
+      const menu = new Menu();
+      source.trigger("zotlit:test-row-menu", menu, { indexedKey: "ABCD2345" });
+      expect(menu.items.map((item) => item.title)).toEqual(["ABCD2345"]);
+      yield* Scope.close(menuScope, Exit.void);
+      expect(source.listenerCount("zotlit:test-row-menu")).toBe(0);
+    }),
+);
+
 it.effect("fills the editor menu inside Obsidian's callback", () =>
   Effect.gen(function* () {
     const source = new MemoryWorkspace();

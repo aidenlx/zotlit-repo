@@ -147,7 +147,10 @@ interface Target {
 async function evaluateIn(
   socket: string,
   urlPrefix: string,
-  expression: string,
+  {
+    expression,
+    timeoutMs = 30_000,
+  }: { expression: string; timeoutMs?: number },
 ): Promise<unknown> {
   const port = await forwardPort(socket);
   const targets = (await (
@@ -168,7 +171,7 @@ async function evaluateIn(
     return await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         reject(new Error(`The page at ${urlPrefix} did not answer`));
-      }, 30_000);
+      }, timeoutMs);
       ws.addEventListener("error", () => {
         clearTimeout(timer);
         reject(new Error(`The DevTools socket of ${urlPrefix} failed`));
@@ -224,21 +227,19 @@ function callbackExpression(
 export async function inObsidian<A, R>(
   callback: (context: { app: PageApp }, args: A) => R | Promise<R>,
   args: A,
+  timeoutMs?: number,
 ): Promise<R> {
-  return (await evaluateIn(
-    await webViewSocket(),
-    "http://localhost/",
-    callbackExpression(callback, "{app:globalThis.app}", args),
-  )) as R;
+  return (await evaluateIn(await webViewSocket(), "http://localhost/", {
+    expression: callbackExpression(callback, "{app:globalThis.app}", args),
+    timeoutMs,
+  })) as R;
 }
 
 export async function inChrome<A, R>(
   callback: (context: { document: Document }, args: A) => R | Promise<R>,
   args: A,
 ): Promise<R> {
-  return (await evaluateIn(
-    "chrome_devtools_remote",
-    ACCOUNT_ORIGIN,
-    callbackExpression(callback, "{document}", args),
-  )) as R;
+  return (await evaluateIn("chrome_devtools_remote", ACCOUNT_ORIGIN, {
+    expression: callbackExpression(callback, "{document}", args),
+  })) as R;
 }

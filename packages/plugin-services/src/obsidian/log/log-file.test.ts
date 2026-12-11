@@ -1,17 +1,33 @@
 import { Cause, DateTime, Effect, Layer } from "effect";
+import { strFromU8, unzipSync } from "fflate";
 import type { DataAdapter, Plugin } from "obsidian";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { testNotifier } from "@zotlit/obsidian-kit/__fixtures__/notifier.ts";
+import { MemoryVault } from "@zotlit/obsidian-kit/__fixtures__/obsidian-vault.ts";
+import {
+  resetMockPlatform,
+  setMockPlatform,
+} from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
+import { layerVaultFrom } from "@zotlit/obsidian-kit/obsidian-vault.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import { buildRuntime } from "@zotlit/plugin-kernel/effect-layer.ts";
-import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
+import {
+  currentLogOutputs,
+  withLogCategory,
+} from "@zotlit/plugin-kernel/effect-log.ts";
 import { LogTimestamp } from "@zotlit/plugin-kernel/worker/effect-log-category.ts";
+import * as m from "@zotlit/plugin-messages/messages.ts";
 import { logLibrary } from "@zotlit/shared/logging";
 
-import { layerLogging, layerLogOutput } from "./service.ts";
+import { layerLogging, layerLogOutput, LOG_FILENAME } from "./service.ts";
+import { reportClearLogFile, saveLogArchive } from "./settings-rows.ts";
 
 import { platformSettings } from "#__fixtures__/platform-settings.ts";
-import { layerPluginSettings } from "#obsidian/settings/service.ts";
+import {
+  layerPluginSettings,
+  PluginSettings,
+} from "#obsidian/settings/service.ts";
 
 const NOW = DateTime.toEpochMillis(
   DateTime.makeUnsafe("2026-11-20T09:30:00.125Z"),
@@ -27,6 +43,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  resetMockPlatform();
 });
 
 const failure = () => {
@@ -40,6 +57,7 @@ async function logFileLines(
 ): Promise<string[]> {
   const appended: string[] = [];
   const adapter = stubService<DataAdapter>("Adapter", {
+    stat: async () => null,
     write: async () => {},
     append: async (_path, data) => {
       appended.push(data);
@@ -157,4 +175,143 @@ it("writes the same JSON lines as LogTape 2.1.0's JSON-lines formatter", async (
     '{"@timestamp":"2026-11-20T09:30:00.125Z","level":"FATAL","message":"Lost \\"My Library\\"","logger":"zotlit.obsidian","properties":{"library":{"name":"My Library"}}}',
     '{"@timestamp":"2026-11-20T09:30:00.125Z","level":"WARN","message":"Creator 5 has no name","logger":"zotlit.db.creators","properties":{"id":5}}',
   ]);
+});
+
+function vaultAdapter(vault: MemoryVault): DataAdapter {
+  return stubService<DataAdapter>("Adapter", {
+    stat: async (path) => {
+      const text = vault.contents.get(path);
+      if (text === undefined) return null;
+      const size = new TextEncoder().encode(text).length;
+      return { type: "file", ctime: 0, mtime: 0, size };
+    },
+    read: (path) => vault.adapter.read(path),
+    write: async (path, data) => {
+      vault.contents.set(path, data);
+    },
+    append: async (path, data) => {
+      vault.contents.set(path, (vault.contents.get(path) ?? "") + data);
+    },
+  });
+}
+
+async function startPlugin(vault: MemoryVault) {
+  const adapter = vaultAdapter(vault);
+  const plugin = stubService<Plugin>("Plugin", {
+    app: stubService<Plugin["app"]>("App", {
+      vault: stubService<Plugin["app"]["vault"]>("Vault", { adapter }),
+    }),
+    manifest: stubService<Plugin["manifest"]>("Manifest", {
+      id: "zotlit",
+      dir: "zotlit",
+    }),
+    loadData: async () => ({
+      __VERSION__: 11,
+      "log.level": "info",
+      "log.to-file": true,
+    }),
+    saveData: async () => {},
+  });
+  const stack = new AsyncDisposableStack();
+  const graph = buildRuntime(
+    layerLogging.pipe(
+      Layer.provide(layerLogOutput(plugin.manifest.dir, adapter)),
+      Layer.provideMerge(
+        layerPluginSettings(plugin, { definition: platformSettings }),
+      ),
+    ),
+    stack,
+  );
+  await graph.context();
+  await vi.waitFor(() => expect(currentLogOutputs().sinks).toHaveLength(2));
+  return {
+    log: (message: string) => graph.runSync(Effect.logWarning(message)),
+    setLevel: async (level: "debug") => {
+      const settings = graph.runSync(PluginSettings);
+      await graph.runPromise(settings.update({ "log.level": level }));
+      await vi.waitFor(() =>
+        expect(vault.contents.get(LOG_PATH)).toContain(
+          '"message":"before level change"',
+        ),
+      );
+    },
+    saveArchive: async () => {
+      await graph.runPromise(
+        saveLogArchive(LOG_PATH).pipe(
+          Effect.provide([layerVaultFrom(vault), testNotifier().layer]),
+        ),
+      );
+    },
+    written: (message: string) =>
+      vi.waitFor(
+        () =>
+          expect(vault.contents.get(LOG_PATH)).toContain(
+            `"message":${JSON.stringify(message)}`,
+          ),
+        { timeout: 3000 },
+      ),
+    clear: async (notifier: ReturnType<typeof testNotifier>) => {
+      await graph.runPromise(
+        reportClearLogFile(adapter, LOG_PATH, Effect.succeed(true)).pipe(
+          Effect.provide(notifier.layer),
+        ),
+      );
+    },
+    close: () => stack.disposeAsync(),
+  };
+}
+
+const LOG_PATH = `zotlit/${LOG_FILENAME}`;
+
+const archivedMessages = (vault: MemoryVault) => {
+  const [archive] = [...vault.binaries.values()];
+  return strFromU8(unzipSync(new Uint8Array(archive!))[LOG_FILENAME]!)
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => (JSON.parse(line) as { message: string }).message);
+};
+
+it("saves an archive with the records from before a restart and a level change", async () => {
+  setMockPlatform({ isMobile: true });
+  const vault = new MemoryVault();
+
+  const first = await startPlugin(vault);
+  first.log("before restart");
+  await first.close();
+
+  const second = await startPlugin(vault);
+  second.log("before level change");
+  await second.setLevel("debug");
+  second.log("after level change");
+  await second.written("after level change");
+  await second.saveArchive();
+  await second.close();
+
+  expect(archivedMessages(vault)).toEqual([
+    "before restart",
+    "before level change",
+    "after level change",
+  ]);
+});
+
+it("saves an archive with only the records written after a clear", async () => {
+  setMockPlatform({ isMobile: true });
+  const vault = new MemoryVault();
+  const notifier = testNotifier();
+
+  const plugin = await startPlugin(vault);
+  plugin.log("before clear");
+  await plugin.written("before clear");
+  await plugin.clear(notifier);
+  expect(vault.contents.get(LOG_PATH)).toBe("");
+  expect(notifier.notices.map((notice) => notice.messages)).toEqual([
+    [m.notice_log_file_cleared()],
+  ]);
+
+  plugin.log("after clear");
+  await plugin.written("after clear");
+  await plugin.saveArchive();
+  await plugin.close();
+
+  expect(archivedMessages(vault)).toEqual(["after clear"]);
 });

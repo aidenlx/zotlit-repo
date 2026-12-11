@@ -103,6 +103,7 @@ it("shows the Reader page, then the Advanced page with the log rows and the Lang
     m.settings_log_level_name(),
     m.settings_log_to_file_name(),
     m.settings_log_export_name(),
+    m.settings_log_clear_name(),
     m.settings_advanced_recovery_heading(),
     m.settings_language_pack_reset_name(),
   ]);

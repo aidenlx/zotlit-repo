@@ -1,6 +1,6 @@
 import type { PaneType, TFile, View } from "obsidian";
 
-export const READER_API = { major: 1, minor: 6 } as const;
+export const READER_API = { major: 1, minor: 8 } as const;
 export const READER_CSS_PARTS = ["root", "scroller", "toolbar"] as const;
 
 export type ReaderCssPart = (typeof READER_CSS_PARTS)[number];
@@ -23,6 +23,7 @@ export interface ReaderApi {
   ): Promise<HeadlessDocument>;
   onClose(listener: () => void): () => void;
   routeEmbeds(route: (file: TFile, subpath: string) => boolean): () => void;
+  addSourceResolver(resolver: SourceResolver): () => void;
 }
 
 export interface RefuseReason {
@@ -55,6 +56,9 @@ export interface WholeDocumentSource {
   readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
+  readonly owner?: string;
+  /** The owner's name as the researcher knows it, such as "ZotLit": a restored source view names it while it waits. */
+  readonly ownerName?: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
 }
@@ -63,6 +67,9 @@ export interface RangedDocumentSource {
   readonly kind: "ranged";
   readonly key: string;
   readonly name: string;
+  readonly owner?: string;
+  /** The owner's name as the researcher knows it, such as "ZotLit": a restored source view names it while it waits. */
+  readonly ownerName?: string;
   readonly size: number;
   read(
     offset: number,
@@ -72,6 +79,37 @@ export interface RangedDocumentSource {
 }
 
 export type DocumentSource = WholeDocumentSource | RangedDocumentSource;
+
+/**
+ * The `reason` of the error with which `RangedDocumentSource.read` rejects.
+ * A rejection with another reason, or with none, counts as `failed`.
+ */
+export type SourceReadFailure =
+  | "offline"
+  | "failed"
+  | "changed"
+  | "gone"
+  | "refused";
+
+/**
+ * The error with which `SourceResolver.resolve` rejects when its owner has no
+ * source for the key now. `message` is the text that the source view shows,
+ * in the user's language.
+ */
+export interface SourceRefusal {
+  readonly reason: string;
+  readonly message: string;
+}
+
+/**
+ * Gives the source of a key again: when a source view of a source with this
+ * `owner` comes back after a restart, and when a read of it fails with
+ * `changed`.
+ */
+export interface SourceResolver {
+  readonly owner: string;
+  resolve(key: string, signal: AbortSignal): Promise<DocumentSource>;
+}
 
 export interface PageViewport {
   readonly width: number;
@@ -262,7 +300,12 @@ export interface ReaderHostContext {
 
 export interface ReaderSourceContext {
   readonly kind: SurfaceKind;
-  readonly source: { readonly key: string; readonly name: string };
+  /** `owner` is the source's `owner`, or null when it names none. */
+  readonly source: {
+    readonly key: string;
+    readonly name: string;
+    readonly owner: string | null;
+  };
   readonly view: View | null;
   readonly restored: boolean;
   unloading(): boolean;

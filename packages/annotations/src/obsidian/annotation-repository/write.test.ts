@@ -68,7 +68,7 @@ it("sends one object to the library's own items route, with a write token", () =
 
   expect(request.endpoint).toBe("createItems");
   expect(request.params).toEqual(PERSONAL);
-  expect(request.writeToken).toBe(TOKEN);
+  expect(request.idempotencyKey).toBe(TOKEN);
   expect(request.payload).toHaveLength(1);
 });
 

@@ -28,12 +28,19 @@ import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
 import type { Cloud, StandInAccount } from "@zotlit/cloud-testing";
 import { answerCode, completeSignIn, startCloud } from "@zotlit/cloud-testing";
+import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import { storeBackedSource } from "@zotlit/plugin-services/core/attachment-file/stored-source.ts";
+import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 
 import { Account, layerAccount } from "./account.ts";
 import { authCallbackAction, signedOutAction } from "./callback-action.ts";
 import { cloudConfig } from "./cloud.ts";
-import { layerFileHttpClient, openCloudFile } from "./file-source.ts";
+import {
+  cloudSource,
+  layerFileHttpClient,
+  openCloudFile,
+} from "./file-source.ts";
 import {
   AccountRead,
   AccountState,
@@ -1701,5 +1708,106 @@ describe("a ranged source over a file in ZotLit Cloud", () => {
         reason: { kind: "not-in-source" },
       });
     }),
+  );
+});
+
+describe("a source that reads a file of ZotLit Cloud through the attachment store", () => {
+  const KEY = "ABCD2345";
+  const PDF = new Uint8Array(4096).map((_, index) => (index * 7) % 251);
+
+  const storeAndCloud = Effect.gen(function* () {
+    const cloud = yield* cloudStandIn;
+    const account = yield* Effect.promise(() =>
+      cloud.createAccount({ ...ADA, ...PRO }),
+    );
+    cloud.putFile(account.id, { key: KEY, name: "Paper.pdf", bytes: PDF });
+    const vault = yield* vaultOver(cloud);
+    yield* vault.signedIn;
+    yield* vault.settled;
+    const ranges: (string | null)[] = [];
+    const send: typeof fetch = (input, init = {}) => {
+      ranges.push(new Headers(init.headers).get("range"));
+      return fetch(input, init);
+    };
+    const network = cloudSource(vault.service.api.files, KEY).pipe(
+      Effect.provide(
+        Layer.provide(
+          layerFileHttpClient,
+          Layer.succeed(FetchHttpClient.Fetch, send),
+        ),
+      ),
+    );
+    const store = yield* makeFileStore(memoryStoreFolder());
+    const located = yield* vault.service.api.files.locate(KEY);
+    if (located.kind !== "located")
+      return assert.fail("ZotLit Cloud does not hold the file");
+    const file = { md5: located.file.md5, size: located.file.size };
+    const locates = () =>
+      vault.requests.filter(({ path }) => path.startsWith("/v1/files/")).length;
+    return { cloud, account, store, file, network, ranges, locates };
+  });
+
+  it.effect(
+    "asks R2 for the missing parts of a read only, one request each, and for nothing when the read comes again",
+    () =>
+      Effect.gen(function* () {
+        const { store, file, network, ranges, locates } = yield* storeAndCloud;
+        const owner = {
+          attachmentKey: KEY,
+          itemKey: "WXYZ6789",
+          name: "Paper.pdf",
+        };
+        yield* store.open(file, owner);
+        yield* store.write(file, 0, PDF.slice(0, 1024));
+        yield* store.write(file, 2048, PDF.slice(2048, 3072));
+        const presence = yield* store.open(file, owner);
+        const locatedBefore = locates();
+        const source = yield* storeBackedSource({
+          store,
+          file,
+          presence,
+          network,
+        });
+
+        const spanning = yield* source.read(512, 3072);
+        const asked = [...ranges];
+        const again = yield* source.read(512, 3072);
+
+        assert.deepStrictEqual(
+          {
+            spanning,
+            again,
+            asked,
+            after: ranges.length,
+            locates: locates() - locatedBefore,
+          },
+          {
+            spanning: PDF.slice(512, 3584),
+            again: PDF.slice(512, 3584),
+            asked: ["bytes=1024-2047", "bytes=3072-3583"],
+            after: 2,
+            locates: 1,
+          },
+        );
+      }),
+  );
+
+  it.effect(
+    "fails a read as gone when ZotLit Cloud no longer holds the file, and as refused when the plan ended",
+    () =>
+      Effect.gen(function* () {
+        const { cloud, account, network } = yield* storeAndCloud;
+
+        cloud.setPlan(account.id, { planUntil: null });
+        const planEnded = yield* Effect.flip(network);
+        cloud.removeFile(account.id, KEY);
+        cloud.setPlan(account.id, PRO);
+        const gone = yield* Effect.flip(network);
+
+        assert.deepStrictEqual(
+          [planEnded.reason, gone.reason],
+          ["refused", "gone"],
+        );
+      }),
   );
 });

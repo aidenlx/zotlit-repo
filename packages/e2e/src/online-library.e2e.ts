@@ -784,6 +784,55 @@ describe.skipIf(!reachable).each(REPLICA_ROOTS)(
       expect(await stored.files()).not.toEqual([]);
     }, 240_000);
 
+    it("keeps the md5, mtime and size of a PDF that Zotero storage holds, and answers them through the Worker", async () => {
+      await ensureOnline("main");
+      const pdfKey = "FILE2PDF";
+      const file = {
+        md5: "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        mtime: 1_765_400_000_000,
+        size: 4_321_987,
+      };
+      api.main.user.putItem(
+        {
+          key: pdfKey,
+          itemType: "attachment",
+          parentItem: DATED_ITEM.key,
+          linkMode: "imported_file",
+          title: "Full Text PDF",
+          contentType: "application/pdf",
+          filename: "Datewright.pdf",
+          md5: file.md5,
+          mtime: file.mtime,
+        },
+        {},
+        { file: { size: file.size } },
+      );
+      await openZoteroPage();
+      await syncNow();
+      const fileOf = (key: string) =>
+        obRun(
+          vaultId,
+          async ({ zotlit }, { key }) => {
+            const s = zotlit.services;
+            return await s.bridge.runPromise(
+              s.zoteroReads.reads.AttachmentFile({ attachmentKey: key }),
+            );
+          },
+          { key },
+        );
+      expect(
+        await readUntil(
+          () => fileOf(pdfKey),
+          (found) => found?.md5 === file.md5,
+          {
+            what: "the replica to keep the file of the PDF after Sync now",
+            tries: 120,
+          },
+        ),
+      ).toEqual(file);
+      expect(await fileOf(DATED_ITEM.key)).toBeNull();
+    }, 240_000);
+
     it.runIf(!onWasm)(
       "keeps the replica in zotlit/<app id>/zotero-replica.sqlite under Obsidian's user-data folder, outside the vault, and lets no second connection open it",
       async () => {

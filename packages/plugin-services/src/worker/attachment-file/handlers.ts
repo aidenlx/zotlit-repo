@@ -12,16 +12,21 @@ export const layerAttachmentStoreHandlers = (folder: StoreFolder) =>
           Effect.map(store.find(attachmentKey), (found) =>
             Option.getOrNull(found),
           ),
-        Open: ({ file, attachmentKey, itemKey }) =>
-          store.open(file, { attachmentKey, itemKey }),
+        Open: ({ file, owner }) => store.open(file, owner),
         Read: ({ file, offset, length }) =>
           Effect.map(store.read(file, offset, length), (bytes) =>
             Option.getOrNull(bytes),
           ),
         Write: ({ file, offset, bytes }) => store.write(file, offset, bytes),
-        Keep: ({ itemKey, kept }) => store.keep(itemKey, kept),
-        Evict: ({ limit }) => store.evict(limit),
-        Usage: () => store.usage,
+        Close: ({ file }) => store.close(file),
+        Drop: ({ file }) => store.drop(file),
+        Evict: ({ goal, keptItems, open }) =>
+          store.evict(goal, { keptItems, open }),
+        Usage: ({ keptItems }) => store.usage(keptItems),
+        Begin: ({ file, owner }) => store.begin(file, owner),
+        Stage: ({ part, offset, bytes }) => store.stage(part, offset, bytes),
+        Commit: ({ part }) => store.commit(part),
+        Discard: ({ part }) => store.discard(part),
       }),
     ),
   );

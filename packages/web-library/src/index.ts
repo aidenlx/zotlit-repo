@@ -18,10 +18,10 @@ export {
   type RequestPause,
   type RequestPauses,
   type WebApiClientOptions,
-  type WebApiFetch,
 } from "./api-client.ts";
 export {
   downloadReplica,
+  MAX_OBJECTS_PER_REQUEST,
   OBJECTS_PER_REQUEST,
   type DownloadOptions,
   type DownloadReport,

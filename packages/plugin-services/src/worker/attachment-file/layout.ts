@@ -14,17 +14,25 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<md5>.ranges`: the presence log, one 16-byte record (start, end as
  *   little-endian float64) appended after each write of a range.
  * - `<md5>.head`: 16 bytes, the size of the file and the time it was last
- *   opened (ms since the epoch), rewritten at each open.
+ *   opened (ms since the epoch), rewritten at each open and at no page read.
+ *   Eviction removes the files opened longest ago first.
  * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
- *   and the key of its top-level item.
- * - `<itemKey>.kept`: empty; it exists while the item is kept on this device.
+ *   and the key of its top-level item, then the file name in UTF-8 and a
+ *   newline that ends the record.
+ * - `<part>.part`: the bytes of one whole download while it runs, at their
+ *   offsets, under a name that the store makes for it. No read of a file
+ *   sees them: the commit of the download moves the entry to `<md5>` once
+ *   its md5 is checked, and every other end of the download removes it, as
+ *   the next start of the store removes one that a crash left.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range
  * missing. A torn tail of the log is ignored, and a range counts only up to
  * the length of `<md5>`, so a store that the system cleared reads as empty.
- * A torn head or owner reads as absent: the file is the oldest to evict, or
- * the attachment is not found and is opened again from its source.
+ * A torn head reads as absent: the file is the oldest to evict. A torn owner
+ * reads as absent: the attachment is not found and is opened again from its
+ * source, and until then its file belongs to no attachment, which only a
+ * clear removes.
  */
 export const FILES_FOLDER = "files";
 
@@ -33,12 +41,21 @@ export const ZoteroKey = Schema.String.check(
 ).pipe(Schema.brand("ZoteroKey"));
 export type ZoteroKey = typeof ZoteroKey.Type;
 
+/**
+ * The name of a whole download's own entry: the time its store started, in
+ * ms since the epoch, and the count of downloads that the store began.
+ */
+export const PartId = Schema.String.check(Schema.isPattern(/^\d+-\d+$/u)).pipe(
+  Schema.brand("PartId"),
+);
+export type PartId = typeof PartId.Type;
+
 export type StoreEntry =
   | { readonly kind: "data"; readonly md5: Md5 }
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
   | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
-  | { readonly kind: "kept"; readonly itemKey: ZoteroKey };
+  | { readonly kind: "part"; readonly id: PartId };
 
 export interface FileHead {
   readonly size: number;
@@ -48,11 +65,13 @@ export interface FileHead {
 export interface OwnerRecord {
   readonly md5: Md5;
   readonly itemKey: ZoteroKey;
+  readonly name: string;
 }
 
 export const RANGE_RECORD_BYTES = 16;
 export const HEAD_BYTES = 16;
-export const OWNER_BYTES = 40;
+const OWNER_KEYS_BYTES = 40;
+const NEWLINE = 0x0a;
 
 /**
  * The subset of `FileSystemSyncAccessHandle` that the store uses. Each call
@@ -76,6 +95,8 @@ export interface StoreFolder {
   ): Effect.Effect<Option.Option<StoreFile>, StoreFailed>;
   /** Removing a name that is absent succeeds. */
   remove(name: string): Effect.Effect<void, StoreFailed>;
+  /** Gives the closed entry `from` the name `to`, which no entry holds, with no copy of its bytes. */
+  move(from: string, to: string): Effect.Effect<void, StoreFailed>;
 }
 
 export function storeFolderPath(vaultId: string): readonly string[] {
@@ -97,13 +118,14 @@ export function entryName(entry: StoreEntry): string {
       return entry.md5 + SUFFIX[entry.kind];
     case "owner":
       return `${entry.attachmentKey}.owner`;
-    case "kept":
-      return `${entry.itemKey}.kept`;
+    case "part":
+      return `${entry.id}.part`;
   }
 }
 
 const isMd5 = Schema.is(Md5);
 const isZoteroKey = Schema.is(ZoteroKey);
+const isPartId = Schema.is(PartId);
 
 export function parseEntryName(name: string): StoreEntry | null {
   const dot = name.indexOf(".");
@@ -115,9 +137,10 @@ export function parseEntryName(name: string): StoreEntry | null {
     if (suffix === SUFFIX.head) return { kind: "head", md5: stem };
     return null;
   }
+  if (isPartId(stem))
+    return suffix === ".part" ? { kind: "part", id: stem } : null;
   if (!isZoteroKey(stem)) return null;
   if (suffix === ".owner") return { kind: "owner", attachmentKey: stem };
-  if (suffix === ".kept") return { kind: "kept", itemKey: stem };
   return null;
 }
 
@@ -162,13 +185,24 @@ export function decodeHead(bytes: Uint8Array): FileHead | null {
 }
 
 export function encodeOwner(owner: OwnerRecord): Uint8Array {
-  return new TextEncoder().encode(owner.md5 + owner.itemKey);
+  return new TextEncoder().encode(
+    `${owner.md5}${owner.itemKey}${owner.name}\n`,
+  );
 }
 
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
 export function decodeOwner(bytes: Uint8Array): OwnerRecord | null {
-  if (bytes.byteLength !== OWNER_BYTES) return null;
-  const text = new TextDecoder().decode(bytes);
+  if (bytes.byteLength <= OWNER_KEYS_BYTES + 1 || bytes.at(-1) !== NEWLINE)
+    return null;
+  let text: string;
+  try {
+    text = utf8.decode(bytes);
+  } catch {
+    return null;
+  }
   const md5 = text.slice(0, 32);
-  const itemKey = text.slice(32);
-  return isMd5(md5) && isZoteroKey(itemKey) ? { md5, itemKey } : null;
+  const itemKey = text.slice(32, OWNER_KEYS_BYTES);
+  const name = text.slice(OWNER_KEYS_BYTES, -1);
+  return isMd5(md5) && isZoteroKey(itemKey) ? { md5, itemKey, name } : null;
 }

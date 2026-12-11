@@ -1,9 +1,7 @@
 import type { SchemaAST } from "effect";
 import { Exit, Schema, SchemaParser } from "effect";
 
-// The path of the first transformation (an encoding link) in a schema, at any
-// depth, or undefined.
-const transformation = (
+const firstTransformationPath = (
   ast: SchemaAST.AST,
   path = "",
   seen = new Set<SchemaAST.AST>(),
@@ -13,7 +11,7 @@ const transformation = (
   if (ast.encoding !== undefined) return path || "(root)";
   const first = (entries: ReadonlyArray<readonly [string, SchemaAST.AST]>) => {
     for (const [step, inner] of entries) {
-      const found = transformation(inner, `${path}${step}`, seen);
+      const found = firstTransformationPath(inner, `${path}${step}`, seen);
       if (found !== undefined) return found;
     }
     return undefined;
@@ -44,8 +42,6 @@ const transformation = (
   }
 };
 
-// A Web API record: the decode checks the named fields and keeps the record
-// whole, so every other field stays in it unread.
 const withRest = <const Fields extends Schema.Struct.Fields>(
   fields: Fields,
 ) => {
@@ -53,7 +49,7 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
     readonly [key: string]: unknown;
   };
   const named = Schema.Struct(fields);
-  const transformed = transformation(named.ast);
+  const transformed = firstTransformationPath(named.ast);
   if (transformed !== undefined) {
     throw new Error(
       `A Web API record keeps its input as its decoded value, so its named field ${transformed} must not have a transformation`,
@@ -74,11 +70,21 @@ const withRest = <const Fields extends Schema.Struct.Fields>(
 
 const optional = Schema.optionalKey;
 
+// The md5 of a stored file as a Zotero client writes it: the hex digest
+// (zotero@10.0.10:chrome/content/zotero/xpcom/utilities_internal.js:218).
+export const Md5 = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{32}$/u),
+).pipe(Schema.brand("Md5"));
+export type Md5 = typeof Md5.Type;
+
+export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+const isMd5 = Schema.is(Md5);
+const isCount = Schema.is(Count);
+
 const isGroupID = (key: string) =>
   Number.isSafeInteger(Number(key)) && String(Number(key)) === key;
 
-// The dataserver writes each key of the group version map as a group ID, an
-// integer (zotero-dataserver@318c442:controllers/GroupsController.php:279).
 export const VersionMap = Schema.Record(Schema.String, Schema.Int).check(
   Schema.makeFilter((versions) =>
     Object.keys(versions)
@@ -145,8 +151,8 @@ export const ItemData = withRest({
   charset: optional(Schema.String),
   filename: optional(Schema.String),
   path: optional(Schema.String),
-  md5: optional(Schema.NullOr(Schema.String)),
-  mtime: optional(Schema.NullOr(Schema.Finite)),
+  md5: optional(Schema.Unknown),
+  mtime: optional(Schema.Unknown),
   lastRead: optional(Schema.NullOr(Schema.Finite)),
   annotationType: optional(Schema.String),
   annotationAuthorName: optional(Schema.String),
@@ -169,11 +175,18 @@ export const CollectionData = withRest({
 });
 export type CollectionData = typeof CollectionData.Type;
 
-const object = <Data extends Schema.Top>(data: Data) =>
+const object = <
+  Data extends Schema.Top,
+  Links extends Schema.Struct.Fields = Record<never, never>,
+>(
+  data: Data,
+  links?: Links,
+) =>
   withRest({
     key: Schema.NonEmptyString,
     version: Schema.Int,
     library: Library,
+    links: optional(withRest((links ?? {}) as Links)),
     meta: optional(
       withRest({
         createdByUser: optional(User),
@@ -183,8 +196,40 @@ const object = <Data extends Schema.Top>(data: Data) =>
     data,
   });
 
-export const Item = object(ItemData);
+const Enclosure = withRest({ length: optional(Schema.Unknown) });
+
+export const Item = object(ItemData, { enclosure: optional(Enclosure) });
 export type Item = typeof Item.Type;
+
+/**
+ * The md5, mtime and stored size of an attachment's file, each `null` when
+ * the item has none or has a value that is not a usable fact: Zotero clients
+ * write md5 as hex and mtime as whole milliseconds, but the dataserver stores
+ * any md5 a client writes (zotero-dataserver@318c442:model/Items.inc.php:1850),
+ * so one odd item must not stop the read of its library. `unusable` names the
+ * members that had such a value.
+ */
+export interface StoredFileFacts {
+  readonly md5: Md5 | null;
+  readonly mtime: number | null;
+  readonly size: number | null;
+  readonly unusable: ReadonlyArray<"md5" | "mtime" | "length">;
+}
+
+export const storedFileFacts = ({ data, links }: Item): StoredFileFacts => {
+  const unusable: Array<"md5" | "mtime" | "length"> = [];
+  const lowered =
+    typeof data.md5 === "string" ? data.md5.toLowerCase() : undefined;
+  const md5 = isMd5(lowered) ? lowered : null;
+  if (md5 === null && data.md5 != null) unusable.push("md5");
+  const mtime = isCount(data.mtime) ? data.mtime : null;
+  if (mtime === null && data.mtime != null) unusable.push("mtime");
+  const length = links?.enclosure?.length;
+  const size = isCount(length) ? length : null;
+  if (size === null && length != null) unusable.push("length");
+  return { md5, mtime, size, unusable };
+};
+
 export const Collection = object(CollectionData);
 export type Collection = typeof Collection.Type;
 
