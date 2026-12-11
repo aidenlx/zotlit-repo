@@ -7,18 +7,24 @@ import { gzipSync } from "node:zlib";
 import { parseSync } from "vite";
 
 import { bundledNotice } from "@zotlit/scripts/worker-notices";
+import {
+  checkBuild as checkTokenizerBuild,
+  LIBRARIES_DIR,
+  SQLITE_ENGINE,
+} from "@zotlit/search-tokenizer/libraries.ts";
+import { treeDigest } from "@zotlit/search-tokenizer/source-digest.ts";
 
 import {
   APP,
-  buildFacts,
   bundleWorker,
   COMPATIBILITY,
+  headCommit,
   REPOSITORY,
 } from "./bundle.ts";
-import { digestInputs, sourceDigest } from "./source-digest.ts";
 import type { Manifest } from "./store.ts";
 import { assetName } from "./store.ts";
 
+export const PLACEHOLDER_COMMIT = "0".repeat(40);
 const DURABLE_OBJECT_CLASS = "Replica";
 const SCRIPT_LIMIT_BYTES = 5_000_000;
 const CLOUDFLARE_GZIP_LIMIT_BYTES = 10 * 1024 * 1024;
@@ -73,13 +79,62 @@ function tar(files: ReadonlyMap<string, Uint8Array>): Uint8Array {
   return Buffer.concat(blocks);
 }
 
-export async function pack(out: string): Promise<Packed> {
-  const bundle = await bundleWorker(join(APP, "src/index.ts"));
+function withSums(
+  files: ReadonlyMap<string, Uint8Array>,
+): ReadonlyMap<string, Uint8Array> {
+  const sums = [...files]
+    .toSorted(([a], [b]) => (a < b ? -1 : 1))
+    .map(([name, bytes]) => `${sha256(bytes)}  ${name}\n`)
+    .join("");
+  return new Map(
+    [...files, ["SHA256SUMS", encoder.encode(sums)] as const].toSorted(
+      ([a], [b]) => (a < b ? -1 : 1),
+    ),
+  );
+}
+
+function withCommit(
+  files: ReadonlyMap<string, Uint8Array>,
+  mainModule: string,
+  commit: string,
+): Map<string, Uint8Array> {
+  const script = Buffer.from(files.get(mainModule)!);
+  const at = script.indexOf(PLACEHOLDER_COMMIT);
+  if (at < 0 || script.lastIndexOf(PLACEHOLDER_COMMIT) !== at)
+    throw new Error(
+      `${mainModule} must hold the placeholder commit ${PLACEHOLDER_COMMIT} in one place, BUILD.commit of src/build.ts, so that the build digest leaves out only the commit.`,
+    );
+  return new Map([
+    ...files,
+    [
+      mainModule,
+      Buffer.concat([
+        script.subarray(0, at),
+        encoder.encode(commit),
+        script.subarray(at + PLACEHOLDER_COMMIT.length),
+      ]),
+    ],
+    ["REVISION", encoder.encode(`${commit}\n`)],
+  ]);
+}
+
+export async function pack(
+  out: string,
+  commit: string = headCommit(),
+): Promise<Packed> {
+  const tokenizer = checkTokenizerBuild(LIBRARIES_DIR, treeDigest());
+  if (!tokenizer.ok)
+    throw new Error(
+      `${LIBRARIES_DIR} does not hold the Tokenizer Build of this tree: ${tokenizer.detail}. Run node packages/search-tokenizer/scripts/tokenizer-build.ts, then pack again.`,
+    );
+  const bundle = await bundleWorker(
+    join(APP, "src/index.ts"),
+    PLACEHOLDER_COMMIT,
+  );
   if (!bundle.exports.includes(DURABLE_OBJECT_CLASS))
     throw new Error(
       `src/index.ts exports ${bundle.exports.join(", ")}, and the manifest names the Durable Object class ${DURABLE_OBJECT_CLASS}. Export it, or change DURABLE_OBJECT_CLASS in scripts/pack.ts.`,
     );
-  const digest = sourceDigest(digestInputs(bundle));
   const code = String(bundle.modules[bundle.mainModule]!.contents);
   const { notice, failures } = await bundledNotice(
     bundle.sourcePaths,
@@ -101,6 +156,14 @@ export async function pack(out: string): Promise<Packed> {
       },
     ]),
   );
+  const engine = modules.get(SQLITE_ENGINE.file);
+  if (
+    engine === undefined ||
+    sha256(engine.bytes) !== tokenizer.build.sha256[SQLITE_ENGINE.file]
+  )
+    throw new Error(
+      `The ${SQLITE_ENGINE.file} of the bundle differs from its line in ${join(LIBRARIES_DIR, "SHA256SUMS")}. Run node packages/search-tokenizer/scripts/tokenizer-build.ts, then pack again.`,
+    );
   const script = modules.get(bundle.mainModule)!.bytes.length;
   const gzip = [...modules.values()].reduce(
     (total, { bytes }) => total + gzipSync(bytes, { level: 9 }).length,
@@ -129,20 +192,18 @@ export async function pack(out: string): Promise<Packed> {
       "NOTICE.sqlite-engine",
       readFileSync(join(REPOSITORY, "packages/search-tokenizer/NOTICE")),
     ],
-    ["REVISION", encoder.encode(`${buildFacts().commit}\n`)],
-    ["SOURCE_DIGEST", encoder.encode(`${digest}\n`)],
+    ["REVISION", encoder.encode(`${PLACEHOLDER_COMMIT}\n`)],
   ]);
-  files.set(
-    "SHA256SUMS",
-    encoder.encode(
-      [...files.keys()]
-        .toSorted()
-        .map((name) => `${sha256(files.get(name)!)}  ${name}\n`)
-        .join(""),
-    ),
-  );
+  const digest = sha256(tar(withSums(files)));
   const archive = gzipSync(
-    tar(new Map([...files].toSorted(([a], [b]) => (a < b ? -1 : 1)))),
+    tar(
+      withSums(
+        withCommit(files, bundle.mainModule, commit).set(
+          "BUILD_DIGEST",
+          encoder.encode(`${digest}\n`),
+        ),
+      ),
+    ),
     { level: 9 },
   );
   archive[9] = GZIP_OS_UNIX;

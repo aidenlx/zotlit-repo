@@ -5,10 +5,13 @@ import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { startWorkloadServer } from "@zotlit/web-library/fake-zotero-api/workload-server";
 
 import type { Packed } from "./pack.ts";
-import { pack } from "./pack.ts";
+import { pack, PLACEHOLDER_COMMIT } from "./pack.ts";
 import type { CheckedBuild } from "./store.ts";
 import { checkBuild } from "./store.ts";
 
@@ -61,6 +64,35 @@ describe("the packed Cloud Replica Worker", () => {
     expect(readFileSync(second.file)).toEqual(readFileSync(packed.file));
   });
 
+  test("differs from the build with the placeholder commit only in the commit", async () => {
+    const placeholder = await pack(
+      join(work, "placeholder"),
+      PLACEHOLDER_COMMIT,
+    );
+    expect(placeholder.digest).toBe(packed.digest);
+    const folder = join(work, "placeholder-build");
+    mkdirSync(folder);
+    execFileSync("tar", ["-xzf", placeholder.file, "-C", folder]);
+    const names = readdirSync(build.folder).toSorted();
+    expect(readdirSync(folder).toSorted()).toEqual(names);
+    const read = (from: string, name: string) =>
+      readFileSync(join(from, name), "latin1");
+    expect(
+      names.filter((name) => read(build.folder, name) !== read(folder, name)),
+    ).toEqual(["REVISION", "SHA256SUMS", "worker.mjs"]);
+    for (const name of ["REVISION", "worker.mjs"]) {
+      expect(read(build.folder, name).split(HEAD)).toHaveLength(2);
+      expect(read(build.folder, name).replace(HEAD, PLACEHOLDER_COMMIT)).toBe(
+        read(folder, name),
+      );
+    }
+    const otherSums = (from: string) =>
+      read(from, "SHA256SUMS")
+        .split("\n")
+        .filter((line) => !/ {2}(?:REVISION|worker\.mjs)$/u.test(line));
+    expect(otherSums(build.folder)).toEqual(otherSums(folder));
+  });
+
   test("names the commit, the main module and the Durable Object class", () => {
     expect(build.revision).toBe(HEAD);
     expect(build.manifest.mainModule).toBe("worker.mjs");
@@ -84,7 +116,24 @@ describe("the packed Cloud Replica Worker", () => {
     expect(() => checkBuild(added, packed.digest)).toThrow(/extra\.mjs/);
 
     expect(() => checkBuild(build.folder, "0".repeat(64))).toThrow(
-      /source digest/,
+      /build digest/,
+    );
+  });
+
+  test("the check of the consumer refuses a symbolic link and a hard link", () => {
+    const symbolic = join(work, "symbolic");
+    cpSync(build.folder, symbolic, { recursive: true });
+    rmSync(join(symbolic, "LICENSE"));
+    symlinkSync(join(build.folder, "LICENSE"), join(symbolic, "LICENSE"));
+    expect(() => checkBuild(symbolic, packed.digest)).toThrow(
+      /LICENSE, which is not a plain file/,
+    );
+
+    const hard = join(work, "hard");
+    cpSync(build.folder, hard, { recursive: true });
+    linkSync(join(hard, "LICENSE"), join(work, "LICENSE"));
+    expect(() => checkBuild(hard, packed.digest)).toThrow(
+      /LICENSE, which is not a plain file/,
     );
   });
 

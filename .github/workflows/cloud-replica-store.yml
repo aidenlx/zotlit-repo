@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       digest:
-        description: The source digest of the Cloud Replica Build (apps/cloud-replica/scripts/source-digest.ts)
+        description: The build digest of the Cloud Replica Build (the BUILD_DIGEST that apps/cloud-replica/scripts/pack.ts writes)
         type: string
         required: true
     outputs:

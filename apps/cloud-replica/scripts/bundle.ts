@@ -30,11 +30,12 @@ export interface WorkerBundle {
   readonly exports: readonly string[];
 }
 
-export function buildFacts() {
+export const headCommit = (): string =>
+  execFileSync("git", ["rev-parse", "HEAD"], { cwd: APP }).toString().trim();
+
+export function buildFacts(commit: string = headCommit()) {
   return {
-    commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: APP })
-      .toString()
-      .trim(),
+    commit,
     pluginVersion: (
       JSON.parse(
         readFileSync(join(REPOSITORY, "apps/obsidian/package.json"), "utf8"),
@@ -44,7 +45,10 @@ export function buildFacts() {
   };
 }
 
-export async function bundleWorker(entry: string): Promise<WorkerBundle> {
+export async function bundleWorker(
+  entry: string,
+  commit: string = headCommit(),
+): Promise<WorkerBundle> {
   const wasm = new Map<string, string>();
   const wasmModule = (id: string) => {
     const file = isAbsolute(id) ? id : require.resolve(id);
@@ -59,7 +63,7 @@ export async function bundleWorker(entry: string): Promise<WorkerBundle> {
   const result = (await build({
     configFile: false,
     logLevel: "warn",
-    define: { __CLOUD_REPLICA_BUILD__: JSON.stringify(buildFacts()) },
+    define: { __CLOUD_REPLICA_BUILD__: JSON.stringify(buildFacts(commit)) },
     resolve: {
       alias: [
         {

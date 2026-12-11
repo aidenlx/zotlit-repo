@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -37,7 +38,7 @@ export type Lookup =
 function parseDigest(digest: string): string {
   if (!DIGEST.test(digest))
     throw new Error(
-      `${JSON.stringify(digest)} is not a source digest: give the 64 lower-case hex characters that apps/cloud-replica/scripts/source-digest.ts prints.`,
+      `${JSON.stringify(digest)} is not a build digest: give the 64 lower-case hex characters of the name of an asset cloud-replica-<digest>.tar.gz, or of the BUILD_DIGEST of a build.`,
     );
   return digest;
 }
@@ -99,15 +100,23 @@ export function checkBuild(folder: string, digest: string): CheckedBuild {
     throw new Error(
       `The build holds ${held}, and its SHA256SUMS lists ${listed}. Do not deploy it.`,
     );
+  const linked = readdirSync(folder).filter((name) => {
+    const stat = lstatSync(join(folder, name));
+    return !stat.isFile() || stat.nlink !== 1;
+  });
+  if (linked.length > 0)
+    throw new Error(
+      `The build holds ${linked.join(", ")}, which is not a plain file: a link or a folder. Do not deploy it.`,
+    );
   for (const [name, sum] of sums)
     if (createHash("sha256").update(read(name)).digest("hex") !== sum)
       throw new Error(
         `The SHA-256 of ${name} differs from its line in SHA256SUMS. Do not deploy the build.`,
       );
-  const stored = read("SOURCE_DIGEST").toString("utf8").trim();
+  const stored = read("BUILD_DIGEST").toString("utf8").trim();
   if (stored !== digest)
     throw new Error(
-      `The build has the source digest ${stored}, and ${digest} was asked for. Do not deploy it.`,
+      `The build has the build digest ${stored}, and ${digest} was asked for. Do not deploy it.`,
     );
   const manifest = JSON.parse(
     read("manifest.json").toString("utf8"),
@@ -134,7 +143,7 @@ export async function fetchBuild(
   if (!response.ok)
     throw new Error(
       response.status === 404
-        ? `The store has no build of the source digest ${digest} (${url}). The workflow Cloud Replica Build writes it on a push to next.`
+        ? `The store has no build of the build digest ${digest} (${url}). The workflow Cloud Replica Build writes it on a push to next.`
         : `The store answered HTTP ${response.status} for ${url}. Run the command again.`,
     );
   mkdirSync(dirname(resolve(out)), { recursive: true });
