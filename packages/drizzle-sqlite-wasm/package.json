@@ -2,7 +2,7 @@
   "name": "@zotlit/drizzle-sqlite-wasm",
   "version": "0.0.0",
   "private": true,
-  "description": "A synchronous Drizzle SQLite driver over the object API of sqlite-wasm, on opfs-sahpool or memory storage",
+  "description": "A synchronous Drizzle SQLite driver over the object API of sqlite-wasm, on opfs-sahpool, memory or a VFS of the caller",
   "type": "module",
   "sideEffects": false,
   "imports": {

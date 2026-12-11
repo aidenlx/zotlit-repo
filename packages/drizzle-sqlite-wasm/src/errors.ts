@@ -1,6 +1,6 @@
 import type { Sqlite3Static } from "@sqlite.org/sqlite-wasm";
 
-export type StorageKind = "memory" | "opfs-sahpool";
+export type StorageKind = "memory" | "opfs-sahpool" | "custom";
 
 export type StorageFailure = "unavailable" | "capacity" | "failed";
 

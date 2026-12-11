@@ -21,6 +21,7 @@ export type SqliteWasmBinary = BufferSource | WebAssembly.Module;
 export type LoadSqliteWasmOptions = { wasm: SqliteWasmBinary } & (
   | { storage: "memory" }
   | { storage: "opfs-sahpool"; directory?: string; minimumCapacity?: number }
+  | { storage: "custom"; install: (sqlite3: Sqlite3Static) => string }
 );
 
 export type OpenSqliteWasmOptions<TRelations extends AnyRelations> =
@@ -142,9 +143,19 @@ function memoryStorage(sqlite3: Sqlite3Static): Storage {
     },
     statementFailure: (error) => toSqliteError(sqlite3, error),
     openFailure: ({ error }) => toSqliteError(sqlite3, error),
+    ...vfsFiles(sqlite3, "unix"),
+    release() {},
+  };
+}
+
+function vfsFiles(
+  sqlite3: Sqlite3Static,
+  name: string,
+): Pick<Storage, "has" | "remove"> {
+  return {
     has(file) {
       const vfs = new sqlite3.capi.sqlite3_vfs(
-        sqlite3.capi.sqlite3_vfs_find("unix"),
+        sqlite3.capi.sqlite3_vfs_find(name),
       );
       const access = sqlite3.wasm.functionEntry(
         (vfs as typeof vfs & { $xAccess: number }).$xAccess,
@@ -169,11 +180,43 @@ function memoryStorage(sqlite3: Sqlite3Static): Storage {
         "sqlite3_vfs*",
         "string",
       ]) as (vfs: number, file: string) => number;
-      const removed = unlink(0, file) === sqlite3.capi.SQLITE_OK;
-      unlink(0, `${file}-journal`);
-      unlink(0, `${file}-wal`);
+      const vfs = sqlite3.capi.sqlite3_vfs_find(name);
+      const removed = unlink(vfs, file) === sqlite3.capi.SQLITE_OK;
+      unlink(vfs, `${file}-journal`);
+      unlink(vfs, `${file}-wal`);
       return removed;
     },
+  };
+}
+
+function customStorage(
+  sqlite3: Sqlite3Static,
+  install: (sqlite3: Sqlite3Static) => string,
+): Storage {
+  let vfs: string;
+  try {
+    vfs = install(sqlite3);
+  } catch (error) {
+    throw storageError("custom", "unavailable", error);
+  }
+  return {
+    kind: "custom",
+    vfs,
+    read(_file, database) {
+      return sqlite3.capi.sqlite3_js_db_export(database);
+    },
+    write(file) {
+      throw storageError(
+        "custom",
+        "unavailable",
+        new Error(
+          `the custom storage cannot import a file: ${file} keeps its content`,
+        ),
+      );
+    },
+    statementFailure: (error) => toSqliteError(sqlite3, error),
+    openFailure: ({ error }) => toSqliteError(sqlite3, error),
+    ...vfsFiles(sqlite3, vfs),
     release() {},
   };
 }
@@ -531,7 +574,9 @@ export async function loadSqliteWasm(
   const storage =
     options.storage === "memory"
       ? memoryStorage(sqlite3)
-      : await sahPoolStorage(sqlite3, options);
+      : options.storage === "custom"
+        ? customStorage(sqlite3, options.install)
+        : await sahPoolStorage(sqlite3, options);
   const open = new Set<SqliteWasmDatabase<AnyRelations>>();
   let closed = false;
   const engine: Engine = {
