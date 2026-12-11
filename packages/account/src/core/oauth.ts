@@ -243,8 +243,7 @@ const signInPage = (config: CloudConfig, text: string, status: number) =>
   Option.match(accountPage(config, text), {
     onSome: (page) => Effect.succeed(page),
     onNone: () => {
-      // The query holds the user code, so the log names only the scheme and host.
-      const url = URL.canParse(text) ? new URL(text) : undefined;
+      const url = URL.parse(text);
       return Effect.logWarning(
         "The sign-in page is not on the account site; opened nothing",
       ).pipe(
