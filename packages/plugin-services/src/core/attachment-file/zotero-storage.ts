@@ -12,7 +12,10 @@ import { makeClient, ZoteroWebApi } from "@zotlit/zotero-api";
 
 import type { SourceReason } from "./file-sync.ts";
 
-import { SourceReadFailed } from "#worker/attachment-file/source.ts";
+import {
+  downloadOfBytes,
+  SourceReadFailed,
+} from "#worker/attachment-file/source.ts";
 
 /**
  * The largest file that a whole source downloads (decision 5 of the
@@ -391,7 +394,7 @@ export const makeZoteroStorage = Effect.fnUntraced(function* (
         kind: "whole",
         md5: file.md5,
         size,
-        download,
+        download: downloadOfBytes(download),
       };
       return { kind: "file", source, name: attachment.name };
     },

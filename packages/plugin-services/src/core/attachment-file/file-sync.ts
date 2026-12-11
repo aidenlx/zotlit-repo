@@ -64,12 +64,14 @@ export interface AttachmentRef {
 }
 
 /**
- * What the user does before a source reads for them: sign in to ZotLit, or
- * give the online library an API key.
+ * What the user does before a source reads for them: sign in to ZotLit, give
+ * the online library an API key, or enter the address, user name and
+ * password of their WebDAV server.
  */
 export type SourceNeed =
   | { readonly kind: "signed-out" }
-  | { readonly kind: "no-api-key" };
+  | { readonly kind: "no-api-key" }
+  | { readonly kind: "webdav-setup" };
 
 /** Why a source has no file to read for one attachment. */
 export type SourceReason = Extract<
@@ -82,7 +84,12 @@ export type SourceReason = Extract<
       | "plan-required"
       | "no-file-access"
       | "rate-limited"
-      | "offline";
+      | "offline"
+      | "webdav-refused"
+      | "webdav-digest"
+      | "no-range"
+      | "unreadable-zip"
+      | "file-changed";
   }
 >;
 

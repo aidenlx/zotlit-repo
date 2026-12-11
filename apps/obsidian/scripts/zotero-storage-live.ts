@@ -10,7 +10,10 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { createHash } from "node:crypto";
 
 import { makeZoteroStorage } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
-import { Md5 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
+import {
+  collectWhole,
+  Md5,
+} from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { WEB_API_ORIGIN } from "@zotlit/zotero-api";
 
 const key = process.env["ZOTERO_API_KEY"]?.trim();
@@ -96,7 +99,7 @@ const program = Effect.gen(function* () {
       `#${index + 1}: file, size by HEAD ${answer.source.size}, enclosure length ${listed}`,
     );
     if (downloaded || answer.source.kind !== "whole") continue;
-    const bytes = yield* answer.source.download;
+    const bytes = yield* collectWhole(answer.source);
     const hash = createHash("md5").update(bytes).digest("hex");
     lines.push(
       `#${index + 1}: downloaded ${bytes.byteLength} bytes, md5 ${hash === item.data.md5 ? "equal" : "differs"}`,

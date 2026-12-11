@@ -43,6 +43,12 @@ it.skipIf(!testElectron)(
       answered: 10,
       evictedLeftover: "Success",
       openFileFreed: 0,
+      staged: {
+        unseen: "None",
+        equal: true,
+        leftByCrash: 1,
+        leftAfterStart: 0,
+      },
       removed: { found: "None", presence: [], read: "None" },
       dead: "StoreFailed",
       readRoundTripMs: anyNumber,

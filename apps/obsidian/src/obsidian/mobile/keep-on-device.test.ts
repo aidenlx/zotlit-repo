@@ -8,11 +8,14 @@ import {
   Option,
   PubSub,
   Queue,
+  Redacted,
   Schema,
   Scope,
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { createHash } from "node:crypto";
+import type { App } from "obsidian";
 import { afterEach, vi } from "vitest";
 
 import type { AccountApiFailed } from "@zotlit/account/core/api.ts";
@@ -36,36 +39,55 @@ import { Menu } from "@zotlit/obsidian-kit/__mocks__/obsidian.ts";
 import { AccountEntry } from "@zotlit/obsidian-kit/account-entry.ts";
 import { AccountPlan } from "@zotlit/obsidian-kit/account-plan.ts";
 import type { AccountPlanState } from "@zotlit/obsidian-kit/account-plan.ts";
+import { requestUrlHttpClient } from "@zotlit/obsidian-kit/http-client.ts";
 import { noticeText } from "@zotlit/obsidian-kit/notice.ts";
+import { ObsidianApp } from "@zotlit/obsidian-kit/obsidian-app.ts";
 import { layerDeviceStorageFrom } from "@zotlit/obsidian-kit/obsidian-device-storage.ts";
 import { layerWorkspaceFrom } from "@zotlit/obsidian-kit/obsidian-workspace.ts";
 import { stubService } from "@zotlit/plugin-kernel/__fixtures__/service-stub.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 import type { MemoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
 import { memoryStoreFolder } from "@zotlit/plugin-services/__fixtures__/memory-store-folder.ts";
+import type { DavStandOptions } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
+import {
+  davStand,
+  propXml,
+} from "@zotlit/plugin-services/core/attachment-file/__fixtures__/webdav-stand.ts";
+import { zipOf } from "@zotlit/plugin-services/core/attachment-file/__fixtures__/zip.ts";
 import type { FileSyncSource } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import { FILE_SYNC_SOURCE_KEY } from "@zotlit/plugin-services/core/attachment-file/file-sync.ts";
 import type { KeepStop } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
 import {
   KEPT_ITEMS_KEY,
   rangesToKeep,
+  storedPresence,
   wholeKeptItemsOf,
 } from "@zotlit/plugin-services/core/attachment-file/keep.ts";
+import type { WebDavRoot } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
+import {
+  makeWebDav,
+  WEBDAV_FILE_LIMIT,
+} from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
 import { WHOLE_FILE_LIMIT } from "@zotlit/plugin-services/core/attachment-file/zotero-storage.ts";
 import { layerFileSync } from "@zotlit/plugin-services/obsidian/attachment-file/file-sync.ts";
 import {
   AttachmentSpace,
   layerAttachmentSpace,
 } from "@zotlit/plugin-services/obsidian/attachment-file/space.ts";
+import { layerWebDavAccount } from "@zotlit/plugin-services/obsidian/attachment-file/webdav-account.ts";
 import type { FileMenuContext } from "@zotlit/plugin-services/obsidian/file-menu.ts";
 import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/tag.ts";
 import { makeFileStore } from "@zotlit/plugin-services/worker/attachment-file/file-store.ts";
 import type { RangedSource } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import {
   Md5,
+  downloadOfBytes,
   SourceReadFailed,
 } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
-import { AttachmentStore } from "@zotlit/plugin-services/worker/attachment-file/store.ts";
+import {
+  AttachmentStore,
+  StoreFailed,
+} from "@zotlit/plugin-services/worker/attachment-file/store.ts";
 import type { ZoteroReadsEvent } from "@zotlit/zotero-reads/client/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 import { DbUnavailable } from "@zotlit/zotero-reads/contract/db-unavailable.ts";
@@ -78,6 +100,7 @@ import {
   KeepOnDevice,
   keepFileMenu,
   layerKeepOnDevice,
+  keepStopOf,
   stopNotice,
 } from "./keep-on-device.ts";
 import { SOURCE_OWNER } from "./open-attachment.ts";
@@ -250,7 +273,24 @@ const keepWith = Effect.fnUntraced(function* (stand: Stand = {}) {
             ...(stand.sources ?? []),
           ]),
           Effect.succeed("zotlit-cloud" as const),
-        ).pipe(Layer.provide(layerFileHttpClient)),
+        ).pipe(
+          Layer.provide(layerFileHttpClient),
+          Layer.provide(
+            layerWebDavAccount.pipe(
+              Layer.provide(
+                Layer.succeed(
+                  ObsidianApp,
+                  stubService<App>("App", {
+                    secretStorage: stubService<App["secretStorage"]>(
+                      "SecretStorage",
+                      { getSecret: () => null },
+                    ),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
       Layer.provide([
         notifier.layer,
@@ -855,6 +895,32 @@ it.effect(
     }),
 );
 
+it("tells the limit of the case in the notice of a file too large to keep, and a size that the server did not give", () => {
+  const actions = { signIn: () => {}, open: () => {} };
+  const title = (size: number | null, limit: number) =>
+    stopNotice(
+      keepStopOf("webdav", { kind: "over-size-limit", size, limit }),
+      actions,
+    ).title;
+  expect({
+    whole: title(WHOLE_FILE_LIMIT + 1, WHOLE_FILE_LIMIT),
+    ranged: title(WEBDAV_FILE_LIMIT + 1, WEBDAV_FILE_LIMIT),
+    unknown: title(null, WHOLE_FILE_LIMIT),
+  }).toEqual({
+    whole: m.keep_stop_over_size({ limit: 20 }),
+    ranged: m.keep_stop_over_file_limit({ limit: 1 }),
+    unknown: m.keep_stop_size_unknown(),
+  });
+});
+
+it("adds the redirect case to the stop of a WebDAV server that refused the user name and password", () => {
+  const notice = stopNotice("webdav-refused", {
+    signIn: () => {},
+    open: () => {},
+  });
+  expect(notice.lines).toEqual([m.notice_open_mobile_webdav_refused_address()]);
+});
+
 it("titles the notice of each stop with its own message", () => {
   const actions = { signIn: () => {}, open: () => {} };
   const reasons: KeepStop[] = [
@@ -864,6 +930,7 @@ it("titles the notice of each stop with its own message", () => {
     "not-in-source",
     "several-files",
     "store-failed",
+    "device-full",
     "failed",
   ];
   expect(
@@ -890,6 +957,7 @@ it("titles the notice of each stop with its own message", () => {
     ["not-in-source", m.keep_stop_not_in_cloud(), []],
     ["several-files", m.keep_stop_several_files(), []],
     ["store-failed", m.keep_stop_store_failed(), []],
+    ["device-full", m.keep_stop_device_full(), []],
     ["failed", m.keep_stop_failed(), []],
   ]);
 });
@@ -1664,18 +1732,20 @@ function wholeSource(
                   kind: "whole",
                   md5: FILES[key]!.md5,
                   size: FILES[key]!.bytes.byteLength,
-                  download: Effect.suspend(() => {
-                    downloads.push(key);
-                    log.push(`download ${key}`);
-                    return answer(key) === "changed"
-                      ? Effect.fail(
-                          SourceReadFailed.make({
-                            reason: "changed",
-                            message: "not the file the library names",
-                          }),
-                        )
-                      : Effect.succeed(FILES[key]!.bytes);
-                  }),
+                  download: downloadOfBytes(
+                    Effect.suspend(() => {
+                      downloads.push(key);
+                      log.push(`download ${key}`);
+                      return answer(key) === "changed"
+                        ? Effect.fail(
+                            SourceReadFailed.make({
+                              reason: "changed",
+                              message: "not the file the library names",
+                            }),
+                          )
+                        : Effect.succeed(FILES[key]!.bytes);
+                    }),
+                  ),
                 },
               },
         ),
@@ -1871,7 +1941,7 @@ it.effect(
       const downloads: string[] = [];
       const t = yield* keepWith({
         sources: [wholeSource(downloads)],
-        store: (store) => ({ ...store, write: () => Effect.void }),
+        store: (store) => ({ ...store, stage: () => Effect.void }),
       });
       withGroupItem(t);
       const keep = someKeep(t.keep);
@@ -1888,6 +1958,146 @@ it.effect(
           download: { state: "failed", reason: "store-failed" },
         },
         notice: m.keep_stop_store_failed(),
+      });
+    }),
+);
+
+it.effect(
+  "stops as device-full and says so when the device has no space left for a whole download",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const downloads: string[] = [];
+      const t = yield* keepWith({
+        sources: [wholeSource(downloads)],
+        store: (store) => ({
+          ...store,
+          stage: () =>
+            Effect.fail(
+              StoreFailed.make({
+                message: "QuotaExceededError: The quota has been exceeded.",
+                errorName: "QuotaExceededError",
+              }),
+            ),
+        }),
+      });
+      withGroupItem(t);
+      const keep = someKeep(t.keep);
+      yield* keep.keep(GROUP_ITEM);
+      yield* groupSettled(keep);
+      expect({
+        status: keep.status(GROUP_ITEM),
+        notice: titles(t.notifier).at(-1),
+      }).toEqual({
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "device-full" },
+        },
+        notice: m.keep_stop_device_full(),
+      });
+    }),
+);
+
+/** A PDF on the user's WebDAV server, larger than a few ranges of the test. */
+const DAV_PDF = bytesOf(300_000, 5);
+const DAV_MD5 = Schema.decodeSync(Md5)(
+  createHash("md5").update(DAV_PDF).digest("hex"),
+);
+
+const davWith = (options: DavStandOptions = {}) => {
+  const dav = davStand(options);
+  dav.files.set(`${FIRST}.zip`, zipOf([{ bytes: DAV_PDF }]));
+  dav.files.set(`${FIRST}.prop`, propXml(DAV_MD5));
+  return dav;
+};
+
+function davSource(dav: ReturnType<typeof davStand>): FileSyncSource {
+  const webdav = makeWebDav(requestUrlHttpClient(dav.send), 64 * 1024);
+  const access = {
+    root: dav.root as WebDavRoot,
+    user: Redacted.make("reader"),
+    password: Redacted.make("s3cret pass"),
+  };
+  return {
+    id: "webdav",
+    shape: "whole",
+    need: Effect.succeed(null),
+    locate: ({ key }) =>
+      webdav.locate(access, {
+        key,
+        linkMode: 0,
+        file: { md5: DAV_MD5, size: null },
+        name: `${key}.pdf`,
+      }),
+  };
+}
+
+it.effect(
+  "stops a WebDAV item with the notice of the user's server when it cannot be reached, before or during the download",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const stops = yield* Effect.forEach(
+        [{ offline: true }, { offlineFrom: 4 }],
+        (options) =>
+          Effect.gen(function* () {
+            const t = yield* keepWith({
+              sources: [davSource(davWith(options))],
+              device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+            });
+            const keep = someKeep(t.keep);
+            yield* keep.keep(ITEM);
+            yield* settled(keep);
+            return {
+              status: keep.status(ITEM),
+              notice: titles(t.notifier).at(-1),
+            };
+          }),
+        { concurrency: 1 },
+      );
+      const stop = {
+        status: {
+          kept: true,
+          download: { state: "failed", reason: "webdav-offline" },
+        },
+        notice: m.keep_stop_webdav_offline(),
+      };
+      expect(stops).toEqual([stop, stop]);
+    }),
+);
+
+it.effect(
+  "keeps an item of My Library from the user's WebDAV server with the code of any whole source, and stores the file whole",
+  () =>
+    Effect.gen(function* () {
+      serveR2();
+      const dav = davWith();
+      const t = yield* keepWith({
+        sources: [davSource(dav)],
+        device: new Map([[FILE_SYNC_SOURCE_KEY, "webdav"]]),
+      });
+      const keep = someKeep(t.keep);
+      yield* keep.keep(ITEM);
+      yield* settled(keep);
+      const file = { md5: DAV_MD5, size: DAV_PDF.byteLength };
+      const presence = yield* storedPresence(t.store, file, {
+        attachmentKey: FIRST,
+        itemKey: ITEM,
+        name: `${FIRST}.pdf`,
+      });
+      const stored = yield* t.store.read(file, 0, DAV_PDF.byteLength);
+      expect({
+        status: keep.status(ITEM),
+        presence,
+        same: Option.map(stored, (read) =>
+          Buffer.from(read).equals(Buffer.from(DAV_PDF)),
+        ),
+        ranged: dav.requests.filter(({ range }) => range !== null).length > 2,
+      }).toEqual({
+        status: { kept: true, download: { state: "done", files: 1 } },
+        presence: [{ start: 0, end: DAV_PDF.byteLength }],
+        same: Option.some(true),
+        ranged: true,
       });
     }),
 );

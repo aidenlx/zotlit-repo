@@ -76,6 +76,22 @@ export function storeOverClient(
     usage: Effect.fn("AttachmentStore.usage")(function* (keptItems) {
       return yield* call((rpc) => rpc.Usage({ keptItems }));
     }),
+    begin: Effect.fn("AttachmentStore.begin")(function* (file, owner) {
+      return yield* call((rpc) => rpc.Begin({ file, owner }));
+    }),
+    stage: Effect.fn("AttachmentStore.stage")(function* (
+      part,
+      offset: number,
+      bytes: Uint8Array,
+    ) {
+      yield* call((rpc) => rpc.Stage({ part, offset, bytes }));
+    }),
+    commit: Effect.fn("AttachmentStore.commit")(function* (part) {
+      yield* call((rpc) => rpc.Commit({ part }));
+    }),
+    discard: Effect.fn("AttachmentStore.discard")(function* (part) {
+      yield* call((rpc) => rpc.Discard({ part }));
+    }),
   };
 }
 

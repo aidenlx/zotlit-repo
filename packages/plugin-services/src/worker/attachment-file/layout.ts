@@ -7,7 +7,7 @@ import type { ByteRange, StoreFailed } from "./store.ts";
 /**
  * The attachment file store of a vault is one folder of the origin private
  * file system, `zotlit/<vault ID path>/files/`, beside the replica's pool.
- * It holds four kinds of entry, each named by the key it describes:
+ * It holds five kinds of entry, each named by the key it describes:
  *
  * - `<md5>`: the file's bytes at their own offsets. A range that was never
  *   written is a hole, so the file is only as long as its last written byte.
@@ -19,6 +19,11 @@ import type { ByteRange, StoreFailed } from "./store.ts";
  * - `<attachmentKey>.owner`: 40 ASCII bytes, the md5 of the attachment's file
  *   and the key of its top-level item, then the file name in UTF-8 and a
  *   newline that ends the record.
+ * - `<part>.part`: the bytes of one whole download while it runs, at their
+ *   offsets, under a name that the store makes for it. No read of a file
+ *   sees them: the commit of the download moves the entry to `<md5>` once
+ *   its md5 is checked, and every other end of the download removes it, as
+ *   the next start of the store removes one that a crash left.
  *
  * A half-written state reads as less, never as wrong bytes. A write lands its
  * bytes before its range record, so a lost or torn record leaves the range
@@ -36,11 +41,21 @@ export const ZoteroKey = Schema.String.check(
 ).pipe(Schema.brand("ZoteroKey"));
 export type ZoteroKey = typeof ZoteroKey.Type;
 
+/**
+ * The name of a whole download's own entry: the time its store started, in
+ * ms since the epoch, and the count of downloads that the store began.
+ */
+export const PartId = Schema.String.check(Schema.isPattern(/^\d+-\d+$/u)).pipe(
+  Schema.brand("PartId"),
+);
+export type PartId = typeof PartId.Type;
+
 export type StoreEntry =
   | { readonly kind: "data"; readonly md5: Md5 }
   | { readonly kind: "ranges"; readonly md5: Md5 }
   | { readonly kind: "head"; readonly md5: Md5 }
-  | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey };
+  | { readonly kind: "owner"; readonly attachmentKey: ZoteroKey }
+  | { readonly kind: "part"; readonly id: PartId };
 
 export interface FileHead {
   readonly size: number;
@@ -80,6 +95,8 @@ export interface StoreFolder {
   ): Effect.Effect<Option.Option<StoreFile>, StoreFailed>;
   /** Removing a name that is absent succeeds. */
   remove(name: string): Effect.Effect<void, StoreFailed>;
+  /** Gives the closed entry `from` the name `to`, which no entry holds, with no copy of its bytes. */
+  move(from: string, to: string): Effect.Effect<void, StoreFailed>;
 }
 
 export function storeFolderPath(vaultId: string): readonly string[] {
@@ -101,11 +118,14 @@ export function entryName(entry: StoreEntry): string {
       return entry.md5 + SUFFIX[entry.kind];
     case "owner":
       return `${entry.attachmentKey}.owner`;
+    case "part":
+      return `${entry.id}.part`;
   }
 }
 
 const isMd5 = Schema.is(Md5);
 const isZoteroKey = Schema.is(ZoteroKey);
+const isPartId = Schema.is(PartId);
 
 export function parseEntryName(name: string): StoreEntry | null {
   const dot = name.indexOf(".");
@@ -117,6 +137,8 @@ export function parseEntryName(name: string): StoreEntry | null {
     if (suffix === SUFFIX.head) return { kind: "head", md5: stem };
     return null;
   }
+  if (isPartId(stem))
+    return suffix === ".part" ? { kind: "part", id: stem } : null;
   if (!isZoteroKey(stem)) return null;
   if (suffix === ".owner") return { kind: "owner", attachmentKey: stem };
   return null;
