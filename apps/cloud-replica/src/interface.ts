@@ -23,7 +23,7 @@ export const SYNC_REQUEST_SHAPE =
 /**
  * The request of `sync`. `userID` is the Zotero user ID that the key belongs to: a key of another user ends the sync as refused.
  * `apiKey` is the Zotero API key: the object keeps it in memory for one sync and never stores it.
- * Each check gives its rule as the message of its issue, and the message holds no value of the request.
+ * Effect Schema puts the input value in its default issue messages ("Expected <type>, got <input>"). Thus each check gives its rule as its message, and no message holds a value of the request.
  */
 export const SyncRequest = Schema.Struct({
   userID: Schema.Number.annotate({ message: SYNC_REQUEST_RULES.userID })

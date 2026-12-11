@@ -26,8 +26,7 @@ import {
 } from "#__fixtures__/library.ts";
 import { startReplicaWorker } from "#__fixtures__/miniflare.ts";
 
-/** 10 items in the user library and two groups: each sync is short, so the test can make hundreds. */
-const CASE = "small@0.02#1/scattered-edits";
+const SHORT_SYNC_CASE = "small@0.02#1/scattered-edits";
 const QUERY: CliArguments = { fields: '["key"]', limit: "1" };
 const ANSWER_LIMIT_MS = 30_000;
 const END_LIMIT_MS = 60_000;
@@ -65,14 +64,15 @@ let server: WorkloadServer;
 let served: ServedCase;
 let worker: ReplicaWorker;
 let clean: Awaited<ReturnType<typeof copyDigest>>;
-/** The requests of a first sync. A sync held at the last one holds each commit before it in memory. */
 let firstSyncRequests: number;
 
-const digest = (object: string) => copyDigest(worker, object, [""]);
+const ONE_ANSWER_FOR_EACH_TABLE = [""];
+const digest = (object: string) =>
+  copyDigest(worker, object, ONE_ANSWER_FOR_EACH_TABLE);
 
 beforeAll(async () => {
   server = await startWorkloadServer();
-  served = await serveCase(server, CASE);
+  served = await serveCase(server, SHORT_SYNC_CASE);
   worker = await startReplicaWorker({ api: served.baseUrl });
   const before = server.requests();
   expect((await syncToEnd(worker, "clean", served)).state).toBe("ready");
@@ -89,17 +89,21 @@ afterAll(async () => {
 const messageOf = (error: unknown) =>
   Error.isError(error) ? error.message : String(error);
 
-/** A request with a key of its own, so that `holdKey` holds the requests of one object. */
-function ownRequest(): SyncRequest {
+function requestWithOwnKey(): SyncRequest {
   const apiKey = newApiKey();
   server.api.addKey(apiKey, READ_ALL_ACCESS);
   return { userID: served.userID, apiKey };
 }
 
-const NO_HOLD = () => undefined;
+type Release = () => void;
+const NO_HOLD: Release = () => undefined;
 
-async function holdSync(object: string, request: SyncRequest, after = 0) {
-  const { held, release } = worker.holdKey(request.apiKey, after);
+async function holdSync(
+  object: string,
+  request: SyncRequest,
+  passFirst = 0,
+): Promise<Release> {
+  const { held, release } = worker.holdKey(request.apiKey, passFirst);
   await worker.call(object, "sync", request);
   await answered("the first request of the held sync", held);
   return release;
@@ -112,8 +116,7 @@ async function syncReady(object: string, request: SyncRequest) {
 
 interface StartState {
   readonly name: string;
-  /** Puts the object in the state, and gives the release of its hold. */
-  readonly setUp: (object: string, request: SyncRequest) => Promise<() => void>;
+  readonly setUp: (object: string, request: SyncRequest) => Promise<Release>;
 }
 
 const START_STATES: readonly StartState[] = [
@@ -130,7 +133,7 @@ const START_STATES: readonly StartState[] = [
     setUp: (object, request) => holdSync(object, request),
   },
   {
-    name: "a first sync held at its last request",
+    name: "a first sync held at its last request, its commits in memory",
     setUp: (object, request) =>
       holdSync(object, request, firstSyncRequests - 1),
   },
@@ -161,7 +164,6 @@ const callOf = (object: string, call: Call, request: SyncRequest) =>
       ? worker.call(object, "sync", request)
       : worker.call(object, "erase");
 
-/** Each call in a turn of its own, after the answer of the call before it. A status() between two calls could change the object, so the status at an erase is read after the last call only. */
 async function inOwnTurns(
   object: string,
   sequence: readonly Call[],
@@ -170,6 +172,7 @@ async function inOwnTurns(
   const records: CallRecord[] = [];
   for (const [index, call] of sequence.entries())
     try {
+      const lastCall = index === sequence.length - 1;
       const answer = await answered(
         `${call} of ${object}`,
         callOf(object, call, request),
@@ -180,7 +183,7 @@ async function inOwnTurns(
           ? {
               call,
               copyRows: await worker.call<number>(object, "copyRows"),
-              ...(index === sequence.length - 1 && {
+              ...(lastCall && {
                 status: await worker.call<ReplicaStatus>(object, "status"),
               }),
             }
@@ -219,7 +222,6 @@ const isReadAnswer = (answer: ReadAnswer) =>
   (answer.diagnostic?.code === "source-unavailable" &&
     answer.diagnostic.replica !== undefined);
 
-/** The calls before a read leave no copy: an erase, and no sync after it. */
 const erasedBefore = (before: readonly Call[]) => {
   const erase = before.lastIndexOf("erase");
   return erase !== -1 && !before.slice(erase).includes("sync");
@@ -240,7 +242,6 @@ class Violations {
   }
 }
 
-/** The invariants that hold once each call answered and each hold is released, then one more sync and its copy. */
 async function checkEnd(
   violations: Violations,
   request: SyncRequest,
@@ -291,6 +292,49 @@ async function checkEnd(
   });
 }
 
+/** Checks the invariants at the answer of one call, and gives true when the call promised a sync. */
+function checkRecord(
+  violations: Violations,
+  record: CallRecord,
+  { before, after }: { before: readonly Call[]; after: readonly Call[] },
+): boolean {
+  if ("error" in record) {
+    violations.hold(
+      record.call === "erase" ? INVARIANT.eraseAnswers : INVARIANT.answers,
+      false,
+      record.error,
+    );
+    return false;
+  }
+  switch (record.call) {
+    case "erase":
+      violations.hold(
+        INVARIANT.erased,
+        record.copyRows === 0 &&
+          (after.includes("sync") ||
+            record.status === undefined ||
+            record.status.state === "never-synced"),
+        record,
+      );
+      return false;
+    case "query": {
+      const answer = JSON.parse(String(record.answer)) as ReadAnswer;
+      violations.hold(INVARIANT.answers, isReadAnswer(answer), answer);
+      violations.hold(
+        INVARIANT.noErasedRows,
+        !(answer.ok && erasedBefore(before)),
+        answer,
+      );
+      return false;
+    }
+    case "sync":
+      return (
+        (record.answer as ReplicaStatus).state === "syncing" &&
+        !after.includes("erase")
+      );
+  }
+}
+
 async function runSequence(
   start: StartState,
   mode: Mode,
@@ -300,7 +344,7 @@ async function runSequence(
     `${start.name} / ${mode} / ${sequence.join(", ")}`,
   );
   const { object } = violations;
-  const request = ownRequest();
+  const request = requestWithOwnKey();
   const release = await start.setUp(object, request);
   let records: CallRecord[];
   try {
@@ -312,41 +356,12 @@ async function runSequence(
     release();
   }
   let promisedSync = false;
-  for (const [index, record] of records.entries()) {
-    const before = sequence.slice(0, index);
-    const after = sequence.slice(index + 1);
-    const answer =
-      record.call === "query" && record.error === undefined
-        ? (JSON.parse(String(record.answer)) as ReadAnswer)
-        : undefined;
-    violations.hold(
-      record.call === "erase" ? INVARIANT.eraseAnswers : INVARIANT.answers,
-      record.error === undefined &&
-        (answer === undefined || isReadAnswer(answer)),
-      record.error ?? answer,
-    );
-    if (record.call === "erase" && record.error === undefined)
-      violations.hold(
-        INVARIANT.erased,
-        record.copyRows === 0 &&
-          (after.includes("sync") ||
-            record.status === undefined ||
-            record.status.state === "never-synced"),
-        record,
-      );
-    if (answer !== undefined)
-      violations.hold(
-        INVARIANT.noErasedRows,
-        !(answer.ok && erasedBefore(before)),
-        answer,
-      );
-    if (
-      record.call === "sync" &&
-      (record.answer as ReplicaStatus | undefined)?.state === "syncing" &&
-      !after.includes("erase")
-    )
-      promisedSync = true;
-  }
+  for (const [index, record] of records.entries())
+    promisedSync =
+      checkRecord(violations, record, {
+        before: sequence.slice(0, index),
+        after: sequence.slice(index + 1),
+      }) || promisedSync;
   await checkEnd(violations, request, {
     promisedSync,
     erased: erasedBefore(sequence),
@@ -399,7 +414,7 @@ describe("the lifecycle of the Replica under each order of calls", () => {
     {
       start: "a later sync held",
       erase: true,
-      effects: ["close-source", "delete-all"],
+      effects: ["stop-sync", "delete-all"],
     },
     {
       start: "a first sync held at its first request",
@@ -429,7 +444,7 @@ describe("the lifecycle of the Replica under each order of calls", () => {
           `${start.name} / ${erase ? "erase" : "the end of the sync"}, stopped ${point.when} ${point.effect}`,
         );
         const { object } = violations;
-        const request = ownRequest();
+        const request = requestWithOwnKey();
         const release = await start.setUp(object, request);
         const incarnation = await worker.call(object, "incarnation");
         await worker.call(object, "stopAt", point);

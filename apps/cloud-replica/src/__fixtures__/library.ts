@@ -93,7 +93,6 @@ export async function waitForEnd(
 
 const KEY_STARTS_THAT_FIT_INLINE = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ".split("");
 
-/** The rows of each item, attachment and annotation of the copy, hashed. A small library fits in one answer for each `keyStarts` of [""]. */
 export async function copyDigest(
   worker: ReplicaWorker,
   object: string,

@@ -189,31 +189,24 @@ export class Replica
     );
   }
 
-  /** Runs one effect of the lifecycle, and gives the event of its end when it has one. */
-  protected async perform(
-    effect: LifecycleEffect<Waiter>,
-  ): Promise<LifecycleEvent<Waiter> | undefined> {
+  protected async perform(effect: LifecycleEffect<Waiter>): Promise<void> {
     switch (effect.type) {
       case "save":
-        this.#save(effect.saved);
-        return undefined;
+        return this.#save(effect.saved);
       case "set-alarm":
-        await this.ctx.storage.setAlarm(
+        return this.ctx.storage.setAlarm(
           Temporal.Now.instant().epochMilliseconds,
         );
-        return undefined;
       case "start-sync":
-        await this.#startSync(effect.request, effect.before);
-        return undefined;
+        return this.#startSync(effect.request, effect.before);
       case "close-source":
-        await this.#closeSource();
-        return undefined;
+      case "stop-sync":
+        return this.#closeSource();
       case "delete-all":
         await this.#deleteAll();
-        return { type: "erased" };
+        return this.#dispatch({ type: "erased" });
       case "answer":
         for (const waiter of effect.waiters) waiter();
-        return undefined;
     }
   }
 
@@ -282,10 +275,9 @@ export class Replica
 
   #run(effects: readonly LifecycleEffect<Waiter>[]): void {
     for (const effect of effects)
-      this.#inOrder(async () => {
-        const end = await this.perform(effect);
-        if (end !== undefined) this.#dispatch(end);
-      }).catch((error: unknown) => this.#fail(error));
+      this.#inOrder(() => this.perform(effect)).catch((error: unknown) =>
+        this.#fail(error),
+      );
   }
 
   #inOrder<T>(task: () => Promise<T>): Promise<T> {

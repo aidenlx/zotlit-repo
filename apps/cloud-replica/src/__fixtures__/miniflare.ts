@@ -25,10 +25,9 @@ export interface ReplicaWorker extends AsyncDisposable {
   restart(): Promise<void>;
   readonly productionStatus: () => Promise<number>;
   readonly inspectorPort?: number;
-  /** Holds each request of the Worker that presents `apiKey`, after the first `after` of them, until `release()`. `held` resolves at the first request that it holds. */
   holdKey(
     apiKey: string,
-    after?: number,
+    passFirst?: number,
   ): {
     readonly held: Promise<void>;
     readonly release: () => void;
@@ -51,7 +50,7 @@ export async function startReplicaWorker({
   const holds = new Map<
     string,
     {
-      readonly after: number;
+      readonly passFirst: number;
       seen: number;
       readonly reached: PromiseWithResolvers<void>;
       readonly gate: PromiseWithResolvers<void>;
@@ -84,7 +83,7 @@ export async function startReplicaWorker({
                 const hold = holds.get(
                   request.headers.get("zotero-api-key") ?? "",
                 );
-                if (hold !== undefined && hold.seen++ >= hold.after) {
+                if (hold !== undefined && hold.seen++ >= hold.passFirst) {
                   hold.reached.resolve();
                   await hold.gate.promise;
                 }
@@ -131,9 +130,9 @@ export async function startReplicaWorker({
       await miniflare.dispose();
       miniflare = await start();
     },
-    holdKey(apiKey, after = 0) {
+    holdKey(apiKey, passFirst = 0) {
       const hold = {
-        after,
+        passFirst,
         seen: 0,
         reached: Promise.withResolvers<void>(),
         gate: Promise.withResolvers<void>(),

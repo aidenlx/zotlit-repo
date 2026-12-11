@@ -10,19 +10,19 @@ import engineModule from "@zotlit/search-tokenizer/libraries/sqlite-engine.wasm"
 import { searchStatement } from "#__fixtures__/search.ts";
 import production from "#index.ts";
 import type { CliArguments, ReplicaStatus, SyncRequest } from "#interface.ts";
-import type { LifecycleEffect, LifecycleEvent } from "#lifecycle.ts";
+import type { LifecycleEffect } from "#lifecycle.ts";
 import { Replica } from "#replica.ts";
 
 export type Call = "query" | "sync" | "erase";
 
-/** One call of a sequence: its answer or its error, and at the answer of an erase, the rows of a copy and the status. */
-export interface CallRecord {
-  readonly call: Call;
-  readonly answer?: unknown;
-  readonly error?: string;
-  readonly copyRows?: number;
-  readonly status?: ReplicaStatus;
-}
+export type CallRecord =
+  | { readonly call: "query" | "sync"; readonly answer: unknown }
+  | {
+      readonly call: "erase";
+      readonly copyRows: number;
+      readonly status?: ReplicaStatus;
+    }
+  | { readonly call: Call; readonly error: string };
 
 export type StopPoint = {
   readonly effect: LifecycleEffect<unknown>["type"];
@@ -103,22 +103,20 @@ export class TestReplica extends Replica {
     }
   }
 
-  /** Stops the object (`ctx.abort()`) before or after the next effect of a type. */
   stopAt(stop: StopPoint): void {
     this.#stop = stop;
   }
 
   protected override async perform(
     effect: LifecycleEffect<() => void>,
-  ): Promise<LifecycleEvent<() => void> | undefined> {
+  ): Promise<void> {
     const stop = this.#stop?.effect === effect.type ? this.#stop : undefined;
     if (stop !== undefined) this.#stop = undefined;
     if (stop?.when === "before")
       this.ctx.abort(`The test stops the object before ${effect.type}`);
-    const end = await super.perform(effect);
+    await super.perform(effect);
     if (stop?.when === "after")
       this.ctx.abort(`The test stops the object after ${effect.type}`);
-    return end;
   }
 
   restart(): never {
@@ -131,7 +129,6 @@ export class TestReplica extends Replica {
     return { status: await this.status(), alarmAt, alarmRuns };
   }
 
-  /** Starts each call in one turn, and records each answer. */
   inOneTurn({
     calls,
     request,
@@ -189,7 +186,6 @@ export class TestReplica extends Replica {
     return this.#storage().reduce((total) => total + 1, 0);
   }
 
-  /** The rows of each table but `replica_state`. */
   copyRows(): number {
     return this.#storage().reduce(
       (total, { table }) => (table === "replica_state" ? total : total + 1),

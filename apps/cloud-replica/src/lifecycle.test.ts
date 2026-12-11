@@ -22,13 +22,21 @@ const COPY: Copy = {
 const READY: Outcome = { state: "ready", copy: COPY };
 const REFUSED: Outcome = { state: "refused", reason: "Forbidden", copy: COPY };
 
-const idle: Life = { phase: "idle", last: READY };
-const waiting: Life = { phase: "waiting", last: READY, request: FIRST };
-const syncing: Life = { phase: "syncing", last: READY, alarm: "alarm" };
-const stopping: Life = { phase: "stopping", next: null, waiters: ["erase"] };
+const idle: Life = { phase: "idle", lastOutcome: READY };
+const waiting: Life = { phase: "waiting", lastOutcome: READY, request: FIRST };
+const syncing: Life = {
+  phase: "syncing",
+  lastOutcome: READY,
+  alarmWaiter: "alarm",
+};
+const stopping: Life = {
+  phase: "stopping",
+  syncAfterErase: null,
+  waiters: ["erase"],
+};
 const erasing: Life = {
   phase: "erasing",
-  next: FIRST,
+  syncAfterErase: FIRST,
   waiters: ["erase", "sync"],
 };
 
@@ -37,6 +45,7 @@ const save = (outcome: Outcome | null, started: boolean) =>
 const answer = (...waiters: string[]) => ({ type: "answer", waiters }) as const;
 const SET_ALARM = { type: "set-alarm" } as const;
 const CLOSE_SOURCE = { type: "close-source" } as const;
+const STOP_SYNC = { type: "stop-sync" } as const;
 const DELETE_ALL = { type: "delete-all" } as const;
 
 const sync: LifecycleEvent<string> = {
@@ -85,7 +94,7 @@ describe("the lifecycle of a Replica", () => {
         "idle, sync: save the request, set the alarm, answer",
         idle,
         sync,
-        { phase: "waiting", last: READY, request: SECOND },
+        { phase: "waiting", lastOutcome: READY, request: SECOND },
         [save(READY, true), SET_ALARM, answer("later sync")],
       ],
       ["waiting, sync: join", waiting, sync, waiting, [answer("later sync")]],
@@ -94,7 +103,11 @@ describe("the lifecycle of a Replica", () => {
         "stopping, sync: start after the erase",
         stopping,
         sync,
-        { phase: "stopping", next: SECOND, waiters: ["erase", "later sync"] },
+        {
+          phase: "stopping",
+          syncAfterErase: SECOND,
+          waiters: ["erase", "later sync"],
+        },
         [],
       ],
       [
@@ -103,7 +116,7 @@ describe("the lifecycle of a Replica", () => {
         sync,
         {
           phase: "erasing",
-          next: FIRST,
+          syncAfterErase: FIRST,
           waiters: ["erase", "sync", "later sync"],
         },
         [],
@@ -112,28 +125,36 @@ describe("the lifecycle of a Replica", () => {
         "idle, erase: close the reads, then remove each row",
         idle,
         erase,
-        { phase: "erasing", next: null, waiters: ["later erase"] },
+        { phase: "erasing", syncAfterErase: null, waiters: ["later erase"] },
         [CLOSE_SOURCE, DELETE_ALL],
       ],
       [
         "waiting, erase: the sync does not start",
         waiting,
         erase,
-        { phase: "erasing", next: null, waiters: ["later erase"] },
+        { phase: "erasing", syncAfterErase: null, waiters: ["later erase"] },
         [CLOSE_SOURCE, DELETE_ALL],
       ],
       [
         "syncing, erase: stop the sync",
         syncing,
         erase,
-        { phase: "stopping", next: null, waiters: ["alarm", "later erase"] },
-        [CLOSE_SOURCE],
+        {
+          phase: "stopping",
+          syncAfterErase: null,
+          waiters: ["alarm", "later erase"],
+        },
+        [STOP_SYNC],
       ],
       [
         "stopping, erase: join",
         stopping,
         erase,
-        { phase: "stopping", next: null, waiters: ["erase", "later erase"] },
+        {
+          phase: "stopping",
+          syncAfterErase: null,
+          waiters: ["erase", "later erase"],
+        },
         [],
       ],
       [
@@ -142,7 +163,7 @@ describe("the lifecycle of a Replica", () => {
         erase,
         {
           phase: "erasing",
-          next: null,
+          syncAfterErase: null,
           waiters: ["erase", "sync", "later erase"],
         },
         [],
@@ -158,14 +179,14 @@ describe("the lifecycle of a Replica", () => {
         "waiting, alarm: start the sync",
         waiting,
         alarm,
-        { phase: "syncing", last: READY, alarm: "later alarm" },
+        { phase: "syncing", lastOutcome: READY, alarmWaiter: "later alarm" },
         [{ type: "start-sync", request: FIRST, before: COPY }],
       ],
       [
         "waiting for a first sync, alarm: start it with no copy",
-        { phase: "waiting", last: null, request: FIRST },
+        { phase: "waiting", lastOutcome: null, request: FIRST },
         alarm,
-        { phase: "syncing", last: null, alarm: "later alarm" },
+        { phase: "syncing", lastOutcome: null, alarmWaiter: "later alarm" },
         [{ type: "start-sync", request: FIRST, before: null }],
       ],
       ["syncing, alarm", syncing, alarm, syncing, [answer("later alarm")]],
@@ -177,14 +198,14 @@ describe("the lifecycle of a Replica", () => {
         "syncing, synced: save the outcome, close the source of the sync, answer the alarm",
         syncing,
         synced,
-        { phase: "idle", last: REFUSED },
+        { phase: "idle", lastOutcome: REFUSED },
         [save(REFUSED, false), CLOSE_SOURCE, answer("alarm")],
       ],
       [
         "stopping, synced: drop the outcome and remove each row",
         stopping,
         synced,
-        { phase: "erasing", next: null, waiters: ["erase"] },
+        { phase: "erasing", syncAfterErase: null, waiters: ["erase"] },
         [DELETE_ALL],
       ],
       ["erasing, synced", erasing, synced, erasing, []],
@@ -194,16 +215,16 @@ describe("the lifecycle of a Replica", () => {
       ["stopping, erased", stopping, erased, stopping, []],
       [
         "erasing, erased: no copy, answer each caller",
-        { phase: "erasing", next: null, waiters: ["erase", "sync"] },
+        { phase: "erasing", syncAfterErase: null, waiters: ["erase", "sync"] },
         erased,
-        { phase: "idle", last: null },
+        { phase: "idle", lastOutcome: null },
         [answer("erase", "sync")],
       ],
       [
         "erasing with a sync asked for, erased: start it, then answer each caller",
         erasing,
         erased,
-        { phase: "waiting", last: null, request: FIRST },
+        { phase: "waiting", lastOutcome: null, request: FIRST },
         [save(null, true), SET_ALARM, answer("erase", "sync")],
       ],
     ]),
@@ -216,13 +237,13 @@ describe("the lifecycle of a Replica", () => {
       [
         "no sync ran",
         { outcome: null, started: false },
-        { phase: "idle", last: null },
+        { phase: "idle", lastOutcome: null },
         [],
       ],
       [
         "the last sync ended",
         { outcome: REFUSED, started: false },
-        { phase: "idle", last: REFUSED },
+        { phase: "idle", lastOutcome: REFUSED },
         [],
       ],
       [
@@ -230,7 +251,7 @@ describe("the lifecycle of a Replica", () => {
         { outcome: READY, started: true },
         {
           phase: "idle",
-          last: { state: "failed", reason: STOPPED, copy: COPY },
+          lastOutcome: { state: "failed", reason: STOPPED, copy: COPY },
         },
         [save({ state: "failed", reason: STOPPED, copy: COPY }, false)],
       ],
@@ -239,7 +260,7 @@ describe("the lifecycle of a Replica", () => {
         { outcome: null, started: true },
         {
           phase: "idle",
-          last: { state: "failed", reason: STOPPED, copy: null },
+          lastOutcome: { state: "failed", reason: STOPPED, copy: null },
         },
         [save({ state: "failed", reason: STOPPED, copy: null }, false)],
       ],
@@ -249,11 +270,11 @@ describe("the lifecycle of a Replica", () => {
   });
 
   test.each<[Life, ReplicaStatus]>([
-    [{ phase: "idle", last: null }, { state: "never-synced" }],
+    [{ phase: "idle", lastOutcome: null }, { state: "never-synced" }],
     [idle, READY],
     [waiting, { state: "syncing", progress: null, copy: COPY }],
     [
-      { phase: "syncing", last: null, alarm: "alarm" },
+      { phase: "syncing", lastOutcome: null, alarmWaiter: "alarm" },
       { state: "syncing", progress: null, copy: null },
     ],
     [stopping, { state: "never-synced" }],
