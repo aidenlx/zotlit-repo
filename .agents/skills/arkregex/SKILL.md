@@ -21,7 +21,7 @@ const m = email.exec(input);
 if (m) m.groups.domain; // `${string}.${string}`, no cast
 ```
 
-A named group that the pattern does not have is a type error. A positional index past the last group compiles: `exec(text)?.[4]` on a pattern with three groups types as the union of the match and its groups, so count the groups yourself.
+A positional index past the last group compiles: `exec(text)?.[4]` on a pattern with three groups types as the union of the match and its groups, so count the groups yourself.
 
 ## Type errors that the message does not explain
 

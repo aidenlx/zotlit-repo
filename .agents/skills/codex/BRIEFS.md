@@ -55,9 +55,6 @@ Paste into the brief, with the blanks filled:
 > - Commits: <"do not commit; leave the diff for review" | the branch you commit on>.
 > - Where the brief is ambiguous in a way that changes the diff, implement the most conservative reading and name the alternatives.
 > - Repository gates:
->   - Rationale goes in the commit body or an ADR, in place of code comments. Keep UI views humble: prove decisions in Node and UI/host behavior in `@zotlit/e2e` (`policies/ui-testing.md`).
->   - Name tests by behaviour: the `no-tracker-reference` lint rule rejects `#<n>` in a test name.
->   - Run single-file Vitest from the package directory: `cd <pkg> && pnpm exec vitest run <file>`.
 >   - Run `pnpm lint:files <changed paths>` once, at the end.
 >   - Report each gate command as written, with its result. When one cannot run, report its failure in place of a substitute command.
 >   - Run unit checks only. E2e journeys, a running Obsidian or Zotero, network downloads and tool builds need this brief's permission.

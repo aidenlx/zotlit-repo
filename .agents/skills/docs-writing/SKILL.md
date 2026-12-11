@@ -28,8 +28,8 @@ An explanation lives in one of three places: one or two sentences beside the act
 ## Search
 
 - One page owns one search intent, in the searcher's words. Before you plan a page, search the titles and descriptions of the docs site's content pages for a page that owns the intent already. That page is the one you write: rewrite it into its kind; its lookup material belongs on a reference page.
-- `searchTitle` (docs pages): one plain statement of the task, at most 60 characters, naming Zotero or Obsidian where the task involves them. It is the page's H1 and `<title>`. `title` is the sidebar label: two to four words. On a branch whose docs page schema lacks `searchTitle`, the search title goes in `title`. A lesson's title follows the same rule through its brief.
-- `description`: at most 160 characters, with the answer in the first 120.
+- `searchTitle` (docs pages): one plain statement of the task, naming Zotero or Obsidian where the task involves them. `title` is the sidebar label: two to four words. A lesson's title follows the same rule through its brief.
+- `description`: the answer in the first 120 characters.
 
 ## Procedure
 
