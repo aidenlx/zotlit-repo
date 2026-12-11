@@ -18,7 +18,6 @@ export {
   type RequestPause,
   type RequestPauses,
   type WebApiClientOptions,
-  type WebApiFetch,
 } from "./api-client.ts";
 export {
   downloadReplica,

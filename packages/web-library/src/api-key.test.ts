@@ -3,7 +3,8 @@ import { Cause, Effect, Exit, Logger, Redacted, References } from "effect";
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 
-import type { WebApiFetch } from "./api-client.ts";
+import type { WebApiFetch } from "./__fixtures__/fake-zotero-api.ts";
+import { layerWebApiFetch } from "./__fixtures__/fake-zotero-api.ts";
 import { decodeAnswer, makeWebApiClient } from "./api-client.ts";
 
 const KEY = "made-up-web-api-key-4Lm8Rt2";
@@ -83,37 +84,33 @@ function failingBody(headers: Record<string, string>): Response {
 const params = { libraryType: "users", libraryID: 5 } as const;
 
 const readItems = (fetch: WebApiFetch) =>
-  Effect.flatMap(
-    makeWebApiClient({ apiKey: Redacted.make(KEY), fetch }),
-    (client) =>
-      client.read({
-        path: "/users/5/items",
-        send: (api) =>
-          api.items({
-            params,
-            query: { itemKey: "AAAAAAAA", limit: 1, includeTrashed: 1 },
-            responseMode: "response-only",
-          }),
-        decode: decodeAnswer.items,
-      }),
-  );
+  Effect.flatMap(makeWebApiClient({ apiKey: Redacted.make(KEY) }), (client) =>
+    client.read({
+      path: "/users/5/items",
+      send: (api) =>
+        api.items({
+          params,
+          query: { itemKey: "AAAAAAAA", limit: 1, includeTrashed: 1 },
+          responseMode: "response-only",
+        }),
+      decode: decodeAnswer.items,
+    }),
+  ).pipe(Effect.provide(layerWebApiFetch(fetch)));
 
 const readVersions = (fetch: WebApiFetch) =>
-  Effect.flatMap(
-    makeWebApiClient({ apiKey: Redacted.make(KEY), fetch }),
-    (client) =>
-      client.readVersions({
-        path: "/users/5/items/top",
-        send: (api) =>
-          api.topItemVersions({
-            params,
-            query: { format: "versions", since: 0 },
-            responseMode: "response-only",
-          }),
-        decode: decodeAnswer.topItemVersions,
-        pages: { pageBytes: 1024, begin() {}, append() {} },
-      }),
-  );
+  Effect.flatMap(makeWebApiClient({ apiKey: Redacted.make(KEY) }), (client) =>
+    client.readVersions({
+      path: "/users/5/items/top",
+      send: (api) =>
+        api.topItemVersions({
+          params,
+          query: { format: "versions", since: 0 },
+          responseMode: "response-only",
+        }),
+      decode: decodeAnswer.topItemVersions,
+      pages: { pageBytes: 1024, begin() {}, append() {} },
+    }),
+  ).pipe(Effect.provide(layerWebApiFetch(fetch)));
 
 const failsWithoutKey = <A, E>(read: Effect.Effect<A, E>) =>
   Effect.gen(function* () {
