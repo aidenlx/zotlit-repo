@@ -4,6 +4,8 @@ The Mac drives Obsidian's WebView over adb and the Chrome DevTools Protocol, on 
 
 **Hold the device first.** Every session on this Mac shares the phones and the running emulators, and each runs one Obsidian. Take its Device Slot for the whole task, from the first write to the last read, as `pnpm device-slot --help` tells, and run each command below inside that hold. Outside the `run` command, pass `-s <serial>` to every adb call. Restart adb only with `pnpm device-slot repair`.
 
+Before you design or debug against a platform fact (the vault ID, storage), read [android-platform.md](android-platform.md): the Android WebView differs from the desktop renderer and from iOS.
+
 ## Tools, installed globally
 
 The SDK, the JDK and the AVD live in the standard global places, so every worktree shares one install:
@@ -32,7 +34,7 @@ Each system image ships one WebView, and that version is what the emulator tests
 | `android-37.0` | 145 | |
 | `android-37.2` | 149 | |
 
-The Mobile floor's Android WebView (`rg -n -A3 mobileFloor --glob package.json` finds it) is a version with an image here, so `android-36` tests at the floor and `android-35` tests below it. Read the version on the booted device (`adb shell dumpsys webviewupdate`) and add a new image to the table when you install one.
+The Mobile floor's Android WebView (`rg -n -A3 mobileFloor --glob package.json` finds it) is a version with an image here, so `android-36` tests at the floor and `android-35` tests below it. Test OPFS files at the floor on the stock WebView of `android-36`: a sideloaded WebView older than 133.0.6943.84 refuses them ([Storage in android-platform.md](android-platform.md#storage-opfs)). Read the version on the booted device (`adb shell dumpsys webviewupdate`) and add a new image to the table when you install one.
 
 An image takes several GB. Check free disk before `sdkmanager` (`df -h ~`); an emulator that starts on a full disk fails to boot. When an AVD has no more use, remove it and its image: `avdmanager delete avd -n <name>`, then `sdkmanager --uninstall 'system-images;<api>;google_apis;arm64-v8a'`.
 
@@ -64,7 +66,7 @@ Read the screen with `adb exec-out screencap -p > .scratch/<task>/screen.png`, t
 
 ## Move files and run a plugin build
 
-A USB device on the Mac's Wi-Fi reaches the Mac's LAN address. The emulator reaches it too, and reaches the Mac's loopback at `10.0.2.2`. Serve the files with `python3 -m http.server 8765 --bind 127.0.0.1`, fetch them in the page with the global `requestUrl`, and write them with `app.vault.adapter.writeBinary`. For a device, bind the LAN address in place of `127.0.0.1`; the macOS firewall asks once to let the server accept incoming connections, and the owner answers it. Android's `requestUrl` base64-encodes the whole body in Java, so a file of about 20 MB or more, such as a development `main.js`, crashes Obsidian with `OutOfMemoryError` (`adb logcat -d -b crash` shows it). Fetch a large file with the page's `fetch` from a server that sends `Access-Control-Allow-Origin: *`. A plain `http://` LAN server works: on a Pixel 7a with Android 16, WebView 158 and Obsidian 1.15.1, `fetch` and `requestUrl` from the page both answered it. Install and enable a plugin build as in [ios.md](ios.md) ("Run a plugin build").
+The emulator reaches the Mac's LAN address and the Mac's loopback at `10.0.2.2`. Serve the files with `python3 -m http.server 8765 --bind 127.0.0.1`, fetch them in the page with the global `requestUrl`, and write them with `app.vault.adapter.writeBinary`. For a device, bind the LAN address in place of `127.0.0.1`; the macOS firewall asks once to let the server accept incoming connections, and the owner answers it. Android's `requestUrl` base64-encodes the whole body in Java, so a large file, such as a development `main.js`, crashes Obsidian with `OutOfMemoryError`: [Network in android-platform.md](android-platform.md#network) has the sizes. Fetch a large file with the page's `fetch` from a server that sends `Access-Control-Allow-Origin: *`. On a Pixel 7a with WebView 158 and Obsidian 1.15.1 on the Mac's Wi-Fi, a plain `http://` server at the Mac's LAN address answered `fetch` and `requestUrl` from the page by 2026-11-30. On 2026-12-11 the same phone, with Android 17, failed to connect to the Mac's LAN address (`ConnectException` in about 20 ms; the cause was not examined), while `http://localhost` through `adb reverse` ([Network in android-platform.md](android-platform.md#network)) answered. Install and enable a plugin build as in [ios.md](ios.md) ("Run a plugin build").
 
 ## Workers and errors
 
