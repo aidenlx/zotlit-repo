@@ -26,7 +26,11 @@ const zotlitPackagesExcept = (allowed: string[]) => ({
 
 const CORE_PACKAGES = ["@zotlit/pdfjs", "@zotlit/ui", "@zotlit/config/regex"];
 const otherPackages = zotlitPackagesExcept(CORE_PACKAGES);
-const coreImports = restrictImports(baseImports, { add: [otherPackages] });
+// The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
+const readerImports = restrictImports(baseImports, {
+  add: [noticePath, registryProviderPath],
+});
+const coreImports = restrictImports(readerImports, { add: [otherPackages] });
 
 export default defineConfig({
   extends: [baseConfig],
@@ -48,16 +52,8 @@ export default defineConfig({
       rules: { "zotlit-services/atom-registry-make": "off" },
     },
     {
-      // The reader's Obsidian code shows notices through BaseNotice and gets its atom registries from obsidian-kit, as plugin code does.
       files: ["src/obsidian/**"],
-      rules: {
-        "no-restricted-imports": [
-          "error",
-          restrictImports(baseImports, {
-            add: [noticePath, registryProviderPath],
-          }),
-        ],
-      },
+      rules: { "no-restricted-imports": ["error", readerImports] },
     },
     {
       // macOS Look Up needs the desktop app's Electron.
