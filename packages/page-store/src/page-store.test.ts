@@ -220,6 +220,32 @@ describe("the page store", () => {
     },
   );
 
+  it("gives the reason when it refuses a database name that SQLite derives", async () => {
+    const pages = openPageStore(memoryRowStore());
+    const errors: unknown[][] = [];
+    using engine = await loadSqliteWasm({
+      wasm,
+      storage: "custom",
+      install: (sqlite3) => {
+        sqlite3.config.error = (...args: unknown[]) => {
+          errors.push(args);
+        };
+        return pages.install(sqlite3);
+      },
+    });
+    expect(() => engine.open({ file: "library.sqlite-wal" })).toThrow(
+      "unable to open database",
+    );
+    expect(errors).toEqual([
+      [
+        "page store: xOpen failed",
+        new Error(
+          "the page store does not open /library.sqlite-wal: SQLite gives the names that end in -journal, -wal or -shm to the files of another database; choose another name for the database",
+        ),
+      ],
+    ]);
+  });
+
   it("writes one row for each chunk that a commit changes", async () => {
     const rows = memoryRowStore();
     const { engine, pages } = await load(rows);
