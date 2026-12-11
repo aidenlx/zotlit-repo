@@ -42,8 +42,7 @@ An evaluation in flight when the process is replaced never returns, so it looks 
 ## Start a fresh process
 
 `relaunch.mjs` ends the app and its WebContent process and starts both again; Obsidian reopens the last vault. It is the only command that does so: `background.mjs` leaves and returns with the same process.
-The phone must be unlocked. The script waits until the ping answers with the vault name, `visibility: "visible"` and a new `timeOrigin`.
-The phone must be unlocked. Done when the ping answers with the vault name, `visibility: "visible"` and a new `timeOrigin`; allow about 10 s.
+The phone must be unlocked. The script waits up to 90 s until the ping answers with the vault name, `visibility: "visible"` and a new `timeOrigin`; this takes about 10 s.
 
 A page reload, a plugin disable and a Worker termination all keep the same WebContent process and the memory it already holds. Relaunch before each memory sample, each timed run that must not inherit state, and each start-up sample.
 
@@ -58,7 +57,7 @@ A run that outlives one evaluation must survive a reload and a dropped session:
 
 ## Move files to the phone
 
-`Runtime.evaluate` stalls on expressions of 16 KB and more, so a plugin build, a PDF or a large probe script goes over the local network: `vault.mjs push`, `serve.mjs` and `install.mjs` serve the files on the Mac's LAN address, and the page reads them with `requestUrl`. The first request from Obsidian makes iOS ask for Local Network access; until the owner allows it, requests fail with "The Internet connection appears to be offline".
+`Runtime.evaluate` stalls on expressions of 16 KB and more, so a plugin build, a PDF or a large probe script goes over the local network: `vault.mjs push`, `serve.mjs` and `install.mjs` serve the files on the Mac's LAN address, and the page reads them with `requestUrl`. The first request from Obsidian makes iOS ask for Local Network access; until the owner allows it, requests fail with "The Internet connection appears to be offline". The first connection to the server makes the macOS firewall ask one time to let node accept incoming connections, and the owner answers it.
 
 A shell with a proxy (Surge) answers the Mac's own `curl` to that address with 503; check it with `curl --noproxy '*'`.
 

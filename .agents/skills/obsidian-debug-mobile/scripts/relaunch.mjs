@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { adb, APP, appPid, cli, fail, heldDevice, launchIos, ping, waitForPage } from "./phone.mjs";
+import { adb, APP, appPid, cli, heldDevice, ping, pymobiledevice3, waitForPage } from "./phone.mjs";
 
 cli({
   usage: "relaunch.mjs",
@@ -14,24 +14,25 @@ Run it inside pnpm device-slot run --device pixel|iphone.
   Android: am force-stop, then am start -W.
   iPhone:  pymobiledevice3 developer dvt launch --kill-existing.
 
-The phone must be unlocked. It waits up to 90 s for the new page.
-
-Exit codes: 0 a new page answers; 1 a step failed (the message says what to do);
-5 no hold.`,
+The phone must be unlocked. It waits up to 90 s for the new page.`,
+  exits: {
+    0: "a new page answers",
+    1: "a step failed (the message says what to do)",
+  },
 });
 
-const device = heldDevice();
-try {
-  const before = await ping(device, 20).catch(() => null);
-  const pid = await appPid(device);
+async function startObsidianAgain(device) {
   if (device.platform === "android") {
     await adb(device, ["shell", "am force-stop " + APP]);
     await adb(device, ["shell", "am start -W -n " + APP + "/.MainActivity"]);
   } else {
-    await launchIos(device, APP, { restart: true });
+    await pymobiledevice3(device, ["developer", "dvt", "launch", "--userspace", "--kill-existing", APP]);
   }
-  const after = await waitForPage(device, (state) => state.visibility === "visible" && (!before || Math.abs(state.timeOrigin - before.timeOrigin) > 1000), 90);
-  console.log("Obsidian started again: pid " + pid + " -> " + (await appPid(device)) + ", vault " + after.vault + ", page loaded " + new Date(after.timeOrigin).toISOString() + ".");
-} catch (error) {
-  fail("relaunch.mjs: " + error.message);
 }
+
+const device = await heldDevice();
+const before = await ping(device, 20).catch(() => null);
+const pid = await appPid(device);
+await startObsidianAgain(device);
+const after = await waitForPage(device, (state) => state.visibility === "visible" && (!before || Math.abs(state.timeOrigin - before.timeOrigin) > 1000), 90);
+console.log("Obsidian started again: pid " + pid + " -> " + (await appPid(device)) + ", vault " + after.vault + ", page loaded " + new Date(after.timeOrigin).toISOString() + ".");

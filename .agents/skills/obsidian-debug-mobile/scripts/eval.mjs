@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 
 import { cli, evaluate, EXIT_USAGE, fail, heldDevice } from "./phone.mjs";
 
+const EXIT_NO_ANSWER = 2;
+
 const { values, positionals } = cli({
   usage: "eval.mjs <file|-> [--seconds <n>] [--env <NAME>]... [--secret <NAME>]...",
   options: {
@@ -25,10 +27,14 @@ prints its settled value. Run it inside pnpm device-slot run --device pixel|ipho
                   refuses an expression that holds the value itself.
 
 Example, with an invented value:
-  DEMO_KEY=abc123 pnpm device-slot run --device pixel -- node .agents/skills/obsidian-debug-mobile/scripts/eval.mjs --secret DEMO_KEY - <<<'env.DEMO_KEY.length'
-
-Exit codes: 0 the value; 1 the expression threw (ERROR …); 2 no answer in time,
-or a usage error; 3 the page reloaded under the expression (iPhone); 5 no hold.`,
+  DEMO_KEY=abc123 pnpm device-slot run --device pixel -- node .agents/skills/obsidian-debug-mobile/scripts/eval.mjs --secret DEMO_KEY - <<<'env.DEMO_KEY.length'`,
+  exits: {
+    0: "the value",
+    1: "ERROR …: the expression threw, or Obsidian does not run (the message says what to do)",
+    2: "no answer in time (TIMEOUT, NO ANSWER, NO PAGE)",
+    3: "the page reloaded under the expression (iPhone)",
+    4: "another evaluation holds the inspector of the iPhone (DEVICE BUSY)",
+  },
 });
 
 const seconds = Number(values.seconds);
@@ -46,8 +52,8 @@ for (const [name, value] of secrets)
   if (expression.includes(value)) fail("the expression holds the value of " + name + ": write env." + name + " in its place, and delete each file that holds the value", EXIT_USAGE);
 
 const code = Object.keys(env).length === 0 ? expression : "((env) => (" + expression.trim().replace(/;$/, "") + "))(" + JSON.stringify(env) + ")";
-const result = await evaluate(heldDevice(), code, seconds);
+const result = await evaluate(await heldDevice(), code, seconds);
 const hide = (text) => secrets.reduce((out, [name, value]) => out.replaceAll(value, "[" + name + "]").replaceAll(JSON.stringify(value).slice(1, -1), "[" + name + "]"), text);
 process.stdout.write(hide(result.stdout));
 process.stderr.write(hide(result.stderr.split("\n").filter((line) => line.trim() && !line.includes(" INFO ")).join("\n")));
-process.exitCode = /^TIMEOUT/m.test(result.stdout) ? 2 : result.code;
+process.exitCode = /^TIMEOUT/m.test(result.stdout) ? EXIT_NO_ANSWER : result.code;

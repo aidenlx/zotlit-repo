@@ -53,6 +53,8 @@ Seen on the Pixel 7a (Android 17, WebView 158) and the iPhone (iOS 18.6) with Ob
 | Put files in the folder of the open vault | `vault.mjs`: it reads the folder from the page, refuses another vault, and checks each size that the page reads |
 | Serve files on a route that the phone reaches, and stop the server | `serve.mjs`: `adb reverse` to `127.0.0.1` on Android, the LAN address on the iPhone, both removed at the end |
 | Keep the old build; install the Resource Pack, not enabled | `install.mjs` |
+| Put a build only over the build that you found, never over the backup of another put | `install.mjs put`: it refuses when a backup is there, names its date, and names `restore` and `--replace-backup` |
+| Tell what to do when the phone drops during the hold | Each script: one message that names `pnpm device-slot status` or `repair`, and exit 69 |
 | Send a secret through a pipe, and keep it out of the output | `eval.mjs --secret`; it refuses code that holds the value |
 | Run pymobiledevice3 through mise and uv | The scripts. Prose only for a manual `pmd` call in ios.md |
 | Write `pnpm device-slot` | pnpm: exit 2 on `-s` |

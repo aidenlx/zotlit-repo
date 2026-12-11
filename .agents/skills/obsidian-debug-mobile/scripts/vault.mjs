@@ -2,7 +2,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-import { cli, fail, heldDevice, openVault, putFiles, vaultPath } from "./phone.mjs";
+import { cli, EXIT_USAGE, fail, folderOfOpenVault, heldDevice, putFiles, vaultPath } from "./phone.mjs";
 
 const { values, positionals } = cli({
   usage: "vault.mjs path --vault <name> | vault.mjs push --vault <name> <local file or folder> <path in the vault>",
@@ -29,35 +29,32 @@ puts files in it. Run it inside pnpm device-slot run --device pixel|iphone.
 
 Example:
   pnpm device-slot run --device pixel -- node .agents/skills/obsidian-debug-mobile/scripts/vault.mjs \\
-    push --vault ReaderFloor .scratch/papers papers
-
-Exit codes: 0 done; 1 a step failed or the open vault is another one (the
-message says what to do); 2 usage error; 5 no hold.`,
+    push --vault ReaderFloor .scratch/papers papers`,
+  exits: {
+    0: "done",
+    1: "a step failed, or the open vault is another one (the message says what to do)",
+  },
 });
 
 const [command, local, target] = positionals;
-if (!values.vault) fail("--vault <name> is required: name the vault you mean", 2);
-const device = heldDevice();
-try {
-  const place = await openVault(device, values.vault);
-  if (command === "path" && positionals.length === 1) {
-    console.log(place.folder);
-  } else if (command === "push" && positionals.length === 3) {
-    const into = vaultPath(target);
-    const info = await stat(local);
-    const files = info.isDirectory()
-      ? (await readdir(local, { recursive: true, withFileTypes: true }))
-          .filter((each) => each.isFile())
-          .map((each) => {
-            const path = join(each.parentPath, each.name);
-            return { local: path, path: into + "/" + relative(local, path) };
-          })
-      : [{ local, path: into }];
-    for (const { path, size } of await putFiles(device, place, files)) console.log(size + " B  " + path);
-    console.log(files.length + " file(s) in " + place.folder);
-  } else {
-    fail("usage: give path, or push <local> <path in the vault> (--help gives the contract)", 2);
-  }
-} catch (error) {
-  fail("vault.mjs: " + error.message);
+if (!values.vault) fail("--vault <name> is required: name the vault you mean", EXIT_USAGE);
+const isPath = command === "path" && positionals.length === 1;
+if (!isPath && !(command === "push" && positionals.length === 3)) fail("usage: give path, or push <local> <path in the vault> (--help gives the contract)", EXIT_USAGE);
+const device = await heldDevice();
+const place = await folderOfOpenVault(device, { mustBe: values.vault });
+if (isPath) {
+  console.log(place.folder);
+} else {
+  const into = vaultPath(target);
+  const info = await stat(local);
+  const files = info.isDirectory()
+    ? (await readdir(local, { recursive: true, withFileTypes: true }))
+        .filter((each) => each.isFile())
+        .map((each) => {
+          const path = join(each.parentPath, each.name);
+          return { local: path, pathInVault: into + "/" + relative(local, path) };
+        })
+    : [{ local, pathInVault: into }];
+  for (const { pathInVault, size } of await putFiles(device, place, files)) console.log(size + " B  " + pathInVault);
+  console.log(files.length + " file(s) in " + place.folder);
 }
