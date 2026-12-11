@@ -12,6 +12,17 @@ export function aboveFloorSyntax(program: ESTree.Program): string[] {
   return found;
 }
 
+export function floorSyntaxError(
+  file: string,
+  found: readonly string[],
+): string {
+  return [
+    `${file} holds syntax that the Mobile floor cannot parse:`,
+    ...found,
+    "Build it with the Mobile floor as its target (mobileFloorTargets), so the bundler lowers these declarations. If that is its target already, the resolved Rolldown does not lower them: run `pnpm why rolldown` and keep Vite on a version whose Rolldown is 1.3 or later.",
+  ].join("\n");
+}
+
 export function floorSyntax(): Plugin {
   return {
     name: "floor-syntax",
@@ -23,9 +34,7 @@ export function floorSyntax(): Plugin {
           parseSync(chunk.fileName, chunk.code).program,
         );
         if (found.length > 0)
-          this.error(
-            `${chunk.fileName} holds syntax that the Mobile floor cannot parse:\n${found.join("\n")}`,
-          );
+          this.error(floorSyntaxError(chunk.fileName, found));
       }
     },
   };
