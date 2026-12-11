@@ -53,6 +53,28 @@ const zoteroDatabase = {
 };
 const wallTime =
   "Count with ItemQueryStatementObserver and ItemQuerySliceObserver; a bound on wall time depends on the load of the machine.";
+const clockModules = {
+  group: [
+    "node:perf_hooks",
+    "perf_hooks",
+    "node:process",
+    "process",
+    "node:os",
+    "os",
+    "node:timers",
+    "node:timers/*",
+    "timers",
+    "timers/*",
+    "effect/Clock",
+    "effect/DateTime",
+  ],
+  message: wallTime,
+};
+const clockNames = {
+  name: "effect",
+  importNames: ["Clock", "DateTime"],
+  message: wallTime,
+};
 const itemQueryImports = restrictImports(baseImports, {
   add: [staticVocabulary, sqlAccess, zoteroDatabase],
 });
@@ -154,32 +176,7 @@ export default defineConfig({
         ],
         "no-restricted-imports": [
           "error",
-          restrictImports(testImports, {
-            add: [
-              {
-                group: [
-                  "node:perf_hooks",
-                  "perf_hooks",
-                  "node:process",
-                  "process",
-                  "node:os",
-                  "os",
-                  "node:timers",
-                  "node:timers/*",
-                  "timers",
-                  "timers/*",
-                  "effect/Clock",
-                  "effect/DateTime",
-                ],
-                message: wallTime,
-              },
-              {
-                name: "effect",
-                importNames: ["Clock", "DateTime"],
-                message: wallTime,
-              },
-            ],
-          }),
+          restrictImports(testImports, { add: [clockModules, clockNames] }),
         ],
       },
     },
@@ -188,7 +185,10 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          restrictImports(itemQueryImports, { add: [errorValueImports] }),
+          restrictImports(itemQueryImports, {
+            add: [errorValueImports],
+            allow: [clockModules, clockNames],
+          }),
         ],
       },
     },
