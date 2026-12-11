@@ -12,8 +12,24 @@ export interface CloudConfig {
 
 export type CloudPage = "account";
 
+declare const onAccountSite: unique symbol;
+
+export type AccountPage = string & { readonly [onAccountSite]: true };
+
+export function accountPage(
+  { accountOrigin }: CloudConfig,
+  text: string,
+): Option.Option<AccountPage> {
+  const url = URL.parse(text);
+  return url?.origin === accountOrigin &&
+    url.username === "" &&
+    url.password === ""
+    ? Option.some(url.href as AccountPage)
+    : Option.none();
+}
+
 export const cloudPageUrl = ({ accountOrigin }: CloudConfig, page: CloudPage) =>
-  `${accountOrigin}/${page}`;
+  `${accountOrigin}/${page}` as AccountPage;
 
 const CloudOrigins = Schema.Struct({
   accountOrigin: Schema.String,

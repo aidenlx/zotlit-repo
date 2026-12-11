@@ -15,7 +15,8 @@ import { withLogCategory } from "@zotlit/plugin-kernel/effect-log.ts";
 import type { Runner } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 import { run } from "@zotlit/plugin-kernel/worker/machine/machine.ts";
 
-import type { CloudConfig } from "./cloud.ts";
+import type { AccountPage, CloudConfig } from "./cloud.ts";
+import { accountPage } from "./cloud.ts";
 import type { AttemptEnd } from "./ended.ts";
 import { EndedEvent, EndedMachine, endOf } from "./ended.ts";
 import type {
@@ -233,12 +234,12 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
 
   const openSignInPage = Effect.fnUntraced(function* (
     id: string,
-    url: Option.Option<URL>,
+    url: Option.Option<AccountPage>,
   ) {
     const owner = { flow: "sign-in", state: id } as const;
     const opened = yield* Option.match(url, {
       onNone: () => Effect.fail(BrowserOpenFailed.make({})),
-      onSome: (page) => pages.show(owner, browser.open(page.href)),
+      onSome: (page) => pages.show(owner, browser.open(page)),
     }).pipe(Effect.result);
     if (Result.isSuccess(opened)) return;
     yield* pending.end(id);
@@ -287,7 +288,7 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
       },
       transaction,
     );
-    yield* openSignInPage(id, Option.some(url));
+    yield* openSignInPage(id, accountPage(config, url.href));
   }).pipe(Effect.withSpan("Account.signIn"), withLogCategory("account"));
 
   const continueSignIn = Effect.gen(function* () {
@@ -299,7 +300,10 @@ export const makeSignInAttempt = Effect.fnUntraced(function* ({
     const url = yield* Effect.transposeOption(
       Option.map(transaction, (held) => clientFor(config).authorizeUrl(held)),
     );
-    yield* openSignInPage(id, url);
+    yield* openSignInPage(
+      id,
+      Option.flatMap(url, (held) => accountPage(config, held.href)),
+    );
   }).pipe(
     Effect.withSpan("Account.continueSignIn"),
     withLogCategory("account"),

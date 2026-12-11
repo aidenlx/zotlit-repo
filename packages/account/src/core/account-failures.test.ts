@@ -28,10 +28,12 @@ import {
 } from "@zotlit/cloud-contract";
 import { AccountId } from "@zotlit/cloud-contract";
 import type { Account as CloudAccount } from "@zotlit/cloud-contract";
+import { captureLogRecords } from "@zotlit/plugin-kernel/__fixtures__/log-capture.ts";
 import * as m from "@zotlit/plugin-messages/messages.ts";
 
 import { Account, layerAccount } from "./account.ts";
 import type { CloudConfig } from "./cloud.ts";
+import { cloudConfig } from "./cloud.ts";
 import { accountRows, identityText, planText } from "./page-model.ts";
 import type { PendingRoute } from "./ports.ts";
 import { Online } from "./ports.ts";
@@ -3921,6 +3923,120 @@ describe("a refresh that never leaves the device", () => {
         assert.deepStrictEqual(later, state);
         assert.deepStrictEqual(store.held.record, Option.some(record));
         assert.lengthOf(cloud.requests, 0);
+      }),
+  );
+});
+
+describe("the address of the code page in the answer of the cloud", () => {
+  const PRODUCTION = cloudConfig("production");
+  const DEVICE = `${PRODUCTION.accountOrigin}/device`;
+  const codeAt = (uri: string, complete?: string) =>
+    answers.json(200, {
+      device_code: "DeviceMarker",
+      user_code: "ABCD-EFGH",
+      verification_uri: uri,
+      ...(complete === undefined
+        ? {}
+        : { verification_uri_complete: complete }),
+      expires_in: 60,
+      interval: 1,
+    });
+  const signInWith = (config: CloudConfig, answer: Scripted) =>
+    Effect.gen(function* () {
+      const started = yield* vaultWith([], { config });
+      started.cloud.script.device = answer;
+      started.cloud.script.token = answers.json(400, {
+        error: "authorization_pending",
+      });
+      yield* started.service.signInWithCode;
+      yield* Effect.result(started.service.openCodePage);
+      const state = yield* started.service.state;
+      yield* started.service.cancelSignIn;
+      return { state, opened: started.browser.opened };
+    });
+
+  it.effect.each([
+    ["a file address", "file:///Applications/Calculator.app"],
+    ["a script address", "javascript:alert(document.cookie)"],
+    ["http on the account host", "http://account.zotlit.com/device"],
+    ["another host", "https://evil.example/device"],
+    [
+      "the account host of another line",
+      "https://account-beta.zotlit.com/device",
+    ],
+    [
+      "a host that only starts with ours",
+      "https://account.zotlit.com.evil.example/device",
+    ],
+    [
+      "the account host as user info",
+      "https://account.zotlit.com@evil.example/device",
+    ],
+    [
+      "user info before the account host",
+      "https://user:pass@account.zotlit.com/device",
+    ],
+    ["an address that does not parse", "account.zotlit.com/device"],
+  ] as const)(
+    "ends the sign-in as failed and opens nothing when the complete address is %s",
+    ([, address]) =>
+      Effect.gen(function* () {
+        using logs = captureLogRecords();
+        const { state, opened } = yield* signInWith(
+          PRODUCTION,
+          codeAt(DEVICE, `${address}?user_code=ABCD-EFGH`),
+        );
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({
+            notice: "failed",
+            revocationPending: false,
+          }),
+        );
+        assert.deepStrictEqual(opened, []);
+        assert.isTrue(logs.records.some(({ level }) => level === "warning"));
+        assert.notInclude(JSON.stringify(logs.records), "ABCD-EFGH");
+      }),
+  );
+
+  it.effect(
+    "ends the sign-in as failed and opens nothing when verification_uri is off the account site beside a good complete address",
+    () =>
+      Effect.gen(function* () {
+        const { state, opened } = yield* signInWith(
+          PRODUCTION,
+          codeAt(
+            "file:///Applications/Calculator.app",
+            `${DEVICE}?user_code=ABCD-EFGH`,
+          ),
+        );
+
+        assert.deepStrictEqual(
+          state,
+          AccountState.SignedOut({
+            notice: "failed",
+            revocationPending: false,
+          }),
+        );
+        assert.deepStrictEqual(opened, []);
+      }),
+  );
+
+  it.effect.each([
+    ["production", DEVICE, `${DEVICE}?user_code=ABCD-EFGH`],
+    ["development", "http://localhost:8898/device", undefined],
+  ] as const)(
+    "opens the code page on the account site of the %s line",
+    ([line, uri, complete]) =>
+      Effect.gen(function* () {
+        const { state, opened } = yield* signInWith(
+          cloudConfig(line),
+          codeAt(uri, complete),
+        );
+
+        assert.strictEqual(state._tag, "SigningIn");
+        assert.deepStrictEqual(opened, [`${uri}?user_code=ABCD-EFGH`]);
       }),
   );
 });

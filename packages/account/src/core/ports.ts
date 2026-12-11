@@ -1,6 +1,7 @@
 import type { Option, Redacted, Stream } from "effect";
 import { Context, Effect, Schema } from "effect";
 
+import type { AccountPage } from "./cloud.ts";
 import type { Transaction } from "./oauth.ts";
 
 export const PendingRoute = Schema.Struct({
@@ -47,7 +48,7 @@ export type PageEnd = "returned-by-link" | "ended-in-plugin";
 export class Browser extends Context.Service<
   Browser,
   {
-    open(url: string): Effect.Effect<void, BrowserOpenFailed>;
+    open(page: AccountPage): Effect.Effect<void, BrowserOpenFailed>;
     close(end: PageEnd): Effect.Effect<void>;
     endSession(url: string): Effect.Effect<void, BrowserOpenFailed>;
     readonly closedByUser: Stream.Stream<void>;
