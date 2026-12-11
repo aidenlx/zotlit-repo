@@ -1,22 +1,3 @@
-// Measures the WebDAV source on this computer: seconds for each 100 MB that
-// makeWebDav reads from a local WebDAV server (node:http, Basic, Range) into
-// a file, with three range sizes, three runs each, for a STORE and a DEFLATE
-// ZIP of the same file. It then times each stage alone on the same bytes:
-// the requests, the inflate, the source with no network and no store (the
-// inflate or copy and the md5), and the writes. A phone is slower in each
-// stage; this records the computer's numbers and what bounds them.
-//
-//   node apps/obsidian/scripts/webdav-perf.ts [file of about 100 MB]
-//
-// With no file, it joins the test PDFs of refs/pdf.js-zotlit up to 100 MB.
-//
-// For a phone, it serves one attachment as Zotero leaves it on a WebDAV
-// server, on this computer's network, until it is stopped:
-//
-//   node apps/obsidian/scripts/webdav-perf.ts --serve <KEY> <file.pdf> [--no-range]
-//
-// <KEY> is the attachment's key and <file.pdf> its file (Zotero keeps it in
-// ~/Zotero/storage/<KEY>/), so that its md5 is the one the library names.
 import { Effect, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { createHash, randomBytes } from "node:crypto";
@@ -27,6 +8,8 @@ import type { AddressInfo } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
+import yargs from "yargs";
+import { hideBin } from "yargs/helpers";
 
 import { regex } from "@zotlit/config/regex";
 import type { WebDavRoot } from "@zotlit/plugin-services/core/attachment-file/webdav.ts";
@@ -51,6 +34,45 @@ const FOLDER = "/dav/zotero/";
 const PASSWORD = randomBytes(12).toString("base64url");
 const AUTH = `Basic ${Buffer.from(`reader:${PASSWORD}`).toString("base64")}`;
 const isMd5 = Schema.is(Md5);
+
+const argv = await yargs(hideBin(process.argv))
+  .usage(
+    "$0 [file]\n$0 --serve <key> <file> [--no-range]\n\nMeasure the WebDAV source on this computer, or serve one attachment to a phone as Zotero leaves it on a WebDAV server.",
+  )
+  .command("$0 [file]", false, (command) =>
+    command.positional("file", {
+      describe:
+        "a file of about 100 MB to measure; with --serve, the attachment's file",
+      type: "string",
+    }),
+  )
+  .option("serve", {
+    describe:
+      "serve the attachment of this key on this computer's network until stopped",
+    type: "string",
+  })
+  .option("range", {
+    describe:
+      "answer Range requests; --no-range answers each with the whole file",
+    type: "boolean",
+    default: true,
+  })
+  .check(
+    ({ serve, file }) =>
+      serve === undefined ||
+      file !== undefined ||
+      "--serve needs the attachment's file",
+  )
+  .epilogue(
+    [
+      `Measure: seconds for each 100 MB that makeWebDav reads from a local WebDAV server (node:http, Basic, Range) into a file, with range sizes of ${RANGES.map((bytes) => bytes / MIB).join(", ")} MiB, ${RUNS} runs each, for a STORE and a DEFLATE ZIP of the same file. Then each stage alone on the same bytes: the requests, the inflate, the source with no network and no store (the inflate or copy and the md5), and the writes. With no file, it joins the test PDFs of refs/pdf.js-zotlit up to 100 MB.`,
+      "Serve: <key> is the attachment's key and <file> its file (Zotero keeps it in ~/Zotero/storage/<key>/), so that its md5 is the one the library names.",
+    ].join("\n\n"),
+  )
+  .strict()
+  .version(false)
+  .parse();
+const path = typeof argv.file === "string" ? argv.file : undefined;
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -315,8 +337,8 @@ const propOf = (hex: string) =>
     ),
   );
 
-if (process.argv[2] === "--serve") {
-  const [, , , key = "", path] = process.argv;
+if (argv.serve !== undefined) {
+  const key = argv.serve;
   process.stdout.write(
     "A throwaway server for a phone test on a trusted network: anyone on this network can read the file it serves while it runs, so serve only a test PDF and stop it after the test.\n",
   );
@@ -332,7 +354,7 @@ if (process.argv[2] === "--serve") {
       [`${key}.zip`, zip],
       [`${key}.prop`, propOf(createHash("md5").update(pdf).digest("hex"))],
     ]),
-    { host: "0.0.0.0", ranges: !process.argv.includes("--no-range") },
+    { host: "0.0.0.0", ranges: argv.range },
   );
   process.stdout.write(
     [
@@ -347,7 +369,7 @@ if (process.argv[2] === "--serve") {
   await new Promise(() => {});
 }
 
-const file = fileOf(process.argv[2]);
+const file = fileOf(path);
 const hex = createHash("md5").update(file).digest("hex");
 if (!isMd5(hex)) throw new Error("no md5");
 const expected = hex;
