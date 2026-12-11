@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Redacted, Schema } from "effect";
+import { HttpClient, HttpClientError } from "effect/http";
 import { TestClock } from "effect/testing";
 import { createHash } from "node:crypto";
 import type { RequestUrlParam, RequestUrlResponse } from "obsidian";
@@ -33,10 +34,7 @@ const md5Of = (bytes: Uint8Array) =>
 interface Stored {
   readonly key: string;
   readonly bytes?: Uint8Array;
-  /** The size that the file host has; the bytes' length by default. */
-  readonly size?: number;
   readonly linkMode?: string;
-  /** Holds no file in Zotero storage, as for a file synced through WebDAV. */
   readonly unstored?: boolean;
   readonly group?: boolean;
 }
@@ -65,7 +63,7 @@ function standOf(
       {},
       stored.unstored
         ? { file: null }
-        : { file: { size: stored.size ?? bytes.byteLength, bytes } },
+        : { file: { size: bytes.byteLength, bytes } },
     );
   }
   const redirects: string[] = [];
@@ -122,8 +120,7 @@ const attachment = (
   ...overrides,
 });
 
-/** An exit as the user or a log could see it: "" for a success, else each error's message and the cause in full. */
-const told = (exit: Exit.Exit<unknown, unknown>) =>
+const failureText = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isSuccess(exit)
     ? ""
     : `${Cause.pretty(exit.cause)} ${JSON.stringify(exit.cause)}`;
@@ -264,7 +261,6 @@ it.effect(
         { key: "GROUP234", group: true },
         { key: "NOSIZE23" },
       ]);
-      // A key that reads the public group, of a user who is not a member.
       const outsider = "k3yOfAnOutsider012345678";
       stand.api.addKey(
         outsider,
@@ -696,19 +692,19 @@ it.effect(
         const located = yield* Effect.exit(
           storage.locate(stand.access, attachment(key)),
         );
-        outcomes.push(told(located));
+        outcomes.push(failureText(located));
         if (Exit.isFailure(located)) continue;
         const answer = located.value;
         if (answer.kind !== "file" || answer.source.kind !== "whole") continue;
         const downloaded = yield* Effect.exit(collectWhole(answer.source));
-        outcomes.push(told(downloaded));
+        outcomes.push(failureText(downloaded));
       }
       const offline = standOf([{ key: "PDF2STOR" }], { offline: true });
       const unreachable = yield* offline.make;
       const offlineExit = yield* Effect.exit(
         unreachable.locate(offline.access, attachment("PDF2STOR")),
       );
-      outcomes.push(told(offlineExit));
+      outcomes.push(failureText(offlineExit));
       const all = JSON.stringify([
         outcomes,
         logs.records.map(({ text, properties }) => [text, properties]),
@@ -728,5 +724,44 @@ it.effect(
         host: false,
         signed: false,
       });
+    }),
+);
+
+it.effect(
+  "names neither the key nor the signed address when the file host request fails other than offline",
+  () =>
+    Effect.gen(function* () {
+      using logs = captureLogRecords();
+      const stand = standOf([{ key: "PDF2STOR" }]);
+      const files = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.InvalidUrlError({
+              request,
+              description: `cannot send ${request.url}`,
+            }),
+          }),
+        ),
+      );
+      const storage = yield* makeZoteroStorage({ files }).pipe(
+        Effect.provide(
+          layerFakeFetch((input, init) =>
+            stand.api.handle(new Request(input, init)),
+          ),
+        ),
+      );
+      const exit = yield* Effect.exit(
+        storage.locate(stand.access, attachment("PDF2STOR")),
+      );
+      const all = JSON.stringify([
+        failureText(exit),
+        logs.records.map(({ text, properties }) => [text, properties]),
+      ]);
+      expect({
+        failed: Exit.isFailure(exit),
+        key: all.includes(KEY),
+        host: all.includes("files.zotero.net"),
+        signed: all.includes("signed-"),
+      }).toEqual({ failed: true, key: false, host: false, signed: false });
     }),
 );

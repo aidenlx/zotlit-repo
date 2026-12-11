@@ -31,10 +31,6 @@ import { LibrarySource } from "@zotlit/plugin-services/obsidian/library-source/t
 import { SourceReadFailed } from "@zotlit/plugin-services/worker/attachment-file/source.ts";
 import { formatIndexedKey } from "@zotlit/zotero-types/keys";
 
-/**
- * ZotLit Cloud as a source: it reads ranges on demand, a signed-out account
- * signs in first, and ZotLit Cloud answers whether the account has a plan.
- */
 export const zotlitCloudSource = (
   files: AccountFiles,
   plan: AccountPlan["Service"],
@@ -76,7 +72,6 @@ const notRead = (what: string) =>
 
 const STORAGE_PATH_PREFIX = "storage:";
 
-/** The file name in a Zotero storage path (`storage:<name>`). */
 const storedName = (path: string | null, key: string) =>
   path?.startsWith(STORAGE_PATH_PREFIX)
     ? path.slice(STORAGE_PATH_PREFIX.length)
@@ -117,11 +112,6 @@ const libraryOf = Effect.fnUntraced(function* (
   return yield* notRead("its account");
 });
 
-/**
- * Zotero storage as a source: it downloads a whole file with the API key of
- * the online library, for My Library and each group library, and needs that
- * key first. The replica gives the md5, the size and the link mode.
- */
 export const zoteroStorageSource = (
   library: LibrarySource["Service"],
   storage: ZoteroStorage,
@@ -150,11 +140,6 @@ export class WebDavNetwork extends Context.Reference<HttpClient.HttpClient>(
   { defaultValue: () => requestUrlHttpClient() },
 ) {}
 
-/**
- * The user's WebDAV server as a source of My Library: it downloads a whole
- * file from the ZIP that Zotero wrote there, and needs the address, user name
- * and password of this device first. Group libraries never read from it.
- */
 export const webDavSource = (
   library: LibrarySource["Service"],
   account: WebDavAccount["Service"],
@@ -177,10 +162,6 @@ export const webDavSource = (
   }),
 });
 
-/**
- * The sources of a Mobile build: Zotero storage and WebDAV on every build,
- * and ZotLit Cloud when the build has its line.
- */
 export const mobileFileSources = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
@@ -198,10 +179,6 @@ export const mobileFileSources = Effect.gen(function* () {
   });
 });
 
-/**
- * The source of My Library with no stored choice: ZotLit Cloud when this
- * build has it and the account can read from it, else Zotero storage.
- */
 export const mobileDefaultSource = Effect.gen(function* () {
   const cloud = yield* CloudFiles;
   const plan = yield* AccountPlan;
