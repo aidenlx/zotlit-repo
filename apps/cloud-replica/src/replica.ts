@@ -34,7 +34,7 @@ import type {
 import {
   BUDGET_BYTES,
   CACHE_BYTES,
-  FIRST_SYNC_CACHE_BYTES,
+  SYNC_CACHE_BYTES,
   HELD_LIMIT_BYTES,
 } from "./limits.ts";
 
@@ -369,8 +369,7 @@ export class Replica
     const opening = this.#replaceSource(() => this.#openSync(request));
     const source = await opening;
     this.#syncSource = source;
-    if (before === null)
-      source.copier.pages.setCacheBytes(FIRST_SYNC_CACHE_BYTES);
+    source.copier.pages.setCacheBytes(SYNC_CACHE_BYTES);
     try {
       const exit = await Effect.runPromiseExit(source.connection.refresh);
       const status = await Effect.runPromise(source.sync.status);
