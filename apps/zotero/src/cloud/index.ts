@@ -6,8 +6,6 @@ import { attachPane } from "./pane.ts";
 
 const logger = getLogger(["zotlit", "zotero", "cloud"]);
 
-// addon/prefs.xhtml sends this topic with the root of the ZotLit pane when
-// Zotero loads the pane.
 const PANE_TOPIC = "zotlit-prefs-pane-load";
 
 function isElement(subject: unknown): subject is Element {

@@ -267,6 +267,14 @@ describe("the file sync state", () => {
     Object.assign(zotero.settings, { protocol: "webdav" });
     expect(readFileSyncState(port)._tag).toBe("InUse");
   });
+
+  it("is still in use while the researcher pauses file sync in Zotero, so the password stays", async () => {
+    const { zotero, port } = fakeZotero(ZOTERO_STORAGE, {});
+    await useCloudFileSync(port, "beta", OURS);
+    Object.assign(zotero.settings, { enabled: false });
+
+    expect(readFileSyncState(port)._tag).toBe("InUse");
+  });
 });
 
 describe("secrets", () => {

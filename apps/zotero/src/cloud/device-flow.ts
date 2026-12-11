@@ -14,7 +14,6 @@ export type FailReason =
   | "denied"
   | "expired"
   | "plan-required"
-  // ZotLit Cloud made a credential, and Zotero did not save its password.
   | "not-saved"
   | "failed";
 
@@ -44,7 +43,6 @@ export interface DeviceCode extends Omit<UserCode, "expiresAt"> {
 export type TokenPoll =
   | { readonly _tag: "Pending" }
   | { readonly _tag: "SlowDown" }
-  // A 5xx or a network failure: RFC 8628 3.5 polls on, less often.
   | { readonly _tag: "Unanswered" }
   | {
       readonly _tag: "Approved";
@@ -93,7 +91,6 @@ function afterPoll(
     case "SlowDown":
       return { ...flow, intervalMs: flow.intervalMs + SLOW_DOWN_MS };
     case "Unanswered":
-      // Back off, and never below the interval that ZotLit Cloud gave.
       return {
         ...flow,
         intervalMs: Math.max(
@@ -213,8 +210,6 @@ export interface SignInDeps {
   readonly signal: AbortSignal;
 }
 
-// The access token lives only in this function: the add-on keeps no
-// token, because Zotero signs its WebDAV requests with the credential.
 export async function signInAndMint(
   deps: SignInDeps,
   dispatch: (event: FlowEvent) => Flow,

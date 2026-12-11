@@ -40,8 +40,6 @@ interface FakeXhr {
   open(...args: unknown[]): void;
 }
 
-// zotero.http.request as a recorder: the POST answers the signed address
-// (or the answer given), a PUT calls the observer with a request object.
 function fakeZotero(
   signAnswer: () => Promise<unknown> = async () => ({ url: SIGNED }),
 ) {
@@ -223,7 +221,6 @@ describe("the patch on zotero.http.request", () => {
       options,
     );
 
-    // The original ran before the patched call returned: no await between.
     expect(zotero.calls).toEqual([
       {
         self: zotero.http,
@@ -261,10 +258,13 @@ describe("the patch on zotero.http.request", () => {
     expect(returned).toBe(zotero.results[0]);
   });
 
-  it("asks ZotLit Cloud with Zotero's credential and sends the ZIP to the signed address with no credential", async () => {
+  it("asks ZotLit Cloud with Zotero's credential, gives Zotero's logged PUT the address without the signature, and opens the request with the signed address before Zotero's observer", async () => {
     const zotero = fakeZotero();
     using _ = registerDirectUpload("beta");
-    const observer = vi.fn();
+    const openedBeforeObserver: number[] = [];
+    const observer = vi.fn((xhr: FakeXhr) => {
+      openedBeforeObserver.push(xhr.opened.length);
+    });
     const options = zoteroPut(observer);
 
     const answer = await zotero.http.request("PUT", ZIP, options);
@@ -288,7 +288,6 @@ describe("the patch on zotero.http.request", () => {
     expect(put?.self).toBe(zotero.http);
     const [method, address, putOptions] = put?.args ?? [];
     expect(method).toBe("PUT");
-    // Zotero logs this address: it has no query.
     expect(address).toBe(`${BUCKET}/stage/acct1/ABCD2345`);
     expect(putOptions).toMatchObject({
       headers: { "Content-Type": "application/zip" },
@@ -299,11 +298,10 @@ describe("the patch on zotero.http.request", () => {
     });
     expect(JSON.stringify(putOptions)).not.toContain(AUTHORIZATION);
     expect((putOptions as { body: unknown }).body).toBe(zipFile);
-    // The request opens again with the signed address before Zotero's
-    // observer adds its progress listener and takes the channel for cancel.
     const [xhr] = zotero.xhrs;
     expect(xhr?.opened).toEqual([["PUT", SIGNED, true]]);
     expect(observer).toHaveBeenCalledWith(xhr);
+    expect(openedBeforeObserver).toEqual([1]);
     expect(answer).toEqual({ status: 201 });
     expect(zotero.calls).toHaveLength(2);
   });
@@ -406,13 +404,10 @@ describe("taking the patch off", () => {
     ours[Symbol.dispose]();
     await zotero.http.request("PUT", ZIP, zoteroPut());
 
-    // Theirs still runs; ours passes the call on as it came.
     expect(seen).toEqual([ZIP]);
     expect(zotero.calls.map(({ args }) => args.slice(0, 2))).toEqual([
       ["PUT", ZIP],
     ]);
-    // Theirs puts back what it found, our pass-through wrapper, which
-    // takes itself out at the next call (monkey-around).
     theirs();
     await zotero.http.request("PUT", ZIP, zoteroPut());
     expect(zotero.calls.map(({ args }) => args[1])).toEqual([ZIP, ZIP]);
