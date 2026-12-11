@@ -23,6 +23,7 @@ export {
   Item,
   KeyDescription,
   Md5,
+  storedFileFacts,
   VersionMap,
 } from "./object.ts";
 export type {

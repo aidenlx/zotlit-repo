@@ -31,6 +31,7 @@ import { openNodeReplica, PARITY_USER } from "@zotlit/db/replica/parity-pair";
 import type { ReplicaClient } from "@zotlit/db/replica/parity-pair";
 import { installStatementMeter } from "@zotlit/db/replica/statement-meter";
 import { loadSqliteWasm } from "@zotlit/drizzle-sqlite-wasm";
+import type { LibraryLogRecord } from "@zotlit/shared/logging";
 import { setLibraryLogSink } from "@zotlit/shared/logging";
 import { Md5 } from "@zotlit/zotero-api";
 import type { ItemData as WebApiItemData } from "@zotlit/zotero-api";
@@ -3478,45 +3479,95 @@ describe("the file of an attachment", () => {
       ),
   );
 
-  for (const [name, change, file] of [
-    ["an md5 in upper case", { md5: MD5.toUpperCase() }, undefined],
-    ["an md5 of 31 digits", { md5: MD5.slice(1) }, undefined],
-    ["an empty md5", { md5: "" }, undefined],
-    ["a negative mtime", { mtime: -1 }, undefined],
-    ["a negative length", {}, { size: -1 }],
+  it.effect("keeps an md5 in upper case as its lower case", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const harness = yield* syncHarness();
+        harness.api.user.updateItem(
+          "PDF2LIVE",
+          { md5: MD5.toUpperCase(), mtime: 1700000000000 },
+          { file: { size: 123456 } },
+        );
+        yield* syncAndApply(harness);
+        expect(fileIn(harness, "user", "PDF2LIVE")).toEqual({
+          md5: MD5,
+          mtime: 1700000000000,
+          size: 123456,
+        });
+      }),
+    ),
+  );
+
+  const THREE = ["PDF2LIVE", "PDF2SOLO", "PDF2CHLD"] as const;
+  const GOOD = {
+    PDF2LIVE: { md5: MD5, mtime: 1700000000000, size: 1000 },
+    PDF2SOLO: { md5: NEXT_MD5, mtime: 1700000002000, size: 2000 },
+    PDF2CHLD: { md5: MD5, mtime: 1700000003000, size: 3000 },
+  };
+  for (const [name, change, size, member] of [
+    ["an md5 of 31 digits", { md5: MD5.slice(1) }, undefined, "md5"],
+    ["an empty md5", { md5: "" }, undefined, "md5"],
+    ["an md5 that is not hex", { md5: "g".repeat(32) }, undefined, "md5"],
+    ["an md5 that is a number", { md5: 123 }, undefined, "md5"],
+    ["a negative mtime", { mtime: -1 }, undefined, "mtime"],
+    ["an mtime with a fraction", { mtime: 1.5 }, undefined, "mtime"],
+    ["an mtime in a string", { mtime: "1700000002000" }, undefined, "mtime"],
+    ["a negative length", {}, -1, "length"],
+    ["a length with a fraction", {}, 1.5, "length"],
+    ["a length in a string", {}, "2000", "length"],
   ] as const)
     it.effect(
-      `fails the sync with a body error on ${name} and writes nothing of the record`,
+      `syncs a library whose middle attachment of three has ${name}, keeps that attachment without the fact, and gains it when the server sends a good value`,
       () =>
         Effect.scoped(
           Effect.gen(function* () {
+            const logs: LibraryLogRecord[] = [];
+            setLibraryLogSink((record) => logs.push(record));
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => setLibraryLogSink(undefined)),
+            );
             const harness = yield* syncHarness();
             const { user } = harness.api;
-            user.updateItem(
-              "PDF2LIVE",
-              { md5: MD5, mtime: 1700000000000 },
-              { file: { size: 123456 } },
-            );
-            yield* syncAndApply(harness);
-            const before = readerView(harness.replica.db);
-
-            user.updateItem(
-              "PDF2LIVE",
-              { ...change, title: "Never applied" } as Partial<WebApiItemData>,
-              file === undefined ? {} : { file },
-            );
+            for (const key of THREE) {
+              const { size: good, ...facts } = GOOD[key];
+              const odd = key === "PDF2SOLO";
+              user.updateItem(
+                key,
+                { ...facts, ...(odd ? change : {}) },
+                {
+                  file: {
+                    size: (odd && size !== undefined ? size : good) as number,
+                  },
+                },
+              );
+            }
             const { report } = yield* syncAndApply(harness);
-            expect(report.libraries[0]).toMatchObject({
-              library: { type: "user", id: PARITY_USER.userID },
-              outcome: "failed",
-              error: { _tag: "WebApiProtocolError", reason: "body" },
+            expect(
+              report.libraries.map(({ outcome }) => outcome),
+            ).not.toContain("failed");
+            const files = () =>
+              Object.fromEntries(
+                THREE.map((key) => [key, fileIn(harness, "user", key)]),
+              );
+            expect(files()).toEqual({
+              ...GOOD,
+              PDF2SOLO:
+                member === "length" ? { ...GOOD.PDF2SOLO, size: null } : null,
             });
-            expect(fileIn(harness, "user", "PDF2LIVE")).toEqual({
-              md5: MD5,
-              mtime: 1700000000000,
-              size: 123456,
-            });
-            expect(readerView(harness.replica.db)).toEqual(before);
+            expect(
+              logs
+                .filter(({ properties }) => properties.dropped !== undefined)
+                .map(({ level, properties }) => ({
+                  level,
+                  dropped: properties.dropped,
+                  keys: properties.keys,
+                })),
+            ).toEqual([{ level: "warn", dropped: 1, keys: ["PDF2SOLO"] }]);
+
+            const { size: good, ...facts } = GOOD.PDF2SOLO;
+            user.updateItem("PDF2SOLO", facts, { file: { size: good } });
+            yield* syncAndApply(harness);
+            expect(files()).toEqual(GOOD);
           }),
         ),
     );
