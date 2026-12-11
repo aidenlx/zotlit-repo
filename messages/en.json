@@ -2518,7 +2518,8 @@
     },
     "prefs_cloud_stop_note": "The connection stays on your ZotLit account page. Remove it there. Until then, a phone that uses it keeps syncing files.",
     "cloud_credential_name": "Zotero on {host}",
-    "cloud_credential_name_fallback": "Zotero on this computer"
+    "cloud_credential_name_fallback": "Zotero on this computer",
+    "cloud_upload_address_refused": "ZotLit Cloud gave an upload address outside its storage, so Zotero sent no file. Sync again later."
   },
   "settings_profile_match_status": [
     {
@@ -3211,6 +3212,16 @@
   "pdf_reader_error_invalid": "The file is not a valid PDF.",
   "pdf_reader_error_password_cancelled": "The PDF stays closed because it needs a password.",
   "pdf_reader_error_engine_disposed": "The PDF reader stopped. Open the file again.",
+  "pdf_reader_source_waiting": "Waiting for the plugin that opened this PDF. If it is turned off, turn it on.",
+  "pdf_reader_source_waiting_named": "Waiting for {plugin}. If it is turned off, turn it on.",
+  "pdf_reader_source_resolving": "Opening this PDF…",
+  "pdf_reader_source_resolving_named": "Opening this PDF from {plugin}…",
+  "pdf_reader_source_refused": "This PDF cannot be opened now.",
+  "pdf_reader_source_retry": "Try again",
+  "pdf_reader_source_failed": "Some pages could not be loaded. Check your internet connection and try again.",
+  "pdf_reader_source_gone": "This PDF is no longer available where it was opened from.",
+  "pdf_reader_source_read_refused": "Access to this PDF was refused, so the remaining pages cannot be loaded.",
+  "pdf_reader_source_changed": "This PDF was replaced where it was opened from. Open it again.",
   "command_new_query_file_name": "Create new query file",
   "query_file_new": "New query file",
   "empty_state_new_query": "New Zotero query table",

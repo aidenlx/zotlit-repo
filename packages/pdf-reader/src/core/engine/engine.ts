@@ -32,6 +32,8 @@ export interface WholeDocumentSource {
   readonly kind?: "whole";
   readonly key: string;
   readonly name: string;
+  readonly owner?: string;
+  readonly ownerName?: string;
   read(signal: AbortSignal): Promise<Uint8Array>;
   watch?(onChange: () => void): () => void;
 }
@@ -40,6 +42,8 @@ export interface RangedDocumentSource {
   readonly kind: "ranged";
   readonly key: string;
   readonly name: string;
+  readonly owner?: string;
+  readonly ownerName?: string;
   readonly size: number;
   read(
     offset: number,

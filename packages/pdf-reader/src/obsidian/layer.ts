@@ -11,7 +11,11 @@ import type {
 import type { PdfReaderView, PdfSourceView } from "#/obsidian/view.ts";
 import type { App, Component, TFile, WorkspaceLeaf } from "obsidian";
 
-import type { KeptValues, ReaderSourceContext } from "@zotlit/reader-api";
+import type {
+  KeptValues,
+  ReaderSourceContext,
+  SourceResolver,
+} from "@zotlit/reader-api";
 
 import { mountExtensible } from "#/core/index.ts";
 import { obsidianHost } from "#/obsidian/host.ts";
@@ -62,12 +66,18 @@ export interface ReaderLayer {
   unloading(): boolean;
   claimRestored(leaf: WorkspaceLeaf): boolean;
   claimSource(leaf: WorkspaceLeaf): DocumentSource | null;
+  resolverOf(owner: string): SourceResolver | null;
+  onResolvers(listener: () => void): () => void;
   mount(request: MountRequest): Mounted | null;
-  mountSource(
-    element: HTMLElement,
-    source: DocumentSource,
-    view: PdfSourceView,
-  ): Mounted | null;
+  mountSource(request: SourceMountRequest): Mounted | null;
+}
+
+export interface SourceMountRequest {
+  readonly element: HTMLElement;
+  readonly source: DocumentSource;
+  readonly view: PdfSourceView;
+  readonly restored: boolean;
+  readonly subpath: string | null;
 }
 
 export interface LayerOptions {
@@ -86,6 +96,7 @@ export interface OwnedLayer extends ReaderLayer, Disposable {
   addExtension(extension: ObsidianExtension): () => void;
   onClose(listener: () => void): () => void;
   offerSource(leaf: WorkspaceLeaf, source: DocumentSource): () => void;
+  addSourceResolver(resolver: SourceResolver): () => void;
 }
 
 interface LiveReader<H> {
@@ -130,6 +141,8 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
     if (side) sourceSides.set(extension, side);
   }
   const closeListeners = new Set<() => void>();
+  const resolvers = new Map<string, SourceResolver[]>();
+  const resolverListeners = new Set<() => void>();
   const foundOpen = new WeakSet(options.foundOpen);
   let unloading = false;
   const layer: OwnedLayer = {
@@ -146,6 +159,13 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       const source = offers.get(leaf) ?? null;
       offers.delete(leaf);
       return source;
+    },
+    resolverOf: (owner) => resolvers.get(owner)?.at(-1) ?? null,
+    onResolvers: (listener) => {
+      resolverListeners.add(listener);
+      return () => {
+        resolverListeners.delete(listener);
+      };
     },
     mount: (request) => {
       if (unloading) return null;
@@ -185,13 +205,13 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         },
       };
     },
-    mountSource: (element, source, view) => {
+    mountSource: ({ element, source, view, restored, subpath }) => {
       if (unloading) return null;
       const hostContext: ReaderSourceContext = {
         kind: "view",
         source: { key: source.key, name: source.name },
         view,
-        restored: false,
+        restored,
         unloading: () => unloading,
       };
       const mounted = mountExtensible<ReaderSourceContext>(element, {
@@ -200,6 +220,7 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
         host: obsidianHost(layer, { file: null, sourcePath: null, element }),
         hostContext,
         kind: "view",
+        subpath,
         extensions: [...sourceSides.values()],
         deferUntilVisible: true,
       });
@@ -220,6 +241,22 @@ export function makeLayer(options: LayerOptions): OwnedLayer {
       offers.set(leaf, source);
       return () => {
         if (offers.get(leaf) === source) offers.delete(leaf);
+      };
+    },
+    addSourceResolver: (resolver) => {
+      const stack = resolvers.get(resolver.owner) ?? [];
+      resolvers.set(resolver.owner, [...stack, resolver]);
+      for (const listener of resolverListeners) listener();
+      let added = true;
+      return () => {
+        if (!added) return;
+        added = false;
+        const current = resolvers.get(resolver.owner) ?? [];
+        const index = current.lastIndexOf(resolver);
+        resolvers.set(
+          resolver.owner,
+          current.filter((_, at) => at !== index),
+        );
       };
     },
     addExtension: (extension) => {

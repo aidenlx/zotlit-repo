@@ -85,3 +85,191 @@ it.skipIf(!testElectron)(
   },
   120_000,
 );
+
+const trial = async () => {
+  const report = (await runInElectron({
+    entry,
+    name: "pdfReaderViewStateTrial",
+    marker: "PDF_READER_VIEW_STATE_RESULT",
+    plugins: [binaryAssets, obsidianSetup(entry)],
+    alias: { ...readerAlias, ...obsidianStandIn },
+    timeoutMs: 90_000,
+  })) as ViewStateReport;
+  onTestFailed(() => {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  });
+  return report;
+};
+
+const SAVED = {
+  owner: "cloud",
+  ownerName: "Cloud",
+  key: "cloud/K1",
+  name: "paper.pdf",
+};
+
+it.skipIf(!testElectron)(
+  "restores a saved source tab through its owner's resolver: at once, after waiting for a resolver, and after a refusal with Try again; names the owner while it waits; saves only owner, its name, key and name; drops a late answer after close",
+  async () => {
+    const { restore } = await trial();
+    expect(restore.withResolver).toEqual({
+      close: false,
+      before: {
+        title: "paper.pdf",
+        shown: null,
+        status: {
+          phase: "resolving",
+          reason: null,
+          role: "status",
+          text: "pdf_reader_source_resolving_named:Cloud",
+          button: null,
+        },
+        log: [],
+      },
+      after: {
+        title: "paper.pdf",
+        shown: "paper.pdf",
+        status: null,
+        log: ["mount:paper.pdf:restored=true:null"],
+      },
+      asked: ["cloud/K1"],
+      state: { source: SAVED },
+    });
+    expect(restore.lateResolver).toEqual({
+      close: false,
+      waiting: {
+        title: "paper.pdf",
+        shown: null,
+        status: {
+          phase: "waiting",
+          reason: null,
+          role: "status",
+          text: "pdf_reader_source_waiting_named:Cloud",
+          button: null,
+        },
+        log: [],
+      },
+      state: { source: SAVED },
+      shown: {
+        title: "paper.pdf",
+        shown: "paper.pdf",
+        status: null,
+        log: ["mount:paper.pdf:restored=true:null"],
+      },
+    });
+    const refusal = {
+      phase: "refused",
+      reason: null,
+      role: "alert",
+      button: "pdf_reader_source_retry",
+    };
+    expect(restore.refusing).toEqual({
+      refused: {
+        title: "paper.pdf",
+        shown: null,
+        status: { ...refusal, text: "Renew ZotLit Cloud to open this PDF." },
+        log: [],
+      },
+      retried: {
+        title: "paper.pdf",
+        shown: "paper.pdf",
+        status: null,
+        log: ["mount:paper.pdf:restored=true:null"],
+      },
+      plainError: {
+        title: "paper.pdf",
+        shown: null,
+        status: { ...refusal, text: "pdf_reader_source_refused" },
+        log: [],
+      },
+    });
+    expect(restore.states).toEqual({ owned: { source: SAVED }, unowned: {} });
+    expect(restore.closedWhileResolving).toEqual({
+      aborted: true,
+      afterLateAnswer: { title: "PDF", shown: null, status: null, log: [] },
+    });
+    expect(restore.unnamed.status?.text).toBe("pdf_reader_source_waiting");
+    expect(restore.unreadable).toEqual({
+      close: false,
+      shot: {
+        title: "PDF",
+        shown: null,
+        status: {
+          phase: "unreadable",
+          reason: null,
+          role: "status",
+          text: "pdf_reader_source_refused",
+          button: null,
+        },
+        log: [],
+      },
+    });
+    expect(restore.longNames).toEqual({
+      saved: 255,
+      resolved: 255,
+      state: 255,
+    });
+  },
+  120_000,
+);
+
+it.skipIf(!testElectron)(
+  "asks the resolver again when a read fails with changed and mounts the new source at the current page; with no resolver, and after a read that keeps failing, shows a stall with Try again; Try again on changed asks the resolver and reads no more of the old file",
+  async () => {
+    const { reads } = await trial();
+    expect(reads.changed).toEqual({
+      asked: ["cloud/K1"],
+      after: {
+        title: "paper-v2.pdf",
+        shown: "paper-v2.pdf",
+        status: null,
+        log: ["release:paper.pdf", "mount:paper-v2.pdf:restored=true:#page=3"],
+      },
+    });
+    const stall = {
+      phase: "shown",
+      role: "alert",
+      button: "pdf_reader_source_retry",
+    };
+    expect(reads.changedNoResolver).toEqual({
+      title: "paper.pdf",
+      shown: "paper.pdf",
+      status: {
+        ...stall,
+        reason: "changed",
+        text: "pdf_reader_source_changed",
+      },
+      log: [],
+    });
+    expect(reads.changedRetry).toEqual({
+      asked: ["cloud/K1"],
+      oldReads: 0,
+      after: {
+        title: "paper-v2.pdf",
+        shown: "paper-v2.pdf",
+        status: null,
+        log: ["release:paper.pdf", "mount:paper-v2.pdf:restored=true:#page=3"],
+      },
+    });
+    expect(reads.failed).toEqual({
+      stalled: {
+        title: "paper.pdf",
+        shown: "paper.pdf",
+        status: {
+          ...stall,
+          reason: "failed",
+          text: "pdf_reader_source_failed",
+        },
+        log: [],
+      },
+      retried: {
+        title: "paper.pdf",
+        shown: "paper.pdf",
+        status: null,
+        log: [],
+      },
+      delivered: 8,
+    });
+  },
+  120_000,
+);

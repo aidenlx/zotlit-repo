@@ -187,6 +187,41 @@ describe("signing in with the device flow", () => {
     expect(flow.sleeps).toEqual([5000, 10000, 20000, 20000]);
   });
 
+  it("keeps an interval of 90 s from ZotLit Cloud after a 5xx", async () => {
+    const { fetchFn } = server(
+      [
+        { status: 503, body: undefined },
+        { status: 200, body: tokenAnswer },
+      ],
+      { status: 201, body: credential },
+      { ...codeAnswer, interval: 90 },
+    );
+    const flow = run(fetchFn);
+
+    await flow.result;
+
+    expect(flow.sleeps).toEqual([90_000, 90_000]);
+  });
+
+  it("opens the checked address, not the text of the answer", async () => {
+    const { fetchFn } = server(
+      [{ status: 200, body: tokenAnswer }],
+      { status: 201, body: credential },
+      {
+        ...codeAnswer,
+        verification_uri_complete:
+          "HTTPS://ACCOUNT-BETA.ZOTLIT.COM:443/x/../device?user_code=WDJB-MJHT",
+      },
+    );
+    const flow = run(fetchFn);
+
+    await flow.result;
+
+    expect(flow.opened).toEqual([
+      "https://account-beta.zotlit.com/device?user_code=WDJB-MJHT",
+    ]);
+  });
+
   it("ends as expired when ZotLit Cloud gives no answer until the code expires", async () => {
     const { sent, fetchFn } = server(
       Array.from({ length: 100 }, () => "network-error" as const),
@@ -397,6 +432,9 @@ describe("decoding the answers of ZotLit Cloud", () => {
       _tag: "Issued",
       code: { userCode: "WDJB-MJHT", intervalMs: 5000, expiresInMs: 900_000 },
     });
+    expect(
+      decodeDeviceCode("beta", 200, { ...codeAnswer, interval: 0 }),
+    ).toMatchObject({ _tag: "Issued", code: { intervalMs: 5000 } });
     expect(decodeDeviceCode("beta", 200, { user_code: "X" })).toEqual({
       _tag: "Failed",
       reason: "failed",

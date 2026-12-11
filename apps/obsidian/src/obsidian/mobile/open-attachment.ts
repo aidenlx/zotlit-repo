@@ -1,6 +1,7 @@
 import { Effect, Layer, Option, Scope } from "effect";
 import { HttpClient } from "effect/http";
 import type { PaneType } from "obsidian";
+import { Platform } from "obsidian";
 
 import {
   cloudSource,
@@ -15,7 +16,10 @@ import type {
 } from "@zotlit/annotations/obsidian/attachment-open/open-target.ts";
 import { ReaderOpenFailed } from "@zotlit/annotations/obsidian/pdf-reader/service.ts";
 import type { ReaderConnectionState } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
-import { ReaderConnection } from "@zotlit/annotations/obsidian/reader-connection/service.ts";
+import {
+  ReaderConnection,
+  whileConnected,
+} from "@zotlit/annotations/obsidian/reader-connection/service.ts";
 import type { ReaderStatus } from "@zotlit/annotations/obsidian/reader-connection/status.ts";
 import {
   readerInstalled,
@@ -55,6 +59,10 @@ import { parseIndexedKey } from "@zotlit/zotero-types/keys";
 
 type ReaderApi = Extract<ReaderConnectionState, { status: "connected" }>["api"];
 type DocumentSource = Parameters<ReaderApi["openSource"]>[0];
+type SourceResolver = Parameters<ReaderApi["addSourceResolver"]>[0];
+
+const SOURCE_OWNER = "zotlit-attachment";
+const SOURCE_OWNER_NAME = "ZotLit";
 
 /**
  * Why Open on Mobile shows a notice in place of the ZotLit Reader, in the
@@ -162,22 +170,27 @@ const documentSource = (
     source,
   }: { key: string; name: string; source: AttachmentSource },
   run: <A, E>(effect: Effect.Effect<A, E>, signal: AbortSignal) => Promise<A>,
-): DocumentSource =>
-  source.kind === "ranged"
+): DocumentSource => {
+  const named = {
+    key,
+    name,
+    owner: SOURCE_OWNER,
+    ownerName: SOURCE_OWNER_NAME,
+  };
+  return source.kind === "ranged"
     ? {
         kind: "ranged",
-        key,
-        name,
+        ...named,
         size: source.size,
         read: (offset, length, signal) =>
           run(source.read(offset, length), signal),
       }
     : {
         kind: "whole",
-        key,
-        name,
+        ...named,
         read: (signal) => run(source.download, signal),
       };
+};
 
 interface StoredFile extends StoredAttachment {
   readonly presence: PresenceMap;
@@ -188,6 +201,36 @@ const holdsAll = ({ file, presence }: StoredFile) =>
 
 const sameFile = (a: FileIdentity, b: FileIdentity) =>
   a.md5 === b.md5 && a.size === b.size;
+
+/**
+ * The source that Open shows for an attachment, or why it shows none. The
+ * reason in `tellAfter` says why the part that is not stored does not load.
+ */
+type Choice =
+  | { readonly kind: "refused"; readonly refusal: OpenRefusal }
+  | {
+      readonly kind: "chosen";
+      readonly name: string;
+      readonly source: AttachmentSource;
+      readonly tellAfter: OpenRefusal | null;
+    };
+
+const refuse = (refusal: OpenRefusal): Choice => ({ kind: "refused", refusal });
+
+const chosen = (
+  name: string,
+  source: AttachmentSource,
+  tellAfter: OpenRefusal | null = null,
+): Choice => ({ kind: "chosen", name, source, tellAfter });
+
+const sourceRefusal = (reason: string, message: string) =>
+  Object.assign(new Error(message), { reason });
+
+const NO_ACTIONS: RefusalActions = {
+  web: null,
+  signIn: () => {},
+  open: () => {},
+};
 
 interface OpenRequest {
   readonly target: OpenTarget;
@@ -264,17 +307,28 @@ export const layerMobileTargetOpener = Layer.effect(
         kind: "failed",
       } satisfies OpenOutcome);
 
-    const withoutStore = Effect.fnUntraced(function* (failure: StoreFailed) {
-      yield* Effect.logWarning(
+    const logStoreFailure = (failure: StoreFailed) =>
+      Effect.logWarning(
         "The attachment store failed, so Open reads from ZotLit Cloud with no cache",
         failure,
       );
-      if (failure.errorName !== "SecurityError" || webViewNoticeShown) return;
+
+    const withoutStore = Effect.fnUntraced(function* (failure: StoreFailed) {
+      yield* logStoreFailure(failure);
+      if (
+        failure.errorName !== "SecurityError" ||
+        !Platform.isAndroidApp ||
+        webViewNoticeShown
+      )
+        return;
       webViewNoticeShown = true;
       yield* notifier.show({ title: m.notice_open_mobile_update_webview() });
     });
 
-    const storedOf = (key: string) =>
+    const storedOf = (
+      key: string,
+      onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
+    ) =>
       store.find(key).pipe(
         Effect.flatMap((found) =>
           Option.isNone(found)
@@ -286,7 +340,7 @@ export const layerMobileTargetOpener = Layer.effect(
         ),
         Effect.map((stored) => ({ usable: true, stored })),
         Effect.catchTag("StoreFailed", (failure) =>
-          Effect.as(withoutStore(failure), {
+          Effect.as(onStoreFailed(failure), {
             usable: false,
             stored: Option.none<StoredFile>(),
           }),
@@ -342,26 +396,22 @@ export const layerMobileTargetOpener = Layer.effect(
       return { kind: "reader" } satisfies OpenOutcome;
     });
 
-    const open = Effect.fnUntraced(function* (
-      target: OpenTarget,
-      pane: PaneType | boolean,
+    const choose = Effect.fnUntraced(function* (
+      attachment: { readonly key: string; readonly groupID: number | null },
+      indexedKey: string,
+      onStoreFailed: (failure: StoreFailed) => Effect.Effect<void>,
     ) {
-      const attachment = parseIndexedKey(target.attachmentKey);
-      if (attachment === null) return { kind: "unknown" } satisfies OpenOutcome;
-      if (Option.isNone(cloud))
-        return yield* refused({ kind: "no-cloud" }, attachment);
-      if (attachment.groupID !== null)
-        return yield* refused({ kind: "group-library" }, attachment);
-      const request: OpenRequest = { target, attachment, pane };
+      if (Option.isNone(cloud)) return refuse({ kind: "no-cloud" });
+      if (attachment.groupID !== null) return refuse({ kind: "group-library" });
       const files = cloud.value;
       const later = cloudSource(files, attachment.key).pipe(
         Effect.provideService(HttpClient.HttpClient, http),
       );
-      const { usable, stored } = yield* storedOf(attachment.key);
+      const { usable, stored } = yield* storedOf(attachment.key, onStoreFailed);
       if (Option.isSome(stored) && holdsAll(stored.value)) {
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later);
-        return yield* show(request, owner.name, source);
+        return chosen(owner.name, source);
       }
       const signedOut =
         Option.isSome(plan) && (yield* plan.value.current) === "signed-out";
@@ -374,17 +424,13 @@ export const layerMobileTargetOpener = Layer.effect(
             Effect.provideService(HttpClient.HttpClient, http),
           );
       if (answer.kind === "unavailable") {
-        if (Option.isNone(stored))
-          return yield* refused(answer.reason, attachment);
+        if (Option.isNone(stored)) return refuse(answer.reason);
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(file, presence, later);
-        const outcome = yield* show(request, owner.name, source);
-        if (outcome.kind === "reader") yield* notify(answer.reason, attachment);
-        return outcome;
+        return chosen(owner.name, source, answer.reason);
       }
       const located = answer.source;
-      if (located.kind !== "ranged")
-        return yield* show(request, answer.name, located);
+      if (located.kind !== "ranged") return chosen(answer.name, located);
       if (Option.isSome(stored) && sameFile(stored.value.file, located)) {
         const { file, owner, presence } = stored.value;
         const source = yield* throughStore(
@@ -392,31 +438,98 @@ export const layerMobileTargetOpener = Layer.effect(
           presence,
           Effect.succeed(located),
         );
-        return yield* show(request, owner.name, source);
+        return chosen(owner.name, source);
       }
       if (Option.isSome(stored))
         yield* store
           .drop(stored.value.file)
           .pipe(
-            Effect.catchTag("StoreFailed", (failure) => withoutStore(failure)),
+            Effect.catchTag("StoreFailed", (failure) => onStoreFailed(failure)),
           );
-      if (!usable) return yield* show(request, answer.name, located);
+      if (!usable) return chosen(answer.name, located);
       const owner = {
         attachmentKey: attachment.key,
-        itemKey: yield* itemKeyOf(attachment, target.attachmentKey),
+        itemKey: yield* itemKeyOf(attachment, indexedKey),
         name: answer.name,
       };
       const presence = yield* store.open(located, owner).pipe(
         Effect.asSome,
         Effect.catchTag("StoreFailed", (failure) =>
-          Effect.as(withoutStore(failure), Option.none()),
+          Effect.as(onStoreFailed(failure), Option.none()),
         ),
       );
       const source = Option.isSome(presence)
         ? yield* throughStore(located, presence.value, Effect.succeed(located))
         : located;
-      return yield* show(request, answer.name, source);
+      return chosen(answer.name, source);
     });
+
+    const open = Effect.fnUntraced(function* (
+      target: OpenTarget,
+      pane: PaneType | boolean,
+    ) {
+      const attachment = parseIndexedKey(target.attachmentKey);
+      if (attachment === null) return { kind: "unknown" } satisfies OpenOutcome;
+      const choice = yield* choose(
+        attachment,
+        target.attachmentKey,
+        withoutStore,
+      );
+      if (choice.kind === "refused")
+        return yield* refused(choice.refusal, attachment);
+      const outcome = yield* show(
+        { target, attachment, pane },
+        choice.name,
+        choice.source,
+      );
+      if (choice.tellAfter !== null && outcome.kind === "reader")
+        yield* notify(choice.tellAfter, attachment);
+      return outcome;
+    });
+
+    const resolver: SourceResolver = {
+      owner: SOURCE_OWNER,
+      resolve: (key, signal) => {
+        const attachment = parseIndexedKey(key);
+        if (attachment === null)
+          return Promise.reject(
+            sourceRefusal("unknown", m.notice_attachment_open_failed()),
+          );
+        return run(
+          choose(attachment, key, logStoreFailure).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Restore failed on Mobile", error),
+            ),
+            Effect.mapError(() =>
+              sourceRefusal("failed", m.notice_attachment_open_failed()),
+            ),
+            Effect.flatMap((choice) =>
+              choice.kind === "refused"
+                ? Effect.fail(
+                    sourceRefusal(
+                      choice.refusal.kind,
+                      refusalNotice(choice.refusal, NO_ACTIONS).title,
+                    ),
+                  )
+                : Effect.succeed(
+                    documentSource(
+                      { key, name: choice.name, source: choice.source },
+                      run,
+                    ),
+                  ),
+            ),
+            withLogCategory("attachment-open"),
+          ),
+          signal,
+        );
+      },
+    };
+    yield* whileConnected(connection, scope, (api) =>
+      Effect.acquireRelease(
+        Effect.sync(() => api.addSourceResolver(resolver)),
+        (remove) => Effect.sync(remove),
+      ),
+    );
 
     return TargetOpener.of({
       open: Effect.fn("TargetOpener.open")(
