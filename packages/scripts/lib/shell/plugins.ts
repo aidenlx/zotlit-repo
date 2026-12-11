@@ -50,7 +50,7 @@ export const PUBLISHED_PLUGINS = {
     giscus: true,
     changelog: "https://zotlit.com/changelog/",
     budget: {
-      mainJsBytes: 5_283_778,
+      mainJsBytes: 5_293_000,
       stylesCssBytes: 146_143,
       startupDailyMs: 100,
       startupUpdateMs: 100,
@@ -79,7 +79,7 @@ export const PUBLISHED_PLUGINS = {
     readme: "apps/reader/README.md",
     giscus: false,
     budget: {
-      mainJsBytes: 1_718_993,
+      mainJsBytes: 1_719_500,
       stylesCssBytes: 291_892,
       startupDailyMs: 30,
       startupUpdateMs: 50,

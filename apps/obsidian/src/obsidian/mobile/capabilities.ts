@@ -30,6 +30,11 @@ import {
 } from "@zotlit/query-views/obsidian/item-query/service.ts";
 import { ZoteroReads } from "@zotlit/zotero-reads/client/service.ts";
 
+import {
+  KeepOnDevice,
+  keepFileMenu,
+  layerKeepOnDevice,
+} from "./keep-on-device.ts";
 import { mobileLibrarySourcePorts } from "./library-source.ts";
 import { layerMobileTargetOpener } from "./open-attachment.ts";
 import { mobileStandIns } from "./stand-ins.ts";
@@ -101,6 +106,27 @@ export const mobileCapabilities = extendFeature(onlineLibraryCapabilities, {
       },
       layerMobileTargetOpener,
     ),
+    serviceGroup(
+      "KeepOnDevice",
+      {
+        provides: [KeepOnDevice],
+        requires: [
+          ZoteroReads,
+          AccountPlan,
+          AccountEntry,
+          CloudFiles,
+          AttachmentStore,
+        ],
+      },
+      layerKeepOnDevice(),
+    ),
     ...mobileStandIns,
   ],
+  onload: ({ bridge, read }) => ({
+    fileMenu: {
+      "keep-on-device": keepFileMenu(read(KeepOnDevice), (effect) =>
+        bridge.runAndForget(effect),
+      ),
+    },
+  }),
 });

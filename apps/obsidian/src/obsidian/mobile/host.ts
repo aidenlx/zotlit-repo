@@ -23,6 +23,7 @@ export const mobileHost = defineHost<typeof mobileFeatures, never>({
   fileMenu: [
     "annotation-history",
     "indexed-key",
+    "keep-on-device",
     "show-in-library",
     "query-file",
   ],

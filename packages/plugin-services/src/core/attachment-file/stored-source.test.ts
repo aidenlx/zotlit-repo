@@ -188,6 +188,40 @@ describe("a source that reads through the attachment store", () => {
   );
 
   it.effect(
+    "hands the fetched bytes to a page read while the store is held, and keeps them once the store goes on",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* storeIn(memoryStoreFolder());
+        const gate = yield* Deferred.make<void>();
+        const held: Store = {
+          ...store,
+          write: (target, offset, bytes) =>
+            Deferred.await(gate).pipe(
+              Effect.andThen(store.write(target, offset, bytes)),
+            ),
+        };
+        const net = network();
+        const source = yield* sourceOver(held, net);
+
+        const bytes = yield* source.read(0, 64);
+        const before = yield* store.read(file, 0, 64);
+        yield* Deferred.succeed(gate, undefined);
+        yield* source.idle;
+        const after = yield* store.read(file, 0, 64);
+
+        expect({
+          bytes,
+          before: Option.isSome(before),
+          after: Option.getOrNull(after),
+        }).toEqual({
+          bytes: BYTES.slice(0, 64),
+          before: false,
+          after: BYTES.slice(0, 64),
+        });
+      }),
+  );
+
+  it.effect(
     "hands the fetched bytes to the read when the store fails to keep them, and asks again next time",
     () =>
       Effect.gen(function* () {

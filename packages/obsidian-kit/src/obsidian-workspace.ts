@@ -1,3 +1,4 @@
+import type { ZotLitMenuEvent, ZotLitMenuEvents } from "#menu-events.ts";
 import type { ObsidianEventEmitter } from "#obsidian-event-source.ts";
 import type { Scope, Stream } from "effect";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -221,6 +222,14 @@ export interface WorkspaceShape {
       info: MarkdownView | MarkdownFileInfo,
     ) => Effect.Effect<void, never, R>,
   ): Effect.Effect<void, never, R | Scope.Scope>;
+  /** A scoped hook on a menu that ZotLit raises with `raiseMenu`. */
+  onZotLitMenu<E extends ZotLitMenuEvent, R = never>(
+    event: E,
+    handler: (
+      menu: Menu,
+      info: ZotLitMenuEvents[E],
+    ) => Effect.Effect<void, never, R>,
+  ): Effect.Effect<void, never, R | Scope.Scope>;
   onEditorChange<R = never>(
     handler: (
       editor: Editor,
@@ -421,6 +430,9 @@ export const makeWorkspace = Effect.fnUntraced(function* (
           ]
         ) => handler(menu, file, { source: from, leaf }),
       ),
+    ),
+    onZotLitMenu: Effect.fn("Workspace.onZotLitMenu")((event, handler) =>
+      callbackHook(event, "Menu handler failed", handler),
     ),
     onEditorMenu: Effect.fn("Workspace.onEditorMenu")((handler) =>
       callbackHook(

@@ -8,7 +8,7 @@ import type {
   PresenceMap,
 } from "#worker/attachment-file/store.ts";
 import type { Scope } from "effect";
-import { Deferred, Effect, Exit, Option, Semaphore } from "effect";
+import { Deferred, Effect, Exit, Latch, Option, Semaphore } from "effect";
 
 import { SourceReadFailed } from "#worker/attachment-file/source.ts";
 import {
@@ -26,10 +26,14 @@ import {
  *   the ranges stay on that grid with no widening of a fetch.
  * - A read asks the network for the parts that are neither present nor in
  *   flight. A part that another read is fetching waits for that one request.
- * - Fetched bytes reach the read before the store. A failed write leaves the
- *   range missing, so a later read asks for it again.
+ * - Fetched bytes reach the read before the store, so a page read never waits
+ *   for a write. A failed write leaves the range missing, so a later read asks
+ *   for it again.
+ * - `fill` ends when its range is in the store: a fetch it starts or joins
+ *   holds its bytes until the write has ended.
  * - Each read returns a new buffer, because pdf.js takes ownership of it.
  * - Nothing is fetched that no read asked for.
+ * - `idle` waits until each fetch in flight has reached the store or failed.
  */
 export interface StoreBackedSourceOptions {
   readonly store: AttachmentStore["Service"];
@@ -101,9 +105,17 @@ export function planRead<Pending extends { readonly range: ByteRange }>(
 interface Fetch {
   readonly range: ByteRange;
   readonly bytes: Deferred.Deferred<Uint8Array, SourceReadFailed>;
+  /** Done when the write of the bytes ended, or the fetch failed. */
+  readonly settled: Deferred.Deferred<void>;
 }
 
 type Planned = Exclude<ReadSegment<Fetch>, { readonly from: "network" }>;
+
+export interface StoreBackedSource extends RangedSource {
+  /** Fetches what the store lacks of the range and ends once it is written. */
+  readonly fill: (range: ByteRange) => Effect.Effect<void, SourceReadFailed>;
+  readonly idle: Effect.Effect<void>;
+}
 
 const lengthOf = (range: ByteRange) => range.end - range.start;
 
@@ -114,12 +126,13 @@ const lengthOf = (range: ByteRange) => range.end - range.start;
  */
 export const storeBackedSource = Effect.fnUntraced(function* (
   options: StoreBackedSourceOptions,
-): Effect.fn.Return<RangedSource, never, Scope.Scope> {
+): Effect.fn.Return<StoreBackedSource, never, Scope.Scope> {
   const { store, file } = options;
   const scope = yield* Effect.scope;
   const connecting = yield* Semaphore.make(1);
   let presence = options.presence;
   let inFlight: readonly Fetch[] = [];
+  const idle = yield* Latch.make(true);
   let connected: RangedSource | undefined;
   let dropped = false;
 
@@ -176,6 +189,8 @@ export const storeBackedSource = Effect.fnUntraced(function* (
   const settle = (entry: Fetch) =>
     Effect.sync(() => {
       inFlight = inFlight.filter((other) => other !== entry);
+      if (inFlight.length === 0) idle.openUnsafe();
+      Deferred.doneUnsafe(entry.settled, Exit.void);
     });
 
   const fetch = (entry: Fetch) =>
@@ -201,12 +216,14 @@ export const storeBackedSource = Effect.fnUntraced(function* (
             const entry: Fetch = {
               range: segment.range,
               bytes: Deferred.makeUnsafe(),
+              settled: Deferred.makeUnsafe(),
             };
             started.push(entry);
             return { from: "pending", range: segment.range, pending: entry };
           },
         );
         inFlight = [...inFlight, ...started];
+        if (started.length > 0) idle.closeUnsafe();
         return Effect.forEach(
           started,
           (entry) => Effect.forkIn(fetch(entry), scope),
@@ -264,5 +281,19 @@ export const storeBackedSource = Effect.fnUntraced(function* (
     size: file.size,
     read: (offset, length) =>
       readRange({ start: offset, end: offset + length }),
+    fill: (range) =>
+      Effect.flatMap(plan(range), (segments) =>
+        Effect.forEach(
+          segments,
+          (segment) =>
+            segment.from === "store"
+              ? Effect.void
+              : Deferred.await(segment.pending.bytes).pipe(
+                  Effect.andThen(Deferred.await(segment.pending.settled)),
+                ),
+          { concurrency: 1, discard: true },
+        ),
+      ),
+    idle: idle.await,
   };
 });
