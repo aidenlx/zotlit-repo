@@ -105,12 +105,12 @@ const locatedOf = (
       }),
   });
 
-export const locateFile = (
+export const locateFile = <R>(
   key: string,
   request: (
     id: AttachmentKey,
-  ) => Effect.Effect<AttachmentFile, AccountApiError>,
-): Effect.Effect<FileLocation, AccountApiError> =>
+  ) => Effect.Effect<AttachmentFile, AccountApiError, R>,
+): Effect.Effect<FileLocation, AccountApiError, R> =>
   Option.match(decodeKey(key), {
     onNone: () =>
       Effect.succeed({

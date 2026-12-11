@@ -4,7 +4,10 @@ const [file, secs] = process.argv.slice(2);
 const out = [];
 let id = 0;
 setTimeout(() => { const reached = id > 0; console.log(reached ? out.join("\n") : "TIMEOUT"); process.exit(reached ? 0 : 1); }, Number(secs ?? 20) * 1000);
-const page = await obsidianPage();
+const page = await obsidianPage().catch((error) => {
+  console.log("ERROR " + error.message);
+  process.exit(1);
+});
 const ws = new WebSocket(page);
 const send = (method, params = {}, sessionId) => ws.send(JSON.stringify({ id: ++id, method, params, ...(sessionId ? { sessionId } : {}) }));
 ws.addEventListener("message", ({ data }) => {

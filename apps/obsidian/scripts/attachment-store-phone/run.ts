@@ -41,7 +41,13 @@ const probe = await readFile(probePath, "utf8").catch((error: unknown) => {
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   throw new Error(`${probePath} is missing; build the probe first: ${BUILD}`);
 });
-const mobile = join(root, ".agents", "skills", "obsidian-debug", "mobile");
+const mobile = join(
+  root,
+  ".agents",
+  "skills",
+  "obsidian-debug-mobile",
+  "scripts",
+);
 const [command, args]: [string, string[]] =
   platform === "android"
     ? ["node", [join(mobile, "cdp-eval.mjs"), "-", "120"]]

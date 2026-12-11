@@ -52,7 +52,7 @@ A hold ends when its command ends or its process is gone. While another session 
 Inside run, ANDROID_SERIAL names the held device, so plain adb calls reach it.
 
 Environment:
-  ${DEVICE_SLOT_ENV}   the holder's token; the scripts in .agents/skills/obsidian-debug/mobile find the device by it
+  ${DEVICE_SLOT_ENV}   the holder's token; the scripts in .agents/skills/obsidian-debug-mobile/scripts find the device by it
   ${DEVICE_DIR_ENV}    the state directory (now ${deviceStateDir()})`;
 
 function fail(message: string, code: number): never {

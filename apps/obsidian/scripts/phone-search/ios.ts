@@ -96,7 +96,7 @@ export async function hangRecord(dir: string, what: string): Promise<string> {
 export function iosTransport(repo: string): PhoneTransport {
   const evalScript = join(
     repo,
-    ".agents/skills/obsidian-debug/mobile/ios-eval.py",
+    ".agents/skills/obsidian-debug-mobile/scripts/ios-eval.py",
   );
   return {
     memory: "WebContent",

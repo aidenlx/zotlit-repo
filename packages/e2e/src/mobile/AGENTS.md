@@ -4,7 +4,7 @@
 
 ## Before a run
 
-1. Install the Android SDK and the `android-36` image as the [Android guide](../../../../.claude/skills/obsidian-debug/android.md) says.
+1. Install the Android SDK and the `android-36` image as the [Android guide](../../../../.claude/skills/obsidian-debug-mobile/android.md) says.
 2. For the Account journey, start the zotlit-cloud development servers on ports 8898 and 8897 as the Local development section of the zotlit-cloud guide says. For a database of the journey only, give both servers the address of that database.
 3. For the Account journey, seed the development line and set `ZOTLIT_E2E_CLOUD_PASSWORD` to the password of its test account.
 4. The cloud limits code sign-ins. Give the servers a local Redis of their own, and empty your local Redis between repeated runs.

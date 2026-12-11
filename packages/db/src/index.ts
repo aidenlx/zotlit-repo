@@ -1,5 +1,5 @@
 export { hydrationReadBytes } from "./queries/hydration-bytes.ts";
-export type { ZoteroDatabase } from "./client/database.ts";
+export type { ZoteroDatabase, ZoteroWriteDatabase } from "./client/database.ts";
 export {
   getLibraries,
   getLibraryByGroupID,

@@ -357,6 +357,7 @@ export function pluginCodeOverrides({
       excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
         "zotlit-services/interrupt-predicate": "error",
+        "zotlit-services/join-forked": "error",
         "zotlit-services/layer-stream-consumer": "error",
         "zotlit-services/scope-closed": "error",
       },

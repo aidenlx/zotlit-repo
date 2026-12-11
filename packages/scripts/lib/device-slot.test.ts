@@ -322,7 +322,7 @@ describe("the repair of adb", () => {
 const SCRIPT = join(import.meta.dirname, "../scripts/device-slot.ts");
 const MOBILE = join(
   import.meta.dirname,
-  "../../../.agents/skills/obsidian-debug/mobile",
+  "../../../.agents/skills/obsidian-debug-mobile/scripts",
 );
 const CDP_EVAL = join(MOBILE, "cdp-eval.mjs");
 

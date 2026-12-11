@@ -1,4 +1,4 @@
-import type { ZoteroDatabase } from "#client/database.ts";
+import type { ZoteroDatabase, ZoteroWriteDatabase } from "#client/database.ts";
 import type { ZoteroUserIdentity } from "#queries/account.ts";
 import type { SQL } from "drizzle-orm";
 import { sql } from "drizzle-orm";
@@ -209,7 +209,7 @@ const settingsOf = (library: RemoteLibrary) =>
     select key from replicaSyncSettings where ${where(library)} limit ${WAVE_SIZE})`;
 
 export function replaceStagedSettings(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   library: RemoteLibrary,
   settings: Readonly<Record<string, number | null>>,
 ): void {
@@ -376,7 +376,7 @@ export interface ListedLibrary extends RemoteLibrary {
 }
 
 export function reconcileStagedLibraries(
-  db: ZoteroDatabase,
+  db: ZoteroWriteDatabase,
   listed: readonly ListedLibrary[],
 ): void {
   const unread = sql`select libraryType, remoteID from replicaSyncLibraries l

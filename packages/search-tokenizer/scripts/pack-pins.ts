@@ -10,7 +10,7 @@ import { BINARIES, LIBRARIES_DIR, treeBuild } from "./libraries.ts";
 
 const VERSION_LINE = regex("^pub const VERSION: u32 = (\\d+);$", "mu");
 
-function readTokenizerVersion(
+export function readTokenizerVersion(
   source: string = join(LIBRARIES_DIR, "..", "src", "lib.rs"),
 ): number {
   const version = VERSION_LINE.exec(readFileSync(source, "utf8"))?.[1];

@@ -4,7 +4,11 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 import { buildConstants, testDefaults } from "@zotlit/config/vitest";
-import { obsidianMock, obsidianSetupFile } from "@zotlit/obsidian-kit/vitest";
+import {
+  obsidianMock,
+  obsidianSetupFile,
+  reactDependents,
+} from "@zotlit/obsidian-kit/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 import { PLUGIN_KERNEL, pluginPackages } from "@zotlit/scripts/plugin-packages";
 
@@ -72,11 +76,7 @@ export default defineConfig({
     clearMocks: true,
     server: {
       deps: {
-        inline: [
-          "@effect/atom-react",
-          "@uiw/react-codemirror",
-          "@tanstack/react-virtual",
-        ],
+        inline: reactDependents(import.meta.dirname),
       },
     },
     setupFiles: [obsidianSetupFile],

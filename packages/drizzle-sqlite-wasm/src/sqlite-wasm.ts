@@ -12,7 +12,7 @@ import { SQLiteAsyncDatabase, SQLiteDialect } from "drizzle-orm/sqlite-core";
 
 import { sqliteWasmCodecs } from "./codecs.ts";
 import type { StorageKind } from "./errors.ts";
-import { sqliteError, storageError, toSqliteError } from "./errors.ts";
+import { guarded, sqliteError, storageError, toSqliteError } from "./errors.ts";
 import type { SqliteWasmConnection, SqliteWasmRunResult } from "./session.ts";
 import { SqliteWasmSession } from "./session.ts";
 import type { SqliteWasmTrampolines } from "./wasm-callbacks.ts";
@@ -454,33 +454,20 @@ class Connection implements SqliteWasmConnection {
   }
 
   exec(sql: string): void {
-    try {
-      this.database().exec(sql);
-    } catch (error) {
-      throw this.statementFailure(error);
-    }
+    this.database().exec(sql);
   }
 
   run(sql: string): void {
+    const statement = this.statement(sql);
     try {
-      const statement = this.statement(sql);
-      try {
-        while (statement.step());
-      } finally {
-        this.release(sql, statement);
-      }
-    } catch (error) {
-      throw this.statementFailure(error);
+      while (statement.step());
+    } finally {
+      this.release(sql, statement);
     }
   }
 
   export(): Uint8Array {
-    const database = this.database();
-    try {
-      return this.#storage.read(this.file, database);
-    } catch (error) {
-      throw toSqliteError(this.sqlite3, error);
-    }
+    return this.#storage.read(this.file, this.database());
   }
 
   import(bytes: Uint8Array | ArrayBuffer): void {
@@ -571,7 +558,7 @@ function openDatabase<TRelations extends AnyRelations>(
       database.close();
     },
   };
-  return database;
+  return guarded((error) => storage.statementFailure(error), database);
 }
 
 export async function loadSqliteWasm(
@@ -597,7 +584,7 @@ export async function loadSqliteWasm(
     for (const database of open) database.close();
     storage.release();
   };
-  return {
+  return guarded((error) => storage.statementFailure(error), {
     version: sqlite3.version.libVersion,
     storage: storage.kind,
     open(databaseOptions) {
@@ -636,5 +623,5 @@ export async function loadSqliteWasm(
     },
     close,
     [Symbol.dispose]: close,
-  };
+  });
 }

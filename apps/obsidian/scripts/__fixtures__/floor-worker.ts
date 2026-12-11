@@ -86,6 +86,7 @@ function removePostFloorApis(apis) {
 loadNodeLazyGlobals();
 // A browser reports an unhandled rejection of a Worker to no listener of the host.
 process.on("unhandledRejection", () => {});
+const streamOf = (bytes) => new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } });
 const fetchPort = workerData.fetchPort;
 if (fetchPort) {
   const pending = new Map();
@@ -101,7 +102,6 @@ if (fetchPort) {
       body: streamOf(new TextEncoder().encode(body)),
     });
   });
-  const streamOf = (bytes) => new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } });
   const DATA_BASE64 = /^data:[^,]*;base64,/;
   globalThis.fetch = (url, init) => DATA_BASE64.test(String(url))
     ? Promise.resolve({ status: 200, headers: { get: () => null }, body: streamOf(Uint8Array.from(atob(String(url).replace(DATA_BASE64, "")), (c) => c.charCodeAt(0))) })
@@ -113,8 +113,17 @@ if (fetchPort) {
 }
 // Node's own Response (undici) calls Promise.withResolvers, so the floor gives a Response that reads its stream.
 globalThis.Response = class {
-  constructor(body) { this.body = body; }
+  constructor(body, init = {}) {
+    this.status = init.status ?? 200;
+    this.statusText = init.statusText ?? "";
+    this.ok = this.status >= 200 && this.status < 300;
+    this.headers = new Headers(init.headers);
+    this.body = body == null || body instanceof ReadableStream ? body ?? null : streamOf(new Uint8Array(body));
+  }
+  async text() { return new TextDecoder().decode(await this.arrayBuffer()); }
+  async json() { return JSON.parse(await this.text()); }
   async arrayBuffer() {
+    if (this.body === null) return new ArrayBuffer(0);
     const chunks = [];
     const reader = this.body.getReader();
     for (let read = await reader.read(); !read.done; read = await reader.read()) chunks.push(read.value);

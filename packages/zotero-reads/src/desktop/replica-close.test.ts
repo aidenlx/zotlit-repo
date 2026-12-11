@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import type { ZoteroDatabase } from "@zotlit/db";
+import type { ZoteroWriteDatabase } from "@zotlit/db";
 import {
   appendInbox,
   closeBuild,
@@ -73,7 +73,7 @@ function builtFrom(
   return { db, items, close: () => handle.close() };
 }
 
-const searchRows = (db: ZoteroDatabase) => ({
+const searchRows = (db: ZoteroWriteDatabase) => ({
   items: db.all(
     "select itemID, key, activity from itemIndexItems order by itemID",
   ),
@@ -329,7 +329,7 @@ const activityLibrary = () => [
   highlight("ACT9HIGH", "ACT9PDFA", { modified: UNREADABLE }),
 ];
 
-const activityRows = (db: ZoteroDatabase) =>
+const activityRows = (db: ZoteroWriteDatabase) =>
   db.all(
     "select i.key, k.activity from itemIndexItems as k join items as i on i.itemID = k.itemID order by i.key",
   );

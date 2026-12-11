@@ -5,7 +5,11 @@ import { defineConfig } from "vitest/config";
 import { buildConstants, testDefaults } from "@zotlit/config/vitest";
 import { effectEntry } from "@zotlit/plugin-kernel/vite";
 
-import { obsidianMock, obsidianSetupFile } from "./vitest.preset.ts";
+import {
+  obsidianMock,
+  obsidianSetupFile,
+  reactDependents,
+} from "./vitest.preset.ts";
 
 export default defineConfig({
   resolve: {
@@ -27,7 +31,7 @@ export default defineConfig({
     clearMocks: true,
     server: {
       deps: {
-        inline: ["@effect/atom-react"],
+        inline: reactDependents(import.meta.dirname),
       },
     },
     setupFiles: [obsidianSetupFile],

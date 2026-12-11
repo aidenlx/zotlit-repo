@@ -55,8 +55,7 @@ export function shellEntry(
 
     /**
      * For external scripts and the End-to-end Run, which read it by name through
-     * Obsidian eval. In-bundle callers take explicit dependencies. It answers only
-     * after the start has committed.
+     * Obsidian eval. It answers only after the start has committed.
      */
     get services(): unknown {
       if (!this.#started) throw new Error("Plugin not loaded");

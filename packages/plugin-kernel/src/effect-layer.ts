@@ -7,9 +7,10 @@ import { withLogCategory } from "./effect-log.ts";
 import { runtimeServices } from "./effect-services.ts";
 
 /**
- * Await `runtime.context()` before synchronous reads from any graph that can
- * acquire asynchronously. The disposal is on `stack` before the lazy
- * acquisition starts, so the owner can roll back a partial acquisition.
+ * A synchronous read from a graph that acquires asynchronously throws
+ * `AsyncFiberError` until `runtime.context()` resolves; `startRuntime`
+ * resolves after it. The disposal is on `stack` before the lazy acquisition
+ * starts, so the owner can roll back a partial acquisition.
  */
 export function buildRuntime<R>(
   layer: Layer.Layer<R>,
@@ -30,5 +31,14 @@ export function buildRuntime<R>(
       ),
     ),
   );
+  return runtime;
+}
+
+export async function startRuntime<R>(
+  layer: Layer.Layer<R>,
+  stack: AsyncDisposableStack,
+): Promise<ManagedRuntime.ManagedRuntime<R, never>> {
+  const runtime = buildRuntime(layer, stack);
+  await runtime.context();
   return runtime;
 }
