@@ -10,9 +10,34 @@ import type {
   Library as WebApiLibrary,
 } from "@zotlit/zotero-api";
 
-import type { WebApiFetch } from "#api-client.ts";
+import { Layer } from "effect";
+import type { HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 
 import type { FixtureApiControls } from "./api-controls.ts";
+
+/** The fetch that the Web API client calls: a GET that never follows a redirect. */
+export type WebApiFetch = (
+  url: URL,
+  init: {
+    readonly method: "GET";
+    readonly headers: Readonly<Record<string, string>>;
+    readonly redirect: "error";
+    readonly signal: AbortSignal;
+  },
+) => Promise<Response>;
+
+export function layerWebApiFetch(
+  fetch: WebApiFetch,
+): Layer.Layer<HttpClient.HttpClient> {
+  return FetchHttpClient.layer.pipe(
+    Layer.provide(
+      Layer.succeed(FetchHttpClient.Fetch, (url, init) =>
+        fetch(url as URL, init as Parameters<WebApiFetch>[1]),
+      ),
+    ),
+  );
+}
 
 const SAFELISTED_RESPONSE_HEADERS = [
   "cache-control",

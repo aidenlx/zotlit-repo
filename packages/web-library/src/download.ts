@@ -1,4 +1,5 @@
 import { Clock, Duration, Effect, Schema } from "effect";
+import type { HttpClient } from "effect/http";
 
 import type { ZoteroDatabase } from "@zotlit/db";
 import {
@@ -978,7 +979,7 @@ const fetchGroup = Effect.fnUntraced(function* (
 
 export const verifyKey = Effect.fnUntraced(function* (
   options: WebApiClientOptions,
-): Effect.fn.Return<VerifiedKey, WebLibrarySyncError> {
+): Effect.fn.Return<VerifiedKey, WebLibrarySyncError, HttpClient.HttpClient> {
   if (!isHeaderSafeKey(options.apiKey))
     return yield* WebApiKeyInvalid.make({
       message: "The Zotero Web API does not accept this API key",
@@ -1036,7 +1037,11 @@ export const downloadReplica = Effect.fnUntraced(
       waveSize = WAVE_SIZE,
       ...clientOptions
     }: DownloadOptions,
-  ): Effect.fn.Return<DownloadReport, WebLibrarySyncError> {
+  ): Effect.fn.Return<
+    DownloadReport,
+    WebLibrarySyncError,
+    HttpClient.HttpClient
+  > {
     const checked = verified ?? (yield* verifyKey(clientOptions));
     const { client, key } = checked;
     const readsUser = !!key.access.user?.library;
